@@ -45,6 +45,16 @@ class NativeBuildTests(unittest.TestCase):
                                  f'Native package input differs from its reviewed pin: {name}')
                 self.assertFalse(self.app.exists())
                 self.assertFalse(self.state.exists())
+    def test_all_mismatched_inputs_reported_before_output_or_compilation(self):
+        names = ('native_app/bootstrap.py', 'tools/runtime_control.py')
+        with patch.object(nb, 'SOURCE_FILES', tuple(reversed(names))), patch.object(nb.subprocess, 'run') as compiler:
+            with self.assertRaisesRegex(ValueError, '2 native package inputs differ.*' + ', '.join(names)):
+                self.build(dict.fromkeys(names, '0' * 64))
+            compiler.assert_not_called()
+        nb.verified_launcher.assert_not_called()
+        self.assertFalse(self.app.exists())
+        self.assertFalse(self.state.exists())
+
     def test_fifo_symlink_hardlink_and_writable_source_refuse_without_read_block(self):
         path=self.sources/'native_app/bootstrap.py';raw=path.read_bytes();path.unlink()
         os.mkfifo(str(path),0o600)

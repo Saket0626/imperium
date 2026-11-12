@@ -74,13 +74,19 @@ def build(destination,release,record_sha,state,source_pins, *, canvas_signing=No
     if (type(source_pins) is not dict or set(source_pins)!=set(sources)
             or any(type(v) is not str or re.fullmatch('[0-9a-f]{64}',v) is None for v in source_pins.values())):raise ValueError()
     pins=dict(source_pins);data={};total=0
+    mismatched = []
     for name in sources:
         raw=_source(ROOT/name);total+=len(raw)
         if total>16*1048576:
             raise ValueError("Native package inputs exceed the combined size limit")
         if hashlib.sha256(raw).hexdigest()!=pins[name]:
-            raise ValueError(f"Native package input differs from its reviewed pin: {name}")
+            mismatched.append(name)
         data[name]=raw
+    if len(mismatched) == 1:
+        raise ValueError(f"Native package input differs from its reviewed pin: {mismatched[0]}")
+    if mismatched:
+        names = ", ".join(sorted(mismatched))
+        raise ValueError(f"{len(mismatched)} native package inputs differ from their reviewed pins: {names}")
     destination,release,state=map(Path,(destination,release,state))
     verified_launcher(release,record_sha)
     if reviewed_planning:
