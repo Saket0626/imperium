@@ -8,6 +8,7 @@ from http.client import HTTPConnection
 from unittest.mock import patch
 
 from imperium.gmail_authorization import GmailProtectedSender
+from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
 from imperium.native_web import CanvasControlFault
 from tools.runtime_control import canvas_request
 from tests import test_canvas_tutoring_channel as canvas
@@ -17,6 +18,7 @@ from tests import test_gmail_authorization as google
 class OwnedReviewTests(unittest.TestCase):
     scopes = canvas.TutoringChannelTests.scopes
     setUp = canvas.TutoringChannelTests.setUp
+    client = canvas.TutoringChannelTests.client
 
     def gmail_factory(self, client_id):
         self.google = google.GoogleAuthorizationTests()
@@ -28,6 +30,75 @@ class OwnedReviewTests(unittest.TestCase):
         query = parse_qs(urlsplit(state['authorization_url']).query)
         self.google.auth.complete(query['redirect_uri'][0] + '?state=' + query['state'][0] + '&code=synthetic',
                                   generation=state['generation'])
+
+    def test_messages_origin_fences_canvas_discovery_and_exact_gmail_send(self):
+        route = MessagesRoute('assistant', 'thread', 'person')
+        grant = 'active'
+        worker = MessagesConversation(self.broker.root / 'messages.sqlite', route, None,
+                                      authorized=lambda _: grant, submit=lambda *_: True)
+        event = MessagesEvent(route, 'event-1', 'Email my ACCT professor that I cannot attend.')
+        self.assertEqual(worker.receive(event), 'accepted')
+        origin = worker.claim_professor_review(route, event.identifier)
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        course = dict(binding, ticket=self.fields['ticket'], course_clue='ACCT',
+                      confirm_instructor_discovery=True)
+        provider_paths = []
+
+        def transport(_origin, path, _token, _timeout):
+            provider_paths.append(path)
+            return 200, 'application/json', None, b'[{"id":82,"name":"Accounting","course_code":"ACCT 2301"}]'
+
+        with self.client(transport):
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('discover-courses', **course, messages_origin=origin.token)
+            self.service._messages_origin_current = worker.professor_origin_current
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('discover-courses', **dict(course, ticket='c'*32), messages_origin='0'*32)
+            self.assertEqual(provider_paths, [])
+            result = self.channel.request('discover-courses', **dict(course, ticket='d'*32),
+                                          messages_origin=origin.token)
+            self.assertEqual(result['matches'][0]['course_id'], '82')
+        self.assertEqual(len(provider_paths), 1)
+        packet = dict(profile='owned-canvas-auth-request-v1', id=1, command='canvas-auth',
+                      owner_generation=0, op='discover-courses', **course)
+        canvas_request(dict(packet, messages_origin=origin.token))
+        with self.assertRaises(ValueError):
+            canvas_request(dict(packet, messages_origin=origin.token,
+                                sms_origin=dict(inbound='other', body=event.text)))
+
+        self.connect_gmail()
+        draft = dict(recipient='teacher@example.test', subject='ACCT class', body='I cannot attend.')
+        review = self.channel.request('gmail-review', **binding, draft=draft, messages_origin=origin.token)
+        grant = None
+        self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
+                         {'status': 'gmail-not-submitted'})
+        self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
+        with self.client(transport), self.assertRaises(CanvasControlFault):
+            self.channel.request('discover-courses', **dict(course, ticket='e'*32), messages_origin=origin.token)
+        self.assertEqual(len(provider_paths), 1)
+
+    def test_messages_origin_revocation_blocks_gmail_oauth_callback(self):
+        route = MessagesRoute('assistant', 'thread', 'person')
+        grant = 'active'
+        worker = MessagesConversation(self.broker.root / 'messages.sqlite', route, None,
+                                      authorized=lambda _: grant, submit=lambda *_: True)
+        event = MessagesEvent(route, 'event-1', 'Email my professor.')
+        self.assertEqual(worker.receive(event), 'accepted')
+        origin = worker.claim_professor_review(route, event.identifier)
+        self.service._messages_origin_current = worker.professor_origin_current
+        setup = self.channel.request('gmail-begin', generation=0, human_confirmed=True,
+                                     messages_origin=origin.token)
+        query = parse_qs(urlsplit(setup['authorization_url']).query)
+        redirect = urlsplit(query['redirect_uri'][0])
+        callback = redirect.path + '?' + urlencode(dict(state=query['state'][0], code='synthetic'))
+        grant = None
+        with closing(HTTPConnection('127.0.0.1', redirect.port, timeout=3)) as connection:
+            connection.request('GET', callback)
+            response = connection.getresponse()
+            self.assertEqual(response.status, 400)
+            response.read()
+        self.assertEqual(self.channel.request('gmail-status')['phase'], 'disconnected')
+        self.assertEqual(self.google.calls, [])
 
     def test_sms_origin_is_rechecked_before_starting_gmail_setup(self):
         from imperium.text_channel import TextChannel

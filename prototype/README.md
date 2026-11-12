@@ -20,6 +20,11 @@ The handoff grants no Canvas access or Gmail send authority. The native
 presenter still needs to consume it and guide the user through source and
 exact-message approval.
 
+The private controller accepts the claimed handoff token when configured
+with a trusted in-process checker. The checker ties later Canvas reads and
+Gmail approval to the current Messages grant. The token is separate from
+carrier SMS provenance and grants no additional source or send permissions.
+
 Live Apple Messages transport and action approvals are pending. A
 sender-filtered Shortcuts automation on an explicitly configured Apple device
 is a candidate for a personal-device test. That test must verify the trigger

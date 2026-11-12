@@ -18,6 +18,7 @@ from unittest.mock import patch
 from imperium.native_web import (CanvasAuthControlClient,CanvasControlFault,PairedApplication,
     _control_receive,_control_send,_read_auth_initialization,owned_start_arguments)
 from imperium.canvas_connection_setup import CanvasProtectedRefresh, CanvasPublicClient
+from imperium.runtime import RuntimeFault
 from tools.owned_runtime import _prove_ready
 
 CLIENT=CanvasPublicClient('https://school.example.test','1234','https://publisher.example.test/oauth/canvas',('url:GET|/api/v1/courses',))
@@ -166,6 +167,21 @@ class StartupTests(unittest.TestCase):
         value=initialization();value['client']['client_id']='9999'
         _control_send(a,threading.Event(),value);stdout,stderr=p.communicate(input=b'L'*32,timeout=5)
         self.assertEqual((p.returncode,stdout),(1,b''));self.assertFalse(state.exists());self.assertFalse(config.exists())
+    def test_messages_origin_checker_requires_and_reaches_the_owned_controller(self):
+        a, _ = self.pair()
+        state, config = self.root / 'state', self.root / 'config'
+        token = 'f' * 32
+        checker = lambda value: value == token
+        with self.assertRaisesRegex(RuntimeFault, 'native-auth-configuration'):
+            PairedApplication(str(state), 0, 'b'*32, str(config), messages_origin_current=checker)
+        self.assertFalse(state.exists())
+        self.assertFalse(config.exists())
+        app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
+                                canvas_client=CLIENT, messages_origin_current=checker)
+        self.addCleanup(app.close)
+        self.assertTrue(app.auth_control._professor_origin_current({'messages_origin': token}))
+        self.assertFalse(app.auth_control._professor_origin_current({'messages_origin': '0'*32}))
+
     def test_partial_constructor_config_does_not_claim_fd_or_create_state(self):
         a,b=self.pair();state=self.root/'state';config=self.root/'config'
         with self.assertRaises(Exception):PairedApplication(str(state),0,'b'*32,str(config),auth_socket=a)

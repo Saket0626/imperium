@@ -110,6 +110,11 @@ class MessagesConversationTests(unittest.TestCase):
         self.grant = "grant-1"
         self.assertFalse(review.source_current())
         self.assertIsNone(self.make_worker().claim_professor_review(self.route, event.identifier))
+        fresh = MessagesEvent(self.route, "new-professor", event.text)
+        self.assertEqual(self.worker.receive(fresh), "accepted")
+        new_review = self.worker.claim_professor_review(self.route, fresh.identifier)
+        self.assertFalse(self.worker.professor_origin_current(review.token))
+        self.assertTrue(self.worker.professor_origin_current(new_review.token))
 
     def test_new_professor_request_retires_prior_claim_even_if_reply_is_uncertain(self):
         first = MessagesEvent(self.route, "first", "Draft an email to my professor.")

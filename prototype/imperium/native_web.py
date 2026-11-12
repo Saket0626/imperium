@@ -25,7 +25,8 @@ from .selection_wire import SelectionReceiver
 class PairedApplication:
     def __init__(self, state, port, extension_id, config_directory, source_origin=None, readiness_key=None,
                  inference_assets=None, inference_manifest=None, *, auth_socket=None, auth_epoch=None, canvas_client=None,
-                 gmail_client_id=None, protected_lease=None, gmail_protected_lease=None, calendar_client_id=None, inbox_client_id=None, pdf_socket=None, texting_channel=None):
+                 gmail_client_id=None, protected_lease=None, gmail_protected_lease=None, calendar_client_id=None,
+                 inbox_client_id=None, pdf_socket=None, texting_channel=None, messages_origin_current=None):
         self.publication = self.service = self.server = self.auth_control = None
         self.auth_cleanup = None
         self._unadopted_auth_socket = None
@@ -43,6 +44,9 @@ class PairedApplication:
             raise RuntimeFault('native-auth-configuration')
         if gmail_protected_lease is not None and (auth_socket is None or gmail_client_id is None
                                                  or not callable(gmail_protected_lease)):
+            raise RuntimeFault('native-auth-configuration')
+        if messages_origin_current is not None and (auth_socket is None or canvas_client is None
+                                                    or not callable(messages_origin_current)):
             raise RuntimeFault('native-auth-configuration')
         server_options = dict(inference)
         if texting_channel is not None:
@@ -77,7 +81,8 @@ class PairedApplication:
                 self.auth_control = CanvasAuthControlService(auth_socket,auth_epoch,canvas_client,broker=self.server.broker,
                     runtime=self.server.runtime, gmail_client_id=gmail_client_id, protected_lease=protected_lease,
                     gmail_protected_lease=gmail_protected_lease, calendar_client_id=calendar_client_id,
-                    inbox_client_id=inbox_client_id, pdf_lease=self._pdf_lease, planning_agent=self.server.agent, texting_channel=texting_channel)
+                    inbox_client_id=inbox_client_id, pdf_lease=self._pdf_lease, planning_agent=self.server.agent,
+                    texting_channel=texting_channel, messages_origin_current=messages_origin_current)
                 self._unadopted_auth_socket = None
                 self.server.canvas_auth = self.auth_control._auth
                 self.server.canvas_assignment_store = self.auth_control._assignment_store
@@ -772,6 +777,21 @@ def _gmail_review_fields(value, *, reviewed):
     _review_text(value['body'], 512, multiline=True)
 
 
+def _professor_origin_fields(value, fields):
+    if 'sms_origin' in value:
+        if 'messages_origin' in value:
+            raise ValueError()
+        fields.add('sms_origin')
+        _sms_review_fields(value['sms_origin'], reviewed=False)
+        if len(value['sms_origin']['body'].encode('utf-8')) > 1024:
+            raise ValueError()
+    elif 'messages_origin' in value:
+        fields.add('messages_origin')
+        origin = value['messages_origin']
+        if type(origin) is not str or not re.fullmatch('[a-f0-9]{32}', origin):
+            raise ValueError()
+
+
 def _gmail_review_result(value, op):
     if op == 'gmail-review':
         _gmail_review_fields(value, reviewed=True)
@@ -1166,11 +1186,8 @@ def _control_request(value, epoch, *, calendar_available=True):
         if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
                 or value.get('human_confirmed') is not True):
             raise ValueError()
-        if op == 'gmail-begin' and 'sms_origin' in value:
-            fields.add('sms_origin')
-            _sms_review_fields(value['sms_origin'], reviewed=False)
-            if len(value['sms_origin']['body'].encode('utf-8')) > 1024:
-                raise ValueError()
+        if op == 'gmail-begin':
+            _professor_origin_fields(value, fields)
         if op == 'calendar-read-primary':
             fields.update(('start', 'end'))
             if 'busy_only' in value:
@@ -1244,11 +1261,7 @@ def _control_request(value, epoch, *, calendar_available=True):
                     or not re.fullmatch('[A-Za-z0-9_-]{32}', value['connection_id'])):
                 raise ValueError()
             _gmail_review_fields(value.get('draft'), reviewed=False)
-            if 'sms_origin' in value:
-                fields.add('sms_origin')
-                _sms_review_fields(value['sms_origin'], reviewed=False)
-                if len(value['sms_origin']['body'].encode('utf-8')) > 1024:
-                    raise ValueError()
+            _professor_origin_fields(value, fields)
         elif op == 'gmail-send':
             fields.update(('review', 'human_confirmed'))
             if value.get('human_confirmed') is not True:
@@ -1290,11 +1303,8 @@ def _control_request(value, epoch, *, calendar_available=True):
                 or type(value.get('ticket')) is not str
                 or not re.fullmatch('[a-f0-9]{32}', value['ticket'])):
             raise ValueError()
-        if op in ('discover-courses', 'discover-syllabus', 'discover-calendar', 'inspect-syllabus-file') and 'sms_origin' in value:
-            fields.add('sms_origin')
-            _sms_review_fields(value['sms_origin'], reviewed=False)
-            if len(value['sms_origin']['body'].encode('utf-8')) > 1024:
-                raise ValueError()
+        if op in ('discover-courses', 'discover-syllabus', 'discover-calendar', 'inspect-syllabus-file'):
+            _professor_origin_fields(value, fields)
         if op == 'tutor':
             purpose_flag = ('confirm_planning_preview' if 'confirm_planning_preview' in value
                             else 'confirm_local_tutoring')
@@ -2108,7 +2118,7 @@ class CanvasAuthControlService:
     def __init__(self, sock, epoch, client, *, broker=None, runtime=None, gmail_client_id=None,
                  _auth_factory=CanvasPublicAuthorization, _gmail_factory=None, protected_lease=None,
                  gmail_protected_lease=None, calendar_client_id=None, _calendar_factory=None, inbox_client_id=None, _inbox_factory=None,
-                 pdf_lease=None, planning_agent=None, texting_channel=None):
+                 pdf_lease=None, planning_agent=None, texting_channel=None, messages_origin_current=None):
         _control_socket(sock,epoch,client, gmail_only=gmail_client_id is not None or calendar_client_id is not None or inbox_client_id is not None or texting_channel is not None)
         self._socket,self._epoch,self._client = sock,epoch,client
         self._pdf_lease=pdf_lease
@@ -2158,6 +2168,7 @@ class CanvasAuthControlService:
         self._assignment_candidate = None
         self._planning_agent = planning_agent
         self._texting_channel = texting_channel
+        self._messages_origin_current = messages_origin_current
         self._sms_review = None
         self._tutor_pending = None
         self._tutor_seen = set()
@@ -2238,7 +2249,7 @@ class CanvasAuthControlService:
             if result is not None and request['op']=='inspect-syllabus-file' and self._pdf_lease is not None:
                 self._pdf_review=(time.monotonic()+120,request['user_id'],request['connection_id'],
                                   request['generation'],dict(result,destination=dict(result['destination'])),
-                                  request.get('sms_origin'))
+                                  {key: request[key] for key in ('sms_origin', 'messages_origin') if key in request})
         if result is None:
             self._reply(request, reason='operation-refused')
         else:
@@ -2409,7 +2420,7 @@ class CanvasAuthControlService:
                 review=self._pdf_review
                 self._pdf_review=None
             if self._pdf_lease is None or review is None:raise ValueError()
-            expiry,user,connection,generation,metadata,sms_origin=review
+            expiry,user,connection,generation,metadata,review_origin=review
             if ((user,connection,generation,metadata['course_id'],metadata['file_id'],metadata['source_sha256']) !=
                     tuple(request[k] for k in ('user_id','connection_id','generation','course_id','file_id','metadata_sha256'))):
                 raise ValueError()
@@ -2423,7 +2434,7 @@ class CanvasAuthControlService:
                 state=self._auth.snapshot()
                 return (state['phase']=='connected' and state['origin']==approval['origin'] and
                         (state['user_id'],state['connection_id'],state['generation'])==(user,connection,generation)
-                        and self._sms_origin_current(sms_origin))
+                        and self._professor_origin_current(review_origin))
 
             source=(approval['origin'],user,connection,generation,DOWNLOAD_SCOPE,download_path(approval['course_id'],approval['file_id']),
                     'local-syllabus-file-bytes',approval['metadata_sha256'],metadata['declared_size'])
@@ -2506,7 +2517,7 @@ class CanvasAuthControlService:
                     and (scope, path) in approved
                     and (actual_origin, actual_user, actual_connection, actual_generation, actual_purpose)
                     == (origin, user, connection, generation, purpose)
-                    and self._sms_origin_current(request.get('sms_origin')))
+                    and self._professor_origin_current(request))
 
         try:
             try:
@@ -2728,14 +2739,12 @@ class CanvasAuthControlService:
                 return {'status': 'gmail-refused'}
             return {'status': 'outcome-unknown'}
         binding = {key: request[key] for key in ('generation', 'connection_id', 'user_id')}
-        sms_origin = request.get('sms_origin')
-
         def source_current():
             state = self._auth.snapshot()
             if (self._stop.is_set() or self._auth_quiesced or state['phase'] != 'connected'
                     or any(state[key] != value for key, value in binding.items())):
                 return False
-            return self._sms_origin_current(sms_origin)
+            return self._professor_origin_current(request)
 
         if request['op'] == 'gmail-recorded-outcome':
             result = service.recorded_outcome(source_current=source_current, **request['draft'])
@@ -2745,6 +2754,16 @@ class CanvasAuthControlService:
             return packet
 
         return service.prepare(source_current=source_current, **request['draft'])
+
+    def _professor_origin_current(self, request):
+        if 'messages_origin' in request:
+            if 'sms_origin' in request or self._messages_origin_current is None:
+                return False
+            try:
+                return self._messages_origin_current(request['messages_origin']) is True
+            except Exception:
+                return False
+        return self._sms_origin_current(request.get('sms_origin'))
 
     def _sms_origin_current(self, sms_origin):
         if sms_origin is None:
@@ -2791,7 +2810,7 @@ class CanvasAuthControlService:
                 if op != 'gmail-status':
                     raise ValueError()
                 return dict(profile='gmail-desktop-control-v1', generation=0, phase='unconfigured', email=None)
-            if op == 'gmail-begin' and not self._sms_origin_current(request.get('sms_origin')):
+            if op == 'gmail-begin' and not self._professor_origin_current(request):
                 raise ValueError()
             status = self._gmail.status()
             if op == 'gmail-activity':
@@ -2810,10 +2829,10 @@ class CanvasAuthControlService:
                 if op == 'gmail-begin':
                     if status['phase'] not in ('disconnected', 'consent-declined'):
                         raise ValueError()
-                    sms_origin = request.get('sms_origin')
+                    bound_origin = 'sms_origin' in request or 'messages_origin' in request
                     self._gmail_listener = GmailLoopback(
                         self._gmail, human_confirmed=True,
-                        source_current=(lambda: self._sms_origin_current(sms_origin)) if sms_origin else None)
+                        source_current=(lambda: self._professor_origin_current(request)) if bound_origin else None)
                     result['authorization_url'] = self._gmail_listener.request['authorization_url']
                 else:
                     self._cancel_gmail_review(sender_changed=True)

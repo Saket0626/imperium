@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import stat
 import threading
@@ -49,6 +50,7 @@ class MessagesProfessorReview:
     """Original wording and the live authorization check for the local workflow."""
 
     event: MessagesEvent
+    token: str
     source_current: Callable[[], bool]
 
 
@@ -88,7 +90,7 @@ class MessagesConversation:
         self._turn = threading.Lock()
         self._grant = None
         self._professor_review = None
-        self._professor_claimed = False
+        self._professor_token = None
         self._route_key = self._digest([route.assistant, route.conversation, route.participant])
         with closing(sqlite3.connect(database)) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -142,13 +144,24 @@ class MessagesConversation:
 
     def _retire_professor_review(self):
         self._professor_review = None
-        self._professor_claimed = False
+        self._professor_token = None
+
+    def professor_origin_current(self, token):
+        """Validate a claimed handoff for a trusted local controller."""
+        with self._turn:
+            pending = self._professor_review
+            if pending is None or type(token) is not str or token != self._professor_token:
+                return False
+            if self._current_grant() != pending[1]:
+                self._retire_professor_review()
+                return False
+            return True
 
     def claim_professor_review(self, route, identifier):
         """Claim a single local review. The returned check fences later source reads."""
         with self._turn:
             pending = self._professor_review
-            if (pending is None or self._professor_claimed or type(route) is not MessagesRoute
+            if (pending is None or self._professor_token is not None or type(route) is not MessagesRoute
                     or route != self._route or type(identifier) is not str
                     or identifier != pending[0].identifier):
                 return None
@@ -156,18 +169,9 @@ class MessagesConversation:
             if self._current_grant() != grant:
                 self._retire_professor_review()
                 return None
-            self._professor_claimed = True
-
-        def current():
-            with self._turn:
-                if self._professor_review is not pending:
-                    return False
-                if self._current_grant() != grant:
-                    self._retire_professor_review()
-                    return False
-                return True
-
-        return MessagesProfessorReview(event, current)
+            token = secrets.token_hex(16)
+            self._professor_token = token
+        return MessagesProfessorReview(event, token, lambda: self.professor_origin_current(token))
 
     def receive(self, event):
         if (type(event) is not MessagesEvent or type(event.route) is not MessagesRoute or event.route != self._route
@@ -222,5 +226,4 @@ class MessagesConversation:
             disposition = self._finish(event, "accepted")
             if professor and disposition == "accepted":
                 self._professor_review = (event, grant)
-                self._professor_claimed = False
             return disposition
