@@ -5468,7 +5468,8 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
             if (!current()) return;
             if (!matched) {
               retireProfessorLookup();
-              addNote("This SMS is no longer available for the Canvas lookup.");
+              addNote(smsOrigin.messagesOrigin ? "This Apple Messages request is no longer available for the Canvas lookup." :
+                "This SMS is no longer available for the Canvas lookup.");
               return;
             }
           }
