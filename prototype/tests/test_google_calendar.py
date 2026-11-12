@@ -273,6 +273,31 @@ class GoogleCalendarTests(unittest.TestCase):
                              {'submission': 'outcome-unknown', 'delivery': 'unconfirmed'})
         self.assertEqual(len(submissions), 2)
 
+    def test_corrected_calendar_request_reads_only_the_new_window_and_old_approval_stays_retired(self):
+        worker, _, _, _, read = self.messages_calendar_fixture()
+        self.assertEqual(worker.receive('start'), 'accepted')
+        previous = worker.pending_calendar_request()
+        self.assertEqual(worker.receive('correct'), 'accepted')
+        corrected = worker.pending_calendar_request()
+        self.assertEqual(corrected['day'], '2030-03-11')
+        with self.assertRaises(CanvasControlFault):
+            read(previous['token'])
+        self.assertEqual(self.calls, [])
+        status = self.channel.request('calendar-status')
+        start, end = '2030-03-11T05:00:00Z', '2030-03-12T05:00:00Z'
+        self.payload = dict(kind='calendar#events', timeZone='America/Chicago', items=[])
+        self.channel.request('calendar-read-primary', generation=status['generation'], human_confirmed=True,
+                             start=start, end=end, messages_calendar_token=corrected['token'],
+                             messages_calendar_zone='America/Chicago')
+        _, url, _, _ = self.calls[0]
+        query = parse_qs(urlsplit(url).query)
+        self.assertEqual((query['timeMin'], query['timeMax']), ([start], [end]))
+        self.assertEqual(worker.receive('cancel'), 'accepted')
+        self.assertEqual(worker.pending_calendar_request(), {'status': 'unavailable'})
+        with self.assertRaises(CanvasControlFault):
+            read(previous['token'])
+        self.assertEqual(len(self.calls), 1)
+
     def test_calendar_reply_refuses_supersession_and_stop_at_dispatch(self):
         worker, _, submissions, before_submit, read = self.messages_calendar_fixture()
         del self.payload['nextPageToken']
