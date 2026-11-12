@@ -370,12 +370,16 @@ class GoogleWorkspaceAuthorization(_GoogleDesktopAuthorization):
     _callback_path = '/workspace/oauth/callback'
     _allow_expired_reconnect = True
 
-    def __init__(self, client_id, *, purposes, expected_subject=None, **options):
+    @staticmethod
+    def purpose_scopes():
         from .gmail_inbox import METADATA_SCOPE
         from .google_calendar import OWNED_EVENT_SCOPE
 
-        supported = {'gmail-inbox': METADATA_SCOPE, 'gmail-send': SEND_SCOPE,
-                     'calendar-read': OWNED_EVENT_SCOPE}
+        return {'gmail-inbox': METADATA_SCOPE, 'gmail-send': SEND_SCOPE,
+                'calendar-read': OWNED_EVENT_SCOPE}
+
+    def __init__(self, client_id, *, purposes, expected_subject=None, **options):
+        supported = self.purpose_scopes()
         if (type(purposes) is not tuple or not purposes
                 or any(type(purpose) is not str or purpose not in supported for purpose in purposes)
                 or len(set(purposes)) != len(purposes)

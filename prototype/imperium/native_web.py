@@ -845,6 +845,7 @@ class GmailProtectedItemChannel(CanvasProtectedItemChannel):
 
 
 CANVAS_PROTECTED_OPERATIONS = frozenset(('retain-refresh', 'resume-refresh', 'forget-refresh'))
+WORKSPACE_OPERATIONS = frozenset(('workspace-status', 'workspace-begin', 'workspace-disconnect'))
 CALENDAR_CONNECTION_OPERATIONS = frozenset(('calendar-status', 'calendar-begin', 'calendar-disconnect'))
 CALENDAR_DATE_EXCLUSION = 'calendar-plan-date-exclusion'
 CALENDAR_OPERATIONS = CALENDAR_CONNECTION_OPERATIONS | {'calendar-read-primary', CALENDAR_DATE_EXCLUSION}
@@ -987,7 +988,7 @@ def _gmail_control_result(value, op):
     return _google_control_result(value, op, purpose='gmail')
 
 
-def _google_control_result(value, op, *, purpose):
+def _google_control_result(value, op, *, purpose, workspace_scopes=None):
     from .gmail_authorization import ISSUER, SCOPES, _CLIENT_ID
     from .source_contacts import _address
 
@@ -1031,7 +1032,7 @@ def _google_control_result(value, op, *, purpose):
                 or not _CLIENT_ID.fullmatch(query['client_id'])
                 or not re.fullmatch(rf'http://127[.]0[.]0[.]1:[0-9]{{4,5}}/{callback}/oauth/callback', query['redirect_uri'])
                 or not 1024 <= urlsplit(query['redirect_uri']).port <= 65535
-                or query['response_type'] != 'code' or query['scope'].split() != list(SCOPES)
+                or query['response_type'] != 'code' or query['scope'].split() != list(workspace_scopes or SCOPES)
                 or query['code_challenge_method'] != 'S256' or (retain_refresh and query['access_type'] != 'offline')
                 or query['prompt'] != 'select_account consent'
                 or not re.fullmatch('[A-Za-z0-9_-]{43}', query['state'])
@@ -1359,7 +1360,13 @@ def _control_request(value, epoch, *, calendar_available=True):
         raise ValueError()
     fields = {'profile','epoch','id','op'}
     op = value['op']
-    if op == 'lead-review-status':
+    if op in WORKSPACE_OPERATIONS:
+        if op != 'workspace-status':
+            fields.update(('generation', 'human_confirmed'))
+            if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63 - 1
+                    or value.get('human_confirmed') is not True):
+                raise ValueError()
+    elif op == 'lead-review-status':
         pass
     elif op == 'lead-review-confirm':
         fields.update(('review', 'human_confirmed'))
@@ -1832,6 +1839,26 @@ def _lead_review(value):
 
 def _control_result(value, op, client):
     if type(value) is not dict: raise ValueError()
+    if op in WORKSPACE_OPERATIONS:
+        from .gmail_authorization import GoogleWorkspaceAuthorization
+
+        packet = dict(value)
+        purposes = packet.pop('granted_purposes')
+        if (type(purposes) is not list or any(type(item) is not str for item in purposes)
+                or len(set(purposes)) != len(purposes)
+                or any(item not in GoogleWorkspaceAuthorization.purpose_scopes() for item in purposes)
+                or bool(purposes) != (packet.get('phase') == 'connected')):
+            raise ValueError()
+        scopes = None
+        if op == 'workspace-begin':
+            scopes = packet.pop('requested_scopes')
+            supported = GoogleWorkspaceAuthorization.purpose_scopes().values()
+            from .gmail_authorization import EMAIL_SCOPE
+            if (type(scopes) is not list or not 3 <= len(scopes) <= 5 or scopes[:2] != ['openid', EMAIL_SCOPE]
+                    or any(item not in supported for item in scopes[2:]) or len(set(scopes)) != len(scopes)):
+                raise ValueError()
+        _google_control_result(packet, op, purpose='workspace', workspace_scopes=scopes)
+        return value
     if op == 'lead-review-status':
         if set(value) != {'review'}:
             raise ValueError()
@@ -2518,8 +2545,13 @@ class CanvasAuthControlService:
                  gmail_protected_lease=None, calendar_client_id=None, _calendar_factory=None, inbox_client_id=None, _inbox_factory=None,
                  pdf_lease=None, planning_agent=None, texting_channel=None, messages_origin_current=None,
                  messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None,
-                 messages_professor_release=None, messages_calendar_request=None, messages_voice_consent=None, messages_calendar_worker=None):
-        _control_socket(sock,epoch,client, gmail_only=gmail_client_id is not None or calendar_client_id is not None or inbox_client_id is not None or texting_channel is not None
+                 messages_professor_release=None, messages_calendar_request=None, messages_voice_consent=None, messages_calendar_worker=None, workspace_authorization=None):
+        from .gmail_authorization import GoogleWorkspaceAuthorization
+        if workspace_authorization is not None and type(workspace_authorization) is not GoogleWorkspaceAuthorization:
+            raise ValueError()
+        self._workspace = workspace_authorization
+        self._workspace_listener = None
+        _control_socket(sock,epoch,client, gmail_only=workspace_authorization is not None or gmail_client_id is not None or calendar_client_id is not None or inbox_client_id is not None or texting_channel is not None
                         or messages_route_control is not None or lead_review_control is not None)
         self._socket,self._epoch,self._client = sock,epoch,client
         self._pdf_lease=pdf_lease
@@ -3270,6 +3302,35 @@ class CanvasAuthControlService:
         if listener is not None:
             listener.close()
 
+    def _workspace_operation(self, request):
+        from .gmail_authorization import GoogleWorkspaceLoopback
+
+        with self._close_lock:
+            authorization = self._workspace
+            if self._closed_once or self._auth_quiesced or authorization is None:
+                raise ValueError()
+            status = authorization.status()
+            op = request['op']
+            extra = {}
+            if op != 'workspace-status':
+                if request['generation'] != status['generation']:
+                    raise ValueError()
+                if op == 'workspace-begin':
+                    if status['phase'] not in ('disconnected', 'consent-declined', 'expired'):
+                        raise ValueError()
+                    self._close_reader('workspace')
+                    self._workspace_listener = GoogleWorkspaceLoopback(authorization, human_confirmed=True)
+                    extra = dict(authorization_url=self._workspace_listener.request['authorization_url'],
+                                 requested_scopes=list(authorization._scopes))
+                else:
+                    authorization.disconnect()
+            status = authorization.status()
+            if status['phase'] not in ('awaiting-consent', 'exchanging'):
+                self._close_reader('workspace')
+            return dict(profile='workspace-desktop-control-v1', **extra,
+                        generation=status['generation'], phase=status['phase'], email=status['email'],
+                        granted_purposes=list(status['granted_purposes']))
+
     def _reader_operation(self, request, purpose):
         op = request['op']
         authorization = self._calendar if purpose == 'calendar' else self._inbox
@@ -3572,7 +3633,7 @@ class CanvasAuthControlService:
                         self._retire_assignment()
                         self._assignment_continuation = None
                     busy = self._worker is not None and self._worker.is_alive()
-                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
+                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | WORKSPACE_OPERATIONS | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
                     self._reply(request, reason='operation-refused')
                     continue
                 transport = self._auth.cleanup_status()['transport'] if self._auth is not None else None
@@ -3718,6 +3779,11 @@ class CanvasAuthControlService:
                     continue
                 if op == 'gmail-cancel':
                     try: result = self._gmail_review_operation(request)
+                    except Exception: self._reply(request, reason='operation-refused')
+                    else: self._reply(request, result)
+                    continue
+                if op in WORKSPACE_OPERATIONS:
+                    try: result = self._workspace_operation(request)
                     except Exception: self._reply(request, reason='operation-refused')
                     else: self._reply(request, result)
                     continue
@@ -3907,6 +3973,9 @@ class CanvasAuthControlService:
                 if self._inbox is not None:
                     self._inbox.disconnect()
                     self._close_reader('inbox')
+                if self._workspace is not None:
+                    self._workspace.disconnect()
+                    self._close_reader('workspace')
                 if self._calendar is not None:
                     self._calendar.disconnect()
                     self._close_reader('calendar')
@@ -3940,6 +4009,9 @@ class CanvasAuthControlService:
                     if self._inbox is not None:
                         self._inbox.disconnect()
                         self._close_reader('inbox')
+                    if self._workspace is not None:
+                        self._workspace.disconnect()
+                        self._close_reader('workspace')
                     if self._calendar is not None:
                         self._calendar.disconnect()
                         self._close_reader('calendar')

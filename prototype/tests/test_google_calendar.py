@@ -66,6 +66,36 @@ class GoogleCalendarTests(unittest.TestCase):
                            generation=begin['generation'])
         return begin['generation']
 
+    def test_owned_workspace_consent_reports_partial_grants_and_disconnects(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES
+
+        auth = GoogleWorkspaceAuthorization(CLIENT, purposes=('gmail-send', 'calendar-read'),
+                                            connect=self.connect)
+        self.google.token['scope'] = ' '.join((*SCOPES[:2], OWNED_EVENT_SCOPE))
+        left, right = socket.socketpair()
+        service = CanvasAuthControlService(left, 'a'*32, None, workspace_authorization=auth)
+        client = CanvasAuthControlClient(right, 'a'*32, None, gmail_only=True)
+        self.addCleanup(service.close)
+        self.addCleanup(client.close)
+        self.assertEqual(client.request('workspace-status')['phase'], 'disconnected')
+        begin = client.request('workspace-begin', generation=0, human_confirmed=True)
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        redirect = urlsplit(query['redirect_uri'][0])
+        target = redirect.path + '?' + urlencode(dict(state=query['state'][0], code='synthetic'))
+        with closing(HTTPConnection(redirect.hostname, redirect.port, timeout=3)) as connection:
+            connection.request('GET', target)
+            with closing(connection.getresponse()) as response:
+                self.assertEqual(response.status, 200)
+                response.read()
+        status = client.request('workspace-status')
+        self.assertEqual(status['granted_purposes'], ['calendar-read'])
+        self.assertEqual(self.calls, [])
+        with self.assertRaises(CanvasControlFault):
+            client.request('workspace-disconnect', generation=0, human_confirmed=True)
+        disconnected = client.request('workspace-disconnect', generation=status['generation'], human_confirmed=True)
+        self.assertEqual(disconnected['phase'], 'disconnected')
+        self.assertEqual(disconnected['granted_purposes'], [])
+
     def test_workspace_calendar_read_uses_only_the_granted_current_purpose(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
         from imperium.google_calendar import GoogleCalendarFault
