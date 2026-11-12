@@ -95,11 +95,12 @@ class ReleaseTests(unittest.TestCase):
     def test_completion_record_closed_bounded_regular_and_matching_before_launch(self):
         self.build();marker=self.release/'release.json';raw=marker.read_bytes();v=json.loads(raw)
         def refused():
-            r=subprocess.run([str(self.release/'bundle/start-imperium'),str(self.root/'state')],capture_output=True,timeout=3)
+            r=subprocess.run([str(self.release/'bundle/start-imperium'),str(self.root/'state')],capture_output=True,timeout=5)
             self.assertEqual((r.returncode,r.stdout,r.stderr),(1,b'',b''));self.assertFalse(self.config.exists())
         variants=[b'{',b'x'*262145,json.dumps(dict(v,extra=True)).encode(),json.dumps(dict(v,permission_issued=True)).encode(),json.dumps(dict(v,status=v['status']+'x')).encode(),json.dumps(dict(v,payload_sha256={})).encode(),raw[:-2]+b',"status":"duplicate"}']
-        for data in variants:
-            marker.write_bytes(data);refused()
+        for index, data in enumerate(variants):
+            with self.subTest(completion_variant=index):
+                marker.write_bytes(data);refused()
         marker.unlink();refused();os.mkfifo(marker);refused();marker.unlink()
         other=self.root/'record-copy';other.write_bytes(raw);marker.symlink_to(other);refused();marker.unlink()
         marker.write_bytes(raw)

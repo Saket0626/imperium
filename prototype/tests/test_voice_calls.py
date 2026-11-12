@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from imperium.speech_output import SpeechClip
 from imperium.speech_session import SpeechSession
-from imperium.voice_calls import RenderedVoiceDelivery, VoiceCalls, VoiceEvent, VoiceGrant, VoiceRoute
+from imperium.voice_calls import RenderedVoiceDelivery, VoiceCalls, VoiceEvent, VoiceGrant, VoiceMedia, VoiceRoute
 
 
 class VoiceCallTests(unittest.TestCase):
@@ -31,7 +31,7 @@ class VoiceCallTests(unittest.TestCase):
         self.events = {}
         self.turns = []
 
-    def worker(self, business_handler=None, deliver=None):
+    def worker(self, business_handler=None, deliver=None, media=None):
         def authorized(account, caller, call):
             if (account, caller, call) in self.proved_calls:
                 return self.grants.get((account, caller))
@@ -52,7 +52,8 @@ class VoiceCallTests(unittest.TestCase):
             verify=self.events.get,
             authorized=authorized,
             handlers={self.personal: respond, self.business: business_handler or respond},
-            deliver=deliver or transport,
+            deliver=(deliver or transport) if media is None else None,
+            media=media,
             clock=lambda: self.now,
         )
         return self.worker_under_test
@@ -185,6 +186,120 @@ class VoiceCallTests(unittest.TestCase):
         self.assertEqual(self.send(self.business, "turn", 2, "stale turn"), "refused")
         self.assertEqual(self.send(self.business, "turn", 3, "fresh reply"), "handled")
         self.assertEqual(submitted, ["fresh reply"])
+
+    def test_incomplete_media_adapter_refuses_before_creating_the_journal(self):
+        with self.assertRaisesRegex(ValueError, "invalid voice media adapter"):
+            self.worker(media=object())
+        self.assertFalse(self.database.exists())
+
+    def test_media_interrupt_stops_only_the_exact_call_through_the_submitted_turn(self):
+        clip = SpeechClip(b"synthetic-audio", "audio/wav", "Samantha")
+        playing = set()
+        stopped = []
+
+        def submit(media, audio, current):
+            self.assertEqual(audio, clip)
+            self.assertTrue(current())
+            playing.add(media)
+            return True
+
+        def stop(media):
+            stopped.append(media)
+            scope = media.route, media.call, media.call_started
+            playing.difference_update({
+                item for item in playing
+                if (item.route, item.call, item.call_started) == scope and item.sequence <= media.sequence
+            })
+            return True
+
+        adapter = RenderedVoiceDelivery(
+            sessions={route: SpeechSession(lambda *_args, **_kwargs: clip)
+                      for route in (self.personal, self.business)},
+            submit=submit, stop_through=stop,
+        )
+        self.worker(media=adapter)
+        for route in (self.personal, self.business):
+            self.assertEqual(self.send(route, "start", 0), "admitted")
+            self.assertEqual(self.send(route, "turn", 1, "reply"), "handled")
+        self.proved_calls.add((self.business.account, self.business.caller, "other-call"))
+        self.assertEqual(self.send(self.business, "start", 0, call="other-call"), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "other reply", call="other-call"), "handled")
+        self.assertEqual(self.send(self.business, "turn", 2, "newer reply"), "handled")
+        self.assertEqual(self.send(self.business, "interrupt", 3), "interrupted")
+        self.assertEqual(self.send(self.business, "interrupt", 3), "refused")
+        self.assertEqual(stopped, [VoiceMedia(self.business, "same-call", self.started, 2)])
+        self.assertEqual(playing, {
+            VoiceMedia(self.personal, "same-call", self.started, 1),
+            VoiceMedia(self.business, "other-call", self.started, 1),
+        })
+        self.assertEqual(self.send(self.business, "turn", 4, "fresh reply"), "handled")
+        self.assertEqual(len(playing), 3)
+
+    def test_media_interrupt_fences_submission_racing_provider_stop(self):
+        stopped = []
+        played = []
+        test = self
+
+        class MediaAdapter:
+            def deliver(self, media, reply, current):
+                test.assertTrue(current())
+                test.assertEqual(test.send(media.route, "interrupt", 2), "interrupted")
+                if media not in stopped:
+                    played.append(media)
+                    return True
+                return False
+
+            def stop_through(self, media):
+                stopped.append(media)
+                return True
+
+        self.worker(media=MediaAdapter())
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "reply"), "refused")
+        self.assertEqual(played, [])
+        self.assertEqual(stopped, [VoiceMedia(self.business, "same-call", self.started, 1)])
+
+    def test_completed_stop_does_not_clear_the_target_of_a_newer_submission(self):
+        stopped = []
+        test = self
+
+        class MediaAdapter:
+            def deliver(self, media, reply, current):
+                return current()
+
+            def stop_through(self, media):
+                stopped.append(media.sequence)
+                if media.sequence == 1:
+                    test.assertEqual(test.send(test.business, "turn", 3, "later"), "handled")
+                return True
+
+        self.worker(media=MediaAdapter())
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "reply"), "handled")
+        self.assertEqual(self.send(self.business, "interrupt", 2), "interrupted")
+        self.assertEqual(self.send(self.business, "interrupt", 4), "interrupted")
+        self.assertEqual(stopped, [1, 3])
+
+    def test_media_stop_uncertainty_is_distinct_and_can_be_rechecked_by_fresh_interrupt(self):
+        calls = []
+
+        class MediaAdapter:
+            def deliver(self, media, reply, current):
+                return current()
+
+            def stop_through(self, media):
+                calls.append(media)
+                if len(calls) == 1:
+                    raise TimeoutError()
+                return True
+
+        self.worker(media=MediaAdapter())
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "reply"), "handled")
+        self.assertEqual(self.send(self.business, "interrupt", 2), "stop-unknown")
+        self.assertEqual(self.send(self.business, "interrupt", 2), "refused")
+        self.assertEqual(self.send(self.business, "interrupt", 3), "interrupted")
+        self.assertEqual(calls, [VoiceMedia(self.business, "same-call", self.started, 1)] * 2)
 
     def test_transport_timeout_consumes_the_turn_without_retry(self):
         attempts = []

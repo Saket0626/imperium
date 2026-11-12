@@ -20,10 +20,12 @@ the automatic grant require a one-use review when the role permits review.
 The configured adapter must compare the record version and recheck the grant
 before writing. No live CRM adapter is configured.
 
+## Voice interruptions
+
 A verified voice interrupt invalidates pending audio from the current turn
-on the worker that owns the call. A fresh turn can proceed after the old
-one returns. Cancellation after provider submission depends on the media
-adapter and is pending.
+on the worker that owns the call. A media adapter can also stop submitted
+audio through the exact call and turn sequence while preserving newer
+audio. The live media adapter remains pending.
 
 ## Apple Messages conversation
 

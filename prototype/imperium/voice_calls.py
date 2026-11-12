@@ -45,12 +45,21 @@ class VoiceEvent:
     transcript: str = ""
 
 
+@dataclass(frozen=True)
+class VoiceMedia:
+    route: VoiceRoute
+    call: str
+    call_started: int
+    sequence: int
+
+
 @dataclass
 class _Call:
     grant: VoiceGrant
     sequence: int
     expires: int
     busy: bool = False
+    media: VoiceMedia | None = None
 
 
 class VoiceCalls:
@@ -62,16 +71,26 @@ class VoiceCalls:
     before authorization-sensitive work and audio release, respectively. The
     journal reserves call IDs across restarts without storing transcripts.
     A verified interrupt on this worker invalidates the in-flight turn's
-    fence. The transport owns cancellation of any audio already submitted.
+    fence. A media adapter can additionally stop the exact playback stream
+    through a turn sequence, including submissions racing the interrupt.
+    The media adapter's stop_through operation must atomically stop older
+    playback and refuse late submissions up through the supplied sequence
+    for that exact route, call and start. Newer turns remain eligible.
     The adapter returns True on confirmed submission and False on a confirmed
     refusal. An indeterminate submission consumes the turn without retry.
     """
 
-    def __init__(self, database, *, verify, authorized, handlers, deliver, clock):
+    def __init__(self, database, *, verify, authorized, handlers, clock, deliver=None, media=None):
         self._verify, self._authorized, self._clock = verify, authorized, clock
         self._handlers = dict(handlers)
         self._calls = {}
-        self._deliver = deliver
+        if media is not None:
+            if deliver is not None or not all(callable(getattr(media, operation, None))
+                                              for operation in ("deliver", "stop_through")):
+                raise ValueError("invalid voice media adapter")
+        elif not callable(deliver):
+            raise ValueError("voice delivery is required")
+        self._deliver, self._media = deliver, media
         self._database = Path(database)
         parent = self._database.parent
         info = parent.stat()
@@ -204,12 +223,27 @@ class VoiceCalls:
                     return "refused"
                 if event.kind == "interrupt":
                     call.sequence = event.sequence
-                    return "interrupted" if call.busy else "idle"
-                if call.busy:
-                    return "busy"
-                call.sequence, call.busy = event.sequence, True
+                    media = call.media
+                    if media is None:
+                        return "interrupted" if call.busy else "idle"
+                else:
+                    if call.busy:
+                        return "busy"
+                    call.sequence, call.busy = event.sequence, True
         except sqlite3.Error:
             return "unavailable"
+
+        if event.kind == "interrupt":
+            try:
+                stopped = self._media.stop_through(media)
+            except Exception:
+                return "stop-unknown"
+            if stopped is not True:
+                return "stop-unconfirmed"
+            with self._lock:
+                if call.media == media:
+                    call.media = None
+            return "interrupted"
 
         def current():
             authorized = self._grant(event.account, event.caller, event.call)
@@ -231,7 +265,15 @@ class VoiceCalls:
             if type(reply) is not str or len(reply) > 8000 or not reply.strip():
                 return "unavailable"
             try:
-                outcome = self._deliver(call.grant.route, event.call, event.sequence, reply, current)
+                if self._media is None:
+                    outcome = self._deliver(call.grant.route, event.call, event.sequence, reply, current)
+                else:
+                    media = VoiceMedia(call.grant.route, event.call, event.call_started, event.sequence)
+                    with self._lock:
+                        if self._calls.get(key) is not call or call.sequence != event.sequence:
+                            return "refused"
+                        call.media = media
+                    outcome = self._media.deliver(media, reply, current)
             except Exception:
                 return "outcome-unknown"
             if outcome is True:
@@ -249,18 +291,25 @@ class VoiceCalls:
 class RenderedVoiceDelivery:
     """Render a reply locally and pass the clip only to its exact call transport."""
 
-    def __init__(self, *, sessions, submit):
+    def __init__(self, *, sessions, submit, stop_through=None):
         self._sessions = dict(sessions)
         self._submit = submit
+        self.stop_through = stop_through
 
-    def __call__(self, route, call, sequence, reply, current):
+    def _render(self, route, reply, current):
         session = self._sessions.get(route)
         if session is None or not current():
-            return False
+            return None
         try:
             clip = session.generate(reply)
         except Exception:
-            return False
-        if not current():
-            return False
-        return self._submit(route, call, sequence, clip, current)
+            return None
+        return clip if current() else None
+
+    def __call__(self, route, call, sequence, reply, current):
+        clip = self._render(route, reply, current)
+        return False if clip is None else self._submit(route, call, sequence, clip, current)
+
+    def deliver(self, media, reply, current):
+        clip = self._render(media.route, reply, current)
+        return False if clip is None else self._submit(media, clip, current)
