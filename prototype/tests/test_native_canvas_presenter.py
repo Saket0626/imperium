@@ -36,6 +36,7 @@ class NativeCanvasPresenterTests(unittest.TestCase):
 @property NSArray<NSString *> *listedAccounts;
 @property NSUInteger sent;
 @property NSString *lastOperation, *settledMessage;
+@property NSDictionary *lastFields;
 @end
 @implementation Probe
 - (void)confirmCanvas:(NSDictionary *)status {self.storageMenu=YES;}
@@ -49,7 +50,7 @@ class NativeCanvasPresenterTests(unittest.TestCase):
 - (void)startReviewed {self.started=YES;}
 - (BOOL)openGmailAuthorization:(NSURL *)url {self.openedGoogle=YES;return YES;}
 - (void)presentCanvasURL:(NSURL *)url {self.presented=YES;}
-- (void)sendCanvas:(NSString *)op fields:(NSDictionary *)fields {self.sent++;self.lastOperation=op;}
+- (void)sendCanvas:(NSString *)op fields:(NSDictionary *)fields {self.sent++;self.lastOperation=op;self.lastFields=fields;}
 @end
 @interface LookupWindow : NSObject
 - (NSWindow *)attachedSheet;
@@ -130,7 +131,8 @@ int main(int argc,const char **argv){@autoreleasepool{
         [p cancelCanvasPage];
         if(!resolved || p.sent || p.canvasRequest!=1 || p.canvasPageReply) return 1;
         [p receiveCanvas:v[@"cancelPendingReview"]];
-        return !p.failed && p.sent==1 && [p.lastOperation isEqual:@"gmail-cancel"] ? 0 : 1;
+        return !p.failed && p.sent==1 && [p.lastOperation isEqual:@"gmail-cancel"] &&
+            [p.lastFields isEqual:@{@"review_id":v[@"cancelPendingReview"][@"result"][@"review_id"]}] ? 0 : 1;
     }
     if(v[@"gmailPacket"]) {
         p.canvasOperation=@"gmail-send";

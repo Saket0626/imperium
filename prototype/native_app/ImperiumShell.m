@@ -1536,6 +1536,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSDictionary *canvasDiscoveryPending;
 @property NSDictionary *canvasDraftEvidence;
 @property NSDictionary *gmailDraftForReview;
+@property NSString *gmailSendReviewID;
 @property NSDictionary *smsDraftForReview;
 @property BOOL smsSetupPending;
 @property NSString *gmailAction;
@@ -2232,7 +2233,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.gmailLabelReview=nil;self.gmailLabelName=nil;self.gmailRequestedLabel=nil;
     self.calendarDateReview=nil;self.calendarDatePending=nil;
     self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
-    self.gmailAction=nil;self.gmailConnectSMSOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
+    self.gmailAction=nil;self.gmailConnectSMSOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
     self.canvasButton.enabled=NO;
     self.canvasLabel.stringValue=@"";
     PageReply *page=self.canvasPageReply,*connect=self.canvasConnectReply;
@@ -2470,7 +2471,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         NSWindow *sheet=self.canvasSheet;
         self.canvasSheet=nil;self.gmailDraftForReview=nil;self.canvasRequest=0;
         if(sheet.sheetParent)[sheet.sheetParent endSheet:sheet returnCode:NSModalResponseCancel];
-        [self sendCanvas:@"gmail-cancel" fields:@{}];
+        NSString *reviewID = self.gmailSendReviewID;
+        if (reviewID) [self sendCanvas:@"gmail-cancel" fields:@{@"review_id":reviewID}];
+        else [self canvasSettled:@""];
     }else if(dispatched && self.runtimeURL && !self.failed && !self.quitting){
         self.canvasRequest=0;
         [self sendCanvas:@"tutor-cancel" fields:@{@"ticket":ticket,@"generation":generation}];
@@ -3465,6 +3468,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
 - (void)settleGmailDraft:(NSString *)status message:(NSString *)message receipt:(NSString *)receipt {
     PageReply *pending = self.canvasPageReply;
     self.canvasPageReply = nil;
+    self.gmailSendReviewID = nil;
     [self canvasSettled:message];
     NSMutableDictionary *result = [@{@"profile":@"canvas-gmail-send-result-v1", @"status":status} mutableCopy];
     if (receipt) result[@"receipt"] = receipt;
@@ -3549,10 +3553,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
 }
 - (void)confirmGmailSend:(NSDictionary *)review {
     NSDictionary *draft = self.gmailDraftForReview;
+    NSString *reviewID = review[@"review_id"];
+    if (!canvasPattern(reviewID, @"\\A[a-f0-9]{32}\\z", 32)) {
+        [self settleGmailDraft:@"review-unavailable" message:@"Gmail review unavailable." receipt:nil];
+        return;
+    }
+    self.gmailSendReviewID = reviewID;
     if (!draft || !self.canvasPageReply || !self.window || self.window.attachedSheet ||
         ![review[@"recipient"] isEqual:draft[@"recipient"]] ||
         ![review[@"subject"] isEqual:draft[@"subject"]] || ![review[@"body"] isEqual:draft[@"body"]]) {
-        [self sendCanvas:@"gmail-cancel" fields:@{}];
+        [self sendCanvas:@"gmail-cancel" fields:@{@"review_id":reviewID}];
         return;
     }
     NSAlert *alert = [NSAlert new];
@@ -3571,7 +3581,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         owner.canvasSheet = nil;
         if (response == NSAlertSecondButtonReturn)
             [owner sendCanvas:@"gmail-send" fields:@{@"review":review, @"human_confirmed":@YES}];
-        else [owner sendCanvas:@"gmail-cancel" fields:@{}];
+        else [owner sendCanvas:@"gmail-cancel" fields:@{@"review_id":reviewID}];
     }];
 }
 - (void)confirmCanvasAgendaBriefing:(NSDictionary *)status {

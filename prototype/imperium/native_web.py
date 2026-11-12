@@ -1254,6 +1254,10 @@ def _control_request(value, epoch, *, calendar_available=True):
             if value.get('human_confirmed') is not True:
                 raise ValueError()
             _gmail_review_fields(value.get('review'), reviewed=True)
+        elif op == 'gmail-cancel':
+            fields.add('review_id')
+            if type(value.get('review_id')) is not str or not re.fullmatch('[a-f0-9]{32}', value['review_id']):
+                raise ValueError()
     elif op in CANVAS_PROTECTED_OPERATIONS:
         fields.update(('generation', 'user_id', 'human_confirmed', 'lease_ticket'))
         if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
@@ -2708,7 +2712,7 @@ class CanvasAuthControlService:
         if service is None or self._stop.is_set() or self._auth_quiesced:
             raise ValueError()
         if request['op'] == 'gmail-cancel':
-            service.cancel()
+            service.cancel(review_id=request['review_id'])
             return {'status': 'review-cleared'}
         if request['op'] == 'gmail-send':
             from .gmail_authorization import GmailReviewPreDispatchFault

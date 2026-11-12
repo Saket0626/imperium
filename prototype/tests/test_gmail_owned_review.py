@@ -282,7 +282,7 @@ class OwnedReviewTests(unittest.TestCase):
                                 id=2, owner_generation=0, op='gmail-send', review=review,
                                 human_confirmed=False))
         self.assertEqual(review['sender'], 'student@example.test')
-        self.assertEqual(self.channel.request('gmail-cancel'), {'status': 'review-cleared'})
+        self.assertEqual(self.channel.request('gmail-cancel', review_id=review['review_id']), {'status': 'review-cleared'})
         with self.assertRaises(CanvasControlFault):
             self.channel.request('gmail-send', review=review, human_confirmed=True)
         review = self.channel.request('gmail-review', draft=draft, **binding)
@@ -306,6 +306,8 @@ class OwnedReviewTests(unittest.TestCase):
         current = self.channel.request('gmail-review', draft=dict(draft, body='When are your office hours?'), **binding)
         with self.assertRaises(CanvasControlFault):
             self.channel.request('gmail-send', review=stale, human_confirmed=True)
+        self.assertEqual(self.channel.request('gmail-cancel', review_id=stale['review_id']),
+                         {'status': 'review-cleared'})
         self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
         self.assertEqual(self.channel.request('gmail-send', review=current, human_confirmed=True),
                          {'status': 'gmail-accepted', 'receipt': 'synthetic-id'})

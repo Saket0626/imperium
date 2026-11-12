@@ -499,6 +499,26 @@ class GoogleAuthorizationTests(unittest.TestCase):
             self.assertEqual(self.calls, before)
             self.assertEqual(journal.read_bytes(), original)
 
+    def test_matching_cancel_retires_claimed_review_before_provider_dispatch(self):
+        generation, _, callback = self.begin()
+        self.auth.complete(callback, generation=generation)
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / 'gmail.sqlite3'
+            flow = GmailReviewedSend(self.auth, journal)
+            review = flow.prepare(recipient='teacher@example.test', subject='Homework',
+                                  body='Question', source_current=lambda: True)
+            sender = self.auth.sender
+
+            def cancel_before_dispatch(**kwargs):
+                flow.cancel(review_id=review['review_id'])
+                return sender(**kwargs)
+
+            with patch.object(self.auth, 'sender', side_effect=cancel_before_dispatch):
+                with self.assertRaisesRegex(GmailAuthorizationFault, 'gmail-review-no-longer-current'):
+                    flow.submit(review, human_confirmed=True)
+            self.assertFalse(journal.exists())
+        self.assertFalse(any(entry[0] == 'gmail.googleapis.com' for entry in self.calls))
+
     def test_revoked_source_and_disconnected_sender_invalidate_review(self):
         generation, _, callback = self.begin()
         self.auth.complete(callback, generation=generation)

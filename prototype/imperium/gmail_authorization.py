@@ -517,6 +517,7 @@ class GmailReviewedSend:
         self._clock = clock
         self._lock = Lock()
         self._pending = None
+        self._review_id = None
         self._retired_sender_review = None
         self._generation = 0
 
@@ -561,6 +562,7 @@ class GmailReviewedSend:
         """Trusted caller supplies the recipient from the active native source review."""
         with self._lock:
             self._pending = None
+            self._review_id = None
             self._generation += 1
             generation = self._generation
 
@@ -587,16 +589,20 @@ class GmailReviewedSend:
                 if generation != self._generation or self._authorization.status() != account:
                     raise ValueError()
                 self._pending = (review, account, source_current, self._clock() + 180)
+                self._review_id = review['review_id']
             return dict(review)
         except Exception:
             pass
         raise GmailAuthorizationFault('gmail-review-unavailable')
 
-    def cancel(self, *, sender_changed=False):
+    def cancel(self, *, sender_changed=False, review_id=None):
         with self._lock:
+            if review_id is not None and review_id != self._review_id:
+                return
             if sender_changed and self._pending is not None:
                 self._retired_sender_review = self._review_digest(self._pending[0])
             self._pending = None
+            self._review_id = None
             self._generation += 1
 
     @staticmethod
@@ -631,6 +637,8 @@ class GmailReviewedSend:
 
             provider = self._authorization.sender(generation=account['generation'],
                 subject=account['subject'], source_current=current)
+            if not current():
+                raise GmailReviewPreDispatchFault('gmail-review-no-longer-current')
             message = (review['recipient'], review['subject'], review['body'])
             fingerprint = self._fingerprint(account, message)
         except GmailReviewPreDispatchFault:
