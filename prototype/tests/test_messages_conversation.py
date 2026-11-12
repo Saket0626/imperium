@@ -410,6 +410,26 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.receive(MessagesEvent(self.route, "b", event.text)), "accepted")
         self.assertEqual(len(self.submissions), 2)
 
+    def test_failed_inference_notice_cannot_cross_grant_change_at_dispatch(self):
+        def fail():
+            raise RuntimeError("synthetic model failure")
+
+        self.complete_hook = fail
+        self.dispatch_hook = lambda: setattr(self, "grant", "replacement-grant")
+        event = MessagesEvent(self.route, "failed", "Hello")
+        self.assertEqual(self.worker.receive(event), "refused")
+        self.assertEqual(self.make_worker().receive(event), "duplicate-refused")
+        self.assertEqual(self.submissions, [])
+        self.assertEqual(len(self.prompts), 1)
+
+        self.dispatch_hook = lambda: None
+        calendar = MessagesEvent(self.route, "calendar", "Show my Google Calendar")
+        self.assertEqual(self.worker.receive(calendar), "accepted")
+        self.assertEqual(self.worker.pending_calendar_request()["status"], "review-available")
+        self.assertIn("review this Google Calendar read", self.submissions[0][-1])
+        self.assertEqual(len(self.submissions), 1)
+        self.assertEqual(len(self.prompts), 1)
+
     def test_distinct_routes_and_desktop_keep_separate_context(self):
         other_route = MessagesRoute("imperium", "thread-b", "person-b")
         other_submissions = []
