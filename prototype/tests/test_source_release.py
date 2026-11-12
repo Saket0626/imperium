@@ -130,6 +130,37 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runtime.discord_setup_request('discord-check')
 
+    def test_provider_readiness_distinguishes_missing_and_configured_release_inputs(self):
+        from tools.provider_readiness import inspect_release
+
+        self.build()
+        digest = hashlib.sha256((self.release/'release.json').read_bytes()).hexdigest()
+        absent = inspect_release(self.release, digest)
+        self.assertEqual(absent['canvas'], 'missing-institution-configuration')
+        self.assertEqual(absent['gmail_inbox'], 'missing-inbox-configuration')
+        self.assertEqual(absent['discord'], 'missing-application-configuration')
+        self.assertFalse(absent['live_authorization_verified'])
+
+        release = self.root / 'configured'
+        app = '123456789012345678'
+        source_release.build_source_release(
+            release, self.config, ORIGIN, self.key, discord_application_id=app,
+            discord_oauth_publisher=dict(origin='https://publisher.example.test', callback_path='/discord/callback'),
+            workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
+                                     client_id='123-test.apps.googleusercontent.com',
+                                     purposes=['gmail-inbox', 'calendar-read']))
+        digest = hashlib.sha256((release/'release.json').read_bytes()).hexdigest()
+        configured = inspect_release(release, digest)
+        self.assertEqual(configured['discord'], 'configured')
+        self.assertEqual(configured['gmail_inbox'], 'configured')
+        self.assertEqual(configured['calendar'], 'configured')
+        self.assertEqual(configured['gmail_send'], 'missing-sender-configuration')
+        self.assertFalse(configured['live_authorization_verified'])
+        self.assertNotIn(app, repr(configured))
+        self.assertFalse(self.config.exists())
+        with self.assertRaises((RuntimeFault, ValueError)):
+            inspect_release(release, '0' * 64)
+
     def test_later_development_edits_do_not_change_or_break_snapshot(self):
         source=self.copied_source()
         with patch.object(native_setup,'PROTOTYPE',source):v=self.build()
