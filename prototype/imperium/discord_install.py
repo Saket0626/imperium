@@ -1,16 +1,23 @@
 """Build the reviewed Discord user-app install URL for a publisher application."""
 import json
 import re
+import secrets
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
+from threading import Lock
+import time
 from urllib.parse import urlencode
+
+
+def _snowflake(value):
+    return (type(value) is str and re.fullmatch('[1-9][0-9]{16,19}', value) is not None
+            and int(value) < 2**64)
 
 
 def user_install_url(application_id):
     """Request command installation for the user's account."""
-    if (type(application_id) is not str or not re.fullmatch('[1-9][0-9]{16,19}', application_id)
-            or int(application_id) >= 2**64):
+    if not _snowflake(application_id):
         raise ValueError('Discord publisher application ID')
     return 'https://discord.com/oauth2/authorize?' + urlencode({
         'client_id': application_id,
@@ -52,7 +59,7 @@ def ed25519_verifier(public_key, *, openssl):
 
 
 def verified_user_installation(body, *, timestamp, signature, application_id, expected_user_id,
-                               command_id, verify_signature, now):
+                               command_id, verify_signature, now, setup_code=None):
     """Check one signed Discord command as evidence of a user installation.
 
     The receiver supplies a verifier bound to the configured application's public
@@ -64,8 +71,7 @@ def verified_user_installation(body, *, timestamp, signature, application_id, ex
             or type(signature) is not str or not re.fullmatch('[0-9a-fA-F]{128}', signature)):
         return False
     for identity in (application_id, expected_user_id, command_id):
-        if (type(identity) is not str or not re.fullmatch('[1-9][0-9]{16,19}', identity)
-                or int(identity) >= 2**64):
+        if not _snowflake(identity):
             return False
 
     def unique(pairs):
@@ -87,9 +93,55 @@ def verified_user_installation(body, *, timestamp, signature, application_id, ex
         owners = payload.get('authorizing_integration_owners')
         if type(command) is not dict or command.get('id') != command_id or type(owners) is not dict:
             return False
+        if setup_code is not None and command.get('options') != [
+                {'name': 'setup_code', 'type': 3, 'value': setup_code}]:
+            return False
         member = payload.get('member')
         actor = member.get('user') if type(member) is dict else payload.get('user')
         return (type(actor) is dict and actor.get('id') == expected_user_id
                 and owners.get('1') == expected_user_id)
     except (ValueError, TypeError, RecursionError):
         return False
+
+class DiscordInstallSession:
+    """One in-memory setup attempt for an explicitly selected Discord account."""
+
+    def __init__(self, *, application_id, command_id, public_key, openssl, clock=time.time):
+        if not _snowflake(application_id) or not _snowflake(command_id):
+            raise ValueError('Discord setup application or command')
+        self._application_id = application_id
+        self._command_id = command_id
+        self._verify_signature = ed25519_verifier(public_key, openssl=openssl)
+        self._clock = clock
+        self._lock = Lock()
+        self._pending = None
+
+    def begin(self, expected_user_id):
+        if not _snowflake(expected_user_id):
+            raise ValueError('Discord setup account')
+        attempt = (secrets.token_urlsafe(18), expected_user_id, self._clock() + 300)
+        with self._lock:
+            self._pending = attempt
+        return {'setup_code': attempt[0], 'install_url': user_install_url(self._application_id)}
+
+    def cancel(self):
+        with self._lock:
+            self._pending = None
+
+    def confirm(self, body, *, timestamp, signature):
+        with self._lock:
+            attempt = self._pending
+        if attempt is None:
+            return False
+        code, user, expires = attempt
+        now = self._clock()
+        if now >= expires or not verified_user_installation(
+                body, timestamp=timestamp, signature=signature, application_id=self._application_id,
+                expected_user_id=user, command_id=self._command_id, verify_signature=self._verify_signature,
+                now=now, setup_code=code):
+            return False
+        with self._lock:
+            if self._pending is not attempt or self._clock() >= expires:
+                return False
+            self._pending = None
+            return True

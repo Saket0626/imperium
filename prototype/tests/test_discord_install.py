@@ -60,7 +60,7 @@ class DiscordInstallationEvidenceTests(unittest.TestCase):
         import subprocess
         from tempfile import TemporaryDirectory
 
-        from imperium.discord_install import ed25519_verifier, verified_user_installation
+        from imperium.discord_install import DiscordInstallSession, ed25519_verifier, verified_user_installation
 
         openssl = Path('/opt/homebrew/bin/openssl')
         if not openssl.is_file():
@@ -79,6 +79,18 @@ class DiscordInstallationEvidenceTests(unittest.TestCase):
             public = run('pkey', '-in', str(key), '-pubout', '-outform', 'DER')[-32:]
             data.write_bytes(timestamp.encode() + body)
             signature = run('pkeyutl', '-sign', '-inkey', str(key), '-rawin', '-in', str(data)).hex()
+            session = DiscordInstallSession(application_id=app, command_id=command, public_key=public.hex(),
+                                            openssl=openssl, clock=lambda: int(timestamp))
+            code = session.begin(user)['setup_code']
+            interaction = json.loads(body)
+            interaction['data']['options'] = [{'name': 'setup_code', 'type': 3, 'value': code}]
+            signed_body = json.dumps(interaction).encode()
+            data.write_bytes(timestamp.encode() + signed_body)
+            session_signature = run('pkeyutl', '-sign', '-inkey', str(key), '-rawin', '-in', str(data)).hex()
+            self.assertFalse(session.confirm(signed_body, timestamp=timestamp, signature=signature))
+            self.assertTrue(session.confirm(signed_body, timestamp=timestamp, signature=session_signature))
+            self.assertFalse(session.confirm(signed_body, timestamp=timestamp, signature=session_signature))
+
 
         options = dict(timestamp=timestamp, signature=signature, application_id=app,
                        expected_user_id=user, command_id=command, now=int(timestamp),
@@ -89,3 +101,36 @@ class DiscordInstallationEvidenceTests(unittest.TestCase):
         wrong_key = bytes([public[0] ^ 1]) + public[1:]
         self.assertFalse(verified_user_installation(body, **dict(
             options, verify_signature=ed25519_verifier(wrong_key.hex(), openssl=openssl))))
+
+    def test_setup_session_consumes_only_its_current_signed_code(self):
+        import json
+        from unittest.mock import patch
+
+        from imperium.discord_install import DiscordInstallSession
+
+        app, user, command = ('123456789012345678', '123456789012345679', '123456789012345680')
+        now = [1700000000]
+        with patch('imperium.discord_install.ed25519_verifier', return_value=lambda *_: True):
+            session = DiscordInstallSession(application_id=app, command_id=command,
+                                            public_key='ab' * 32, openssl='/unused',
+                                            clock=lambda: now[0])
+
+        def confirm(code, actor=user):
+            body = json.dumps(dict(application_id=app, type=2, user={'id': actor},
+                                   authorizing_integration_owners={'1': actor},
+                                   data={'id': command, 'options': [
+                                       {'name': 'setup_code', 'type': 3, 'value': code}]})).encode()
+            return session.confirm(body, timestamp=str(now[0]), signature='ab' * 64)
+
+        replaced = session.begin(user)['setup_code']
+        current = session.begin(user)['setup_code']
+        self.assertFalse(confirm(replaced))
+        self.assertFalse(confirm(current, actor=app))
+        self.assertTrue(confirm(current))
+        self.assertFalse(confirm(current))
+        canceled = session.begin(user)['setup_code']
+        session.cancel()
+        self.assertFalse(confirm(canceled))
+        expired = session.begin(user)['setup_code']
+        now[0] += 300
+        self.assertFalse(confirm(expired))
