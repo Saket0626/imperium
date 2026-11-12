@@ -484,6 +484,8 @@ class DiscordOAuthTests(unittest.TestCase):
 
     def test_desktop_and_publisher_exchange_over_verified_loopback_tls(self):
         import hashlib
+        import json
+        from io import BytesIO
         from http.client import HTTPSConnection
         from pathlib import Path
         import ssl
@@ -495,11 +497,12 @@ class DiscordOAuthTests(unittest.TestCase):
         from wsgiref.simple_server import WSGIRequestHandler, make_server
 
         from imperium.discord_install import (
-            DiscordOAuthConnection, DiscordSetupPublisher, begin_publisher_setup, retrieve_setup_receipt,
+            begin_publisher_setup, retrieve_setup_receipt,
         )
 
         from imperium.source_release import build_source_release
         from tools.owned_runtime import OwnedRuntime
+        from tools.discord_publisher import create_app
 
         class QuietHandler(WSGIRequestHandler):
             def log_message(self, *_):
@@ -527,14 +530,42 @@ class DiscordOAuthTests(unittest.TestCase):
             def connect(host, port, *, timeout):
                 return HTTPSConnection(host, port, timeout=timeout, context=client_tls)
 
-            def oauth():
-                return DiscordOAuthConnection(
-                    app, origin + path,
-                    exchange=lambda *_: dict(access_token='synthetic-token', token_type='Bearer',
-                                             scope=' '.join(scopes)),
-                    authorization_info=lambda _: dict(application={'id': app}, user={'id': user}, scopes=scopes))
+            provider_requests = []
 
-            server.set_app(DiscordSetupPublisher(oauth, path))
+            class ProviderResponse(BytesIO):
+                status = 200
+
+                def getheader(self, name):
+                    return 'application/json' if name == 'Content-Type' else None
+
+            class ProviderConnection:
+                def request(self, method, route, *, body, headers):
+                    provider_requests.append((method, route))
+                    if (method, route) == ('POST', '/api/v10/oauth2/token'):
+                        self_payload = dict(access_token='synthetic-token', token_type='Bearer',
+                                            scope=' '.join(scopes))
+                    elif (method, route) == ('GET', '/api/v10/oauth2/@me'):
+                        self_payload = dict(application={'id': app}, user={'id': user}, scopes=scopes)
+                    else:
+                        raise AssertionError('Unexpected Discord API request')
+                    self.response = ProviderResponse(json.dumps(self_payload).encode())
+
+                def getresponse(self):
+                    return self.response
+
+                def close(self):
+                    pass
+
+            def connect_provider(host, *, timeout):
+                self.assertEqual((host, timeout), ('discord.com', 5))
+                return ProviderConnection()
+
+            server.set_app(create_app({
+                'IMPERIUM_DISCORD_APPLICATION_ID': app,
+                'IMPERIUM_DISCORD_PUBLISHER_ORIGIN': origin,
+                'IMPERIUM_DISCORD_CALLBACK_PATH': path,
+                'IMPERIUM_DISCORD_CLIENT_SECRET': 'synthetic-secret',
+            }, connect=connect_provider))
             worker = Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:
@@ -587,6 +618,9 @@ class DiscordOAuthTests(unittest.TestCase):
                         runtime.discord_setup_request('discord-check')
                 finally:
                     runtime.close()
+                self.assertEqual(provider_requests, [
+                    ('POST', '/api/v10/oauth2/token'), ('GET', '/api/v10/oauth2/@me'),
+                ] * 2)
             finally:
                 server.shutdown()
                 worker.join(timeout=3)
