@@ -29,6 +29,8 @@ def probe(assets, manifest, root):
     events = {
         "first-proof": MessagesEvent(route, "first", "Remember the code word is MAPLE. Reply with MAPLE only."),
         "follow-proof": MessagesEvent(route, "follow", "What was my code word? Reply with the word only."),
+        "superseded-proof": MessagesEvent(route, "superseded", "Reply with synthetic marker LANTERN."),
+        "newer-proof": MessagesEvent(route, "newer", "Reply with MAPLE only."),
         "stopped-proof": MessagesEvent(route, "stopped", "Reply with MAPLE only."),
     }
     submissions = []
@@ -79,12 +81,24 @@ def probe(assets, manifest, root):
                 status = control.request("messages-route-status")
                 assert status["latest_reply"] == {"submission": "accepted", "delivery": "delivered"}
                 runtime.stop()
-                assert worker.receive("stopped-proof") == "model-retry"
+                deferred = worker.receive_from_transport("stopped-proof")
+                assert deferred.disposition == "model-retry" and deferred.retry_later
                 assert len(submissions) == 2
                 start_runtime(runtime)
-                assert worker.receive("stopped-proof") == "accepted"
+                recovered = worker.receive_from_transport("stopped-proof")
+                assert recovered.disposition == "accepted" and not recovered.retry_later
                 assert worker.receive("stopped-proof") == "duplicate-accepted"
                 assert len(submissions) == 3
+                runtime.stop()
+                deferred = worker.receive_from_transport("superseded-proof")
+                assert deferred.disposition == "model-retry" and deferred.retry_later
+                start_runtime(runtime)
+                newer = worker.receive_from_transport("newer-proof")
+                assert newer.disposition == "accepted" and not newer.retry_later
+                superseded = worker.receive_from_transport("superseded-proof")
+                assert superseded.disposition == "duplicate-superseded" and not superseded.retry_later
+                assert len(submissions) == 4
+                assert b"LANTERN" not in (state / "messages.sqlite").read_bytes()
                 assert control.request("messages-route-pause", human_confirmed=True)["phase"] == "opted-out"
                 assert worker.receive("first-proof") == "refused"
             finally:
@@ -101,7 +115,7 @@ def main():
     args = parser.parse_args()
     with TemporaryDirectory(prefix="imperium-messages-model-") as directory:
         probe(args.assets, args.manifest, Path(directory).resolve())
-    print("Local model, synthetic Messages follow-up, replay, diagnostics and pause passed.")
+    print("Local model, synthetic Messages follow-up, retry, supersession, diagnostics and pause passed.")
 
 
 if __name__ == "__main__":

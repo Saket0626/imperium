@@ -62,6 +62,12 @@ class MessagesEvent:
 
 
 @dataclass(frozen=True)
+class MessagesIngressResult:
+    disposition: str
+    retry_later: bool
+
+
+@dataclass(frozen=True)
 class MessagesDelivery:
     route: MessagesRoute
     dispatch_id: str
@@ -509,6 +515,15 @@ class MessagesConversation:
         token = secrets.token_hex(16)
         self._professor_token = token
         return MessagesProfessorReview(event, token, lambda: self.professor_origin_current(token))
+
+    def receive_from_transport(self, ingress):
+        """Report whether the owner should redeliver the exact verified event.
+
+        Only a model deferral is retryable. The adapter owns redelivery timing
+        and event storage. This result carries neither identity nor message text.
+        """
+        disposition = self.receive(ingress)
+        return MessagesIngressResult(disposition, disposition == "model-retry")
 
     def receive(self, ingress):
         if self._closed.is_set():

@@ -574,3 +574,20 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.receive(earlier), "refused")
         self.assertEqual(self.worker.receive(earlier), "duplicate-refused")
         self.assertEqual(len(self.submissions), 1)
+
+    def test_transport_retries_deferral_but_never_ambiguous_submission(self):
+        def busy():
+            raise RuntimeFault("model-busy")
+
+        self.complete_hook = busy
+        event = MessagesEvent(self.route, "transport-retry", "Hello")
+        deferred = self.worker.receive_from_transport(event)
+        self.assertEqual((deferred.disposition, deferred.retry_later), ("model-retry", True))
+        self.assertEqual(self.submissions, [])
+        self.complete_hook = lambda: None
+        self.accepted = None
+        uncertain = self.worker.receive_from_transport(event)
+        self.assertEqual((uncertain.disposition, uncertain.retry_later), ("outcome-unknown", False))
+        duplicate = self.make_worker().receive_from_transport(event)
+        self.assertEqual((duplicate.disposition, duplicate.retry_later), ("duplicate-outcome-unknown", False))
+        self.assertEqual(len(self.submissions), 1)
