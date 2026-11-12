@@ -277,11 +277,13 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
             from .messages_conversation import messages_route_digest
             if (not callable(messages_factory) or args.owned_auth_fd is None
                     or any(value is not None for value in (
-                        publisher_client, gmail_client_id, calendar_client_id, inbox_client_id, catalog,
+                        calendar_client_id, inbox_client_id, catalog,
                         texting_factory, sms_pilot_sha256, args.owned_sms_fd,
                         args.owned_storage_fd, args.owned_pdf_fd,
                     ))):
                 raise ValueError('Messages pilot configuration')
+            if (publisher_client is None) != (gmail_client_id is None):
+                raise ValueError('Messages professor pilot configuration')
             messages_digest = messages_route_digest(messages_route)
         if args.owned_storage_fd is not None and (
                 protected_enabled is not True or args.owned_auth_fd is None
@@ -311,7 +313,8 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
                 gmail_only_client_id=gmail_client_id if publisher_client is None or inbox_client_id is not None else None,
                 calendar_client_id=calendar_client_id if publisher_client is None or inbox_client_id is not None else None,
                 inbox_client_id=inbox_client_id, catalog=catalog, sms_enabled=texting_factory is not None,
-                sms_pilot_sha256=sms_pilot_sha256, messages_digest=messages_digest)
+                sms_pilot_sha256=sms_pilot_sha256, messages_digest=messages_digest,
+                messages_professor_client_id=gmail_client_id if messages_digest and publisher_client is not None else None)
             if catalog is None and client != publisher_client: raise ValueError('publisher mismatch')
             options.update(auth_socket=auth_socket,auth_epoch=epoch,canvas_client=client, gmail_client_id=gmail_client_id, calendar_client_id=calendar_client_id, inbox_client_id=inbox_client_id)
         if messages_digest is not None:
@@ -2353,7 +2356,7 @@ def serve_sms_pilot_mailbox_once(mailbox, raw_binding, expected_sha256, *, creat
         serve_sms_pilot_transport(relay, raw_binding, expected_sha256, create=create)
 
 
-def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_client_id=None, inbox_client_id=None, catalog=None, sms_enabled=False, sms_pilot_sha256=None, messages_digest=None):
+def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_client_id=None, inbox_client_id=None, catalog=None, sms_enabled=False, sms_pilot_sha256=None, messages_digest=None, messages_professor_client_id=None):
     """Bounded private launch metadata, never argv/env or a renderer setting."""
     try:
         if (type(sock) is not socket.socket or sock.family != socket.AF_UNIX
@@ -2361,12 +2364,22 @@ def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_clien
         sock.getpeername();sock.set_inheritable(False);sock.setblocking(False)
         value = _control_receive(sock,threading.Event(),time.monotonic()+2)
         if messages_digest is not None:
-            if (type(value) is not dict or set(value) != {'profile', 'epoch', 'route_digest'}
+            fields = {'profile', 'epoch', 'route_digest'}
+            if messages_professor_client_id is not None:
+                fields.update(('gmail_client_id', 'provider_init'))
+            if (type(value) is not dict or set(value) != fields
                     or value['profile'] != 'messages-owned-channel-init-v1'
                     or value['route_digest'] != messages_digest):
                 raise ValueError()
-            _control_socket(sock, value['epoch'], None, gmail_only=True)
-            return value['epoch'], None
+            epoch = value['epoch']
+            if messages_professor_client_id is None:
+                _control_socket(sock, epoch, None, gmail_only=True)
+                return epoch, None
+            if value['gmail_client_id'] != messages_professor_client_id:
+                raise ValueError()
+            value = value['provider_init']
+            if type(value) is not dict or value.get('epoch') != epoch:
+                raise ValueError()
         if sms_enabled:
             fields = {'profile', 'epoch', 'provider_init'}
             if sms_pilot_sha256 is not None:

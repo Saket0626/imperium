@@ -89,10 +89,11 @@ experience review, and human support during business hours.
 ### Personal-device pilot acceptance
 
 The owned Python launch accepts an injected worker factory and requires proof
-of the exact route on its inherited owner socket. Its standalone pilot
-excludes Canvas and Google provider configuration. The combined professor
-workflow has been exercised through paired startup and synthetic providers.
-The packaged native bootstrap does not supply a Messages transport factory.
+of the exact route on its inherited owner socket. The standalone pilot accepts
+route proof alone. A separate combined launch requires matching Canvas and Gmail
+configuration in the same initialization packet. Source and send permissions
+still require separate approval. The packaged native bootstrap does not supply a
+Messages transport factory.
 
 Before connecting the pilot to the product, use an explicitly authorized test
 device and conversation to check that the candidate transport can:

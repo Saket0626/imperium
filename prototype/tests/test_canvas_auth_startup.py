@@ -506,36 +506,51 @@ class StartupTests(unittest.TestCase):
         from imperium.messages_conversation import MessagesRoute, messages_route_digest
 
         route = MessagesRoute('synthetic-assistant', 'synthetic-thread', 'synthetic-participant')
+        gmail = "synthetic-gmail.apps.googleusercontent.com"
         script = f"""
 import sys
 sys.path.insert(0, {str(ROOT)!r})
 from imperium.messages_conversation import MessagesConversation, MessagesRoute
 from imperium.native_web import main
+from imperium.canvas_connection_setup import CanvasPublicClient
 route = MessagesRoute({route.assistant!r}, {route.conversation!r}, {route.participant!r})
 def factory(state, runtime):
     return MessagesConversation(state / 'messages.sqlite', route, runtime,
                                 verify=lambda _: None, authorized=lambda _: 'synthetic-grant',
                                 submit=lambda *_: False)
-raise SystemExit(main(messages_factory=factory, messages_route=route))
+options = {{}}
+if sys.argv[1] == "combined":
+    options = dict(publisher_client=CanvasPublicClient({CLIENT.origin!r}, {CLIENT.client_id!r},
+                   {CLIENT.callback!r}, {CLIENT.scopes!r}), gmail_client_id={gmail!r})
+del sys.argv[1]
+raise SystemExit(main(messages_factory=factory, messages_route=route, **options))
 """
         digest = messages_route_digest(route)
-        for label, profile, route_digest, accepted in (
-                ('wrong', 'messages-owned-channel-init-v1', '0' * 64, False),
-                ('carrier', 'sms-owned-channel-init-v1', digest, False),
-                ('matching', 'messages-owned-channel-init-v1', digest, True)):
+        profile = 'messages-owned-channel-init-v1'
+        standalone = dict(profile=profile, epoch=EPOCH, route_digest=digest)
+        combined = dict(standalone, gmail_client_id=gmail, provider_init=initialization())
+        for label, packet, providers, accepted in (
+                ('wrong', dict(standalone, route_digest='0' * 64), False, False),
+                ('carrier', dict(standalone, profile='sms-owned-channel-init-v1'), False, False),
+                ('matching', standalone, False, True),
+                ('combined', combined, True, True),
+                ('missing-providers', standalone, True, False),
+                ('unexpected-providers', combined, False, False),
+                ('wrong-gmail', dict(combined, gmail_client_id='wrong'), True, False),
+                ('wrong-canvas', dict(combined, provider_init=initialization(
+                    client=dict(initialization()['client'], client_id='5678'))), True, False),
+                ('wrong-epoch', dict(combined, provider_init=initialization(epoch='b' * 32)), True, False)):
             with self.subTest(label=label):
                 owner, child = self.pair()
                 state, config = self.root / (label + '-state'), self.root / (label + '-config')
-                args = [sys.executable, '-I', '-S', '-B', '-c', script,
+                args = [sys.executable, '-I', '-S', '-B', '-c', script, 'combined' if providers else 'standalone',
                         '--state', str(state), '--config-directory', str(config), '--extension-id', 'b' * 32,
                         '--owned-readiness', '--owned-auth-fd', str(child.fileno())]
                 process = subprocess.Popen(args, pass_fds=(child.fileno(),), close_fds=True, cwd='/', env={},
                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.processes.append(process)
                 child.close()
-                _control_send(owner, threading.Event(), {
-                    'profile': profile, 'epoch': EPOCH, 'route_digest': route_digest,
-                })
+                _control_send(owner, threading.Event(), packet)
                 if not accepted:
                     output, errors = process.communicate(input=b'L' * 32, timeout=5)
                     self.assertEqual((process.returncode, output, errors),
@@ -548,9 +563,14 @@ raise SystemExit(main(messages_factory=factory, messages_route=route))
                 process.stdin = None
                 self.assertTrue(select.select([process.stdout], [], [], 6)[0])
                 self.assertRegex(process.stdout.readline().decode(), r'^http://127\.0\.0\.1:[0-9]+/')
-                control = CanvasAuthControlClient(owner, EPOCH, None, gmail_only=True)
+                control = CanvasAuthControlClient(owner, EPOCH, CLIENT if providers else None, gmail_only=not providers)
                 self.clients.append(control)
                 self.assertEqual(control.request('messages-route-status'), {'phase': 'enabled'})
+                if providers:
+                    self.assertEqual(control.request('gmail-status')['phase'], 'disconnected')
+                    self.assertEqual(control.request('status')['phase'], 'disconnected')
+                    self.assertEqual(control.request('messages-professor-claim', human_confirmed=True),
+                                     {'status': 'canvas-connection-required'})
                 self.assertEqual(control.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
                 process.send_signal(signal.SIGTERM)
                 output, errors = process.communicate(timeout=5)
