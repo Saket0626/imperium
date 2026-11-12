@@ -7145,6 +7145,16 @@ async function sendChat(event) {
     await showSMSInbox();
     return;
   }
+  if (/^(?:connect|link) (?:my )?google(?: account| workspace)?[.!?]?$/i.test(text.trim())) {
+    chatText.value = "";
+    if (hasNativeAccountSetup && canSetUpGoogle) {
+      showAccountSetup();
+      document.querySelector("#setup-google-heading").focus?.();
+    } else {
+      addNote("Google account setup is unavailable in this build.");
+    }
+    return;
+  }
   if (/^(what accounts can you access|what can you access|show account access|show connection options)[.!?]?$/i.test(text.trim())) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");

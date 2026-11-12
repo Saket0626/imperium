@@ -295,6 +295,30 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['reviewing'])
         self.assertEqual(result['stale'], '')
 
+    def test_connect_google_opens_setup_without_requesting_consent(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const bridge={messageHandlers:{canvasAssignment:{postMessage(request){calls.push(request);}}}};
+ const configured=await boot(bridge,"gmail gmail-inbox google-calendar");
+ await configured.get("skip-account-setup").listeners.click();
+ configured.get("chat-text").value="Connect my Google Workspace";
+ await configured.run("sendChat({preventDefault(){}})");
+ const unconfigured=await boot(bridge,"canvas");
+ unconfigured.get("chat-text").value="Link Google";
+ await unconfigured.run("sendChat({preventDefault(){}})");
+ process.stdout.write(JSON.stringify({
+   calls, open:!configured.get("account-setup").hidden,
+   google:!configured.get("setup-google-group").hidden,
+   fallback:unconfigured.get("chat-transcript").textContent,
+   model:configured.calls.map(call=>call.cmd),
+ }));
+""")
+        self.assertTrue(result['open'])
+        self.assertTrue(result['google'])
+        self.assertEqual(result['calls'], [])
+        self.assertEqual(result['model'], ['model-status'])
+        self.assertIn('Google account setup is unavailable', result['fallback'])
+
     def test_messages_permissions_are_configured_and_use_separate_native_actions(self):
         result = self.run_script(r"""
  const calls=[];
