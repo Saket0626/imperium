@@ -20,6 +20,7 @@ INBOX_PYTHON_FILE = 'gmail_inbox.py'
 CATALOG_PYTHON_FILE = 'canvas_institution_catalog.py'
 MESSAGES_WORKER_FILE = 'messages_conversation.py'
 LEAD_CALLS_FILE = 'lead_calls.py'
+LEAD_DECISIONS_FILE = 'lead_decisions.py'
 SYLLABUS_FILE_PYTHON = 'canvas_syllabus_file.py'
 # Included only for explicitly reviewed PDF-channel releases with both file scopes.
 DOWNLOAD_PYTHON_FILE = 'canvas_file_download.py'
@@ -113,7 +114,7 @@ def build_source_release(destination,config_directory,source_origin,public_der=N
         if pdf_channel and file_scope_enabled and download_scope_enabled:
             python_files += (DOWNLOAD_PYTHON_FILE,)
         present = {path.name for path in (source/'imperium').glob('*.py')}
-        if not set(python_files) <= present <= set(PYTHON_FILES) | {CALENDAR_PYTHON_FILE, INBOX_PYTHON_FILE, CATALOG_PYTHON_FILE, SYLLABUS_FILE_PYTHON, DOWNLOAD_PYTHON_FILE, MESSAGES_WORKER_FILE, LEAD_CALLS_FILE}:
+        if not set(python_files) <= present <= set(PYTHON_FILES) | {CALENDAR_PYTHON_FILE, INBOX_PYTHON_FILE, CATALOG_PYTHON_FILE, SYLLABUS_FILE_PYTHON, DOWNLOAD_PYTHON_FILE, MESSAGES_WORKER_FILE, LEAD_CALLS_FILE, LEAD_DECISIONS_FILE}:
             raise ValueError()
         groups={'imperium':python_files,'ui':UI_FILES,'fixtures':FIXTURE_FILES,'chrome_extension':EXTENSION_FILES}
         values={}

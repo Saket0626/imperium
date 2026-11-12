@@ -13,6 +13,12 @@ An authenticated terminal receipt can resolve an uncertain handoff if it
 matches the recorded call attempt, owner, destination, grant revision, and
 the owner leg for a join result. Reconciliation cannot redial or transfer.
 
+The development lead-priority worker evaluates an exact business, role,
+destination, record version, priority, and expiring grant. Priorities outside
+the automatic grant require a one-use review when the role permits review.
+The configured adapter must compare the record version and recheck the grant
+before writing. No live CRM adapter is configured.
+
 ## Apple Messages conversation
 
 Apple Messages is the intended conversation surface. The local companion
