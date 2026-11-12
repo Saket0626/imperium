@@ -1300,13 +1300,14 @@ if (messagesRouteSetup) {
   messagesRouteSetup.hidden = !(hasNativeAccountSetup && setupAccounts.includes("messages-route"));
   if (!messagesRouteSetup.hidden) {
     const status = document.querySelector("#setup-messages-status");
+    const pause = document.querySelector("#setup-messages-pause");
     const manage = document.querySelector("#setup-messages-manage");
     const feedback = document.querySelector("#setup-messages-feedback");
     const review = async action => {
       if (status.disabled || accountSetup.hidden) return;
       const generation = accountSetupGeneration;
       const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
-      status.disabled = manage.disabled = true;
+      status.disabled = pause.disabled = manage.disabled = true;
       feedback.textContent = "";
       try {
         const result = await canvasAssignmentBridge().postMessage({messages_route: action});
@@ -1319,10 +1320,11 @@ if (messagesRouteSetup) {
       } catch {
         if (current()) feedback.textContent = "Messages status is unavailable.";
       } finally {
-        status.disabled = manage.disabled = false;
+        status.disabled = pause.disabled = manage.disabled = false;
       }
     };
     status.addEventListener("click", () => review("status"));
+    pause.addEventListener("click", () => review("pause"));
     manage.addEventListener("click", () => review("manage"));
   }
 }

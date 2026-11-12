@@ -1227,7 +1227,7 @@ static BOOL canvasLocalAssignmentResult(NSDictionary *result, NSString *op) {
 }
 
 static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publisher) {
-    if ([@[@"messages-route-status",@"messages-route-resume"] containsObject:op ?: @""])
+    if ([@[@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""])
         return (keys(result,@[@"phase"]) &&
             [@[@"enabled",@"opted-out",@"unavailable"] containsObject:result[@"phase"] ?: @""]) ||
             (keys(result,@[@"phase",@"resume_ticket"]) && [result[@"phase"] isEqual:@"opted-out"] &&
@@ -2657,7 +2657,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [body[@"messages_professor"] isEqual:@"check"] &&
         canvasPattern(body[@"messages_origin"],@"\\A[a-f0-9]{32}\\z",32);
     BOOL messagesRoute=keys(body,@[@"messages_route"]) &&
-        [@[@"status",@"manage"] containsObject:body[@"messages_route"] ?: @""];
+        [@[@"status",@"manage",@"pause"] containsObject:body[@"messages_route"] ?: @""];
     if (messagesClaim || messagesCheck || messagesRoute) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet || !self.runtimeURL) {
@@ -4418,7 +4418,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if ([op isEqual:@"messages-professor-claim"] ||
             ([op isEqual:@"context"] && (self.messagesProfessorClaimPending || self.messagesProfessorCheckToken ||
                                         self.messagesRouteAction)) ||
-            [@[@"messages-professor-check",@"messages-route-status",@"messages-route-resume"] containsObject:op ?: @""]) {
+            [@[@"messages-professor-check",@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
             [self canvasSettled:@"No Apple Messages professor request is available to review."];return;
         }
         if (canvasStorageOperation(op)) {
@@ -4444,7 +4444,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     NSDictionary *result=packet[@"result"];
     if(packet[@"reason"]!=NSNull.null || !canvasResult(result,op,self.canvasPublisher)){[self unavailable];return;}
-    if ([@[@"messages-route-status",@"messages-route-resume"] containsObject:op ?: @""]) {
+    if ([@[@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
         [self presentMessagesRoute:result operation:op];return;
     }
     if ([op isEqual:@"messages-professor-claim"] || [op isEqual:@"messages-professor-check"]) {
@@ -4483,8 +4483,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             else [self settleSMSReply:@"texting-canceled"];
             return;
         }
-        if (self.messagesRouteAction && self.canvasPageReply && self.canvasPublisher) {
-            [self sendCanvas:@"messages-route-status" fields:@{}];return;
+        if (self.messagesRouteAction && self.canvasPageReply) {
+            if ([self.messagesRouteAction isEqual:@"pause"])
+                [self sendCanvas:@"messages-route-pause" fields:@{@"human_confirmed":@YES}];
+            else [self sendCanvas:@"messages-route-status" fields:@{}];
+            return;
         }
         if (self.messagesProfessorCheckToken && self.canvasPageReply && self.canvasPublisher) {
             [self sendCanvas:@"messages-professor-check" fields:@{@"messages_origin":self.messagesProfessorCheckToken}];return;

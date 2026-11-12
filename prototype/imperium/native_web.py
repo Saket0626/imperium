@@ -55,18 +55,19 @@ class PairedApplication:
         if messages_professor_outcome is not None and (messages_origin_current is None
                                                        or not callable(messages_professor_outcome)):
             raise RuntimeFault('native-auth-configuration')
-        if messages_route_control is not None and (auth_socket is None or canvas_client is None
-                or type(messages_route_control) is not tuple or len(messages_route_control) != 2
+        if messages_route_control is not None and (auth_socket is None
+                or type(messages_route_control) is not tuple or len(messages_route_control) != 3
                 or not all(map(callable, messages_route_control))):
             raise RuntimeFault('native-auth-configuration')
         server_options = dict(inference)
         if texting_channel is not None:
             server_options['texting_channel'] = texting_channel
         google_configured = any(value is not None for value in (gmail_client_id, calendar_client_id, inbox_client_id))
-        if any(value is not None for value in (auth_socket, auth_epoch, canvas_client, texting_channel)) or google_configured:
-            if auth_socket is None or auth_epoch is None or (canvas_client is None and not google_configured and texting_channel is None):
+        standalone_control = google_configured or texting_channel is not None or messages_route_control is not None
+        if any(value is not None for value in (auth_socket, auth_epoch, canvas_client)) or standalone_control:
+            if auth_socket is None or auth_epoch is None or (canvas_client is None and not standalone_control):
                 raise RuntimeFault('native-auth-configuration')
-            _control_socket(auth_socket,auth_epoch,canvas_client, gmail_only=google_configured or texting_channel is not None)
+            _control_socket(auth_socket,auth_epoch,canvas_client, gmail_only=standalone_control)
             self._unadopted_auth_socket = auth_socket
         try:
             if pdf_socket is not None:self._pdf_lease=CanvasPDFLeaseReceiver(pdf_socket,auth_epoch,canvas_client)
@@ -709,6 +710,7 @@ INBOX_OPERATIONS = INBOX_CONNECTION_OPERATIONS | INBOX_READ_OPERATIONS | INBOX_L
 GMAIL_CONNECTION_OPERATIONS = frozenset(('gmail-status', 'gmail-begin', 'gmail-disconnect', 'gmail-activity'))
 GMAIL_PROTECTED_OPERATIONS = frozenset(('gmail-retain-sender', 'gmail-resume-sender', 'gmail-forget-sender'))
 GMAIL_STORAGE_STATUS = 'gmail-storage-status'
+MESSAGES_ROUTE_OPERATIONS = frozenset(('messages-route-status', 'messages-route-resume', 'messages-route-pause'))
 GMAIL_REVIEW_OPERATIONS = frozenset(('gmail-review', 'gmail-send', 'gmail-cancel', 'gmail-recorded-outcome'))
 GMAIL_CONTROL_OPERATIONS = (GMAIL_CONNECTION_OPERATIONS | GMAIL_REVIEW_OPERATIONS |
                            GMAIL_PROTECTED_OPERATIONS | {GMAIL_STORAGE_STATUS})
@@ -1192,6 +1194,10 @@ def _control_request(value, epoch, *, calendar_available=True):
     op = value['op']
     if op == 'messages-route-status':
         pass
+    elif op == 'messages-route-pause':
+        fields.add('human_confirmed')
+        if value.get('human_confirmed') is not True:
+            raise ValueError()
     elif op == 'messages-route-resume':
         fields.update(('resume_ticket', 'human_confirmed'))
         if (value.get('human_confirmed') is not True or type(value.get('resume_ticket')) is not str
@@ -1609,7 +1615,7 @@ def _pdf_contacts_result(value,client):
 
 def _control_result(value, op, client):
     if type(value) is not dict: raise ValueError()
-    if op in ('messages-route-status', 'messages-route-resume'):
+    if op in MESSAGES_ROUTE_OPERATIONS:
         phase = value.get('phase')
         if phase not in ('enabled', 'opted-out', 'unavailable'):
             raise ValueError()
@@ -2174,7 +2180,8 @@ class CanvasAuthControlService:
                  gmail_protected_lease=None, calendar_client_id=None, _calendar_factory=None, inbox_client_id=None, _inbox_factory=None,
                  pdf_lease=None, planning_agent=None, texting_channel=None, messages_origin_current=None,
                  messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None):
-        _control_socket(sock,epoch,client, gmail_only=gmail_client_id is not None or calendar_client_id is not None or inbox_client_id is not None or texting_channel is not None)
+        _control_socket(sock,epoch,client, gmail_only=gmail_client_id is not None or calendar_client_id is not None or inbox_client_id is not None or texting_channel is not None
+                        or messages_route_control is not None)
         self._socket,self._epoch,self._client = sock,epoch,client
         self._pdf_lease=pdf_lease
         self._pdf_review=None
@@ -3152,7 +3159,7 @@ class CanvasAuthControlService:
                         self._retire_assignment()
                         self._assignment_continuation = None
                     busy = self._worker is not None and self._worker.is_alive()
-                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS and op != 'quiesce':
+                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS and op != 'quiesce':
                     self._reply(request, reason='operation-refused')
                     continue
                 transport = self._auth.cleanup_status()['transport'] if self._auth is not None else None
@@ -3168,13 +3175,15 @@ class CanvasAuthControlService:
                     if busy:
                         self._reply(request, reason='busy')
                     continue
-                if op in ('messages-route-status', 'messages-route-resume'):
+                if op in MESSAGES_ROUTE_OPERATIONS:
                     try:
-                        if busy or self._auth_quiesced or self._messages_route_control is None:
+                        if (busy and op != 'messages-route-pause') or self._auth_quiesced or self._messages_route_control is None:
                             raise ValueError()
-                        status, resume = self._messages_route_control
+                        status, resume, pause = self._messages_route_control
                         if op == 'messages-route-resume':
                             resume(human_confirmed=True, resume_ticket=request['resume_ticket'])
+                        elif op == 'messages-route-pause':
+                            pause(human_confirmed=True)
                         result = _control_result(status(), op, self._client)
                     except Exception:
                         self._reply(request, reason='operation-refused')
@@ -3539,8 +3548,7 @@ class CanvasAuthControlClient:
                                 pending["fault"] = "auth-control-stale-result"
                             else:
                                 pending["result"] = result
-                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | SMS_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel', 'messages-professor-claim', 'messages-professor-check',
-                                                                                      'messages-route-status', 'messages-route-resume'):
+                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel', 'messages-professor-claim', 'messages-professor-check'):
                             pending['result'] = result
                         elif pending['op'] in CANVAS_PROTECTED_OPERATIONS:
                             if (result['generation'] != pending['generation']

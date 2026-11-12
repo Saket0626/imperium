@@ -246,15 +246,16 @@ class RoutingBoundaryTests(unittest.TestCase):
  const calls=[];
  const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
-   return request.messages_route==="status" ? {phase:"opted-out",can_resume:true} :
+   return request.messages_route!=="manage" ? {phase:"opted-out",can_resume:true} :
      {phase:"enabled",can_resume:false};
  }}}};
  const hidden=(await boot(bridge,"canvas")).get("setup-messages-route").hidden;
- const configured=await boot(bridge,"canvas messages-route");
+ const configured=await boot(bridge,"messages-route");
  const shown=!configured.get("setup-messages-route").hidden;
  const before=calls.length;
  await configured.get("setup-messages-status").listeners.click();
  const paused=configured.get("setup-messages-feedback").textContent;
+ await configured.get("setup-messages-pause").listeners.click();
  await configured.get("setup-messages-manage").listeners.click();
  const enabled=configured.get("setup-messages-feedback").textContent;
  process.stdout.write(JSON.stringify({hidden,shown,before,calls,paused,enabled}));
@@ -262,7 +263,9 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['hidden'])
         self.assertTrue(result['shown'])
         self.assertEqual(result['before'], 0)
-        self.assertEqual(result['calls'], [{'messages_route': 'status'}, {'messages_route': 'manage'}])
+        self.assertEqual(result['calls'], [
+            {'messages_route': 'status'}, {'messages_route': 'pause'}, {'messages_route': 'manage'},
+        ])
         self.assertIn('Replies are paused', result['paused'])
         self.assertIn('Replies are enabled', result['enabled'])
 

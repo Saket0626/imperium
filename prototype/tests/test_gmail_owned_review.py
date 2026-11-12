@@ -97,9 +97,11 @@ class OwnedReviewTests(unittest.TestCase):
                                       authorized=lambda _: grant, submit=lambda *_: True)
         with self.assertRaises(CanvasControlFault):
             self.channel.request('messages-route-status')
-        self.service._messages_route_control = (worker.route_status, worker.resume_after_opt_out)
+        self.service._messages_route_control = (worker.route_status, worker.resume_after_opt_out, worker.pause_route)
         self.assertEqual(self.channel.request('messages-route-status'), {'phase': 'enabled'})
-        self.assertEqual(worker.receive(MessagesEvent(route, 'stop-1', 'STOP')), 'opted-out')
+        with self.assertRaises((ValueError, CanvasControlFault)):
+            self.channel.request('messages-route-pause', human_confirmed=False)
+        self.assertEqual(self.channel.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
         self.assertEqual(self.channel.request('messages-route-status'), {'phase': 'opted-out'})
         grant = 'grant-2'
         previous = self.channel.request('messages-route-status')['resume_ticket']

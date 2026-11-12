@@ -1432,3 +1432,17 @@ The project is only fully complete when every mandatory item and final release g
 ```
 
 My recommendation: Make the checklist immutable as a set of requirements, but allow Codex to update the checkboxes and their test evidence. Put newly discovered requirements into a separate additions section with stable IDs. This prevents the agent from quietly removing difficult features or changing what "100% complete" means.
+# PART 35: JARVIS VOICE AND DELEGATED OPERATIONS
+
+Apple Messages stays the primary text conversation. Voice and calls share the assistant's admitted context and permissions across personal and business profiles.
+
+- [ ] Hold a responsive two-way voice conversation with interruption, turn-taking, and a visible microphone state.
+- [ ] Answer calls from an authorized user and authenticate before exposing personal or business context or accepting consequential instructions.
+- [ ] Place an approved proactive call to the user from a verified event, with urgency rules, quiet hours, cooldowns and a user-controlled fallback.
+- [ ] Admit a business lead from a configured source, deduplicate repeated events and notify the assigned owner with a concise lead briefing.
+- [ ] Keep a waiting caller informed, attempt an approved warm transfer and handle no-answer, timeout, hang-up and failed transfer without duplicate dialing.
+- [ ] Delegate routine business decisions through explicit policies scoped to business, role, action, destination, limits, expiry and revocation.
+- [ ] Escalate out-of-policy or uncertain decisions with rationale and request exact approval for consequential actions, including commitments and spend.
+- [ ] Keep business and personal context separate across calls, Messages, connectors, memory and action receipts.
+- [ ] Configure call disclosures, recording and transcription consent, retention, deletion and provider destinations before handling live audio.
+- [ ] Verify lead-to-owner and waiting-caller handoffs with a synthetic call provider first, then separately authorized test identities and observed call outcomes.

@@ -149,6 +149,16 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.publish_professor_outcome(review.token, "gmail-accepted"), "refused")
         self.assertEqual(other.receive(MessagesEvent(other_route, "other", "Hello")), "accepted")
 
+    def test_local_pause_blocks_pending_inference_and_persists_for_exact_route(self):
+        other = self.make_worker()
+        self.assertFalse(other.pause_route(human_confirmed=False))
+        self.assertEqual(other.route_status(), {"phase": "enabled"})
+        self.complete_hook = lambda: self.assertTrue(other.pause_route(human_confirmed=True))
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "inflight", "Hello")), "refused")
+        self.assertEqual(self.submissions, [])
+        self.assertEqual(self.make_worker().route_status(), {"phase": "opted-out"})
+        self.assertFalse(other.resume_after_opt_out(human_confirmed=True))
+
     def test_legacy_opt_out_stays_paused_and_can_be_reviewed_with_fresh_grant(self):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DROP TABLE messages_opt_out")

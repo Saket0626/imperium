@@ -37,7 +37,8 @@ dispatch at their next authorization check, and persists across restart.
 A trusted local owner must explicitly confirm resumption with a valid
 grant. If the stopped grant is known, the owner must use a different grant.
 When route management is configured, the local permissions interface shows
-the current status. The native resumption sheet binds approval to the exact
+the current status and can pause replies without connecting a school or email
+account. The native resumption sheet binds approval to the exact
 opt-out and available grant, so a newer stop or changed grant invalidates an
 open sheet.
 

@@ -188,11 +188,7 @@ class MessagesConversation:
                 existing = self._reserve_receipt(db, event, "opted-out")
                 if existing:
                     return existing
-                db.execute("INSERT INTO messages_opt_out (route, grant_digest, revision) VALUES (?, ?, ?) "
-                           "ON CONFLICT (route) DO UPDATE SET "
-                           "grant_digest = COALESCE(excluded.grant_digest, messages_opt_out.grant_digest), "
-                           "revision = excluded.revision",
-                           (self._route_key, self._digest(grant) if grant else None, secrets.token_hex(16)))
+                self._record_opt_out(db, grant)
         except sqlite3.Error:
             self._unrecorded_opt_out.set()
             self._companion.clear()
@@ -200,6 +196,29 @@ class MessagesConversation:
         self._unrecorded_opt_out.clear()
         self._companion.clear()
         return "opted-out"
+
+    def _record_opt_out(self, db, grant):
+        db.execute("INSERT INTO messages_opt_out (route, grant_digest, revision) VALUES (?, ?, ?) "
+                   "ON CONFLICT (route) DO UPDATE SET "
+                   "grant_digest = COALESCE(excluded.grant_digest, messages_opt_out.grant_digest), "
+                   "revision = excluded.revision",
+                   (self._route_key, self._digest(grant) if grant else None, secrets.token_hex(16)))
+
+    def pause_route(self, *, human_confirmed):
+        """Pause the exact configured route at the trusted local owner's request."""
+        if human_confirmed is not True:
+            return False
+        try:
+            grant = self._configured_grant()
+            with closing(sqlite3.connect(self._database)) as db, db:
+                self._record_opt_out(db, grant)
+        except sqlite3.Error:
+            self._unrecorded_opt_out.set()
+            self._companion.clear()
+            return False
+        self._unrecorded_opt_out.clear()
+        self._companion.clear()
+        return True
 
     def route_status(self):
         if self._unrecorded_opt_out.is_set():

@@ -197,16 +197,20 @@ class StartupTests(unittest.TestCase):
         self.assertNotIn('messages-route', app.server.native_setup_accounts)
 
     def test_messages_route_management_is_advertised_only_for_owned_route_callbacks(self):
-        a, _ = self.pair()
+        a, b = self.pair()
         state, config = self.root / 'state', self.root / 'config'
-        callbacks = (lambda: {'phase': 'opted-out'}, lambda **_: False)
+        callbacks = (lambda: {'phase': 'opted-out'}, lambda **_: False, lambda **_: False)
         with self.assertRaisesRegex(RuntimeFault, 'native-auth-configuration'):
             PairedApplication(str(state), 0, 'b'*32, str(config), messages_route_control=callbacks)
         app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
-                                canvas_client=CLIENT, messages_route_control=callbacks)
+                                messages_route_control=callbacks)
         self.addCleanup(app.close)
         self.assertIn('messages-route', app.server.native_setup_accounts)
         self.assertNotIn('messages-professor', app.server.native_setup_accounts)
+        self.assertNotIn('canvas', app.server.native_setup_accounts)
+        channel = CanvasAuthControlClient(b, EPOCH, None, gmail_only=True)
+        self.addCleanup(channel.close)
+        self.assertEqual(channel.request('messages-route-status'), {'phase': 'opted-out'})
 
     def test_partial_constructor_config_does_not_claim_fd_or_create_state(self):
         a,b=self.pair();state=self.root/'state';config=self.root/'config'
