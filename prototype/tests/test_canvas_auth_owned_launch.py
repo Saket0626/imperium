@@ -104,6 +104,47 @@ class OwnedCanvasLaunchTests(unittest.TestCase):
         self.assertIn(b'content="canvas google-workspace workspace-gmail-send"', connection.getresponse().read())
         self.assertEqual(runtime.stop()['phase'], 'stopped')
 
+    def test_combined_pilot_serves_all_three_connection_routes(self):
+        from unittest.mock import patch
+
+        app = '123456789012345678'
+        discord = dict(origin='https://publisher.example.test', callback_path='/discord/callback')
+        workspace = dict(profile='workspace-desktop-publisher-v1',
+                         client_id='123-test.apps.googleusercontent.com', purposes=['gmail-inbox'])
+        release = self.root / 'pilot'
+        build_source_release(release, self.root / 'config', CLIENT.origin, canvas_client=CLIENT,
+                             workspace_publisher=workspace, discord_application_id=app,
+                             discord_oauth_publisher=discord)
+        digest = hashlib.sha256((release / 'release.json').read_bytes()).hexdigest()
+        runtime = OwnedRuntime(release, digest, self.root / 'state')
+        self.runtimes.append(runtime)
+        target = urlsplit(runtime.start()['url'])
+        connection = HTTPConnection(target.hostname, target.port, timeout=3)
+        self.addCleanup(connection.close)
+        connection.request('GET', '/')
+        response = connection.getresponse()
+        self.assertEqual(response.status, 200)
+        page = response.read()
+        self.assertIn(b'content="canvas google-workspace"', page)
+        self.assertIn(b'name="imperium-discord-oauth" content="available"', page)
+        self.assertIn(b'type="button" id="setup-discord-connect"', page)
+        self.assertEqual(runtime.canvas_auth_request('status')['phase'], 'disconnected')
+        self.assertEqual(runtime.canvas_auth_request('workspace-status')['phase'], 'disconnected')
+        self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
+
+        canvas = runtime.canvas_auth_request('begin', generation=0, human_confirmed=True)
+        self.assertEqual(urlsplit(canvas['authorization_url']).netloc, urlsplit(CLIENT.origin).netloc)
+        google = runtime.canvas_auth_request('workspace-begin', generation=0, human_confirmed=True)
+        self.assertEqual(urlsplit(google['authorization_url']).netloc, 'accounts.google.com')
+        self.assertEqual(google['requested_purposes'], ['gmail-inbox'])
+        authorization_url = 'https://discord.com/oauth2/authorize?client_id=' + app
+        with patch('imperium.discord_install.begin_publisher_setup',
+                   return_value={'authorization_url': authorization_url, 'receipt': 'r' * 43}) as start:
+            self.assertEqual(runtime.discord_setup_request('discord-begin'),
+                             {'phase': 'awaiting-consent', 'authorization_url': authorization_url})
+        start.assert_called_once_with(discord['origin'], app, callback_path=discord['callback_path'])
+        self.assertEqual(runtime.stop()['phase'], 'stopped')
+
     def test_workspace_init_refuses_substituted_purposes(self):
         publisher = {'profile': 'workspace-desktop-publisher-v1',
                      'client_id': '123-test.apps.googleusercontent.com',
