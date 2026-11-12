@@ -57,7 +57,8 @@ class ReleaseTests(unittest.TestCase):
         for exe in ['/usr/bin/python3','/usr/local/bin/python3.14']:
             with self.subTest(exe=exe):
                 self.release=self.root/('stage39' if exe.endswith('python3') else 'stage314')
-                with patch.object(native_setup,'PYTHON',exe):self.build()
+                with patch.object(native_setup,'PYTHON',exe):manifest=self.build()
+                self.assertNotIn('imperium/voice_calls.py', manifest['payload_sha256'])
                 self.run_server()
     def test_later_development_edits_do_not_change_or_break_snapshot(self):
         source=self.copied_source()

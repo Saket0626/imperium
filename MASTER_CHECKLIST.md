@@ -1437,7 +1437,7 @@ My recommendation: Make the checklist immutable as a set of requirements, but al
 Apple Messages stays the primary text conversation. Voice and calls share the assistant's admitted context and permissions across personal and business profiles.
 
 - [ ] Hold a responsive two-way voice conversation with interruption, turn-taking, and a visible microphone state.
-- [ ] Answer calls from an authorized user and authenticate before exposing personal or business context or accepting consequential instructions.
+- [~] Answer calls from an authorized user and authenticate before exposing personal or business context or accepting consequential instructions.
 - [~] Place an approved proactive call to the user from a verified event, with urgency rules, quiet hours, cooldowns and a user-controlled fallback.
 - [~] Admit a business lead from a configured source, deduplicate repeated events and notify the assigned owner with a concise lead briefing.
 - [~] Keep a waiting caller informed, attempt an approved warm transfer and handle no-answer, timeout, hang-up and failed transfer without duplicate dialing.
