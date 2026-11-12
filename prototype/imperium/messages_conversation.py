@@ -182,6 +182,12 @@ class MessagesConversation:
     def _reserve(self, event, grant):
         with closing(sqlite3.connect(self._database)) as db, db:
             existing = self._reserve_receipt(db, event, "outcome-unknown")
+            if existing is None:
+                db.execute(
+                    "UPDATE messages_receipts SET disposition = 'superseded', retry_grant = NULL "
+                    "WHERE route = ? AND disposition = 'model-retry'", (self._route_key,),
+                )
+                return None
             if existing != "duplicate-model-retry":
                 return existing
             key = self._route_key, event.identifier
@@ -190,7 +196,7 @@ class MessagesConversation:
                 "WHERE route = ? AND event = ? AND retry_grant = ?", (*key, self._digest(grant)),
             ).rowcount
             if changed == 1:
-                return None
+                return "retry-claimed"
             db.execute("UPDATE messages_receipts SET disposition = 'refused', retry_grant = NULL "
                        "WHERE route = ? AND event = ?", key)
             return "refused"
@@ -206,9 +212,21 @@ class MessagesConversation:
                          (self._route_key, event.identifier)).fetchone()
         return "duplicate-" + row[1] if row and row[0] == body else "event-conflict"
 
+    def _has_newer_admission(self, db, event_id):
+        return db.execute(
+            "SELECT 1 FROM messages_receipts WHERE route = ? AND rowid > "
+            "(SELECT rowid FROM messages_receipts WHERE route = ? AND event = ?) "
+            "AND disposition != 'opted-out' LIMIT 1",
+            (self._route_key, self._route_key, event_id),
+        ).fetchone() is not None
+
     def _finish(self, event, disposition, *, retry_grant=None):
         try:
             with closing(sqlite3.connect(self._database)) as db, db:
+                if retry_grant is not None:
+                    db.execute("BEGIN IMMEDIATE")
+                    if self._has_newer_admission(db, event.identifier):
+                        disposition, retry_grant = "superseded", None
                 changed = db.execute(
                     "UPDATE messages_receipts SET disposition = ?, retry_grant = ? WHERE route = ? AND event = ?",
                     (disposition, retry_grant, self._route_key, event.identifier),
@@ -384,7 +402,7 @@ class MessagesConversation:
         except sqlite3.Error:
             return "receipt-unavailable"
 
-    def _dispatch_reply(self, grant, event_id, reply, *, kind):
+    def _dispatch_reply(self, grant, event_id, reply, *, kind, retried=False):
         """Give the transport a one-use authorization check at its send boundary."""
         identifier = kind + ":" + self._digest([self._route_key, event_id])
         checked = False
@@ -399,13 +417,19 @@ class MessagesConversation:
                 checked = True
                 if self._current_grant() != grant:
                     return False
-                if self._verify_delivery is not None:
+                if retried or self._verify_delivery is not None:
                     with closing(sqlite3.connect(self._database)) as db, db:
-                        reserved = db.execute(
-                            "INSERT OR IGNORE INTO messages_delivery (route, dispatch, grant_digest) VALUES (?, ?, ?)",
-                            (self._route_key, identifier, self._digest(grant)),
-                        ).rowcount
-                        if reserved != 1 or self._current_grant() != grant:
+                        db.execute("BEGIN IMMEDIATE")
+                        if retried and self._has_newer_admission(db, event_id):
+                            return False
+                        if self._verify_delivery is not None:
+                            reserved = db.execute(
+                                "INSERT OR IGNORE INTO messages_delivery (route, dispatch, grant_digest) VALUES (?, ?, ?)",
+                                (self._route_key, identifier, self._digest(grant)),
+                            ).rowcount
+                            if reserved != 1:
+                                return False
+                        if self._current_grant() != grant:
                             db.rollback()
                             return False
                 permitted = True
@@ -521,7 +545,7 @@ class MessagesConversation:
                 existing = self._reserve(event, grant)
             except sqlite3.Error:
                 return "receipt-unavailable"
-            if existing:
+            if existing and existing != "retry-claimed":
                 return existing
             professor = _PROFESSOR_REQUEST.match(event.text.strip()) is not None
             if professor:
@@ -546,7 +570,8 @@ class MessagesConversation:
                 self._retire_professor_review()
                 self._grant = None
                 return self._finish(event, "refused")
-            result = self._dispatch_reply(grant, event.identifier, reply, kind="reply")
+            result = self._dispatch_reply(grant, event.identifier, reply, kind="reply",
+                                          retried=existing == "retry-claimed")
             if result != "accepted":
                 self._companion.clear()
                 if result == "refused":

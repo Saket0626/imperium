@@ -521,3 +521,56 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.make_worker().receive(event), "duplicate-refused")
         self.assertEqual(len(self.prompts), 1)
         self.assertEqual(self.submissions, [])
+
+    def test_new_turn_supersedes_a_deferred_turn_across_restart(self):
+        earlier = MessagesEvent(self.route, "deferred", "An earlier question")
+        later = MessagesEvent(self.route, "followup", "A newer question")
+
+        def unavailable():
+            raise RuntimeFault("model-not-ready")
+
+        self.complete_hook = unavailable
+        self.assertEqual(self.worker.receive(earlier), "model-retry")
+        self.complete_hook = lambda: None
+        restarted = self.make_worker()
+        self.assertEqual(restarted.receive(later), "accepted")
+        self.assertEqual(restarted.receive(earlier), "duplicate-superseded")
+        self.assertEqual(len(self.prompts), 2)
+        self.assertEqual(self.prompts[-1]["history"], [])
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_late_deferral_cannot_reopen_an_event_behind_newer_admission(self):
+        earlier = MessagesEvent(self.route, "deferred", "An earlier question")
+        later = MessagesEvent(self.route, "followup", "A newer question")
+        observer = self.make_worker()
+
+        def concurrent_admission():
+            self.complete_hook = lambda: None
+            self.assertEqual(observer.receive(later), "accepted")
+            raise RuntimeFault("model-busy")
+
+        self.complete_hook = concurrent_admission
+        self.assertEqual(self.worker.receive(earlier), "superseded")
+        self.assertEqual(self.worker.receive(earlier), "duplicate-superseded")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_newer_admission_blocks_a_reclaimed_reply_at_dispatch(self):
+        earlier = MessagesEvent(self.route, "deferred", "An earlier question")
+        later = MessagesEvent(self.route, "followup", "A newer question")
+
+        def unavailable():
+            raise RuntimeFault("model-not-ready")
+
+        self.complete_hook = unavailable
+        self.assertEqual(self.worker.receive(earlier), "model-retry")
+        observer = self.make_worker()
+
+        def admit_newer():
+            self.dispatch_hook = lambda: None
+            self.assertEqual(observer.receive(later), "accepted")
+
+        self.complete_hook = lambda: None
+        self.dispatch_hook = admit_newer
+        self.assertEqual(self.worker.receive(earlier), "refused")
+        self.assertEqual(self.worker.receive(earlier), "duplicate-refused")
+        self.assertEqual(len(self.submissions), 1)
