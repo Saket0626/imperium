@@ -643,15 +643,18 @@ class OwnedRuntime:
             if operation != 'discord-check':
                 raise ValueError('Discord setup operation')
             attempt = self._discord_attempt
-            if attempt is None or attempt[0] != generation or time.monotonic() >= attempt[1]:
+            if attempt is None or attempt[0] != generation:
                 self._discord_attempt = None
                 return {'phase': 'disconnected'}
+            if time.monotonic() >= attempt[1]:
+                self._discord_attempt = None
+                return {'phase': 'expired'}
             evidence = retrieve_setup_receipt(origin, app, attempt[2])
             with self._lock:
                 self._require_discord_owner(generation)
                 if time.monotonic() >= attempt[1]:
                     self._discord_attempt = None
-                    return {'phase': 'disconnected'}
+                    return {'phase': 'expired'}
                 if evidence is None:
                     return {'phase': 'awaiting-consent'}
                 self._discord_attempt = None

@@ -4778,7 +4778,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         } else if ([phase isEqual:@"authorized"]) {
             if (!keys(result,@[@"phase",@"user_id"]) ||
                 !canvasPattern(result[@"user_id"],@"\\A[1-9][0-9]{16,19}\\z",20)) { [self unavailable];return; }
-        } else if (!keys(result,@[@"phase"]) || ![@[@"awaiting-consent",@"disconnected",@"declined",@"failed"] containsObject:phase ?: @""]) {
+        } else if (!keys(result,@[@"phase"]) || ![@[@"awaiting-consent",@"disconnected",@"declined",@"failed",@"expired"] containsObject:phase ?: @""]) {
             [self unavailable];return;
         }
         [self settleIndependentAccountStatus:@"" result:@{@"phase":phase}];

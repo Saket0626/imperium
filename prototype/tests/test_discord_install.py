@@ -691,6 +691,21 @@ class DiscordOAuthTests(unittest.TestCase):
                         retry = runtime.discord_setup_request('discord-begin')
                         self.assertEqual(retry['phase'], 'awaiting-consent')
                         self.assertNotEqual(parse_qs(urlsplit(retry['authorization_url']).query)['state'][0], state)
+                        generation, _, receipt = runtime._discord_attempt
+                        runtime._discord_attempt = (generation, 0, receipt)
+                        with patch('imperium.discord_install.retrieve_setup_receipt') as retrieve:
+                            self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'expired'})
+                            retrieve.assert_not_called()
+                        self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
+                        runtime.discord_setup_request('discord-begin')
+                        _, deadline, receipt = runtime._discord_attempt
+                        with patch('tools.owned_runtime.time') as clock, patch(
+                                'imperium.discord_install.retrieve_setup_receipt',
+                                return_value={'user_id': user}) as retrieve:
+                            clock.monotonic.side_effect = [deadline - 1, deadline]
+                            self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'expired'})
+                            retrieve.assert_called_once_with(origin, app, receipt)
+                        self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
                     runtime.stop()
                     with self.assertRaises(ValueError):
                         runtime.discord_setup_request('discord-check')

@@ -373,6 +373,28 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['retired'])
         self.assertTrue(result['retried'])
 
+    def test_discord_expiry_retires_pending_check_and_allows_retry(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   return {phase:request.discord_action==="begin" ? "awaiting-consent" : "expired"};
+ }}}},"discord-test");
+ const connect=p.get("setup-discord-connect"), check=p.get("setup-discord-check");
+ await connect.listeners.click();
+ await p.run("window.onFocus()");
+ const message=p.get("setup-discord-status").textContent;
+ const retired=check.hidden && p.get("setup-discord-cancel").hidden;
+ await p.run("window.onFocus()");
+ await check.listeners.click();
+ await connect.listeners.click();
+ process.stdout.write(JSON.stringify({calls,message,retired,retried:!check.hidden}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'check', 'begin'])
+        self.assertIn('setup expired', result['message'])
+        self.assertTrue(result['retired'])
+        self.assertTrue(result['retried'])
+
     def test_workspace_setup_reports_only_granted_permissions(self):
         result = self.run_script(r"""
  const calls=[];
