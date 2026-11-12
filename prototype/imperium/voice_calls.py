@@ -12,6 +12,7 @@ import re
 import sqlite3
 import stat
 from threading import Lock
+from typing import Callable
 
 
 _ID = re.compile(r"[A-Za-z0-9_.:+-]{1,128}")
@@ -43,6 +44,39 @@ class VoiceEvent:
     sequence: int
     call_started: int
     transcript: str = ""
+
+
+@dataclass(frozen=True)
+class _ScopedReply:
+    text: str
+    current: Callable[[], bool]
+
+
+class MessagesVoiceHandoff:
+    """An exact voice-route handler with a separately authorized Messages task projection."""
+
+    def __init__(self, *, voice_route, messages_route, messages, authorized, fallback):
+        self.voice_route = voice_route
+        self._messages_route, self._messages = messages_route, messages
+        self._authorized, self._fallback = authorized, fallback
+
+    def __call__(self, text, current):
+        kind = {
+            "resume my messages calendar request": "calendar",
+            "resume my messages professor email": "professor",
+        }.get(text.strip().casefold().rstrip(".?!"))
+        if kind is None:
+            return self._fallback(text, current)
+        revision = self._authorized(self._messages_route, self.voice_route)
+        if type(revision) is not str or not revision or not current():
+            return "Messages task handoff is unavailable."
+        task = self._messages.voice_task(
+            self._messages_route, (self.voice_route.profile, self.voice_route.business), kind)
+        if task is None:
+            return "Messages task handoff is unavailable."
+        summary, source_current = task
+        return _ScopedReply(summary, lambda: source_current() and
+                            self._authorized(self._messages_route, self.voice_route) == revision)
 
 
 @dataclass(frozen=True)
@@ -265,7 +299,21 @@ class VoiceCalls:
         try:
             if not current():
                 return "refused"
-            reply = self._handlers[call.grant.route](event.transcript, current)
+            handler = self._handlers[call.grant.route]
+            if type(handler) is MessagesVoiceHandoff and handler.voice_route != call.grant.route:
+                return "refused"
+            reply = handler(event.transcript, current)
+            if type(reply) is _ScopedReply:
+                scoped = reply
+                call_current = current
+
+                def current():
+                    try:
+                        return call_current() and scoped.current() is True
+                    except Exception:
+                        return False
+
+                reply = scoped.text
             if not current():
                 return "refused"
             if type(reply) is not str or len(reply) > 8000 or not reply.strip():

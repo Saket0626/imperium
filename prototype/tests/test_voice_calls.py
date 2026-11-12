@@ -10,9 +10,10 @@ from threading import Event, Thread
 import unittest
 from unittest.mock import patch
 
+from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
 from imperium.speech_output import SpeechClip
 from imperium.speech_session import SpeechSession
-from imperium.voice_calls import RenderedVoiceDelivery, VoiceCalls, VoiceEvent, VoiceGrant, VoiceMedia, VoiceRoute
+from imperium.voice_calls import MessagesVoiceHandoff, RenderedVoiceDelivery, VoiceCalls, VoiceEvent, VoiceGrant, VoiceMedia, VoiceRoute
 
 
 class VoiceCallTests(unittest.TestCase):
@@ -379,6 +380,86 @@ class VoiceCallTests(unittest.TestCase):
         self.assertEqual(self.send(self.business, "interrupt", 2), "refused")
         self.assertEqual(self.send(self.business, "interrupt", 3), "interrupted")
         self.assertEqual(calls, [VoiceMedia(self.business, "same-call", self.started, 1)] * 2)
+
+    def messages_handoff(self, *, source_scope=("work", "firm"), voice_route=None):
+        source = MessagesRoute("messages-account", "messages-thread", "messages-participant")
+        events = {
+            "calendar": MessagesEvent(source, "calendar", "Show my Google Calendar on 2030-12-03"),
+            "professor": MessagesEvent(source, "professor", "Could you email my ACCT professor that I cannot attend?"),
+            "replacement": MessagesEvent(source, "replacement", "Show my Google Calendar on 2030-12-04"),
+            "stop": MessagesEvent(source, "stop", "STOP"),
+        }
+        messages = MessagesConversation(
+            self.database.parent / "messages.sqlite", source, None, verify=events.get,
+            authorized=lambda route: "messages-grant" if route == source else None,
+            submit=lambda _route, _grant, _id, _reply, authorize: authorize(),
+            context_scope=source_scope,
+        )
+        self.addCleanup(messages.close)
+        consent = {"revision": "handoff-grant"}
+        handoff = MessagesVoiceHandoff(
+            voice_route=voice_route or self.business, messages_route=source, messages=messages,
+            authorized=lambda source_route, destination: consent["revision"]
+            if (source_route, destination) == (source, voice_route or self.business) else None,
+            fallback=lambda text, current: text if current() else None,
+        )
+        return messages, handoff, consent
+
+    def test_consented_voice_handoff_projects_only_current_messages_task(self):
+        messages, handoff, consent = self.messages_handoff()
+        self.assertEqual(messages.receive("calendar"), "accepted")
+        self.assertEqual(messages.receive("professor"), "accepted")
+        self.worker(handoff)
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "Resume my Messages Calendar request"), "handled")
+        self.assertIn("2030-12-03", self.turns[-1][3])
+        self.assertEqual(self.send(self.business, "turn", 2, "Resume my Messages professor email"), "handled")
+        self.assertIn("pending professor email review", self.turns[-1][3])
+        self.assertNotIn("ACCT", self.turns[-1][3])
+        consent["revision"] = None
+        self.assertEqual(self.send(self.business, "turn", 3, "Resume my Messages Calendar request"), "handled")
+        self.assertEqual(self.turns[-1][3], "Messages task handoff is unavailable.")
+
+    def test_handoff_refuses_cross_profile_source_and_wrong_voice_registration(self):
+        messages, handoff, _ = self.messages_handoff(source_scope=("personal", None))
+        self.assertEqual(messages.receive("calendar"), "accepted")
+        self.worker(handoff)
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "Resume my Messages Calendar request"), "handled")
+        self.assertEqual(self.turns[-1][3], "Messages task handoff is unavailable.")
+
+        messages, handoff, _ = self.messages_handoff(source_scope=("personal", None), voice_route=self.personal)
+        self.worker(handoff)
+        self.proved_calls.add((self.business.account, self.business.caller, "wrong-registration", self.started))
+        self.assertEqual(self.send(self.business, "start", 0, call="wrong-registration"), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 2, "Resume my Messages Calendar request",
+                                   call="wrong-registration"), "refused")
+        self.assertEqual(len(self.turns), 1)
+
+    def test_handoff_rechecks_messages_task_and_consent_at_transport(self):
+        messages, handoff, consent = self.messages_handoff()
+        self.assertEqual(messages.receive("calendar"), "accepted")
+        submitted = []
+
+        def deliver(route, call, sequence, reply, current):
+            self.assertTrue(current())
+            if sequence == 1:
+                self.assertEqual(messages.receive("replacement"), "accepted")
+            elif sequence == 2:
+                consent["revision"] = "changed"
+            else:
+                self.assertEqual(messages.receive("stop"), "opted-out")
+            if current():
+                submitted.append(reply)
+                return True
+            return False
+
+        self.worker(handoff, deliver=deliver)
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        for sequence in (1, 2, 3):
+            self.assertEqual(self.send(self.business, "turn", sequence, "Resume my Messages Calendar request"),
+                             "refused")
+        self.assertEqual(submitted, [])
 
     def test_transport_timeout_consumes_the_turn_without_retry(self):
         attempts = []

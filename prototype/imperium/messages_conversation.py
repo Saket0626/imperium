@@ -101,10 +101,18 @@ class MessagesConversation:
     A replay reports the recorded disposition without another submission.
     """
 
-    def __init__(self, database, route, runtime, *, verify, authorized, submit, verify_delivery=None):
+    def __init__(self, database, route, runtime, *, verify, authorized, submit, verify_delivery=None,
+                 context_scope=None):
         if (type(route) is not MessagesRoute or not all(map(callable, (verify, authorized, submit)))
                 or (verify_delivery is not None and not callable(verify_delivery))):
             raise ValueError("invalid Messages conversation configuration")
+        if context_scope is not None and (
+                type(context_scope) is not tuple or len(context_scope) != 2
+                or type(context_scope[0]) is not str or not _ID.fullmatch(context_scope[0])
+                or (context_scope[1] is not None and
+                    (type(context_scope[1]) is not str or not _ID.fullmatch(context_scope[1])))):
+            raise ValueError("invalid Messages context scope")
+        self._context_scope = context_scope
         database = Path(database)
         parent = database.parent
         if not database.is_absolute() or parent.resolve(strict=True) != parent:
@@ -536,6 +544,32 @@ class MessagesConversation:
         token = secrets.token_hex(16)
         self._professor_token = token
         return MessagesProfessorReview(event, token, lambda: self.professor_origin_current(token))
+
+    def voice_task(self, route, scope, kind):
+        """Project the current pending task without copying chat history or opening a source."""
+        if (self._context_scope is None or scope != self._context_scope or route != self._route
+                or kind not in ("calendar", "professor")):
+            return None
+
+        def pending():
+            return self._calendar_request if kind == "calendar" else self._professor_review
+
+        with self._turn:
+            task = pending()
+            if task is None or self._current_grant() != task[1]:
+                return None
+            if kind == "calendar":
+                window = task[0] or "the next 24 hours"
+                summary = f"Your Messages request was to review Google Calendar for {window}."
+            else:
+                summary = "You have a pending professor email review from Messages."
+            summary += " Open Imperium to review it. Source access and sending require their own approval."
+
+        def current():
+            with self._turn:
+                return pending() is task and self._current_grant() == task[1]
+
+        return summary, current
 
     def pending_calendar_request(self):
         """Return only the requested read window to the trusted local owner."""
