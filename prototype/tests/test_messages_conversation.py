@@ -14,6 +14,7 @@ class MessagesConversationTests(unittest.TestCase):
         self.db = Path(directory.name).resolve() / "receipts.sqlite"
         self.route = MessagesRoute("imperium", "thread-a", "person-a")
         self.allowed = self.accepted = True
+        self.authorization_error = False
         self.grant = "grant-1"
         self.prompts = []
         self.submissions = []
@@ -33,8 +34,13 @@ class MessagesConversationTests(unittest.TestCase):
 
     def make_worker(self):
         return MessagesConversation(self.db, self.route, self.runtime,
-                                    authorized=lambda route: self.grant if self.allowed and route == self.route else None,
+                                    authorized=self.authorized,
                                     submit=self.submit)
+
+    def authorized(self, route):
+        if self.authorization_error:
+            raise OSError("synthetic authorization unavailable")
+        return self.grant if self.allowed and route == self.route else None
 
     def test_same_thread_followup_and_restart_deduplication(self):
         first = MessagesEvent(self.route, "a", "What is twelve?")
@@ -84,3 +90,12 @@ class MessagesConversationTests(unittest.TestCase):
         self.db.chmod(0o644)
         with self.assertRaisesRegex(ValueError, "must be private"):
             self.make_worker()
+
+    def test_authorization_error_retires_generated_but_unsent_context(self):
+        self.complete_hook = lambda: setattr(self, "authorization_error", True)
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "a", "Unsent")), "refused")
+        self.assertEqual(self.submissions, [])
+        self.authorization_error = False
+        self.complete_hook = lambda: None
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "b", "Next")), "accepted")
+        self.assertEqual(self.prompts[-1]["history"], [])

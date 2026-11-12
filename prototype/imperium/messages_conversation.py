@@ -94,6 +94,13 @@ class MessagesConversation:
                              (self._route_key, event.identifier)).fetchone()
             return "duplicate" if row == (body,) else "event-conflict"
 
+    def _current_grant(self):
+        try:
+            grant = self._authorized(self._route)
+        except Exception:
+            return None
+        return grant if type(grant) is str and _ID.fullmatch(grant) else None
+
     def receive(self, event):
         if (type(event) is not MessagesEvent or type(event.route) is not MessagesRoute or event.route != self._route
                 or type(event.identifier) is not str or not _ID.fullmatch(event.identifier)
@@ -105,8 +112,8 @@ class MessagesConversation:
         except UnicodeError:
             return "refused"
         with self._turn:
-            grant = self._authorized(self._route)
-            if type(grant) is not str or not _ID.fullmatch(grant):
+            grant = self._current_grant()
+            if grant is None:
                 self._companion.clear()
                 self._grant = None
                 return "refused"
@@ -120,7 +127,7 @@ class MessagesConversation:
                 result = self._companion.answer(event.text)
             except Exception:
                 return "answer-unavailable"
-            if self._authorized(self._route) != grant:
+            if self._current_grant() != grant:
                 self._companion.clear()
                 self._grant = None
                 return "refused"

@@ -19,6 +19,17 @@ experience review, and human support during business hours.
 - [Apple Shortcuts communication triggers](https://support.apple.com/en-bh/guide/shortcuts/apdd711f9dff/ios)
 - [Apple Shortcuts automation behavior](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/ios)
 - [Apple Messages for Business policies](https://register.apple.com/resources/messages/messaging-documentation/policies)
+- [Apple Messages transport and fallback behavior](https://support.apple.com/en-ca/118433)
+
+For a future device test, use two explicitly designated test identities and
+synthetic text. First confirm that the sender-filtered trigger exposes the
+received text, a reliable message identity and the information needed to bind
+the one-to-one conversation. Exercise two identical texts as distinct messages,
+then repeat an event to verify deduplication. Check the same thread on both
+devices with the receiver locked and after a restart. If iMessage is
+unavailable, require the attempt to stop before sending through another
+transport. Record whether a delivery signal is available independently of the
+Send Message action completing.
 
 ## Paired Chrome navigation setup (uninstalled development stage)
 
