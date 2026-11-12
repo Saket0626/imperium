@@ -403,10 +403,10 @@ class DiscordOAuthTests(unittest.TestCase):
 
         publisher = DiscordSetupPublisher(connection, '/discord/callback', clock=lambda: now[0])
 
-        def request(path, *, method='POST', query='', receipt=''):
+        def request(path, *, method='POST', query='', receipt='', **headers):
             status = []
             body = b''.join(publisher(dict(PATH_INFO=path, REQUEST_METHOD=method, QUERY_STRING=query,
-                                           HTTP_AUTHORIZATION='Bearer ' + receipt),
+                                           HTTP_AUTHORIZATION='Bearer ' + receipt, **headers),
                                       lambda line, _: status.append(int(line.split()[0]))))
             return status[0], body
 
@@ -430,7 +430,18 @@ class DiscordOAuthTests(unittest.TestCase):
             self.assertEqual((status, json.loads(body)), (200, {'application_id': app, 'user_id': user}))
             self.assertEqual(request('/discord/setup/receipt', receipt=setup['receipt'])[0], 404)
         abandoned, unaffected = begin(), begin()
-        self.assertEqual(request('/discord/setup/cancel', receipt=abandoned['receipt'])[0], 200)
+        cancel_path = '/discord/setup/cancel'
+        for invalid, status in (
+                (dict(method='GET', receipt=abandoned['receipt']), 404),
+                (dict(query='receipt=' + abandoned['receipt'], receipt=abandoned['receipt']), 400),
+                (dict(receipt=abandoned['receipt'], CONTENT_LENGTH='1'), 400),
+                (dict(receipt=abandoned['receipt'], HTTP_TRANSFER_ENCODING='chunked'), 400),
+                (dict(receipt='a' * 43), 404)):
+            with self.subTest(status=status):
+                self.assertEqual(request(cancel_path, **invalid)[0], status)
+        self.assertEqual(callback(abandoned, '123456789012345679'), 200)
+        self.assertEqual(request(cancel_path, receipt=abandoned['receipt'])[0], 200)
+        self.assertEqual(request(cancel_path, receipt=abandoned['receipt'])[0], 404)
         self.assertEqual(callback(abandoned, '123456789012345679'), 404)
         self.assertEqual(request('/discord/setup/receipt', receipt=abandoned['receipt'])[0], 404)
         self.assertEqual(callback(unaffected, '123456789012345680'), 200)
