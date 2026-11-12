@@ -10,6 +10,15 @@ import time
 from urllib.parse import urlencode
 
 
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Duplicate Discord field')
+        result[key] = value
+    return result
+
+
 def _snowflake(value):
     return (type(value) is str and re.fullmatch('[1-9][0-9]{16,19}', value) is not None
             and int(value) < 2**64)
@@ -74,18 +83,10 @@ def verified_user_installation(body, *, timestamp, signature, application_id, ex
         if not _snowflake(identity):
             return False
 
-    def unique(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError('Duplicate Discord field')
-            result[key] = value
-        return result
-
     try:
         if verify_signature(timestamp.encode('ascii') + body, bytes.fromhex(signature)) is not True:
             return False
-        payload = json.loads(body.decode('utf-8'), object_pairs_hook=unique)
+        payload = json.loads(body.decode('utf-8'), object_pairs_hook=_unique_fields)
         if (type(payload) is not dict or payload.get('application_id') != application_id
                 or type(payload.get('type')) is not int or payload['type'] != 2):
             return False
@@ -199,7 +200,8 @@ class DiscordOAuthConnection:
             self._attempt = claimed
         try:
             token = self._exchange(query['code'], self._redirect_uri)
-            if (type(token) is not dict or token.get('token_type', '').lower() != 'bearer'
+            if (type(token) is not dict or type(token.get('token_type')) is not str
+                    or token['token_type'].lower() != 'bearer'
                     or type(token.get('scope')) is not str or set(token['scope'].split()) != self._scopes
                     or type(token.get('access_token')) is not str
                     or not re.fullmatch('[A-Za-z0-9._~-]{1,512}', token['access_token'])):
@@ -219,3 +221,42 @@ class DiscordOAuthConnection:
         if not current:
             raise ValueError('Discord authorization attempt is no longer current')
         return {'application_id': self._application_id, 'user_id': account}
+
+
+def discord_publisher_connection(application_id, redirect_uri, *, client_secret,
+                                 connect=None, clock=time.monotonic):
+    """Construct the publisher OAuth flow with fixed Discord API destinations."""
+    from base64 import b64encode
+    from contextlib import closing
+    from http.client import HTTPSConnection
+
+    if (not _snowflake(application_id) or type(client_secret) is not str
+            or not re.fullmatch('[A-Za-z0-9_-]{1,256}', client_secret)):
+        raise ValueError('Discord publisher credential configuration')
+    connect = HTTPSConnection if connect is None else connect
+    basic = b64encode(f'{application_id}:{client_secret}'.encode('ascii')).decode('ascii')
+
+    def request(method, path, headers, body=None):
+        with closing(connect('discord.com', timeout=5)) as connection:
+            connection.request(method, path, body=body, headers=headers)
+            response = connection.getresponse()
+            if (response.status != 200
+                    or response.getheader('Content-Encoding') not in (None, 'identity')
+                    or (response.getheader('Content-Type') or '').split(';', 1)[0].strip() != 'application/json'):
+                raise ValueError('Discord authorization response refused')
+            raw = response.read(16385)
+        if not 1 <= len(raw) <= 16384:
+            raise ValueError('Discord authorization response size')
+        return json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_fields)
+
+    def exchange(code, callback):
+        body = urlencode(dict(grant_type='authorization_code', code=code, redirect_uri=callback))
+        return request('POST', '/api/v10/oauth2/token', {
+            'Authorization': 'Basic ' + basic, 'Content-Type': 'application/x-www-form-urlencoded',
+        }, body)
+
+    def authorization_info(token):
+        return request('GET', '/api/v10/oauth2/@me', {'Authorization': 'Bearer ' + token})
+
+    return DiscordOAuthConnection(application_id, redirect_uri, exchange=exchange,
+                                  authorization_info=authorization_info, clock=clock)

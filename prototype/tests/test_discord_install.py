@@ -170,3 +170,58 @@ class DiscordOAuthTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 oauth.complete(callback)
             info.update(original)
+
+    def test_publisher_transport_exchanges_at_fixed_endpoints(self):
+        import json
+        from base64 import b64encode
+        from io import BytesIO
+
+        from imperium.discord_install import discord_publisher_connection
+
+        app, user = '123456789012345678', '123456789012345679'
+        redirect = 'https://publisher.example.test/discord/callback'
+        scopes = ['identify', 'applications.commands']
+        requests = []
+        replies = []
+
+        class Response(BytesIO):
+            def getheader(self, name):
+                return 'application/json' if name == 'Content-Type' else None
+
+        class Connection:
+            def request(self, method, path, body, headers):
+                requests.append((method, path, body, headers))
+
+            def getresponse(self):
+                status, payload = replies.pop(0)
+                response = Response(json.dumps(payload).encode())
+                response.status = status
+                return response
+
+            def close(self):
+                pass
+
+        def connect(host, *, timeout):
+            self.assertEqual((host, timeout), ('discord.com', 5))
+            return Connection()
+
+        oauth = discord_publisher_connection(app, redirect, client_secret='synthetic-secret', connect=connect)
+
+        def callback():
+            state = parse_qs(urlsplit(oauth.begin()).query)['state'][0]
+            return dict(state=state, iss='https://discord.com', code='fixture-code')
+
+        replies.extend([(200, dict(access_token='fixture-token', token_type='Bearer', scope=' '.join(scopes))),
+                        (200, dict(application={'id': app}, user={'id': user}, scopes=scopes))])
+        self.assertEqual(oauth.complete(callback()), {'application_id': app, 'user_id': user})
+        post, get = requests
+        self.assertEqual(post[:2], ('POST', '/api/v10/oauth2/token'))
+        self.assertEqual(parse_qs(post[2]), dict(grant_type=['authorization_code'],
+                                                 code=['fixture-code'], redirect_uri=[redirect]))
+        basic = b64encode(f'{app}:synthetic-secret'.encode()).decode()
+        self.assertEqual(post[3]['Authorization'], 'Basic ' + basic)
+        self.assertEqual(get, ('GET', '/api/v10/oauth2/@me', None, {'Authorization': 'Bearer fixture-token'}))
+        replies.append((302, {}))
+        with self.assertRaisesRegex(ValueError, 'could not be verified'):
+            oauth.complete(callback())
+        self.assertEqual(len(requests), 3)
