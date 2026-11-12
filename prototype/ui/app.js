@@ -1140,6 +1140,13 @@ updateCompanionControls();
 const hasNativeAccountSetup = Boolean(canvasAssignmentBridge());
 const setupAccounts = (document.querySelector('meta[name="imperium-setup-accounts"]')?.content || "").split(" ");
 const canSetUpCanvas = setupAccounts.includes("canvas");
+const messagesProfessorButton = document.querySelector("#chat-messages-professor");
+if (messagesProfessorButton) {
+  messagesProfessorButton.hidden = !(hasNativeAccountSetup && canSetUpCanvas && setupAccounts.includes("messages-professor"));
+  if (!messagesProfessorButton.hidden) {
+    messagesProfessorButton.addEventListener("click", reviewMessagesProfessorRequest);
+  }
+}
 const canSetUpSMS = hasNativeAccountSetup && setupAccounts.includes("sms");
 document.querySelector("#setup-sms-group").hidden = !canSetUpSMS;
 const smsInboxButton = document.querySelector("#chat-sms-inbox");
@@ -3201,7 +3208,7 @@ async function connectCanvasFromChat(bridge, gmailAction = null, show = addNote,
   updateCompanionControls();
   try {
     const fields = gmailAction ? {gmail_action: gmailAction} : {connect: true};
-    if (smsOrigin && gmailAction === "connect") fields.sms_origin = {inbound: smsOrigin.inbound, body: smsOrigin.body};
+    if (smsOrigin && gmailAction === "connect") Object.assign(fields, professorOriginFields(smsOrigin));
     const result = await bridge.postMessage(fields);
     if (ticket !== chatTicket) return;
     if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string" &&
@@ -3339,15 +3346,15 @@ function offerProfessorSignoff(container, field, current, updateBody, smsOrigin=
   resolve.hidden = true;
   const checkOrigin = smsOrigin ? async active => {
     try {
-      const matched = await matchesCurrentSMSReceipt(smsOrigin.inbound, smsOrigin.body, active);
+      const matched = await matchesCurrentProfessorOrigin(smsOrigin, active);
       if (!active()) return false;
       if (!matched) {
-        retireSMSProfessorDraft();
-        addNote("This SMS is no longer available for the professor email.");
+        retireBoundProfessorDraft();
+        addNote(smsOrigin?.messagesOrigin ? "This Apple Messages request is no longer available for the professor email." : "This SMS is no longer available for the professor email.");
       }
       return matched;
     } catch {
-      if (active()) addNote("The SMS could not be checked. Try again.");
+      if (active()) addNote(smsOrigin?.messagesOrigin ? "The Apple Messages request could not be checked. Try again." : "The SMS could not be checked. Try again.");
       return false;
     }
   } : null;
@@ -3537,16 +3544,16 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
     chatBusy = true;
     updateCompanionControls();
     try {
-      const matched = await matchesCurrentSMSReceipt(smsOrigin.inbound, smsOrigin.body, currentLookup);
+      const matched = await matchesCurrentProfessorOrigin(smsOrigin, currentLookup);
       if (!currentLookup()) return false;
       if (!matched) {
-        retireSMSProfessorDraft();
+        retireBoundProfessorDraft();
         retireProfessorLookup();
-        addNote("This SMS is no longer available for the professor email.");
+        addNote(smsOrigin?.messagesOrigin ? "This Apple Messages request is no longer available for the professor email." : "This SMS is no longer available for the professor email.");
       }
       return matched;
     } catch {
-      if (currentLookup()) addNote("The SMS could not be checked. Try again.");
+      if (currentLookup()) addNote(smsOrigin?.messagesOrigin ? "The Apple Messages request could not be checked. Try again." : "The SMS could not be checked. Try again.");
       return false;
     } finally {
       if (ticket === chatTicket) {
@@ -3662,14 +3669,15 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
               subjectField.value.trim() !== subject) return;
         }
         const consentRevision = smsConsentRevision;
-        const reviewCurrent = () => ticket === chatTicket && consentRevision === smsConsentRevision;
+        const reviewCurrent = () => ticket === chatTicket &&
+          (!isCarrierProfessorOrigin(smsOrigin) || consentRevision === smsConsentRevision);
         const canRecover = async () => {
           if (!smsOrigin) return ticket === chatTicket;
           try {
-            if (reviewCurrent() && await matchesCurrentSMSReceipt(smsOrigin.inbound, smsOrigin.body, reviewCurrent) &&
+            if (reviewCurrent() && await matchesCurrentProfessorOrigin(smsOrigin, reviewCurrent) &&
                 reviewCurrent()) return true;
           } catch {
-            if (ticket === chatTicket) addNote("The SMS could not be verified after review.");
+            if (ticket === chatTicket) addNote(smsOrigin?.messagesOrigin ? "The Apple Messages request could not be verified after review." : "The SMS could not be verified after review.");
           }
           if (ticket === chatTicket) {
             question.remove();
@@ -3689,7 +3697,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
             message_subject: subject, message_body: body};
           if (outcomeOnly) request.draft_outcome_only = true;
           else if (draftOnly) request.draft_local_only = true;
-          if (smsOrigin) request.sms_origin = {inbound: smsOrigin.inbound, body: smsOrigin.body};
+          if (smsOrigin) Object.assign(request, professorOriginFields(smsOrigin));
           const draft = await bridge.postMessage(request);
           if (ticket !== chatTicket) return;
           const accepted = draft?.profile === "canvas-gmail-send-result-v1" &&
@@ -4466,15 +4474,15 @@ function offerSetAsideProfessorWording(wording,smsOrigin=null) {
       chatBusy=true;
       updateCompanionControls();
       try {
-        const matched=await matchesCurrentSMSReceipt(smsOrigin.inbound,smsOrigin.body,current);
+        const matched=await matchesCurrentProfessorOrigin(smsOrigin, current);
         if (!current()) return;
         if (!matched) {
           retireSetAsideProfessorWording();
-          addNote("This SMS is no longer available for the professor email.");
+          addNote(smsOrigin?.messagesOrigin ? "This Apple Messages request is no longer available for the professor email." : "This SMS is no longer available for the professor email.");
           return;
         }
       } catch {
-        if (current()) addNote("The SMS could not be checked. Try again.");
+        if (current()) addNote(smsOrigin?.messagesOrigin ? "The Apple Messages request could not be checked. Try again." : "The SMS could not be checked. Try again.");
         return;
       } finally {
         if (ticket===chatTicket) {chatBusy=false;updateCompanionControls();}
@@ -5042,14 +5050,15 @@ async function confirmProfessorSMSContinuation(origin, current, ticket) {
   }
 }
 
-async function confirmProfessorSMSOrigin({inbound, body}, current) {
-  const matched = await matchesCurrentSMSReceipt(inbound, body, current);
+async function confirmProfessorSMSOrigin(origin, current) {
+  const matched = await matchesCurrentProfessorOrigin(origin, current);
   if (!current()) return false;
   if (!matched) {
-    retireSMSProfessorDraft();
+    retireBoundProfessorDraft();
     retireProfessorDraftRecovery();
     retireProfessorLookup();
-    addNote("This SMS is no longer available for the Canvas lookup.");
+    addNote(origin.messagesOrigin ? "This Apple Messages request is no longer available." :
+      "This SMS is no longer available for the Canvas lookup.");
   }
   return matched;
 }
@@ -5087,7 +5096,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
   try {
     if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
     const request = {course_clue: clue};
-    if (smsOrigin) request.sms_origin = {inbound: smsOrigin.inbound, body: smsOrigin.body};
+    if (smsOrigin) Object.assign(request, professorOriginFields(smsOrigin));
     const result = await withChatActivity("Checking Canvas courses…", current,
       () => bridge.postMessage(request));
     if (!current()) return;
@@ -5173,11 +5182,11 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
           if (smsOrigin) {
             let matched;
             try {
-              matched = await matchesCurrentSMSReceipt(smsOrigin.inbound, smsOrigin.body, current);
+              matched = await matchesCurrentProfessorOrigin(smsOrigin, current);
             } catch {
               if (current()) {
                 for (const choice of choices) choice.disabled = false;
-                addNote("The SMS could not be checked. Try choosing the course again.");
+                addNote(smsOrigin.messagesOrigin ? "The Apple Messages request could not be checked. Try choosing the course again." : "The SMS could not be checked. Try choosing the course again.");
               }
               return;
             }
@@ -5189,7 +5198,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
             }
           }
           const request = {syllabus_course_id: row.course_id};
-          if (smsOrigin) request.sms_origin = {inbound: smsOrigin.inbound, body: smsOrigin.body};
+          if (smsOrigin) Object.assign(request, professorOriginFields(smsOrigin));
           if (instructorOnly) {
             request.instructor_only = true;
             const view = await withChatActivity("Checking Canvas instructor records…", current,
@@ -8362,6 +8371,51 @@ async function confirmCurrentSMSChatDraft(text, draft) {
   }
 }
 
+function professorOriginFields(origin) {
+  if (origin.messagesOrigin) return {messages_origin: origin.messagesOrigin};
+  return {sms_origin: {inbound: origin.inbound, body: origin.body}};
+}
+
+async function matchesCurrentProfessorOrigin(origin, current) {
+  if (!origin.messagesOrigin) return matchesCurrentSMSReceipt(origin.inbound, origin.body, current);
+  if (!current()) return false;
+  const result = await canvasAssignmentBridge().postMessage({
+    messages_professor: "check", messages_origin: origin.messagesOrigin,
+  });
+  return current() && result?.current === true;
+}
+
+async function reviewMessagesProfessorRequest() {
+  if (chatText.value || chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy ||
+      microphone?.active || pendingProfessorCourse || pendingProfessorWording || pendingProfessorLookup) {
+    addNote("Finish or clear the current draft before reviewing a Messages request.");
+    return;
+  }
+  const ticket = chatTicket;
+  const revision = composerRevision;
+  messagesProfessorButton.disabled = true;
+  try {
+    const result = await canvasAssignmentBridge().postMessage({messages_professor: "claim"});
+    if (ticket !== chatTicket || revision !== composerRevision || chatBusy) return;
+    if (result?.profile !== "messages-professor-review-v1" || typeof result.text !== "string" ||
+        !/^[a-f0-9]{32}$/.test(result.messages_origin)) {
+      addNote("No Apple Messages professor request is available to review.");
+      return;
+    }
+    const intent = professorEmailIntent(result.text);
+    if (!intent || intent.invalidWording) {
+      addNote("Ask in Messages with your course and the wording you want in the email.");
+      return;
+    }
+    addEntry("chat-user", "Apple Messages", result.text, "");
+    await startProfessorEmailRequest(result.text, intent, {messagesOrigin: result.messages_origin});
+  } catch {
+    if (ticket === chatTicket) addNote("The Apple Messages request could not be reviewed.");
+  } finally {
+    messagesProfessorButton.disabled = false;
+  }
+}
+
 async function startProfessorEmailRequest(text, professorRequest, smsOrigin=null) {
   if (professorRequest.invalidWording) {
     addNote("Use ‘Email my professor with subject “…” and message “…”’. Enter a subject within 120 UTF-8 bytes and a message within 512 UTF-8 bytes. Nothing was read or sent.");
@@ -8392,14 +8446,14 @@ function retireSMSInboxRead() {
   updateCompanionControls();
 }
 
-function retireSMSProfessorDraft() {
+function retireBoundProfessorDraft() {
   if (!pendingProfessorWording?.smsOrigin) return;
   pendingProfessorWording.revokeSMS();
   pendingProfessorWording = null;
 }
 
 function trackSMSReceiptEntry(entry, origin) {
-  if (!origin) return;
+  if (!isCarrierProfessorOrigin(origin)) return;
   smsEntries.add(entry);
   smsReceiptEntries.set(entry, {inbound: origin.inbound, body: origin.body});
 }
@@ -8420,15 +8474,19 @@ function clearSMSChatDraft() {
   composerRevision++;
 }
 
+function isCarrierProfessorOrigin(origin) {
+  return Boolean(origin && !origin.messagesOrigin);
+}
+
 function retireSMSReceiptContext(stale) {
   retireSMSReceiptEntries(stale);
   if (pendingSMSChatDraft && stale(pendingSMSChatDraft)) clearSMSChatDraft();
   if (activeSMSAnswer && stale(activeSMSAnswer.origin)) activeSMSAnswer.retired = true;
-  if (pendingProfessorLookup?.smsOrigin && stale(pendingProfessorLookup.smsOrigin)) retireProfessorLookup();
-  if (pendingProfessorWording?.smsOrigin && stale(pendingProfessorWording.smsOrigin)) retireSMSProfessorDraft();
-  if (pendingProfessorCourse?.smsOrigin && stale(pendingProfessorCourse.smsOrigin)) pendingProfessorCourse = null;
-  if (setAsideProfessorWording?.smsOrigin && stale(setAsideProfessorWording.smsOrigin)) retireSetAsideProfessorWording();
-  if (pendingProfessorRecovery?.smsOrigin && stale(pendingProfessorRecovery.smsOrigin)) retireProfessorDraftRecovery();
+  if (isCarrierProfessorOrigin(pendingProfessorLookup?.smsOrigin) && stale(pendingProfessorLookup.smsOrigin)) retireProfessorLookup();
+  if (isCarrierProfessorOrigin(pendingProfessorWording?.smsOrigin) && stale(pendingProfessorWording.smsOrigin)) retireBoundProfessorDraft();
+  if (isCarrierProfessorOrigin(pendingProfessorCourse?.smsOrigin) && stale(pendingProfessorCourse.smsOrigin)) pendingProfessorCourse = null;
+  if (isCarrierProfessorOrigin(setAsideProfessorWording?.smsOrigin) && stale(setAsideProfessorWording.smsOrigin)) retireSetAsideProfessorWording();
+  if (isCarrierProfessorOrigin(pendingProfessorRecovery?.smsOrigin) && stale(pendingProfessorRecovery.smsOrigin)) retireProfessorDraftRecovery();
   for (const [inbound, card] of smsInboxCards) {
     if (!stale({inbound, body:card.body})) continue;
     card.entry.remove();
@@ -8442,11 +8500,11 @@ function retireSMSContext() {
   if (smsAccountRetentionFeedback) smsAccountRetentionFeedback.textContent = "";
   document.querySelector("#setup-sms-retention-feedback").textContent = "";
   retireSMSInboxRead();
-  if (pendingProfessorCourse?.smsOrigin) pendingProfessorCourse=null;
-  retireSMSProfessorDraft();
-  if (setAsideProfessorWording?.smsOrigin) retireSetAsideProfessorWording();
-  if (pendingProfessorRecovery?.smsOrigin) retireProfessorDraftRecovery();
-  if (pendingProfessorLookup?.smsOrigin) retireProfessorLookup();
+  if (isCarrierProfessorOrigin(pendingProfessorCourse?.smsOrigin)) pendingProfessorCourse=null;
+  if (isCarrierProfessorOrigin(pendingProfessorWording?.smsOrigin)) retireBoundProfessorDraft();
+  if (isCarrierProfessorOrigin(setAsideProfessorWording?.smsOrigin)) retireSetAsideProfessorWording();
+  if (isCarrierProfessorOrigin(pendingProfessorRecovery?.smsOrigin)) retireProfessorDraftRecovery();
+  if (isCarrierProfessorOrigin(pendingProfessorLookup?.smsOrigin)) retireProfessorLookup();
   hideSMSSetupHandoff();
   for (const entry of smsEntries) entry.remove();
   smsEntries.clear();

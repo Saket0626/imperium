@@ -16,9 +16,10 @@ Direct professor-email requests can create one in-memory local review handoff
 with the original wording and a live check of the Messages grant. A trusted
 consumer must claim the exact route and event. Replacing the request or
 retiring the grant invalidates the handoff, including after it is claimed.
-The handoff grants no Canvas access or Gmail send authority. The native
-presenter still needs to consume it and guide the user through source and
-exact-message approval.
+The handoff grants no Canvas access or Gmail send authority. A configured
+development owner exposes **Review Messages request** in the local approval
+interface. It loads the original wording and uses the existing professor
+workflow for separate source and exact-message approval.
 
 The private controller accepts the claimed handoff token when configured
 with a trusted in-process checker. The checker ties later Canvas reads and

@@ -179,8 +179,21 @@ class StartupTests(unittest.TestCase):
         app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
                                 canvas_client=CLIENT, messages_origin_current=checker)
         self.addCleanup(app.close)
+        self.assertNotIn('messages-professor', app.server.native_setup_accounts)
         self.assertTrue(app.auth_control._professor_origin_current({'messages_origin': token}))
         self.assertFalse(app.auth_control._professor_origin_current({'messages_origin': '0'*32}))
+
+    def test_messages_review_capability_requires_a_configured_claim_provider(self):
+        a, _ = self.pair()
+        state, config = self.root / 'state', self.root / 'config'
+        with self.assertRaisesRegex(RuntimeFault, 'native-auth-configuration'):
+            PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
+                              canvas_client=CLIENT, messages_professor_claim=lambda: None)
+        app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
+                                canvas_client=CLIENT, messages_origin_current=lambda _: False,
+                                messages_professor_claim=lambda: None)
+        self.addCleanup(app.close)
+        self.assertIn('messages-professor', app.server.native_setup_accounts)
 
     def test_partial_constructor_config_does_not_claim_fd_or_create_state(self):
         a,b=self.pair();state=self.root/'state';config=self.root/'config'

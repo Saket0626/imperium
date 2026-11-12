@@ -537,7 +537,7 @@ class ImperiumHandler(BaseHTTPRequestHandler):
             token = _html_escape(self.server.token).encode("ascii")
             payload = payload.replace(PLACEHOLDER.encode("ascii"), token, 1)
             accounts = getattr(self.server, "native_setup_accounts", ())
-            options = " ".join(name for name in ("canvas", "gmail", "gmail-saved", "google-calendar", "gmail-inbox", "sms") if name in accounts)
+            options = " ".join(name for name in ("canvas", "gmail", "gmail-saved", "google-calendar", "gmail-inbox", "sms", "messages-professor") if name in accounts)
             payload = payload.replace(b"__IMPERIUM_SETUP_ACCOUNTS__", options.encode("ascii"), 1)
             browser_preview = isinstance(self.server.browser_selections, ScopedBrowserSelection)
             payload = payload.replace(b"__IMPERIUM_BROWSER_TEXT__", b"available" if browser_preview else b"", 1)

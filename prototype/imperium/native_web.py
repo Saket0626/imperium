@@ -80,7 +80,8 @@ class PairedApplication:
                 ('canvas', canvas_client is not None), ('gmail', gmail_client_id is not None),
                 ('gmail-saved', gmail_protected_lease is not None), ('google-calendar', calendar_client_id is not None),
                 ('gmail-inbox', inbox_client_id is not None),
-                ('sms', texting_channel is not None and texting_channel.supports_phone_link)) if enabled)
+                ('sms', texting_channel is not None and texting_channel.supports_phone_link),
+                ('messages-professor', messages_professor_claim is not None)) if enabled)
             if auth_socket is not None:
                 self.auth_control = CanvasAuthControlService(auth_socket,auth_epoch,canvas_client,broker=self.server.broker,
                     runtime=self.server.runtime, gmail_client_id=gmail_client_id, protected_lease=protected_lease,
@@ -1184,6 +1185,10 @@ def _control_request(value, epoch, *, calendar_available=True):
         fields.add('human_confirmed')
         if value.get('human_confirmed') is not True:
             raise ValueError()
+    elif op == 'messages-professor-check':
+        if 'messages_origin' not in value:
+            raise ValueError()
+        _professor_origin_fields(value, fields)
     elif op in ('status','quiesce','gmail-status','gmail-activity','calendar-status','inbox-status',GMAIL_STORAGE_STATUS): pass
     elif op in _ASSIGNMENT_RETENTION_OPERATIONS:
         _assignment_retention_fields(value, op, fields)
@@ -1595,6 +1600,10 @@ def _control_result(value, op, client):
                 or not re.fullmatch('[a-f0-9]{32}', value['messages_origin'])
                 or type(value['text']) is not str or not value['text'].strip()
                 or len(value['text'].encode('utf-8')) > 1024):
+            raise ValueError()
+        return value
+    if op == 'messages-professor-check':
+        if set(value) != {'current'} or type(value['current']) is not bool:
             raise ValueError()
         return value
     if op in _ASSIGNMENT_LOCAL_OPERATIONS:
@@ -3125,6 +3134,10 @@ class CanvasAuthControlService:
                     if busy:
                         self._reply(request, reason='busy')
                     continue
+                if op == 'messages-professor-check':
+                    self._reply(request, {'current': not self._auth_quiesced
+                                          and self._professor_origin_current(request)})
+                    continue
                 if op == 'messages-professor-claim':
                     try:
                         if busy or self._auth_quiesced or self._messages_professor_claim is None:
@@ -3479,7 +3492,7 @@ class CanvasAuthControlClient:
                                 pending["fault"] = "auth-control-stale-result"
                             else:
                                 pending["result"] = result
-                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | SMS_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel', 'messages-professor-claim'):
+                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | SMS_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel', 'messages-professor-claim', 'messages-professor-check'):
                             pending['result'] = result
                         elif pending['op'] in CANVAS_PROTECTED_OPERATIONS:
                             if (result['generation'] != pending['generation']

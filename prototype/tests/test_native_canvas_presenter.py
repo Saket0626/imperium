@@ -76,6 +76,22 @@ int main(int argc,const char **argv){@autoreleasepool{
         return !p.sent && !p.messagesProfessorClaimPending &&
             [published isEqual:v[@"messagesClaim"][@"result"]] ? 0 : 1;
     }
+    if (v[@"messagesCheck"]) {
+        p.canvasOperation=@"messages-professor-check";
+        p.messagesProfessorCheckToken=@"ffffffffffffffffffffffffffffffff";
+        NSDictionary *binding=@{@"owner":@7,@"origin":p.canvasPublisher[@"origin"]};
+        p.canvasDraftEvidence=@{@"binding":binding,@"ticket":@"draft"};
+        p.canvasDiscoveryChoice=@{@"binding":binding,@"messages_origin":p.messagesProfessorCheckToken};
+        __block NSDictionary *published=nil;
+        PageReply *page=[PageReply new];
+        page.reply=^(id result){published=result;};
+        p.canvasPageReply=page;
+        [p receiveCanvas:v[@"messagesCheck"]];
+        if(p.failed)return 2;
+        BOOL current=[published[@"current"] boolValue];
+        return [published isEqual:v[@"messagesCheck"][@"result"]] && !p.messagesProfessorCheckToken &&
+            ((p.canvasDraftEvidence!=nil)==current) && ((p.canvasDiscoveryChoice!=nil)==current) ? 0 : 1;
+    }
     if (v[@"connectedStatus"]) {
         p.canvasOperation=@"status";
         PageReply *reply=[PageReply new];
@@ -623,6 +639,13 @@ int main(int argc,const char **argv){@autoreleasepool{
         self.assertEqual(self.probe(messagesClaim=packet), 0)
         for changed in (dict(messages_origin='bad'), dict(text=''), dict(route='private-route')):
             self.assertEqual(self.probe(messagesClaim=dict(packet, result=dict(result, **changed))), 2)
+
+    def test_messages_origin_check_preserves_only_current_native_review_evidence(self):
+        packet = dict(profile='owned-canvas-auth-response-v1', id=1, op='messages-professor-check',
+                      owner_generation=7, ok=True, reason=None)
+        for current in (True, False):
+            self.assertEqual(self.probe(messagesCheck=dict(packet, result={'current': current})), 0)
+        self.assertEqual(self.probe(messagesCheck=dict(packet, result={'current': 1})), 2)
 
     def test_gmail_review_and_send_result_require_closed_shapes(self):
         review = dict(review_id='c'*32, sender='student@example.test',

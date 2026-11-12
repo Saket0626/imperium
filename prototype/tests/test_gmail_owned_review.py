@@ -47,6 +47,8 @@ class OwnedReviewTests(unittest.TestCase):
         origin = self.channel.request('messages-professor-claim', human_confirmed=True)
         self.assertEqual(origin['text'], event.text)
         token = origin['messages_origin']
+        self.assertEqual(self.channel.request('messages-professor-check', messages_origin=token), {'current': True})
+        self.assertEqual(self.channel.request('messages-professor-check', messages_origin='0'*32), {'current': False})
         with self.assertRaises(CanvasControlFault):
             self.channel.request('messages-professor-claim', human_confirmed=True)
         binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
@@ -80,6 +82,7 @@ class OwnedReviewTests(unittest.TestCase):
         draft = dict(recipient='teacher@example.test', subject='ACCT class', body='I cannot attend.')
         review = self.channel.request('gmail-review', **binding, draft=draft, messages_origin=token)
         grant = None
+        self.assertEqual(self.channel.request('messages-professor-check', messages_origin=token), {'current': False})
         self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
                          {'status': 'gmail-not-submitted'})
         self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
