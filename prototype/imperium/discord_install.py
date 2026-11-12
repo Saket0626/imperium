@@ -167,11 +167,22 @@ class DiscordOAuthConnection:
         self._clock = clock
         self._lock = Lock()
         self._attempt = None
+        self._receipt = None
 
     def begin(self):
+        return self._begin(None)
+
+    def begin_setup(self):
+        """Return the browser URL and a separate desktop-only receipt capability."""
+        receipt = secrets.token_urlsafe(32)
+        return {'authorization_url': self._begin(receipt), 'receipt': receipt}
+
+    def _begin(self, receipt):
         state = secrets.token_urlsafe(32)
         with self._lock:
-            self._attempt = (state, self._clock() + 300, False)
+            expires = self._clock() + 300
+            self._attempt = (state, expires, False)
+            self._receipt = (receipt, expires, None) if receipt is not None else None
         return 'https://discord.com/oauth2/authorize?' + urlencode({
             'client_id': self._application_id, 'redirect_uri': self._redirect_uri,
             'response_type': 'code', 'scope': 'identify applications.commands',
@@ -181,6 +192,22 @@ class DiscordOAuthConnection:
     def cancel(self):
         with self._lock:
             self._attempt = None
+            self._receipt = None
+
+    def take_setup_receipt(self, receipt):
+        if type(receipt) is not str or not re.fullmatch('[A-Za-z0-9_-]{43}', receipt):
+            return None
+        with self._lock:
+            entry = self._receipt
+            if entry is None:
+                return None
+            if self._clock() >= entry[1]:
+                self._receipt = None
+                return None
+            if entry[2] is None or not secrets.compare_digest(entry[0], receipt):
+                return None
+            self._receipt = None
+            return entry[2]
 
     def complete(self, query):
         """Return account-bound OAuth evidence from Discord's authorization API."""
@@ -196,6 +223,7 @@ class DiscordOAuthConnection:
                 raise ValueError('Discord authorization callback refused')
             claimed = (attempt[0], attempt[1], True)
             self._attempt = claimed
+        evidence = None
         try:
             token = self._exchange(query['code'], self._redirect_uri)
             if (type(token) is not dict or type(token.get('token_type')) is not str
@@ -208,7 +236,7 @@ class DiscordOAuthConnection:
             if (info['application']['id'] != self._application_id or type(info['scopes']) is not list
                     or set(info['scopes']) != self._scopes or not _snowflake(info['user']['id'])):
                 raise ValueError()
-            account = info['user']['id']
+            evidence = {'application_id': self._application_id, 'user_id': info['user']['id']}
         except Exception:
             raise ValueError('Discord authorization could not be verified') from None
         finally:
@@ -216,9 +244,13 @@ class DiscordOAuthConnection:
                 current = self._attempt is claimed and self._clock() < claimed[1]
                 if self._attempt is claimed:
                     self._attempt = None
+                    if current and evidence is not None and self._receipt is not None:
+                        self._receipt = (*self._receipt[:2], dict(evidence))
+                    else:
+                        self._receipt = None
         if not current:
             raise ValueError('Discord authorization attempt is no longer current')
-        return {'application_id': self._application_id, 'user_id': account}
+        return evidence
 
 
     def callback_handler(self, record_authorization):

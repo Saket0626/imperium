@@ -278,3 +278,41 @@ class DiscordOAuthTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 worker.join(timeout=3)
+
+    def test_setup_receipt_is_private_single_use_and_expires(self):
+        from imperium.discord_install import DiscordOAuthConnection
+
+        app, user = '123456789012345678', '123456789012345679'
+        scopes = ['identify', 'applications.commands']
+        now = [10]
+        oauth = DiscordOAuthConnection(
+            app, 'https://publisher.example.test/discord/callback',
+            exchange=lambda *_: dict(access_token='fixture-token', token_type='Bearer',
+                                     scope=' '.join(scopes)),
+            authorization_info=lambda _: dict(application={'id': app}, user={'id': user}, scopes=scopes),
+            clock=lambda: now[0])
+
+        def complete(setup):
+            state = parse_qs(urlsplit(setup['authorization_url']).query)['state'][0]
+            self.assertNotIn(setup['receipt'], setup['authorization_url'])
+            return oauth.complete(dict(state=state, iss='https://discord.com', code='fixture-code'))
+
+        first = oauth.begin_setup()
+        self.assertIsNone(oauth.take_setup_receipt(first['receipt']))
+        current = oauth.begin_setup()
+        with self.assertRaises(ValueError):
+            complete(first)
+        evidence = complete(current)
+        evidence['user_id'] = app
+        self.assertIsNone(oauth.take_setup_receipt(first['receipt']))
+        self.assertEqual(oauth.take_setup_receipt(current['receipt']), {'application_id': app, 'user_id': user})
+        self.assertIsNone(oauth.take_setup_receipt(current['receipt']))
+
+        canceled = oauth.begin_setup()
+        complete(canceled)
+        oauth.cancel()
+        self.assertIsNone(oauth.take_setup_receipt(canceled['receipt']))
+        expired = oauth.begin_setup()
+        complete(expired)
+        now[0] += 300
+        self.assertIsNone(oauth.take_setup_receipt(expired['receipt']))
