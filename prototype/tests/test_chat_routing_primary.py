@@ -347,6 +347,28 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Partial Gmail inbox preview', result['rendered'])
         self.assertEqual(result['after'], '')
 
+    def test_workspace_calendar_preview_requires_click_and_renders_events(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   return {profile:"workspace-calendar-preview-v1",account_label:"reader@example.test",
+     usable_complete:false,rows:[{title:"Synthetic appointment",status:"tentative",
+       timing:{kind:"instant",start:"2026-01-01T12:00:00Z",end:"2026-01-01T13:00:00Z"}}]};
+ }}}},"google-workspace");
+ const before=calls.length;
+ await p.get("setup-workspace-read-calendar").listeners.click();
+ const rendered=p.get("setup-workspace-feedback").textContent;
+ p.get("skip-account-setup").listeners.click();
+ process.stdout.write(JSON.stringify({before,calls,rendered,after:p.get("setup-workspace-feedback").textContent}));
+""")
+        self.assertEqual(result['before'], 0)
+        self.assertEqual(result['calls'], [{'workspace_action': 'read-calendar'}])
+        self.assertIn('Partial primary calendar preview', result['rendered'])
+        self.assertIn('Synthetic appointment', result['rendered'])
+        self.assertIn('Tentative', result['rendered'])
+        self.assertEqual(result['after'], '')
+
     def test_connect_google_opens_setup_without_requesting_consent(self):
         result = self.run_script(r"""
  const calls=[];

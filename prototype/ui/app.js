@@ -1184,7 +1184,7 @@ const canSetUpGoogle = canSetUpWorkspace || canSetUpGmail || canSetUpGmailInbox 
 document.querySelector("#setup-google-group").hidden = !canSetUpGoogle;
 document.querySelector("#setup-workspace").hidden = !canSetUpWorkspace;
 if (canSetUpWorkspace) {
-  const actions = ["status", "connect", "disconnect", "preview-inbox"];
+  const actions = ["status", "connect", "disconnect", "preview-inbox", "read-calendar"];
   const buttons = actions.map(action => document.querySelector("#setup-workspace-" + action));
   const feedback = document.querySelector("#setup-workspace-feedback");
   const labels = new Map([["gmail-inbox", "Gmail inbox previews"], ["gmail-send", "Gmail sending"],
@@ -1221,6 +1221,34 @@ if (canSetUpWorkspace) {
         else {
           const empty = document.createElement("p");
           empty.textContent = "No headers were returned.";
+          feedback.append(empty);
+        }
+      } else if (actions[index] === "read-calendar" && result?.profile === "workspace-calendar-preview-v1" &&
+          typeof result.account_label === "string" && typeof result.usable_complete === "boolean" &&
+          Array.isArray(result.rows) && result.rows.length <= 50 &&
+          result.rows.every(row => row && (row.title === null || typeof row.title === "string") &&
+            (row.timing?.kind === "all-day" ?
+              [row.timing.start, row.timing.end_exclusive, row.timing.zone].every(value => typeof value === "string") :
+              row.timing?.kind === "instant" && [row.timing.start, row.timing.end].every(value =>
+                typeof value === "string" && Number.isFinite(Date.parse(value)))))) {
+        const summary = document.createElement("p");
+        summary.textContent = result.account_label + (result.usable_complete ?
+          " · Primary calendar" : " · Partial primary calendar preview");
+        feedback.append(summary);
+        const list = document.createElement("ul");
+        for (const {title, timing, status} of result.rows) {
+          const item = document.createElement("li");
+          const times = timing.kind === "all-day" ?
+            timing.start + " until " + timing.end_exclusive + " (all day, end exclusive, " + timing.zone + ")" :
+            new Date(timing.start).toLocaleString() + " to " + new Date(timing.end).toLocaleString();
+          item.textContent = (title || "Untitled event") + " · " + times +
+            (status === "tentative" ? " · Tentative" : "");
+          list.append(item);
+        }
+        if (result.rows.length) feedback.append(list);
+        else {
+          const empty = document.createElement("p");
+          empty.textContent = "No events were returned for the reviewed window.";
           feedback.append(empty);
         }
       } else if (result?.phase === "connected" && typeof result.email === "string" &&

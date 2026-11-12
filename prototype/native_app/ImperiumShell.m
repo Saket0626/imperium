@@ -1411,6 +1411,8 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
         return YES;
     }
     if ([op isEqual:@"workspace-inbox-read-headers"]) return gmailInboxReadResult(result, NO);
+    if ([op isEqual:@"workspace-calendar-read"])
+        return !result[@"calendar_receipt"] && !result[@"messages_reply_available"] && googleCalendarReadResult(result);
     if ([@[@"workspace-status", @"workspace-begin", @"workspace-disconnect"] containsObject:op]) {
         NSArray *purposes = result[@"granted_purposes"], *requested = result[@"requested_purposes"];
         NSDictionary *scopeByPurpose = workspacePurposeScopes();
@@ -1687,7 +1689,8 @@ static NSDictionary *foregroundApplications(void) {
 @property NSString *gmailLabelReview, *gmailLabelName, *gmailRequestedLabel;
 @property NSString *googleCalendarAction, *googleCalendarDay;
 @property NSString *workspaceAction;
-@property NSString *workspaceInboxEmail;
+@property NSString *workspaceReadEmail;
+@property NSDictionary *workspaceCalendarWindow;
 @property NSNumber *workspaceGeneration;
 @property NSArray *workspacePurposes;
 @property NSString *messagesCalendarToken;
@@ -2377,7 +2380,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.gmailInboxAction=nil;self.gmailInboxGeneration=nil;self.gmailInboxEmail=nil;
     self.gmailLabelReview=nil;self.gmailLabelName=nil;self.gmailRequestedLabel=nil;
     self.calendarDateReview=nil;self.calendarDatePending=nil;
-    self.workspaceAction=nil;self.workspaceInboxEmail=nil;self.workspaceGeneration=nil;self.workspacePurposes=nil;
+    self.workspaceAction=nil;self.workspaceReadEmail=nil;self.workspaceCalendarWindow=nil;self.workspaceGeneration=nil;self.workspacePurposes=nil;
     self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.messagesCalendarToken=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
     self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;self.messagesProfessorReadDeclined=NO;self.messagesProfessorDraftResult=nil;self.messagesProfessorDeclinedSendOrigin=nil;
@@ -2846,7 +2849,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (keys(body,@[@"calendar_date_receipt",@"work_exclusion"])) {
         [self reviewCalendarDateExclusion:body reply:replyHandler];return;
     }
-    if (keys(body, @[@"workspace_action"]) && [@[@"status", @"connect", @"disconnect", @"preview-inbox"] containsObject:body[@"workspace_action"]]) {
+    if (keys(body, @[@"workspace_action"]) && [@[@"status", @"connect", @"disconnect", @"preview-inbox", @"read-calendar"] containsObject:body[@"workspace_action"]]) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet) {replyHandler(nil,@"Google Workspace is unavailable");return;}
         PageReply *pending = [PageReply new];
@@ -4748,15 +4751,33 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self settleIndependentAccountStatus:@"Google Workspace status checked." result:view];
             return;
         }
-        if ([self.workspaceAction isEqual:@"preview-inbox"]) {
-            if (![phase isEqual:@"connected"] || ![result[@"granted_purposes"] containsObject:@"gmail-inbox"]) {
-                [self canvasSettled:@"Connect Google Workspace and grant Gmail inbox access to preview headers."];return;
+        BOOL readCalendar = [self.workspaceAction isEqual:@"read-calendar"];
+        if (readCalendar || [self.workspaceAction isEqual:@"preview-inbox"]) {
+            NSString *purpose = readCalendar ? @"calendar-read" : @"gmail-inbox";
+            if (![phase isEqual:@"connected"] || ![result[@"granted_purposes"] containsObject:purpose]) {
+                [self canvasSettled:readCalendar ?
+                    @"Connect Google Workspace and grant Calendar access to read events." :
+                    @"Connect Google Workspace and grant Gmail inbox access to preview headers."];return;
             }
+            NSDictionary *window = nil;
             NSAlert *alert = [NSAlert new];
-            alert.messageText = @"Preview Gmail inbox headers?";
-            alert.informativeText = [NSString stringWithFormat:
-                @"Read up to five recent inbox headers from %@. This reads sender, subject and receipt time.", result[@"email"]];
-            [alert addButtonWithTitle:@"Preview headers"];
+            NSString *email = result[@"email"];
+            if (readCalendar) {
+                NSISO8601DateFormatter *formatter = [NSISO8601DateFormatter new];
+                formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+                NSDate *start = NSDate.date;
+                window = @{@"start":[formatter stringFromDate:start],
+                           @"end":[formatter stringFromDate:[start dateByAddingTimeInterval:86400]]};
+                alert.messageText = @"Read the next 24 hours from Google Calendar?";
+                alert.informativeText = [NSString stringWithFormat:
+                    @"%@ · Primary calendar\n%@ to %@ (UTC)\nRead one page of event titles and times.",
+                    email, window[@"start"], window[@"end"]];
+            } else {
+                alert.messageText = @"Preview Gmail inbox headers?";
+                alert.informativeText = [NSString stringWithFormat:
+                    @"Read up to five recent inbox headers from %@. This reads sender, subject and receipt time.", email];
+            }
+            [alert addButtonWithTitle:readCalendar ? @"Read primary calendar" : @"Preview headers"];
             [alert addButtonWithTitle:@"Cancel"];
             self.canvasSheet = alert.window;
             __weak Shell *weak = self;
@@ -4765,12 +4786,14 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 if (!owner || owner.canvasSheet != alert.window || !owner.canvasConnectReply) return;
                 owner.canvasSheet = nil;
                 if (response != NSAlertFirstButtonReturn) {
-                    [owner canvasSettled:@"Gmail preview canceled."];return;
+                    [owner canvasSettled:readCalendar ? @"Calendar review canceled." : @"Gmail preview canceled."];return;
                 }
                 owner.workspaceGeneration = result[@"generation"];
-                owner.workspaceInboxEmail = result[@"email"];
-                [owner sendCanvas:@"workspace-inbox-read-headers"
-                            fields:@{@"generation":owner.workspaceGeneration, @"human_confirmed":@YES}];
+                owner.workspaceReadEmail = email;
+                owner.workspaceCalendarWindow = window;
+                NSMutableDictionary *fields = [@{@"generation":owner.workspaceGeneration, @"human_confirmed":@YES} mutableCopy];
+                if (window) [fields addEntriesFromDictionary:window];
+                [owner sendCanvas:readCalendar ? @"workspace-calendar-read" : @"workspace-inbox-read-headers" fields:fields];
             }];
             return;
         }
@@ -4805,8 +4828,21 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         }];
         return;
     }
+    if ([op isEqual:@"workspace-calendar-read"]) {
+        if (!self.workspaceReadEmail || ![result[@"generation"] isEqual:self.workspaceGeneration] ||
+            ![result[@"start"] isEqual:self.workspaceCalendarWindow[@"start"]] ||
+            ![result[@"end"] isEqual:self.workspaceCalendarWindow[@"end"]]) {
+            [self unavailable];return;
+        }
+        NSMutableArray *rows = [NSMutableArray array];
+        for (NSDictionary *row in result[@"candidates"])
+            [rows addObject:@{@"title":row[@"title"], @"timing":row[@"timing"], @"status":row[@"status"]}];
+        [self settleIndependentAccountStatus:@"" result:@{@"profile":@"workspace-calendar-preview-v1",
+            @"rows":rows, @"account_label":self.workspaceReadEmail, @"usable_complete":result[@"usable_complete"]}];
+        return;
+    }
     if ([op isEqual:@"workspace-inbox-read-headers"]) {
-        if (!self.workspaceInboxEmail || ![result[@"generation"] isEqual:self.workspaceGeneration]) {
+        if (!self.workspaceReadEmail || ![result[@"generation"] isEqual:self.workspaceGeneration]) {
             [self unavailable];return;
         }
         NSMutableArray *rows = [NSMutableArray array];
@@ -4815,7 +4851,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                               @"internal_date":row[@"internal_date"]}];
         }
         [self settleIndependentAccountStatus:@"" result:@{@"profile":result[@"profile"], @"rows":rows,
-            @"usable_complete":result[@"usable_complete"], @"account_label":self.workspaceInboxEmail}];
+            @"usable_complete":result[@"usable_complete"], @"account_label":self.workspaceReadEmail}];
         return;
     }
     if ([@[@"workspace-begin", @"workspace-disconnect"] containsObject:op]) {
