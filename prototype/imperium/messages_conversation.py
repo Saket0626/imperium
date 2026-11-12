@@ -2,7 +2,7 @@
 
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Callable
 import hashlib
 import json
@@ -27,7 +27,7 @@ _PROFESSOR_OUTCOME_TEXT = {
 }
 _CALENDAR_REQUEST = re.compile(
     r"(?:(?:show|read|check) (?:my )?google calendar|what(?:['’]s| is) on my google calendar)"
-    r"(?: (?:(?:on |for )?([0-9]{4}-[0-9]{2}-[0-9]{2})|(?:for |in )?the next 24 hours))?[.!?]?",
+    r"(?: (?:(?:on |for )?(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2}|today|tomorrow)|(?:for |in )?the next 24 hours))?[.!?]?",
     re.IGNORECASE,
 )
 
@@ -739,8 +739,12 @@ class MessagesConversation:
             if existing and existing != "retry-claimed":
                 return existing
             calendar = _CALENDAR_REQUEST.fullmatch(event.text.strip())
-            day = calendar[1] if calendar else None
-            if day is not None:
+            day = calendar["day"] if calendar else None
+            relative_day = day is not None and day.casefold() in ("today", "tomorrow")
+            if relative_day:
+                offset = timedelta(days=1 if day.casefold() == "tomorrow" else 0)
+                day = (date.today() + offset).isoformat()
+            elif day is not None:
                 try:
                     date.fromisoformat(day)
                 except ValueError:
@@ -752,7 +756,9 @@ class MessagesConversation:
                 self._retire_professor_review()
             try:
                 if calendar:
-                    reply = "Open Imperium to review this Google Calendar read. Calendar details stay in the local review."
+                    reply = (f"Open Imperium to review Google Calendar for {day}. Calendar details stay in the local review."
+                             if relative_day else
+                             "Open Imperium to review this Google Calendar read. Calendar details stay in the local review.")
                 elif professor:
                     reply = ("I can start a professor email review from this request. "
                              "Canvas access and any Gmail send require separate approval.")

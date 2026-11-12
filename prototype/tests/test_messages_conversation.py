@@ -1,4 +1,5 @@
 from contextlib import closing
+from datetime import date
 import json
 from pathlib import Path
 import sqlite3
@@ -6,6 +7,7 @@ import tempfile
 from threading import Event, Thread
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from imperium.companion import Companion
 from imperium.runtime import RuntimeFault
@@ -50,6 +52,24 @@ class MessagesConversationTests(unittest.TestCase):
         if self.authorization_error:
             raise OSError("synthetic authorization unavailable")
         return self.grant if self.allowed and route == self.route else None
+
+    def test_relative_calendar_request_resolves_to_a_fixed_local_date(self):
+        first = MessagesEvent(self.route, "tomorrow", "What’s on my Google Calendar tomorrow?")
+        second = MessagesEvent(self.route, "today", "Check my Google Calendar today.")
+        with patch("imperium.messages_conversation.date", wraps=date) as local_date:
+            local_date.today.return_value = date(2030, 12, 31)
+            self.assertEqual(self.worker.receive(first), "accepted")
+            pending = self.worker.pending_calendar_request()
+            self.assertEqual(pending["day"], "2031-01-01")
+            self.assertIn("2031-01-01", self.submissions[-1][2])
+            local_date.today.return_value = date(2031, 1, 2)
+            self.assertEqual(self.worker.receive(first), "duplicate-accepted")
+            self.assertEqual(self.worker.pending_calendar_request(), pending)
+            self.assertEqual(self.worker.receive(second), "accepted")
+            self.assertEqual(self.worker.pending_calendar_request()["day"], "2031-01-02")
+            self.assertIn("2031-01-02", self.submissions[-1][2])
+        self.assertEqual(len(self.submissions), 2)
+        self.assertEqual(self.prompts, [])
 
     def test_same_thread_followup_and_restart_deduplication(self):
         first = MessagesEvent(self.route, "a", "What is twelve?")
