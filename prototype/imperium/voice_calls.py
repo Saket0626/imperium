@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
+import os
+from pathlib import Path
 import re
+import sqlite3
+import stat
 from threading import Lock
 
 
@@ -49,17 +55,60 @@ class VoiceCalls:
 
     The verifier authenticates provider events. Authorization is queried for the
     exact account, caller and call and must establish caller identity independently
-    of the displayed caller ID. The handler
-    must check its supplied fence before releasing audio or performing any work
-    that depends on continued authorization. This worker keeps no transcripts.
+    of the displayed caller ID. The handler and delivery adapter check their fence
+    before authorization-sensitive work and audio release, respectively. The
+    journal reserves call IDs across restarts without storing transcripts.
+    The adapter returns True on confirmed submission and False on a confirmed
+    refusal. An indeterminate submission consumes the turn without retry.
     """
 
-    def __init__(self, *, verify, authorized, handlers, clock):
+    def __init__(self, database, *, verify, authorized, handlers, deliver, clock):
         self._verify, self._authorized, self._clock = verify, authorized, clock
         self._handlers = dict(handlers)
         self._calls = {}
-        self._closed = set()
+        self._deliver = deliver
+        self._database = Path(database)
+        parent = self._database.parent
+        info = parent.stat()
+        if (not self._database.is_absolute() or parent.resolve(strict=True) != parent
+                or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700):
+            raise ValueError("voice-call journal must be private")
+        fd = os.open(self._database, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+                raise ValueError("voice-call journal must be private")
+        finally:
+            os.close(fd)
+        with closing(sqlite3.connect(self._database)) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS voice_calls (
+                call TEXT PRIMARY KEY, caller TEXT NOT NULL, closed INTEGER NOT NULL
+            )""")
         self._lock = Lock()
+
+    @staticmethod
+    def _digest(*parts):
+        return hashlib.sha256("\0".join(parts).encode("ascii")).hexdigest()
+
+    def _record(self, key, caller, *, hangup):
+        with closing(sqlite3.connect(self._database)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT caller FROM voice_calls WHERE call = ?", (key,)).fetchone()
+            if row is not None:
+                if not hangup or row[0] != caller:
+                    return "refused"
+                db.execute("UPDATE voice_calls SET closed = 1 WHERE call = ?", (key,))
+                return "closed"
+            count = db.execute("SELECT COUNT(*) FROM voice_calls").fetchone()[0]
+            if count >= _MAX_CALL_IDS:
+                return "unavailable"
+            db.execute("INSERT INTO voice_calls VALUES (?, ?, ?)", (key, caller, int(hangup)))
+            return "closed" if hangup else "admitted"
+
+    def _is_open(self, key):
+        with closing(sqlite3.connect(self._database)) as db:
+            return db.execute("SELECT closed FROM voice_calls WHERE call = ?", (key,)).fetchone() == (0,)
 
     def _grant(self, account, caller, call):
         try:
@@ -95,53 +144,84 @@ class VoiceCalls:
                 or (event.kind != "turn" and event.transcript)):
             return "refused"
 
-        key = event.account, event.call
+        key = self._digest(event.account, event.call)
+        caller = self._digest(event.account, event.caller)
         grant = self._grant(event.account, event.caller, event.call) if event.kind != "hangup" else None
-        with self._lock:
-            call = self._calls.get(key)
-            if event.kind == "start":
-                if grant is None or call is not None or key in self._closed:
+        try:
+            with self._lock:
+                call = self._calls.get(key)
+                if event.kind == "start":
+                    if grant is None:
+                        return "refused"
+                    status = self._record(key, caller, hangup=False)
+                    if status == "admitted":
+                        self._calls[key] = _Call(grant, event.sequence)
+                    return status
+                if event.kind == "hangup":
+                    status = self._record(key, caller, hangup=True)
+                    if status == "closed":
+                        self._calls.pop(key, None)
+                    return status
+                if call is None or call.grant.route.caller != event.caller or event.sequence <= call.sequence:
                     return "refused"
-                if len(self._calls) + len(self._closed) >= _MAX_CALL_IDS:
-                    return "unavailable"
-                self._calls[key] = _Call(grant, event.sequence)
-                return "admitted"
-            if call is None and event.kind == "hangup":
-                if key in self._closed:
-                    return "closed"
-                if len(self._calls) + len(self._closed) >= _MAX_CALL_IDS:
-                    return "unavailable"
-                self._closed.add(key)
-                return "closed"
-            if call is None or call.grant.route.caller != event.caller or event.sequence <= call.sequence:
-                return "refused"
-            if event.kind == "hangup" or grant != call.grant:
-                del self._calls[key]
-                self._closed.add(key)
-                return "closed" if event.kind == "hangup" else "refused"
-            if call.busy:
-                return "busy"
-            call.sequence, call.busy = event.sequence, True
+                if grant != call.grant or not self._is_open(key):
+                    del self._calls[key]
+                    return "refused"
+                if call.busy:
+                    return "busy"
+                call.sequence, call.busy = event.sequence, True
+        except sqlite3.Error:
+            return "unavailable"
 
         def current():
             authorized = self._grant(event.account, event.caller, event.call)
             with self._lock:
                 if self._calls.get(key) is not call or not call.busy or call.sequence != event.sequence:
                     return False
-                if authorized != call.grant:
+                if authorized != call.grant or not self._is_open(key):
                     del self._calls[key]
-                    self._closed.add(key)
                     return False
                 return True
 
         try:
-            if current():
-                self._handlers[call.grant.route](event.transcript, current)
-                if current():
-                    return "handled"
-            return "refused"
+            if not current():
+                return "refused"
+            reply = self._handlers[call.grant.route](event.transcript, current)
+            if not current():
+                return "refused"
+            if type(reply) is not str or len(reply) > 8000 or not reply.strip():
+                return "unavailable"
+            try:
+                outcome = self._deliver(call.grant.route, event.call, event.sequence, reply, current)
+            except Exception:
+                return "outcome-unknown"
+            if outcome is True:
+                return "handled"
+            if outcome is not False:
+                return "outcome-unknown"
+            return "unavailable" if current() else "refused"
         except Exception:
             return "unavailable"
         finally:
             with self._lock:
                 call.busy = False
+
+
+class RenderedVoiceDelivery:
+    """Render a reply locally and pass the clip only to its exact call transport."""
+
+    def __init__(self, *, sessions, submit):
+        self._sessions = dict(sessions)
+        self._submit = submit
+
+    def __call__(self, route, call, sequence, reply, current):
+        session = self._sessions.get(route)
+        if session is None or not current():
+            return False
+        try:
+            clip = session.generate(reply)
+        except Exception:
+            return False
+        if not current():
+            return False
+        return self._submit(route, call, sequence, clip, current)
