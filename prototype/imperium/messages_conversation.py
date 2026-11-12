@@ -27,7 +27,7 @@ _PROFESSOR_OUTCOME_TEXT = {
 }
 _CALENDAR_REQUEST = re.compile(
     r"(?:(?:show|read|check) (?:my )?google calendar|what(?:['’]s| is) on my google calendar)"
-    r"(?: (?:on |for )?([0-9]{4}-[0-9]{2}-[0-9]{2}))?[.!?]?",
+    r"(?: (?:(?:on |for )?([0-9]{4}-[0-9]{2}-[0-9]{2})|(?:for |in )?the next 24 hours))?[.!?]?",
     re.IGNORECASE,
 )
 

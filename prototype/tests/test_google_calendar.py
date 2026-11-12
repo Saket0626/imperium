@@ -1,6 +1,7 @@
 """Synthetic account, consent and window checks for the owned Calendar connector."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from threading import Event
 import socket
@@ -91,6 +92,70 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertFalse(hasattr(self.auth, 'retain_sender'))
         self.channel.request('calendar-disconnect', generation=generation, human_confirmed=True)
         self.assertEqual(self.channel.request('calendar-status')['phase'], 'disconnected')
+
+    def test_messages_calendar_read_requires_requested_window(self):
+        generation = self.consent()
+        token = 'b' * 32
+        pending = dict(status='review-available', token=token, day='2030-03-10')
+        self.server._messages_calendar_request = lambda: dict(pending)
+
+        def read(start, end, **origin):
+            return self.channel.request('calendar-read-primary', generation=generation,
+                                        human_confirmed=True, start=start, end=end,
+                                        messages_calendar_token=token, **origin)
+
+        zone = dict(messages_calendar_zone='America/Chicago')
+        with self.assertRaises(CanvasControlFault):
+            read(START, '2030-03-11T06:00:00Z', **zone)
+        with self.assertRaises(CanvasControlFault):
+            read('2030-03-11T05:00:00Z', '2030-03-12T05:00:00Z', **zone)
+        with self.assertRaises(CanvasControlFault):
+            read(START, END)
+        self.assertEqual(self.calls, [])
+        read(START, END, **zone)
+        self.assertEqual(len(self.calls), 1)
+
+        pending['day'] = None
+        start = datetime.now(timezone.utc).replace(microsecond=0)
+
+        def rolling(first, duration, **origin):
+            return read(first.isoformat(), (first + duration).isoformat(), **origin)
+
+        with self.assertRaises(CanvasControlFault):
+            rolling(start, timedelta(hours=25))
+        with self.assertRaises(CanvasControlFault):
+            rolling(start - timedelta(minutes=3), timedelta(days=1))
+        with self.assertRaises(CanvasControlFault):
+            rolling(start, timedelta(days=1), **zone)
+        self.assertEqual(len(self.calls), 1)
+        rolling(start, timedelta(days=1))
+        self.assertEqual(len(self.calls), 2)
+
+    def test_messages_calendar_discards_provider_result_after_revocation(self):
+        generation = self.consent()
+        token = 'c' * 32
+        pending = dict(status='review-available', token=token, day='2030-03-10')
+        self.server._messages_calendar_request = lambda: dict(pending)
+        original_connect = self.auth._connect
+
+        def connect(host, *, timeout):
+            connection = original_connect(host, timeout=timeout)
+            original_response = connection.getresponse
+
+            def response():
+                pending['status'] = 'unavailable'
+                return original_response()
+
+            connection.getresponse = response
+            return connection
+
+        self.auth._connect = connect
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-read-primary', generation=generation,
+                                 human_confirmed=True, start=START, end=END,
+                                 messages_calendar_token=token, messages_calendar_zone='America/Chicago')
+        self.assertEqual(len(self.calls), 1)
+        self.assertIsNone(self.server._calendar_plan_review)
 
     def test_expired_calendar_sign_in_can_be_replaced_directly(self):
         generation = self.consent()

@@ -4305,7 +4305,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         (disconnect ? @"calendar-disconnect" : @"calendar-begin");
     NSMutableDictionary *fields = [@{@"generation":result[@"generation"], @"human_confirmed":@YES} mutableCopy];
     if (read) {
-        if (self.messagesCalendarToken) fields[@"messages_calendar_token"]=self.messagesCalendarToken;
+        if (self.messagesCalendarToken) {
+            fields[@"messages_calendar_token"]=self.messagesCalendarToken;
+            if (day) fields[@"messages_calendar_zone"]=day[@"day_zone"];
+        }
         NSISO8601DateFormatter *formatter = [NSISO8601DateFormatter new];
         formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
         NSDate *start = [NSDate date];

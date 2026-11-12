@@ -1250,6 +1250,24 @@ def _assignment_local_result(value, op):
     return value
 
 
+def _messages_calendar_window(day, request):
+    from datetime import datetime, timedelta, timezone
+    from .google_calendar import _window
+    from .planning_time import parse_date, resolve_local
+
+    start, end = _window(request['start'], request['end'])
+    zone = request.get('messages_calendar_zone')
+    if day is None:
+        now = datetime.now(timezone.utc)
+        return (zone is None and end - start == timedelta(hours=24)
+                and timedelta() <= now - start <= timedelta(minutes=2))
+    if zone is None:
+        return False
+    tomorrow = (parse_date(day) + timedelta(days=1)).isoformat()
+    return (start, end) == (resolve_local(day, '00:00:00', zone),
+                            resolve_local(tomorrow, '00:00:00', zone))
+
+
 def _calendar_date_selection(value):
     from .day_plan import DayPlanError, parse_work_exclusion
     from .planning_time import parse_date, _zone
@@ -1322,6 +1340,10 @@ def _control_request(value, epoch, *, calendar_available=True):
                 if type(token) is not str or not re.fullmatch('[a-f0-9]{32}', token) or 'busy_only' in value:
                     raise ValueError()
                 fields.add('messages_calendar_token')
+                if 'messages_calendar_zone' in value:
+                    from .planning_time import _zone
+                    _zone(value['messages_calendar_zone'])
+                    fields.add('messages_calendar_zone')
             if 'busy_only' in value:
                 if value['busy_only'] is not True:
                     raise ValueError()
@@ -3247,14 +3269,18 @@ class CanvasAuthControlService:
         current()
         return payload
 
-    def _messages_calendar_current(self, token):
+    def _messages_calendar_current(self, token, request=None):
         if token is None:
             return True
         if self._messages_calendar_request is None:
             return False
         try:
             pending = self._messages_calendar_request()
-            return pending.get('status') == 'review-available' and pending.get('token') == token
+            if pending.get('status') != 'review-available' or pending.get('token') != token:
+                return False
+            if request is None:
+                return True
+            return _messages_calendar_window(pending['day'], request)
         except Exception:
             return False
 
@@ -3268,7 +3294,7 @@ class CanvasAuthControlService:
                 def admitted(generation, subject, first, last):
                     return (not self._stop.is_set() and not self._auth_quiesced
                             and generation == request['generation'] and subject == status['subject']
-                            and (first, last) == (start, end) and self._messages_calendar_current(messages_token))
+                            and (first, last) == (start, end) and self._messages_calendar_current(messages_token, request))
                 options = {'busy_only': True} if request.get('busy_only') else {}
                 projected = self._calendar.read_primary(start, end, generation=request['generation'],
                                                         subject=status['subject'], admitted=admitted, **options)
@@ -3289,7 +3315,7 @@ class CanvasAuthControlService:
                     return
                 status = self._calendar.status() if self._calendar is not None else {}
                 if (result is None or status.get('generation') != request['generation']
-                        or status.get('phase') != 'connected' or not self._messages_calendar_current(messages_token)):
+                        or status.get('phase') != 'connected' or not self._messages_calendar_current(messages_token, request)):
                     self._reply(request, reason='operation-refused')
                 else:
                     from .google_calendar import reviewed_busy_intervals
