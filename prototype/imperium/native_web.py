@@ -11,6 +11,7 @@ import os
 import secrets
 import signal
 import sqlite3
+import stat
 import sys
 from pathlib import Path
 
@@ -28,7 +29,7 @@ class PairedApplication:
                  gmail_client_id=None, protected_lease=None, gmail_protected_lease=None, calendar_client_id=None,
                  inbox_client_id=None, pdf_socket=None, texting_channel=None, messages_origin_current=None,
                  messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None,
-                 messages_conversation=None, messages_route=None):
+                 messages_conversation=None, messages_route=None, messages_factory=None):
         self.publication = self.service = self.server = self.auth_control = None
         self.auth_cleanup = None
         self._unadopted_auth_socket = None
@@ -48,24 +49,23 @@ class PairedApplication:
         if gmail_protected_lease is not None and (auth_socket is None or gmail_client_id is None
                                                  or not callable(gmail_protected_lease)):
             raise RuntimeFault('native-auth-configuration')
-        if messages_conversation is not None or messages_route is not None:
+        configured_messages = any(value is not None for value in (
+            messages_conversation, messages_route, messages_factory,
+        ))
+        if configured_messages:
             # The development worker is excluded from the frozen release payload.
-            from .messages_conversation import MessagesConversation
-            if (auth_socket is None or type(messages_conversation) is not MessagesConversation
-                    or not messages_conversation.bound_to(messages_route, state)
+            from .messages_conversation import MessagesConversation, MessagesRoute
+            if (auth_socket is None or type(messages_route) is not MessagesRoute
+                    or (messages_factory is None and (
+                        type(messages_conversation) is not MessagesConversation
+                        or not messages_conversation.bound_to(messages_route, state)))
+                    or (messages_factory is not None and (
+                        not callable(messages_factory) or messages_conversation is not None))
                     or any(callback is not None for callback in (
                         messages_origin_current, messages_professor_claim,
                         messages_professor_outcome, messages_route_control,
                     ))):
                 raise RuntimeFault('native-auth-configuration')
-            messages_route_control = (
-                messages_conversation.route_status, messages_conversation.resume_after_opt_out,
-                messages_conversation.pause_route,
-            )
-            if canvas_client is not None and gmail_client_id is not None:
-                messages_origin_current = messages_conversation.professor_origin_current
-                messages_professor_claim = messages_conversation.claim_pending_professor_review
-                messages_professor_outcome = messages_conversation.publish_professor_outcome
         if messages_origin_current is not None and (auth_socket is None or canvas_client is None
                                                     or not callable(messages_origin_current)):
             raise RuntimeFault('native-auth-configuration')
@@ -86,13 +86,22 @@ class PairedApplication:
         if texting_channel is not None:
             server_options['texting_channel'] = texting_channel
         google_configured = any(value is not None for value in (gmail_client_id, calendar_client_id, inbox_client_id))
-        standalone_control = google_configured or texting_channel is not None or messages_route_control is not None or lead_review_control is not None
+        standalone_control = (google_configured or texting_channel is not None or configured_messages
+                              or messages_route_control is not None or lead_review_control is not None)
         if any(value is not None for value in (auth_socket, auth_epoch, canvas_client)) or standalone_control:
             if auth_socket is None or auth_epoch is None or (canvas_client is None and not standalone_control):
                 raise RuntimeFault('native-auth-configuration')
             _control_socket(auth_socket,auth_epoch,canvas_client, gmail_only=standalone_control)
             self._unadopted_auth_socket = auth_socket
         try:
+            if messages_factory is not None:
+                workspace = Path(state)
+                if workspace.resolve() != workspace:
+                    raise RuntimeFault('native-state-directory')
+                workspace.mkdir(mode=0o700, exist_ok=True)
+                info = workspace.stat()
+                if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                    raise RuntimeFault('native-state-directory')
             if pdf_socket is not None:self._pdf_lease=CanvasPDFLeaseReceiver(pdf_socket,auth_epoch,canvas_client)
             self.publication = PublishedConfiguration(config_directory)
             if source_origin is None:
@@ -104,6 +113,24 @@ class PairedApplication:
                 receiver = SelectionReceiver('chrome-extension://' + extension_id + '/',self.server.browser_selections)
                 self.service = NativeService(extension_id, selection_receiver=receiver)
                 self.server._attach_native_service(self.service)
+            if configured_messages:
+                if messages_factory is not None:
+                    messages_conversation = messages_factory(Path(state), self.server.runtime)
+                    if (type(messages_conversation) is not MessagesConversation
+                            or not messages_conversation.bound_to(messages_route, state)
+                            or not messages_conversation.uses_runtime(self.server.runtime)):
+                        if type(messages_conversation) is MessagesConversation:
+                            messages_conversation.close()
+                        raise RuntimeFault('native-auth-configuration')
+                    self._messages_conversation = messages_conversation
+                messages_route_control = (
+                    messages_conversation.route_status, messages_conversation.resume_after_opt_out,
+                    messages_conversation.pause_route,
+                )
+                if canvas_client is not None and gmail_client_id is not None:
+                    messages_origin_current = messages_conversation.professor_origin_current
+                    messages_professor_claim = messages_conversation.claim_pending_professor_review
+                    messages_professor_outcome = messages_conversation.publish_professor_outcome
             self.server.native_text_replies = texting_channel is not None
             self.server.native_canvas_options = readiness_key is not None or canvas_client is not None
             self.server.canvas_publisher_client = canvas_client
@@ -239,7 +266,7 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
             state = Path(args.state)
             if not state.is_absolute() or '..' in state.parts or state.resolve() != state:
                 raise ValueError('Messages state directory')
-            options.update(messages_conversation=messages_factory(state), messages_route=messages_route)
+            options.update(messages_factory=messages_factory, messages_route=messages_route)
         if texting_factory is not None:
             from .text_channel import TextChannel
             state = Path(args.state)

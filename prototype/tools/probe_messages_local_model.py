@@ -10,16 +10,15 @@ from imperium.messages_conversation import (
     MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute,
 )
 from imperium.native_web import CanvasAuthControlClient, PairedApplication
-from imperium.runtime import LocalRuntime
 
 
-def probe(runtime, root):
+def probe(assets, manifest, root):
     state = root / "state"
-    state.mkdir(mode=0o700)
     route = MessagesRoute("synthetic-assistant", "synthetic-thread", "synthetic-participant")
     events = {
         "first-proof": MessagesEvent(route, "first", "Remember the code word is MAPLE. Reply with MAPLE only."),
         "follow-proof": MessagesEvent(route, "follow", "What was my code word? Reply with the word only."),
+        "stopped-proof": MessagesEvent(route, "stopped", "Reply with a word."),
     }
     submissions = []
     receipts = {}
@@ -34,19 +33,37 @@ def probe(runtime, root):
         assert worker.reconcile_delivery(identifier) == "delivered"
         return True
 
-    worker = MessagesConversation(
-        state / "messages.sqlite", route, runtime,
-        verify=events.get, authorized=lambda _: "synthetic-grant", submit=submit,
-        verify_delivery=receipts.get,
-    )
+    worker = None
+
+    def factory(workspace, runtime):
+        nonlocal worker
+        worker = MessagesConversation(
+            workspace / "messages.sqlite", route, runtime,
+            verify=events.get, authorized=lambda _: "synthetic-grant", submit=submit,
+            verify_delivery=receipts.get,
+        )
+        return worker
+
     epoch = "a" * 32
     owner, child = socket.socketpair()
     with owner, child:
         app = PairedApplication(
             str(state), 0, "b" * 32, str(root / "native"), auth_socket=child, auth_epoch=epoch,
-            messages_conversation=worker, messages_route=route,
+            messages_factory=factory, messages_route=route,
+            inference_assets=assets, inference_manifest=manifest,
         )
+        runtime = app.server.runtime
         try:
+            assert worker.uses_runtime(runtime)
+            assert runtime.status()["state"] == "stopped"
+            runtime.start()
+            deadline = time.monotonic() + 45
+            status = runtime.status()
+            while status["state"] == "loading" and time.monotonic() < deadline:
+                time.sleep(0.1)
+                status = runtime.status()
+            if status["state"] != "ready":
+                raise RuntimeError(f'Local runtime did not become ready ({status["state"]}, {status["reason"]})')
             control = CanvasAuthControlClient(owner, epoch, None, gmail_only=True)
             try:
                 assert worker.receive(events["first-proof"]) == "refused"
@@ -57,12 +74,16 @@ def probe(runtime, root):
                 assert all(reply.strip().upper() == "MAPLE" for reply in submissions)
                 status = control.request("messages-route-status")
                 assert status["latest_reply"] == {"submission": "accepted", "delivery": "delivered"}
+                runtime.stop()
+                assert worker.receive("stopped-proof") == "answer-unavailable"
+                assert len(submissions) == 2
                 assert control.request("messages-route-pause", human_confirmed=True)["phase"] == "opted-out"
                 assert worker.receive("first-proof") == "refused"
             finally:
                 control.close()
         finally:
             app.close()
+        assert runtime.status()["state"] == "stopped"
 
 
 def main():
@@ -70,20 +91,8 @@ def main():
     parser.add_argument("assets", type=Path)
     parser.add_argument("manifest", type=Path)
     args = parser.parse_args()
-    runtime = LocalRuntime(args.assets, args.manifest)
-    try:
-        runtime.start()
-        deadline = time.monotonic() + 45
-        status = runtime.status()
-        while status["state"] == "loading" and time.monotonic() < deadline:
-            time.sleep(0.1)
-            status = runtime.status()
-        if status["state"] != "ready":
-            raise RuntimeError(f'Local runtime did not become ready ({status["state"]}, {status["reason"]})')
-        with TemporaryDirectory(prefix="imperium-messages-model-") as directory:
-            probe(runtime, Path(directory).resolve())
-    finally:
-        runtime.close()
+    with TemporaryDirectory(prefix="imperium-messages-model-") as directory:
+        probe(args.assets, args.manifest, Path(directory).resolve())
     print("Local model, synthetic Messages follow-up, replay, diagnostics and pause passed.")
 
 

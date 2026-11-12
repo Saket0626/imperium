@@ -289,9 +289,8 @@ sys.path.insert(0, {str(ROOT)!r})
 from imperium.messages_conversation import MessagesConversation, MessagesRoute
 from imperium.native_web import main
 route = MessagesRoute({route.assistant!r}, {route.conversation!r}, {route.participant!r})
-def factory(state):
-    state.mkdir(mode=0o700)
-    return MessagesConversation(state / 'messages.sqlite', route, None,
+def factory(state, runtime):
+    return MessagesConversation(state / 'messages.sqlite', route, runtime,
                                 verify=lambda _: None, authorized=lambda _: 'synthetic-grant',
                                 submit=lambda *_: False)
 raise SystemExit(main(messages_factory=factory, messages_route=route))
@@ -334,6 +333,29 @@ raise SystemExit(main(messages_factory=factory, messages_route=route))
                 output, errors = process.communicate(timeout=5)
                 self.assertEqual((process.returncode, output, errors), (0, b'', b''))
                 self.assertFalse((config / 'connection.json').exists())
+
+    def test_owned_messages_factory_cannot_substitute_runtime(self):
+        from imperium.messages_conversation import MessagesConversation, MessagesRoute
+
+        auth, _ = self.pair()
+        state, config = self.root / 'state', self.root / 'config'
+        route = MessagesRoute('assistant', 'thread', 'participant')
+        workers = []
+
+        def factory(workspace, runtime):
+            worker = MessagesConversation(workspace / 'messages.sqlite', route, None,
+                                          verify=lambda _: None, authorized=lambda _: 'grant',
+                                          submit=lambda *_: False)
+            self.assertIsNotNone(runtime)
+            workers.append(worker)
+            return worker
+
+        with self.assertRaisesRegex(RuntimeFault, 'native-auth-configuration'):
+            PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=auth, auth_epoch=EPOCH,
+                              messages_factory=factory, messages_route=route)
+        self.assertEqual(len(workers), 1)
+        self.assertFalse(workers[0].bound_to(route, state))
+        self.assertFalse((config / 'connection.json').exists())
 
     def test_partial_constructor_config_does_not_claim_fd_or_create_state(self):
         a,b=self.pair();state=self.root/'state';config=self.root/'config'

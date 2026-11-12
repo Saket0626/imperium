@@ -164,6 +164,9 @@ class MessagesConversation:
         self._closed.set()
         self._companion.clear()
 
+    def uses_runtime(self, runtime):
+        return self._companion.runtime is runtime
+
     def bound_to(self, route, workspace):
         """Check the owner's configured route and private state directory."""
         return (not self._closed.is_set() and type(route) is MessagesRoute and route == self._route
