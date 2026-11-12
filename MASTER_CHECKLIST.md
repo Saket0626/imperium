@@ -173,6 +173,8 @@ Ordinary requests, replies, and follow-ups take place in an Apple Messages conve
 - [ ] Return replies to the originating Apple Messages conversation and verify the exact destination and delivery outcome.
 - [ ] Verify the complete Apple Messages workflow with an authorized test identity, including restart and refusal cases.
 
+Local professor-email review has synthetic integration evidence. The exact Messages request reached the existing native Canvas and Gmail approvals. The approved case produced one synthetic Gmail submission. Decline and revocation produced none. Live Apple Messages ingress and delivery remain open.
+
 ---
 
 # PART 3: DIGITAL LIFE DISCOVERY
