@@ -19,7 +19,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 from imperium.native_web import (CanvasAuthControlClient,CanvasControlFault,PairedApplication,
-    _control_receive,_control_send,_read_auth_initialization,owned_start_arguments)
+    _control_receive,_control_send,_read_auth_initialization,messages_auth_initialization,owned_start_arguments)
 from imperium.canvas_connection_setup import CanvasProtectedRefresh, CanvasPublicClient
 from imperium.runtime import RuntimeFault
 from tools.owned_runtime import _prove_ready
@@ -566,11 +566,14 @@ def exchange(transport, origin, fields, *, cancel, timeout):
 with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
     raise SystemExit(main(messages_factory=factory, messages_route=route, messages_attach=attach, **options))
 """
-        digest = messages_route_digest(route)
-        profile = 'messages-owned-channel-init-v1'
-        standalone = dict(profile=profile, epoch=EPOCH, route_digest=digest)
-        combined = dict(standalone, profile='messages-professor-owned-channel-init-v1',
-                        gmail_client_id=gmail, provider_init=initialization())
+        standalone = messages_auth_initialization(route, EPOCH)
+        profile = standalone['profile']
+        combined = messages_auth_initialization(route, EPOCH, canvas_client=CLIENT, gmail_client_id=gmail)
+        self.assertEqual(standalone['route_digest'], messages_route_digest(route))
+        self.assertEqual(combined['provider_init'], initialization())
+        self.assertNotIn(route.participant, json.dumps(combined))
+        with self.assertRaises(ValueError):
+            messages_auth_initialization(route, EPOCH, canvas_client=CLIENT)
         for label, packet, providers, accepted in (
                 ('missing-route', dict(profile=profile, epoch=EPOCH), False, False),
                 ('wrong', dict(standalone, route_digest='0' * 64), False, False),

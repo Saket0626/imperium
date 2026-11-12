@@ -2374,6 +2374,25 @@ def serve_sms_pilot_mailbox_once(mailbox, raw_binding, expected_sha256, *, creat
         serve_sms_pilot_transport(relay, raw_binding, expected_sha256, create=create)
 
 
+def messages_auth_initialization(route, epoch, *, canvas_client=None, gmail_client_id=None):
+    """Build the private owner packet for an explicitly configured Messages route."""
+    from .messages_conversation import messages_route_digest
+
+    if type(epoch) is not str or not re.fullmatch('[0-9a-f]{32}', epoch):
+        raise ValueError('Messages launch epoch')
+    packet = dict(profile='messages-owned-channel-init-v1', epoch=epoch,
+                  route_digest=messages_route_digest(route))
+    if canvas_client is None and gmail_client_id is None:
+        return packet
+    if type(canvas_client) is not CanvasPublicClient or type(gmail_client_id) is not str or not gmail_client_id:
+        raise ValueError('Messages professor launch configuration')
+    client = dict(origin=canvas_client.origin, client_id=canvas_client.client_id,
+                  callback=canvas_client.callback, scopes=list(canvas_client.scopes))
+    return dict(packet, profile='messages-professor-owned-channel-init-v1',
+                gmail_client_id=gmail_client_id,
+                provider_init=dict(profile='canvas-auth-channel-init-v1', epoch=epoch, client=client))
+
+
 def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_client_id=None, inbox_client_id=None, catalog=None, sms_enabled=False, sms_pilot_sha256=None, messages_digest=None, messages_professor_client_id=None):
     """Bounded private launch metadata, never argv/env or a renderer setting."""
     try:
