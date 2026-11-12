@@ -295,6 +295,25 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['reviewing'])
         self.assertEqual(result['stale'], '')
 
+    def test_workspace_setup_reports_only_granted_permissions(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   return {phase:"connected",email:"workspace@example.test",granted_purposes:["calendar-read"]};
+ }}}};
+ const absent=await boot(bridge,"google-calendar");
+ const p=await boot(bridge,"google-workspace");
+ await p.get("setup-workspace-status").listeners.click();
+ process.stdout.write(JSON.stringify({calls, hidden:absent.get("setup-workspace").hidden,
+   visible:!p.get("setup-workspace").hidden && !p.get("setup-google-group").hidden,
+   feedback:p.get("setup-workspace-feedback").textContent}));
+""")
+        self.assertTrue(result['hidden'])
+        self.assertTrue(result['visible'])
+        self.assertEqual(result['calls'], [{'workspace_action': 'status'}])
+        self.assertEqual(result['feedback'], 'Connected as workspace@example.test · Calendar reading')
+
     def test_connect_google_opens_setup_without_requesting_consent(self):
         result = self.run_script(r"""
  const calls=[];
