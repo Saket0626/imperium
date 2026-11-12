@@ -31,10 +31,11 @@ class PairedApplication:
                  inbox_client_id=None, pdf_socket=None, texting_channel=None, messages_origin_current=None,
                  messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None,
                  messages_conversation=None, messages_route=None, messages_factory=None, messages_professor_release=None,
-                 voice_handoff=None):
+                 voice_handoff=None, messages_attach=None):
         self.publication = self.service = self.server = self.auth_control = None
         self.auth_cleanup = None
         self._unadopted_auth_socket = None
+        self._messages_detach = None
         self._pdf_lease = None
         self._messages_conversation = self._voice_worker = self._voice_speech = self._voice_consent = None
         if pdf_socket is not None:
@@ -55,6 +56,8 @@ class PairedApplication:
         configured_messages = any(value is not None for value in (
             messages_conversation, messages_route, messages_factory,
         ))
+        if messages_attach is not None and (messages_factory is None or not callable(messages_attach)):
+            raise RuntimeFault('native-auth-configuration')
         if configured_messages:
             # The development worker is excluded from the frozen release payload.
             from .messages_conversation import MessagesConversation, MessagesRoute
@@ -184,6 +187,11 @@ class PairedApplication:
                 self.server.canvas_auth = self.auth_control._auth
                 self.server.canvas_assignment_store = self.auth_control._assignment_store
                 self.server.canvas_tutoring = self.auth_control._tutoring
+            if messages_attach is not None:
+                detach = messages_attach(messages_conversation)
+                if not callable(detach):
+                    raise RuntimeFault('native-auth-configuration')
+                self._messages_detach = detach
             self.publication.publish(self.service.configuration())
         except BaseException:
             self.close()
@@ -221,6 +229,14 @@ class PairedApplication:
         if self._pdf_lease is not None:self._pdf_lease.close();self._pdf_lease=None
         self.server = self.service = self.publication = self.auth_control = self._unadopted_auth_socket = None
         try:
+            detach, self._messages_detach = self._messages_detach, None
+            if detach is not None:
+                detach()
+        finally:
+            self._close_owned_resources(auth, raw, server, service, publication)
+
+    def _close_owned_resources(self, auth, raw, server, service, publication):
+        try:
             if auth is not None:
                 self.auth_cleanup = auth.close()
             elif raw is not None:
@@ -236,7 +252,7 @@ class PairedApplication:
 
 
 def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_enabled=False, calendar_client_id=None, inbox_client_id=None, canvas_catalog=None, pdf_enabled=False, texting_factory=None, sms_pilot_sha256=None,
-         messages_factory=None, messages_route=None):
+         messages_factory=None, messages_route=None, messages_attach=None):
     parser = argparse.ArgumentParser(description='Explicit local paired navigation server; no Chrome setup')
     parser.add_argument('--state', required=True)
     parser.add_argument('--extension-id', required=True)
@@ -273,9 +289,10 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
             path, pin = canvas_catalog
             catalog = InstitutionCatalog.from_pinned_bytes(_read(Path(path)), pin)
         messages_digest = None
-        if messages_factory is not None or messages_route is not None:
+        if any(value is not None for value in (messages_factory, messages_route, messages_attach)):
             from .messages_conversation import messages_route_digest
             if (not callable(messages_factory) or args.owned_auth_fd is None
+                    or (messages_attach is not None and not callable(messages_attach))
                     or any(value is not None for value in (
                         calendar_client_id, inbox_client_id, catalog,
                         texting_factory, sms_pilot_sha256, args.owned_sms_fd,
@@ -321,7 +338,8 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
             state = Path(args.state)
             if not state.is_absolute() or '..' in state.parts or state.resolve() != state:
                 raise ValueError('Messages state directory')
-            options.update(messages_factory=messages_factory, messages_route=messages_route)
+            options.update(messages_factory=messages_factory, messages_route=messages_route,
+                           messages_attach=messages_attach)
         if texting_factory is not None:
             from .text_channel import TextChannel
             state = Path(args.state)

@@ -513,6 +513,7 @@ class StartupTests(unittest.TestCase):
         script = f"""
 import sys
 import json
+from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, {str(ROOT)!r})
 from imperium.messages_conversation import MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute
@@ -520,9 +521,10 @@ from imperium.native_web import main
 from imperium.canvas_connection_setup import CanvasPublicClient
 from imperium.canvas_read_process import CanvasTokenProcessTransport
 route = MessagesRoute({route.assistant!r}, {route.conversation!r}, {route.participant!r})
+proof = object()
+inbound = MessagesEvent(route, 'professor-request', 'Email my professor.')
+
 def factory(state, runtime):
-    proof = object()
-    inbound = MessagesEvent(route, 'professor-request', 'Email my professor.')
     receipts = {{}}
 
     def submit(destination, grant, dispatch, text, authorize):
@@ -536,18 +538,25 @@ def factory(state, runtime):
                                   verify=lambda value: inbound if value is proof else None,
                                   authorized=lambda _: 'synthetic-grant', submit=submit,
                                   verify_delivery=receipts.get)
+    return worker
+
+def attach(worker):
     if options:
         assert worker.receive(inbound) == 'refused'
         assert worker.receive_from_transport(proof).disposition == 'accepted'
         assert worker.receive_from_transport(proof).disposition == 'duplicate-accepted'
         claim = worker.claim_pending_professor_review()
         assert claim.event == inbound and worker.release_professor_claim(claim.token)
-    return worker
+    def detach():
+        assert worker.receive_from_transport(proof).disposition == 'refused'
+        detached.write_text('closed')
+    return detach
 options = {{}}
 if sys.argv[1] == "combined":
     options = dict(publisher_client=CanvasPublicClient({CLIENT.origin!r}, {CLIENT.client_id!r},
                    {CLIENT.callback!r}, {CLIENT.scopes!r}), gmail_client_id={gmail!r})
-del sys.argv[1]
+detached = Path(sys.argv[2])
+del sys.argv[1:3]
 def exchange(transport, origin, fields, *, cancel, timeout):
     assert origin == {CLIENT.origin!r} and fields['code'] == 'synthetic-code'
     assert fields['grant_type'] == 'authorization_code' and not cancel.is_set()
@@ -555,7 +564,7 @@ def exchange(transport, origin, fields, *, cancel, timeout):
                            expires_in=60, token_type='Bearer', user=dict(id=42))).encode()
 
 with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
-    raise SystemExit(main(messages_factory=factory, messages_route=route, **options))
+    raise SystemExit(main(messages_factory=factory, messages_route=route, messages_attach=attach, **options))
 """
         digest = messages_route_digest(route)
         profile = 'messages-owned-channel-init-v1'
@@ -581,6 +590,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                 owner, child = self.pair()
                 state, config = self.root / (label + '-state'), self.root / (label + '-config')
                 args = [sys.executable, '-I', '-S', '-B', '-c', script, 'combined' if providers else 'standalone',
+                        str(self.root / (label + '-detached')),
                         '--state', str(state), '--config-directory', str(config), '--extension-id', 'b' * 32,
                         '--owned-readiness', '--owned-auth-fd', str(child.fileno())]
                 process = subprocess.Popen(args, pass_fds=(child.fileno(),), close_fds=True, cwd='/', env={},
@@ -592,6 +602,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                     output, errors = process.communicate(input=b'L' * 32, timeout=5)
                     self.assertEqual((process.returncode, output, errors),
                                      (1, b'', b'Imperium paired startup unavailable.\n'))
+                    self.assertFalse((self.root / (label + '-detached')).exists())
                     self.assertFalse(state.exists())
                     self.assertFalse(config.exists())
                     continue
@@ -646,6 +657,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                 process.send_signal(signal.SIGTERM)
                 output, errors = process.communicate(timeout=5)
                 self.assertEqual((process.returncode, output, errors), (0, b'', b''))
+                self.assertEqual((self.root / (label + '-detached')).read_text(), 'closed')
                 self.assertFalse((config / 'connection.json').exists())
 
     def test_owned_messages_worker_closes_if_startup_fails(self):
