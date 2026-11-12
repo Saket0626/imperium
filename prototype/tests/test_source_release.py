@@ -65,6 +65,13 @@ class ReleaseTests(unittest.TestCase):
         record = source_release.build_source_release(self.release, self.config, ORIGIN, self.key,
                                                      discord_application_id=application_id)
         self.assertIn('imperium/discord_install.py', record['payload_sha256'])
+        from tools.owned_runtime import _release_discord_install_url
+
+        digest = hashlib.sha256((self.release/'release.json').read_bytes()).hexdigest()
+        self.assertIn('client_id=' + application_id + '&', _release_discord_install_url(self.release, digest))
+        with self.assertRaises(ValueError):
+            _release_discord_install_url(self.release, '0' * 64)
+
         with subprocess.Popen([str(self.release/'bundle/start-imperium'), str(self.root/'state')],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
             try:
@@ -83,6 +90,10 @@ class ReleaseTests(unittest.TestCase):
             finally:
                 process.terminate()
                 process.communicate(timeout=8)
+        bundle = self.release / 'bundle/bundle.json'
+        bundle.write_text(bundle.read_text().replace(application_id, '123456789012345679'))
+        with self.assertRaises(ValueError):
+            _release_discord_install_url(self.release, digest)
 
     def test_later_development_edits_do_not_change_or_break_snapshot(self):
         source=self.copied_source()

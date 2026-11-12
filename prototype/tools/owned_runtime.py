@@ -251,9 +251,7 @@ def _release_canvas_catalog(root, record_sha):
     return InstitutionCatalog.from_pinned_bytes(_read(path), files[name])
 
 
-def _release_google_client(root, record_sha, purpose):
-    from imperium.gmail_authorization import _CLIENT_ID
-
+def _release_bundle_metadata(root, record_sha):
     raw = _read(root/'release.json')
     if hashlib.sha256(raw).hexdigest() != record_sha:
         raise ValueError()
@@ -268,7 +266,26 @@ def _release_google_client(root, record_sha, purpose):
     bundle = _read(path)
     if len(bundle) > 32768 or hashlib.sha256(bundle).hexdigest() != expected:
         raise ValueError()
-    metadata = json.loads(bundle.decode('utf-8'), object_pairs_hook=_unique)
+    return json.loads(bundle.decode('utf-8'), object_pairs_hook=_unique)
+
+
+def _release_discord_install_url(root, record_sha):
+    metadata = _release_bundle_metadata(root, record_sha) or {}
+    if 'discord_publisher' not in metadata:
+        return None
+    from imperium.discord_install import user_install_url
+
+    publisher = metadata['discord_publisher']
+    if (type(publisher) is not dict or set(publisher) != {'profile', 'application_id'}
+            or publisher['profile'] != 'discord-user-install-v1'):
+        raise ValueError('Discord publisher configuration')
+    return user_install_url(publisher['application_id'])
+
+
+def _release_google_client(root, record_sha, purpose):
+    from imperium.gmail_authorization import _CLIENT_ID
+
+    metadata = _release_bundle_metadata(root, record_sha) or {}
     key = purpose + '_publisher'
     if key not in metadata:
         return None

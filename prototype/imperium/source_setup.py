@@ -207,6 +207,8 @@ def build_source_bundle(destination, config_directory, source_origin, public_der
             metadata['inbox_publisher'] = dict(profile='inbox-desktop-publisher-v1', client_id=inbox_client_id)
         if workspace_publisher is not None:
             metadata['workspace_publisher'] = workspace_publisher
+        if discord_application_id is not None:
+            metadata['discord_publisher'] = dict(profile='discord-user-install-v1', application_id=discord_application_id)
         metadata.update(status='UNINSTALLED selected-text profile; actual Chrome behavior unverified',
             source_origin=origin, local_consent='disabled at every startup; host chat explicit enable required',
             browser_permissions=list(PERMISSIONS), target_chrome='155 (prototype target, installation unverified)')

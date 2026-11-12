@@ -22,6 +22,8 @@ class NativeBuildTests(unittest.TestCase):
         self.app=self.root/'Preview.app';self.state=self.root/'state'
         self.patchroot=patch.object(nb,'ROOT',self.sources);self.patchroot.start();self.addCleanup(self.patchroot.stop)
         self.verify=patch.object(nb,'verified_launcher',return_value=self.root/'release/launcher');self.verify.start();self.addCleanup(self.verify.stop)
+        discord = patch.object(nb, '_release_discord_install_url', return_value=None)
+        discord.start(); self.addCleanup(discord.stop)
     def build(self,p=None):return nb.build(self.app,self.root/'release','0'*64,self.state,self.pins if p is None else p)
     def refused(self):
         with patch.object(nb.subprocess,'run') as compiler:
