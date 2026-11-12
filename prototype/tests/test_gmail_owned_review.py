@@ -181,6 +181,39 @@ class OwnedReviewTests(unittest.TestCase):
                 self.assertEqual(self.channel.request("gmail-status")["phase"], "disconnected")
                 self.assertEqual(self.google.calls, [])
 
+    def test_reclaimed_messages_origin_reads_only_the_exact_saved_gmail_outcome(self):
+        self.connect_gmail()
+        route = MessagesRoute('assistant', 'thread', 'person')
+        event = MessagesEvent(route, 'professor', 'Email my professor.')
+        worker = MessagesConversation(
+            self.broker.root / 'messages-outcome.sqlite', route, None,
+            verify={'proof': event}.get, authorized=lambda _: 'grant',
+            submit=lambda _route, _grant, _event, _text, authorize: authorize(),
+        )
+        self.service._messages_professor_claim = worker.claim_pending_professor_review
+        self.service._messages_origin_current = worker.professor_origin_current
+        self.service._messages_professor_release = worker.release_professor_claim
+        self.assertEqual(worker.receive('proof'), 'accepted')
+        first = self.channel.request('messages-professor-claim', human_confirmed=True)
+        fields = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        fields.update(messages_origin=first['messages_origin'],
+                      draft=dict(recipient='teacher@example.test', subject='Office hours', body='Can we meet?'))
+        review = self.channel.request('gmail-review', **fields)
+        self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
+                         {'status': 'gmail-accepted', 'receipt': 'synthetic-id'})
+        self.assertEqual(self.channel.request('messages-professor-release',
+                                              messages_origin=first['messages_origin']), {'released': True})
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-recorded-outcome', **fields)
+        second = self.channel.request('messages-professor-claim', human_confirmed=True)
+        fields['messages_origin'] = second['messages_origin']
+        self.assertEqual(self.channel.request('gmail-recorded-outcome', **fields),
+                         {'status': 'gmail-already-accepted', 'receipt': 'synthetic-id'})
+        different = dict(fields, draft=dict(fields['draft'], body='A different message'))
+        self.assertEqual(self.channel.request('gmail-recorded-outcome', **different),
+                         {'status': 'gmail-journal-missing'})
+        self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)
+
     def test_sms_origin_opt_out_consumes_gmail_review_before_dispatch(self):
         from imperium.text_channel import TextChannel
 
