@@ -655,7 +655,7 @@ class OwnedRuntime:
                 if evidence is None:
                     return {'phase': 'awaiting-consent'}
                 self._discord_attempt = None
-                if evidence == {'phase': 'declined'}:
+                if evidence in ({'phase': 'declined'}, {'phase': 'failed'}):
                     return evidence
                 return {'phase': 'authorized', 'user_id': evidence['user_id']}
 

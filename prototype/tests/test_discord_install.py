@@ -449,6 +449,24 @@ class DiscordOAuthTests(unittest.TestCase):
         now[0] += 300
         self.assertEqual(callback(expired, '123456789012345679'), 404)
 
+    def test_failed_exchange_returns_one_sanitized_setup_result(self):
+        from imperium.discord_install import DiscordOAuthConnection
+
+        def exchange(*_):
+            raise OSError('private upstream fixture')
+
+        oauth = DiscordOAuthConnection('123456789012345678', 'https://publisher.example.test/discord/callback',
+                                       exchange=exchange, authorization_info=lambda _: self.fail('no token'))
+        setup = oauth.begin_setup()
+        state = parse_qs(urlsplit(setup['authorization_url']).query)['state'][0]
+        query = dict(state=state, iss='https://discord.com', code='fixture-code')
+        with self.assertRaisesRegex(ValueError, '^Discord authorization could not be verified$'):
+            oauth.complete(query)
+        self.assertEqual(oauth.take_setup_receipt(setup['receipt']), {'phase': 'failed'})
+        self.assertIsNone(oauth.take_setup_receipt(setup['receipt']))
+        with self.assertRaises(ValueError):
+            oauth.complete(query)
+
     def test_desktop_start_checks_publisher_application_callback_and_scopes(self):
         import json
         from io import BytesIO

@@ -1207,6 +1207,7 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
         "Discord authorization is still pending. Finish in your browser, then check again.";
       else if (result?.phase === "authorized") feedback.textContent = "Discord account authorization verified.";
       else if (result?.phase === "canceled") feedback.textContent = "Discord setup canceled on this Mac.";
+      else if (result?.phase === "failed") feedback.textContent = "Discord authorization could not be verified. Choose Connect Discord to try again.";
       else if (result?.phase === "declined") feedback.textContent = "Discord authorization was declined. Choose Connect Discord to try again.";
       else if (result?.phase === "disconnected") feedback.textContent = "Start a new Discord connection.";
       else feedback.textContent = result?.message || "Discord setup is unavailable.";

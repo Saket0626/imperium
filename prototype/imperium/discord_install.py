@@ -275,8 +275,9 @@ class DiscordOAuthConnection:
                 current = self._attempt is claimed and self._clock() < claimed[1]
                 if self._attempt is claimed:
                     self._attempt = None
-                    if current and evidence is not None and self._receipt is not None:
-                        self._receipt = (*self._receipt[:2], dict(evidence))
+                    if current and self._receipt is not None:
+                        outcome = {'phase': 'failed'} if evidence is None else dict(evidence)
+                        self._receipt = (*self._receipt[:2], outcome)
                     else:
                         self._receipt = None
         if not current:
@@ -450,7 +451,7 @@ def retrieve_setup_receipt(publisher_origin, application_id, receipt, *, connect
         raise ValueError('Discord receipt configuration')
     evidence = _publisher_post(publisher_origin, '/discord/setup/receipt',
                                expected_status=200, connect=connect, receipt=receipt)
-    if evidence == {'phase': 'declined'}:
+    if evidence in ({'phase': 'declined'}, {'phase': 'failed'}):
         return evidence
     if evidence is not None and (set(evidence) != {'application_id', 'user_id'}
                                  or evidence['application_id'] != application_id
