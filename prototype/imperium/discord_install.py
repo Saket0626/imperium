@@ -383,3 +383,73 @@ def retrieve_setup_receipt(publisher_origin, application_id, receipt, *, connect
         return evidence
     except (OSError, ValueError):
         raise ValueError('Discord receipt could not be verified') from None
+
+
+class DiscordSetupPublisher:
+    """Route independent desktop attempts behind a publisher HTTPS service."""
+
+    def __init__(self, make_connection, callback_path, *, clock=time.monotonic):
+        if (not callable(make_connection) or not callback_path.startswith('/')
+                or callback_path in ('/discord/setup/begin', '/discord/setup/receipt')):
+            raise ValueError('Discord setup publisher configuration')
+        self._make_connection = make_connection
+        self._callback_path = callback_path
+        self._clock = clock
+        self._lock = Lock()
+        self._attempts = {}
+
+    def __call__(self, environ, start_response):
+        method, path = environ.get('REQUEST_METHOD'), environ.get('PATH_INFO')
+        raw = environ.get('QUERY_STRING', '')
+        handler = None
+        redeeming = None
+        status, result = '404 Not Found', None
+        with self._lock:
+            now = self._clock()
+            self._attempts = {receipt: attempt for receipt, attempt in self._attempts.items()
+                              if attempt[0] > now}
+            if method == 'POST' and path == '/discord/setup/begin':
+                if (raw or environ.get('CONTENT_LENGTH') not in ('', '0', None)
+                        or environ.get('HTTP_TRANSFER_ENCODING')):
+                    status = '400 Bad Request'
+                elif len(self._attempts) >= 128:
+                    status = '503 Service Unavailable'
+                else:
+                    connection = self._make_connection()
+                    result = connection.begin_setup()
+                    state = dict(parse_qsl(urlsplit(result['authorization_url']).query))['state']
+                    self._attempts[result['receipt']] = (now + 300, state, connection)
+                    status = '201 Created'
+            elif method == 'GET' and path == self._callback_path and len(raw) <= 2048:
+                try:
+                    query = _unique_fields(parse_qsl(raw, strict_parsing=True, max_num_fields=3))
+                except ValueError:
+                    query = {}
+                for _, state, connection in self._attempts.values():
+                    if state == query.get('state'):
+                        handler = connection.callback_handler(lambda _: None)
+                        break
+            elif method == 'POST' and path == '/discord/setup/receipt':
+                header = environ.get('HTTP_AUTHORIZATION', '')
+                attempt = self._attempts.get(header.removeprefix('Bearer ')) if header.startswith('Bearer ') else None
+                if attempt is not None:
+                    handler = attempt[2].receipt_handler()
+                    redeeming = (header.removeprefix('Bearer '), attempt)
+        if handler is not None:
+            if redeeming is None:
+                return handler(environ, start_response)
+
+            def redeemed(status, headers):
+                if status == '200 OK':
+                    receipt, attempt = redeeming
+                    with self._lock:
+                        if self._attempts.get(receipt) is attempt:
+                            del self._attempts[receipt]
+                return start_response(status, headers)
+
+            return handler(environ, redeemed)
+        body = json.dumps(result, separators=(',', ':')).encode('ascii')
+        start_response(status, [('Content-Type', 'application/json'),
+                                ('Content-Length', str(len(body))), ('Cache-Control', 'no-store'),
+                                ('Referrer-Policy', 'no-referrer')])
+        return [body]

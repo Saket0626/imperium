@@ -383,3 +383,52 @@ class DiscordOAuthTests(unittest.TestCase):
             with self.subTest(status=status, application=application), self.assertRaises(ValueError):
                 retrieve(status, application)
         self.assertEqual(connect.call_count, 4)
+
+    def test_publisher_routes_parallel_setup_attempts_independently(self):
+        import json
+        from urllib.parse import urlencode
+
+        from imperium.discord_install import DiscordOAuthConnection, DiscordSetupPublisher
+
+        app = '123456789012345678'
+        scopes = ['identify', 'applications.commands']
+        now = [10]
+
+        def connection():
+            return DiscordOAuthConnection(
+                app, 'https://publisher.example.test/discord/callback',
+                exchange=lambda code, _: dict(access_token=code, token_type='Bearer', scope=' '.join(scopes)),
+                authorization_info=lambda token: dict(application={'id': app}, user={'id': token}, scopes=scopes),
+                clock=lambda: now[0])
+
+        publisher = DiscordSetupPublisher(connection, '/discord/callback', clock=lambda: now[0])
+
+        def request(path, *, method='POST', query='', receipt=''):
+            status = []
+            body = b''.join(publisher(dict(PATH_INFO=path, REQUEST_METHOD=method, QUERY_STRING=query,
+                                           HTTP_AUTHORIZATION='Bearer ' + receipt),
+                                      lambda line, _: status.append(int(line.split()[0]))))
+            return status[0], body
+
+        def begin():
+            status, body = request('/discord/setup/begin')
+            self.assertEqual(status, 201)
+            return json.loads(body)
+
+        def callback(setup, user):
+            state = parse_qs(urlsplit(setup['authorization_url']).query)['state'][0]
+            query = urlencode(dict(state=state, iss='https://discord.com', code=user))
+            return request('/discord/callback', method='GET', query=query)[0]
+
+        first, second = begin(), begin()
+        self.assertEqual(callback(second, '123456789012345680'), 200)
+        self.assertEqual(request('/discord/setup/receipt', receipt=first['receipt'])[0], 404)
+        self.assertEqual(callback(first, '123456789012345679'), 200)
+        self.assertEqual(callback(first, '123456789012345679'), 400)
+        for setup, user in ((first, '123456789012345679'), (second, '123456789012345680')):
+            status, body = request('/discord/setup/receipt', receipt=setup['receipt'])
+            self.assertEqual((status, json.loads(body)), (200, {'application_id': app, 'user_id': user}))
+            self.assertEqual(request('/discord/setup/receipt', receipt=setup['receipt'])[0], 404)
+        expired = begin()
+        now[0] += 300
+        self.assertEqual(callback(expired, '123456789012345679'), 404)
