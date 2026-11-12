@@ -483,6 +483,7 @@ class DiscordOAuthTests(unittest.TestCase):
                 review_discord_publisher(dict(publisher, **invalid), app)
 
     def test_desktop_and_publisher_exchange_over_verified_loopback_tls(self):
+        import hashlib
         from http.client import HTTPSConnection
         from pathlib import Path
         import ssl
@@ -490,11 +491,15 @@ class DiscordOAuthTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from threading import Thread
         from urllib.parse import urlencode
+        from unittest.mock import patch
         from wsgiref.simple_server import WSGIRequestHandler, make_server
 
         from imperium.discord_install import (
             DiscordOAuthConnection, DiscordSetupPublisher, begin_publisher_setup, retrieve_setup_receipt,
         )
+
+        from imperium.source_release import build_source_release
+        from tools.owned_runtime import OwnedRuntime
 
         class QuietHandler(WSGIRequestHandler):
             def log_message(self, *_):
@@ -505,7 +510,7 @@ class DiscordOAuthTests(unittest.TestCase):
         scopes = ['identify', 'applications.commands']
         with TemporaryDirectory() as directory, make_server(
                 '127.0.0.1', 0, None, handler_class=QuietHandler) as server:
-            root = Path(directory)
+            root = Path(directory).resolve()
             cert, key = root / 'cert.pem', root / 'key.pem'
             config = root / 'tls.cnf'
             config.write_text('[req]\ndistinguished_name=dn\nx509_extensions=extensions\nprompt=no\n'
@@ -549,6 +554,39 @@ class DiscordOAuthTests(unittest.TestCase):
                 self.assertEqual(retrieve_setup_receipt(origin, app, receipt, connect=connect),
                                  {'application_id': app, 'user_id': user})
                 self.assertIsNone(retrieve_setup_receipt(origin, app, receipt, connect=connect))
+                release = root / 'release'
+                build_source_release(release, root / 'config', 'https://school.example.test',
+                                     discord_application_id=app,
+                                     discord_oauth_publisher=dict(origin=origin, callback_path=path))
+                digest = hashlib.sha256((release / 'release.json').read_bytes()).hexdigest()
+                runtime = OwnedRuntime(release, digest, root / 'state')
+                try:
+                    runtime.start()
+                    with patch('ssl._create_default_https_context', return_value=client_tls):
+                        started = runtime.discord_setup_request('discord-begin')
+                        self.assertEqual(set(started), {'phase', 'authorization_url'})
+                        self.assertEqual(started['phase'], 'awaiting-consent')
+                        self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                         {'phase': 'awaiting-consent'})
+                        state = parse_qs(urlsplit(started['authorization_url']).query)['state'][0]
+                        query = urlencode(dict(state=state, iss='https://discord.com', code='synthetic-code'))
+                        browser = connect('127.0.0.1', server.server_port, timeout=3)
+                        try:
+                            browser.request('GET', path + '?' + query)
+                            response = browser.getresponse()
+                            self.assertEqual(response.status, 200)
+                            response.read()
+                        finally:
+                            browser.close()
+                        self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                         {'phase': 'authorized', 'user_id': user})
+                        self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                         {'phase': 'disconnected'})
+                    runtime.stop()
+                    with self.assertRaises(ValueError):
+                        runtime.discord_setup_request('discord-check')
+                finally:
+                    runtime.close()
             finally:
                 server.shutdown()
                 worker.join(timeout=3)
