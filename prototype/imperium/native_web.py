@@ -156,7 +156,8 @@ class PairedApplication:
                     if publication is not None: publication.close()
 
 
-def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_enabled=False, calendar_client_id=None, inbox_client_id=None, canvas_catalog=None, pdf_enabled=False, texting_factory=None, sms_pilot_sha256=None):
+def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_enabled=False, calendar_client_id=None, inbox_client_id=None, canvas_catalog=None, pdf_enabled=False, texting_factory=None, sms_pilot_sha256=None,
+         messages_factory=None, messages_route=None):
     parser = argparse.ArgumentParser(description='Explicit local paired navigation server; no Chrome setup')
     parser.add_argument('--state', required=True)
     parser.add_argument('--extension-id', required=True)
@@ -192,6 +193,17 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
             from .source_release import _read
             path, pin = canvas_catalog
             catalog = InstitutionCatalog.from_pinned_bytes(_read(Path(path)), pin)
+        messages_digest = None
+        if messages_factory is not None or messages_route is not None:
+            from .messages_conversation import messages_route_digest
+            if (not callable(messages_factory) or args.owned_auth_fd is None
+                    or any(value is not None for value in (
+                        publisher_client, gmail_client_id, calendar_client_id, inbox_client_id, catalog,
+                        texting_factory, sms_pilot_sha256, args.owned_sms_fd,
+                        args.owned_storage_fd, args.owned_pdf_fd,
+                    ))):
+                raise ValueError('Messages pilot configuration')
+            messages_digest = messages_route_digest(messages_route)
         if args.owned_storage_fd is not None and (
                 protected_enabled is not True or args.owned_auth_fd is None
                 or args.owned_storage_fd < 3 or args.owned_storage_fd == args.owned_auth_fd
@@ -212,7 +224,7 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
             raise ValueError('SMS owner descriptor')
         if args.owned_auth_fd is not None:
             if (not args.owned_readiness or args.owned_auth_fd < 3
-                    or all(value is None for value in (publisher_client, gmail_client_id, calendar_client_id, inbox_client_id, catalog, texting_factory))
+                    or all(value is None for value in (publisher_client, gmail_client_id, calendar_client_id, inbox_client_id, catalog, texting_factory, messages_factory))
                     or (publisher_client is not None and type(publisher_client) is not CanvasPublicClient)):
                 raise ValueError('auth descriptor')
             auth_socket = socket.socket(fileno=args.owned_auth_fd)
@@ -220,9 +232,14 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
                 gmail_only_client_id=gmail_client_id if publisher_client is None or inbox_client_id is not None else None,
                 calendar_client_id=calendar_client_id if publisher_client is None or inbox_client_id is not None else None,
                 inbox_client_id=inbox_client_id, catalog=catalog, sms_enabled=texting_factory is not None,
-                sms_pilot_sha256=sms_pilot_sha256)
+                sms_pilot_sha256=sms_pilot_sha256, messages_digest=messages_digest)
             if catalog is None and client != publisher_client: raise ValueError('publisher mismatch')
             options.update(auth_socket=auth_socket,auth_epoch=epoch,canvas_client=client, gmail_client_id=gmail_client_id, calendar_client_id=calendar_client_id, inbox_client_id=inbox_client_id)
+        if messages_digest is not None:
+            state = Path(args.state)
+            if not state.is_absolute() or '..' in state.parts or state.resolve() != state:
+                raise ValueError('Messages state directory')
+            options.update(messages_conversation=messages_factory(state), messages_route=messages_route)
         if texting_factory is not None:
             from .text_channel import TextChannel
             state = Path(args.state)
@@ -2141,13 +2158,20 @@ def serve_sms_pilot_mailbox_once(mailbox, raw_binding, expected_sha256, *, creat
         serve_sms_pilot_transport(relay, raw_binding, expected_sha256, create=create)
 
 
-def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_client_id=None, inbox_client_id=None, catalog=None, sms_enabled=False, sms_pilot_sha256=None):
+def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_client_id=None, inbox_client_id=None, catalog=None, sms_enabled=False, sms_pilot_sha256=None, messages_digest=None):
     """Bounded private launch metadata, never argv/env or a renderer setting."""
     try:
         if (type(sock) is not socket.socket or sock.family != socket.AF_UNIX
                 or sock.getsockopt(socket.SOL_SOCKET,socket.SO_TYPE) != socket.SOCK_STREAM): raise ValueError()
         sock.getpeername();sock.set_inheritable(False);sock.setblocking(False)
         value = _control_receive(sock,threading.Event(),time.monotonic()+2)
+        if messages_digest is not None:
+            if (type(value) is not dict or set(value) != {'profile', 'epoch', 'route_digest'}
+                    or value['profile'] != 'messages-owned-channel-init-v1'
+                    or value['route_digest'] != messages_digest):
+                raise ValueError()
+            _control_socket(sock, value['epoch'], None, gmail_only=True)
+            return value['epoch'], None
         if sms_enabled:
             fields = {'profile', 'epoch', 'provider_init'}
             if sms_pilot_sha256 is not None:

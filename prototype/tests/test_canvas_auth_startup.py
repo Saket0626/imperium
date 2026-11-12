@@ -279,6 +279,62 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(worker.receive('verified'), 'refused')
         self.assertFalse(worker.bound_to(route, state))
 
+    def test_owned_messages_pilot_launches_only_after_exact_route_initialization(self):
+        from imperium.messages_conversation import MessagesRoute, messages_route_digest
+
+        route = MessagesRoute('synthetic-assistant', 'synthetic-thread', 'synthetic-participant')
+        script = f"""
+import sys
+sys.path.insert(0, {str(ROOT)!r})
+from imperium.messages_conversation import MessagesConversation, MessagesRoute
+from imperium.native_web import main
+route = MessagesRoute({route.assistant!r}, {route.conversation!r}, {route.participant!r})
+def factory(state):
+    state.mkdir(mode=0o700)
+    return MessagesConversation(state / 'messages.sqlite', route, None,
+                                verify=lambda _: None, authorized=lambda _: 'synthetic-grant',
+                                submit=lambda *_: False)
+raise SystemExit(main(messages_factory=factory, messages_route=route))
+"""
+        digest = messages_route_digest(route)
+        for label, profile, route_digest, accepted in (
+                ('wrong', 'messages-owned-channel-init-v1', '0' * 64, False),
+                ('carrier', 'sms-owned-channel-init-v1', digest, False),
+                ('matching', 'messages-owned-channel-init-v1', digest, True)):
+            with self.subTest(label=label):
+                owner, child = self.pair()
+                state, config = self.root / (label + '-state'), self.root / (label + '-config')
+                args = [sys.executable, '-I', '-S', '-B', '-c', script,
+                        '--state', str(state), '--config-directory', str(config), '--extension-id', 'b' * 32,
+                        '--owned-readiness', '--owned-auth-fd', str(child.fileno())]
+                process = subprocess.Popen(args, pass_fds=(child.fileno(),), close_fds=True, cwd='/', env={},
+                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.processes.append(process)
+                child.close()
+                _control_send(owner, threading.Event(), {
+                    'profile': profile, 'epoch': EPOCH, 'route_digest': route_digest,
+                })
+                if not accepted:
+                    output, errors = process.communicate(input=b'L' * 32, timeout=5)
+                    self.assertEqual((process.returncode, output, errors),
+                                     (1, b'', b'Imperium paired startup unavailable.\n'))
+                    self.assertFalse(state.exists())
+                    self.assertFalse(config.exists())
+                    continue
+                process.stdin.write(b'L' * 32)
+                process.stdin.close()
+                process.stdin = None
+                self.assertTrue(select.select([process.stdout], [], [], 6)[0])
+                self.assertRegex(process.stdout.readline().decode(), r'^http://127\.0\.0\.1:[0-9]+/')
+                control = CanvasAuthControlClient(owner, EPOCH, None, gmail_only=True)
+                self.clients.append(control)
+                self.assertEqual(control.request('messages-route-status'), {'phase': 'enabled'})
+                self.assertEqual(control.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
+                process.send_signal(signal.SIGTERM)
+                output, errors = process.communicate(timeout=5)
+                self.assertEqual((process.returncode, output, errors), (0, b'', b''))
+                self.assertFalse((config / 'connection.json').exists())
+
     def test_partial_constructor_config_does_not_claim_fd_or_create_state(self):
         a,b=self.pair();state=self.root/'state';config=self.root/'config'
         with self.assertRaises(Exception):PairedApplication(str(state),0,'b'*32,str(config),auth_socket=a)

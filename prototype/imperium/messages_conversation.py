@@ -44,6 +44,15 @@ class MessagesRoute:
             raise ValueError("invalid Messages route")
 
 
+def messages_route_digest(route):
+    """Identify the exact route in private launch metadata and local receipts."""
+    if type(route) is not MessagesRoute:
+        raise ValueError("invalid Messages route")
+    return hashlib.sha256(json.dumps(
+        [route.assistant, route.conversation, route.participant], ensure_ascii=False,
+    ).encode("utf-8")).hexdigest()
+
+
 @dataclass(frozen=True)
 class MessagesEvent:
     route: MessagesRoute
@@ -110,7 +119,7 @@ class MessagesConversation:
         self._grant = None
         self._professor_review = None
         self._professor_token = None
-        self._route_key = self._digest([route.assistant, route.conversation, route.participant])
+        self._route_key = messages_route_digest(route)
         with closing(sqlite3.connect(database)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("""
