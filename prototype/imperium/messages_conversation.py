@@ -31,6 +31,7 @@ _CALENDAR_REQUEST = re.compile(
     re.IGNORECASE,
 )
 
+_CALENDAR_DATE_REPLY = re.compile(r"(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})[.!?]?")
 _CALENDAR_CANCEL = re.compile(r"cancel my (?:google )?calendar request[.!?]?", re.IGNORECASE)
 _CALENDAR_CORRECTION = re.compile(
     r"(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2}|today|tomorrow) instead[.!?]?",
@@ -153,6 +154,7 @@ class MessagesConversation:
         self._closed = threading.Event()
         self._unrecorded_opt_out = threading.Event()
         self._grant = None
+        self._calendar_date_prompt_grant = None
         self._calendar_request = None
         self._calendar_reply = None
         self._professor_review = None
@@ -210,6 +212,7 @@ class MessagesConversation:
     def close(self):
         """Stop this worker without changing the saved route consent."""
         self._closed.set()
+        self._calendar_date_prompt_grant = None
         self._calendar_request = self._calendar_reply = None
         self._companion.clear()
 
@@ -320,6 +323,7 @@ class MessagesConversation:
             self._companion.clear()
             return "receipt-unavailable"
         self._unrecorded_opt_out.clear()
+        self._calendar_date_prompt_grant = None
         self._calendar_request = self._calendar_reply = None
         self._companion.clear()
         return "opted-out"
@@ -344,6 +348,7 @@ class MessagesConversation:
             self._companion.clear()
             return False
         self._unrecorded_opt_out.clear()
+        self._calendar_date_prompt_grant = None
         self._calendar_request = self._calendar_reply = None
         self._companion.clear()
         return True
@@ -744,6 +749,7 @@ class MessagesConversation:
                 self._grant = None
                 return "refused"
             if grant != self._grant:
+                self._calendar_date_prompt_grant = None
                 self._calendar_request = self._calendar_reply = None
                 self._companion.clear()
                 self._retire_professor_review()
@@ -754,11 +760,16 @@ class MessagesConversation:
                 return "receipt-unavailable"
             if existing and existing != "retry-claimed":
                 return existing
+            awaiting_date = self._calendar_date_prompt_grant == grant
+            self._calendar_date_prompt_grant = None
             text = event.text.strip()
             cancel_calendar = _CALENDAR_CANCEL.fullmatch(text)
             correction = _CALENDAR_CORRECTION.fullmatch(text)
             calendar = _CALENDAR_REQUEST.fullmatch(text)
+            date_reply = _CALENDAR_DATE_REPLY.fullmatch(text) if awaiting_date else None
+            calendar = calendar or date_reply
             calendar_feedback = None
+            prompt_for_date = False
             pending = self._calendar_request
             if cancel_calendar:
                 if pending is not None and pending[1] == grant:
@@ -781,6 +792,7 @@ class MessagesConversation:
                     date.fromisoformat(day)
                 except ValueError:
                     calendar = None
+                    prompt_for_date = pending is None
                     calendar_feedback = (
                         "That date is invalid. The pending Calendar request stays as it was."
                         if pending is not None and pending[1] == grant else
@@ -804,7 +816,7 @@ class MessagesConversation:
                     reply = calendar_feedback
                 elif calendar:
                     reply = (f"Open Imperium to review Google Calendar for {day}. Calendar details stay in the local review."
-                             if relative_day or correction else
+                             if relative_day or correction or date_reply else
                              "Open Imperium to review this Google Calendar read. Calendar details stay in the local review.")
                 elif professor_feedback is not None:
                     reply = professor_feedback
@@ -841,6 +853,8 @@ class MessagesConversation:
                 return result
             disposition = self._finish(event, "accepted")
             if disposition == "accepted":
+                if prompt_for_date:
+                    self._calendar_date_prompt_grant = grant
                 if calendar:
                     self._calendar_request = (day, grant, secrets.token_hex(16), event.identifier)
                 if professor:

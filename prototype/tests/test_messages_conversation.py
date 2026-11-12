@@ -100,11 +100,19 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.receive(invalid), "accepted")
         self.assertEqual(self.submissions[-1][2], "That date is invalid. Send a valid date in YYYY-MM-DD format.")
         self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
-        valid = MessagesEvent(self.route, "valid-next", "Check my Google Calendar for 2032-02-29.")
+        valid = MessagesEvent(self.route, "valid-next", "2032-02-29.")
         self.assertEqual(self.worker.receive(valid), "accepted")
         self.assertEqual(self.worker.pending_calendar_request()["day"], "2032-02-29")
         self.assertEqual(len(self.submissions), 2)
         self.assertEqual(self.prompts, [])
+
+    def test_calendar_date_reply_expires_after_an_unrelated_turn(self):
+        invalid = MessagesEvent(self.route, "invalid-first", "Check my Google Calendar for 2030-02-29.")
+        self.assertEqual(self.worker.receive(invalid), "accepted")
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "other", "Hello")), "accepted")
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "date", "2032-02-29")), "accepted")
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        self.assertEqual(len(self.prompts), 2)
 
     def test_cancel_professor_email_retires_claim_without_pausing_messages(self):
         def receive(identifier, text):
