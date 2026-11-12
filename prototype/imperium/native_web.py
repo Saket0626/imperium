@@ -26,7 +26,8 @@ class PairedApplication:
     def __init__(self, state, port, extension_id, config_directory, source_origin=None, readiness_key=None,
                  inference_assets=None, inference_manifest=None, *, auth_socket=None, auth_epoch=None, canvas_client=None,
                  gmail_client_id=None, protected_lease=None, gmail_protected_lease=None, calendar_client_id=None,
-                 inbox_client_id=None, pdf_socket=None, texting_channel=None, messages_origin_current=None):
+                 inbox_client_id=None, pdf_socket=None, texting_channel=None, messages_origin_current=None,
+                 messages_professor_claim=None):
         self.publication = self.service = self.server = self.auth_control = None
         self.auth_cleanup = None
         self._unadopted_auth_socket = None
@@ -47,6 +48,9 @@ class PairedApplication:
             raise RuntimeFault('native-auth-configuration')
         if messages_origin_current is not None and (auth_socket is None or canvas_client is None
                                                     or not callable(messages_origin_current)):
+            raise RuntimeFault('native-auth-configuration')
+        if messages_professor_claim is not None and (messages_origin_current is None
+                                                     or not callable(messages_professor_claim)):
             raise RuntimeFault('native-auth-configuration')
         server_options = dict(inference)
         if texting_channel is not None:
@@ -82,7 +86,8 @@ class PairedApplication:
                     runtime=self.server.runtime, gmail_client_id=gmail_client_id, protected_lease=protected_lease,
                     gmail_protected_lease=gmail_protected_lease, calendar_client_id=calendar_client_id,
                     inbox_client_id=inbox_client_id, pdf_lease=self._pdf_lease, planning_agent=self.server.agent,
-                    texting_channel=texting_channel, messages_origin_current=messages_origin_current)
+                    texting_channel=texting_channel, messages_origin_current=messages_origin_current,
+                    messages_professor_claim=messages_professor_claim)
                 self._unadopted_auth_socket = None
                 self.server.canvas_auth = self.auth_control._auth
                 self.server.canvas_assignment_store = self.auth_control._assignment_store
@@ -1175,7 +1180,11 @@ def _control_request(value, epoch, *, calendar_available=True):
         raise ValueError()
     fields = {'profile','epoch','id','op'}
     op = value['op']
-    if op in ('status','quiesce','gmail-status','gmail-activity','calendar-status','inbox-status',GMAIL_STORAGE_STATUS): pass
+    if op == 'messages-professor-claim':
+        fields.add('human_confirmed')
+        if value.get('human_confirmed') is not True:
+            raise ValueError()
+    elif op in ('status','quiesce','gmail-status','gmail-activity','calendar-status','inbox-status',GMAIL_STORAGE_STATUS): pass
     elif op in _ASSIGNMENT_RETENTION_OPERATIONS:
         _assignment_retention_fields(value, op, fields)
     elif op in _ASSIGNMENT_LOCAL_OPERATIONS:
@@ -1579,6 +1588,15 @@ def _pdf_contacts_result(value,client):
 
 def _control_result(value, op, client):
     if type(value) is not dict: raise ValueError()
+    if op == 'messages-professor-claim':
+        if (set(value) != {'profile', 'messages_origin', 'text'}
+                or value['profile'] != 'messages-professor-review-v1'
+                or type(value['messages_origin']) is not str
+                or not re.fullmatch('[a-f0-9]{32}', value['messages_origin'])
+                or type(value['text']) is not str or not value['text'].strip()
+                or len(value['text'].encode('utf-8')) > 1024):
+            raise ValueError()
+        return value
     if op in _ASSIGNMENT_LOCAL_OPERATIONS:
         return _assignment_local_result(value, op)
     if op in _ASSIGNMENT_RETENTION_OPERATIONS:
@@ -2118,7 +2136,8 @@ class CanvasAuthControlService:
     def __init__(self, sock, epoch, client, *, broker=None, runtime=None, gmail_client_id=None,
                  _auth_factory=CanvasPublicAuthorization, _gmail_factory=None, protected_lease=None,
                  gmail_protected_lease=None, calendar_client_id=None, _calendar_factory=None, inbox_client_id=None, _inbox_factory=None,
-                 pdf_lease=None, planning_agent=None, texting_channel=None, messages_origin_current=None):
+                 pdf_lease=None, planning_agent=None, texting_channel=None, messages_origin_current=None,
+                 messages_professor_claim=None):
         _control_socket(sock,epoch,client, gmail_only=gmail_client_id is not None or calendar_client_id is not None or inbox_client_id is not None or texting_channel is not None)
         self._socket,self._epoch,self._client = sock,epoch,client
         self._pdf_lease=pdf_lease
@@ -2169,6 +2188,7 @@ class CanvasAuthControlService:
         self._planning_agent = planning_agent
         self._texting_channel = texting_channel
         self._messages_origin_current = messages_origin_current
+        self._messages_professor_claim = messages_professor_claim
         self._sms_review = None
         self._tutor_pending = None
         self._tutor_seen = set()
@@ -3105,6 +3125,21 @@ class CanvasAuthControlService:
                     if busy:
                         self._reply(request, reason='busy')
                     continue
+                if op == 'messages-professor-claim':
+                    try:
+                        if busy or self._auth_quiesced or self._messages_professor_claim is None:
+                            raise ValueError()
+                        claim = self._messages_professor_claim()
+                        result = dict(profile='messages-professor-review-v1',
+                                      messages_origin=claim.token, text=claim.event.text)
+                        _control_result(result, op, self._client)
+                        if not self._professor_origin_current(result):
+                            raise ValueError()
+                    except Exception:
+                        self._reply(request, reason='operation-refused')
+                    else:
+                        self._reply(request, result)
+                    continue
                 if op == 'gmail-cancel':
                     try: result = self._gmail_review_operation(request)
                     except Exception: self._reply(request, reason='operation-refused')
@@ -3444,7 +3479,7 @@ class CanvasAuthControlClient:
                                 pending["fault"] = "auth-control-stale-result"
                             else:
                                 pending["result"] = result
-                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | SMS_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel'):
+                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | SMS_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel', 'messages-professor-claim'):
                             pending['result'] = result
                         elif pending['op'] in CANVAS_PROTECTED_OPERATIONS:
                             if (result['generation'] != pending['generation']

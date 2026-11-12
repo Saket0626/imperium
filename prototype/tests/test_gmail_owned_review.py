@@ -38,7 +38,17 @@ class OwnedReviewTests(unittest.TestCase):
                                       authorized=lambda _: grant, submit=lambda *_: True)
         event = MessagesEvent(route, 'event-1', 'Email my ACCT professor that I cannot attend.')
         self.assertEqual(worker.receive(event), 'accepted')
-        origin = worker.claim_professor_review(route, event.identifier)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('messages-professor-claim', human_confirmed=True)
+        self.service._messages_professor_claim = worker.claim_pending_professor_review
+        self.service._messages_origin_current = worker.professor_origin_current
+        with self.assertRaises((ValueError, CanvasControlFault)):
+            self.channel.request('messages-professor-claim', human_confirmed=False)
+        origin = self.channel.request('messages-professor-claim', human_confirmed=True)
+        self.assertEqual(origin['text'], event.text)
+        token = origin['messages_origin']
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('messages-professor-claim', human_confirmed=True)
         binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
         course = dict(binding, ticket=self.fields['ticket'], course_clue='ACCT',
                       confirm_instructor_discovery=True)
@@ -50,31 +60,31 @@ class OwnedReviewTests(unittest.TestCase):
 
         with self.client(transport):
             with self.assertRaises(CanvasControlFault):
-                self.channel.request('discover-courses', **course, messages_origin=origin.token)
+                self.channel.request('discover-courses', **course, messages_origin='1'*32)
             self.service._messages_origin_current = worker.professor_origin_current
             with self.assertRaises(CanvasControlFault):
                 self.channel.request('discover-courses', **dict(course, ticket='c'*32), messages_origin='0'*32)
             self.assertEqual(provider_paths, [])
             result = self.channel.request('discover-courses', **dict(course, ticket='d'*32),
-                                          messages_origin=origin.token)
+                                          messages_origin=token)
             self.assertEqual(result['matches'][0]['course_id'], '82')
         self.assertEqual(len(provider_paths), 1)
         packet = dict(profile='owned-canvas-auth-request-v1', id=1, command='canvas-auth',
                       owner_generation=0, op='discover-courses', **course)
-        canvas_request(dict(packet, messages_origin=origin.token))
+        canvas_request(dict(packet, messages_origin=token))
         with self.assertRaises(ValueError):
-            canvas_request(dict(packet, messages_origin=origin.token,
+            canvas_request(dict(packet, messages_origin=token,
                                 sms_origin=dict(inbound='other', body=event.text)))
 
         self.connect_gmail()
         draft = dict(recipient='teacher@example.test', subject='ACCT class', body='I cannot attend.')
-        review = self.channel.request('gmail-review', **binding, draft=draft, messages_origin=origin.token)
+        review = self.channel.request('gmail-review', **binding, draft=draft, messages_origin=token)
         grant = None
         self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
                          {'status': 'gmail-not-submitted'})
         self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
         with self.client(transport), self.assertRaises(CanvasControlFault):
-            self.channel.request('discover-courses', **dict(course, ticket='e'*32), messages_origin=origin.token)
+            self.channel.request('discover-courses', **dict(course, ticket='e'*32), messages_origin=token)
         self.assertEqual(len(provider_paths), 1)
 
     def test_messages_origin_revocation_blocks_gmail_oauth_callback(self):

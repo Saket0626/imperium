@@ -64,6 +64,18 @@ int main(int argc,const char **argv){@autoreleasepool{
     Probe *p=[Probe new];p.canvasPublisher=v[@"publisher"];p.canvasOwner=@7;p.canvasGeneration=@2;
     p.canvasRequest=1;p.canvasOperation=@"begin";p.sequence=2;p.latest=2;
     if([v[@"retired"] boolValue])[p invalidateCanvas];
+    if (v[@"messagesClaim"]) {
+        p.canvasOperation=@"messages-professor-claim";
+        p.messagesProfessorClaimPending=YES;
+        __block NSDictionary *published=nil;
+        PageReply *page=[PageReply new];
+        page.reply=^(id result){published=result;};
+        p.canvasPageReply=page;
+        [p receiveCanvas:v[@"messagesClaim"]];
+        if(p.failed)return 2;
+        return !p.sent && !p.messagesProfessorClaimPending &&
+            [published isEqual:v[@"messagesClaim"][@"result"]] ? 0 : 1;
+    }
     if (v[@"connectedStatus"]) {
         p.canvasOperation=@"status";
         PageReply *reply=[PageReply new];
@@ -602,6 +614,15 @@ int main(int argc,const char **argv){@autoreleasepool{
         self.assertEqual(self.probe(inboxReply=packet), 0)
         for override in (dict(generation=2), dict(listed_count=6), dict(rows=[dict(row, body='synthetic')])):
             self.assertEqual(self.probe(inboxReply=dict(packet, result=dict(value, **override))), 2)
+
+    def test_messages_claim_returns_only_exact_wording_and_origin(self):
+        result = dict(profile='messages-professor-review-v1', messages_origin='f'*32,
+                      text='Email my professor that I cannot attend.')
+        packet = dict(profile='owned-canvas-auth-response-v1', id=1, op='messages-professor-claim',
+                      owner_generation=7, ok=True, reason=None, result=result)
+        self.assertEqual(self.probe(messagesClaim=packet), 0)
+        for changed in (dict(messages_origin='bad'), dict(text=''), dict(route='private-route')):
+            self.assertEqual(self.probe(messagesClaim=dict(packet, result=dict(result, **changed))), 2)
 
     def test_gmail_review_and_send_result_require_closed_shapes(self):
         review = dict(review_id='c'*32, sender='student@example.test',

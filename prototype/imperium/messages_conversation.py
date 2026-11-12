@@ -165,12 +165,22 @@ class MessagesConversation:
                     or route != self._route or type(identifier) is not str
                     or identifier != pending[0].identifier):
                 return None
-            event, grant = pending
-            if self._current_grant() != grant:
-                self._retire_professor_review()
-                return None
-            token = secrets.token_hex(16)
-            self._professor_token = token
+            return self._claim_pending_professor_review()
+
+    def claim_pending_professor_review(self):
+        """Allow the trusted controller for this route to claim its pending request."""
+        with self._turn:
+            return self._claim_pending_professor_review()
+
+    def _claim_pending_professor_review(self):
+        if self._professor_review is None or self._professor_token is not None:
+            return None
+        event, grant = self._professor_review
+        if self._current_grant() != grant:
+            self._retire_professor_review()
+            return None
+        token = secrets.token_hex(16)
+        self._professor_token = token
         return MessagesProfessorReview(event, token, lambda: self.professor_origin_current(token))
 
     def receive(self, event):
