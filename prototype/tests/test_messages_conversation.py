@@ -591,6 +591,26 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(worker.route_status()["latest_reply"],
                          {"submission": "accepted", "delivery": "unconfirmed"})
 
+    def test_status_withholds_snapshot_when_stop_arrives_during_lookup(self):
+        worker = MessagesConversation(self.db, self.route, self.runtime,
+                                      verify=lambda event: event, authorized=self.authorized,
+                                      submit=self.submit, verify_delivery={}.get)
+        self.assertEqual(worker.receive(MessagesEvent(self.route, "before-stop", "Hello")), "accepted")
+        lookup = worker._calendar_reply_receipt
+        observer = self.make_worker()
+
+        def stop_during_lookup(db, grant):
+            self.assertEqual(observer.receive(MessagesEvent(self.route, "stop", "STOP")), "opted-out")
+            return lookup(db, grant)
+
+        with patch.object(worker, "_calendar_reply_receipt", side_effect=stop_during_lookup):
+            self.assertEqual(worker.route_status(), {"phase": "unavailable"})
+        self.assertEqual(worker.route_status(), {
+            "phase": "opted-out",
+            "latest_reply": {"submission": "accepted", "delivery": "unconfirmed"},
+        })
+        self.assertEqual(len(self.submissions), 1)
+
     def test_status_hides_reply_when_grant_changes_during_lookup(self):
         worker = MessagesConversation(self.db, self.route, self.runtime,
                                       verify=lambda event: event, authorized=self.authorized,

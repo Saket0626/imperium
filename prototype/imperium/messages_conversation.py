@@ -354,8 +354,9 @@ class MessagesConversation:
         grant = self._configured_grant()
         try:
             with closing(sqlite3.connect(self._database)) as db:
-                stopped = db.execute("SELECT grant_digest, revision FROM messages_opt_out WHERE route = ?",
-                                     (self._route_key,)).fetchone()
+                opt_out_query = "SELECT grant_digest, revision FROM messages_opt_out WHERE route = ?"
+                route = (self._route_key,)
+                stopped = db.execute(opt_out_query, route).fetchone()
                 latest = None
                 calendar = self._calendar_reply_receipt(db, grant) if grant and not stopped else None
                 if grant and self._verify_delivery is not None:
@@ -363,6 +364,8 @@ class MessagesConversation:
                         "SELECT submission, outcome FROM messages_delivery WHERE route = ? AND grant_digest = ? "
                         "ORDER BY rowid DESC LIMIT 1", (self._route_key, self._digest(grant)),
                     ).fetchone()
+                if db.execute(opt_out_query, route).fetchone() != stopped:
+                    return {"phase": "unavailable"}
         except sqlite3.Error:
             return {"phase": "unavailable"}
         if self._unrecorded_opt_out.is_set() or self._configured_grant() != grant:
