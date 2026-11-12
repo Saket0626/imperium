@@ -680,6 +680,40 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                 self.assertEqual(child.fileno(), -1)
                 self.assertFalse((config / 'connection.json').exists())
 
+    def test_owned_messages_detaches_transport_after_publication_failure(self):
+        from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
+
+        _, child = self.pair()
+        state, config = self.root / 'state', self.root / 'config'
+        route = MessagesRoute('assistant', 'thread', 'participant')
+        event = MessagesEvent(route, 'request', 'Email my professor.')
+        submissions, lifecycle = [], []
+
+        def factory(workspace, runtime):
+            return MessagesConversation(
+                workspace / 'messages.sqlite', route, runtime,
+                verify={'proof': event}.get, authorized=lambda _: 'grant',
+                submit=lambda *args: submissions.append(args),
+            )
+
+        def attach(worker):
+            lifecycle.append('attached')
+
+            def detach():
+                lifecycle.append(worker.receive_from_transport('proof').disposition)
+
+            return detach
+
+        with patch('imperium.native_web.PublishedConfiguration.publish',
+                   side_effect=RuntimeError('synthetic publication failure')):
+            with self.assertRaisesRegex(RuntimeError, 'synthetic publication failure'):
+                PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=child, auth_epoch=EPOCH,
+                                  messages_factory=factory, messages_route=route, messages_attach=attach)
+        self.assertEqual(lifecycle, ['attached', 'refused'])
+        self.assertEqual(submissions, [])
+        self.assertEqual(child.fileno(), -1)
+        self.assertFalse((config / 'connection.json').exists())
+
     def test_owned_messages_factory_cannot_substitute_runtime(self):
         from imperium.messages_conversation import MessagesConversation, MessagesRoute
 
