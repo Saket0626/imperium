@@ -187,12 +187,12 @@ class PairedApplication:
                 self.server.canvas_auth = self.auth_control._auth
                 self.server.canvas_assignment_store = self.auth_control._assignment_store
                 self.server.canvas_tutoring = self.auth_control._tutoring
+            self.publication.publish(self.service.configuration())
             if messages_attach is not None:
                 detach = messages_attach(messages_conversation)
                 if not callable(detach):
                     raise RuntimeFault('native-auth-configuration')
                 self._messages_detach = detach
-            self.publication.publish(self.service.configuration())
         except BaseException:
             self.close()
             raise

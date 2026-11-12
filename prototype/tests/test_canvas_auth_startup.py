@@ -680,7 +680,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                 self.assertEqual(child.fileno(), -1)
                 self.assertFalse((config / 'connection.json').exists())
 
-    def test_owned_messages_detaches_transport_after_publication_failure(self):
+    def test_owned_messages_publication_failure_does_not_attach_transport(self):
         from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
 
         _, child = self.pair()
@@ -709,8 +709,34 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
             with self.assertRaisesRegex(RuntimeError, 'synthetic publication failure'):
                 PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=child, auth_epoch=EPOCH,
                                   messages_factory=factory, messages_route=route, messages_attach=attach)
-        self.assertEqual(lifecycle, ['attached', 'refused'])
+        self.assertEqual(lifecycle, [])
         self.assertEqual(submissions, [])
+        self.assertEqual(child.fileno(), -1)
+        self.assertFalse((config / 'connection.json').exists())
+
+    def test_owned_messages_attachment_failure_removes_publication(self):
+        from imperium.messages_conversation import MessagesConversation, MessagesRoute
+
+        _, child = self.pair()
+        state, config = self.root / 'state', self.root / 'config'
+        route = MessagesRoute('assistant', 'thread', 'participant')
+        workers = []
+
+        def factory(workspace, runtime):
+            worker = MessagesConversation(workspace / 'messages.sqlite', route, runtime,
+                                          verify=lambda _: None, authorized=lambda _: 'grant',
+                                          submit=lambda *_: False)
+            workers.append(worker)
+            return worker
+
+        def attach(worker):
+            self.assertTrue((config / 'connection.json').is_file())
+            raise RuntimeError('synthetic attachment failure')
+
+        with self.assertRaisesRegex(RuntimeError, 'synthetic attachment failure'):
+            PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=child, auth_epoch=EPOCH,
+                              messages_factory=factory, messages_route=route, messages_attach=attach)
+        self.assertEqual(workers[0].route_status(), {'phase': 'unavailable'})
         self.assertEqual(child.fileno(), -1)
         self.assertFalse((config / 'connection.json').exists())
 
