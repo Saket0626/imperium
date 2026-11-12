@@ -231,7 +231,7 @@ class ReleaseTests(unittest.TestCase):
                 started = send({'id': 1, 'command': 'start'})
                 self.assertTrue(started['ok'], started)
                 target = started['status']['url']
-                from urllib.parse import parse_qs, urlsplit
+                from urllib.parse import parse_qs, urlencode, urlsplit
 
                 url = urlsplit(target)
                 from contextlib import closing
@@ -278,11 +278,43 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual((authorization.scheme, authorization.hostname), ('https', host))
                     self.assertEqual(query['client_id'], [client_id])
                     self.assertEqual(query['code_challenge_method'], ['S256'])
-                    if operation == 'workspace-begin':
+                    if operation == 'begin':
+                        canvas_query = query
+                    else:
                         self.assertEqual(urlsplit(query['redirect_uri'][0]).hostname, '127.0.0.1')
                         self.assertIn('https://www.googleapis.com/auth/gmail.metadata', query['scope'][0].split())
 
-                self.assertEqual(send({'id': 8, 'command': 'stop'})['status']['phase'], 'stopped')
+                callback = urlsplit(query['redirect_uri'][0])
+                denial = urlencode(dict(state=query['state'][0], error='access_denied'))
+                with closing(http.client.HTTPConnection(callback.hostname, callback.port, timeout=3)) as browser:
+                    browser.request('GET', callback.path + '?' + denial)
+                    response = browser.getresponse()
+                    self.assertEqual(response.status, 400)
+                    response.read()
+
+                def auth(identifier, operation, **fields):
+                    return send(dict(id=identifier, command='canvas-auth', op=operation,
+                                     profile='owned-canvas-auth-request-v1',
+                                     owner_generation=owner, **fields), b'@cvauth ')
+
+                denied = auth(8, 'workspace-status')['result']
+                self.assertEqual(denied['phase'], 'consent-declined')
+                self.assertEqual(denied['granted_purposes'], [])
+                retried = auth(9, 'workspace-begin', generation=denied['generation'],
+                               human_confirmed=True)['result']
+                retry_query = parse_qs(urlsplit(retried['authorization_url']).query)
+                self.assertNotEqual(retry_query['state'], query['state'])
+                self.assertNotEqual(retry_query['code_challenge'], query['code_challenge'])
+                self.assertEqual(auth(10, 'status')['result']['phase'], 'authorizing')
+                self.assertEqual(send({'id': 11, 'command': 'canvas-auth', 'op': 'discord-check',
+                                       'profile': 'owned-canvas-auth-request-v1'},
+                                      b'@cvauth ')['result'], {'phase': 'disconnected'})
+                canvas_denial = urlencode(dict(state=canvas_query['state'][0], error='access_denied'))
+                canvas_denied = auth(12, 'callback', callback_url=canvas_query['redirect_uri'][0] + '?' + canvas_denial)
+                self.assertTrue(canvas_denied['ok'], canvas_denied)
+                self.assertEqual(canvas_denied['result']['phase'], 'declined')
+                self.assertEqual(auth(13, 'workspace-status')['result']['phase'], 'awaiting-consent')
+                self.assertEqual(send({'id': 14, 'command': 'stop'})['status']['phase'], 'stopped')
                 controller.stdin.close()
                 self.assertEqual(controller.wait(timeout=10), 0)
             finally:
