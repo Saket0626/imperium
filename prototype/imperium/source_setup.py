@@ -54,8 +54,20 @@ def _replace(path, data, mode=0o600):
             pass
 
 
+def review_workspace_publisher(value):
+    from .gmail_authorization import GoogleWorkspaceAuthorization
+
+    if (type(value) is not dict or set(value) != {'profile', 'client_id', 'purposes'}
+            or value['profile'] != 'workspace-desktop-publisher-v1'
+            or type(value['purposes']) is not list):
+        raise ValueError('Workspace publisher configuration')
+    authorization = GoogleWorkspaceAuthorization(value['client_id'], purposes=tuple(value['purposes']))
+    return dict(profile=value['profile'], client_id=value['client_id'],
+                purposes=list(authorization.requested_purposes))
+
+
 def build_source_bundle(destination, config_directory, source_origin, public_der=None, *, prototype=None, payload_hashes=None,
-                        inference_assets=None, inference_manifest=None, canvas_client=None,gmail_client_id=None,protected_canvas=False,calendar_client_id=None,inbox_client_id=None,canvas_catalog=None,pdf_channel=False,sms_pilot_sha256=None):
+                        inference_assets=None, inference_manifest=None, canvas_client=None,gmail_client_id=None,protected_canvas=False,calendar_client_id=None,inbox_client_id=None,canvas_catalog=None,pdf_channel=False,sms_pilot_sha256=None, workspace_publisher=None):
     if sms_pilot_sha256 is not None and (type(sms_pilot_sha256) is not str
                                          or not re.fullmatch('[a-f0-9]{64}', sms_pilot_sha256)):
         raise RuntimeFault('sms-pilot-release-pin')
@@ -77,6 +89,11 @@ def build_source_bundle(destination, config_directory, source_origin, public_der
     if calendar_client_id is not None:
         from .google_calendar import GoogleCalendarAuthorization
         GoogleCalendarAuthorization(calendar_client_id)
+    if workspace_publisher is not None:
+        workspace_publisher = review_workspace_publisher(workspace_publisher)
+        if any(value is not None for value in (canvas_client, canvas_catalog, gmail_client_id,
+                                               calendar_client_id, inbox_client_id, sms_pilot_sha256)):
+            raise ValueError('Workspace publisher requires a standalone account channel')
     if inbox_client_id is not None:
         from .gmail_inbox import GmailInboxMetadataAuthorization
         GmailInboxMetadataAuthorization(inbox_client_id)
@@ -150,14 +167,17 @@ def build_source_bundle(destination, config_directory, source_origin, public_der
             descriptor = dict(profile='imperium-sms-pilot-release-v1', binding_sha256=sms_pilot_sha256)
             _replace(destination/'sms-pilot.json', json.dumps(descriptor, sort_keys=True)+'\n')
         account_control = canvas_catalog is not None or canvas_client is not None or gmail_client_id is not None or calendar_client_id is not None or inbox_client_id is not None
+        account_control = account_control or workspace_publisher is not None
         sms_enabled = sms_pilot_sha256 is not None
         sms_launch = (',sms_pilot_sha256=' + repr(sms_pilot_sha256) +
                       ' if "--owned-sms-fd" in sys.argv else None') if sms_enabled else ''
+        workspace_launch = (',workspace_publisher=' + repr(workspace_publisher)
+                            if workspace_publisher is not None else '')
         server_code = native_setup._boot(metadata['source_sha256'],
             ' from imperium.native_web import main,owned_start_arguments\n from imperium.canvas_connection_setup import CanvasPublicClient\n publisher='+publisher+'\n'+
             ' result=main(["--state",sys.argv[1],"--extension-id",' +
             repr(metadata['extension_id']) + ',"--config-directory",' + repr(str(Path(config_directory))) +
-            ',"--source-origin",' + repr(origin) + ']+'+repr(inference_args)+'+owned_start_arguments(sys.argv,'+repr(account_control or sms_enabled)+',protected_enabled='+repr(protected_canvas)+',pdf_enabled='+repr(pdf_channel)+',sms_enabled='+repr(sms_enabled)+'),publisher_client=publisher,gmail_client_id='+repr(gmail_client_id)+',protected_enabled='+repr(protected_canvas)+',calendar_client_id='+repr(calendar_client_id)+',inbox_client_id='+repr(inbox_client_id)+',canvas_catalog='+catalog_arg+',pdf_enabled='+repr(pdf_channel)+sms_launch+')', source, payload_hashes)
+            ',"--source-origin",' + repr(origin) + ']+'+repr(inference_args)+'+owned_start_arguments(sys.argv,'+repr(account_control or sms_enabled)+',protected_enabled='+repr(protected_canvas)+',pdf_enabled='+repr(pdf_channel)+',sms_enabled='+repr(sms_enabled)+'),publisher_client=publisher,gmail_client_id='+repr(gmail_client_id)+',protected_enabled='+repr(protected_canvas)+',calendar_client_id='+repr(calendar_client_id)+',inbox_client_id='+repr(inbox_client_id)+',canvas_catalog='+catalog_arg+',pdf_enabled='+repr(pdf_channel)+sms_launch+workspace_launch+')', source, payload_hashes)
         wrapper=native_setup._wrapper(server_code)
         modes='[ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = "--owned-readiness" ]; }'
         if account_control:
@@ -180,6 +200,8 @@ def build_source_bundle(destination, config_directory, source_origin, public_der
             metadata['calendar_publisher'] = dict(profile='calendar-desktop-publisher-v1', client_id=calendar_client_id)
         if inbox_client_id is not None:
             metadata['inbox_publisher'] = dict(profile='inbox-desktop-publisher-v1', client_id=inbox_client_id)
+        if workspace_publisher is not None:
+            metadata['workspace_publisher'] = workspace_publisher
         metadata.update(status='UNINSTALLED selected-text profile; actual Chrome behavior unverified',
             source_origin=origin, local_consent='disabled at every startup; host chat explicit enable required',
             browser_permissions=list(PERMISSIONS), target_chrome='155 (prototype target, installation unverified)')

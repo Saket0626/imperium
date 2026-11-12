@@ -259,7 +259,7 @@ class PairedApplication:
 
 
 def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_enabled=False, calendar_client_id=None, inbox_client_id=None, canvas_catalog=None, pdf_enabled=False, texting_factory=None, sms_pilot_sha256=None,
-         messages_factory=None, messages_route=None, messages_attach=None):
+         messages_factory=None, messages_route=None, messages_attach=None, workspace_publisher=None):
     parser = argparse.ArgumentParser(description='Explicit local paired navigation server; no Chrome setup')
     parser.add_argument('--state', required=True)
     parser.add_argument('--extension-id', required=True)
@@ -327,9 +327,17 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
             raise ValueError('SMS pilot pin')
         if texting_factory is not None and (not callable(texting_factory) or args.owned_auth_fd is None):
             raise ValueError('SMS owner descriptor')
+        if workspace_publisher is not None:
+            from .source_setup import review_workspace_publisher
+            from .gmail_authorization import GoogleWorkspaceAuthorization
+            workspace_publisher = review_workspace_publisher(workspace_publisher)
+            if any(value is not None for value in (
+                    publisher_client, catalog, gmail_client_id, calendar_client_id, inbox_client_id,
+                    texting_factory, messages_factory)):
+                raise ValueError('Workspace publisher requires a standalone account channel')
         if args.owned_auth_fd is not None:
             if (not args.owned_readiness or args.owned_auth_fd < 3
-                    or all(value is None for value in (publisher_client, gmail_client_id, calendar_client_id, inbox_client_id, catalog, texting_factory, messages_factory))
+                    or all(value is None for value in (publisher_client, gmail_client_id, calendar_client_id, inbox_client_id, catalog, texting_factory, messages_factory, workspace_publisher))
                     or (publisher_client is not None and type(publisher_client) is not CanvasPublicClient)):
                 raise ValueError('auth descriptor')
             auth_socket = socket.socket(fileno=args.owned_auth_fd)
@@ -337,10 +345,13 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
                 gmail_only_client_id=gmail_client_id if publisher_client is None or inbox_client_id is not None else None,
                 calendar_client_id=calendar_client_id if publisher_client is None or inbox_client_id is not None else None,
                 inbox_client_id=inbox_client_id, catalog=catalog, sms_enabled=texting_factory is not None,
-                sms_pilot_sha256=sms_pilot_sha256, messages_digest=messages_digest,
+                sms_pilot_sha256=sms_pilot_sha256, messages_digest=messages_digest, workspace_publisher=workspace_publisher,
                 messages_professor_client_id=gmail_client_id if messages_digest and publisher_client is not None else None)
             if catalog is None and client != publisher_client: raise ValueError('publisher mismatch')
             options.update(auth_socket=auth_socket,auth_epoch=epoch,canvas_client=client, gmail_client_id=gmail_client_id, calendar_client_id=calendar_client_id, inbox_client_id=inbox_client_id)
+            if workspace_publisher is not None:
+                options['workspace_authorization'] = GoogleWorkspaceAuthorization(
+                    workspace_publisher['client_id'], purposes=tuple(workspace_publisher['purposes']))
         if messages_digest is not None:
             state = Path(args.state)
             if not state.is_absolute() or '..' in state.parts or state.resolve() != state:
@@ -2440,13 +2451,20 @@ def messages_auth_initialization(route, epoch, *, canvas_client=None, gmail_clie
                 provider_init=dict(profile='canvas-auth-channel-init-v1', epoch=epoch, client=client))
 
 
-def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_client_id=None, inbox_client_id=None, catalog=None, sms_enabled=False, sms_pilot_sha256=None, messages_digest=None, messages_professor_client_id=None):
+def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_client_id=None, inbox_client_id=None, catalog=None, sms_enabled=False, sms_pilot_sha256=None, messages_digest=None, messages_professor_client_id=None, workspace_publisher=None):
     """Bounded private launch metadata, never argv/env or a renderer setting."""
     try:
         if (type(sock) is not socket.socket or sock.family != socket.AF_UNIX
                 or sock.getsockopt(socket.SOL_SOCKET,socket.SO_TYPE) != socket.SOCK_STREAM): raise ValueError()
         sock.getpeername();sock.set_inheritable(False);sock.setblocking(False)
         value = _control_receive(sock,threading.Event(),time.monotonic()+2)
+        if workspace_publisher is not None:
+            if (type(value) is not dict or set(value) != {'profile', 'epoch', 'publisher'}
+                    or value['profile'] != 'workspace-owned-channel-init-v1'
+                    or value['publisher'] != workspace_publisher):
+                raise ValueError()
+            _control_socket(sock, value['epoch'], None, gmail_only=True)
+            return value['epoch'], None
         if messages_digest is not None:
             fields = {'profile', 'epoch', 'route_digest'}
             profile = 'messages-owned-channel-init-v1'

@@ -273,6 +273,9 @@ def _release_google_client(root, record_sha, purpose):
     if key not in metadata:
         return None
     publisher = metadata[key]
+    if purpose == 'workspace':
+        from imperium.source_setup import review_workspace_publisher
+        return review_workspace_publisher(publisher)
     if (type(publisher) is not dict or set(publisher) != {'profile', 'client_id'}
             or publisher['profile'] != purpose + '-desktop-publisher-v1'
             or type(publisher['client_id']) is not str or not _CLIENT_ID.fullmatch(publisher['client_id'])):
@@ -447,11 +450,16 @@ class OwnedRuntime:
         key = self._institution_key
         if catalog is not None and key is not None:
             client = catalog.select(key, confirmed=True).client
+        workspace_publisher = _release_google_client(self.release, self.record_sha, 'workspace')
         inbox_id = _release_google_client(self.release, self.record_sha, 'inbox')
         google_init = client is None or inbox_id is not None or catalog is not None
         gmail_id = _release_gmail_client(self.release,self.record_sha) if google_init else None
         calendar_id = _release_google_client(self.release, self.record_sha, 'calendar') if google_init else None
-        google_only = client is None and any(value is not None for value in (gmail_id, calendar_id, inbox_id))
+        if workspace_publisher is not None and (self._sms_enabled or any(
+                value is not None for value in (client, catalog, gmail_id, calendar_id, inbox_id))):
+            raise RuntimeFault('workspace-publisher-must-be-standalone')
+        google_only = client is None and any(
+            value is not None for value in (gmail_id, calendar_id, inbox_id, workspace_publisher))
         if self._sms_enabled and _release_sms_pilot(self.release, self.record_sha) != self._sms_pilot_sha256:
             raise RuntimeFault('owned-sms-pilot-release-pin')
         proof_key=secrets.token_bytes(32)
@@ -495,7 +503,10 @@ class OwnedRuntime:
             if relay_socket is not None:relay_socket.close();relay_socket=None
             if left is not None:
                 event=self._cancel if self._cancel is not None else threading.Event()
-                if catalog is not None:
+                if workspace_publisher is not None:
+                    initial = dict(profile='workspace-owned-channel-init-v1', epoch=epoch,
+                                   publisher=workspace_publisher)
+                elif catalog is not None:
                     initial = dict(profile='canvas-catalog-channel-init-v1', epoch=epoch, institution_key=key,
                                    gmail_client_id=gmail_id, calendar_client_id=calendar_id, inbox_client_id=inbox_id)
                 elif inbox_id is not None:

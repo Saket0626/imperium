@@ -16,7 +16,7 @@ import time
 import unittest
 from imperium.canvas_connection_setup import CanvasProtectedRefresh, CanvasPublicClient
 from imperium.source_release import build_source_release
-from imperium.native_web import CanvasControlFault, _control_receive, _control_send, owned_start_arguments
+from imperium.native_web import CanvasControlFault, _read_auth_initialization, _control_receive, _control_send, owned_start_arguments
 from imperium.runtime import RuntimeFault
 from tools.owned_runtime import OwnedRuntime,_release_canvas_client
 
@@ -48,6 +48,57 @@ class OwnedCanvasLaunchTests(unittest.TestCase):
         ack['owned_child_cleanup_confirmed']=False # returned UI data must not mutate the cached observation
         stopped=runtime.stop();self.assertEqual(stopped['phase'],'stopped');self.assertFalse(stopped['owned_handle'])
         self.assertFalse((config/'connection.json').exists())
+    def test_workspace_publisher_through_reviewed_owned_launcher(self):
+        release = self.root / 'workspace-release'
+        publisher = {'profile': 'workspace-desktop-publisher-v1',
+                     'client_id': '123-test.apps.googleusercontent.com',
+                     'purposes': ['gmail-inbox', 'calendar-read']}
+        record = build_source_release(release, self.root / 'config', CLIENT.origin,
+                                      workspace_publisher=publisher)
+        self.assertIn('imperium/gmail_inbox.py', record['payload_sha256'])
+        self.assertIn('imperium/google_calendar.py', record['payload_sha256'])
+        digest = hashlib.sha256((release / 'release.json').read_bytes()).hexdigest()
+        runtime = OwnedRuntime(release, digest, self.root / 'state')
+        self.runtimes.append(runtime)
+        ready = runtime.start()
+        self.assertEqual(ready['phase'], 'running-reported')
+        target = urlsplit(ready['url'])
+        connection = HTTPConnection(target.hostname, target.port, timeout=3)
+        self.addCleanup(connection.close)
+        connection.request('GET', '/')
+        self.assertIn(b'name="imperium-setup-accounts" content="google-workspace"',
+                      connection.getresponse().read())
+        status = runtime.canvas_auth_request('workspace-status')
+        self.assertEqual(status['phase'], 'disconnected')
+        self.assertEqual(status['requested_purposes'], publisher['purposes'])
+        self.assertEqual(status['granted_purposes'], [])
+        with self.assertRaises(RuntimeFault):
+            runtime.canvas_auth_request('workspace-begin', generation=status['generation'],
+                                        human_confirmed=False)
+        begin = runtime.canvas_auth_request('workspace-begin', generation=status['generation'],
+                                            human_confirmed=True)
+        self.assertEqual(parse_qs(urlsplit(begin['authorization_url']).query)['client_id'],
+                         [publisher['client_id']])
+        disconnected = runtime.canvas_auth_request('workspace-disconnect',
+                                                   generation=begin['generation'],
+                                                   human_confirmed=True)
+        self.assertEqual(disconnected['phase'], 'disconnected')
+        self.assertEqual(runtime.stop()['phase'], 'stopped')
+
+    def test_workspace_init_refuses_substituted_purposes(self):
+        publisher = {'profile': 'workspace-desktop-publisher-v1',
+                     'client_id': '123-test.apps.googleusercontent.com',
+                     'purposes': ['calendar-read']}
+        owner, child = socket.socketpair()
+        with owner, child:
+            _control_send(owner, threading.Event(), {
+                'profile': 'workspace-owned-channel-init-v1',
+                'epoch': 'a' * 32,
+                'publisher': dict(publisher, purposes=['gmail-send']),
+            })
+            with self.assertRaises(CanvasControlFault):
+                _read_auth_initialization(child, workspace_publisher=publisher)
+
     def test_reviewed_launch_inherits_protected_storage_socket_until_stop(self):
         owner, receiver = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
         self.addCleanup(owner.close)

@@ -59,7 +59,7 @@ def reviewed_planning_inputs(payload):
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('ascii')).hexdigest()
 
 
-def build_source_release(destination,config_directory,source_origin,public_der=None,*,inference_assets=None,canvas_client=None,gmail_client_id=None,protected_canvas=False,calendar_client_id=None,inbox_client_id=None,canvas_catalog=None,pdf_channel=False,sms_pilot_sha256=None,reviewed_planning_catalog=None):
+def build_source_release(destination,config_directory,source_origin,public_der=None,*,inference_assets=None,canvas_client=None,gmail_client_id=None,protected_canvas=False,calendar_client_id=None,inbox_client_id=None,canvas_catalog=None,pdf_channel=False,sms_pilot_sha256=None,reviewed_planning_catalog=None, workspace_publisher=None):
     if sms_pilot_sha256 is not None and (type(sms_pilot_sha256) is not str
                                          or not re.fullmatch('[a-f0-9]{64}', sms_pilot_sha256)):
         raise RuntimeFault('sms-pilot-release-pin')
@@ -91,6 +91,11 @@ def build_source_release(destination,config_directory,source_origin,public_der=N
     if gmail_client_id is not None:
         from .gmail_authorization import GmailAuthorization
         GmailAuthorization(gmail_client_id)
+    if workspace_publisher is not None:
+        workspace_publisher = source_setup.review_workspace_publisher(workspace_publisher)
+        if any(value is not None for value in (canvas_client, canvas_catalog, gmail_client_id,
+                                               calendar_client_id, inbox_client_id, sms_pilot_sha256)):
+            raise RuntimeFault('workspace-publisher-must-be-standalone')
     root=Path(destination);config=Path(config_directory);source=Path(native_setup.PROTOTYPE)
     source_setup._origin(source_origin)
     inference_manifest=None
@@ -105,8 +110,8 @@ def build_source_release(destination,config_directory,source_origin,public_der=N
         raise RuntimeFault('source-release-path')
     assets=None
     try:
-        python_files = PYTHON_FILES + ((CALENDAR_PYTHON_FILE,) if calendar_client_id is not None else ())
-        if inbox_client_id is not None:
+        python_files = PYTHON_FILES + ((CALENDAR_PYTHON_FILE,) if calendar_client_id is not None or workspace_publisher is not None else ())
+        if inbox_client_id is not None or workspace_publisher is not None:
             python_files += (INBOX_PYTHON_FILE,)
         if canvas_catalog is not None:
             python_files += (CATALOG_PYTHON_FILE,)
@@ -148,7 +153,7 @@ def build_source_release(destination,config_directory,source_origin,public_der=N
         if reviewed_planning_catalog is not None:
             _write(root/REVIEWED_PLANNING_CATALOG,reviewed_planning_catalog)
         metadata=source_setup.build_source_bundle(root/'bundle',config,source_origin,public_der,
-            prototype=payload,payload_hashes=pins,inference_assets=inference_assets,inference_manifest=inference_manifest,canvas_client=canvas_client,gmail_client_id=gmail_client_id,protected_canvas=protected_canvas,calendar_client_id=calendar_client_id,inbox_client_id=inbox_client_id,canvas_catalog=canvas_catalog,pdf_channel=pdf_channel,sms_pilot_sha256=sms_pilot_sha256)
+            prototype=payload,payload_hashes=pins,inference_assets=inference_assets,inference_manifest=inference_manifest,canvas_client=canvas_client,gmail_client_id=gmail_client_id,protected_canvas=protected_canvas,calendar_client_id=calendar_client_id,inbox_client_id=inbox_client_id,canvas_catalog=canvas_catalog,pdf_channel=pdf_channel,sms_pilot_sha256=sms_pilot_sha256,workspace_publisher=workspace_publisher)
         text='# Independent selected-text release — UNINSTALLED\n\npayload/ contains only explicit Python, UI, synthetic fixtures and extension\nassets. bundle/ contains the generated fixed-origin extension/host launchers.\nThe launchers validate the complete payload file/directory set and byte hashes\nbefore importing code, and require the bounded closed release.json completion\nrecord to match the pinned payload. Later development-tree edits do not update this snapshot.\nChanges to the payload require a fresh reviewed release. Keep this absolute path;\nthis release is not relocatable. Same-user path/content changes remain possible;\nhashes are checks, not OS containment or immutable storage. No physical erasure.\n\nNo runtime, account, permission, registration or Chrome installation was started.\nReview release.json and bundle/CHECKSUMS.json independently. Read bundle/README.md\nfor the broader activeTab permission, explicit local consent/Use and limits.\nShared native host registration requires deliberate separately approved reversible\nreplacement of the known original, not silent overwrite or coexistence.\n'
         source_setup._replace(root/'README.md',text)
         files={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest()
