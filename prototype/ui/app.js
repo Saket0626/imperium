@@ -2518,7 +2518,7 @@ function gmailInboxReadIntent(text) {
 
 let gmailInboxRevision = 0;
 
-async function gmailInboxFromChat(action, status = null, requestedLabel = null, isOpen = () => true) {
+async function gmailInboxFromChat(action, status = null, requestedLabel = null, isOpen = () => true, resumeLabel = null) {
   const bridge = canvasAssignmentBridge();
   if (!bridge || !canSetUpGmailInbox || chatBusy || !isOpen()) return;
   retireGmailHeaderPreview();
@@ -2531,7 +2531,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
   chatBusy = true;
   updateCompanionControls();
   try {
-    const result = await bridge.postMessage(requestedLabel ?
+    const result = await bridge.postMessage(labelRead && requestedLabel ?
       {inbox_action:action,requested_label:requestedLabel} : {inbox_action:action});
     if (ticket !== chatTicket || !isOpen()) return;
     if (["inbox-connection-status-v1", "canvas-connection-message-v1"].includes(result?.profile) &&
@@ -2542,21 +2542,35 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
       if (!status && (action === "read" || labelRead) && result.profile === "inbox-connection-status-v1" &&
           ["disconnected", "consent-declined", "expired"].includes(result.phase)) {
         const entry = addEntry("chat-assistant", "Gmail inbox access",
-          "Connect inbox access, then request the preview again.", "");
+          labelRead && requestedLabel ? "Connect inbox access to review “" + requestedLabel + "”." :
+            "Connect inbox access, then request the preview again.", "");
         const connect = document.createElement("button");
         connect.type = "button";
         connect.textContent = "Connect Gmail inbox";
         connect.addEventListener("click", () => {
           if (chatBusy || ticket !== chatTicket || revision !== gmailInboxRevision || !isOpen()) return;
           connect.disabled = true;
-          return gmailInboxFromChat("connect");
+          return gmailInboxFromChat("connect", null, null, isOpen, labelRead ? requestedLabel : null);
         });
         entry.append(connect);
+      }
+      if (resumeLabel && result.profile === "inbox-connection-status-v1" && result.phase === "connected") {
+        const entry = addEntry("chat-assistant", "Gmail label preview",
+          "Review the requested label in the connected inbox.", "");
+        const preview = document.createElement("button");
+        preview.type = "button";
+        preview.textContent = "Review Gmail label “" + resumeLabel + "”";
+        preview.addEventListener("click", () => {
+          if (chatBusy || ticket !== chatTicket || revision !== gmailInboxRevision || !isOpen()) return;
+          preview.disabled = true;
+          return gmailInboxFromChat("read-label", null, resumeLabel, isOpen);
+        });
+        entry.append(preview);
       }
       if ((action === "connect" || action === "status") && result.profile === "inbox-connection-status-v1" &&
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
         pendingGoogleReaderReturns.set("Gmail inbox", {ticket, status, isOpen, message: result.message,
-          refresh: (operation, feedback) => gmailInboxFromChat(operation, feedback, null, isOpen)});
+          refresh: (operation, feedback) => gmailInboxFromChat(operation, feedback, null, isOpen, resumeLabel)});
       }
     } else if ((action === "read" || labelRead) && result?.profile ===
                (labelRead ? "gmail-label-header-preview-v1" : "gmail-inbox-header-preview-v1") &&

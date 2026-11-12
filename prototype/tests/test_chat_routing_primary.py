@@ -683,4 +683,40 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('No headers were returned on this partial page.', partial['text'])
 
 
+    def test_named_gmail_label_survives_setup_without_automatic_preview(self):
+        result = self.run_script(r"""
+ const rows=[];
+ const label="School / ACCT";
+ for (const clear of [false,true]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     const status={profile:"inbox-connection-status-v1",message:"Synthetic inbox status"};
+     if(request.inbox_action==="connect") return {...status,phase:"awaiting-consent"};
+     if(request.inbox_action==="status") return {...status,phase:"connected"};
+     return {...status,phase:"disconnected"};
+   }}}},"gmail gmail-inbox");
+   p.get("chat-text").value="Preview Gmail label: "+label;
+   await p.run("sendChat({preventDefault(){}})");
+   const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click);
+   await button("Connect Gmail inbox").listeners.click();
+   await p.run("window.onFocus()");
+   const preview=button("Review Gmail label “"+label+"”");
+   const before=calls.slice();
+   if(clear) await p.run("clearChat()");
+   await preview.listeners.click();
+   rows.push({before,calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        active, cleared = result
+        preview = {'inbox_action': 'read-label', 'requested_label': 'School / ACCT'}
+        before = [preview, {'inbox_action': 'connect'}, {'inbox_action': 'status'}]
+        self.assertEqual(active['before'], before)
+        self.assertEqual(cleared['before'], before)
+        self.assertEqual(active['calls'], before + [preview])
+        self.assertEqual(cleared['calls'], before + [{'cancel': True}])
+
+
 if __name__=='__main__':unittest.main()
