@@ -5,7 +5,7 @@
 The development lead-call worker accepts authenticated events through an
 injected adapter. For a waiting caller, the worker checks the answered owner
 leg, requires the adapter to brief that isolated leg, and then waits for
-explicit acceptance from the same leg before bridging. The adapter checks
+explicit acceptance from the same leg with a fresh challenge before bridging. The adapter checks
 authorization immediately before dialing, briefing, and joining. It may
 release only an owner leg it can still prove is unjoined. The live phone
 adapter and call setup are pending.

@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+import hmac
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -133,14 +135,16 @@ class SyntheticTransfer:
         self.after_brief()
         return self.brief_result
 
-    def await_owner_approval(self, owner, current):
+    def await_owner_approval(self, owner, challenge, current):
         if not current():
             return "timed-out"
         self.operations.append(("approval", owner.leg))
         self.after_approval()
+        if callable(self.approval_result):
+            return self.approval_result(owner, challenge)
         if self.approval_result is not None:
             return self.approval_result
-        return OwnerApproval(owner.attempt, owner.owner, owner.destination, owner.leg)
+        return OwnerApproval(owner.attempt, owner.owner, owner.destination, owner.leg, challenge)
 
     def join(self, caller, grant, approval, current):
         if not current():
@@ -150,6 +154,45 @@ class SyntheticTransfer:
 
     def release_unjoined(self, approval):
         self.operations.append(("release", approval.leg))
+
+
+class SyntheticPhoneProvider(SyntheticTransfer):
+    """Independent test media endpoints and an authenticated acceptance event."""
+
+    def __init__(self):
+        super().__init__()
+        self.caller_audio = []
+        self.owner_audio = []
+        self.acceptance_event = None
+        self.owner_accepts = False
+        self.acceptance_filter = lambda event: event
+        self._key = b"synthetic-phone-provider-fixture"
+
+    def inform(self, caller, text):
+        super().inform(caller, text)
+        self.caller_audio.append(text)
+
+    def brief_owner(self, owner, text, current):
+        if not super().brief_owner(owner, text, current):
+            return False
+        self.owner_audio.append(text)
+        return True
+
+    def _signed_acceptance(self, owner, challenge):
+        payload = json.dumps([
+            "accept-transfer", owner.attempt, owner.owner, owner.destination, owner.leg, challenge,
+        ]).encode()
+        return payload, hmac.digest(self._key, payload, "sha256")
+
+    def await_owner_approval(self, owner, challenge, current):
+        if not current() or not self.owner_audio or not self.owner_accepts:
+            return "timed-out"
+        self.acceptance_event = self._signed_acceptance(owner, challenge)
+        payload, signature = self.acceptance_filter(self.acceptance_event)
+        if not hmac.compare_digest(hmac.digest(self._key, payload, "sha256"), signature):
+            return None
+        action, *binding = json.loads(payload)
+        return OwnerApproval(*binding) if action == "accept-transfer" else None
 
 
 class WaitingCallerTests(unittest.TestCase):
@@ -210,7 +253,7 @@ class WaitingCallerTests(unittest.TestCase):
         self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "release"])
 
     def test_mismatched_owner_approval_and_transfer_failure_do_not_retry(self):
-        self.adapter.dial_result = OwnerApproval("unrelated-attempt", "owner", "destination", "leg")
+        self.adapter.dial_result = OwnerApproval("unrelated-attempt", "owner", "destination", "leg", "stale")
         self.assertEqual(self.worker().receive_waiting_caller("verified"), "outcome-unknown")
         self.assertEqual(self.worker().receive_waiting_caller("verified"), "duplicate-outcome-unknown")
         self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial"])
@@ -227,7 +270,7 @@ class WaitingCallerTests(unittest.TestCase):
             (False, None, "brief-unavailable", ["inform", "dial", "brief", "release", "inform"]),
             (True, "declined", "declined", ["inform", "dial", "brief", "approval", "release", "inform"]),
             (True, "timed-out", "timed-out", ["inform", "dial", "brief", "approval", "release", "inform"]),
-            (True, OwnerApproval("unrelated", "owner", "destination", "leg"), "outcome-unknown",
+            (True, OwnerApproval("unrelated", "owner", "destination", "leg", "stale"), "outcome-unknown",
              ["inform", "dial", "brief", "approval", "release"]),
         )
         for brief, approval, outcome, operations in cases:
@@ -244,8 +287,8 @@ class WaitingCallerTests(unittest.TestCase):
     def test_acceptance_must_match_the_exact_briefed_owner_leg(self):
         worker = self.worker()
         attempt = worker._digest("waiting-caller", self.caller.business, self.caller.source, self.caller.call_id)
-        self.adapter.approval_result = OwnerApproval(
-            attempt, self.grant.owner, self.grant.destination, "unbriefed-owner-leg")
+        self.adapter.approval_result = lambda owner, challenge: OwnerApproval(
+            attempt, owner.owner, owner.destination, "unbriefed-owner-leg", challenge)
         self.assertEqual(worker.receive_waiting_caller("verified"), "outcome-unknown")
         self.assertEqual([op[0] for op in self.adapter.operations],
                          ["inform", "dial", "brief", "approval", "release"])
@@ -273,6 +316,54 @@ class WaitingCallerTests(unittest.TestCase):
         self.assertEqual(self.worker().receive_waiting_caller("verified"), "caller-unavailable")
         self.assertEqual([op[0] for op in self.adapter.operations],
                          ["inform", "dial", "brief", "approval", "release"])
+
+    def test_signed_owner_acceptance_connects_only_after_private_media(self):
+        self.adapter = SyntheticPhoneProvider()
+        self.adapter.owner_accepts = True
+        worker = self.worker()
+        self.assertEqual(worker.receive_waiting_caller("verified"), "transferred")
+        self.assertEqual(self.adapter.caller_audio, ["I’ll check whether the owner is available."])
+        self.assertEqual(self.adapter.owner_audio, ["A caller is waiting. Confirm if you want to take the call."])
+        self.assertEqual([step[0] for step in self.adapter.operations], ["inform", "dial", "brief", "join"])
+
+        accepted_event = self.adapter.acceptance_event
+        self.caller = replace(self.caller, call_id="new-caller")
+        self.adapter.acceptance_filter = lambda event: accepted_event
+        self.assertEqual(worker.receive_waiting_caller("verified"), "outcome-unknown")
+        self.assertEqual(sum(step[0] == "join" for step in self.adapter.operations), 1)
+
+    def test_incomplete_adapter_is_refused_before_dial_and_can_be_replaced(self):
+        self.adapter.brief_owner = None
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "refused")
+        self.assertEqual(self.adapter.operations, [])
+        self.adapter = SyntheticTransfer()
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "transferred")
+
+    def test_silent_owner_gets_briefing_but_caller_is_never_joined(self):
+        self.adapter = SyntheticPhoneProvider()
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "timed-out")
+        self.assertIsNone(self.adapter.acceptance_event)
+        self.assertEqual(len(self.adapter.owner_audio), 1)
+        self.assertEqual(self.adapter.caller_audio, [
+            "I’ll check whether the owner is available.", "The owner could not join this call.",
+        ])
+        self.assertEqual([step[0] for step in self.adapter.operations],
+                         ["inform", "dial", "brief", "release", "inform"])
+
+    def test_tampered_signature_and_stale_challenge_cannot_connect(self):
+        self.adapter = SyntheticPhoneProvider()
+        self.adapter.owner_accepts = True
+        worker = self.worker()
+        self.adapter.acceptance_filter = lambda event: (event[0], bytes(len(event[1])))
+        self.assertEqual(worker.receive_waiting_caller("verified"), "outcome-unknown")
+
+        self.caller = replace(self.caller, call_id="stale-confirmation")
+        attempt = worker._digest("waiting-caller", self.caller.business, self.caller.source, self.caller.call_id)
+        owner = OwnerLeg(attempt, self.grant.owner, self.grant.destination, "synthetic-owner-leg")
+        premature = self.adapter._signed_acceptance(owner, "0" * 32)
+        self.adapter.acceptance_filter = lambda event: premature
+        self.assertEqual(worker.receive_waiting_caller("verified"), "outcome-unknown")
+        self.assertNotIn("join", [step[0] for step in self.adapter.operations])
 
     def test_concurrent_transfer_reserves_one_dial(self):
         entered, release = Event(), Event()

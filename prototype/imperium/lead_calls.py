@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import stat
 from zoneinfo import ZoneInfo
@@ -45,6 +46,8 @@ class OwnerLeg:
 @dataclass(frozen=True)
 class OwnerApproval(OwnerLeg):
     """Explicit acceptance received from the privately briefed owner leg."""
+
+    challenge: str
 
 
 @dataclass(frozen=True)
@@ -224,12 +227,13 @@ class LeadCalls:
         """Reserve one handoff, brief the isolated owner leg, and await explicit acceptance.
 
         The adapter must prove the owner leg is isolated before briefing and
-        authenticate acceptance from that leg. Each provider operation must
+        authenticate acceptance from that leg for the new challenge. Each provider operation must
         recheck the supplied authorization callback immediately before acting.
         """
-        if self._transfer is None:
-            return "refused"
         try:
+            if not all(callable(getattr(self._transfer, operation, None)) for operation in (
+                    "waiting", "inform", "dial", "brief_owner", "await_owner_approval", "join", "release_unjoined")):
+                return "refused"
             caller = self._verify(ingress)
             if (type(caller) is not WaitingCaller or not all(type(value) is str and _ID.fullmatch(value)
                     for value in (caller.business, caller.source, caller.call_id))
@@ -305,11 +309,12 @@ class LeadCalls:
             return "caller-unavailable"
         if briefed is not True:
             return "brief-unavailable"
-        approval = self._transfer.await_owner_approval(owner, current)
+        challenge = secrets.token_hex(16)
+        approval = self._transfer.await_owner_approval(owner, challenge, current)
         if type(approval) is str and approval in {"declined", "timed-out"}:
             return approval
         if type(approval) is not OwnerApproval or approval != OwnerApproval(
-                owner.attempt, owner.owner, owner.destination, owner.leg):
+                owner.attempt, owner.owner, owner.destination, owner.leg, challenge):
             return "outcome-unknown"
         if not current():
             return "caller-unavailable"

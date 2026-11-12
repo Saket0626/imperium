@@ -1445,7 +1445,7 @@ Apple Messages stays the primary text conversation. Voice and calls share the as
 - [~] Escalate out-of-policy or uncertain decisions with rationale and request exact approval for consequential actions, including commitments and spend.
 - [ ] Keep business and personal context separate across calls, Messages, connectors, memory and action receipts.
 - [ ] Configure call disclosures, recording and transcription consent, retention, deletion and provider destinations before handling live audio.
-- [ ] Verify lead-to-owner and waiting-caller handoffs with a synthetic call provider first, then separately authorized test identities and observed call outcomes.
+- [~] Verify lead-to-owner and waiting-caller handoffs with a synthetic call provider first, then separately authorized test identities and observed call outcomes.
 
 ### Jarvis acceptance scenarios
 
