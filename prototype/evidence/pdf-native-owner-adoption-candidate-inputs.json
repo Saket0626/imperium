@@ -1,0 +1,10 @@
+{
+  "native_app/PDFTextClient.h": "4d1362f26c741da97c7035a6289d224790974ea53f6d164c0eea595227b2fa48",
+  "native_app/PDFTextClient.m": "554a41f87b2865e2aa518e180b75d784c850fb5f82604d7a0675a58345182e6d",
+  "native_app/PDFTextPackage.h": "91c3c0d373b4dedcfc5f3d373ffa792d7352cc9d40c433be38226fb0aec718c5",
+  "native_app/PDFTextPackage.m": "919d9a4b6beb21b8307a391497a61f5015a431a32ecc95145f40e9182789b064",
+  "native_app/PDFTextTransfer.h": "c2adcb9bdc21bc402f764450b6803b3e6cff68befdf88b30b708d4880592f7f8",
+  "native_app/PDFTextTransfer.m": "81c56bfe8700e25483fddfa953b7771e399d0ba215cfa1164a663362ae998725",
+  "native_app/PDFTextWorkerIdentity.h": "4ee16fdf9c067077751b5e81a4eaeb089bd722bac5e3c3243727b75970d3fb84",
+  "native_app/PDFTextXPC.h": "f12438d3043561b04e661aab2a33ea9ffd13bc844f427227f2d681784279b230"
+}

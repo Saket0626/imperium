@@ -184,15 +184,41 @@ class NativeBuildTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             future.result(timeout=3)
 
-    def test_packaged_sms_bootstrap_requires_pin_and_requests_fresh_relay_on_restart(self):
+    def test_sms_relay_launcher_refuses_wrong_request_and_rights(self):
         import array
+        from imperium.native_web import serve_sms_pilot_mailbox_once
+
+        binding = json.dumps(dict(
+            format="imperium-twilio-pilot-v1", profile="synthetic-pilot", account="AC" + "a" * 32,
+            user_number="+12025550101", service_number="+12025550102",
+            inbound_url="https://pilot.example.test/inbound", delivery_url="https://pilot.example.test/delivery",
+        )).encode()
+        pin = hashlib.sha256(binding).hexdigest()
+        owner, client = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        with owner, client:
+            rights = (socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [client.fileno()]))
+            valid = b"imperium-owned-sms-v1:" + b"x" * 16
+            for request, ancillary in ((b"wrong", []), (valid + b"x", []), (valid, [rights])):
+                with self.subTest(size=len(request), rights=bool(ancillary)):
+                    client.sendmsg([request], ancillary)
+                    with patch("imperium.native_web.serve_sms_pilot_transport") as serve:
+                        with self.assertRaisesRegex(ValueError, "invalid SMS relay mailbox request"):
+                            serve_sms_pilot_mailbox_once(owner, binding, pin, create=lambda **_: None)
+                        serve.assert_not_called()
+            client.setblocking(False)
+            with self.assertRaises(BlockingIOError):
+                client.recv(64)
+
+    def test_packaged_sms_bootstrap_requires_pin_and_requests_fresh_relay_on_restart(self):
         import select
         import threading
         import urllib.request
-        from imperium.native_web import serve_sms_pilot_transport
+        from imperium.native_web import serve_sms_pilot_mailbox_once
         from imperium.source_release import build_source_release
 
+        submissions = []
         def no_submit(**_fields):
+            submissions.append(True)
             raise AssertionError("unexpected carrier submission")
 
         self.verify.stop()
@@ -228,7 +254,12 @@ class NativeBuildTests(unittest.TestCase):
                         continue
 
                     owner.settimeout(5)
-                    workers, requests = [], []
+                    workers, mailbox_errors = [], []
+                    def serve_mailbox():
+                        try:
+                            serve_sms_pilot_mailbox_once(owner, binding, pin, create=no_submit)
+                        except Exception as error:
+                            mailbox_errors.append(error)
                     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                           stderr=inherited, env={}, cwd="/", bufsize=0) as controller:
                         def reply():
@@ -242,21 +273,10 @@ class NativeBuildTests(unittest.TestCase):
                         try:
                             self.assertEqual(reply()["status"]["phase"], "stopped")
                             for number in (1, 3):
-                                send(number, "start")
-                                request = owner.recv(64)
-                                self.assertTrue(request.startswith(b"imperium-owned-sms-v1:"))
-                                self.assertNotIn(request, requests)
-                                requests.append(request)
-                                relay, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
-                                worker = threading.Thread(target=serve_sms_pilot_transport,
-                                                          args=(relay, binding, pin),
-                                                          kwargs={"create": no_submit})
+                                worker = threading.Thread(target=serve_mailbox)
                                 worker.start()
                                 workers.append(worker)
-                                with child:
-                                    owner.sendmsg([request], [
-                                        (socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [child.fileno()])),
-                                    ])
+                                send(number, "start")
                                 started = reply()
                                 self.assertTrue(started["ok"], started)
                                 self.assertEqual(started["status"]["phase"], "running-reported")
@@ -268,6 +288,8 @@ class NativeBuildTests(unittest.TestCase):
                                 self.assertEqual(stopped["status"]["phase"], "stopped")
                                 worker.join(3)
                                 self.assertFalse(worker.is_alive())
+                                self.assertEqual(mailbox_errors, [])
+                                self.assertEqual(submissions, [])
                             send(5, "close")
                             self.assertTrue(reply()["ok"])
                             self.assertEqual(controller.wait(timeout=5), 0)

@@ -398,7 +398,12 @@ For an explicitly launched pilot, the presenter accepts
 the diagnostic descriptor. It forwards the endpoint directly for SMS-only
 launches or makes the matching fixed-role offer alongside storage or PDF.
 The pilot launcher must supply that connected mailbox and serve fresh relay
-requests. The default app launch uses its existing channels.
+requests. On the launcher side, `serve_sms_pilot_mailbox_once` in
+`imperium.native_web` handles one bootstrap request on the connected mailbox.
+It validates the reviewed binding, echoes the request nonce with a fresh
+stream descriptor, and serves that connection until it closes. The launcher
+retains the mailbox for the next start and supplies the bounded account-scoped
+provider callback. The default app launch uses its existing channels.
 
 A carrier pilot still needs all of the following:
 

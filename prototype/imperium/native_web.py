@@ -7,6 +7,7 @@ import argparse
 import base64
 from contextlib import contextmanager
 from dataclasses import dataclass
+import os
 import secrets
 import signal
 import sqlite3
@@ -1968,6 +1969,36 @@ def serve_sms_pilot_transport(sock, raw_binding, expected_sha256, *, create):
         pass
     finally:
         sock.close()
+
+
+def serve_sms_pilot_mailbox_once(mailbox, raw_binding, expected_sha256, *, create):
+    """Serve one bootstrap start on the launcher's inherited SMS mailbox."""
+    import array
+    from .text_channel import SmsPilotBinding
+
+    if (not callable(create) or type(mailbox) is not socket.socket or mailbox.family != socket.AF_UNIX
+            or mailbox.getsockopt(socket.SOL_SOCKET, socket.SO_TYPE) != socket.SOCK_DGRAM):
+        raise ValueError("invalid SMS pilot mailbox")
+    mailbox.getpeername()
+    SmsPilotBinding.read(raw_binding, expected_sha256)
+    descriptors = array.array("i")
+    request, ancillary, flags, _ = mailbox.recvmsg(64, socket.CMSG_SPACE(4 * descriptors.itemsize))
+    for level, kind, data in ancillary:
+        if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+            descriptors.frombytes(data[:len(data) - len(data) % descriptors.itemsize])
+    for descriptor in descriptors:
+        os.close(descriptor)
+    prefix = b"imperium-owned-sms-v1:"
+    if (len(request) != len(prefix) + 16 or not request.startswith(prefix)
+            or ancillary or flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC)):
+        raise ValueError("invalid SMS relay mailbox request")
+    relay, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    with relay, child:
+        rights = (socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [child.fileno()]))
+        if mailbox.sendmsg([request], [rights]) != len(request):
+            raise OSError("incomplete SMS relay mailbox reply")
+        child.close()
+        serve_sms_pilot_transport(relay, raw_binding, expected_sha256, create=create)
 
 
 def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_client_id=None, inbox_client_id=None, catalog=None, sms_enabled=False, sms_pilot_sha256=None):

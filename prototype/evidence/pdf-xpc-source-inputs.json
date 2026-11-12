@@ -1,0 +1,15 @@
+{
+  "native_app/PDFTextCore.h": "80b64c8f53e8d0f46b1b77c3bbf8bf5f715cf29c1d8fca755dccff58cf16fa95",
+  "native_app/PDFTextCore.m": "a01b4bf365c4889d7af1eba018811360b7b3d037abdfe03d73f6d8fa8e7985a1",
+  "native_app/PDFTextXPC.h": "f12438d3043561b04e661aab2a33ea9ffd13bc844f427227f2d681784279b230",
+  "native_app/PDFTextService.m": "5306b63b10d3d5cb1d6a250b506f3b2df13ba817e3a2469822778defedb06b78",
+  "native_app/PDFTextClient.h": "4d1362f26c741da97c7035a6289d224790974ea53f6d164c0eea595227b2fa48",
+  "native_app/PDFTextClient.m": "554a41f87b2865e2aa518e180b75d784c850fb5f82604d7a0675a58345182e6d",
+  "native_app/PDFTextPackage.h": "91c3c0d373b4dedcfc5f3d373ffa792d7352cc9d40c433be38226fb0aec718c5",
+  "native_app/PDFTextPackage.m": "919d9a4b6beb21b8307a391497a61f5015a431a32ecc95145f40e9182789b064",
+  "native_app/PDFTextWorker.m": "6db3f9b39fd15407efc1b59fb9345f169700cb48d39b358b4d5713dcf13afaa6",
+  "native_app/PDFTextWorkerIdentity.h": "4ee16fdf9c067077751b5e81a4eaeb089bd722bac5e3c3243727b75970d3fb84",
+  "native_app/PDFTextSupervisor.h": "708cd5b2473c4c601a955ce3821627d63a88c934f20d93a782eafac21840f4e0",
+  "native_app/PDFTextSupervisor.m": "243fd50969bd79fee758bb17e814b22c3a1e934c147483fa948e82b62b98ebb2",
+  "tools/build_pdf_service.py": "1c8fcc3fdca51c211f81fffce688c19703ad522bbb871b060f4b8dd39ddc8b0d"
+}
