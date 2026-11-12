@@ -3772,13 +3772,25 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           if (outcomeOnly) request.draft_outcome_only = true;
           else if (draftOnly) request.draft_local_only = true;
           if (smsOrigin) Object.assign(request, professorOriginFields(smsOrigin));
-          const draft = await bridge.postMessage(request);
+          let draft = await bridge.postMessage(request);
           if (ticket !== chatTicket) return;
+          const released = smsOrigin?.messagesOrigin && draft?.messages_claim_released === true &&
+            (draft.profile === "canvas-local-professor-draft-v1" ||
+              (draft.status === "review-cleared" && ["canvas-gmail-send-result-v1",
+                "canvas-local-professor-draft-result-v1"].includes(draft.profile)));
+          if (released) {
+            const {messages_claim_released: _, ...result} = draft;
+            draft = result;
+            if (draft.status === "review-cleared") {
+              addNote("Review closed. Nothing was sent. You can review the Messages request again.");
+              return;
+            }
+          }
           const accepted = draft?.profile === "canvas-gmail-send-result-v1" &&
             (draft.status === "gmail-already-accepted" || (!outcomeOnly && draft.status === "gmail-accepted")) &&
             localPlanKeys(draft,["profile","status","receipt"]) &&
             typeof draft.receipt === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(draft.receipt);
-          if (!accepted && !await canRecover()) return;
+          if (!accepted && !released && !await canRecover()) return;
           if (draft?.profile === "canvas-local-professor-draft-result-v1" &&
               draft.status === "review-cleared" && localPlanKeys(draft,["profile","status"])) {
             addNote(outcomeOnly ? "Outcome check canceled. No new message was sent." : "Draft review canceled. Nothing was sent.");

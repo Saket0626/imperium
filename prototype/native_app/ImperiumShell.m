@@ -1594,6 +1594,8 @@ static NSDictionary *foregroundApplications(void) {
 @property NSString *messagesProfessorCheckToken;
 @property BOOL messagesProfessorRelease;
 @property BOOL messagesProfessorReadDeclined;
+@property NSDictionary *messagesProfessorDraftResult;
+@property NSString *messagesProfessorDeclinedSendOrigin;
 @property NSString *messagesRouteAction;
 @property BOOL leadReviewPending;
 @property NSString *gmailInboxAction;
@@ -2289,7 +2291,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.calendarDateReview=nil;self.calendarDatePending=nil;
     self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
-    self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;self.messagesProfessorReadDeclined=NO;
+    self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;self.messagesProfessorReadDeclined=NO;self.messagesProfessorDraftResult=nil;self.messagesProfessorDeclinedSendOrigin=nil;
     self.messagesRouteAction=nil;
     self.leadReviewPending=NO;
     self.canvasButton.enabled=NO;
@@ -3541,22 +3543,30 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             NSDictionary *draft = @{@"recipient":address, @"subject":subject, @"body":body};
             NSString *sourceNotice = [NSString stringWithFormat:@"Canvas course %@\n%@%@",
                 evidence[@"course"], sourceDescription, provenance];
-            owner.gmailDraftForReview = @{@"recipient":address, @"subject":subject, @"body":body,
-                @"source_notice":sourceNotice};
+            NSMutableDictionary *reviewDraft = [@{@"recipient":address, @"subject":subject, @"body":body,
+                @"source_notice":sourceNotice} mutableCopy];
+            [reviewDraft addEntriesFromDictionary:reviewOrigin];
+            owner.gmailDraftForReview = reviewDraft;
             NSMutableDictionary *fields = [@{@"generation":binding[@"generation"],
                 @"user_id":binding[@"user"], @"connection_id":binding[@"connection"], @"draft":draft} mutableCopy];
             [fields addEntriesFromDictionary:reviewOrigin];
             [owner sendCanvas:@"gmail-review" fields:fields];
             return;
         }
-        PageReply *pending = owner.canvasPageReply;
-        owner.canvasPageReply = nil;
-        [owner canvasSettled:@""];
         NSMutableDictionary *local=[@{@"profile":@"canvas-local-professor-draft-v1", @"to":address,
             @"subject":subject, @"body":body, @"course_id":evidence[@"course"]} mutableCopy];
         if (pdf) local[@"pdf_support"]=pdf;
         NSDictionary *cleared=@{@"profile":@"canvas-local-professor-draft-result-v1", @"status":@"review-cleared"};
-        [pending resolve:!outcomeOnly && response == NSAlertFirstButtonReturn ? [local copy] : cleared];
+        NSDictionary *result=!outcomeOnly && response == NSAlertFirstButtonReturn ? [local copy] : cleared;
+        if (reviewOrigin[@"messages_origin"] && !outcomeOnly) {
+            owner.messagesProfessorDraftResult=result;
+            [owner sendCanvas:@"messages-professor-release" fields:@{@"messages_origin":reviewOrigin[@"messages_origin"]}];
+            return;
+        }
+        PageReply *pending = owner.canvasPageReply;
+        owner.canvasPageReply = nil;
+        [owner canvasSettled:@""];
+        [pending resolve:result];
     }];
 }
 - (void)settleGmailDraft:(NSString *)status message:(NSString *)message receipt:(NSString *)receipt {
@@ -3736,7 +3746,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         owner.canvasSheet = nil;
         if (response == NSAlertSecondButtonReturn)
             [owner sendCanvas:@"gmail-send" fields:@{@"review":review, @"human_confirmed":@YES}];
-        else [owner sendCanvas:@"gmail-cancel" fields:@{@"review_id":reviewID}];
+        else {
+            owner.messagesProfessorDeclinedSendOrigin=draft[@"messages_origin"];
+            [owner sendCanvas:@"gmail-cancel" fields:@{@"review_id":reviewID}];
+        }
     }];
 }
 - (void)confirmCanvasAgendaBriefing:(NSDictionary *)status {
@@ -4496,6 +4509,14 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (gmailReviewOperation(op)) {
             [self settleGmailDraft:@"review-unavailable" message:@"Gmail review unavailable. Check the Canvas and Gmail connections." receipt:nil];return;
         }
+        if ([op isEqual:@"messages-professor-release"] && self.messagesProfessorDraftResult) {
+            NSDictionary *draftResult=self.messagesProfessorDraftResult;
+            PageReply *pending=self.canvasPageReply;
+            self.canvasPageReply=nil;
+            [self canvasSettled:@""];
+            [pending resolve:draftResult];
+            return;
+        }
         if ([op isEqual:@"messages-professor-claim"] ||
             ([op isEqual:@"context"] && (self.messagesProfessorClaimPending || self.messagesProfessorCheckToken ||
                                         self.messagesRouteAction)) ||
@@ -4529,6 +4550,15 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if ([op isEqual:@"lead-review-confirm"]) { [self settleLeadReview:result];return; }
     if ([@[@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
         [self presentMessagesRoute:result operation:op];return;
+    }
+    if ([op isEqual:@"messages-professor-release"] && self.messagesProfessorDraftResult) {
+        NSMutableDictionary *draftResult=[self.messagesProfessorDraftResult mutableCopy];
+        if ([result[@"released"] boolValue]) draftResult[@"messages_claim_released"]=@YES;
+        PageReply *pending=self.canvasPageReply;
+        self.canvasPageReply=nil;
+        [self canvasSettled:@""];
+        [pending resolve:draftResult];
+        return;
     }
     if ([@[@"messages-professor-claim",@"messages-professor-check",@"messages-professor-release"] containsObject:op ?: @""]) {
         PageReply *pending=self.canvasPageReply;
@@ -4606,6 +4636,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     if ([op isEqual:@"gmail-review"]) { [self confirmGmailSend:result];return; }
     if ([op isEqual:@"gmail-cancel"]) {
+        if (self.messagesProfessorDeclinedSendOrigin) {
+            self.messagesProfessorDraftResult=@{@"profile":@"canvas-gmail-send-result-v1", @"status":@"review-cleared"};
+            [self sendCanvas:@"messages-professor-release" fields:@{@"messages_origin":self.messagesProfessorDeclinedSendOrigin}];
+            return;
+        }
         [self settleGmailDraft:@"review-cleared" message:@"Gmail review closed." receipt:nil];return;
     }
     if ([op isEqual:@"gmail-send"] || [op isEqual:@"gmail-recorded-outcome"]) {
