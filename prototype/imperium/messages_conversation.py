@@ -548,6 +548,11 @@ class MessagesConversation:
     def matches_voice_scope(self, route, scope):
         return self._context_scope is not None and scope == self._context_scope and route == self._route
 
+    def voice_source_revision(self, route, scope):
+        if not self.matches_voice_scope(route, scope):
+            return None
+        return self._current_grant()
+
     def voice_task(self, route, scope, kind):
         """Project the current pending task without copying chat history or opening a source."""
         if not self.matches_voice_scope(route, scope) or kind not in ("calendar", "professor"):

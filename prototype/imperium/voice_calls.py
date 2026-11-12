@@ -6,9 +6,11 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import stat
 from threading import Lock
@@ -80,6 +82,111 @@ class MessagesVoiceHandoff:
 
 
 @dataclass(frozen=True)
+class MessagesVoiceReview:
+    source: object
+    destination: VoiceRoute
+    expires_at: datetime
+    token: str
+
+
+class _MessagesVoiceConsent:
+    def __init__(self, database, source, destination, source_revision, provider_revision, clock):
+        self._database, self._source, self._destination = database, source, destination
+        self._source_revision, self._provider_revision, self._clock = source_revision, provider_revision, clock
+        self._scope = hashlib.sha256(json.dumps([
+            source.assistant, source.conversation, source.participant, destination.account,
+            destination.caller, destination.profile, destination.business,
+        ]).encode()).hexdigest()
+        self._lock = Lock()
+        self._pending = None
+        self._closed = False
+        self._revocation_unrecorded = False
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS messages_voice_consent (
+                scope TEXT PRIMARY KEY, binding TEXT NOT NULL, revision TEXT NOT NULL, expires REAL NOT NULL
+            )""")
+
+    def _binding(self):
+        source, provider = self._source_revision(), self._provider_revision(self._source, self._destination)
+        if type(source) is str and source and type(provider) is str and provider:
+            return hashlib.sha256(json.dumps([source, provider]).encode()).hexdigest()
+        return None
+
+    def _revision(self, db):
+        row = db.execute("SELECT revision FROM messages_voice_consent WHERE scope = ?", (self._scope,)).fetchone()
+        return row[0] if row is not None else None
+
+    def review(self, expires_at):
+        if type(expires_at) is not datetime or expires_at.utcoffset() is None or expires_at <= self._clock():
+            return None
+        with self._lock:
+            binding = self._binding() if not self._closed else None
+            if binding is None:
+                return None
+            review = MessagesVoiceReview(self._source, self._destination, expires_at, secrets.token_hex(16))
+            with closing(sqlite3.connect(self._database)) as db:
+                self._pending = (review, binding, self._revision(db))
+            return review
+
+    def approve(self, review, *, human_confirmed):
+        if human_confirmed is not True or type(review) is not MessagesVoiceReview:
+            return False
+        with self._lock:
+            pending = self._pending
+            if self._closed or pending is None or pending[0] != review:
+                return False
+            self._pending = None
+            if self._binding() != pending[1] or self._clock() >= review.expires_at:
+                return False
+            with closing(sqlite3.connect(self._database)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                if self._revision(db) != pending[2]:
+                    return False
+                db.execute("INSERT OR REPLACE INTO messages_voice_consent VALUES (?, ?, ?, ?)",
+                           (self._scope, pending[1], review.token, review.expires_at.timestamp()))
+            self._revocation_unrecorded = False
+            return True
+
+    def revoke(self, *, human_confirmed):
+        if human_confirmed is not True:
+            return False
+        with self._lock:
+            if self._closed:
+                return False
+            self._pending = None
+            self._revocation_unrecorded = True
+            try:
+                with closing(sqlite3.connect(self._database)) as db, db:
+                    db.execute("INSERT OR REPLACE INTO messages_voice_consent VALUES (?, ?, ?, ?)",
+                               (self._scope, "", secrets.token_hex(16), 0))
+            except sqlite3.Error:
+                return False
+            self._revocation_unrecorded = False
+            return True
+
+    def authorized(self, source, destination):
+        if (source, destination) != (self._source, self._destination):
+            return None
+        with self._lock:
+            if self._closed or self._revocation_unrecorded:
+                return None
+            binding = self._binding()
+            if binding is None:
+                return None
+            with closing(sqlite3.connect(self._database)) as db:
+                row = db.execute("SELECT binding, revision, expires FROM messages_voice_consent WHERE scope = ?",
+                                 (self._scope,)).fetchone()
+            if row is not None and self._clock().timestamp() < row[2] and binding == row[0]:
+                return row[1]
+        return None
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            self._pending = None
+
+
+@dataclass(frozen=True)
 class MessagesVoiceConfig:
     route: VoiceRoute
     verify: Callable
@@ -104,13 +211,19 @@ class MessagesVoiceConfig:
     def open(self, workspace, messages_route, messages, speech):
         if not messages.matches_voice_scope(messages_route, (self.route.profile, self.route.business)):
             raise ValueError("Messages voice scope mismatch")
+        database = workspace / "messages-voice.sqlite"
         handler = MessagesVoiceHandoff(
             voice_route=self.route, messages_route=messages_route, messages=messages,
-            authorized=self.authorize_handoff, fallback=self.fallback)
+            authorized=lambda source, destination: consent.authorized(source, destination), fallback=self.fallback)
         media = RenderedVoiceDelivery(sessions={self.route: speech}, submit=self.submit,
                                       stop_through=self.stop_through)
-        return VoiceCalls(workspace / "messages-voice.sqlite", verify=self.verify, authorized=self.authorize_call,
-                          handlers={self.route: handler}, media=media, clock=self.clock)
+        worker = VoiceCalls(database, verify=self.verify, authorized=self.authorize_call,
+                            handlers={self.route: handler}, media=media, clock=self.clock)
+        consent = _MessagesVoiceConsent(
+            database, messages_route, self.route,
+            lambda: messages.voice_source_revision(messages_route, (self.route.profile, self.route.business)),
+            self.authorize_handoff, self.clock)
+        return worker, consent
 
 
 @dataclass(frozen=True)

@@ -256,13 +256,16 @@ class StartupTests(unittest.TestCase):
         from io import BytesIO
         import wave
         from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
+        from imperium.speech_session import SpeechSession
         from imperium.voice_calls import MessagesVoiceConfig, VoiceEvent, VoiceGrant, VoiceMedia, VoiceRoute
 
         a, _ = self.pair()
+        reopened_auth, _ = self.pair()
         state, config = self.root / 'state', self.root / 'config'
         source = MessagesRoute('assistant', 'thread', 'participant')
         destination = VoiceRoute('voice-account', 'caller', 'personal')
         now = datetime.now(timezone.utc)
+        clock = [now]
         start = int(now.timestamp())
         messages_events = {'request': MessagesEvent(source, 'request', 'Show my Google Calendar on 2030-12-03')}
         voice_events = {
@@ -285,7 +288,7 @@ class StartupTests(unittest.TestCase):
 
         def submit(media, clip, current):
             if media.sequence == 2:
-                consent.clear()
+                self.assertTrue(app.revoke_voice_handoff(human_confirmed=True))
             if not current():
                 return False
             submissions.append((media, clip))
@@ -298,7 +301,7 @@ class StartupTests(unittest.TestCase):
             if (account, caller, call, started) == (destination.account, destination.caller, 'call', start) else None,
             authorize_handoff=lambda route, target: consent[0]
             if consent and (route, target) == (source, destination) else None,
-            fallback=lambda *_: 'No pending review.', submit=submit, stop_through=lambda _: True, clock=lambda: now)
+            fallback=lambda *_: 'No pending review.', submit=submit, stop_through=lambda _: True, clock=lambda: clock[0])
         with self.assertRaisesRegex(RuntimeFault, 'native-auth-configuration'):
             PairedApplication(str(state), 0, 'b'*32, str(config), voice_handoff=voice)
         self.assertFalse(config.exists())
@@ -315,7 +318,38 @@ class StartupTests(unittest.TestCase):
         app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
                                 messages_factory=factory, messages_route=source, voice_handoff=voice)
         self.addCleanup(app.close)
-        self.assertEqual(messages[0].receive('request'), 'accepted')
+        self.assertIsNone(app._voice_consent.authorized(source, destination))
+        expires = now + timedelta(minutes=2)
+        review = app.review_voice_handoff(expires)
+        self.assertEqual((review.source, review.destination, review.expires_at), (source, destination, expires))
+        self.assertFalse(app.approve_voice_handoff(review, human_confirmed=False))
+        self.assertFalse(app.approve_voice_handoff(replace(review, expires_at=now), human_confirmed=True))
+        self.assertTrue(app.approve_voice_handoff(review, human_confirmed=True))
+        self.assertFalse(app.approve_voice_handoff(review, human_confirmed=True))
+        app.close()
+        app = PairedApplication(str(state), 0, 'b'*32, str(self.root / 'reopened-config'),
+                                auth_socket=reopened_auth, auth_epoch=EPOCH, messages_factory=factory,
+                                messages_route=source, voice_handoff=voice)
+        self.addCleanup(app.close)
+        self.assertEqual(app._voice_consent.authorized(source, destination), review.token)
+        self.assertIsNone(app._voice_consent.authorized(source, replace(destination, caller='other')))
+        peer_speech = SpeechSession()
+        peer_worker, peer_consent = voice.open(state, source, messages[-1], peer_speech)
+        for component in (peer_speech, peer_worker, peer_consent):
+            self.addCleanup(component.close)
+        stale = peer_consent.review(expires)
+        self.assertTrue(app.revoke_voice_handoff(human_confirmed=True))
+        self.assertFalse(peer_consent.approve(stale, human_confirmed=True))
+        self.assertIsNone(peer_consent.authorized(source, destination))
+        self.assertTrue(app.approve_voice_handoff(app.review_voice_handoff(expires), human_confirmed=True))
+        consent[0] = 'changed-provider-revision'
+        self.assertIsNone(app._voice_consent.authorized(source, destination))
+        consent[0] = 'handoff'
+        clock[0] = expires
+        self.assertIsNone(app._voice_consent.authorized(source, destination))
+        fresh = app.review_voice_handoff(expires + timedelta(minutes=1))
+        self.assertTrue(app.approve_voice_handoff(fresh, human_confirmed=True))
+        self.assertEqual(messages[-1].receive('request'), 'accepted')
         self.assertEqual(app.receive_voice('start'), 'admitted')
         self.assertEqual(app.receive_voice('turn'), 'handled')
         media, clip = submissions[0]
@@ -327,9 +361,10 @@ class StartupTests(unittest.TestCase):
         voice_events['turn'] = replace(voice_events['turn'], sequence=2)
         self.assertEqual(app.receive_voice('turn'), 'refused')
         self.assertEqual(len(submissions), 1)
+        self.assertIsNone(app._voice_consent.authorized(source, destination))
         app.close()
         self.assertEqual(app.receive_voice('turn'), 'refused')
-        self.assertEqual(messages[0].receive('request'), 'refused')
+        self.assertEqual(messages[-1].receive('request'), 'refused')
 
     def test_owned_messages_professor_review_uses_the_same_worker(self):
         from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute

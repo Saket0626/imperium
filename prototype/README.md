@@ -30,9 +30,12 @@ media stop. The live media adapter remains pending.
 
 The development paired application can opt into a Messages-to-voice handoff
 using an explicit voice configuration. The owner supplies call verification,
-call and handoff authorization, and audio transport. The paired worker
-uses a dedicated local speech session and checks both routes again before
-submission. Ordinary launches leave voice ingress disabled.
+call and handoff authorization, and audio transport. Before handing off a
+task, the paired application also requires an owner to review and approve
+the exact routes and expiry through its development API. Revocation retires
+the saved approval and any stale open review. The paired worker uses a
+dedicated local speech session and checks both routes before submission.
+Ordinary launches leave voice ingress disabled.
 
 ## Apple Messages conversation
 

@@ -36,7 +36,7 @@ class PairedApplication:
         self.auth_cleanup = None
         self._unadopted_auth_socket = None
         self._pdf_lease = None
-        self._messages_conversation = self._voice_worker = self._voice_speech = None
+        self._messages_conversation = self._voice_worker = self._voice_speech = self._voice_consent = None
         if pdf_socket is not None:
             if auth_socket is None or canvas_client is None:raise RuntimeFault("native-pdf-configuration")
         if not Path(state).is_absolute() or '..' in Path(state).parts:
@@ -140,7 +140,7 @@ class PairedApplication:
                     from .speech_session import SpeechSession
                     self._voice_speech = SpeechSession()
                     try:
-                        self._voice_worker = voice_handoff.open(
+                        self._voice_worker, self._voice_consent = voice_handoff.open(
                             Path(state), messages_route, messages_conversation, self._voice_speech)
                     except (ValueError, OSError) as error:
                         raise RuntimeFault('native-auth-configuration') from error
@@ -191,7 +191,20 @@ class PairedApplication:
         worker = self._voice_worker
         return worker.receive(ingress) if worker is not None else "refused"
 
+    def review_voice_handoff(self, expires_at):
+        return self._voice_consent.review(expires_at) if self._voice_consent is not None else None
+
+    def approve_voice_handoff(self, review, *, human_confirmed):
+        return self._voice_consent is not None and self._voice_consent.approve(
+            review, human_confirmed=human_confirmed)
+
+    def revoke_voice_handoff(self, *, human_confirmed):
+        return self._voice_consent is not None and self._voice_consent.revoke(human_confirmed=human_confirmed)
+
     def close(self):
+        if self._voice_consent is not None:
+            self._voice_consent.close()
+            self._voice_consent = None
         if self._voice_worker is not None:
             self._voice_worker.close()
             self._voice_worker = None
