@@ -1346,6 +1346,18 @@ if (messagesRouteSetup) {
           ? "Replies are paused. Review resumption to confirm enabling them again."
           : "Replies are paused. A new local grant is needed before they can resume.";
         else feedback.textContent = "Messages status is unavailable.";
+        if (result?.latest_reply) {
+          const {submission, delivery} = result.latest_reply;
+          feedback.textContent += submission === "accepted"
+            ? " The transport accepted the latest reply."
+            : " Submission of the latest reply is uncertain.";
+          const deliveryText = {
+            delivered: " Delivery was confirmed.",
+            undelivered: " The transport reported that delivery failed.",
+            unconfirmed: " Delivery is unconfirmed.",
+          };
+          feedback.textContent += deliveryText[delivery] || "";
+        }
       } catch {
         if (current()) feedback.textContent = "Messages status is unavailable.";
       } finally {

@@ -398,6 +398,8 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(observations, ["refused", "delivered"])
         restarted = new_worker()
         self.assertEqual(restarted.reconcile_delivery("callback"), "duplicate-delivered")
+        self.assertEqual(restarted.route_status()["latest_reply"],
+                         {"submission": "outcome-unknown", "delivery": "delivered"})
         self.assertEqual(restarted.receive(event), "duplicate-outcome-unknown")
         valid = receipts["callback"]
         receipts["callback"] = MessagesDelivery(self.route, valid.dispatch_id, "undelivered")
@@ -415,8 +417,14 @@ class MessagesConversationTests(unittest.TestCase):
                                       authorized=self.authorized, submit=self.submit,
                                       verify_delivery=receipts.get)
         self.assertEqual(worker.receive(MessagesEvent(self.route, "accepted", "Hello")), "accepted")
+        self.assertEqual(worker.route_status()["latest_reply"],
+                         {"submission": "accepted", "delivery": "unconfirmed"})
         dispatch = self.submissions[0][1]
         receipts["failed"] = MessagesDelivery(self.route, dispatch, "undelivered")
         self.assertEqual(worker.reconcile_delivery("failed"), "undelivered")
         self.assertEqual(worker.reconcile_delivery("failed"), "duplicate-undelivered")
+        self.assertEqual(worker.route_status()["latest_reply"],
+                         {"submission": "accepted", "delivery": "undelivered"})
+        self.allowed = False
+        self.assertEqual(worker.route_status(), {"phase": "unavailable"})
         self.assertEqual(len(self.submissions), 1)

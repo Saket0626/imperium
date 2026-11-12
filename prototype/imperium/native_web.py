@@ -1656,12 +1656,17 @@ def _control_result(value, op, client):
         phase = value.get('phase')
         if phase not in ('enabled', 'opted-out', 'unavailable'):
             raise ValueError()
-        if set(value) == {'phase', 'resume_ticket'}:
-            if (phase != 'opted-out' or type(value['resume_ticket']) is not str
-                    or not re.fullmatch('[a-f0-9]{64}', value['resume_ticket'])):
-                raise ValueError()
-        elif set(value) != {'phase'}:
+        if not set(value) <= {'phase', 'resume_ticket', 'latest_reply'}:
             raise ValueError()
+        if 'resume_ticket' in value and (phase != 'opted-out' or type(value['resume_ticket']) is not str
+                or not re.fullmatch('[a-f0-9]{64}', value['resume_ticket'])):
+            raise ValueError()
+        if 'latest_reply' in value:
+            reply = value['latest_reply']
+            if (phase == 'unavailable' or type(reply) is not dict or set(reply) != {'submission', 'delivery'}
+                    or reply['submission'] not in ('accepted', 'outcome-unknown')
+                    or reply['delivery'] not in ('unconfirmed', 'delivered', 'undelivered')):
+                raise ValueError()
         return value
     if op == 'messages-professor-claim':
         if (set(value) != {'profile', 'messages_origin', 'text'}

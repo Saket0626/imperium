@@ -1245,11 +1245,20 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
         return keys(result,@[@"status"]) && [@[@"applied",@"duplicate-applied",@"refused",@"stale-record",
             @"not-dispatched",@"outcome-unknown",@"duplicate-outcome-unknown",@"decision-conflict",
             @"receipt-unavailable"] containsObject:result[@"status"] ?: @""];
-    if ([@[@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""])
-        return (keys(result,@[@"phase"]) &&
-            [@[@"enabled",@"opted-out",@"unavailable"] containsObject:result[@"phase"] ?: @""]) ||
-            (keys(result,@[@"phase",@"resume_ticket"]) && [result[@"phase"] isEqual:@"opted-out"] &&
-             canvasPattern(result[@"resume_ticket"],@"\\A[a-f0-9]{64}\\z",64));
+    if ([@[@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
+        NSMutableDictionary *route=[result mutableCopy];
+        id reply=route[@"latest_reply"];
+        [route removeObjectForKey:@"latest_reply"];
+        if (reply && (![reply isKindOfClass:NSDictionary.class] ||
+            [route[@"phase"] isEqual:@"unavailable"] ||
+            !keys(reply,@[@"submission",@"delivery"]) ||
+            ![@[@"accepted",@"outcome-unknown"] containsObject:reply[@"submission"] ?: @""] ||
+            ![@[@"unconfirmed",@"delivered",@"undelivered"] containsObject:reply[@"delivery"] ?: @""])) return NO;
+        return (keys(route,@[@"phase"]) &&
+            [@[@"enabled",@"opted-out",@"unavailable"] containsObject:route[@"phase"] ?: @""]) ||
+            (keys(route,@[@"phase",@"resume_ticket"]) && [route[@"phase"] isEqual:@"opted-out"] &&
+             canvasPattern(route[@"resume_ticket"],@"\\A[a-f0-9]{64}\\z",64));
+    }
     if ([op isEqual:@"messages-professor-check"])
         return keys(result,@[@"current"]) && boolean(result[@"current"]);
     if ([op isEqual:@"messages-professor-claim"])
@@ -3586,7 +3595,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     PageReply *pending=self.canvasPageReply;
     self.canvasPageReply=nil;
     [self settleIndependentAccountStatus:@"" result:nil];
-    [pending resolve:@{@"phase":result[@"phase"], @"can_resume":@(result[@"resume_ticket"]!=nil)}];
+    NSMutableDictionary *status=[@{@"phase":result[@"phase"], @"can_resume":@(result[@"resume_ticket"]!=nil)} mutableCopy];
+    if (result[@"latest_reply"]) status[@"latest_reply"]=result[@"latest_reply"];
+    [pending resolve:status];
 }
 - (void)presentMessagesRoute:(NSDictionary *)result operation:(NSString *)op {
     NSString *ticket=result[@"resume_ticket"];

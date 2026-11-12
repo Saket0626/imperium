@@ -120,10 +120,13 @@ class MessagesConversation:
             """)
             db.execute("""
                 CREATE TABLE IF NOT EXISTS messages_delivery (
-                    route TEXT NOT NULL, dispatch TEXT NOT NULL, outcome TEXT,
+                    route TEXT NOT NULL, dispatch TEXT NOT NULL, outcome TEXT, submission TEXT,
                     PRIMARY KEY (route, dispatch)
                 )
             """)
+            delivery_columns = {column[1] for column in db.execute("PRAGMA table_info(messages_delivery)")}
+            if "submission" not in delivery_columns:
+                db.execute("ALTER TABLE messages_delivery ADD COLUMN submission TEXT")
             columns = {column[1] for column in db.execute("PRAGMA table_info(messages_receipts)")}
             if "disposition" not in columns:
                 db.execute("ALTER TABLE messages_receipts ADD COLUMN "
@@ -244,13 +247,23 @@ class MessagesConversation:
             with closing(sqlite3.connect(self._database)) as db:
                 stopped = db.execute("SELECT grant_digest, revision FROM messages_opt_out WHERE route = ?",
                                      (self._route_key,)).fetchone()
+                latest = None
+                if grant and self._verify_delivery is not None:
+                    latest = db.execute(
+                        "SELECT submission, outcome FROM messages_delivery WHERE route = ? "
+                        "ORDER BY rowid DESC LIMIT 1", (self._route_key,),
+                    ).fetchone()
         except sqlite3.Error:
             return {"phase": "unavailable"}
-        if stopped is None:
-            return {"phase": "enabled" if grant else "unavailable"}
-        if grant and stopped[0] != self._digest(grant):
-            return {"phase": "opted-out", "resume_ticket": self._digest([self._route_key, stopped[1], grant])}
-        return {"phase": "opted-out"}
+        result = {"phase": "opted-out" if stopped else "enabled" if grant else "unavailable"}
+        if stopped and grant and stopped[0] != self._digest(grant):
+            result["resume_ticket"] = self._digest([self._route_key, stopped[1], grant])
+        if latest is not None:
+            result["latest_reply"] = {
+                "submission": latest[0] or "outcome-unknown",
+                "delivery": latest[1] or "unconfirmed",
+            }
+        return result
 
     def resume_after_opt_out(self, *, human_confirmed, resume_ticket=None):
         """A trusted local owner may enable a fresh grant after explicit confirmation."""
@@ -346,7 +359,7 @@ class MessagesConversation:
                 if self._verify_delivery is not None:
                     with closing(sqlite3.connect(self._database)) as db, db:
                         reserved = db.execute(
-                            "INSERT OR IGNORE INTO messages_delivery VALUES (?, ?, NULL)",
+                            "INSERT OR IGNORE INTO messages_delivery (route, dispatch) VALUES (?, ?)",
                             (self._route_key, identifier),
                         ).rowcount
                         if reserved != 1 or self._current_grant() != grant:
@@ -358,11 +371,18 @@ class MessagesConversation:
         try:
             accepted = self._submit(self._route, grant, identifier, reply, authorize_dispatch)
         except Exception:
-            return "outcome-unknown"
+            accepted = None
         finally:
             with lock:
                 checked = True
         if permitted and accepted is True:
+            if self._verify_delivery is not None:
+                try:
+                    with closing(sqlite3.connect(self._database)) as db, db:
+                        db.execute("UPDATE messages_delivery SET submission = 'accepted' "
+                                   "WHERE route = ? AND dispatch = ?", (self._route_key, identifier))
+                except sqlite3.Error:
+                    return "outcome-unknown"
             return "accepted"
         if not permitted and accepted is False:
             return "refused"
