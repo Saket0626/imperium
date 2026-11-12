@@ -837,7 +837,7 @@ GMAIL_STORAGE_STATUS = 'gmail-storage-status'
 LEAD_REVIEW_OPERATIONS = frozenset(('lead-review-status', 'lead-review-confirm'))
 MESSAGES_VOICE_OPERATIONS = frozenset(('messages-voice-status', 'messages-voice-review',
                                       'messages-voice-approve', 'messages-voice-revoke'))
-MESSAGES_CALENDAR_REPLY_OPERATIONS = frozenset(('messages-calendar-draft', 'messages-calendar-confirm'))
+MESSAGES_CALENDAR_REPLY_OPERATIONS = frozenset(('messages-calendar-draft', 'messages-calendar-confirm', 'messages-calendar-outcome'))
 MESSAGES_ROUTE_OPERATIONS = frozenset(('messages-route-status', 'messages-route-resume', 'messages-route-pause', 'messages-calendar-request'))
 GMAIL_REVIEW_OPERATIONS = frozenset(('gmail-review', 'gmail-send', 'gmail-cancel', 'gmail-recorded-outcome'))
 GMAIL_CONTROL_OPERATIONS = (GMAIL_CONNECTION_OPERATIONS | GMAIL_REVIEW_OPERATIONS |
@@ -1839,6 +1839,14 @@ def _control_result(value, op, client):
                 or type(value['text']) is not str or not 1 <= len(value['text'].encode('utf-8')) <= 1024
                 or not all(type(value[key]) is str and re.fullmatch(r'[A-Za-z0-9_.:-]{1,160}', value[key])
                            for key in ('assistant', 'conversation', 'participant'))):
+            raise ValueError()
+        return value
+    if op == 'messages-calendar-outcome':
+        if value == {'status': 'unavailable'}:
+            return value
+        if (set(value) != {'submission', 'delivery'}
+                or value['submission'] not in ('accepted', 'refused', 'outcome-unknown')
+                or value['delivery'] not in ('unconfirmed', 'delivered', 'undelivered')):
             raise ValueError()
         return value
     if op == 'messages-calendar-confirm':
@@ -3567,6 +3575,12 @@ class CanvasAuthControlService:
                         self._reply(request, reason='busy')
                     else:
                         self._reply(request, {'status': 'refused'})
+                    continue
+                if op == 'messages-calendar-outcome':
+                    worker = self._messages_calendar_worker
+                    result = (worker.calendar_reply_outcome(request['token'])
+                              if worker is not None and not self._auth_quiesced else {'status': 'unavailable'})
+                    self._reply(request, result)
                     continue
                 if op == 'messages-calendar-draft':
                     try:

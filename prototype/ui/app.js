@@ -3319,8 +3319,40 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         const review = document.createElement("button");
         review.type = "button";
         review.textContent = "Review reply in Apple Messages";
+        const current = () => ticket === chatTicket && revision === googleCalendarRevision && isOpen();
+        const messagesCalendarOutcomeUnknown = "Calendar reply outcome is uncertain. Check the Messages conversation before retrying.";
+        const outcome = document.createElement("button");
+        outcome.type = "button";
+        outcome.textContent = "Check this Calendar reply";
+        outcome.hidden = true;
+        const feedback = document.createElement("p");
+        feedback.setAttribute("role", "status");
+        outcome.addEventListener("click", async () => {
+          if (chatBusy || outcome.hidden || outcome.disabled || !current()) return;
+          outcome.disabled = true;
+          chatBusy = true;
+          updateCompanionControls();
+          try {
+            const receipt = await bridge.postMessage({messages_route: "calendar-outcome",
+              messages_calendar_token: messagesToken});
+            if (!current()) return;
+            if (receipt?.delivery === "delivered") feedback.textContent = "Delivery was confirmed.";
+            else if (receipt?.delivery === "undelivered") feedback.textContent = "The transport reported that delivery failed.";
+            else if (receipt?.submission === "accepted") feedback.textContent = "The transport accepted this reply. Delivery is unconfirmed.";
+            else if (receipt?.submission === "refused") feedback.textContent = "This reply was not submitted.";
+            else if (receipt?.submission === "outcome-unknown") feedback.textContent = "Submission remains uncertain.";
+            else feedback.textContent = "This reply’s outcome is unavailable.";
+          } catch {
+            if (current()) feedback.textContent = "This reply’s outcome is unavailable.";
+          } finally {
+            if (ticket === chatTicket) {
+              chatBusy = false;
+              outcome.disabled = false;
+              updateCompanionControls();
+            }
+          }
+        });
         review.addEventListener("click", async () => {
-          const current = () => ticket === chatTicket && revision === googleCalendarRevision && isOpen();
           if (chatBusy || review.disabled || !current()) return;
           review.disabled = true;
           chatBusy = true;
@@ -3334,12 +3366,16 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
               duplicate: "A Calendar reply was already attempted for this request.",
               refused: "Calendar reply unavailable. Review a current Messages request.",
               "receipt-unavailable": "Calendar reply could not be recorded.",
-              "outcome-unknown": "Calendar reply outcome is uncertain. Check the Messages conversation before retrying.",
+              "outcome-unknown": messagesCalendarOutcomeUnknown,
             };
-            addNote(messages[reply?.status] || messages["outcome-unknown"]);
+            feedback.textContent = messages[reply?.status] || messages["outcome-unknown"];
             if (reply?.status === "canceled") review.disabled = false;
+            else outcome.hidden = false;
           } catch {
-            if (current()) addNote("Calendar reply outcome is uncertain. Check the Messages conversation before retrying.");
+            if (current()) {
+              outcome.hidden = false;
+              feedback.textContent = messagesCalendarOutcomeUnknown;
+            }
           } finally {
             if (ticket === chatTicket) {
               chatBusy = false;
@@ -3347,7 +3383,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
             }
           }
         });
-        entry.append(review);
+        entry.append(review, outcome, feedback);
       }
       const observed = Date.now();
       const comparison = offerCalendarComparison(entry, result, agenda, coverage, ticket, revision, observed);

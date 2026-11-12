@@ -131,7 +131,7 @@ class GoogleCalendarTests(unittest.TestCase):
         rolling(start, timedelta(days=1))
         self.assertEqual(len(self.calls), 2)
 
-    def messages_calendar_fixture(self):
+    def messages_calendar_fixture(self, receipts=None):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
@@ -155,7 +155,8 @@ class GoogleCalendarTests(unittest.TestCase):
             return True
 
         worker = MessagesConversation(Path(scratch.name).resolve() / 'messages.sqlite', route, None,
-                                      verify=events.get, authorized=lambda _: 'grant', submit=submit)
+                                      verify=events.get, authorized=lambda _: 'grant', submit=submit,
+                                      verify_delivery=receipts.get if receipts is not None else None)
         self.addCleanup(worker.close)
         self.server._messages_calendar_request = worker.pending_calendar_request
         self.server._messages_calendar_worker = worker
@@ -200,6 +201,67 @@ class GoogleCalendarTests(unittest.TestCase):
                                               human_confirmed=True), {'status': 'duplicate'})
         self.assertEqual(len(submissions), 2)
 
+    def test_calendar_reply_outcome_uses_only_its_verified_delivery_receipt(self):
+        from imperium.messages_conversation import MessagesConversation, MessagesDelivery, MessagesEvent
+
+        receipts = {}
+        worker, route, submissions, _, read = self.messages_calendar_fixture(receipts)
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        self.assertEqual(self.channel.request('messages-calendar-outcome', token=token), {'status': 'unavailable'})
+        read(token)
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
+                                              human_confirmed=True), {'status': 'accepted'})
+        self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
+                         {'submission': 'accepted', 'delivery': 'unconfirmed'})
+        receipts['ordinary'] = MessagesDelivery(route, submissions[0][1], 'delivered')
+        self.assertEqual(worker.reconcile_delivery('ordinary'), 'delivered')
+        self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
+                         {'submission': 'accepted', 'delivery': 'unconfirmed'})
+        receipts['calendar'] = MessagesDelivery(route, submissions[-1][1], 'delivered')
+        self.assertEqual(worker.reconcile_delivery('calendar'), 'delivered')
+        self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
+                         {'submission': 'accepted', 'delivery': 'delivered'})
+        self.assertEqual(self.channel.request('messages-calendar-outcome', token=draft['token']),
+                         {'status': 'unavailable'})
+        def no_send(*_):
+            self.fail("read-only outcome must never call submit")
+
+        worker.close()
+        restarted = MessagesConversation(worker._database, route, None, verify=lambda event: event,
+                                         authorized=lambda _: 'grant', submit=no_send,
+                                         verify_delivery=receipts.get)
+        self.addCleanup(restarted.close)
+        self.server._messages_calendar_worker = restarted
+        self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
+                         {'submission': 'accepted', 'delivery': 'delivered'})
+        self.assertEqual(restarted.receive(MessagesEvent(route, 'stop', 'STOP')), 'opted-out')
+        self.assertEqual(self.channel.request('messages-calendar-outcome', token=token), {'status': 'unavailable'})
+        self.assertEqual(len(submissions), 2)
+
+    def test_uncertain_calendar_reply_outcome_does_not_resend(self):
+        worker, _, submissions, _, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        read(token)
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        original = worker._submit
+
+        def uncertain(*args):
+            original(*args)
+            return None
+
+        worker._submit = uncertain
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
+                                              human_confirmed=True), {'status': 'outcome-unknown'})
+        for _ in range(2):
+            self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
+                             {'submission': 'outcome-unknown', 'delivery': 'unconfirmed'})
+        self.assertEqual(len(submissions), 2)
+
     def test_calendar_reply_refuses_supersession_and_stop_at_dispatch(self):
         worker, _, submissions, before_submit, read = self.messages_calendar_fixture()
         del self.payload['nextPageToken']
@@ -231,8 +293,10 @@ class GoogleCalendarTests(unittest.TestCase):
             self.skipTest('compiled lifecycle probe is not in this checkout')
         from evidence.run_gmail_label_native_review import NativeExchange, apply_control, event, packet
         from tests.test_chat_routing_primary import RoutingBoundaryTests
+        from imperium.messages_conversation import MessagesDelivery
 
-        worker, route, submissions, _, read = self.messages_calendar_fixture()
+        receipts = {}
+        worker, route, submissions, _, read = self.messages_calendar_fixture(receipts)
         del self.payload['nextPageToken']
         self.assertEqual(worker.receive('start'), 'accepted')
         token = worker.pending_calendar_request()['token']
@@ -253,12 +317,14 @@ class GoogleCalendarTests(unittest.TestCase):
                         token = worker.pending_calendar_request()['token']
                     result = dict(read(token), requested_day='2030-03-10', day_zone='America/Chicago')
                     call = f'googleCalendarFromChat("read-day", null, "2030-03-10", undefined, null, {json.dumps(token)})'
-                    route_request = RoutingBoundaryTests().run_script(
+                    controls = RoutingBoundaryTests().run_script(
                         f'const result={json.dumps(result)}, call={json.dumps(call)};' + r"""
  const requests=[];
  const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
    requests.push(request);
-   return request.calendar_action==="read-day" ? result : {status:"accepted"};
+   if (request.calendar_action==="read-day") return result;
+   if (request.messages_route==="calendar-outcome") return {submission:"accepted",delivery:"delivered"};
+   return {status:"accepted"};
  }}}};
  const p=await boot(bridge,"google-calendar");
  await p.run(call);
@@ -266,8 +332,15 @@ class GoogleCalendarTests(unittest.TestCase):
  const button=walk(p.get("chat-transcript")).find(node=>node.textContent==="Review reply in Apple Messages");
  if (!button || requests.length!==1) throw Error("expected one reviewed read and no automatic reply");
  await button.listeners.click();
- process.stdout.write(JSON.stringify(requests[1]));
+ const outcome=walk(p.get("chat-transcript")).find(node=>node.textContent==="Check this Calendar reply");
+ if (!outcome || outcome.hidden) throw Error("missing reply outcome control");
+ await outcome.listeners.click();
+ process.stdout.write(JSON.stringify({send:requests[1],outcome:requests[2],requests:requests.length,
+                                      text:p.get("chat-transcript").textContent}));
 """)
+                    route_request = controls['send']
+                    self.assertEqual(controls['requests'], 3)
+                    self.assertIn('Delivery was confirmed', controls['text'])
                     self.assertEqual(route_request, {'messages_route': 'calendar-reply',
                                                      'messages_calendar_token': token})
                     exchange = NativeExchange(child)
@@ -299,6 +372,16 @@ class GoogleCalendarTests(unittest.TestCase):
                     if mode == 'accepted':
                         self.assertEqual((submissions[-1][0], submissions[-1][2]),
                                          (route, draft['result']['text']))
+                        receipts['verified'] = MessagesDelivery(route, submissions[-1][1], 'delivered')
+                        self.assertEqual(worker.reconcile_delivery('verified'), 'delivered')
+                        request, = event(step(body=controls['outcome'], syntheticRuntime=True), 'control')
+                        context['id'] = request['id']
+                        outcome = apply_control(step(packet=context), fixture, 'messages-calendar-outcome')
+                        result_rows = step(packet=outcome)
+                        self.assertFalse(event(result_rows, 'sheet'))
+                        self.assertEqual(event(result_rows, 'page')[0]['result'],
+                                         {'submission': 'accepted', 'delivery': 'delivered'})
+                        self.assertEqual(len(submissions), before + 1)
                     child.stdin.close()
                     self.assertEqual(child.wait(timeout=5), 0)
 

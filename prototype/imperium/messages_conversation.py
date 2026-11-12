@@ -161,8 +161,13 @@ class MessagesConversation:
                 )
             """)
             db.execute("""CREATE TABLE IF NOT EXISTS messages_calendar_replies (
-                route TEXT NOT NULL, event TEXT NOT NULL, PRIMARY KEY (route, event)
+                route TEXT NOT NULL, event TEXT NOT NULL, request_token TEXT, grant_digest TEXT, submission TEXT,
+                PRIMARY KEY (route, event)
             )""")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(messages_calendar_replies)")}
+            for column in ("request_token", "grant_digest", "submission"):
+                if column not in columns:
+                    db.execute(f"ALTER TABLE messages_calendar_replies ADD COLUMN {column} TEXT")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS messages_delivery (
                     route TEXT NOT NULL, dispatch TEXT NOT NULL, outcome TEXT, submission TEXT, grant_digest TEXT,
@@ -630,12 +635,43 @@ class MessagesConversation:
                 return "refused"
             try:
                 with closing(sqlite3.connect(self._database)) as db, db:
-                    if not db.execute("INSERT OR IGNORE INTO messages_calendar_replies VALUES (?, ?)",
-                                      (self._route_key, event_id)).rowcount:
+                    if not db.execute(
+                            "INSERT OR IGNORE INTO messages_calendar_replies VALUES (?, ?, ?, ?, ?)",
+                            (self._route_key, event_id, request[2], self._digest(grant), "outcome-unknown")).rowcount:
                         return "duplicate"
             except sqlite3.Error:
                 return "receipt-unavailable"
-            return self._dispatch_reply(grant, event_id, review.text, kind="calendar-reply", source_current=current)
+            disposition = self._dispatch_reply(grant, event_id, review.text, kind="calendar-reply", source_current=current)
+            try:
+                with closing(sqlite3.connect(self._database)) as db, db:
+                    db.execute("UPDATE messages_calendar_replies SET submission = ? WHERE route = ? AND event = ?",
+                               (disposition, self._route_key, event_id))
+            except sqlite3.Error:
+                return "outcome-unknown"
+            return disposition
+
+    def calendar_reply_outcome(self, token):
+        """Look up one exact attempt without preparing or sending another reply."""
+        grant = self._current_grant()
+        if grant is None or type(token) is not str:
+            return {"status": "unavailable"}
+        try:
+            with closing(sqlite3.connect(self._database)) as db:
+                row = db.execute(
+                    "SELECT event, submission FROM messages_calendar_replies "
+                    "WHERE route = ? AND request_token = ? AND grant_digest = ?",
+                    (self._route_key, token, self._digest(grant)),
+                ).fetchone()
+                if row is None or row[1] not in ("accepted", "refused", "outcome-unknown"):
+                    return {"status": "unavailable"}
+                dispatch = "calendar-reply:" + self._digest([self._route_key, row[0]])
+                delivery = db.execute("SELECT outcome FROM messages_delivery WHERE route = ? AND dispatch = ?",
+                                      (self._route_key, dispatch)).fetchone()
+        except sqlite3.Error:
+            return {"status": "unavailable"}
+        if self._current_grant() != grant:
+            return {"status": "unavailable"}
+        return {"submission": row[1], "delivery": delivery[0] if delivery and delivery[0] else "unconfirmed"}
 
     def pending_calendar_request(self):
         """Return only the requested read window to the trusted local owner."""
