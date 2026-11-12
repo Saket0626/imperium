@@ -235,10 +235,19 @@ class GoogleCalendarTests(unittest.TestCase):
                                          verify_delivery=receipts.get)
         self.addCleanup(restarted.close)
         self.server._messages_calendar_worker = restarted
+        self.server._messages_route_control = (restarted.route_status, restarted.resume_after_opt_out, restarted.pause_route)
         self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
                          {'submission': 'accepted', 'delivery': 'delivered'})
+        settings = self.channel.request('messages-route-status')
+        self.assertEqual(settings['latest_calendar_reply'], {'submission': 'accepted', 'delivery': 'delivered'})
+        self.assertNotIn(token, repr(settings))
+        self.assertNotIn(draft['text'], repr(settings))
+        restarted._authorized = lambda _: 'different-grant'
+        self.assertNotIn('latest_calendar_reply', self.channel.request('messages-route-status'))
+        restarted._authorized = lambda _: 'grant'
         self.assertEqual(restarted.receive(MessagesEvent(route, 'stop', 'STOP')), 'opted-out')
         self.assertEqual(self.channel.request('messages-calendar-outcome', token=token), {'status': 'unavailable'})
+        self.assertNotIn('latest_calendar_reply', self.channel.request('messages-route-status'))
         self.assertEqual(len(submissions), 2)
 
     def test_uncertain_calendar_reply_outcome_does_not_resend(self):
@@ -380,6 +389,13 @@ class GoogleCalendarTests(unittest.TestCase):
                         result_rows = step(packet=outcome)
                         self.assertFalse(event(result_rows, 'sheet'))
                         self.assertEqual(event(result_rows, 'page')[0]['result'],
+                                         {'submission': 'accepted', 'delivery': 'delivered'})
+                        request, = event(step(body={'messages_route': 'status'}, syntheticRuntime=True), 'control')
+                        context['id'] = request['id']
+                        settings = apply_control(step(packet=context), fixture, 'messages-route-status')
+                        status_rows = step(packet=settings)
+                        self.assertFalse(event(status_rows, 'sheet'))
+                        self.assertEqual(event(status_rows, 'page')[0]['result']['latest_calendar_reply'],
                                          {'submission': 'accepted', 'delivery': 'delivered'})
                         self.assertEqual(len(submissions), before + 1)
                     child.stdin.close()

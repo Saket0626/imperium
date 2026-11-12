@@ -1295,6 +1295,12 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
         NSMutableDictionary *route=[result mutableCopy];
         id reply=route[@"latest_reply"];
         [route removeObjectForKey:@"latest_reply"];
+        id calendar=route[@"latest_calendar_reply"];
+        [route removeObjectForKey:@"latest_calendar_reply"];
+        if (calendar && (![route[@"phase"] isEqual:@"enabled"] || ![calendar isKindOfClass:NSDictionary.class] ||
+            !keys(calendar,@[@"submission",@"delivery"]) ||
+            ![@[@"accepted",@"refused",@"outcome-unknown"] containsObject:calendar[@"submission"] ?: @""] ||
+            ![@[@"unconfirmed",@"delivered",@"undelivered"] containsObject:calendar[@"delivery"] ?: @""])) return NO;
         if (reply && (![reply isKindOfClass:NSDictionary.class] ||
             [route[@"phase"] isEqual:@"unavailable"] ||
             !keys(reply,@[@"submission",@"delivery"]) ||
@@ -3735,6 +3741,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     [self settleIndependentAccountStatus:@"" result:nil];
     NSMutableDictionary *status=[@{@"phase":result[@"phase"], @"can_resume":@(result[@"resume_ticket"]!=nil)} mutableCopy];
     if (result[@"latest_reply"]) status[@"latest_reply"]=result[@"latest_reply"];
+    if (result[@"latest_calendar_reply"]) status[@"latest_calendar_reply"]=result[@"latest_calendar_reply"];
     [pending resolve:status];
 }
 - (void)presentMessagesRoute:(NSDictionary *)result operation:(NSString *)op {

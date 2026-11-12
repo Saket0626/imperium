@@ -350,6 +350,7 @@ class MessagesConversation:
                 stopped = db.execute("SELECT grant_digest, revision FROM messages_opt_out WHERE route = ?",
                                      (self._route_key,)).fetchone()
                 latest = None
+                calendar = self._calendar_reply_receipt(db, grant) if grant and not stopped else None
                 if grant and self._verify_delivery is not None:
                     latest = db.execute(
                         "SELECT submission, outcome FROM messages_delivery WHERE route = ? AND grant_digest = ? "
@@ -360,6 +361,8 @@ class MessagesConversation:
         result = {"phase": "opted-out" if stopped else "enabled" if grant else "unavailable"}
         if stopped and grant and stopped[0] != self._digest(grant):
             result["resume_ticket"] = self._digest([self._route_key, stopped[1], grant])
+        if calendar is not None and self._current_grant() == grant:
+            result["latest_calendar_reply"] = calendar
         if latest is not None:
             result["latest_reply"] = {
                 "submission": latest[0] or "outcome-unknown",
@@ -650,6 +653,21 @@ class MessagesConversation:
                 return "outcome-unknown"
             return disposition
 
+    def _calendar_reply_receipt(self, db, grant, token=None):
+        query = ("SELECT event, submission FROM messages_calendar_replies "
+                 "WHERE route = ? AND grant_digest = ?")
+        fields = (self._route_key, self._digest(grant))
+        if token is not None:
+            query += " AND request_token = ?"
+            fields += (token,)
+        row = db.execute(query + " ORDER BY rowid DESC LIMIT 1", fields).fetchone()
+        if row is None or row[1] not in ("accepted", "refused", "outcome-unknown"):
+            return None
+        dispatch = "calendar-reply:" + self._digest([self._route_key, row[0]])
+        delivery = db.execute("SELECT outcome FROM messages_delivery WHERE route = ? AND dispatch = ?",
+                              (self._route_key, dispatch)).fetchone()
+        return {"submission": row[1], "delivery": delivery[0] if delivery and delivery[0] else "unconfirmed"}
+
     def calendar_reply_outcome(self, token):
         """Look up one exact attempt without preparing or sending another reply."""
         grant = self._current_grant()
@@ -657,21 +675,12 @@ class MessagesConversation:
             return {"status": "unavailable"}
         try:
             with closing(sqlite3.connect(self._database)) as db:
-                row = db.execute(
-                    "SELECT event, submission FROM messages_calendar_replies "
-                    "WHERE route = ? AND request_token = ? AND grant_digest = ?",
-                    (self._route_key, token, self._digest(grant)),
-                ).fetchone()
-                if row is None or row[1] not in ("accepted", "refused", "outcome-unknown"):
-                    return {"status": "unavailable"}
-                dispatch = "calendar-reply:" + self._digest([self._route_key, row[0]])
-                delivery = db.execute("SELECT outcome FROM messages_delivery WHERE route = ? AND dispatch = ?",
-                                      (self._route_key, dispatch)).fetchone()
+                receipt = self._calendar_reply_receipt(db, grant, token)
         except sqlite3.Error:
             return {"status": "unavailable"}
-        if self._current_grant() != grant:
+        if receipt is None or self._current_grant() != grant:
             return {"status": "unavailable"}
-        return {"submission": row[1], "delivery": delivery[0] if delivery and delivery[0] else "unconfirmed"}
+        return receipt
 
     def pending_calendar_request(self):
         """Return only the requested read window to the trusted local owner."""

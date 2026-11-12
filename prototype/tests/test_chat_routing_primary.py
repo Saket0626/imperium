@@ -301,7 +301,8 @@ class RoutingBoundaryTests(unittest.TestCase):
  const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
    return request.messages_route!=="manage" ? {phase:"opted-out",can_resume:true} :
-     {phase:"enabled",can_resume:false,latest_reply:{submission:"accepted",delivery:"undelivered"}};
+     {phase:"enabled",can_resume:false,latest_reply:{submission:"accepted",delivery:"undelivered"},
+      latest_calendar_reply:{submission:"accepted",delivery:"delivered"}};
  }}}};
  const hidden=(await boot(bridge,"canvas")).get("setup-messages-route").hidden;
  const configured=await boot(bridge,"messages-route");
@@ -324,6 +325,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Replies are enabled', result['enabled'])
         self.assertIn('transport accepted the latest reply', result['enabled'])
         self.assertIn('delivery failed', result['enabled'])
+        self.assertIn('latest Calendar reply was delivered', result['enabled'])
 
     def test_configured_messages_review_passes_exact_origin_and_rechecks_revocation(self):
         rows = self.run_script(r"""

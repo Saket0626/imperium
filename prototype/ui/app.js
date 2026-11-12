@@ -1396,6 +1396,14 @@ if (messagesRouteSetup) {
           };
           feedback.textContent += deliveryText[delivery] || "";
         }
+        if (result?.phase === "enabled" && result?.latest_calendar_reply) {
+          const {submission, delivery} = result.latest_calendar_reply;
+          if (delivery === "delivered") feedback.textContent += " The latest Calendar reply was delivered.";
+          else if (delivery === "undelivered") feedback.textContent += " Delivery failed for the latest Calendar reply.";
+          else if (submission === "accepted") feedback.textContent += " The latest Calendar reply was accepted. Delivery is unconfirmed.";
+          else if (submission === "refused") feedback.textContent += " The latest Calendar reply was not submitted.";
+          else if (submission === "outcome-unknown") feedback.textContent += " Submission of the latest Calendar reply is uncertain.";
+        }
       } catch {
         if (current()) feedback.textContent = "Messages status is unavailable.";
       } finally {

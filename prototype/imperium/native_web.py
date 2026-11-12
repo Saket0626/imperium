@@ -1881,11 +1881,16 @@ def _control_result(value, op, client):
         phase = value.get('phase')
         if phase not in ('enabled', 'opted-out', 'unavailable'):
             raise ValueError()
-        if not set(value) <= {'phase', 'resume_ticket', 'latest_reply'}:
+        if not set(value) <= {'phase', 'resume_ticket', 'latest_reply', 'latest_calendar_reply'}:
             raise ValueError()
         if 'resume_ticket' in value and (phase != 'opted-out' or type(value['resume_ticket']) is not str
                 or not re.fullmatch('[a-f0-9]{64}', value['resume_ticket'])):
             raise ValueError()
+        if 'latest_calendar_reply' in value:
+            calendar = value['latest_calendar_reply']
+            if phase != 'enabled' or type(calendar) is not dict or set(calendar) != {'submission', 'delivery'}:
+                raise ValueError()
+            _control_result(calendar, 'messages-calendar-outcome', client)
         if 'latest_reply' in value:
             reply = value['latest_reply']
             if (phase == 'unavailable' or type(reply) is not dict or set(reply) != {'submission', 'delivery'}
