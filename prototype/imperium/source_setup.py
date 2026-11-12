@@ -67,7 +67,7 @@ def review_workspace_publisher(value):
 
 
 def build_source_bundle(destination, config_directory, source_origin, public_der=None, *, prototype=None, payload_hashes=None,
-                        inference_assets=None, inference_manifest=None, canvas_client=None,gmail_client_id=None,protected_canvas=False,calendar_client_id=None,inbox_client_id=None,canvas_catalog=None,pdf_channel=False,sms_pilot_sha256=None, workspace_publisher=None, discord_application_id=None):
+                        inference_assets=None, inference_manifest=None, canvas_client=None,gmail_client_id=None,protected_canvas=False,calendar_client_id=None,inbox_client_id=None,canvas_catalog=None,pdf_channel=False,sms_pilot_sha256=None, workspace_publisher=None, discord_application_id=None, discord_oauth_publisher=None):
     if sms_pilot_sha256 is not None and (type(sms_pilot_sha256) is not str
                                          or not re.fullmatch('[a-f0-9]{64}', sms_pilot_sha256)):
         raise RuntimeFault('sms-pilot-release-pin')
@@ -89,6 +89,9 @@ def build_source_bundle(destination, config_directory, source_origin, public_der
     if calendar_client_id is not None:
         from .google_calendar import GoogleCalendarAuthorization
         GoogleCalendarAuthorization(calendar_client_id)
+    if discord_oauth_publisher is not None:
+        from .discord_install import review_discord_publisher
+        discord_oauth_publisher = review_discord_publisher(discord_oauth_publisher, discord_application_id)
     if discord_application_id is not None:
         from .discord_install import user_install_url
         user_install_url(discord_application_id)
@@ -209,6 +212,8 @@ def build_source_bundle(destination, config_directory, source_origin, public_der
             metadata['workspace_publisher'] = workspace_publisher
         if discord_application_id is not None:
             metadata['discord_publisher'] = dict(profile='discord-user-install-v1', application_id=discord_application_id)
+        if discord_oauth_publisher is not None:
+            metadata['discord_oauth_publisher'] = discord_oauth_publisher
         metadata.update(status='UNINSTALLED selected-text profile; actual Chrome behavior unverified',
             source_origin=origin, local_consent='disabled at every startup; host chat explicit enable required',
             browser_permissions=list(PERMISSIONS), target_chrome='155 (prototype target, installation unverified)')

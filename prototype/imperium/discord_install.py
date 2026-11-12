@@ -35,6 +35,23 @@ def user_install_url(application_id):
     })
 
 
+def review_discord_publisher(value, application_id):
+    """Validate the public publisher settings embedded in a release."""
+    if (type(value) is not dict or set(value) != {'origin', 'callback_path'}
+            or not _snowflake(application_id) or type(value['origin']) is not str
+            or type(value['callback_path']) is not str):
+        raise ValueError('Discord publisher configuration')
+    origin, path = value['origin'], value['callback_path']
+    if (not re.fullmatch(r'https://[a-z0-9.-]+(?::[0-9]{1,5})?', origin)
+            or not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+', path)
+            or path in ('/discord/setup/begin', '/discord/setup/receipt')):
+        raise ValueError('Discord publisher destination')
+    parsed = urlsplit(origin)
+    if parsed.port == 0 or not parsed.hostname:
+        raise ValueError('Discord publisher destination')
+    return dict(origin=origin, callback_path=path)
+
+
 def ed25519_verifier(public_key, *, openssl):
     """Bind verification to the publisher key and an absolute OpenSSL 3 path."""
     executable = Path(openssl)

@@ -466,3 +466,18 @@ class DiscordOAuthTests(unittest.TestCase):
                 start(dict(setup, authorization_url=invalid))
         with self.assertRaises(ValueError):
             start(setup, 302)
+
+    def test_publisher_review_rejects_unreviewed_destinations_and_fields(self):
+        from imperium.discord_install import review_discord_publisher
+
+        app = '123456789012345678'
+        publisher = dict(origin='https://publisher.example.test', callback_path='/discord/callback')
+        self.assertEqual(review_discord_publisher(publisher, app), publisher)
+        for invalid in (dict(origin='http://publisher.example.test'),
+                        dict(origin='https://publisher.example.test@other.example.test'),
+                        dict(origin='https://publisher.example.test:65536'),
+                        dict(callback_path='/discord/../callback'),
+                        dict(callback_path='/discord/setup/receipt'),
+                        dict(client_secret='unexpected')):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                review_discord_publisher(dict(publisher, **invalid), app)

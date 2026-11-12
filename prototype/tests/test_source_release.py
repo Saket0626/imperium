@@ -62,13 +62,17 @@ class ReleaseTests(unittest.TestCase):
                 self.run_server()
     def test_discord_setup_uses_only_the_configured_application(self):
         application_id = '123456789012345678'
+        publisher = dict(origin='https://publisher.example.test', callback_path='/discord/callback')
         record = source_release.build_source_release(self.release, self.config, ORIGIN, self.key,
-                                                     discord_application_id=application_id)
+                                                     discord_application_id=application_id,
+                                                     discord_oauth_publisher=publisher)
         self.assertIn('imperium/discord_install.py', record['payload_sha256'])
-        from tools.owned_runtime import _release_discord_install_url
+        from tools.owned_runtime import _release_discord_install_url, _release_discord_oauth_publisher
 
         digest = hashlib.sha256((self.release/'release.json').read_bytes()).hexdigest()
         self.assertIn('client_id=' + application_id + '&', _release_discord_install_url(self.release, digest))
+        self.assertEqual(_release_discord_oauth_publisher(self.release, digest),
+                         dict(application_id=application_id, **publisher))
         with self.assertRaises(ValueError):
             _release_discord_install_url(self.release, '0' * 64)
 
@@ -91,7 +95,11 @@ class ReleaseTests(unittest.TestCase):
                 process.terminate()
                 process.communicate(timeout=8)
         bundle = self.release / 'bundle/bundle.json'
-        bundle.write_text(bundle.read_text().replace(application_id, '123456789012345679'))
+        original = bundle.read_text()
+        bundle.write_text(original.replace(publisher['origin'], 'https://different.example.test'))
+        with self.assertRaises(ValueError):
+            _release_discord_oauth_publisher(self.release, digest)
+        bundle.write_text(original.replace(application_id, '123456789012345679'))
         with self.assertRaises(ValueError):
             _release_discord_install_url(self.release, digest)
 

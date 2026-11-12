@@ -271,15 +271,34 @@ def _release_bundle_metadata(root, record_sha):
 
 def _release_discord_install_url(root, record_sha):
     metadata = _release_bundle_metadata(root, record_sha) or {}
-    if 'discord_publisher' not in metadata:
+    application_id = _discord_application_id(metadata)
+    if application_id is None:
         return None
     from imperium.discord_install import user_install_url
+
+    return user_install_url(application_id)
+
+
+def _discord_application_id(metadata):
+    if 'discord_publisher' not in metadata:
+        return None
 
     publisher = metadata['discord_publisher']
     if (type(publisher) is not dict or set(publisher) != {'profile', 'application_id'}
             or publisher['profile'] != 'discord-user-install-v1'):
         raise ValueError('Discord publisher configuration')
-    return user_install_url(publisher['application_id'])
+    return publisher['application_id']
+
+
+def _release_discord_oauth_publisher(root, record_sha):
+    metadata = _release_bundle_metadata(root, record_sha) or {}
+    if 'discord_oauth_publisher' not in metadata:
+        return None
+    from imperium.discord_install import review_discord_publisher
+
+    application_id = _discord_application_id(metadata)
+    return dict(application_id=application_id, **review_discord_publisher(
+        metadata['discord_oauth_publisher'], application_id))
 
 
 def _release_google_client(root, record_sha, purpose):
