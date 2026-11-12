@@ -225,3 +225,56 @@ class DiscordOAuthTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'could not be verified'):
             oauth.complete(callback())
         self.assertEqual(len(requests), 3)
+
+    def test_browser_callback_routes_only_verified_account_to_setup(self):
+        from urllib.parse import urlencode
+        from http.client import HTTPConnection
+        from threading import Thread
+        from wsgiref.simple_server import WSGIRequestHandler, make_server
+
+        from imperium.discord_install import DiscordOAuthConnection
+
+        app, user = '123456789012345678', '123456789012345679'
+        scopes = ['identify', 'applications.commands']
+        received = []
+        oauth = DiscordOAuthConnection(
+            app, 'https://publisher.example.test/discord/callback',
+            exchange=lambda *_: dict(access_token='fixture-token', token_type='Bearer',
+                                     scope=' '.join(scopes)),
+            authorization_info=lambda _: dict(application={'id': app}, user={'id': user}, scopes=scopes))
+        handler = oauth.callback_handler(received.append)
+        state = parse_qs(urlsplit(oauth.begin()).query)['state'][0]
+        query = urlencode(dict(state=state, iss='https://discord.com', code='fixture-code'))
+
+        class QuietHandler(WSGIRequestHandler):
+            def log_message(self, *_):
+                pass
+
+        with make_server('127.0.0.1', 0, handler, handler_class=QuietHandler) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                def request(raw, path='/discord/callback'):
+                    connection = HTTPConnection('127.0.0.1', server.server_port, timeout=3)
+                    try:
+                        connection.request('GET', path + '?' + raw)
+                        response = connection.getresponse()
+                        body = response.read()
+                        self.assertNotIn(b'fixture-code', body)
+                        self.assertNotIn(user.encode(), body)
+                        self.assertEqual(response.getheader('Cache-Control'), 'no-store')
+                        self.assertEqual(response.getheader('Referrer-Policy'), 'no-referrer')
+                        return response.status
+                    finally:
+                        connection.close()
+
+                self.assertEqual(request(query, '/wrong'), 404)
+                self.assertEqual(request(query + '&state=' + state), 400)
+                self.assertEqual(received, [])
+                self.assertEqual(request(query), 200)
+                self.assertEqual(received, [{'application_id': app, 'user_id': user}])
+                self.assertEqual(request(query), 400)
+                self.assertEqual(len(received), 1)
+            finally:
+                server.shutdown()
+                worker.join(timeout=3)

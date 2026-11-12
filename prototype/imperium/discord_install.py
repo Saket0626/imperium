@@ -7,7 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from threading import Lock
 import time
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 
 def _unique_fields(pairs):
@@ -154,8 +154,6 @@ class DiscordOAuthConnection:
     _scopes = frozenset(('identify', 'applications.commands'))
 
     def __init__(self, application_id, redirect_uri, *, exchange, authorization_info, clock=time.monotonic):
-        from urllib.parse import urlsplit
-
         redirect = urlsplit(redirect_uri)
         if (not _snowflake(application_id) or redirect.scheme != 'https' or not redirect.hostname
                 or redirect.username is not None or redirect.password is not None
@@ -221,6 +219,39 @@ class DiscordOAuthConnection:
         if not current:
             raise ValueError('Discord authorization attempt is no longer current')
         return {'application_id': self._application_id, 'user_id': account}
+
+
+    def callback_handler(self, record_authorization):
+        """Build a WSGI callback for this setup session behind publisher HTTPS."""
+        if not callable(record_authorization):
+            raise ValueError('Discord authorization receiver')
+        path = urlsplit(self._redirect_uri).path
+
+        def handle(environ, start_response):
+            if environ.get('REQUEST_METHOD') != 'GET' or environ.get('PATH_INFO') != path:
+                status, body = '404 Not Found', b'Not found.'
+            else:
+                try:
+                    raw = environ.get('QUERY_STRING', '')
+                    if len(raw) > 2048:
+                        raise ValueError()
+                    pairs = parse_qsl(raw, keep_blank_values=True, strict_parsing=True,
+                                      errors='strict', max_num_fields=3)
+                    query = _unique_fields(pairs)
+                    record_authorization(self.complete(query))
+                    status, body = '200 OK', b'Discord authorization verified. Return to Imperium.'
+                except ValueError:
+                    status, body = '400 Bad Request', b'Discord authorization could not be verified.'
+            start_response(status, [
+                ('Content-Type', 'text/plain; charset=utf-8'),
+                ('Content-Length', str(len(body))),
+                ('Cache-Control', 'no-store'),
+                ('Referrer-Policy', 'no-referrer'),
+                ('X-Content-Type-Options', 'nosniff'),
+            ])
+            return [body]
+
+        return handle
 
 
 def discord_publisher_connection(application_id, redirect_uri, *, client_secret,
