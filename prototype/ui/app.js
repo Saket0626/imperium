@@ -4083,14 +4083,15 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
               ["gmail-not-submitted", "This approval expired or its connection changed before Gmail submission. You can recover the wording as a local draft."],
               ["review-cleared", "Gmail review closed."],
               ["review-unavailable", "Gmail review was unavailable. Check the Canvas and Gmail connections."],
+              ["workspace-send-unavailable", "Check Google Workspace and grant Gmail sending before reviewing this draft."],
             ]);
             const notice = localPlanKeys(draft,["profile","status"]) && notes.get(draft.status);
             addNote(notice || "Gmail returned an unrecognized result. Check Sent before trying again.");
             if (outcomeOnly || !notice || ["outcome-unknown","gmail-outcome-unavailable","gmail-journal-missing"].includes(draft.status)) {
               recover(question,ticket,subject,body,{outcomeOnly:true,outcomeRecipient:teacher.address});
-            } else if (notice && ["review-cleared","review-unavailable","gmail-refused","gmail-not-submitted"].includes(draft.status)) {
+            } else if (notice && ["review-cleared","review-unavailable","gmail-refused","gmail-not-submitted","workspace-send-unavailable"].includes(draft.status)) {
               recover(question,ticket,subject,body,{
-                keptInChat: draft.status === "gmail-not-submitted",
+                keptInChat: ["gmail-not-submitted","workspace-send-unavailable"].includes(draft.status),
                 gmailSetupBridge:draft.status === "review-unavailable" && canSetUpGmail ? bridge : null,
               });
             }

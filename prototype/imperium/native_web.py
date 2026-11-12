@@ -984,7 +984,8 @@ def _professor_origin_fields(value, fields):
 
 def _gmail_review_result(value, op):
     if op == 'gmail-review':
-        _gmail_review_fields(value, reviewed=True)
+        if value != {'status': 'workspace-send-unavailable'}:
+            _gmail_review_fields(value, reviewed=True)
     elif op == 'gmail-cancel':
         if value != {'status': 'review-cleared'}:
             raise ValueError()
@@ -3255,6 +3256,10 @@ class CanvasAuthControlService:
                 packet['receipt'] = result.receipt.message_id
             return packet
 
+        if (self._workspace is not None and 'gmail-send' in self._workspace.requested_purposes
+                and source_current() and self._workspace.send_status()['phase'] != 'connected'):
+            return {'status': 'workspace-send-unavailable'}
+
         outcome = None
         if 'messages_origin' in request and self._messages_professor_outcome is not None:
             def outcome(status):
@@ -3317,6 +3322,18 @@ class CanvasAuthControlService:
         op = request['op']
         with self._close_lock:
             if self._closed_once or self._auth_quiesced:
+                raise ValueError()
+            if self._gmail is None and self._workspace is not None and self._gmail_review is not None:
+                status = self._workspace.send_status()
+                if op == 'gmail-status':
+                    if status['phase'] == 'send-not-granted':
+                        return dict(profile='gmail-desktop-control-v1', generation=status['generation'],
+                                    phase='disconnected', email=None)
+                    return dict(profile='gmail-desktop-control-v1',
+                                **{key: status[key] for key in ('generation', 'phase', 'email')})
+                if op == 'gmail-activity' and status['phase'] == 'connected':
+                    return dict(profile='gmail-sender-activity-v1', generation=status['generation'],
+                                **self._gmail_review.sender_activity())
                 raise ValueError()
             if self._gmail is None:
                 if op != 'gmail-status':
@@ -4240,7 +4257,8 @@ class CanvasAuthControlClient:
                                 self._gmail_generation = result['generation']
                                 pending['result'] = result
                         elif pending['op'] == 'gmail-review':
-                            if any(result[key] != value for key, value in pending['draft'].items()):
+                            if (result != {'status': 'workspace-send-unavailable'}
+                                    and any(result[key] != value for key, value in pending['draft'].items())):
                                 pending['fault'] = 'auth-control-stale-result'
                             else:
                                 pending['result'] = result

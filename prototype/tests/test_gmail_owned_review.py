@@ -620,8 +620,17 @@ class WorkspaceOwnedReviewTests(unittest.TestCase):
         self.google = google.GoogleAuthorizationTests()
         self.google.setUp()
         self.workspace_authorization = GoogleWorkspaceAuthorization(
-            'test-client.apps.googleusercontent.com', purposes=('gmail-send',), connect=self.google.connect)
+            'test-client.apps.googleusercontent.com', purposes=('gmail-send', 'calendar-read'), connect=self.google.connect)
         canvas.TutoringChannelTests.setUp(self)
+
+    def test_workspace_disconnected_sender_reports_setup_requirement(self):
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        draft = dict(recipient='teacher@example.test', subject='Homework', body='Could I ask about the deadline?')
+        self.assertEqual(self.channel.request('gmail-review', **binding, draft=draft),
+                         {'status': 'workspace-send-unavailable'})
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-review', **dict(binding, user_id='999'), draft=draft)
+        self.assertEqual(self.google.calls, [])
 
     def test_workspace_sender_requires_current_canvas_recipient_and_exact_approval(self):
         start = self.channel.request('workspace-begin', generation=0, human_confirmed=True)

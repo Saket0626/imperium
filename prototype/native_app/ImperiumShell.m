@@ -910,6 +910,7 @@ static BOOL gmailReviewOperation(NSString *op) {
 
 static BOOL gmailReviewResult(NSDictionary *result, NSString *op) {
     if ([op isEqual:@"gmail-review"]) {
+        if (keys(result, @[@"status"])) return [result[@"status"] isEqual:@"workspace-send-unavailable"];
         return keys(result, @[@"review_id", @"sender", @"recipient", @"subject", @"body"]) &&
             canvasPattern(result[@"review_id"], @"\\A[a-f0-9]{32}\\z", 32) &&
             canvasPattern(result[@"sender"], @"\\A[!-~]+@[!-~]+\\z", 254) &&
@@ -4984,7 +4985,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         else [self settleSMSReply:result[@"status"]];
         return;
     }
-    if ([op isEqual:@"gmail-review"]) { [self confirmGmailSend:result];return; }
+    if ([op isEqual:@"gmail-review"]) {
+        if ([result[@"status"] isEqual:@"workspace-send-unavailable"]) {
+            [self settleGmailDraft:@"workspace-send-unavailable"
+                message:@"Check Google Workspace and grant Gmail sending before reviewing this draft." receipt:nil];
+        } else [self confirmGmailSend:result];
+        return;
+    }
     if ([op isEqual:@"gmail-cancel"]) {
         if (self.messagesProfessorDeclinedSendOrigin) {
             self.messagesProfessorDraftResult=@{@"profile":@"canvas-gmail-send-result-v1", @"status":@"review-cleared"};
