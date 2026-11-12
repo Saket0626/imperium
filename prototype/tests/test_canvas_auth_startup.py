@@ -1,5 +1,7 @@
 """Actual service-main inherited auth startup with synthetic config, no OAuth."""
 import array
+from contextlib import closing
+from http.client import HTTPConnection
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -616,6 +618,24 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                     self.assertEqual(control.request('messages-professor-check',
                                                      messages_origin=claim['messages_origin']), {'current': True})
                     self.assertEqual(control.request('gmail-status')['phase'], 'disconnected')
+                    gmail_setup = control.request('gmail-begin', generation=0, human_confirmed=True,
+                                                  messages_origin=claim['messages_origin'])
+                    query = parse_qs(urlsplit(gmail_setup['authorization_url']).query)
+                    redirect = urlsplit(query['redirect_uri'][0])
+                    denial = redirect.path + '?' + urlencode(dict(state=query['state'][0], error='access_denied'))
+                    with closing(HTTPConnection('127.0.0.1', redirect.port, timeout=3)) as connection:
+                        connection.request('GET', denial)
+                        response = connection.getresponse()
+                        self.assertEqual(response.status, 400)
+                        response.read()
+                    self.assertEqual(control.request('gmail-status')['phase'], 'consent-declined')
+                    self.assertEqual(control.request('messages-professor-check',
+                                                     messages_origin=claim['messages_origin']), {'current': True})
+                    self.assertEqual(control.request('messages-professor-release',
+                                                     messages_origin=claim['messages_origin']), {'released': True})
+                    recovered = control.request('messages-professor-claim', human_confirmed=True)
+                    self.assertEqual(recovered['text'], claim['text'])
+                    self.assertNotEqual(recovered['messages_origin'], claim['messages_origin'])
                 self.assertEqual(control.request('messages-route-pause', human_confirmed=True),
                                  dict(status, phase='opted-out'))
                 process.send_signal(signal.SIGTERM)
