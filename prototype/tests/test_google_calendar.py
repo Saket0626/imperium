@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
-from threading import Event
+from threading import Event, Thread
 import socket
 import unittest
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -84,6 +84,18 @@ class GoogleCalendarTests(unittest.TestCase):
                                 auth_socket=left, auth_epoch='a'*32, workspace_authorization=auth)
         self.addCleanup(app.close)
         self.assertEqual(app.server.native_setup_accounts, ('google-workspace',))
+        from imperium.web import service_url
+        url = urlsplit(service_url(app.server))
+        server = app.server
+        renderer = Thread(target=server.handle_request, daemon=True)
+        renderer.start()
+        with closing(HTTPConnection(url.hostname, url.port, timeout=3)) as connection:
+            connection.request('GET', url.path + ('?' + url.query if url.query else ''))
+            with closing(connection.getresponse()) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn(b'name="imperium-setup-accounts" content="google-workspace"', response.read())
+        renderer.join(3)
+        self.assertFalse(renderer.is_alive())
         client = CanvasAuthControlClient(right, 'a'*32, None, gmail_only=True)
         self.addCleanup(client.close)
         self.assertEqual(client.request('workspace-status')['phase'], 'disconnected')

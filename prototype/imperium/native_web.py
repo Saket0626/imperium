@@ -4116,6 +4116,7 @@ class CanvasAuthControlClient:
         self._sequence,self._generation,self._pending = 0,0,{}
         self._gmail_generation = 0
         self._calendar_generation = 0
+        self._workspace_generation = 0
         self._inbox_generation = 0
         self._inbox_client_id = inbox_client_id
         self._quiescing,self._draining = False,set()
@@ -4150,10 +4151,14 @@ class CanvasAuthControlClient:
                             else:
                                 self._inbox_generation = result['generation']
                                 pending['result'] = result
-                        elif pending['op'] == WORKSPACE_CALENDAR_READ:
-                            if any(result[key] != pending[key] for key in ('generation', 'start', 'end')):
+                        elif pending['op'] in WORKSPACE_OPERATIONS | {WORKSPACE_CALENDAR_READ}:
+                            if (result['generation'] < self._workspace_generation
+                                    or ('generation' in pending and result['generation'] != pending['generation'])
+                                    or (pending['op'] == WORKSPACE_CALENDAR_READ
+                                        and any(result[key] != pending[key] for key in ('start', 'end')))):
                                 pending['fault'] = 'auth-control-stale-result'
                             else:
+                                self._workspace_generation = result['generation']
                                 pending['result'] = result
                         elif pending['op'] in CALENDAR_OPERATIONS:
                             if (result['generation'] < self._calendar_generation or
@@ -4294,6 +4299,8 @@ class CanvasAuthControlClient:
                     pending = dict(event=threading.Event(),op=op,result=None,fault=None)
                     if op in INBOX_OPERATIONS and op != 'inbox-status':
                         pending['generation'] = fields['generation'] + (op in {'inbox-begin', 'inbox-disconnect'})
+                    if op in ('workspace-begin', 'workspace-disconnect'):
+                        pending['generation'] = fields['generation'] + 1
                     if op in ('calendar-read-primary', WORKSPACE_CALENDAR_READ):
                         pending.update({key: fields[key] for key in ('generation', 'start', 'end')})
                         pending['busy_only'] = fields.get('busy_only') is True
