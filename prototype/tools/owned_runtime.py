@@ -363,6 +363,8 @@ class OwnedRuntime:
         self._local_planning_only=False
         self._lease=None;self._journal_active=False
         self._canvas_channel=None;self._auth_cleanup=None
+        self._discord_lock = threading.Lock()
+        self._discord_attempt = None
         self._institution_key = None
         self._institution_reviewed = False
         self._pdf_socket = pdf_socket
@@ -608,6 +610,47 @@ class OwnedRuntime:
             return dict(profile='owned-canvas-institution-choice-v1', institution_key=key)
         finally:
             self._op.release()
+
+    def discord_setup_request(self, operation):
+        """Keep the publisher receipt inside the trusted desktop controller."""
+        with self._discord_lock:
+            with self._lock:
+                generation = self._generation
+                self._require_discord_owner(generation)
+            publisher = _release_discord_oauth_publisher(self.release, self.record_sha)
+            if publisher is None:
+                raise ValueError('Discord publisher is unconfigured')
+            from imperium.discord_install import begin_publisher_setup, retrieve_setup_receipt
+
+            origin, app = publisher['origin'], publisher['application_id']
+            if operation == 'discord-begin':
+                self._discord_attempt = None
+                started = begin_publisher_setup(origin, app, callback_path=publisher['callback_path'])
+                with self._lock:
+                    self._require_discord_owner(generation)
+                    self._discord_attempt = (generation, time.monotonic() + 300, started['receipt'])
+                return {'phase': 'awaiting-consent', 'authorization_url': started['authorization_url']}
+            if operation != 'discord-check':
+                raise ValueError('Discord setup operation')
+            attempt = self._discord_attempt
+            if attempt is None or attempt[0] != generation or time.monotonic() >= attempt[1]:
+                self._discord_attempt = None
+                return {'phase': 'disconnected'}
+            evidence = retrieve_setup_receipt(origin, app, attempt[2])
+            with self._lock:
+                self._require_discord_owner(generation)
+                if time.monotonic() >= attempt[1]:
+                    self._discord_attempt = None
+                    return {'phase': 'disconnected'}
+                if evidence is None:
+                    return {'phase': 'awaiting-consent'}
+                self._discord_attempt = None
+                return {'phase': 'authorized', 'user_id': evidence['user_id']}
+
+    def _require_discord_owner(self, generation):
+        if (generation != self._generation or self._closed or self._poisoned
+                or self._phase != 'running-reported' or self._child is None or self._child.poll() is not None):
+            raise ValueError('Discord setup owner is unavailable')
 
     def canvas_auth_context(self):
         """Public publisher metadata for this live owned child, never a grant."""
@@ -982,6 +1025,7 @@ class OwnedRuntime:
     def stop(self):
         with self._lock:
             self._generation+=1
+            self._discord_attempt = None
             self._institution_key = None
             self._institution_reviewed = False
             if self._cancel is not None:self._cancel.set()

@@ -103,6 +103,33 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _release_discord_install_url(self.release, digest)
 
+    def test_owned_discord_setup_keeps_receipt_private(self):
+        from tools.owned_runtime import OwnedRuntime
+
+        app, user = '123456789012345678', '123456789012345679'
+        publisher = dict(origin='https://publisher.example.test', callback_path='/discord/callback')
+        source_release.build_source_release(self.release, self.config, ORIGIN, self.key,
+                                            discord_application_id=app, discord_oauth_publisher=publisher)
+        digest = hashlib.sha256((self.release/'release.json').read_bytes()).hexdigest()
+        runtime = OwnedRuntime(self.release, digest, self.root/'state')
+        self.addCleanup(runtime.close)
+        runtime.start()
+        receipt = 'r' * 43
+        with patch('imperium.discord_install.begin_publisher_setup',
+                   return_value={'receipt': receipt, 'authorization_url': 'https://discord.com/fixture'}) as begin:
+            self.assertEqual(runtime.discord_setup_request('discord-begin'),
+                             {'phase': 'awaiting-consent', 'authorization_url': 'https://discord.com/fixture'})
+        begin.assert_called_once_with(publisher['origin'], app, callback_path=publisher['callback_path'])
+        with patch('imperium.discord_install.retrieve_setup_receipt',
+                   side_effect=[None, {'application_id': app, 'user_id': user}]) as retrieve:
+            self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'awaiting-consent'})
+            self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'authorized', 'user_id': user})
+            self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
+        self.assertEqual(retrieve.call_count, 2)
+        runtime.stop()
+        with self.assertRaises(ValueError):
+            runtime.discord_setup_request('discord-check')
+
     def test_later_development_edits_do_not_change_or_break_snapshot(self):
         source=self.copied_source()
         with patch.object(native_setup,'PROTOTYPE',source):v=self.build()

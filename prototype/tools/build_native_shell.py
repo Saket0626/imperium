@@ -6,7 +6,7 @@ Same-user post-check substitution remains outside this cooperating-host contract
 import hashlib,json,os,plistlib,re,stat,subprocess
 from pathlib import Path
 from imperium.source_release import CALENDAR_PYTHON_FILE, CATALOG_PYTHON_FILE, INBOX_PYTHON_FILE, SYLLABUS_FILE_PYTHON, PYTHON_FILES
-from .owned_runtime import verified_launcher,_canonical_directory,_release_pdf_channel,_release_reviewed_planning_catalog,_release_discord_install_url
+from .owned_runtime import verified_launcher,_canonical_directory,_release_pdf_channel,_release_reviewed_planning_catalog,_release_discord_install_url,_release_discord_oauth_publisher
 
 ROOT=Path(__file__).resolve().parents[1]
 CONTROLLER_FILES=tuple('imperium/'+name for name in PYTHON_FILES + (CALENDAR_PYTHON_FILE, INBOX_PYTHON_FILE, CATALOG_PYTHON_FILE, SYLLABUS_FILE_PYTHON))+('tools/owned_runtime.py', 'tools/runtime_control.py', 'tools/owned_state.py', 'tools/state_acquisition_profiles.py', 'tools/state_authority.py', 'tools/state_canvas_history.py', 'tools/state_compatibility.py', 'tools/state_fixture_acquisitions.py', 'tools/state_history_pair.py', 'tools/state_local_notes.py', 'tools/state_memory_only.py', 'tools/state_obligation_contexts.py', 'tools/state_obligation_rows.py', 'tools/state_obligation_sources.py', 'tools/state_population.py', 'tools/state_preferences.py', 'tools/state_profile_history.py', 'tools/state_provider_receipts.py', 'tools/state_quarantine_closed.py', 'tools/state_quarantine_pair.py', 'tools/state_retained_content.py', 'tools/state_rows.py', 'tools/state_schema.py', 'tools/state_selected_history.py', 'tools/state_task_history.py', 'tools/state_preflight.py', 'evidence/state-schema-catalog-canvas-auth-v639.json', 'evidence/canvas-auth-v6-payload-policy.json', 'evidence/canvas-assignment-native-retention-payload-policy.json')
@@ -69,7 +69,10 @@ def build(destination,release,record_sha,state,source_pins, *, canvas_signing=No
     planning_files = REVIEWED_PLANNING_FILES if reviewed_planning else ()
     if reviewed_planning:
         signing_flags.append("-DIMPERIUM_REVIEWED_PLANNING")
-    sources=SOURCE_FILES+planning_files+tuple('native_app/'+name for name in pdf_files)
+    destination,release,state=map(Path,(destination,release,state))
+    verified_launcher(release,record_sha)
+    discord_files = ('imperium/discord_install.py',) if _release_discord_oauth_publisher(release, record_sha) else ()
+    sources=SOURCE_FILES+discord_files+planning_files+tuple('native_app/'+name for name in pdf_files)
     # The caller supplies independently reviewed pins; there is no current-tree/default pin generator.
     if (type(source_pins) is not dict or set(source_pins)!=set(sources)
             or any(type(v) is not str or re.fullmatch('[0-9a-f]{64}',v) is None for v in source_pins.values())):raise ValueError()
@@ -87,8 +90,6 @@ def build(destination,release,record_sha,state,source_pins, *, canvas_signing=No
     if mismatched:
         names = ", ".join(sorted(mismatched))
         raise ValueError(f"{len(mismatched)} native package inputs differ from their reviewed pins: {names}")
-    destination,release,state=map(Path,(destination,release,state))
-    verified_launcher(release,record_sha)
     discord_url = _release_discord_install_url(release, record_sha)
     if discord_url is not None:
         signing_flags.append(f'-DIMPERIUM_DISCORD_INSTALL_URL="{discord_url}"')
@@ -103,7 +104,7 @@ def build(destination,release,record_sha,state,source_pins, *, canvas_signing=No
     resources=destination/'Contents/Resources';mac=destination/'Contents/MacOS'
     for directory in [destination/'Contents',resources,mac,resources/'controller',resources/'controller/imperium',resources/'controller/tools',resources/'controller/evidence']:directory.mkdir(mode=0o700)
     hashes={}
-    for name in CONTROLLER_FILES + planning_files:
+    for name in CONTROLLER_FILES + discord_files + planning_files:
         _write(resources/'controller'/name,data[name]);hashes[name]=pins[name]
     bootstrap=data['native_app/bootstrap.py'];_write(resources/'bootstrap.py',bootstrap)
     native=resources/'build-source.m';_write(native,data['native_app/ImperiumShell.m'])
