@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import date
 from typing import Callable
 import hashlib
 import json
@@ -24,6 +25,12 @@ _PROFESSOR_OUTCOME_TEXT = {
     "gmail-refused": "Gmail refused the approved email.",
     "outcome-unknown": "The Gmail outcome is uncertain. Check Sent before trying again.",
 }
+_CALENDAR_REQUEST = re.compile(
+    r"(?:(?:show|read|check) (?:my )?google calendar|what(?:['’]s| is) on my google calendar)"
+    r"(?: (?:on |for )?([0-9]{4}-[0-9]{2}-[0-9]{2}))?[.!?]?",
+    re.IGNORECASE,
+)
+
 _PROFESSOR_REQUEST = re.compile(
     r"^(?:(?:please|(?:can|could|would|will) you(?: please)?)\s+)?"
     r"(?:(?:email|send (?:an )?email to|(?:draft|write) (?:an )?email (?:to|for)) "
@@ -124,6 +131,7 @@ class MessagesConversation:
         self._closed = threading.Event()
         self._unrecorded_opt_out = threading.Event()
         self._grant = None
+        self._calendar_request = None
         self._professor_review = None
         self._professor_token = None
         self._route_key = messages_route_digest(route)
@@ -280,6 +288,7 @@ class MessagesConversation:
             self._companion.clear()
             return "receipt-unavailable"
         self._unrecorded_opt_out.clear()
+        self._calendar_request = None
         self._companion.clear()
         return "opted-out"
 
@@ -303,6 +312,7 @@ class MessagesConversation:
             self._companion.clear()
             return False
         self._unrecorded_opt_out.clear()
+        self._calendar_request = None
         self._companion.clear()
         return True
 
@@ -527,6 +537,15 @@ class MessagesConversation:
         self._professor_token = token
         return MessagesProfessorReview(event, token, lambda: self.professor_origin_current(token))
 
+    def pending_calendar_request(self):
+        """Return only the requested read window to the trusted local owner."""
+        with self._turn:
+            pending = self._calendar_request
+            if pending is None or self._current_grant() != pending[1]:
+                self._calendar_request = None
+                return {"status": "unavailable"}
+            return {"status": "review-available", "day": pending[0]}
+
     def receive_from_transport(self, ingress):
         """Report whether the owner should redeliver the exact verified event.
 
@@ -564,6 +583,7 @@ class MessagesConversation:
                 self._grant = None
                 return "refused"
             if grant != self._grant:
+                self._calendar_request = None
                 self._companion.clear()
                 self._retire_professor_review()
                 self._grant = grant
@@ -573,13 +593,26 @@ class MessagesConversation:
                 return "receipt-unavailable"
             if existing and existing != "retry-claimed":
                 return existing
+            calendar = _CALENDAR_REQUEST.fullmatch(event.text.strip())
+            day = calendar[1] if calendar else None
+            if day is not None:
+                try:
+                    date.fromisoformat(day)
+                except ValueError:
+                    calendar = None
+            if calendar:
+                self._calendar_request = None
             professor = _PROFESSOR_REQUEST.match(event.text.strip()) is not None
             if professor:
                 self._retire_professor_review()
             try:
-                reply = ("I can start a professor email review from this request. "
-                         "Canvas access and any Gmail send require separate approval."
-                         if professor else self._companion.answer(event.text)["reply"])
+                if calendar:
+                    reply = "Open Imperium to review this Google Calendar read. Calendar details stay in the local review."
+                elif professor:
+                    reply = ("I can start a professor email review from this request. "
+                             "Canvas access and any Gmail send require separate approval.")
+                else:
+                    reply = self._companion.answer(event.text)["reply"]
             except Exception as error:
                 still_authorized = self._current_grant() == grant
                 if (still_authorized and type(error) is RuntimeFault
@@ -606,6 +639,9 @@ class MessagesConversation:
                     return self._finish(event, "refused")
                 return result
             disposition = self._finish(event, "accepted")
-            if professor and disposition == "accepted":
-                self._professor_review = (event, grant)
+            if disposition == "accepted":
+                if calendar:
+                    self._calendar_request = (day, grant)
+                if professor:
+                    self._professor_review = (event, grant)
             return disposition

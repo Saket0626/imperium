@@ -1245,6 +1245,10 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
         return keys(result,@[@"status"]) && [@[@"applied",@"duplicate-applied",@"refused",@"stale-record",
             @"not-dispatched",@"outcome-unknown",@"duplicate-outcome-unknown",@"decision-conflict",
             @"receipt-unavailable"] containsObject:result[@"status"] ?: @""];
+    if ([op isEqual:@"messages-calendar-request"])
+        return (keys(result,@[@"status"]) && [result[@"status"] isEqual:@"unavailable"]) ||
+            (keys(result,@[@"status",@"day"]) && [result[@"status"] isEqual:@"review-available"] &&
+                (result[@"day"]==NSNull.null || canvasPattern(result[@"day"],@"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z",10)));
     if ([@[@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
         NSMutableDictionary *route=[result mutableCopy];
         id reply=route[@"latest_reply"];
@@ -2694,7 +2698,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [@[@"check",@"release"] containsObject:body[@"messages_professor"] ?: @""] &&
         canvasPattern(body[@"messages_origin"],@"\\A[a-f0-9]{32}\\z",32);
     BOOL messagesRoute=keys(body,@[@"messages_route"]) &&
-        [@[@"status",@"manage",@"pause"] containsObject:body[@"messages_route"] ?: @""];
+        [@[@"status",@"manage",@"pause",@"calendar-review"] containsObject:body[@"messages_route"] ?: @""];
     BOOL leadReview=keys(body,@[@"lead_review"]) && [body[@"lead_review"] isEqual:@"open"];
     if (messagesClaim || messagesCheck || messagesRoute || leadReview) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
@@ -4528,7 +4532,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if ([op isEqual:@"messages-professor-claim"] ||
             ([op isEqual:@"context"] && (self.messagesProfessorClaimPending || self.messagesProfessorCheckToken ||
                                         self.messagesRouteAction)) ||
-            [@[@"messages-professor-check",@"messages-professor-release",@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
+            [@[@"messages-professor-check",@"messages-professor-release",@"messages-route-status",@"messages-route-resume",@"messages-route-pause",@"messages-calendar-request"] containsObject:op ?: @""]) {
             [self canvasSettled:@"No Apple Messages professor request is available to review."];return;
         }
         if (canvasStorageOperation(op)) {
@@ -4556,6 +4560,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if(packet[@"reason"]!=NSNull.null || !canvasResult(result,op,self.canvasPublisher)){[self unavailable];return;}
     if ([op isEqual:@"lead-review-status"]) { [self presentLeadReview:result];return; }
     if ([op isEqual:@"lead-review-confirm"]) { [self settleLeadReview:result];return; }
+    if ([op isEqual:@"messages-calendar-request"]) {
+        PageReply *pending=self.canvasPageReply;
+        self.canvasPageReply=nil;
+        [self settleIndependentAccountStatus:@"" result:nil];
+        [pending resolve:result];
+        return;
+    }
     if ([@[@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
         [self presentMessagesRoute:result operation:op];return;
     }
@@ -4614,7 +4625,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self sendCanvas:@"lead-review-status" fields:@{}];return;
         }
         if (self.messagesRouteAction && self.canvasPageReply) {
-            if ([self.messagesRouteAction isEqual:@"pause"])
+            if ([self.messagesRouteAction isEqual:@"calendar-review"])
+                [self sendCanvas:@"messages-calendar-request" fields:@{}];
+            else if ([self.messagesRouteAction isEqual:@"pause"])
                 [self sendCanvas:@"messages-route-pause" fields:@{@"human_confirmed":@YES}];
             else [self sendCanvas:@"messages-route-status" fields:@{}];
             return;

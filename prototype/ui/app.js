@@ -1140,6 +1140,11 @@ updateCompanionControls();
 const hasNativeAccountSetup = Boolean(canvasAssignmentBridge());
 const setupAccounts = (document.querySelector('meta[name="imperium-setup-accounts"]')?.content || "").split(" ");
 const canSetUpCanvas = setupAccounts.includes("canvas");
+const messagesCalendarButton = document.querySelector("#chat-messages-calendar");
+if (messagesCalendarButton) {
+  messagesCalendarButton.hidden = !(hasNativeAccountSetup && setupAccounts.includes("messages-calendar"));
+  if (!messagesCalendarButton.hidden) messagesCalendarButton.addEventListener("click", reviewMessagesCalendarRequest);
+}
 const messagesProfessorButton = document.querySelector("#chat-messages-professor");
 if (messagesProfessorButton) {
   messagesProfessorButton.hidden = !(hasNativeAccountSetup && canSetUpCanvas && setupAccounts.includes("messages-professor"));
@@ -8563,6 +8568,52 @@ async function matchesCurrentProfessorOrigin(origin, current) {
     messages_professor: "check", messages_origin: origin.messagesOrigin,
   });
   return current() && result?.current === true;
+}
+
+async function reviewMessagesCalendarRequest() {
+  if (chatBusy || messagesCalendarButton.disabled || !canSetUpGoogleCalendar) return;
+  const bridge = canvasAssignmentBridge();
+  if (!bridge) return;
+  const ticket = chatTicket, revision = composerRevision;
+  const current = () => ticket === chatTicket && revision === composerRevision && !chatBusy;
+  messagesCalendarButton.disabled = true;
+  try {
+    const request = {messages_route: "calendar-review"};
+    const result = await bridge.postMessage(request);
+    if (!current()) return;
+    if (result?.status !== "review-available" ||
+        (result.day !== null && resolveGoogleCalendarDay(result.day) !== result.day)) {
+      addNote("No current Messages Calendar request is available to review.");
+      return;
+    }
+    const entry = addEntry("chat-assistant", "Messages Calendar request",
+      result.day === null ? "Review the next 24 hours on your primary calendar." :
+        "Review your primary calendar for " + result.day + ".", "");
+    const read = document.createElement("button");
+    read.type = "button";
+    read.textContent = "Review Calendar read";
+    read.addEventListener("click", async () => {
+      if (!current() || read.disabled) return;
+      read.disabled = true;
+      try {
+        const latest = await bridge.postMessage(request);
+        if (!current()) return;
+        if (latest?.status !== "review-available" || latest.day !== result.day) {
+          addNote("The Messages Calendar request changed. Review the current request again.");
+          return;
+        }
+        await googleCalendarFromChat(result.day === null ? "read" : "read-day", null, result.day,
+          () => ticket === chatTicket && revision === composerRevision);
+      } catch {
+        if (current()) addNote("The Messages Calendar request could not be checked.");
+      }
+    });
+    entry.append(read);
+  } catch {
+    if (current()) addNote("The Messages Calendar request could not be checked.");
+  } finally {
+    messagesCalendarButton.disabled = false;
+  }
 }
 
 async function reviewMessagesProfessorRequest() {

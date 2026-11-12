@@ -49,6 +49,7 @@ class PairedApplication:
         if gmail_protected_lease is not None and (auth_socket is None or gmail_client_id is None
                                                  or not callable(gmail_protected_lease)):
             raise RuntimeFault('native-auth-configuration')
+        messages_calendar_request = None
         configured_messages = any(value is not None for value in (
             messages_conversation, messages_route, messages_factory,
         ))
@@ -130,6 +131,8 @@ class PairedApplication:
                     messages_conversation.route_status, messages_conversation.resume_after_opt_out,
                     messages_conversation.pause_route,
                 )
+                if calendar_client_id is not None:
+                    messages_calendar_request = messages_conversation.pending_calendar_request
                 if canvas_client is not None and gmail_client_id is not None:
                     messages_origin_current = messages_conversation.professor_origin_current
                     messages_professor_claim = messages_conversation.claim_pending_professor_review
@@ -145,6 +148,7 @@ class PairedApplication:
                 ('sms', texting_channel is not None and texting_channel.supports_phone_link),
                 ('messages-professor', messages_professor_claim is not None),
                 ('messages-route', messages_route_control is not None),
+                ('messages-calendar', messages_calendar_request is not None),
                 ('lead-review', lead_review_control is not None)) if enabled)
             if auth_socket is not None:
                 self.auth_control = CanvasAuthControlService(auth_socket,auth_epoch,canvas_client,broker=self.server.broker,
@@ -154,7 +158,8 @@ class PairedApplication:
                     texting_channel=texting_channel, messages_origin_current=messages_origin_current,
                     messages_professor_claim=messages_professor_claim, messages_professor_outcome=messages_professor_outcome,
                     messages_route_control=messages_route_control, lead_review_control=lead_review_control,
-                    messages_professor_release=messages_professor_release)
+                    messages_professor_release=messages_professor_release,
+                    messages_calendar_request=messages_calendar_request)
                 self._unadopted_auth_socket = None
                 self.server.canvas_auth = self.auth_control._auth
                 self.server.canvas_assignment_store = self.auth_control._assignment_store
@@ -788,7 +793,7 @@ GMAIL_CONNECTION_OPERATIONS = frozenset(('gmail-status', 'gmail-begin', 'gmail-d
 GMAIL_PROTECTED_OPERATIONS = frozenset(('gmail-retain-sender', 'gmail-resume-sender', 'gmail-forget-sender'))
 GMAIL_STORAGE_STATUS = 'gmail-storage-status'
 LEAD_REVIEW_OPERATIONS = frozenset(('lead-review-status', 'lead-review-confirm'))
-MESSAGES_ROUTE_OPERATIONS = frozenset(('messages-route-status', 'messages-route-resume', 'messages-route-pause'))
+MESSAGES_ROUTE_OPERATIONS = frozenset(('messages-route-status', 'messages-route-resume', 'messages-route-pause', 'messages-calendar-request'))
 GMAIL_REVIEW_OPERATIONS = frozenset(('gmail-review', 'gmail-send', 'gmail-cancel', 'gmail-recorded-outcome'))
 GMAIL_CONTROL_OPERATIONS = (GMAIL_CONNECTION_OPERATIONS | GMAIL_REVIEW_OPERATIONS |
                            GMAIL_PROTECTED_OPERATIONS | {GMAIL_STORAGE_STATUS})
@@ -1277,7 +1282,7 @@ def _control_request(value, epoch, *, calendar_available=True):
         if type(value.get('human_confirmed')) is not bool:
             raise ValueError()
         _lead_review(value.get('review'))
-    elif op == 'messages-route-status':
+    elif op in ('messages-route-status', 'messages-calendar-request'):
         pass
     elif op == 'messages-route-pause':
         fields.add('human_confirmed')
@@ -1724,6 +1729,15 @@ def _control_result(value, op, client):
                 'applied', 'duplicate-applied', 'refused', 'stale-record', 'not-dispatched',
                 'outcome-unknown', 'duplicate-outcome-unknown', 'decision-conflict', 'receipt-unavailable'):
             raise ValueError()
+        return value
+    if op == 'messages-calendar-request':
+        if value == {'status': 'unavailable'}:
+            return value
+        if set(value) != {'status', 'day'} or value['status'] != 'review-available':
+            raise ValueError()
+        if value['day'] is not None:
+            from .planning_time import parse_date
+            parse_date(value['day'])
         return value
     if op in MESSAGES_ROUTE_OPERATIONS:
         phase = value.get('phase')
@@ -2308,7 +2322,7 @@ class CanvasAuthControlService:
                  gmail_protected_lease=None, calendar_client_id=None, _calendar_factory=None, inbox_client_id=None, _inbox_factory=None,
                  pdf_lease=None, planning_agent=None, texting_channel=None, messages_origin_current=None,
                  messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None,
-                 messages_professor_release=None):
+                 messages_professor_release=None, messages_calendar_request=None):
         _control_socket(sock,epoch,client, gmail_only=gmail_client_id is not None or calendar_client_id is not None or inbox_client_id is not None or texting_channel is not None
                         or messages_route_control is not None or lead_review_control is not None)
         self._socket,self._epoch,self._client = sock,epoch,client
@@ -2362,6 +2376,7 @@ class CanvasAuthControlService:
         self._messages_origin_current = messages_origin_current
         self._messages_professor_claim = messages_professor_claim
         self._messages_professor_release = messages_professor_release
+        self._messages_calendar_request = messages_calendar_request
         self._messages_professor_outcome = messages_professor_outcome
         self._messages_route_control = messages_route_control
         self._lead_review_control = lead_review_control
@@ -3321,6 +3336,16 @@ class CanvasAuthControlService:
                         else:
                             result = {'status': confirm(review, human_confirmed=request['human_confirmed'])}
                         _control_result(result, op, self._client)
+                    except Exception:
+                        self._reply(request, reason='operation-refused')
+                    else:
+                        self._reply(request, result)
+                    continue
+                if op == 'messages-calendar-request':
+                    try:
+                        if busy or self._auth_quiesced or self._messages_calendar_request is None:
+                            raise ValueError()
+                        result = _control_result(self._messages_calendar_request(), op, self._client)
                     except Exception:
                         self._reply(request, reason='operation-refused')
                     else:

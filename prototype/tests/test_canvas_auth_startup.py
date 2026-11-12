@@ -360,6 +360,42 @@ raise SystemExit(main(messages_factory=factory, messages_route=route))
         self.assertFalse(workers[0].bound_to(route, state))
         self.assertFalse((config / 'connection.json').exists())
 
+    def test_owned_messages_calendar_request_exposes_only_window(self):
+        from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
+
+        a, b = self.pair()
+        state, config = self.root / 'state', self.root / 'config'
+        route = MessagesRoute('assistant', 'thread', 'participant')
+        event = MessagesEvent(route, 'calendar', 'Show my Google Calendar on 2030-12-03.')
+        replies = []
+
+        def factory(workspace, runtime):
+            def submit(_route, _grant, _event, text, authorize):
+                if not authorize():
+                    return False
+                replies.append(text)
+                return True
+            return MessagesConversation(workspace / 'messages.sqlite', route, runtime,
+                                        verify={'proof': event}.get, authorized=lambda _: 'grant', submit=submit)
+
+        app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
+                                calendar_client_id='test-calendar.apps.googleusercontent.com',
+                                messages_factory=factory, messages_route=route)
+        self.addCleanup(app.close)
+        self.assertIn('messages-calendar', app.server.native_setup_accounts)
+        channel = CanvasAuthControlClient(b, EPOCH, None, gmail_only=True)
+        self.addCleanup(channel.close)
+        self.assertEqual(app._messages_conversation.receive(event), 'refused')
+        self.assertEqual(app._messages_conversation.receive('proof'), 'accepted')
+        self.assertEqual(channel.request('messages-calendar-request'),
+                         {'status': 'review-available', 'day': '2030-12-03'})
+        self.assertEqual(channel.request('calendar-status')['phase'], 'disconnected')
+        self.assertEqual(replies, [
+            'Open Imperium to review this Google Calendar read. Calendar details stay in the local review.',
+        ])
+        channel.request('messages-route-pause', human_confirmed=True)
+        self.assertEqual(channel.request('messages-calendar-request'), {'status': 'unavailable'})
+
     def test_partial_constructor_config_does_not_claim_fd_or_create_state(self):
         a,b=self.pair();state=self.root/'state';config=self.root/'config'
         with self.assertRaises(Exception):PairedApplication(str(state),0,'b'*32,str(config),auth_socket=a)
