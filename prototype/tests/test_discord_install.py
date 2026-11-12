@@ -429,6 +429,11 @@ class DiscordOAuthTests(unittest.TestCase):
             status, body = request('/discord/setup/receipt', receipt=setup['receipt'])
             self.assertEqual((status, json.loads(body)), (200, {'application_id': app, 'user_id': user}))
             self.assertEqual(request('/discord/setup/receipt', receipt=setup['receipt'])[0], 404)
+        abandoned, unaffected = begin(), begin()
+        self.assertEqual(request('/discord/setup/cancel', receipt=abandoned['receipt'])[0], 200)
+        self.assertEqual(callback(abandoned, '123456789012345679'), 404)
+        self.assertEqual(request('/discord/setup/receipt', receipt=abandoned['receipt'])[0], 404)
+        self.assertEqual(callback(unaffected, '123456789012345680'), 200)
         expired = begin()
         now[0] += 300
         self.assertEqual(callback(expired, '123456789012345679'), 404)
@@ -613,6 +618,18 @@ class DiscordOAuthTests(unittest.TestCase):
                                          {'phase': 'authorized', 'user_id': user})
                         self.assertEqual(runtime.discord_setup_request('discord-check'),
                                          {'phase': 'disconnected'})
+                        canceled = runtime.discord_setup_request('discord-begin')
+                        state = parse_qs(urlsplit(canceled['authorization_url']).query)['state'][0]
+                        self.assertEqual(runtime.discord_setup_request('discord-cancel'), {'phase': 'canceled'})
+                        query = urlencode(dict(state=state, iss='https://discord.com', code='synthetic-code'))
+                        browser = connect('127.0.0.1', server.server_port, timeout=3)
+                        try:
+                            browser.request('GET', path + '?' + query)
+                            response = browser.getresponse()
+                            self.assertEqual(response.status, 404)
+                            response.read()
+                        finally:
+                            browser.close()
                         declined = runtime.discord_setup_request('discord-begin')
                         state = parse_qs(urlsplit(declined['authorization_url']).query)['state'][0]
                         query = urlencode(dict(state=state, iss='https://discord.com', error='access_denied',

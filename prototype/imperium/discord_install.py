@@ -44,7 +44,7 @@ def review_discord_publisher(value, application_id):
     origin, path = value['origin'], value['callback_path']
     if (not re.fullmatch(r'https://[a-z0-9.-]+(?::[0-9]{1,5})?', origin)
             or not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+', path)
-            or path in ('/discord/setup/begin', '/discord/setup/receipt')):
+            or path in ('/discord/setup/begin', '/discord/setup/receipt', '/discord/setup/cancel')):
         raise ValueError('Discord publisher destination')
     parsed = urlsplit(origin)
     if parsed.port == 0 or not parsed.hostname:
@@ -459,12 +459,21 @@ def retrieve_setup_receipt(publisher_origin, application_id, receipt, *, connect
     return evidence
 
 
+def cancel_publisher_setup(publisher_origin, receipt, *, connect=None):
+    """Retire an OAuth attempt at its publisher using the desktop receipt."""
+    if not _setup_token(receipt):
+        raise ValueError('Discord receipt configuration')
+    result = _publisher_post(publisher_origin, '/discord/setup/cancel',
+                             expected_status=200, connect=connect, receipt=receipt)
+    return result == {'phase': 'canceled'}
+
+
 class DiscordSetupPublisher:
     """Route independent desktop attempts behind a publisher HTTPS service."""
 
     def __init__(self, make_connection, callback_path, *, clock=time.monotonic):
         if (not callable(make_connection) or not callback_path.startswith('/')
-                or callback_path in ('/discord/setup/begin', '/discord/setup/receipt')):
+                or callback_path in ('/discord/setup/begin', '/discord/setup/receipt', '/discord/setup/cancel')):
             raise ValueError('Discord setup publisher configuration')
         self._make_connection = make_connection
         self._callback_path = callback_path
@@ -503,6 +512,17 @@ class DiscordSetupPublisher:
                     if state == query.get('state'):
                         handler = connection.callback_handler(lambda _: None)
                         break
+            elif method == 'POST' and path == '/discord/setup/cancel':
+                if (raw or environ.get('CONTENT_LENGTH') not in ('', '0', None)
+                        or environ.get('HTTP_TRANSFER_ENCODING')):
+                    status = '400 Bad Request'
+                else:
+                    header = environ.get('HTTP_AUTHORIZATION', '')
+                    receipt = header.removeprefix('Bearer ') if header.startswith('Bearer ') else ''
+                    attempt = self._attempts.pop(receipt, None) if _setup_token(receipt) else None
+                    if attempt is not None:
+                        attempt[2].cancel()
+                        status, result = '200 OK', {'phase': 'canceled'}
             elif method == 'POST' and path == '/discord/setup/receipt':
                 header = environ.get('HTTP_AUTHORIZATION', '')
                 attempt = self._attempts.get(header.removeprefix('Bearer ')) if header.startswith('Bearer ') else None

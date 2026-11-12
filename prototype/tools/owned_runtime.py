@@ -620,12 +620,17 @@ class OwnedRuntime:
             publisher = _release_discord_oauth_publisher(self.release, self.record_sha)
             if publisher is None:
                 raise ValueError('Discord publisher is unconfigured')
-            from imperium.discord_install import begin_publisher_setup, retrieve_setup_receipt
+            from imperium.discord_install import begin_publisher_setup, cancel_publisher_setup, retrieve_setup_receipt
 
             if operation == 'discord-cancel':
                 with self._lock:
                     self._require_discord_owner(generation)
-                    self._discord_attempt = None
+                    attempt, self._discord_attempt = self._discord_attempt, None
+                if attempt is not None and attempt[0] == generation and time.monotonic() < attempt[1]:
+                    try:
+                        cancel_publisher_setup(publisher['origin'], attempt[2])
+                    except ValueError:
+                        pass  # Local cancellation remains effective if the publisher is unavailable.
                 return {'phase': 'canceled'}
             origin, app = publisher['origin'], publisher['application_id']
             if operation == 'discord-begin':

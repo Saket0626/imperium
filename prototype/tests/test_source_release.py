@@ -129,7 +129,9 @@ class ReleaseTests(unittest.TestCase):
         with patch('imperium.discord_install.begin_publisher_setup',
                    return_value={'receipt': receipt, 'authorization_url': 'https://discord.com/fixture'}):
             runtime.discord_setup_request('discord-begin')
-        self.assertEqual(runtime.discord_setup_request('discord-cancel'), {'phase': 'canceled'})
+        with patch('imperium.discord_install.cancel_publisher_setup', side_effect=ValueError) as cancel:
+            self.assertEqual(runtime.discord_setup_request('discord-cancel'), {'phase': 'canceled'})
+        cancel.assert_called_once_with(publisher['origin'], receipt)
         with patch('imperium.discord_install.retrieve_setup_receipt') as redeem:
             self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
         redeem.assert_not_called()
