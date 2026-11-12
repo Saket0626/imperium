@@ -80,6 +80,40 @@ class MessagesVoiceHandoff:
 
 
 @dataclass(frozen=True)
+class MessagesVoiceConfig:
+    route: VoiceRoute
+    verify: Callable
+    authorize_call: Callable
+    authorize_handoff: Callable
+    fallback: Callable
+    submit: Callable
+    stop_through: Callable
+    clock: Callable
+
+    def __post_init__(self):
+        if type(self.route) is not VoiceRoute:
+            raise ValueError("invalid Messages voice route")
+        identifiers = (self.route.account, self.route.caller, self.route.profile)
+        if self.route.business is not None:
+            identifiers += (self.route.business,)
+        if (not all(type(value) is str and _ID.fullmatch(value) for value in identifiers)
+                or not all(map(callable, (self.verify, self.authorize_call, self.authorize_handoff,
+                                         self.fallback, self.submit, self.stop_through, self.clock)))):
+            raise ValueError("invalid Messages voice configuration")
+
+    def open(self, workspace, messages_route, messages, speech):
+        if not messages.matches_voice_scope(messages_route, (self.route.profile, self.route.business)):
+            raise ValueError("Messages voice scope mismatch")
+        handler = MessagesVoiceHandoff(
+            voice_route=self.route, messages_route=messages_route, messages=messages,
+            authorized=self.authorize_handoff, fallback=self.fallback)
+        media = RenderedVoiceDelivery(sessions={self.route: speech}, submit=self.submit,
+                                      stop_through=self.stop_through)
+        return VoiceCalls(workspace / "messages-voice.sqlite", verify=self.verify, authorized=self.authorize_call,
+                          handlers={self.route: handler}, media=media, clock=self.clock)
+
+
+@dataclass(frozen=True)
 class VoiceMedia:
     route: VoiceRoute
     call: str
@@ -148,6 +182,13 @@ class VoiceCalls:
                 db.execute("ALTER TABLE voice_calls ADD COLUMN expires INTEGER")
             db.execute("CREATE TABLE IF NOT EXISTS voice_cleanup (singleton INTEGER PRIMARY KEY, watermark INTEGER)")
         self._lock = Lock()
+        self._closed = False
+
+    def close(self):
+        """Retire admission and pending submission authority for this worker."""
+        with self._lock:
+            self._closed = True
+            self._calls.clear()
 
     @staticmethod
     def _digest(*parts):
@@ -236,6 +277,8 @@ class VoiceCalls:
                  if event.kind != "hangup" else None)
         try:
             with self._lock:
+                if self._closed:
+                    return "refused"
                 self._calls = {identifier: active for identifier, active in self._calls.items()
                                if active.expires > now}
                 call = self._calls.get(key)

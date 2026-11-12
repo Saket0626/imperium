@@ -30,12 +30,13 @@ class PairedApplication:
                  gmail_client_id=None, protected_lease=None, gmail_protected_lease=None, calendar_client_id=None,
                  inbox_client_id=None, pdf_socket=None, texting_channel=None, messages_origin_current=None,
                  messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None,
-                 messages_conversation=None, messages_route=None, messages_factory=None, messages_professor_release=None):
+                 messages_conversation=None, messages_route=None, messages_factory=None, messages_professor_release=None,
+                 voice_handoff=None):
         self.publication = self.service = self.server = self.auth_control = None
         self.auth_cleanup = None
         self._unadopted_auth_socket = None
         self._pdf_lease = None
-        self._messages_conversation = None
+        self._messages_conversation = self._voice_worker = self._voice_speech = None
         if pdf_socket is not None:
             if auth_socket is None or canvas_client is None:raise RuntimeFault("native-pdf-configuration")
         if not Path(state).is_absolute() or '..' in Path(state).parts:
@@ -67,6 +68,13 @@ class PairedApplication:
                         messages_origin_current, messages_professor_claim,
                         messages_professor_outcome, messages_route_control, messages_professor_release,
                     ))):
+                raise RuntimeFault('native-auth-configuration')
+        if voice_handoff is not None:
+            from .voice_calls import MessagesVoiceConfig
+            if not configured_messages or type(voice_handoff) is not MessagesVoiceConfig:
+                raise RuntimeFault('native-auth-configuration')
+            if (messages_conversation is not None and not messages_conversation.matches_voice_scope(
+                    messages_route, (voice_handoff.route.profile, voice_handoff.route.business))):
                 raise RuntimeFault('native-auth-configuration')
         if messages_origin_current is not None and (auth_socket is None or canvas_client is None
                                                     or not callable(messages_origin_current)):
@@ -128,6 +136,14 @@ class PairedApplication:
                             messages_conversation.close()
                         raise RuntimeFault('native-auth-configuration')
                     self._messages_conversation = messages_conversation
+                if voice_handoff is not None:
+                    from .speech_session import SpeechSession
+                    self._voice_speech = SpeechSession()
+                    try:
+                        self._voice_worker = voice_handoff.open(
+                            Path(state), messages_route, messages_conversation, self._voice_speech)
+                    except (ValueError, OSError) as error:
+                        raise RuntimeFault('native-auth-configuration') from error
                 messages_route_control = (
                     messages_conversation.route_status, messages_conversation.resume_after_opt_out,
                     messages_conversation.pause_route,
@@ -171,7 +187,17 @@ class PairedApplication:
             self.close()
             raise
 
+    def receive_voice(self, ingress):
+        worker = self._voice_worker
+        return worker.receive(ingress) if worker is not None else "refused"
+
     def close(self):
+        if self._voice_worker is not None:
+            self._voice_worker.close()
+            self._voice_worker = None
+        if self._voice_speech is not None:
+            self._voice_speech.close()
+            self._voice_speech = None
         if self._messages_conversation is not None:
             self._messages_conversation.close()
             self._messages_conversation = None

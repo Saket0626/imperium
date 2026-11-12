@@ -28,6 +28,12 @@ audio through the exact call and turn sequence while preserving newer
 audio. An authenticated hang-up closes the local call before requesting
 media stop. The live media adapter remains pending.
 
+The development paired application can opt into a Messages-to-voice handoff
+using an explicit voice configuration. The owner supplies call verification,
+call and handoff authorization, and audio transport. The paired worker
+uses a dedicated local speech session and checks both routes again before
+submission. Ordinary launches leave voice ingress disabled.
+
 ## Apple Messages conversation
 
 Apple Messages is the intended conversation surface. The local companion

@@ -239,6 +239,7 @@ class StartupTests(unittest.TestCase):
                                 messages_conversation=worker, messages_route=route)
         self.addCleanup(app.close)
         self.assertEqual(app.server.native_setup_accounts, ('messages-route',))
+        self.assertEqual(app.receive_voice('unconfigured'), 'refused')
         channel = CanvasAuthControlClient(b, EPOCH, None, gmail_only=True)
         self.addCleanup(channel.close)
         self.assertEqual(worker.receive(event), 'refused')
@@ -248,6 +249,87 @@ class StartupTests(unittest.TestCase):
             channel.request('messages-professor-claim', human_confirmed=True)
         self.assertEqual(channel.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
         self.assertEqual(worker.receive('verified'), 'refused')
+
+    def test_owned_messages_voice_handoff_renders_only_current_scoped_task(self):
+        from dataclasses import replace
+        from datetime import datetime, timedelta, timezone
+        from io import BytesIO
+        import wave
+        from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
+        from imperium.voice_calls import MessagesVoiceConfig, VoiceEvent, VoiceGrant, VoiceMedia, VoiceRoute
+
+        a, _ = self.pair()
+        state, config = self.root / 'state', self.root / 'config'
+        source = MessagesRoute('assistant', 'thread', 'participant')
+        destination = VoiceRoute('voice-account', 'caller', 'personal')
+        now = datetime.now(timezone.utc)
+        start = int(now.timestamp())
+        messages_events = {'request': MessagesEvent(source, 'request', 'Show my Google Calendar on 2030-12-03')}
+        voice_events = {
+            'start': VoiceEvent(destination.account, destination.caller, 'call', 'start', 0, start),
+            'turn': VoiceEvent(destination.account, destination.caller, 'call', 'turn', 1, start,
+                               'Resume my Messages Calendar request'),
+        }
+        consent = ['handoff']
+        messages = []
+        submissions = []
+
+        def factory(workspace, runtime):
+            worker = MessagesConversation(
+                workspace / 'messages.sqlite', source, runtime, verify=messages_events.get,
+                authorized=lambda route: 'messages-grant' if route == source else None,
+                submit=lambda _route, _grant, _id, _text, authorize: authorize(),
+                context_scope=('personal', None))
+            messages.append(worker)
+            return worker
+
+        def submit(media, clip, current):
+            if media.sequence == 2:
+                consent.clear()
+            if not current():
+                return False
+            submissions.append((media, clip))
+            return True
+
+        grant = VoiceGrant(destination, 'call-grant', now + timedelta(minutes=5))
+        voice = MessagesVoiceConfig(
+            route=destination, verify=voice_events.get,
+            authorize_call=lambda account, caller, call, started: grant
+            if (account, caller, call, started) == (destination.account, destination.caller, 'call', start) else None,
+            authorize_handoff=lambda route, target: consent[0]
+            if consent and (route, target) == (source, destination) else None,
+            fallback=lambda *_: 'No pending review.', submit=submit, stop_through=lambda _: True, clock=lambda: now)
+        with self.assertRaisesRegex(RuntimeFault, 'native-auth-configuration'):
+            PairedApplication(str(state), 0, 'b'*32, str(config), voice_handoff=voice)
+        self.assertFalse(config.exists())
+        state.mkdir(mode=0o700)
+        mismatched = MessagesConversation(
+            state / 'wrong-profile.sqlite', source, None, verify=messages_events.get,
+            authorized=lambda _: 'messages-grant', submit=lambda *_: False, context_scope=('work', 'firm'))
+        self.addCleanup(mismatched.close)
+        with self.assertRaisesRegex(RuntimeFault, 'native-auth-configuration'):
+            PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
+                              messages_conversation=mismatched, messages_route=source, voice_handoff=voice)
+        self.assertFalse(config.exists())
+        self.assertFalse((state / 'messages-voice.sqlite').exists())
+        app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
+                                messages_factory=factory, messages_route=source, voice_handoff=voice)
+        self.addCleanup(app.close)
+        self.assertEqual(messages[0].receive('request'), 'accepted')
+        self.assertEqual(app.receive_voice('start'), 'admitted')
+        self.assertEqual(app.receive_voice('turn'), 'handled')
+        media, clip = submissions[0]
+        self.assertEqual(media, VoiceMedia(destination, 'call', start, 1))
+        self.assertEqual((clip.mime_type, clip.voice), ('audio/wav', 'Samantha'))
+        with wave.open(BytesIO(clip.data), 'rb') as audio:
+            self.assertEqual((audio.getnchannels(), audio.getsampwidth(), audio.getframerate()), (1, 2, 22050))
+            self.assertGreater(audio.getnframes(), 0)
+        voice_events['turn'] = replace(voice_events['turn'], sequence=2)
+        self.assertEqual(app.receive_voice('turn'), 'refused')
+        self.assertEqual(len(submissions), 1)
+        app.close()
+        self.assertEqual(app.receive_voice('turn'), 'refused')
+        self.assertEqual(messages[0].receive('request'), 'refused')
 
     def test_owned_messages_professor_review_uses_the_same_worker(self):
         from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute

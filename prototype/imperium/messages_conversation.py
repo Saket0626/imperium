@@ -545,10 +545,12 @@ class MessagesConversation:
         self._professor_token = token
         return MessagesProfessorReview(event, token, lambda: self.professor_origin_current(token))
 
+    def matches_voice_scope(self, route, scope):
+        return self._context_scope is not None and scope == self._context_scope and route == self._route
+
     def voice_task(self, route, scope, kind):
         """Project the current pending task without copying chat history or opening a source."""
-        if (self._context_scope is None or scope != self._context_scope or route != self._route
-                or kind not in ("calendar", "professor")):
+        if not self.matches_voice_scope(route, scope) or kind not in ("calendar", "professor"):
             return None
 
         def pending():
