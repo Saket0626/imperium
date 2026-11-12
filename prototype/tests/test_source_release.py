@@ -178,6 +178,41 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises((RuntimeFault, ValueError)):
             inspect_release(release, '0' * 64)
 
+    def test_combined_pilot_builds_native_package_with_reviewed_discord_controller(self):
+        from imperium.canvas_connection_setup import CanvasPublicClient
+        from tools import build_native_shell
+
+        canvas = CanvasPublicClient(ORIGIN, '1234', 'https://publisher.example.test/canvas/callback',
+                                    ('url:GET|/api/v1/courses',))
+        source_release.build_source_release(
+            self.release, self.config, ORIGIN, self.key, canvas_client=canvas,
+            workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
+                                     client_id='123-test.apps.googleusercontent.com', purposes=['gmail-inbox']),
+            discord_application_id='123456789012345678',
+            discord_oauth_publisher=dict(origin='https://publisher.example.test', callback_path='/discord/callback'))
+        digest = hashlib.sha256((self.release / 'release.json').read_bytes()).hexdigest()
+        module = 'imperium/discord_install.py'
+        # Synthetic pins exercise the builder. The release workflow still requires independent review.
+        pins = {name: hashlib.sha256((BASE / name).read_bytes()).hexdigest()
+                for name in (*build_native_shell.SOURCE_FILES, module)}
+        app = self.root / 'Pilot.app'
+        state = self.root / 'state'
+        with self.assertRaises(ValueError):
+            build_native_shell.build(app, self.release, digest, state,
+                                     {key: value for key, value in pins.items() if key != module})
+        self.assertFalse(app.exists())
+
+        result = build_native_shell.build(app, self.release, digest, state, pins)
+        resources = app / 'Contents/Resources'
+        review = json.loads((resources / 'review.json').read_bytes())
+        self.assertEqual(review['record_sha256'], digest)
+        self.assertEqual(review['controller_sha256'][module], pins[module])
+        self.assertEqual(hashlib.sha256((resources / 'controller' / module).read_bytes()).hexdigest(),
+                         pins[module])
+        self.assertTrue(os.access(app / 'Contents/MacOS/ImperiumShell', os.X_OK))
+        self.assertFalse(result['installation_performed'])
+        self.assertFalse(state.exists())
+
     def test_later_development_edits_do_not_change_or_break_snapshot(self):
         source=self.copied_source()
         with patch.object(native_setup,'PROTOTYPE',source):v=self.build()
