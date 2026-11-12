@@ -366,6 +366,7 @@ class _GoogleDesktopAuthorization:
 class GoogleWorkspaceAuthorization(_GoogleDesktopAuthorization):
     """A single consent session for explicitly selected, independently granted purposes."""
 
+    _label = 'Google Workspace'
     _callback_path = '/workspace/oauth/callback'
     _allow_expired_reconnect = True
 
@@ -817,3 +818,7 @@ class _GoogleLoopback:
 
 class GmailLoopback(_GoogleLoopback):
     _authorization_type = GmailAuthorization
+
+
+class GoogleWorkspaceLoopback(_GoogleLoopback):
+    _authorization_type = GoogleWorkspaceAuthorization

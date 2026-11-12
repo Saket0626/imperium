@@ -112,6 +112,31 @@ class GoogleAuthorizationTests(unittest.TestCase):
                     auth.disconnect()
                     self.assertEqual(auth.status()['granted_purposes'], ())
 
+    def test_workspace_loopback_completes_partial_consent_once(self):
+        from contextlib import closing
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization, GoogleWorkspaceLoopback
+
+        auth = GoogleWorkspaceAuthorization('test-client.apps.googleusercontent.com',
+            purposes=('gmail-send', 'calendar-read'), connect=self.connect, clock=lambda: self.now)
+        listener = GoogleWorkspaceLoopback(auth, human_confirmed=True)
+        self.addCleanup(listener.close)
+        query = parse_qs(urlsplit(listener.request['authorization_url']).query)
+        redirect = urlsplit(query['redirect_uri'][0])
+        self.assertEqual(redirect.path, '/workspace/oauth/callback')
+        target = redirect.path + '?' + urlencode(dict(state=query['state'][0], code='synthetic'))
+        for expected in (200, 400):
+            with closing(HTTPConnection(redirect.hostname, redirect.port, timeout=3)) as connection:
+                connection.request('GET', target)
+                with closing(connection.getresponse()) as response:
+                    self.assertEqual(response.status, expected)
+                    self.assertNotIn(self.token['access_token'].encode(), response.read())
+        self.assertEqual(auth.status()['granted_purposes'], ('gmail-send',))
+        self.assertEqual([call[0] for call in self.calls],
+                         ['oauth2.googleapis.com', 'openidconnect.googleapis.com'])
+        listener.close()
+        auth.disconnect()
+        self.assertEqual(auth.status()['granted_purposes'], ())
+
     def begin(self):
         start = self.auth.begin(43123, human_confirmed=True)
         url = urlsplit(start['authorization_url'])
