@@ -5314,6 +5314,13 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
           const syllabus = await withChatActivity("Checking the Canvas syllabus…", current,
             () => bridge.postMessage(request));
           if (!current()) return;
+          if (smsOrigin?.messagesOrigin && syllabus?.status === "canvas-read-declined") {
+            retireProfessorLookup();
+            addNote(syllabus.request_available === true
+              ? "Canvas syllabus review canceled. You can review the Messages request again."
+              : "Canvas syllabus review canceled.");
+            return;
+          }
           if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
           if (syllabus?.profile !== "canvas-discover-syllabus-v1" || syllabus.origin !== result.origin ||
               syllabus.course_id !== row.course_id || !Array.isArray(syllabus.contacts)) {

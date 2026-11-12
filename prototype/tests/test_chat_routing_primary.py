@@ -295,7 +295,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const rows=[];
  const original="Email my ACCT professor that I cannot attend.";
  const origin="f".repeat(32);
- for(const mode of ["unconfigured","current","revoked","revoked-at-course","declined-course"]) {
+ for(const mode of ["unconfigured","current","revoked","revoked-at-course","declined-course","declined-syllabus"]) {
    const calls=[];
    let allowed=mode!=="revoked";
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
@@ -303,6 +303,7 @@ class RoutingBoundaryTests(unittest.TestCase):
      if(request.messages_professor==="claim")
        return {profile:"messages-professor-review-v1",messages_origin:origin,text:original};
      if(request.messages_professor==="check")return {current:allowed};
+     if(request.syllabus_course_id && mode==="declined-syllabus")return {status:"canvas-read-declined",request_available:true};
      if(request.course_clue && mode==="declined-course")return {status:"canvas-read-declined",request_available:true};
      if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",
        matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}],coverage_complete:false};
@@ -315,11 +316,12 @@ class RoutingBoundaryTests(unittest.TestCase):
    const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
    const course=walk(transcript).find(n=>n.textContent==="ACCT 2301 · Accounting" && n.listeners.click);
    if(course) await course.listeners.click();
-   rows.push({mode,hidden:button.hidden,before,calls,text:transcript.textContent});
+   if(course && mode==="declined-syllabus") await course.listeners.click();
+   rows.push({mode,hidden:button.hidden,before,calls,text:transcript.textContent,courseDisabled:course?.disabled});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        hidden, current, revoked, revoked_at_course, declined_course = rows
+        hidden, current, revoked, revoked_at_course, declined_course, declined_syllabus = rows
         self.assertTrue(hidden['hidden'])
         self.assertEqual(hidden['calls'], [])
         self.assertFalse(current['hidden'])
@@ -335,6 +337,11 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(revoked_at_course['calls'], [claim, check, course, check, check])
         self.assertEqual(declined_course['calls'], [claim, check, course])
         self.assertIn('You can review the Messages request again', declined_course['text'])
+        self.assertEqual(declined_syllabus['calls'], [claim, check, course, check, check,
+                                                    {'syllabus_course_id': '82', 'messages_origin': origin}])
+        self.assertTrue(declined_syllabus['courseDisabled'])
+        self.assertIn('Canvas syllabus review canceled', declined_syllabus['text'])
+
 
     def test_first_launch_instructor_handoff_requires_a_course_before_native_lookup(self):
         result = self.run_script("""
