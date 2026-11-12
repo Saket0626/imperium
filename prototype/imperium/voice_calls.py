@@ -66,7 +66,7 @@ class VoiceCalls:
     """Dispatch turns only to a handler configured for the exact authorized route.
 
     The verifier authenticates provider events and their immutable call start time. Authorization is queried for the
-    exact account, caller and call and must establish caller identity independently
+    exact account, caller, call ID and start time. It must establish caller identity independently
     of the displayed caller ID. The handler and delivery adapter check their fence
     before authorization-sensitive work and audio release, respectively. The
     journal reserves call IDs across restarts without storing transcripts.
@@ -147,9 +147,9 @@ class VoiceCalls:
         with closing(sqlite3.connect(self._database)) as db:
             return db.execute("SELECT closed FROM voice_calls WHERE call = ?", (key,)).fetchone() == (0,)
 
-    def _grant(self, account, caller, call):
+    def _grant(self, account, caller, call, call_started):
         try:
-            grant = self._authorized(account, caller, call)
+            grant = self._authorized(account, caller, call, call_started)
             if type(grant) is not VoiceGrant or type(grant.route) is not VoiceRoute:
                 return None
             route = grant.route
@@ -198,7 +198,8 @@ class VoiceCalls:
         legacy_key = self._digest(event.account, event.call)
         key = self._digest(event.account, event.call, str(event.call_started))
         caller = self._digest(event.account, event.caller)
-        grant = self._grant(event.account, event.caller, event.call) if event.kind != "hangup" else None
+        grant = (self._grant(event.account, event.caller, event.call, event.call_started)
+                 if event.kind != "hangup" else None)
         try:
             with self._lock:
                 self._calls = {identifier: active for identifier, active in self._calls.items()
@@ -213,40 +214,45 @@ class VoiceCalls:
                     return status
                 if event.kind == "hangup":
                     status = self._record(key, legacy_key, caller, event.call_started, now, hangup=True)
-                    if status == "closed":
-                        self._calls.pop(key, None)
-                    return status
-                if call is None or call.grant.route.caller != event.caller or event.sequence <= call.sequence:
-                    return "refused"
-                if grant != call.grant or not self._is_open(key):
-                    del self._calls[key]
-                    return "refused"
-                if event.kind == "interrupt":
-                    call.sequence = event.sequence
-                    media = call.media
+                    if status != "closed":
+                        return status
+                    self._calls.pop(key, None)
+                    media = call.media if call is not None else None
                     if media is None:
-                        return "interrupted" if call.busy else "idle"
+                        return "closed"
                 else:
-                    if call.busy:
-                        return "busy"
-                    call.sequence, call.busy = event.sequence, True
+                    if call is None or call.grant.route.caller != event.caller or event.sequence <= call.sequence:
+                        return "refused"
+                    if grant != call.grant or not self._is_open(key):
+                        del self._calls[key]
+                        return "refused"
+                    if event.kind == "interrupt":
+                        call.sequence = event.sequence
+                        media = call.media
+                        if media is None:
+                            return "interrupted" if call.busy else "idle"
+                    else:
+                        if call.busy:
+                            return "busy"
+                        call.sequence, call.busy = event.sequence, True
         except sqlite3.Error:
             return "unavailable"
 
-        if event.kind == "interrupt":
+        if event.kind in ("interrupt", "hangup"):
+            prefix = "closed-" if event.kind == "hangup" else ""
             try:
                 stopped = self._media.stop_through(media)
             except Exception:
-                return "stop-unknown"
+                return prefix + "stop-unknown"
             if stopped is not True:
-                return "stop-unconfirmed"
+                return prefix + "stop-unconfirmed"
             with self._lock:
                 if call.media == media:
                     call.media = None
-            return "interrupted"
+            return "closed" if event.kind == "hangup" else "interrupted"
 
         def current():
-            authorized = self._grant(event.account, event.caller, event.call)
+            authorized = self._grant(event.account, event.caller, event.call, event.call_started)
             with self._lock:
                 if self._calls.get(key) is not call or not call.busy or call.sequence != event.sequence:
                     return False

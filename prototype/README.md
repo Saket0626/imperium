@@ -25,7 +25,8 @@ before writing. No live CRM adapter is configured.
 A verified voice interrupt invalidates pending audio from the current turn
 on the worker that owns the call. A media adapter can also stop submitted
 audio through the exact call and turn sequence while preserving newer
-audio. The live media adapter remains pending.
+audio. An authenticated hang-up closes the local call before requesting
+media stop. The live media adapter remains pending.
 
 ## Apple Messages conversation
 

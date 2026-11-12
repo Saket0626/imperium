@@ -1,6 +1,8 @@
 from contextlib import closing
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
+import hmac
+import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -27,13 +29,13 @@ class VoiceCallTests(unittest.TestCase):
             (route.account, route.caller): VoiceGrant(route, "r1", self.now + timedelta(minutes=5))
             for route in (self.personal, self.business)
         }
-        self.proved_calls = {(account, caller, "same-call") for account, caller in self.grants}
+        self.proved_calls = {(account, caller, "same-call", self.started) for account, caller in self.grants}
         self.events = {}
         self.turns = []
 
-    def worker(self, business_handler=None, deliver=None, media=None):
-        def authorized(account, caller, call):
-            if (account, caller, call) in self.proved_calls:
+    def worker(self, business_handler=None, deliver=None, media=None, verify=None):
+        def authorized(account, caller, call, call_started):
+            if (account, caller, call, call_started) in self.proved_calls:
                 return self.grants.get((account, caller))
             return None
 
@@ -49,7 +51,7 @@ class VoiceCallTests(unittest.TestCase):
 
         self.worker_under_test = VoiceCalls(
             self.database,
-            verify=self.events.get,
+            verify=self.events.get if verify is None else verify,
             authorized=authorized,
             handlers={self.personal: respond, self.business: business_handler or respond},
             deliver=(deliver or transport) if media is None else None,
@@ -221,7 +223,7 @@ class VoiceCallTests(unittest.TestCase):
         for route in (self.personal, self.business):
             self.assertEqual(self.send(route, "start", 0), "admitted")
             self.assertEqual(self.send(route, "turn", 1, "reply"), "handled")
-        self.proved_calls.add((self.business.account, self.business.caller, "other-call"))
+        self.proved_calls.add((self.business.account, self.business.caller, "other-call", self.started))
         self.assertEqual(self.send(self.business, "start", 0, call="other-call"), "admitted")
         self.assertEqual(self.send(self.business, "turn", 1, "other reply", call="other-call"), "handled")
         self.assertEqual(self.send(self.business, "turn", 2, "newer reply"), "handled")
@@ -234,6 +236,83 @@ class VoiceCallTests(unittest.TestCase):
         })
         self.assertEqual(self.send(self.business, "turn", 4, "fresh reply"), "handled")
         self.assertEqual(len(playing), 3)
+
+    def test_signed_event_for_reused_call_id_requires_new_proof_and_stops_only_new_call(self):
+        key = b"synthetic-voice-ingress-fixture"
+        stopped = []
+        submitted = []
+
+        def sign(event):
+            raw = json.dumps(asdict(event)).encode()
+            return raw, hmac.digest(key, raw, "sha256")
+
+        def verify(envelope):
+            raw, signature = envelope
+            if hmac.compare_digest(hmac.digest(key, raw, "sha256"), signature):
+                return VoiceEvent(**json.loads(raw))
+            return None
+
+        class MediaAdapter:
+            def deliver(self, media, reply, current):
+                if not current():
+                    return False
+                submitted.append(media)
+                return True
+
+            def stop_through(self, media):
+                stopped.append(media)
+                return True
+
+        worker = self.worker(media=MediaAdapter(), verify=verify)
+        old = VoiceEvent(self.business.account, self.business.caller, "same-call", "start", 0, self.started)
+        self.assertEqual(worker.receive(sign(old)), "admitted")
+        self.assertEqual(worker.receive(sign(replace(old, kind="turn", sequence=1, transcript="old reply"))),
+                         "handled")
+        self.assertEqual(worker.receive(sign(replace(old, kind="hangup", sequence=2))), "closed")
+        self.assertEqual(stopped, [submitted[0]])
+
+        self.now += timedelta(seconds=2)
+        new = replace(old, call_started=self.started + 2)
+        self.assertEqual(worker.receive(sign(new)), "refused")
+        self.proved_calls.add((new.account, new.caller, new.call, new.call_started))
+        self.assertEqual(worker.receive(sign(new)), "admitted")
+        self.assertEqual(worker.receive(sign(replace(new, kind="turn", sequence=1, transcript="new reply"))),
+                         "handled")
+
+        old_interrupt = replace(old, kind="interrupt", sequence=3)
+        new_interrupt = replace(new, kind="interrupt", sequence=3)
+        _, old_signature = sign(old_interrupt)
+        new_body, _ = sign(new_interrupt)
+        self.assertEqual(worker.receive((new_body, old_signature)), "refused")
+        self.assertEqual(worker.receive(sign(old_interrupt)), "refused")
+        self.assertEqual(worker.receive(sign(replace(old, kind="hangup", sequence=4))), "closed")
+        self.assertEqual(stopped, [submitted[0]])
+        self.assertEqual(worker.receive(sign(new_interrupt)), "interrupted")
+        self.assertEqual(worker.receive(sign(new_interrupt)), "refused")
+        self.assertEqual(submitted, [
+            VoiceMedia(self.business, old.call, old.call_started, 1),
+            VoiceMedia(self.business, new.call, new.call_started, 1),
+        ])
+        self.assertEqual(stopped, submitted)
+
+    def test_hangup_closes_call_even_when_provider_stop_is_uncertain(self):
+        stops = []
+
+        class MediaAdapter:
+            def deliver(self, media, reply, current):
+                return current()
+
+            def stop_through(self, media):
+                stops.append(media)
+                raise TimeoutError()
+
+        self.worker(media=MediaAdapter())
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "reply"), "handled")
+        self.assertEqual(self.send(self.business, "hangup", 2), "closed-stop-unknown")
+        self.assertEqual(self.send(self.business, "turn", 3, "after hangup"), "refused")
+        self.assertEqual(self.send(self.business, "hangup", 2), "closed")
+        self.assertEqual(stops, [VoiceMedia(self.business, "same-call", self.started, 1)])
 
     def test_media_interrupt_fences_submission_racing_provider_stop(self):
         stopped = []
@@ -367,7 +446,7 @@ class VoiceCallTests(unittest.TestCase):
 
     def test_cleanup_frees_capacity_and_clock_rollback_cannot_reopen(self):
         self.worker()
-        self.proved_calls.add(("personal-line", "owner", "new-call"))
+        self.proved_calls.add(("personal-line", "owner", "new-call", self.started))
         with patch("imperium.voice_calls._MAX_CALL_IDS", 1):
             self.assertEqual(self.send(self.personal, "start", 0), "admitted")
             self.assertEqual(self.send(self.personal, "start", 0, call="new-call"), "unavailable")
@@ -377,6 +456,7 @@ class VoiceCallTests(unittest.TestCase):
                 for key, grant in self.grants.items()
             }
             new_start = self.started + 3600
+            self.proved_calls.add(("personal-line", "owner", "new-call", new_start))
             self.assertEqual(self.send(self.personal, "start", 0), "refused")
             self.assertEqual(self.send(self.personal, "start", 0, call="new-call", started=new_start + 1),
                              "refused")
