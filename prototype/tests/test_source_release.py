@@ -245,7 +245,21 @@ class ReleaseTests(unittest.TestCase):
                                 'profile': 'owned-canvas-auth-request-v1'}, b'@cvauth ')
                 self.assertTrue(discord['ok'], discord)
                 self.assertEqual(discord['result'], {'phase': 'disconnected'})
-                self.assertEqual(send({'id': 3, 'command': 'stop'})['status']['phase'], 'stopped')
+                context = send({'id': 3, 'command': 'canvas-auth', 'op': 'context',
+                                'profile': 'owned-canvas-auth-request-v1'}, b'@cvauth ')
+                self.assertTrue(context['ok'], context)
+                self.assertEqual(context['result']['publisher']['origin'], ORIGIN)
+                owner = context['result']['owner_generation']
+                for identifier, operation in ((4, 'status'), (5, 'workspace-status')):
+                    reply = send({'id': identifier, 'command': 'canvas-auth', 'op': operation,
+                                  'profile': 'owned-canvas-auth-request-v1',
+                                  'owner_generation': owner}, b'@cvauth ')
+                    self.assertTrue(reply['ok'], reply)
+                    self.assertEqual(reply['result']['phase'], 'disconnected')
+                    if operation == 'workspace-status':
+                        self.assertEqual(reply['result']['requested_purposes'], ['gmail-inbox'])
+                        self.assertEqual(reply['result']['granted_purposes'], [])
+                self.assertEqual(send({'id': 6, 'command': 'stop'})['status']['phase'], 'stopped')
                 controller.stdin.close()
                 self.assertEqual(controller.wait(timeout=10), 0)
             finally:
