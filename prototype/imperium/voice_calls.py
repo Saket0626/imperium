@@ -61,6 +61,8 @@ class VoiceCalls:
     of the displayed caller ID. The handler and delivery adapter check their fence
     before authorization-sensitive work and audio release, respectively. The
     journal reserves call IDs across restarts without storing transcripts.
+    A verified interrupt on this worker invalidates the in-flight turn's
+    fence. The transport owns cancellation of any audio already submitted.
     The adapter returns True on confirmed submission and False on a confirmed
     refusal. An indeterminate submission consumes the turn without retry.
     """
@@ -159,7 +161,7 @@ class VoiceCalls:
         if (type(event) is not VoiceEvent
                 or not all(type(value) is str and _ID.fullmatch(value) for value in (
                     event.account, event.caller, event.call))
-                or type(event.kind) is not str or event.kind not in ("start", "turn", "hangup")
+                or type(event.kind) is not str or event.kind not in ("start", "turn", "interrupt", "hangup")
                 or type(event.sequence) is not int or not 0 <= event.sequence <= 2**63 - 1
                 or type(event.call_started) is not int
                 or not 0 <= event.call_started <= 2**63 - 1 - _CALL_WINDOW_SECONDS
@@ -200,6 +202,9 @@ class VoiceCalls:
                 if grant != call.grant or not self._is_open(key):
                     del self._calls[key]
                     return "refused"
+                if event.kind == "interrupt":
+                    call.sequence = event.sequence
+                    return "interrupted" if call.busy else "idle"
                 if call.busy:
                     return "busy"
                 call.sequence, call.busy = event.sequence, True

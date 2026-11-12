@@ -162,6 +162,30 @@ class VoiceCallTests(unittest.TestCase):
         self.assertEqual(self.send(self.business, "turn", 1, "in flight"), "refused")
         self.assertEqual(calls, [])
 
+    def test_verified_interrupt_prevents_pending_audio_and_next_turn_works(self):
+        submitted = []
+
+        def deliver(route, call, sequence, reply, current):
+            if sequence == 1:
+                self.assertTrue(current())
+                self.assertEqual(self.send(self.personal, "interrupt", 2), "refused")
+                self.assertEqual(self.send(route, "interrupt", 2, "unexpected"), "refused")
+                self.assertTrue(current())
+                self.assertEqual(self.send(route, "interrupt", 2), "interrupted")
+                self.assertEqual(self.send(route, "interrupt", 2), "refused")
+            if not current():
+                return False
+            submitted.append(reply)
+            return True
+
+        self.worker(deliver=deliver)
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "discard this reply"), "refused")
+        self.assertEqual(submitted, [])
+        self.assertEqual(self.send(self.business, "turn", 2, "stale turn"), "refused")
+        self.assertEqual(self.send(self.business, "turn", 3, "fresh reply"), "handled")
+        self.assertEqual(submitted, ["fresh reply"])
+
     def test_transport_timeout_consumes_the_turn_without_retry(self):
         attempts = []
 
@@ -258,6 +282,28 @@ class VoiceCallTests(unittest.TestCase):
         self.worker()
         self.assertEqual(self.send(self.personal, "start", 0), "refused")
         self.assertEqual(self.send(self.business, "start", 0), "admitted")
+
+    def test_interrupt_during_speech_render_prevents_transport_submission(self):
+        submitted = []
+        clip = SpeechClip(b"synthetic-audio", "audio/wav", "Samantha")
+
+        def render(text, *, cancel_event):
+            if text == "interrupted":
+                self.assertEqual(self.send(self.business, "interrupt", 2), "interrupted")
+            return clip
+
+        def submit(route, call, sequence, audio, current):
+            self.assertTrue(current())
+            submitted.append((route, call, sequence, audio))
+            return True
+
+        transport = RenderedVoiceDelivery(sessions={self.business: SpeechSession(render)}, submit=submit)
+        self.worker(deliver=transport)
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "interrupted"), "refused")
+        self.assertEqual(submitted, [])
+        self.assertEqual(self.send(self.business, "turn", 3, "next"), "handled")
+        self.assertEqual(submitted, [(self.business, "same-call", 3, clip)])
 
     def test_call_expiry_during_render_suppresses_reply_even_with_live_grant(self):
         submitted = []
