@@ -12,13 +12,24 @@ from imperium.messages_conversation import (
 from imperium.native_web import CanvasAuthControlClient, PairedApplication
 
 
+def start_runtime(runtime):
+    runtime.start()
+    deadline = time.monotonic() + 45
+    status = runtime.status()
+    while status["state"] == "loading" and time.monotonic() < deadline:
+        time.sleep(0.1)
+        status = runtime.status()
+    if status["state"] != "ready":
+        raise RuntimeError(f'Local runtime did not become ready ({status["state"]}, {status["reason"]})')
+
+
 def probe(assets, manifest, root):
     state = root / "state"
     route = MessagesRoute("synthetic-assistant", "synthetic-thread", "synthetic-participant")
     events = {
         "first-proof": MessagesEvent(route, "first", "Remember the code word is MAPLE. Reply with MAPLE only."),
         "follow-proof": MessagesEvent(route, "follow", "What was my code word? Reply with the word only."),
-        "stopped-proof": MessagesEvent(route, "stopped", "Reply with a word."),
+        "stopped-proof": MessagesEvent(route, "stopped", "Reply with MAPLE only."),
     }
     submissions = []
     receipts = {}
@@ -56,14 +67,7 @@ def probe(assets, manifest, root):
         try:
             assert worker.uses_runtime(runtime)
             assert runtime.status()["state"] == "stopped"
-            runtime.start()
-            deadline = time.monotonic() + 45
-            status = runtime.status()
-            while status["state"] == "loading" and time.monotonic() < deadline:
-                time.sleep(0.1)
-                status = runtime.status()
-            if status["state"] != "ready":
-                raise RuntimeError(f'Local runtime did not become ready ({status["state"]}, {status["reason"]})')
+            start_runtime(runtime)
             control = CanvasAuthControlClient(owner, epoch, None, gmail_only=True)
             try:
                 assert worker.receive(events["first-proof"]) == "refused"
@@ -75,8 +79,12 @@ def probe(assets, manifest, root):
                 status = control.request("messages-route-status")
                 assert status["latest_reply"] == {"submission": "accepted", "delivery": "delivered"}
                 runtime.stop()
-                assert worker.receive("stopped-proof") == "answer-unavailable"
+                assert worker.receive("stopped-proof") == "model-retry"
                 assert len(submissions) == 2
+                start_runtime(runtime)
+                assert worker.receive("stopped-proof") == "accepted"
+                assert worker.receive("stopped-proof") == "duplicate-accepted"
+                assert len(submissions) == 3
                 assert control.request("messages-route-pause", human_confirmed=True)["phase"] == "opted-out"
                 assert worker.receive("first-proof") == "refused"
             finally:

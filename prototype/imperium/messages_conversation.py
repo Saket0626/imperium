@@ -14,6 +14,7 @@ import stat
 import threading
 
 from .companion import Companion
+from .runtime import RuntimeFault
 
 
 _ID = re.compile(r"[A-Za-z0-9_.:-]{1,160}")
@@ -144,6 +145,8 @@ class MessagesConversation:
             if "disposition" not in columns:
                 db.execute("ALTER TABLE messages_receipts ADD COLUMN "
                            "disposition TEXT NOT NULL DEFAULT 'outcome-unknown'")
+            if "retry_grant" not in columns:
+                db.execute("ALTER TABLE messages_receipts ADD COLUMN retry_grant TEXT")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS messages_professor_outcomes (
                     route TEXT NOT NULL, event TEXT NOT NULL,
@@ -176,9 +179,21 @@ class MessagesConversation:
     def _digest(value):
         return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode("utf-8")).hexdigest()
 
-    def _reserve(self, event):
+    def _reserve(self, event, grant):
         with closing(sqlite3.connect(self._database)) as db, db:
-            return self._reserve_receipt(db, event, "outcome-unknown")
+            existing = self._reserve_receipt(db, event, "outcome-unknown")
+            if existing != "duplicate-model-retry":
+                return existing
+            key = self._route_key, event.identifier
+            changed = db.execute(
+                "UPDATE messages_receipts SET disposition = 'outcome-unknown', retry_grant = NULL "
+                "WHERE route = ? AND event = ? AND retry_grant = ?", (*key, self._digest(grant)),
+            ).rowcount
+            if changed == 1:
+                return None
+            db.execute("UPDATE messages_receipts SET disposition = 'refused', retry_grant = NULL "
+                       "WHERE route = ? AND event = ?", key)
+            return "refused"
 
     def _reserve_receipt(self, db, event, disposition):
         body = self._digest(event.text)
@@ -191,12 +206,12 @@ class MessagesConversation:
                          (self._route_key, event.identifier)).fetchone()
         return "duplicate-" + row[1] if row and row[0] == body else "event-conflict"
 
-    def _finish(self, event, disposition):
+    def _finish(self, event, disposition, *, retry_grant=None):
         try:
             with closing(sqlite3.connect(self._database)) as db, db:
                 changed = db.execute(
-                    "UPDATE messages_receipts SET disposition = ? WHERE route = ? AND event = ?",
-                    (disposition, self._route_key, event.identifier),
+                    "UPDATE messages_receipts SET disposition = ?, retry_grant = ? WHERE route = ? AND event = ?",
+                    (disposition, retry_grant, self._route_key, event.identifier),
                 ).rowcount
                 if changed == 1:
                     return disposition
@@ -503,7 +518,7 @@ class MessagesConversation:
                 self._retire_professor_review()
                 self._grant = grant
             try:
-                existing = self._reserve(event)
+                existing = self._reserve(event, grant)
             except sqlite3.Error:
                 return "receipt-unavailable"
             if existing:
@@ -515,9 +530,13 @@ class MessagesConversation:
                 reply = ("I can start a professor email review from this request. "
                          "Canvas access and any Gmail send require separate approval."
                          if professor else self._companion.answer(event.text)["reply"])
-            except Exception:
+            except Exception as error:
+                still_authorized = self._current_grant() == grant
+                if (still_authorized and type(error) is RuntimeFault
+                        and error.args in (("model-not-ready",), ("model-busy",))):
+                    return self._finish(event, "model-retry", retry_grant=self._digest(grant))
                 self._companion.clear()
-                if self._current_grant() != grant:
+                if not still_authorized:
                     self._retire_professor_review()
                     self._grant = None
                     return self._finish(event, "refused")

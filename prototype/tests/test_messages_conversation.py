@@ -3,10 +3,12 @@ import json
 from pathlib import Path
 import sqlite3
 import tempfile
+from threading import Event, Thread
 from types import SimpleNamespace
 import unittest
 
 from imperium.companion import Companion
+from imperium.runtime import RuntimeFault
 from imperium.messages_conversation import MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute
 
 
@@ -474,3 +476,48 @@ class MessagesConversationTests(unittest.TestCase):
         restarted = self.make_worker()
         self.assertEqual(restarted.route_status(), {"phase": "enabled"})
         self.assertEqual(restarted.receive(event), "duplicate-refused")
+
+    def test_retry_preserves_event_identity_and_allows_one_worker_after_restart(self):
+        event = MessagesEvent(self.route, "waiting-model", "Hello")
+
+        def not_ready():
+            raise RuntimeFault("model-not-ready")
+
+        self.complete_hook = not_ready
+        self.assertEqual(self.worker.receive(event), "model-retry")
+        self.assertEqual(self.submissions, [])
+        self.assertEqual(self.make_worker().receive(MessagesEvent(self.route, event.identifier, "Changed")),
+                         "event-conflict")
+        entered, release = Event(), Event()
+
+        def hold():
+            entered.set()
+            self.assertTrue(release.wait(5))
+
+        self.complete_hook = hold
+        owner, observer = self.make_worker(), self.make_worker()
+        outcomes = []
+        thread = Thread(target=lambda: outcomes.append(owner.receive(event)))
+        thread.start()
+        try:
+            self.assertTrue(entered.wait(5))
+            self.assertEqual(observer.receive(event), "duplicate-outcome-unknown")
+        finally:
+            release.set()
+            thread.join(5)
+        self.assertEqual(outcomes, ["accepted"])
+        self.assertEqual(observer.receive(event), "duplicate-accepted")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_retry_cannot_cross_grant_replacement(self):
+        def busy():
+            raise RuntimeFault("model-busy")
+
+        self.complete_hook = busy
+        event = MessagesEvent(self.route, "busy-model", "Hello")
+        self.assertEqual(self.worker.receive(event), "model-retry")
+        self.grant = "fresh-grant"
+        self.assertEqual(self.make_worker().receive(event), "refused")
+        self.assertEqual(self.make_worker().receive(event), "duplicate-refused")
+        self.assertEqual(len(self.prompts), 1)
+        self.assertEqual(self.submissions, [])
