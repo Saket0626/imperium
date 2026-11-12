@@ -190,6 +190,44 @@ def check_inbox_preview(value):
     return value
 
 
+@contextmanager
+def _mail_read(self, generation, subject, admitted, purpose, *, clear_label_choice=False):
+    if not self._read_slot.acquire(blocking=False):
+        raise ValueError('mail sample busy')
+    try:
+        deadline = self._clock() + 15
+        with self._lock:
+            account = self._account
+        def require_current():
+            if admitted(generation, subject, purpose) is not True:
+                raise ValueError()
+            with self._lock:
+                if (type(generation) is not int or generation != self._generation or account is None
+                        or account is not self._account or METADATA_SCOPE not in account.granted_scopes
+                        or subject != account.subject
+                        or self._clock() >= min(account.expires_at, deadline)):
+                    raise ValueError()
+        def get(route):
+            require_current()
+            try:
+                return _json_request(self._connect, HOST, 'GET', route,
+                                     headers={'Authorization': 'Bearer ' + account.access_token})
+            except _GoogleHttpUnauthorized:
+                with self._lock:
+                    if self._generation == generation and self._account is account:
+                        self._generation += 1
+                        self._account = None
+                        if clear_label_choice:
+                            self._label_choice = None
+                raise
+        require_current()
+        yield get, require_current, account
+    except Exception:
+        raise ValueError('mail sample unavailable') from None
+    finally:
+        self._read_slot.release()
+
+
 class GmailInboxMetadataAuthorization(_GoogleDesktopAuthorization):
     _scopes = ('openid', EMAIL_SCOPE, METADATA_SCOPE)
     _callback_path = '/gmail-metadata/oauth/callback'
@@ -210,40 +248,9 @@ class GmailInboxMetadataAuthorization(_GoogleDesktopAuthorization):
         super().disconnect()
         self.retire_label_choice()
 
-    @contextmanager
     def _mail_read(self, generation, subject, admitted, purpose):
-        if not self._read_slot.acquire(blocking=False):
-            raise ValueError('mail sample busy')
-        try:
-            deadline = self._clock() + 15
-            with self._lock:
-                account = self._account
-            def require_current():
-                if admitted(generation, subject, purpose) is not True:
-                    raise ValueError()
-                with self._lock:
-                    if (type(generation) is not int or generation != self._generation or account is None
-                            or account is not self._account or subject != account.subject
-                            or self._clock() >= min(account.expires_at, deadline)):
-                        raise ValueError()
-            def get(route):
-                require_current()
-                try:
-                    return _json_request(self._connect, HOST, 'GET', route,
-                                         headers={'Authorization': 'Bearer ' + account.access_token})
-                except _GoogleHttpUnauthorized:
-                    with self._lock:
-                        if self._generation == generation and self._account is account:
-                            self._generation += 1
-                            self._account = None
-                            self._label_choice = None
-                    raise
-            require_current()
-            yield get, require_current, account
-        except Exception:
-            raise ValueError('mail sample unavailable') from None
-        finally:
-            self._read_slot.release()
+        return _mail_read(self, generation, subject, admitted, purpose,
+                          clear_label_choice=True)
 
     def list_label_choices(self, *, generation, subject, admitted, review):
         with self._mail_read(generation, subject, admitted, 'label-discovery') as (get, require_current, account):

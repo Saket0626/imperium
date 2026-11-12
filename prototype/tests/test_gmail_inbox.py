@@ -116,6 +116,62 @@ class InboxControlTests(unittest.TestCase):
         self.channel.request('inbox-disconnect', generation=generation, human_confirmed=True)
         self.assertEqual(self.channel.request('inbox-status')['phase'], 'disconnected')
 
+    def test_workspace_inbox_reads_only_with_granted_metadata_scope(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
+
+        for scope in (SEND_SCOPE, METADATA_SCOPE):
+            with self.subTest(scope=scope):
+                auth = GoogleWorkspaceAuthorization(
+                    'workspace-test.apps.googleusercontent.com', purposes=('gmail-send', 'gmail-inbox'),
+                    connect=self.connect)
+                self.google.token['scope'] = ' '.join((*SCOPES[:2], scope))
+                owner, child = socket.socketpair()
+                service = CanvasAuthControlService(owner, 'b' * 32, None, workspace_authorization=auth)
+                client = CanvasAuthControlClient(child, 'b' * 32, None, gmail_only=True)
+                try:
+                    begin = client.request('workspace-begin', generation=0, human_confirmed=True)
+                    query = parse_qs(urlsplit(begin['authorization_url']).query)
+                    auth.complete(query['redirect_uri'][0] + '?' + urlencode(
+                        dict(state=query['state'][0], code='synthetic')), generation=begin['generation'])
+                    generation = begin['generation']
+                    before = len(self.calls)
+                    operation = 'workspace-inbox-read-headers'
+                    with self.assertRaises(CanvasControlFault):
+                        client.request(operation, generation=generation, human_confirmed=False)
+                    self.assertEqual(len(self.calls), before)
+                    if scope == METADATA_SCOPE:
+                        result = client.request(operation, generation=generation, human_confirmed=True)
+                        self.assertEqual(result['rows'][0]['subject_header'], 'Fixture subject')
+                        self.assertNotIn('OMIT', repr(result))
+                        self.assertEqual(len(self.calls), before + 2)
+                    else:
+                        with self.assertRaises(CanvasControlFault):
+                            client.request(operation, generation=generation, human_confirmed=True)
+                        self.assertEqual(len(self.calls), before)
+                    if scope == METADATA_SCOPE:
+                        self.continue_read = threading.Event()
+                        with ThreadPoolExecutor(max_workers=1) as tasks:
+                            pending = tasks.submit(client.request, operation, generation=generation,
+                                                   human_confirmed=True)
+                            try:
+                                self.assertTrue(self.read_started.wait(2))
+                                client.request('workspace-disconnect', generation=generation,
+                                               human_confirmed=True)
+                            finally:
+                                self.continue_read.set()
+                            with self.assertRaises(CanvasControlFault):
+                                pending.result(timeout=2)
+                    else:
+                        client.request('workspace-disconnect', generation=generation, human_confirmed=True)
+                    self.assertEqual(client.request('workspace-status')['granted_purposes'], [])
+                    after = len(self.calls)
+                    with self.assertRaises(CanvasControlFault):
+                        client.request(operation, generation=generation, human_confirmed=True)
+                    self.assertEqual(len(self.calls), after)
+                finally:
+                    client.close()
+                    service.close()
+
     def test_expired_inbox_sign_in_can_be_replaced_directly(self):
         generation = self.authorize()
         self.auth._clock = lambda now=self.auth._account.expires_at: now

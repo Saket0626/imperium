@@ -388,6 +388,7 @@ class GoogleWorkspaceAuthorization(_GoogleDesktopAuthorization):
             raise GmailAuthorizationFault('google-workspace-configuration')
         self._purpose_scopes = {purpose: supported[purpose] for purpose in purposes}
         self._scopes = ('openid', EMAIL_SCOPE, *self._purpose_scopes.values())
+        self._read_slot = Lock()
         self._expected_subject = expected_subject
         super().__init__(client_id, **options)
 
@@ -400,6 +401,12 @@ class GoogleWorkspaceAuthorization(_GoogleDesktopAuthorization):
 
         return _read_primary(self, start, end, generation=generation, subject=subject,
                              admitted=admitted, busy_only=busy_only)
+
+    def read_inbox_sample(self, *, generation, subject, admitted):
+        from .gmail_inbox import GmailInboxMetadataAuthorization, _mail_read
+
+        with _mail_read(self, generation, subject, admitted, 'inbox-header-preview') as (get, current, _):
+            return GmailInboxMetadataAuthorization._sample(get, current, 'INBOX')
 
     def _accept_scopes(self, granted):
         return ({'openid', EMAIL_SCOPE} < granted <= frozenset(self._scopes))

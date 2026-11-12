@@ -864,6 +864,8 @@ class GmailProtectedItemChannel(CanvasProtectedItemChannel):
 
 CANVAS_PROTECTED_OPERATIONS = frozenset(('retain-refresh', 'resume-refresh', 'forget-refresh'))
 WORKSPACE_CALENDAR_READ = 'workspace-calendar-read'
+WORKSPACE_INBOX_READ = 'workspace-inbox-read-headers'
+WORKSPACE_READ_OPERATIONS = {WORKSPACE_CALENDAR_READ, WORKSPACE_INBOX_READ}
 WORKSPACE_OPERATIONS = frozenset(('workspace-status', 'workspace-begin', 'workspace-disconnect'))
 CALENDAR_CONNECTION_OPERATIONS = frozenset(('calendar-status', 'calendar-begin', 'calendar-disconnect'))
 CALENDAR_DATE_EXCLUSION = 'calendar-plan-date-exclusion'
@@ -1387,6 +1389,11 @@ def _control_request(value, epoch, *, calendar_available=True):
                 or value.get('human_confirmed') is not True):
             raise ValueError()
         primary_events_route(value.get('start'), value.get('end'))
+    elif op == WORKSPACE_INBOX_READ:
+        fields.update(('generation', 'human_confirmed'))
+        if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
+                or value.get('human_confirmed') is not True):
+            raise ValueError()
     elif op in WORKSPACE_OPERATIONS:
         if op != 'workspace-status':
             fields.update(('generation', 'human_confirmed'))
@@ -2048,7 +2055,7 @@ def _control_result(value, op, client):
         return value
     if op in INBOX_CONNECTION_OPERATIONS:
         return _google_control_result(value, op, purpose='inbox')
-    if op in INBOX_READ_OPERATIONS | {'inbox-cancel-label'}:
+    if op in INBOX_READ_OPERATIONS | {'inbox-cancel-label', WORKSPACE_INBOX_READ}:
         from .gmail_inbox import LABEL_PREVIEW, check_label_choices, check_inbox_preview
         if type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63:
             raise ValueError()
@@ -3600,22 +3607,28 @@ class CanvasAuthControlService:
         return dict(token=review.token, text=review.text, assistant=review.route.assistant,
                     conversation=review.route.conversation, participant=review.route.participant)
 
-    def _workspace_calendar_read(self, request):
+    def _workspace_read(self, request):
         result = None
         try:
             workspace = self._workspace
             status = workspace.status()
-            start, end = request['start'], request['end']
+            generation = request['generation']
 
             def admitted(*_):
                 return not self._stop.is_set() and not self._auth_quiesced
 
-            projected = workspace.read_calendar(start, end, generation=request['generation'],
-                                                subject=status['subject'], admitted=admitted)
-            result = dict(profile='calendar-primary-window-v1', generation=request['generation'],
-                          start=start, end=end, **projected)
-            while len(json.dumps(result, ensure_ascii=True)) > 7300 and result['candidates']:
-                result['candidates'].pop()
+            context = dict(generation=generation, subject=status['subject'], admitted=admitted)
+            if request['op'] == WORKSPACE_INBOX_READ:
+                result = dict(generation=generation, **workspace.read_inbox_sample(**context))
+                rows = result['rows']
+            else:
+                start, end = request['start'], request['end']
+                projected = workspace.read_calendar(start, end, **context)
+                result = dict(profile='calendar-primary-window-v1', generation=generation,
+                              start=start, end=end, **projected)
+                rows = result['candidates']
+            while len(json.dumps(result, ensure_ascii=True)) > 7300 and rows:
+                rows.pop()
                 result['omitted_count'] += 1
                 result['usable_complete'] = False
         except Exception:
@@ -3706,7 +3719,7 @@ class CanvasAuthControlService:
                         self._retire_assignment()
                         self._assignment_continuation = None
                     busy = self._worker is not None and self._worker.is_alive()
-                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | WORKSPACE_OPERATIONS | {WORKSPACE_CALENDAR_READ} | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
+                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
                     self._reply(request, reason='operation-refused')
                     continue
                 transport = self._auth.cleanup_status()['transport'] if self._auth is not None else None
@@ -3896,12 +3909,12 @@ class CanvasAuthControlService:
                     else:
                         self._reply(request, result)
                     continue
-                if op == WORKSPACE_CALENDAR_READ:
+                if op in WORKSPACE_READ_OPERATIONS:
                     with self._lock:
                         if self._stop.is_set():
                             break
                         if self._workspace is not None and not busy:
-                            self._worker = threading.Thread(target=self._workspace_calendar_read,
+                            self._worker = threading.Thread(target=self._workspace_read,
                                                             args=(request,), daemon=True)
                             self._worker.start()
                     if self._workspace is None or busy:
@@ -4174,7 +4187,7 @@ class CanvasAuthControlClient:
                             else:
                                 self._inbox_generation = result['generation']
                                 pending['result'] = result
-                        elif pending['op'] in WORKSPACE_OPERATIONS | {WORKSPACE_CALENDAR_READ}:
+                        elif pending['op'] in WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS:
                             if (result['generation'] < self._workspace_generation
                                     or ('generation' in pending and result['generation'] != pending['generation'])
                                     or (pending['op'] == WORKSPACE_CALENDAR_READ
@@ -4322,6 +4335,8 @@ class CanvasAuthControlClient:
                     pending = dict(event=threading.Event(),op=op,result=None,fault=None)
                     if op in INBOX_OPERATIONS and op != 'inbox-status':
                         pending['generation'] = fields['generation'] + (op in {'inbox-begin', 'inbox-disconnect'})
+                    if op == WORKSPACE_INBOX_READ:
+                        pending['generation'] = fields['generation']
                     if op in ('workspace-begin', 'workspace-disconnect'):
                         pending['generation'] = fields['generation'] + 1
                     if op in ('calendar-read-primary', WORKSPACE_CALENDAR_READ):
