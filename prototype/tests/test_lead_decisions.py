@@ -4,7 +4,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from imperium.lead_decisions import LeadDecisions, PriorityChange, PriorityGrant, PriorityReview
+from imperium.lead_decisions import (
+    LeadDecisions, PriorityChange, PriorityGrant, PriorityReview, PrioritySource, PrioritySourceEvent,
+)
 
 
 class LeadDecisionsTests(unittest.TestCase):
@@ -99,3 +101,37 @@ class LeadDecisionsTests(unittest.TestCase):
 
         self.assertEqual(self.worker(apply=compare_and_set).propose(self.change), "stale-record")
         self.assertEqual(writes, [])
+
+    def test_verified_source_is_required_and_revocation_retires_review(self):
+        active = True
+        event = PrioritySourceEvent("crm", replace(self.change, priority="urgent"))
+        source = PrioritySource("business", "crm", lambda raw: event if raw == "verified" else None,
+                                lambda _: active)
+        worker = LeadDecisions(self.db, authorized=lambda *_: self.grant, apply=self.apply,
+                               clock=lambda: self.now, source=source)
+        self.assertEqual(worker.propose(self.change), "refused")
+        self.assertEqual(worker.receive("unverified"), "refused")
+        for substitute in (replace(event, source="other-crm"),
+                           replace(event, change=replace(event.change, business="personal"))):
+            original = event
+            event = substitute
+            self.assertEqual(worker.receive("verified"), "refused")
+            event = original
+        review = worker.receive("verified")
+        self.assertEqual(worker.pending_review(), review)
+        active = False
+        self.assertIsNone(worker.pending_review())
+        self.assertEqual(worker.confirm(review, human_confirmed=True), "not-dispatched")
+        self.assertEqual(self.applied, [])
+
+    def test_two_businesses_can_share_storage_without_sharing_decisions(self):
+        for business in ("business", "other-business"):
+            change = replace(self.change, business=business)
+            grant = replace(self.grant, business=business)
+            source = PrioritySource(business, "crm",
+                                    lambda _: PrioritySourceEvent("crm", change), lambda _: True)
+            worker = LeadDecisions(self.db, authorized=lambda *_: grant, apply=self.apply,
+                                   clock=lambda: self.now, source=source)
+            self.assertEqual(worker.receive("verified"), "applied")
+        self.assertEqual([change.business for change, _ in self.applied], ["business", "other-business"])
+        self.assertNotEqual(self.applied[0][1], self.applied[1][1])

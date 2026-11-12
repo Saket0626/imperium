@@ -11,6 +11,7 @@ import secrets
 import sqlite3
 import stat
 from threading import Lock
+from typing import Callable
 
 
 _ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
@@ -45,11 +46,33 @@ class PriorityReview:
     reason: str
 
 
+@dataclass(frozen=True)
+class PrioritySourceEvent:
+    source: str
+    change: PriorityChange
+
+
+@dataclass(frozen=True)
+class PrioritySource:
+    business: str
+    identifier: str
+    verify: Callable[[object], object]
+    current: Callable[[PrioritySourceEvent], bool]
+
+    def __post_init__(self):
+        if (not all(type(value) is str and _ID.fullmatch(value) for value in (self.business, self.identifier))
+                or not callable(self.verify) or not callable(self.current)):
+            raise ValueError("invalid lead priority source")
+
+
 class LeadDecisions:
     """Apply only exact priority updates; the adapter checks its fence before writing."""
 
-    def __init__(self, database, *, authorized, apply, clock):
+    def __init__(self, database, *, authorized, apply, clock, source=None):
+        if source is not None and type(source) is not PrioritySource:
+            raise ValueError("invalid lead priority source")
         self._authorized, self._apply, self._clock = authorized, apply, clock
+        self._source = source
         self._database = Path(database)
         parent = self._database.parent
         info = parent.stat()
@@ -90,20 +113,46 @@ class LeadDecisions:
         return None
 
     def propose(self, change):
+        if self._source is not None:
+            return "refused"
+        return self._propose(change, lambda: True)
+
+    def receive(self, ingress):
+        source = self._source
+        if source is None:
+            return "refused"
+        try:
+            event = source.verify(ingress)
+        except Exception:
+            return "refused"
+        if (type(event) is not PrioritySourceEvent or type(event.source) is not str
+                or event.source != source.identifier or type(event.change) is not PriorityChange
+                or type(event.change.business) is not str or event.change.business != source.business):
+            return "refused"
+
+        def current():
+            try:
+                return source.current(event) is True
+            except Exception:
+                return False
+
+        return self._propose(event.change, current)
+
+    def _propose(self, change, source_current):
         if (type(change) is not PriorityChange or type(change.priority) is not str or change.priority not in _PRIORITIES
                 or not all(type(value) is str and _ID.fullmatch(value) for value in (
                     change.business, change.role, change.destination, change.lead, change.version))):
             return "refused"
         grant = self._grant(change)
-        if grant is None:
+        if grant is None or not source_current():
             return "refused"
         if change.priority in grant.automatic_priorities:
-            return self._execute(change, grant)
+            return self._execute(change, grant, source_current)
         if not grant.allow_review:
             return "refused"
         review = PriorityReview(secrets.token_hex(16), change, "This priority is outside the automatic grant.")
         with self._lock:
-            self._pending = review, grant
+            self._pending = review, grant, source_current
         return review
 
     def confirm(self, review, *, human_confirmed):
@@ -115,18 +164,18 @@ class LeadDecisions:
             self._pending = None
         if human_confirmed is not True or review != pending[0]:
             return "refused"
-        return self._execute(pending[0].change, pending[1])
+        return self._execute(pending[0].change, pending[1], pending[2])
 
     def pending_review(self):
         with self._lock:
             pending = self._pending
-        if pending is None or self._grant(pending[0].change) != pending[1]:
+        if pending is None or self._grant(pending[0].change) != pending[1] or not pending[2]():
             return None
         return pending[0]
 
-    def _execute(self, change, grant):
+    def _execute(self, change, grant, source_current):
         def current():
-            return self._grant(change) == grant
+            return self._grant(change) == grant and source_current()
 
         if not current():
             return "not-dispatched"
