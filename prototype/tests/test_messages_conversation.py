@@ -53,6 +53,49 @@ class MessagesConversationTests(unittest.TestCase):
             raise OSError("synthetic authorization unavailable")
         return self.grant if self.allowed and route == self.route else None
 
+    def test_calendar_date_correction_requires_a_current_request_and_retires_its_review(self):
+        def receive(identifier, text):
+            return self.worker.receive(MessagesEvent(self.route, identifier, text))
+
+        self.assertEqual(receive("orphan", "Tomorrow instead."), "accepted")
+        self.assertIn("Ask for Google Calendar first", self.submissions[-1][2])
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        self.assertEqual(receive("initial", "Show my Google Calendar on 2030-12-31"), "accepted")
+        previous = self.worker.pending_calendar_request()
+        review = self.worker.prepare_calendar_reply(previous["token"], "Old review", lambda: True)
+        self.assertEqual(receive("invalid", "2030-02-30 instead"), "accepted")
+        self.assertEqual(self.worker.pending_calendar_request(), previous)
+        with patch("imperium.messages_conversation.date", wraps=date) as local_date:
+            local_date.today.return_value = date(2030, 12, 31)
+            self.assertEqual(receive("correction", "Tomorrow instead."), "accepted")
+            corrected = self.worker.pending_calendar_request()
+            self.assertEqual(corrected["day"], "2031-01-01")
+            self.assertNotEqual(corrected["token"], previous["token"])
+            self.assertIn("2031-01-01", self.submissions[-1][2])
+            self.assertEqual(receive("correction", "Tomorrow instead."), "duplicate-accepted")
+        self.assertIsNone(self.worker.prepare_calendar_reply(previous["token"], "Old review", lambda: True))
+        self.assertEqual(self.worker.confirm_calendar_reply(review, human_confirmed=True), "refused")
+        self.assertEqual(self.worker.pending_calendar_request(), corrected)
+        self.assertEqual(len(self.submissions), 4)
+        self.assertEqual(self.prompts, [])
+
+    def test_cancel_calendar_request_retires_only_that_workflow(self):
+        def receive(identifier, text):
+            return self.worker.receive(MessagesEvent(self.route, identifier, text))
+
+        self.assertEqual(receive("calendar", "Show my Google Calendar"), "accepted")
+        token = self.worker.pending_calendar_request()["token"]
+        review = self.worker.prepare_calendar_reply(token, "Old review", lambda: True)
+        self.assertEqual(receive("professor", "Email my professor."), "accepted")
+        self.assertEqual(receive("cancel", "Cancel my Calendar request."), "accepted")
+        self.assertIn("was canceled", self.submissions[-1][2])
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        self.assertEqual(self.worker.confirm_calendar_reply(review, human_confirmed=True), "refused")
+        self.assertEqual(self.worker.claim_pending_professor_review().event.identifier, "professor")
+        self.assertEqual(self.worker.route_status()["phase"], "enabled")
+        self.assertEqual(receive("cancel", "Cancel my Calendar request."), "duplicate-accepted")
+        self.assertEqual(len(self.submissions), 3)
+
     def test_relative_calendar_request_resolves_to_a_fixed_local_date(self):
         first = MessagesEvent(self.route, "tomorrow", "What’s on my Google Calendar tomorrow?")
         second = MessagesEvent(self.route, "today", "Check my Google Calendar today.")

@@ -142,6 +142,8 @@ class GoogleCalendarTests(unittest.TestCase):
         events = {
             'start': MessagesEvent(route, 'request', 'Show my Google Calendar on 2030-03-10'),
             'stop': MessagesEvent(route, 'stop', 'STOP'),
+            'cancel': MessagesEvent(route, 'cancel', 'Cancel my Calendar request.'),
+            'correct': MessagesEvent(route, 'correct', '2030-03-11 instead.'),
             'new': MessagesEvent(route, 'new', 'Show my Google Calendar on 2030-03-10'),
         }
         submissions = []
@@ -475,6 +477,44 @@ class GoogleCalendarTests(unittest.TestCase):
             self.assertEqual(send.result(timeout=3), {'status': 'accepted'})
         self.assertEqual(len(submissions), 2)
         self.assertEqual((submissions[-1][0], submissions[-1][2]), (route, draft['text']))
+
+    def check_messages_change_during_calendar_reply_preparation(self, incoming):
+        worker, _, submissions, _, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        read(token)
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        entered, release = Event(), Event()
+        original = worker._submit
+
+        def submit(route, grant, identifier, text, current):
+            if identifier.startswith('calendar-reply:'):
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError("synthetic reply preparation did not resume")
+            return original(route, grant, identifier, text, current)
+
+        worker._submit = submit
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            send = pool.submit(self.channel.request, 'messages-calendar-confirm',
+                               token=draft['token'], human_confirmed=True)
+            try:
+                self.assertTrue(entered.wait(3))
+                change = pool.submit(worker.receive, incoming)
+                self.assertEqual(change.result(timeout=2), 'accepted')
+                self.assertFalse(send.done())
+            finally:
+                release.set()
+            self.assertEqual(send.result(timeout=3), {'status': 'refused'})
+        self.assertEqual(len(submissions), 2)
+        self.assertTrue(all(not entry[1].startswith('calendar-reply:') for entry in submissions))
+
+    def test_correction_can_retire_calendar_reply_during_preparation(self):
+        self.check_messages_change_during_calendar_reply_preparation('correct')
+
+    def test_cancellation_can_retire_calendar_reply_during_preparation(self):
+        self.check_messages_change_during_calendar_reply_preparation('cancel')
 
     def test_calendar_reply_rechecks_calendar_account_at_dispatch(self):
         worker, _, submissions, before_submit, read = self.messages_calendar_fixture()

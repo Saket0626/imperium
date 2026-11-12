@@ -31,6 +31,12 @@ _CALENDAR_REQUEST = re.compile(
     re.IGNORECASE,
 )
 
+_CALENDAR_CANCEL = re.compile(r"cancel my (?:google )?calendar request[.!?]?", re.IGNORECASE)
+_CALENDAR_CORRECTION = re.compile(
+    r"(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2}|today|tomorrow) instead[.!?]?",
+    re.IGNORECASE,
+)
+
 _PROFESSOR_REQUEST = re.compile(
     r"^(?:(?:please|(?:can|could|would|will) you(?: please)?)\s+)?"
     r"(?:(?:email|send (?:an )?email to|(?:draft|write) (?:an )?email (?:to|for)) "
@@ -644,14 +650,15 @@ class MessagesConversation:
                         return "duplicate"
             except sqlite3.Error:
                 return "receipt-unavailable"
-            disposition = self._dispatch_reply(grant, event_id, review.text, kind="calendar-reply", source_current=current)
-            try:
-                with closing(sqlite3.connect(self._database)) as db, db:
-                    db.execute("UPDATE messages_calendar_replies SET submission = ? WHERE route = ? AND event = ?",
-                               (disposition, self._route_key, event_id))
-            except sqlite3.Error:
-                return "outcome-unknown"
-            return disposition
+        # Keep verified inbound corrections and cancellation responsive during preparation.
+        disposition = self._dispatch_reply(grant, event_id, review.text, kind="calendar-reply", source_current=current)
+        try:
+            with closing(sqlite3.connect(self._database)) as db, db:
+                db.execute("UPDATE messages_calendar_replies SET submission = ? WHERE route = ? AND event = ?",
+                           (disposition, self._route_key, event_id))
+        except sqlite3.Error:
+            return "outcome-unknown"
+        return disposition
 
     def _calendar_reply_receipt(self, db, grant, token=None):
         query = ("SELECT event, submission FROM messages_calendar_replies "
@@ -738,7 +745,23 @@ class MessagesConversation:
                 return "receipt-unavailable"
             if existing and existing != "retry-claimed":
                 return existing
-            calendar = _CALENDAR_REQUEST.fullmatch(event.text.strip())
+            text = event.text.strip()
+            cancel_calendar = _CALENDAR_CANCEL.fullmatch(text)
+            correction = _CALENDAR_CORRECTION.fullmatch(text)
+            calendar = _CALENDAR_REQUEST.fullmatch(text)
+            calendar_feedback = None
+            pending = self._calendar_request
+            if cancel_calendar:
+                if pending is not None and pending[1] == grant:
+                    self._calendar_request = self._calendar_reply = None
+                    calendar_feedback = "The pending Calendar request was canceled."
+                else:
+                    calendar_feedback = "There is no pending Calendar request to cancel."
+            elif correction:
+                if pending is None or pending[1] != grant:
+                    calendar_feedback = "Ask for Google Calendar first, then you can correct its date."
+                else:
+                    calendar = correction
             day = calendar["day"] if calendar else None
             relative_day = day is not None and day.casefold() in ("today", "tomorrow")
             if relative_day:
@@ -749,15 +772,19 @@ class MessagesConversation:
                     date.fromisoformat(day)
                 except ValueError:
                     calendar = None
+                    if correction:
+                        calendar_feedback = "That date is invalid. The pending Calendar request stays as it was."
             if calendar:
                 self._calendar_request = self._calendar_reply = None
             professor = _PROFESSOR_REQUEST.match(event.text.strip()) is not None
             if professor:
                 self._retire_professor_review()
             try:
-                if calendar:
+                if calendar_feedback is not None:
+                    reply = calendar_feedback
+                elif calendar:
                     reply = (f"Open Imperium to review Google Calendar for {day}. Calendar details stay in the local review."
-                             if relative_day else
+                             if relative_day or correction else
                              "Open Imperium to review this Google Calendar read. Calendar details stay in the local review.")
                 elif professor:
                     reply = ("I can start a professor email review from this request. "
