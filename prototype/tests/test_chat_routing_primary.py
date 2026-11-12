@@ -311,6 +311,26 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['begin', 'check'])
         self.assertEqual(result['status'], 'Discord account authorization verified.')
 
+    def test_discord_setup_can_recheck_pending_authorization(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   return {phase:calls.length < 3 ? "awaiting-consent" : "authorized"};
+ }}}},"discord-test");
+ await p.get("setup-discord-connect").listeners.click();
+ await p.run("window.onFocus()");
+ const check=p.get("setup-discord-check");
+ const pending=!check.hidden;
+ await check.listeners.click();
+ await check.listeners.click();
+ process.stdout.write(JSON.stringify({calls,pending,hidden:check.hidden,status:p.get("setup-discord-status").textContent}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'check', 'check'])
+        self.assertTrue(result['pending'])
+        self.assertTrue(result['hidden'])
+        self.assertEqual(result['status'], 'Discord account authorization verified.')
+
     def test_workspace_setup_reports_only_granted_permissions(self):
         result = self.run_script(r"""
  const calls=[];
