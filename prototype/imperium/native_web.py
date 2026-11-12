@@ -106,6 +106,7 @@ class PairedApplication:
                 raise RuntimeFault('native-auth-configuration')
             _control_socket(auth_socket,auth_epoch,canvas_client, gmail_only=standalone_control)
             self._unadopted_auth_socket = auth_socket
+        self._messages_conversation = messages_conversation
         try:
             if messages_factory is not None:
                 workspace = Path(state)
@@ -135,7 +136,7 @@ class PairedApplication:
                         if type(messages_conversation) is MessagesConversation:
                             messages_conversation.close()
                         raise RuntimeFault('native-auth-configuration')
-                self._messages_conversation = messages_conversation
+                    self._messages_conversation = messages_conversation
                 if voice_handoff is not None:
                     from .speech_session import SpeechSession
                     self._voice_speech = SpeechSession()

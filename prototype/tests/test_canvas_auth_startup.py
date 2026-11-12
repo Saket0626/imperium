@@ -648,23 +648,25 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                 self.assertEqual((process.returncode, output, errors), (0, b'', b''))
                 self.assertFalse((config / 'connection.json').exists())
 
-    def test_owned_messages_worker_closes_if_publication_fails(self):
+    def test_owned_messages_worker_closes_if_startup_fails(self):
         from imperium.messages_conversation import MessagesConversation, MessagesRoute
 
-        _, child = self.pair()
-        state, config = self.root / 'state', self.root / 'config'
-        state.mkdir(mode=0o700)
         route = MessagesRoute('assistant', 'thread', 'participant')
-        worker = MessagesConversation(state / 'messages.sqlite', route, None,
-                                      verify=lambda _: None, authorized=lambda _: 'grant',
-                                      submit=lambda *_: False)
-        with patch('imperium.native_web.PublishedConfiguration.publish', side_effect=RuntimeError('synthetic')):
-            with self.assertRaisesRegex(RuntimeError, 'synthetic'):
-                PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=child, auth_epoch=EPOCH,
-                                  messages_conversation=worker, messages_route=route)
-        self.assertEqual(worker.route_status(), {'phase': 'unavailable'})
-        self.assertEqual(child.fileno(), -1)
-        self.assertFalse((config / 'connection.json').exists())
+        for target in ('create_server', 'PublishedConfiguration.publish'):
+            with self.subTest(target=target):
+                _, child = self.pair()
+                state, config = self.root / target / 'state', self.root / target / 'config'
+                state.mkdir(mode=0o700, parents=True)
+                worker = MessagesConversation(state / 'messages.sqlite', route, None,
+                                              verify=lambda _: None, authorized=lambda _: 'grant',
+                                              submit=lambda *_: False)
+                with patch('imperium.native_web.' + target, side_effect=RuntimeError('synthetic')):
+                    with self.assertRaisesRegex(RuntimeError, 'synthetic'):
+                        PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=child, auth_epoch=EPOCH,
+                                          messages_conversation=worker, messages_route=route)
+                self.assertEqual(worker.route_status(), {'phase': 'unavailable'})
+                self.assertEqual(child.fileno(), -1)
+                self.assertFalse((config / 'connection.json').exists())
 
     def test_owned_messages_factory_cannot_substitute_runtime(self):
         from imperium.messages_conversation import MessagesConversation, MessagesRoute
