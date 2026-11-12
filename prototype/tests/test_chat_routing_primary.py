@@ -260,6 +260,41 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], [{'lead_review': 'open'}])
         self.assertIn('The lead changed', result['feedback'])
 
+    def test_messages_voice_setup_shows_only_configured_actions_and_ignores_late_feedback(self):
+        result = self.run_script(r"""
+ const calls=[], waiting=deferred();
+ const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_route==="voice-review")return waiting.promise;
+   return {phase:"disabled"};
+ }}}};
+ const hidden=(await boot(bridge,"messages-route")).get("setup-messages-voice").hidden;
+ const p=await boot(bridge,"messages-route messages-voice");
+ const shown=!p.get("setup-messages-voice").hidden;
+ const before=calls.length;
+ await p.get("setup-messages-voice-status").listeners.click();
+ const disabled=p.get("setup-messages-voice-feedback").textContent;
+ const approval=p.get("setup-messages-voice-review").listeners.click();
+ await flush();
+ const reviewing=p.get("setup-messages-voice-revoke").disabled;
+ p.run("accountSetupGeneration++");
+ waiting.resolve({phase:"enabled",expires:1893456000});
+ await approval;
+ const stale=p.get("setup-messages-voice-feedback").textContent;
+ await p.get("setup-messages-voice-revoke").listeners.click();
+ process.stdout.write(JSON.stringify({hidden,shown,before,calls,disabled,reviewing,stale}));
+""")
+        self.assertTrue(result['hidden'])
+        self.assertTrue(result['shown'])
+        self.assertEqual(result['before'], 0)
+        self.assertEqual(result['calls'], [
+            {'messages_route': 'voice-status'}, {'messages_route': 'voice-review'},
+            {'messages_route': 'voice-revoke'},
+        ])
+        self.assertIn('Voice handoff is off', result['disabled'])
+        self.assertTrue(result['reviewing'])
+        self.assertEqual(result['stale'], '')
+
     def test_messages_permissions_are_configured_and_use_separate_native_actions(self):
         result = self.run_script(r"""
  const calls=[];

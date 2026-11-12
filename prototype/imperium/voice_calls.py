@@ -208,8 +208,12 @@ class _MessagesVoiceConsent:
     def approve_token(self, token, *, human_confirmed):
         with self._lock:
             review = self._pending[0] if self._pending is not None else None
-        return (review is not None and review.token == token
-                and self.approve(review, human_confirmed=human_confirmed))
+            if review is None or review.token != token:
+                return False
+            if human_confirmed is False:
+                self._pending = None
+                return True
+        return self.approve(review, human_confirmed=human_confirmed)
 
     def close(self):
         with self._lock:

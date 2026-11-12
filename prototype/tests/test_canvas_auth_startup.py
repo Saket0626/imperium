@@ -318,6 +318,7 @@ class StartupTests(unittest.TestCase):
         app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
                                 messages_factory=factory, messages_route=source, voice_handoff=voice)
         self.addCleanup(app.close)
+        self.assertIn('messages-voice', app.server.native_setup_accounts)
         self.assertIsNone(app._voice_consent.authorized(source, destination))
         expires = now + timedelta(minutes=2)
         channel = CanvasAuthControlClient(native_auth, EPOCH, None, gmail_only=True)
@@ -332,37 +333,93 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(channel.request('messages-voice-approve', token=wire['token'], human_confirmed=True),
                          {'phase': 'enabled', 'expires': int(expires.timestamp())})
         self.assertEqual(channel.request('messages-voice-revoke', human_confirmed=True), {'phase': 'disabled'})
-        if (ROOT / 'evidence' / 'GmailLabelNativeReviewProbe.m').is_file():
+        native_source = ROOT / 'evidence' / 'CanvasAssignmentLifecycleNativeProbe.m'
+        if native_source.is_file():
             from types import SimpleNamespace
-            from evidence.run_gmail_label_native_review import NativeExchange, apply_control, compile_probe, event, packet
+            from evidence.run_gmail_label_native_review import NativeExchange, apply_control, event, packet
+            from tests.test_chat_routing_primary import RoutingBoundaryTests
 
+            renderer = RoutingBoundaryTests().run_script(r"""
+ const requests=[];
+ const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
+   requests.push(request);return {phase:"disabled"};
+ }}}};
+ const setup=await boot(bridge,"messages-voice");
+ for (const action of ["status","review","revoke"])
+   await setup.get("setup-messages-voice-"+action).listeners.click();
+ process.stdout.write(JSON.stringify(requests));
+""")
+            self.assertEqual(renderer, [{'messages_route': 'voice-' + action}
+                                        for action in ('status', 'review', 'revoke')])
+            status_body, review_body, revoke_body = renderer
             binary = self.root / 'messages-voice-native-review'
-            compile_probe(binary)
-            for response in (1, 2):
-                with self.subTest(native_response=response), subprocess.Popen(
-                        [str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+            flags = ['/usr/bin/clang', '-fobjc-arc', '-fblocks', '-Wall', '-Wextra', '-Werror',
+                     '-Wno-unused-parameter', '-DREVIEW_SHA="synthetic"', '-DBOOT_SHA="synthetic"',
+                     '-DCOMPLETE_SHA="synthetic"', '-I', str(ROOT / 'native_app')]
+            for framework in ('Cocoa', 'WebKit', 'AuthenticationServices', 'Security', 'LocalAuthentication'):
+                flags += ['-framework', framework]
+            subprocess.run([*flags, str(native_source), '-o', str(binary)], timeout=25, check=True)
+            for mode in ('canceled', 'revoked', 'approved'):
+                with self.subTest(native_response=mode), subprocess.Popen(
+                        [str(binary), 'exchange'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE) as child:
                     exchange = NativeExchange(child)
-                    wire = channel.request('messages-voice-review', expires=int(expires.timestamp()))
-                    rows, failed = exchange.step(messages_voice=True)
-                    self.assertFalse(failed)
-                    rows, failed = exchange.step(packet=packet('messages-voice-review', wire))
-                    self.assertFalse(failed)
-                    sheet, = event(rows, 'sheet')
+                    fixture = SimpleNamespace(channel=channel)
+
+                    def step(**fields):
+                        rows, failed = exchange.step(**fields)
+                        self.assertFalse(failed, rows)
+                        return rows
+
+                    def open_control(body):
+                        rows = step(body=body, syntheticRuntime=True)
+                        requests = event(rows, 'control')
+                        self.assertEqual(len(requests), 1, rows)
+                        request = requests[0]
+                        self.assertEqual((request['op'], request['fields']), ('context', {}))
+                        context = packet('context', dict(profile='owned-gmail-auth-context-v1',
+                                                          owner_generation=7), request['id'])
+                        context['owner_generation'] = None
+                        return step(packet=context)
+
+                    rows = open_control(status_body)
+                    reply = apply_control(rows, fixture, 'messages-voice-status')
+                    self.assertEqual(event(step(packet=reply), 'page')[0]['result'], {'phase': 'disabled'})
+                    rows = open_control(review_body)
+                    wire = apply_control(rows, fixture, 'messages-voice-review')
+                    review_expiry = wire['result']['expires']
+                    self.assertAlmostEqual(review_expiry, time.time() + 86400, delta=10)
+                    sheet, = event(step(packet=wire), 'sheet')
                     for identity in ('assistant', 'thread', 'participant', 'voice-account', 'caller', 'personal', 'Expires'):
                         self.assertIn(identity, sheet['details'])
-                    self.assertEqual(sheet['buttons'], ['Cancel', 'Allow handoff'])
-                    rows, failed = exchange.step(response=response)
-                    self.assertFalse(failed)
-                    if response == 1:
-                        self.assertFalse(event(rows, 'control'))
-                        self.assertEqual(event(rows, 'page')[0]['result'], {'phase': 'canceled'})
-                        self.assertEqual(channel.request('messages-voice-status'), {'phase': 'disabled'})
+                    if mode == 'canceled':
+                        rows = step(response=1)
+                        reply = apply_control(rows, fixture, 'messages-voice-approve')
+                        self.assertEqual(event(step(packet=reply), 'page')[0]['result'], {'phase': 'canceled'})
+                        with self.assertRaises(CanvasControlFault):
+                            channel.request('messages-voice-approve', token=wire['result']['token'],
+                                            human_confirmed=True)
                     else:
-                        reply = apply_control(rows, SimpleNamespace(channel=channel), 'messages-voice-approve')
-                        rows, failed = exchange.step(packet=reply)
-                        self.assertFalse(failed)
-                        self.assertEqual(event(rows, 'page')[0]['result'],
-                                         {'phase': 'enabled', 'expires': int(expires.timestamp())})
+                        if mode == 'revoked':
+                            self.assertEqual(channel.request('messages-voice-revoke', human_confirmed=True),
+                                             {'phase': 'disabled'})
+                        rows = step(response=2)
+                        if mode == 'revoked':
+                            with self.assertRaises(CanvasControlFault):
+                                apply_control(rows, fixture, 'messages-voice-approve')
+                            request, = event(rows, 'control')
+                            refused = packet(request['op'], None, request['id'])
+                            refused.update(ok=False, reason='auth-unavailable')
+                            self.assertEqual(event(step(packet=refused), 'page')[0]['result'],
+                                             {'phase': 'unavailable'})
+                        else:
+                            reply = apply_control(rows, fixture, 'messages-voice-approve')
+                            self.assertEqual(event(step(packet=reply), 'page')[0]['result'],
+                                             {'phase': 'enabled', 'expires': review_expiry})
+                            rows = open_control(revoke_body)
+                            reply = apply_control(rows, fixture, 'messages-voice-revoke')
+                            self.assertEqual(event(step(packet=reply), 'page')[0]['result'], {'phase': 'disabled'})
+                    self.assertEqual(channel.request('messages-voice-status'), {'phase': 'disabled'})
                     child.stdin.close()
                     self.assertEqual(child.wait(timeout=5), 0)
         self.assertEqual(channel.request('messages-voice-revoke', human_confirmed=True), {'phase': 'disabled'})

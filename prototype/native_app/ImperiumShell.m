@@ -1256,6 +1256,8 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
             if (!canvasPattern(result[key],@"\\A[A-Za-z0-9_.:+-]{1,128}\\z",128)) return NO;
         return result[@"business"]==NSNull.null || canvasPattern(result[@"business"],@"\\A[A-Za-z0-9_.:+-]{1,128}\\z",128);
     }
+    if ([op isEqual:@"messages-voice-approve"] && keys(result,@[@"phase"]) &&
+        [result[@"phase"] isEqual:@"canceled"]) return YES;
     if ([@[@"messages-voice-status",@"messages-voice-approve",@"messages-voice-revoke"] containsObject:op ?: @""]) {
         if ([result[@"phase"] isEqual:@"enabled"])
             return keys(result,@[@"phase",@"expires"]) && canvasGeneration(result[@"expires"]) &&
@@ -3676,9 +3678,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         Shell *owner=weak;
         if (!owner || owner.canvasSheet!=alert.window || !owner.canvasPageReply) return;
         owner.canvasSheet=nil;
-        if (response==NSAlertSecondButtonReturn)
-            [owner sendCanvas:@"messages-voice-approve" fields:@{@"token":review[@"token"],@"human_confirmed":@YES}];
-        else [owner settleMessagesVoice:@{@"phase":@"canceled"}];
+        [owner sendCanvas:@"messages-voice-approve" fields:@{@"token":review[@"token"],
+            @"human_confirmed":response==NSAlertSecondButtonReturn ? @YES : @NO}];
     }];
 }
 - (void)settleMessagesRoute:(NSDictionary *)result {

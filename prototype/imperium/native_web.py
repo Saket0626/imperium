@@ -1349,7 +1349,7 @@ def _control_request(value, epoch, *, calendar_available=True):
             raise ValueError()
     elif op == 'messages-voice-approve':
         fields.update(('token', 'human_confirmed'))
-        if (value.get('human_confirmed') is not True or type(value.get('token')) is not str
+        if (type(value.get('human_confirmed')) is not bool or type(value.get('token')) is not str
                 or not re.fullmatch('[a-f0-9]{32}', value['token'])):
             raise ValueError()
     elif op == 'messages-voice-revoke':
@@ -1834,6 +1834,8 @@ def _control_result(value, op, client):
                 or type(value['token']) is not str or not re.fullmatch('[a-f0-9]{32}', value['token'])
                 or type(value['expires']) is not int or not 0 < value['expires'] < 253402300800):
             raise ValueError()
+        return value
+    if op == 'messages-voice-approve' and value == {'phase': 'canceled'}:
         return value
     if op in MESSAGES_VOICE_OPERATIONS:
         if value.get('phase') == 'enabled':
@@ -3486,11 +3488,12 @@ class CanvasAuthControlService:
                             result = consent.wire_review(request['expires'])
                         else:
                             if op == 'messages-voice-approve' and not consent.approve_token(
-                                    request['token'], human_confirmed=True):
+                                    request['token'], human_confirmed=request['human_confirmed']):
                                 raise ValueError()
                             if op == 'messages-voice-revoke' and not consent.revoke(human_confirmed=True):
                                 raise ValueError()
-                            result = consent.status()
+                            result = ({'phase': 'canceled'} if op == 'messages-voice-approve'
+                                      and request['human_confirmed'] is False else consent.status())
                         _control_result(result, op, self._client)
                     except Exception:
                         self._reply(request, reason='operation-refused')
