@@ -510,14 +510,33 @@ class StartupTests(unittest.TestCase):
         script = f"""
 import sys
 sys.path.insert(0, {str(ROOT)!r})
-from imperium.messages_conversation import MessagesConversation, MessagesRoute
+from imperium.messages_conversation import MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute
 from imperium.native_web import main
 from imperium.canvas_connection_setup import CanvasPublicClient
 route = MessagesRoute({route.assistant!r}, {route.conversation!r}, {route.participant!r})
 def factory(state, runtime):
-    return MessagesConversation(state / 'messages.sqlite', route, runtime,
-                                verify=lambda _: None, authorized=lambda _: 'synthetic-grant',
-                                submit=lambda *_: False)
+    proof = object()
+    inbound = MessagesEvent(route, 'professor-request', 'Email my professor.')
+    receipts = {{}}
+
+    def submit(destination, grant, dispatch, text, authorize):
+        assert destination == route and grant == 'synthetic-grant'
+        assert 'professor email review' in text and authorize()
+        receipts[dispatch] = MessagesDelivery(destination, dispatch, 'delivered')
+        assert worker.reconcile_delivery(dispatch) == 'delivered'
+        return True
+
+    worker = MessagesConversation(state / 'messages.sqlite', route, runtime,
+                                  verify=lambda value: inbound if value is proof else None,
+                                  authorized=lambda _: 'synthetic-grant', submit=submit,
+                                  verify_delivery=receipts.get)
+    if options:
+        assert worker.receive(inbound) == 'refused'
+        assert worker.receive_from_transport(proof).disposition == 'accepted'
+        assert worker.receive_from_transport(proof).disposition == 'duplicate-accepted'
+        claim = worker.claim_pending_professor_review()
+        assert claim.event == inbound and worker.release_professor_claim(claim.token)
+    return worker
 options = {{}}
 if sys.argv[1] == "combined":
     options = dict(publisher_client=CanvasPublicClient({CLIENT.origin!r}, {CLIENT.client_id!r},
@@ -565,13 +584,17 @@ raise SystemExit(main(messages_factory=factory, messages_route=route, **options)
                 self.assertRegex(process.stdout.readline().decode(), r'^http://127\.0\.0\.1:[0-9]+/')
                 control = CanvasAuthControlClient(owner, EPOCH, CLIENT if providers else None, gmail_only=not providers)
                 self.clients.append(control)
-                self.assertEqual(control.request('messages-route-status'), {'phase': 'enabled'})
+                status = {'phase': 'enabled'}
+                if providers:
+                    status['latest_reply'] = {'submission': 'accepted', 'delivery': 'delivered'}
+                self.assertEqual(control.request('messages-route-status'), status)
                 if providers:
                     self.assertEqual(control.request('gmail-status')['phase'], 'disconnected')
                     self.assertEqual(control.request('status')['phase'], 'disconnected')
                     self.assertEqual(control.request('messages-professor-claim', human_confirmed=True),
                                      {'status': 'canvas-connection-required'})
-                self.assertEqual(control.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
+                self.assertEqual(control.request('messages-route-pause', human_confirmed=True),
+                                 dict(status, phase='opted-out'))
                 process.send_signal(signal.SIGTERM)
                 output, errors = process.communicate(timeout=5)
                 self.assertEqual((process.returncode, output, errors), (0, b'', b''))
