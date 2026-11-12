@@ -519,6 +519,7 @@ class GmailReviewedSend:
         self._pending = None
         self._review_id = None
         self._retired_sender_review = None
+        self._superseded_review = None
         self._generation = 0
 
     @staticmethod
@@ -561,6 +562,8 @@ class GmailReviewedSend:
     def prepare(self, *, recipient, subject, body, source_current, on_outcome=None):
         """Trusted caller supplies the recipient from the active native source review."""
         with self._lock:
+            if self._pending is not None:
+                self._superseded_review = self._review_digest(self._pending[0])
             self._pending = None
             self._review_id = None
             self._generation += 1
@@ -613,8 +616,8 @@ class GmailReviewedSend:
         try:
             confirmed = human_confirmed is True and type(reviewed) is dict
             with self._lock:
-                if (confirmed and self._retired_sender_review is not None
-                        and self._review_digest(reviewed) == self._retired_sender_review):
+                if confirmed and self._review_digest(reviewed) in (
+                        self._retired_sender_review, self._superseded_review):
                     raise GmailReviewPreDispatchFault('gmail-review-no-longer-current')
                 pending = self._pending
                 if (pending is None or type(reviewed) is not dict

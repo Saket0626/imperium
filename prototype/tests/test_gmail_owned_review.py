@@ -246,8 +246,8 @@ class OwnedReviewTests(unittest.TestCase):
                          {'status': 'gmail-accepted', 'receipt': 'synthetic-id'})
 
         provider_calls = list(self.google.calls)
-        with self.assertRaises(CanvasControlFault):
-            self.channel.request('gmail-send', review=old_review, human_confirmed=True)
+        self.assertEqual(self.channel.request('gmail-send', review=old_review, human_confirmed=True),
+                         {'status': 'gmail-not-submitted'})
         self.assertEqual(self.google.calls, provider_calls)
         self.assertEqual(self.channel.request('gmail-recorded-outcome', **new),
                          {'status': 'gmail-already-accepted', 'receipt': 'synthetic-id'})
@@ -485,8 +485,8 @@ class OwnedReviewTests(unittest.TestCase):
         draft = dict(recipient='teacher@example.test', subject='ACCT question', body='May I ask about office hours?')
         stale = self.channel.request('gmail-review', draft=draft, **binding)
         current = self.channel.request('gmail-review', draft=dict(draft, body='When are your office hours?'), **binding)
-        with self.assertRaises(CanvasControlFault):
-            self.channel.request('gmail-send', review=stale, human_confirmed=True)
+        self.assertEqual(self.channel.request('gmail-send', review=stale, human_confirmed=True),
+                         {'status': 'gmail-not-submitted'})
         self.assertEqual(self.channel.request('gmail-cancel', review_id=stale['review_id']),
                          {'status': 'review-cleared'})
         self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
