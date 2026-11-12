@@ -1,9 +1,12 @@
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import unittest
+from unittest.mock import patch
 
 from imperium.speech_output import SpeechClip
 from imperium.speech_session import SpeechSession
@@ -17,6 +20,7 @@ class VoiceCallTests(unittest.TestCase):
         directory = temp.name
         self.database = Path(directory).resolve() / "voice.sqlite"
         self.now = datetime.now(timezone.utc)
+        self.started = int(self.now.timestamp())
         self.personal = VoiceRoute("personal-line", "owner", "personal")
         self.business = VoiceRoute("business-line", "owner", "work", "firm")
         self.grants = {
@@ -53,14 +57,15 @@ class VoiceCallTests(unittest.TestCase):
         )
         return self.worker_under_test
 
-    def send(self, route, kind, sequence, transcript="", call="same-call"):
+    def send(self, route, kind, sequence, transcript="", call="same-call", started=None):
         key = route.account, route.caller, kind, sequence
-        self.events[key] = VoiceEvent(route.account, route.caller, call, kind, sequence, transcript)
+        self.events[key] = VoiceEvent(route.account, route.caller, call, kind, sequence,
+                                      self.started if started is None else started, transcript)
         return self.worker_under_test.receive(key)
 
     def test_verified_account_and_caller_pick_only_the_bound_context(self):
         worker = self.worker()
-        self.assertEqual(worker.receive(VoiceEvent("business-line", "owner", "same-call", "start", 0)), "refused")
+        self.assertEqual(worker.receive(VoiceEvent("business-line", "owner", "same-call", "start", 0, self.started)), "refused")
         self.assertEqual(self.send(self.business, "turn", 1, "before start"), "refused")
         self.assertEqual(self.send(self.business, "start", 0, call="other-call"), "refused")
         self.assertEqual(self.send(self.business, "start", 0), "admitted")
@@ -175,7 +180,7 @@ class VoiceCallTests(unittest.TestCase):
 
     def test_concurrent_workers_reserve_a_call_once(self):
         first, second = self.worker(), self.worker()
-        self.events["admission"] = VoiceEvent("personal-line", "owner", "same-call", "start", 0)
+        self.events["admission"] = VoiceEvent("personal-line", "owner", "same-call", "start", 0, self.started)
         start = Event()
         results = []
 
@@ -220,3 +225,54 @@ class VoiceCallTests(unittest.TestCase):
         self.assertEqual(self.send(self.personal, "start", 0), "admitted")
         self.assertEqual(self.send(self.personal, "turn", 1, "unconfigured"), "unavailable")
         self.assertEqual(submitted, [(self.business, "same-call", 1, clip)])
+
+    def test_cleanup_frees_capacity_and_clock_rollback_cannot_reopen(self):
+        self.worker()
+        self.proved_calls.add(("personal-line", "owner", "new-call"))
+        with patch("imperium.voice_calls._MAX_CALL_IDS", 1):
+            self.assertEqual(self.send(self.personal, "start", 0), "admitted")
+            self.assertEqual(self.send(self.personal, "start", 0, call="new-call"), "unavailable")
+            self.now += timedelta(hours=1)
+            self.grants = {
+                key: replace(grant, expires_at=self.now + timedelta(minutes=5))
+                for key, grant in self.grants.items()
+            }
+            new_start = self.started + 3600
+            self.assertEqual(self.send(self.personal, "start", 0), "refused")
+            self.assertEqual(self.send(self.personal, "start", 0, call="new-call", started=new_start + 1),
+                             "refused")
+            self.assertEqual(self.send(self.personal, "start", 0, call="new-call", started=new_start),
+                             "admitted")
+            self.now -= timedelta(hours=1)
+            self.worker()
+            self.assertEqual(self.send(self.personal, "start", 0), "refused")
+
+    def test_old_schema_preserves_existing_replay_reservations(self):
+        self.database.touch(mode=0o600)
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("CREATE TABLE voice_calls (call TEXT PRIMARY KEY, caller TEXT, closed INTEGER)")
+            db.execute("INSERT INTO voice_calls VALUES (?, ?, 0)", (
+                VoiceCalls._digest("personal-line", "same-call"),
+                VoiceCalls._digest("personal-line", "owner"),
+            ))
+        self.worker()
+        self.assertEqual(self.send(self.personal, "start", 0), "refused")
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+
+    def test_call_expiry_during_render_suppresses_reply_even_with_live_grant(self):
+        submitted = []
+        key = self.business.account, self.business.caller
+        self.grants[key] = replace(self.grants[key], expires_at=self.now + timedelta(hours=2))
+
+        def render(text, *, cancel_event):
+            self.now += timedelta(hours=1)
+            return SpeechClip(b"late", "audio/wav", "Samantha")
+
+        transport = RenderedVoiceDelivery(
+            sessions={self.business: SpeechSession(render)},
+            submit=lambda *args: submitted.append(args),
+        )
+        self.worker(deliver=transport)
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "reply"), "refused")
+        self.assertEqual(submitted, [])

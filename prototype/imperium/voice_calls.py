@@ -16,6 +16,7 @@ from threading import Lock
 
 _ID = re.compile(r"[A-Za-z0-9_.:+-]{1,128}")
 _MAX_CALL_IDS = 4096
+_CALL_WINDOW_SECONDS = 3600
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class VoiceEvent:
     call: str
     kind: str
     sequence: int
+    call_started: int
     transcript: str = ""
 
 
@@ -47,13 +49,14 @@ class VoiceEvent:
 class _Call:
     grant: VoiceGrant
     sequence: int
+    expires: int
     busy: bool = False
 
 
 class VoiceCalls:
     """Dispatch turns only to a handler configured for the exact authorized route.
 
-    The verifier authenticates provider events. Authorization is queried for the
+    The verifier authenticates provider events and their immutable call start time. Authorization is queried for the
     exact account, caller and call and must establish caller identity independently
     of the displayed caller ID. The handler and delivery adapter check their fence
     before authorization-sensitive work and audio release, respectively. The
@@ -82,18 +85,31 @@ class VoiceCalls:
         finally:
             os.close(fd)
         with closing(sqlite3.connect(self._database)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""CREATE TABLE IF NOT EXISTS voice_calls (
-                call TEXT PRIMARY KEY, caller TEXT NOT NULL, closed INTEGER NOT NULL
+                call TEXT PRIMARY KEY, caller TEXT NOT NULL, closed INTEGER NOT NULL, expires INTEGER
             )""")
+            if "expires" not in {column[1] for column in db.execute("PRAGMA table_info(voice_calls)")}:
+                db.execute("ALTER TABLE voice_calls ADD COLUMN expires INTEGER")
+            db.execute("CREATE TABLE IF NOT EXISTS voice_cleanup (singleton INTEGER PRIMARY KEY, watermark INTEGER)")
         self._lock = Lock()
 
     @staticmethod
     def _digest(*parts):
         return hashlib.sha256("\0".join(parts).encode("ascii")).hexdigest()
 
-    def _record(self, key, caller, *, hangup):
+    def _record(self, key, legacy_key, caller, started, now, *, hangup):
         with closing(sqlite3.connect(self._database)) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            watermark = db.execute("SELECT watermark FROM voice_cleanup WHERE singleton = 1").fetchone()
+            cutoff = max(now, watermark[0]) if watermark is not None else now
+            expires = started + _CALL_WINDOW_SECONDS
+            if expires <= cutoff:
+                return "refused"
+            db.execute("DELETE FROM voice_calls WHERE expires <= ?", (cutoff,))
+            db.execute("INSERT OR REPLACE INTO voice_cleanup VALUES (1, ?)", (cutoff,))
+            if db.execute("SELECT 1 FROM voice_calls WHERE call = ?", (legacy_key,)).fetchone():
+                return "refused"
             row = db.execute("SELECT caller FROM voice_calls WHERE call = ?", (key,)).fetchone()
             if row is not None:
                 if not hangup or row[0] != caller:
@@ -103,7 +119,7 @@ class VoiceCalls:
             count = db.execute("SELECT COUNT(*) FROM voice_calls").fetchone()[0]
             if count >= _MAX_CALL_IDS:
                 return "unavailable"
-            db.execute("INSERT INTO voice_calls VALUES (?, ?, ?)", (key, caller, int(hangup)))
+            db.execute("INSERT INTO voice_calls VALUES (?, ?, ?, ?)", (key, caller, int(hangup), expires))
             return "closed" if hangup else "admitted"
 
     def _is_open(self, key):
@@ -129,6 +145,12 @@ class VoiceCalls:
             pass
         return None
 
+    def _now(self):
+        now = self._clock()
+        if type(now) is not datetime or now.utcoffset() is None:
+            raise ValueError("voice clock must be timezone-aware")
+        return int(now.timestamp())
+
     def receive(self, ingress):
         try:
             event = self._verify(ingress)
@@ -139,26 +161,37 @@ class VoiceCalls:
                     event.account, event.caller, event.call))
                 or type(event.kind) is not str or event.kind not in ("start", "turn", "hangup")
                 or type(event.sequence) is not int or not 0 <= event.sequence <= 2**63 - 1
+                or type(event.call_started) is not int
+                or not 0 <= event.call_started <= 2**63 - 1 - _CALL_WINDOW_SECONDS
                 or type(event.transcript) is not str
                 or (event.kind == "turn" and (len(event.transcript) > 8000 or not event.transcript.strip()))
                 or (event.kind != "turn" and event.transcript)):
             return "refused"
 
-        key = self._digest(event.account, event.call)
+        try:
+            now = self._now()
+        except Exception:
+            return "unavailable"
+        if not event.call_started <= now < event.call_started + _CALL_WINDOW_SECONDS:
+            return "refused"
+        legacy_key = self._digest(event.account, event.call)
+        key = self._digest(event.account, event.call, str(event.call_started))
         caller = self._digest(event.account, event.caller)
         grant = self._grant(event.account, event.caller, event.call) if event.kind != "hangup" else None
         try:
             with self._lock:
+                self._calls = {identifier: active for identifier, active in self._calls.items()
+                               if active.expires > now}
                 call = self._calls.get(key)
                 if event.kind == "start":
                     if grant is None:
                         return "refused"
-                    status = self._record(key, caller, hangup=False)
+                    status = self._record(key, legacy_key, caller, event.call_started, now, hangup=False)
                     if status == "admitted":
-                        self._calls[key] = _Call(grant, event.sequence)
+                        self._calls[key] = _Call(grant, event.sequence, event.call_started + _CALL_WINDOW_SECONDS)
                     return status
                 if event.kind == "hangup":
-                    status = self._record(key, caller, hangup=True)
+                    status = self._record(key, legacy_key, caller, event.call_started, now, hangup=True)
                     if status == "closed":
                         self._calls.pop(key, None)
                     return status
@@ -178,7 +211,8 @@ class VoiceCalls:
             with self._lock:
                 if self._calls.get(key) is not call or not call.busy or call.sequence != event.sequence:
                     return False
-                if authorized != call.grant or not self._is_open(key):
+                if (authorized != call.grant or self._now() >= event.call_started + _CALL_WINDOW_SECONDS
+                        or not self._is_open(key)):
                     del self._calls[key]
                     return False
                 return True
