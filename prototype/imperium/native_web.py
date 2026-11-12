@@ -1860,18 +1860,22 @@ def _control_result(value, op, client):
 
         packet = dict(value)
         purposes = packet.pop('granted_purposes')
+        requested = packet.pop('requested_purposes')
+        supported = GoogleWorkspaceAuthorization.purpose_scopes()
+        if (type(requested) is not list or not 1 <= len(requested) <= len(supported)
+                or any(type(item) is not str or item not in supported for item in requested)
+                or len(set(requested)) != len(requested)):
+            raise ValueError()
         if (type(purposes) is not list or any(type(item) is not str for item in purposes)
                 or len(set(purposes)) != len(purposes)
-                or any(item not in GoogleWorkspaceAuthorization.purpose_scopes() for item in purposes)
+                or any(item not in requested for item in purposes)
                 or bool(purposes) != (packet.get('phase') == 'connected')):
             raise ValueError()
         scopes = None
         if op == 'workspace-begin':
             scopes = packet.pop('requested_scopes')
-            supported = GoogleWorkspaceAuthorization.purpose_scopes().values()
             from .gmail_authorization import EMAIL_SCOPE
-            if (type(scopes) is not list or not 3 <= len(scopes) <= 5 or scopes[:2] != ['openid', EMAIL_SCOPE]
-                    or any(item not in supported for item in scopes[2:]) or len(set(scopes)) != len(scopes)):
+            if scopes != ['openid', EMAIL_SCOPE, *(supported[item] for item in requested)]:
                 raise ValueError()
         _google_control_result(packet, op, purpose='workspace', workspace_scopes=scopes)
         return value
@@ -3345,7 +3349,8 @@ class CanvasAuthControlService:
                 self._close_reader('workspace')
             return dict(profile='workspace-desktop-control-v1', **extra,
                         generation=status['generation'], phase=status['phase'], email=status['email'],
-                        granted_purposes=list(status['granted_purposes']))
+                        granted_purposes=list(status['granted_purposes']),
+                        requested_purposes=list(authorization.requested_purposes))
 
     def _reader_operation(self, request, purpose):
         op = request['op']

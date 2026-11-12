@@ -1184,20 +1184,23 @@ const canSetUpGoogle = canSetUpWorkspace || canSetUpGmail || canSetUpGmailInbox 
 document.querySelector("#setup-google-group").hidden = !canSetUpGoogle;
 document.querySelector("#setup-workspace").hidden = !canSetUpWorkspace;
 if (canSetUpWorkspace) {
-  const button = document.querySelector("#setup-workspace-status");
+  const actions = ["status", "connect", "disconnect"];
+  const buttons = actions.map(action => document.querySelector("#setup-workspace-" + action));
   const feedback = document.querySelector("#setup-workspace-feedback");
   const labels = new Map([["gmail-inbox", "Gmail inbox previews"], ["gmail-send", "Gmail sending"],
     ["calendar-read", "Calendar reading"]]);
-  button.addEventListener("click", async () => {
+  buttons.forEach((button, index) => button.addEventListener("click", async () => {
     if (button.disabled || accountSetup.hidden) return;
     const generation = accountSetupGeneration;
     const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
-    button.disabled = true;
+    buttons.forEach(control => { control.disabled = true; });
     feedback.textContent = "";
     try {
-      const result = await canvasAssignmentBridge().postMessage({workspace_action:"status"});
+      const result = await canvasAssignmentBridge().postMessage({workspace_action:actions[index]});
       if (!current()) return;
-      if (result?.phase === "connected" && typeof result.email === "string" &&
+      if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
+        feedback.textContent = result.message;
+      } else if (result?.phase === "connected" && typeof result.email === "string" &&
           Array.isArray(result.granted_purposes) && result.granted_purposes.length &&
           result.granted_purposes.every(purpose => labels.has(purpose))) {
         feedback.textContent = "Connected as " + result.email + " · " +
@@ -1208,9 +1211,9 @@ if (canSetUpWorkspace) {
     } catch {
       if (current()) feedback.textContent = "Google Workspace status is unavailable.";
     } finally {
-      button.disabled = false;
+      buttons.forEach(control => { control.disabled = false; });
     }
-  });
+  }));
 }
 document.querySelector("#setup-canvas-group").hidden = !canSetUpCanvas;
 setupGmailSave.hidden = setupGmailSaved.hidden = !canSaveGmail;

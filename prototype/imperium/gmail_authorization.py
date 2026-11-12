@@ -391,6 +391,10 @@ class GoogleWorkspaceAuthorization(_GoogleDesktopAuthorization):
         self._expected_subject = expected_subject
         super().__init__(client_id, **options)
 
+    @property
+    def requested_purposes(self):
+        return tuple(self._purpose_scopes)
+
     def read_calendar(self, start, end, *, generation, subject, admitted, busy_only=False):
         from .google_calendar import _read_primary
 
