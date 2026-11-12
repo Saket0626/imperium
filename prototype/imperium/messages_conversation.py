@@ -37,6 +37,7 @@ _CALENDAR_CORRECTION = re.compile(
     re.IGNORECASE,
 )
 
+_PROFESSOR_CANCEL = re.compile(r"cancel my (?:professor|instructor) email(?: request)?[.!?]?", re.IGNORECASE)
 _PROFESSOR_REQUEST = re.compile(
     r"^(?:(?:please|(?:can|could|would|will) you(?: please)?)\s+)?"
     r"(?:(?:email|send (?:an )?email to|(?:draft|write) (?:an )?email (?:to|for)) "
@@ -527,13 +528,16 @@ class MessagesConversation:
                         return "duplicate"
             except sqlite3.Error:
                 return "receipt-unavailable"
-            if self._current_grant() != grant:
-                self._retire_professor_review()
-                return "refused"
-            disposition = self._dispatch_reply(grant, event.identifier, reply, kind="professor-outcome")
-            if disposition == "refused":
-                self._retire_professor_review()
-            return disposition
+        def current():
+            return self._professor_review is pending and self._professor_token == token
+
+        disposition = self._dispatch_reply(grant, event.identifier, reply, kind="professor-outcome",
+                                           source_current=current)
+        if disposition == "refused":
+            with self._turn:
+                if current():
+                    self._retire_professor_review()
+        return disposition
 
     def release_professor_claim(self, token):
         """Invalidate a discarded desktop handoff without losing its pending event."""
@@ -776,8 +780,16 @@ class MessagesConversation:
                         calendar_feedback = "That date is invalid. The pending Calendar request stays as it was."
             if calendar:
                 self._calendar_request = self._calendar_reply = None
-            professor = _PROFESSOR_REQUEST.match(event.text.strip()) is not None
-            if professor:
+            professor = _PROFESSOR_REQUEST.match(text) is not None
+            professor_feedback = None
+            if _PROFESSOR_CANCEL.fullmatch(text):
+                pending_professor = self._professor_review
+                if pending_professor is not None and pending_professor[1] == grant:
+                    self._retire_professor_review()
+                    professor_feedback = "The pending professor email review was canceled."
+                else:
+                    professor_feedback = "There is no pending professor email review to cancel."
+            elif professor:
                 self._retire_professor_review()
             try:
                 if calendar_feedback is not None:
@@ -786,6 +798,8 @@ class MessagesConversation:
                     reply = (f"Open Imperium to review Google Calendar for {day}. Calendar details stay in the local review."
                              if relative_day or correction else
                              "Open Imperium to review this Google Calendar read. Calendar details stay in the local review.")
+                elif professor_feedback is not None:
+                    reply = professor_feedback
                 elif professor:
                     reply = ("I can start a professor email review from this request. "
                              "Canvas access and any Gmail send require separate approval.")

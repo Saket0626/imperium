@@ -79,6 +79,60 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(len(self.submissions), 4)
         self.assertEqual(self.prompts, [])
 
+    def test_cancel_professor_email_retires_claim_without_pausing_messages(self):
+        def receive(identifier, text):
+            return self.worker.receive(MessagesEvent(self.route, identifier, text))
+
+        self.assertEqual(receive("calendar", "Show my Google Calendar"), "accepted")
+        calendar = self.worker.pending_calendar_request()
+        self.assertEqual(receive("professor", "Email my professor."), "accepted")
+        review = self.worker.claim_pending_professor_review()
+        self.assertTrue(review.source_current())
+        self.assertEqual(receive("cancel-professor", "Cancel my professor email request."), "accepted")
+        self.assertIn("was canceled", self.submissions[-1][2])
+        self.assertFalse(review.source_current())
+        self.assertIsNone(self.worker.claim_pending_professor_review())
+        self.assertEqual(self.worker.publish_professor_outcome(review.token, "gmail-accepted"), "refused")
+        self.assertEqual(self.worker.pending_calendar_request(), calendar)
+        self.assertEqual(self.worker.route_status()["phase"], "enabled")
+        self.assertEqual(receive("cancel-professor", "Cancel my professor email request."), "duplicate-accepted")
+        self.assertEqual(receive("new-professor", "Email my professor."), "accepted")
+        self.assertEqual(self.worker.claim_pending_professor_review().event.identifier, "new-professor")
+        self.assertEqual(len(self.submissions), 4)
+
+    def test_cancel_professor_email_blocks_preparing_status_reply(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "professor", "Email my professor.")), "accepted")
+        review = self.worker.claim_pending_professor_review()
+        entered, release = Event(), Event()
+        original = self.worker._submit
+
+        def submit(route, grant, identifier, text, authorize):
+            if identifier.startswith("professor-outcome:"):
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError("synthetic reply did not resume")
+            return original(route, grant, identifier, text, authorize)
+
+        self.worker._submit = submit
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcome = pool.submit(self.worker.publish_professor_outcome, review.token, "gmail-accepted")
+            try:
+                self.assertTrue(entered.wait(3))
+                cancel = MessagesEvent(self.route, "cancel-professor", "Cancel my professor email.")
+                self.assertEqual(pool.submit(self.worker.receive, cancel).result(timeout=2), "accepted")
+                fresh = MessagesEvent(self.route, "replacement", "Email my professor about office hours.")
+                self.assertEqual(pool.submit(self.worker.receive, fresh).result(timeout=2), "accepted")
+                replacement = self.worker.claim_pending_professor_review()
+            finally:
+                release.set()
+            self.assertEqual(outcome.result(timeout=3), "refused")
+        self.assertTrue(replacement.source_current())
+        self.assertEqual(replacement.event.identifier, "replacement")
+        self.assertEqual(len(self.submissions), 3)
+        self.assertTrue(all(not entry[1].startswith("professor-outcome:") for entry in self.submissions))
+
     def test_cancel_calendar_request_retires_only_that_workflow(self):
         def receive(identifier, text):
             return self.worker.receive(MessagesEvent(self.route, identifier, text))
