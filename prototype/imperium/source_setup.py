@@ -181,6 +181,8 @@ def build_source_bundle(destination, config_directory, source_origin, public_der
                             if workspace_publisher is not None else '')
         discord_launch = (',discord_application_id=' + repr(discord_application_id)
                           if discord_application_id is not None else '')
+        if discord_oauth_publisher is not None:
+            discord_launch += ',discord_oauth_enabled=True'
         server_code = native_setup._boot(metadata['source_sha256'],
             ' from imperium.native_web import main,owned_start_arguments\n from imperium.canvas_connection_setup import CanvasPublicClient\n publisher='+publisher+'\n'+
             ' result=main(["--state",sys.argv[1],"--extension-id",' +

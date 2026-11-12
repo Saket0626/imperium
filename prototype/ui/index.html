@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="imperium-session" content="__IMPERIUM_SESSION__">
+  <meta name="imperium-discord-oauth" content="__IMPERIUM_DISCORD_OAUTH__">
   <meta name="imperium-setup-accounts" content="__IMPERIUM_SETUP_ACCOUNTS__">
   <meta name="imperium-browser-text" content="__IMPERIUM_BROWSER_TEXT__">
   <meta name="imperium-canvas-origin" content="__IMPERIUM_CANVAS_ORIGIN__">
@@ -351,8 +352,9 @@
         </section>
         <section __IMPERIUM_DISCORD_HIDDEN__ aria-labelledby="setup-discord-heading">
           <h4 id="setup-discord-heading">Discord</h4>
-          <a href="__IMPERIUM_DISCORD_INSTALL__">Connect Discord</a>
-          <p>Authorize Imperium’s commands in Discord. Connection verification is pending.</p>
+          <a __IMPERIUM_DISCORD_LEGACY_HIDDEN__ href="__IMPERIUM_DISCORD_INSTALL__">Connect Discord</a>
+          <button __IMPERIUM_DISCORD_OAUTH_HIDDEN__ type="button" id="setup-discord-connect">Connect Discord</button>
+          <p id="setup-discord-status" role="status"></p>
         </section>
         <section id="setup-google-group" aria-labelledby="setup-google-heading" hidden>
           <h4 id="setup-google-heading" tabindex="-1">Connect Google</h4>

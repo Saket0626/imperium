@@ -13,7 +13,7 @@ class RoutingBoundaryTests(unittest.TestCase):
             'window:{addEventListener(name, callback){if(name==="focus")this.onFocus=callback;},dispatchEvent(){}}',
         ).replace(
             "if(s.includes('imperium-setup-accounts'))",
-            "if(s.includes('imperium-browser-text') && setupAccounts.includes('browser-test'))return {content:'available'};if(s.includes('imperium-setup-accounts'))",
+            "if(s.includes('imperium-discord-oauth'))return {content:setupAccounts.includes('discord-test')?'available':''};if(s.includes('imperium-browser-text') && setupAccounts.includes('browser-test'))return {content:'available'};if(s.includes('imperium-setup-accounts'))",
         )
         script=prefix+'\n(async()=>{'+scenario+"\n})().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});"
         result=subprocess.run(['node','-e',script,str(Path(__file__).resolve().parents[1]/'ui/app.js')],capture_output=True,text=True,timeout=10)
@@ -294,6 +294,22 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Voice handoff is off', result['disabled'])
         self.assertTrue(result['reviewing'])
         self.assertEqual(result['stale'], '')
+
+    def test_discord_setup_checks_authorization_on_browser_return(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   return {phase:request.discord_action==="begin" ? "awaiting-consent" : "authorized"};
+ }}}},"discord-test");
+ await p.run("window.onFocus()");
+ await p.get("setup-discord-connect").listeners.click();
+ await p.run("window.onFocus()");
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,status:p.get("setup-discord-status").textContent}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'check'])
+        self.assertEqual(result['status'], 'Discord account authorization verified.')
 
     def test_workspace_setup_reports_only_granted_permissions(self):
         result = self.run_script(r"""

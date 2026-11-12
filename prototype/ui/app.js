@@ -1184,6 +1184,36 @@ const canReviewProfessorSend = canSetUpGmail || setupAccounts.includes("workspac
 const canSetUpGoogle = canSetUpWorkspace || canSetUpGmail || canSetUpGmailInbox || canSetUpGoogleCalendar;
 document.querySelector("#setup-google-group").hidden = !canSetUpGoogle;
 document.querySelector("#setup-workspace").hidden = !canSetUpWorkspace;
+let refreshDiscordOnFocus = null;
+if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord-oauth"]')?.content === "available") {
+  const button = document.querySelector("#setup-discord-connect");
+  const feedback = document.querySelector("#setup-discord-status");
+  let pendingGeneration = null;
+  async function discordSetup(action) {
+    if (button.disabled || accountSetup.hidden) return;
+    const generation = accountSetupGeneration;
+    button.disabled = true;
+    if (action === "begin") pendingGeneration = null;
+    try {
+      const result = await canvasAssignmentBridge().postMessage({discord_action: action});
+      if (generation !== accountSetupGeneration || accountSetup.hidden) return;
+      pendingGeneration = result?.phase === "awaiting-consent" ? generation : null;
+      if (pendingGeneration !== null) feedback.textContent = "Finish Discord authorization in your browser.";
+      else if (result?.phase === "authorized") feedback.textContent = "Discord account authorization verified.";
+      else if (result?.phase === "disconnected") feedback.textContent = "Start a new Discord connection.";
+      else feedback.textContent = result?.message || "Discord setup is unavailable.";
+    } catch {
+      if (generation === accountSetupGeneration && !accountSetup.hidden)
+        feedback.textContent = "Discord setup is unavailable.";
+    } finally {
+      button.disabled = false;
+    }
+  }
+  button.addEventListener("click", () => discordSetup("begin"));
+  refreshDiscordOnFocus = () => {
+    if (pendingGeneration === accountSetupGeneration) return discordSetup("check");
+  };
+}
 let refreshWorkspaceOnFocus = null;
 if (canSetUpWorkspace) {
   const actions = ["status", "connect", "disconnect", "preview-inbox", "read-calendar"];
@@ -1867,6 +1897,7 @@ function showChatHelp() {
 function closeAccountSetup() {
   accountSetupGeneration++;
   accountSetup.hidden = true;
+  document.querySelector("#setup-discord-status").textContent = "";
   document.querySelector("#setup-workspace-feedback").textContent = "";
   clearSetupCalendarComparison();
   clearSetupInboxHandoff();
@@ -2568,6 +2599,7 @@ function retireClosedGoogleReaderReturns() {
 
 window.addEventListener("focus", async () => {
   await refreshWorkspaceOnFocus?.();
+  await refreshDiscordOnFocus?.();
   retireClosedGoogleReaderReturns();
   for (const [reader, pending] of [...pendingGoogleReaderReturns]) {
     if (chatBusy) break;

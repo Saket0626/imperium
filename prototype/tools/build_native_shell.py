@@ -71,7 +71,10 @@ def build(destination,release,record_sha,state,source_pins, *, canvas_signing=No
         signing_flags.append("-DIMPERIUM_REVIEWED_PLANNING")
     destination,release,state=map(Path,(destination,release,state))
     verified_launcher(release,record_sha)
-    discord_files = ('imperium/discord_install.py',) if _release_discord_oauth_publisher(release, record_sha) else ()
+    discord_oauth = _release_discord_oauth_publisher(release, record_sha)
+    discord_files = ('imperium/discord_install.py',) if discord_oauth else ()
+    if discord_oauth:
+        signing_flags.append('-DIMPERIUM_DISCORD_OAUTH')
     sources=SOURCE_FILES+discord_files+planning_files+tuple('native_app/'+name for name in pdf_files)
     # The caller supplies independently reviewed pins; there is no current-tree/default pin generator.
     if (type(source_pins) is not dict or set(source_pins)!=set(sources)
