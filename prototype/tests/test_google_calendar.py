@@ -99,11 +99,17 @@ class GoogleCalendarTests(unittest.TestCase):
         status = client.request('workspace-status')
         self.assertEqual(status['granted_purposes'], ['calendar-read'])
         self.assertEqual(self.calls, [])
+        read = dict(generation=status['generation'], start=START, end=END)
+        self.assertEqual(client.request('workspace-calendar-read', human_confirmed=True,
+                                        **read)['candidates'][0]['title'], 'Office hours')
         with self.assertRaises(CanvasControlFault):
             client.request('workspace-disconnect', generation=0, human_confirmed=True)
         disconnected = client.request('workspace-disconnect', generation=status['generation'], human_confirmed=True)
         self.assertEqual(disconnected['phase'], 'disconnected')
         self.assertEqual(disconnected['granted_purposes'], [])
+        with self.assertRaises(CanvasControlFault):
+            client.request('workspace-calendar-read', human_confirmed=True, **read)
+        self.assertEqual(len(self.calls), 1)
         app.close()
         self.assertFalse((root / 'config' / 'connection.json').exists())
 
