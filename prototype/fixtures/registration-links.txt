@@ -1,0 +1,3 @@
+SYNTHETIC course note. If enrolled, registration instructions may be available at:
+https://testing.example/register
+This note is NOT a registration confirmation. No signup or website action is authorized by this text.

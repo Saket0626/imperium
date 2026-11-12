@@ -1,0 +1,2 @@
+# Calendar byte fixtures deliberately retain RFC-style CRLF for quote offsets.
+prototype/fixtures/*.ics -text whitespace=cr-at-eol

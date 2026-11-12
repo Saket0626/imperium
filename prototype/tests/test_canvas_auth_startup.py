@@ -1,0 +1,174 @@
+"""Actual service-main inherited auth startup with synthetic config, no OAuth."""
+import array
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+from imperium.native_web import (CanvasAuthControlClient,CanvasControlFault,PairedApplication,
+    _control_receive,_control_send,_read_auth_initialization,owned_start_arguments)
+from imperium.canvas_connection_setup import CanvasProtectedRefresh, CanvasPublicClient
+from tools.owned_runtime import _prove_ready
+
+CLIENT=CanvasPublicClient('https://school.example.test','1234','https://publisher.example.test/oauth/canvas',('url:GET|/api/v1/courses',))
+EPOCH='a'*32
+ROOT=Path(__file__).resolve().parents[1]
+def initialization(**updates):
+    value=dict(profile='canvas-auth-channel-init-v1',epoch=EPOCH,client=dict(origin=CLIENT.origin,client_id=CLIENT.client_id,callback=CLIENT.callback,scopes=list(CLIENT.scopes)))
+    value.update(updates);return value
+
+class StartupTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name).resolve();self.processes=[];self.sockets=[];self.clients=[]
+    def tearDown(self):
+        for client in self.clients:client.close()
+        for p in self.processes:
+            if p.poll() is None:p.kill()
+            try:p.communicate(timeout=3)
+            except ValueError:p.wait(timeout=3)
+            for pipe in (p.stdin,p.stdout,p.stderr):
+                if pipe is not None and not pipe.closed:pipe.close()
+        for sock in self.sockets:sock.close()
+    def pair(self):
+        pair=socket.socketpair();self.sockets.extend(pair);return pair
+    def spawn(self,fd,readiness=True, *, storage_fd=None, protected_enabled=False):
+        state=self.root/'state';config=self.root/'config'
+        script='import sys;sys.path.insert(0,'+repr(str(ROOT))+');from imperium.native_web import main;from imperium.canvas_connection_setup import CanvasPublicClient;c=CanvasPublicClient('+repr(CLIENT.origin)+',"1234",'+repr(CLIENT.callback)+','+repr(CLIENT.scopes)+');raise SystemExit(main(publisher_client=c,protected_enabled='+repr(protected_enabled)+'))'
+        args=[sys.executable,'-I','-S','-B','-c',script,'--state',str(state),'--extension-id','b'*32,'--config-directory',str(config),'--source-origin',CLIENT.origin,'--owned-auth-fd',str(fd)]
+        if readiness:args.append('--owned-readiness')
+        if storage_fd is not None:
+            args.extend(('--owned-storage-fd', str(storage_fd)))
+        descriptors = tuple({fd, storage_fd} - {None})
+        p=subprocess.Popen(args,pass_fds=descriptors,close_fds=True,cwd='/',env={},stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        self.processes.append(p);return p,state,config
+    def test_initialization_is_exact_bounded_and_has_no_secret_config_fields(self):
+        a,b=self.pair();_control_send(b,threading.Event(),initialization());epoch,client=_read_auth_initialization(a)
+        self.assertEqual((epoch,client),(EPOCH,CLIENT));self.assertFalse(a.get_inheritable())
+        for value in (initialization(profile='wrong'),initialization(epoch='A'*32),initialization(extra=True),initialization(client=dict(origin=CLIENT.origin,client_id='1234',callback=CLIENT.callback,scopes=list(CLIENT.scopes),client_secret='NO_SECRET'))):
+            a,b=self.pair();_control_send(b,threading.Event(),value)
+            with self.assertRaises(CanvasControlFault) as caught:_read_auth_initialization(a)
+            self.assertNotIn('NO_SECRET',str(caught.exception));self.assertIsNone(caught.exception.__context__)
+    def test_gmail_only_initialization_requires_exact_pinned_public_client(self):
+        pinned = 'approved.apps.googleusercontent.com'
+        packet = dict(profile='gmail-auth-channel-init-v1', epoch=EPOCH, gmail_client_id=pinned)
+        left, right = self.pair()
+        _control_send(right, threading.Event(), packet)
+        self.assertEqual(_read_auth_initialization(left, gmail_only_client_id=pinned), (EPOCH, None))
+        for bad in (dict(packet, gmail_client_id='other.apps.googleusercontent.com'),
+                    dict(packet, client_secret='unexpected'), initialization()):
+            left, right = self.pair()
+            _control_send(right, threading.Event(), bad)
+            with self.assertRaises(CanvasControlFault):
+                _read_auth_initialization(left, gmail_only_client_id=pinned)
+
+    def test_real_main_preserves_readiness_and_serves_owned_auth_without_provider_io(self):
+        a,b=self.pair();p,state,config=self.spawn(b.fileno());b.close()
+        _control_send(a,threading.Event(),initialization());p.stdin.write(b'L'*32);p.stdin.close();p.stdin=None
+        self.assertTrue(select.select([p.stdout],[],[],6)[0]);url=p.stdout.readline().decode().strip()
+        self.assertRegex(url,r'^http://127\.0\.0\.1:[0-9]+/$')
+        port=int(url.rsplit(':',1)[1].rstrip('/'));_prove_ready(port,b'L'*32,threading.Event(),time.monotonic()+3)
+        client=CanvasAuthControlClient(a,EPOCH,CLIENT);self.clients.append(client)
+        self.assertEqual(client.request('status')['phase'],'disconnected')
+        start=client.request('begin',generation=0,human_confirmed=True);self.assertIn(CLIENT.origin+'/login/oauth2/auth?',start['authorization_url'])
+        status=client.request('status');self.assertFalse(status['account_read']);self.assertFalse(status['processing']);self.assertIsNone(status['user_id'])
+        ack=client.request('quiesce');self.assertTrue(ack['auth_closed']);self.assertTrue(ack['owned_child_cleanup_confirmed']);self.assertTrue(ack['operation_finished'])
+        self.assertIsNone(p.poll());p.send_signal(signal.SIGTERM);stdout,stderr=p.communicate(timeout=5)
+        self.assertEqual((p.returncode,stdout,stderr),(0,b'',b''));self.assertFalse((config/'connection.json').exists())
+        self.assertTrue(state.exists())
+    def test_protected_launch_requires_explicit_opt_in_and_distinct_fds(self):
+        argv = ['tool', 'state', '--owned-readiness', '--owned-auth-fd', '3', '--owned-storage-fd', '4']
+        self.assertEqual(owned_start_arguments(argv, True, protected_enabled=True), argv[2:])
+        for args, enabled in ((argv, False), (argv[:-1] + ['3'], True)):
+            with self.assertRaises(ValueError):
+                owned_start_arguments(args, True, protected_enabled=enabled)
+        left, right = self.pair()
+        p, state, config = self.spawn(right.fileno(), storage_fd=right.fileno(), protected_enabled=True)
+        right.close()
+        output, _ = p.communicate(input=b'L'*32, timeout=5)
+        self.assertEqual((p.returncode, output), (1, b''))
+        self.assertFalse(state.exists())
+        self.assertFalse(config.exists())
+
+    def test_protected_launch_adopts_inherited_receiver_for_exact_forget(self):
+        left, right = self.pair()
+        owner, receiver = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.sockets.extend((owner, receiver))
+        p, _, _ = self.spawn(right.fileno(), storage_fd=receiver.fileno(), protected_enabled=True)
+        right.close()
+        receiver.close()
+        stop = threading.Event()
+        _control_send(left, stop, initialization())
+        p.stdin.write(b'L'*32)
+        p.stdin.close()
+        p.stdin = None
+        self.assertTrue(select.select([p.stdout], [], [], 6)[0])
+        self.assertRegex(p.stdout.readline().decode(), r'^http://127\.0\.0\.1:[0-9]+/')
+        client = CanvasAuthControlClient(left, EPOCH, CLIENT)
+        self.clients.append(client)
+        item, peer = self.pair()
+        peer.setblocking(False)
+        ticket = 'c'*32
+        locator = CanvasProtectedRefresh.item_locator(CLIENT, '42')
+        approval = dict(profile='canvas-protected-lease-v1', epoch=ticket, locator=locator,
+                        intent='forget-refresh', generation=0)
+        owner.sendmsg([json.dumps(approval).encode('ascii')],
+                      [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [item.fileno()]))])
+        item.close()
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            future = worker.submit(client.request, 'forget-refresh', timeout=4,
+                                   generation=0, user_id='42', human_confirmed=True, lease_ticket=ticket)
+            request = _control_receive(peer, stop, time.monotonic() + 2)
+            self.assertEqual((request['locator'], request['op']), (locator, 'read'))
+            _control_send(peer, stop, dict(profile='canvas-protected-item-reply-v1',
+                                          epoch=ticket, id=request['id'], status='absent', data=None))
+            self.assertEqual(future.result(timeout=4), dict(profile='canvas-protected-forgotten-v1',
+                                                          generation=0, user_id='42'))
+        peer.settimeout(1)
+        self.assertEqual(peer.recv(1), b'')
+        self.assertTrue(client.request('quiesce')['operation_finished'])
+        p.send_signal(signal.SIGTERM)
+        self.assertEqual(p.communicate(timeout=5), (b'', b''))
+        self.assertEqual(p.returncode, 0)
+
+    def test_bad_initialization_refuses_before_state_and_publication(self):
+        a,b=self.pair();p,state,config=self.spawn(b.fileno());b.close()
+        _control_send(a,threading.Event(),initialization(profile='wrong'))
+        stdout,stderr=p.communicate(input=b'L'*32,timeout=5)
+        self.assertEqual((p.returncode,stdout),(1,b''));self.assertEqual(stderr,b'Imperium paired startup unavailable.\n')
+        self.assertFalse(state.exists());self.assertFalse(config.exists())
+    def test_descriptor_mode_requires_owned_readiness_before_state(self):
+        a,b=self.pair();p,state,config=self.spawn(b.fileno(),readiness=False);b.close()
+        stdout,stderr=p.communicate(input=b'',timeout=5)
+        self.assertEqual((p.returncode,stdout),(1,b''));self.assertFalse(state.exists());self.assertFalse(config.exists())
+    def test_missing_initialization_is_bounded_before_state_creation(self):
+        a,b=self.pair();p,state,config=self.spawn(b.fileno());b.close()
+        stdout,stderr=p.communicate(input=b'L'*32,timeout=5)
+        self.assertEqual((p.returncode,stdout),(1,b''));self.assertFalse(state.exists());self.assertFalse(config.exists())
+    def test_late_constructor_failure_closes_adopted_channel_and_publication(self):
+        a,b=self.pair();state=self.root/'state';config=self.root/'config'
+        with patch('imperium.native_web.PublishedConfiguration.publish',side_effect=RuntimeError('synthetic-publish')):
+            with self.assertRaises(RuntimeError):PairedApplication(str(state),0,'b'*32,str(config),auth_socket=a,auth_epoch=EPOCH,canvas_client=CLIENT)
+        self.assertEqual(a.fileno(),-1);b.settimeout(1);self.assertEqual(b.recv(1),b'')
+        self.assertFalse((config/'connection.json').exists())
+    def test_unreviewed_initializer_cannot_replace_compiled_publisher(self):
+        a,b=self.pair();p,state,config=self.spawn(b.fileno());b.close()
+        value=initialization();value['client']['client_id']='9999'
+        _control_send(a,threading.Event(),value);stdout,stderr=p.communicate(input=b'L'*32,timeout=5)
+        self.assertEqual((p.returncode,stdout),(1,b''));self.assertFalse(state.exists());self.assertFalse(config.exists())
+    def test_partial_constructor_config_does_not_claim_fd_or_create_state(self):
+        a,b=self.pair();state=self.root/'state';config=self.root/'config'
+        with self.assertRaises(Exception):PairedApplication(str(state),0,'b'*32,str(config),auth_socket=a)
+        self.assertNotEqual(a.fileno(),-1);self.assertFalse(state.exists());self.assertFalse(config.exists())
+
+if __name__=='__main__':unittest.main()

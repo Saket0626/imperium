@@ -1,0 +1,433 @@
+:root {
+  color-scheme: dark;
+  --ink: #0b0a12;
+  --ivory: #f5f1e8;
+  --violet: #7c3aed;
+  --gold: #d4af37;
+  --line: #3a3358;
+  --card: #120f1c;
+  --muted: #d9d0c2;
+  --page: #171717;
+  --composer: #242424;
+  --message: #2b2b2b;
+  --drawer: #1c1b20;
+  --drawer-card: #24222b;
+  --chrome-border: #444;
+  --drawer-border: #48424f;
+  --secondary: #aaa;
+  --input: #161222;
+  --disabled: #2a2440;
+  --disabled-border: #4a4564;
+  --disabled-text: #ddd6ea;
+  --action: #eee;
+  --on-action: #171717;
+  --on-accent: #fff;
+  --on-highlight: #171717;
+  --hover: #363636;
+  --menu: #292929;
+  --menu-hover: #3a3a3a;
+}
+
+:root[data-chat-theme="light"] {
+  color-scheme: light;
+  --ink: #faf8f5;
+  --ivory: #251f27;
+  --violet: #6239a4;
+  --gold: #735000;
+  --line: #a89caa;
+  --card: #f2edf4;
+  --muted: #57505a;
+  --page: #faf8f5;
+  --composer: #ffffff;
+  --message: #eee8f4;
+  --drawer: #fffdfa;
+  --drawer-card: #f3eef5;
+  --chrome-border: #8c808f;
+  --drawer-border: #a89caa;
+  --secondary: #554b58;
+  --input: #fffdfa;
+  --disabled: #eee9ef;
+  --disabled-border: #c4bac6;
+  --disabled-text: #665c68;
+  --action: #342342;
+  --on-action: #ffffff;
+  --on-accent: #ffffff;
+  --on-highlight: #ffffff;
+  --hover: #eae1ef;
+  --menu: #fffdfa;
+  --menu-hover: #eee6f1;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--ivory);
+  font: 1.05rem/1.5 Georgia, "Iowan Old Style", Palatino, serif;
+}
+
+header, main {
+  width: min(46rem, calc(100% - 2rem));
+  margin: 0 auto;
+}
+
+.banner, .card, .panel, .evidence, pre, .transcript {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+
+.banner {
+  margin-top: 1.5rem;
+  padding: 1rem 1.1rem 1.2rem;
+  border-color: var(--gold);
+  box-shadow: 0 0 14px rgba(124, 58, 237, 0.28);
+}
+
+.banner-label, .badge, dt, .who, summary {
+  font-family: "Avenir Next", "Segoe UI", sans-serif;
+}
+
+.banner-label {
+  margin: 0;
+  color: var(--gold);
+  font-size: 0.95rem;
+  letter-spacing: 0.01em;
+}
+
+h1, h2, h3 {
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+h1 {
+  margin: 0.3rem 0 0.6rem;
+  font-size: 2.5rem;
+}
+
+h2, h3 {
+  margin: 0.8rem 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+h3 {
+  font-size: 1.05rem;
+}
+
+.badge {
+  margin: 0.4rem 0;
+  color: var(--on-highlight);
+  background: var(--gold);
+  display: inline-block;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.unimplemented {
+  margin: 0.6rem 0 0;
+  padding-left: 1.2rem;
+  color: var(--muted);
+}
+
+.card {
+  margin: 1.2rem 0;
+  padding: 1rem 1.1rem 1.15rem;
+}
+
+section {
+  margin: 1.2rem 0;
+}
+
+.panel {
+  padding: 0.9rem 1rem;
+}
+
+.state, .note, p {
+  margin: 0.4rem 0;
+}
+
+.note, .unimplemented {
+  color: var(--muted);
+}
+
+.evidence {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.8rem 0;
+  padding: 0.8rem 1rem;
+}
+
+.evidence div {
+  margin: 0;
+}
+
+dt {
+  font-size: 0.82rem;
+  color: var(--gold);
+}
+
+dd, .bubble {
+  margin: 0.1rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.transcript {
+  list-style: none;
+  margin: 0.8rem 0;
+  padding: 0.8rem;
+  min-height: 8rem;
+  max-height: 24rem;
+  overflow: auto;
+}
+
+.transcript li {
+  margin: 0.55rem 0;
+  max-width: 40rem;
+}
+
+.chat-user {
+  margin-left: 2rem;
+}
+
+.who {
+  display: block;
+  color: var(--gold);
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+}
+
+.chat-note .who {
+  color: var(--muted);
+}
+
+.meta {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font: 0.85rem/1.4 "Avenir Next", "Segoe UI", sans-serif;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0 0 0.8rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+label, button, input, select, textarea, summary {
+  font: 1rem/1.4 "Avenir Next", "Segoe UI", sans-serif;
+}
+
+input, select, textarea, button, summary {
+  color: var(--ivory);
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+input, select, textarea, button {
+  padding: 0.55rem 0.7rem;
+}
+
+textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 6rem;
+}
+
+button, summary {
+  color: var(--on-accent);
+  background: var(--violet);
+  border-color: var(--violet);
+  cursor: pointer;
+}
+
+summary {
+  display: inline-block;
+  padding: 0.45rem 0.7rem;
+  margin-bottom: 0.6rem;
+}
+
+.support-details > summary {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--gold);
+}
+
+button:disabled, textarea:disabled {
+  background: var(--disabled);
+  border-color: var(--disabled-border);
+  color: var(--disabled-text);
+  cursor: not-allowed;
+}
+
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, pre:focus-visible, summary:focus-visible, .transcript:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0.9rem;
+  min-height: 6rem;
+}
+
+@media (max-width: 40rem) {
+  h1 {
+    font-size: 2rem;
+  }
+
+  .actions button, summary {
+    flex: 1 1 100%;
+  }
+
+  .chat-user {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  .banner {
+    box-shadow: none;
+  }
+}
+
+#profile-form label, label[for="profile-as-of"] {
+  display: block;
+  margin-top: .7rem;
+  margin-bottom: .25rem;
+}
+#profile-form input, #profile-form select, #profile-form textarea, #profile-as-of {
+  display: block;
+  width: 100%;
+}
+#profile-rows button {
+  margin: .3rem .4rem .3rem 0;
+}
+
+/* One conversation is the primary interface; tools stay in a nonmodal drawer. */
+body { background: var(--page); font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 1rem; }
+header, main { width: 100%; margin: 0; }
+body.chat-shell { display: flex; flex-direction: column; height: 100dvh; }
+.chat-header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: .8rem; border: 0; border-radius: 0; box-shadow: none; margin: 0; padding: .8rem 1.2rem; background: var(--page); min-height: 4.5rem; }
+.chat-header h1 { font: 650 1.2rem/1.2 "Avenir Next", sans-serif; margin: 0; letter-spacing: -.04em; }
+.header-actions { display: flex; align-items: center; gap: .5rem; }
+.header-actions > button, #workspace-tools > summary, #chat-history > summary { background: transparent; color: var(--ivory); border: 1px solid var(--chrome-border); border-radius: .7rem; padding: .5rem .7rem; margin: 0; min-height: 2.6rem; font-size: .82rem; }
+#workspace { width: min(49rem, calc(100% - 2rem)); margin-inline: auto; flex: 1; display: flex; flex-direction: column; min-height: 30rem; }
+#workspace > .card { display: flex; flex-direction: column; flex: 1; min-height: 0; border: 0; margin: 0; padding: 0; background: transparent; }
+#chat-transcript { flex: 1; min-height: 8rem; max-height: none; border: 0; background: transparent; margin: 0; padding: 1.2rem .4rem; }
+#chat-transcript li { max-width: none; margin-block: 1.4rem; }
+#chat-transcript .chat-welcome { text-align: center; padding-block: min(18vh, 8rem); font-size: clamp(1.7rem, 5vw, 2.3rem); letter-spacing: -.04em; }
+#chat-transcript .chat-welcome .who { display: none; }
+.chat-user { margin-left: 12%; padding: .9rem 1.2rem; background: var(--message); border-radius: 1.3rem; width: fit-content; max-width: 88% !important; justify-self: end; }
+.chat-model { padding-inline: .3rem; }
+.who { color: var(--gold); font-size: .72rem; }
+.meta { color: var(--secondary); font-size: .72rem; }
+#chat-pending-reviews { margin: 0 .5rem .35rem; font-size: .82rem; }
+#chat-pending-reviews > summary { cursor: pointer; }
+#chat-theme { margin-inline-start: .4rem; }
+#chat-pending-review-list { max-height: 9rem; overflow-y: auto; }
+#chat-pending-review-list button { margin-inline-start: .4rem; }
+#chat-form { border: 1px solid var(--chrome-border); border-radius: 1.6rem; padding: .6rem .8rem; background: var(--composer); }
+#chat-form .field { margin: 0; }
+#chat-text { border: 0; background: transparent; padding: .5rem; min-height: 3rem; max-height: 12rem; resize: vertical; font-size: 1rem; }
+#chat-form .actions { justify-content: flex-end; margin: .2rem 0 0; }
+#chat-send { min-width: 4rem; border-radius: 999px; background: var(--action); border-color: var(--action); color: var(--on-action); font-weight: 650; }
+#chat-send:disabled { background: var(--disabled); border-color: var(--disabled-border); color: var(--secondary); }
+.chat-footer { text-align: center; color: var(--secondary); font-size: .72rem; padding: .5rem 0 .8rem; }
+.chat-footer p { display: inline; margin: 0 .3rem; }
+.chat-footer .badge { background: transparent; padding: 0; color: var(--secondary); font-size: .72rem; font-weight: 400; }
+.tools-drawer { position: fixed; z-index: 5; top: 4.3rem; right: .7rem; bottom: .7rem; width: min(34rem, calc(100vw - 1.4rem)); overflow-y: auto; overflow-x: hidden; padding: 1.1rem; border: 1px solid var(--chrome-border); border-radius: 1rem; background: var(--drawer); box-shadow: 0 12px 50px #0008; }
+.tools-drawer .card, #reviewed-root > section { margin: 1rem 0; padding: 1rem; background: var(--drawer-card); border: 1px solid var(--drawer-border); border-radius: .7rem; }
+.tools-drawer h2, .tools-drawer h3 { font: 600 1.15rem/1.3 "Avenir Next", sans-serif; }
+.tools-drawer p { font-size: .9rem; }
+.saved-transcript li { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .6rem; }
+.tools-drawer input, .tools-drawer select, .tools-drawer textarea { max-width: 100%; }
+.tools-drawer #reviewed-form > div > label { display: block; margin: .7rem 0 .25rem; }
+.tools-drawer #reviewed-form input:not([type="checkbox"]):not([type="radio"]), .tools-drawer #reviewed-form select { width: 100%; }
+#reviewed-candidates > label, #reviewed-items > label { display: block; margin-block: .7rem; padding: .7rem; border: 1px solid var(--drawer-border); border-radius: .5rem; }
+#reviewed-root blockquote { margin-inline: 0; padding-left: .8rem; border-left: 2px solid var(--gold); overflow-wrap: anywhere; }
+#reviewed-root pre { min-height: 0; max-height: 20rem; overflow: auto; }
+#reviewed-read-result, #reviewed-proposal { overflow-wrap: anywhere; }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.skip-link { position: absolute; top: -6rem; left: 1rem; z-index: 10; padding: .6rem; color: var(--on-highlight); background: var(--gold); }
+.skip-link:focus { top: .3rem; }
+a:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+@media (max-width: 40rem) {
+ .chat-header { padding: .6rem .7rem; gap: .4rem; }
+ .header-actions { gap: .3rem; }
+ .header-actions > button, #workspace-tools > summary, #chat-history > summary { padding: .45rem .5rem; font-size: .72rem; }
+ #workspace { width: calc(100% - 1.4rem); }
+ #chat-transcript .chat-welcome { padding-block: 12vh; }
+ .tools-drawer { padding: .7rem; }
+}
+@media (max-width: 30rem) {
+ .chat-header { position: relative; flex-wrap: wrap; }
+ .header-actions { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; }
+ .header-actions > button, #workspace-tools > summary, #chat-history > summary { min-height: 2.75rem; }
+ .tools-drawer { position: absolute; top: 100%; bottom: auto; max-height: min(70dvh, calc(100dvh - 8rem)); }
+}
+#workspace:focus { outline: none; }
+#chat-form .actions button { flex: 0 0 auto; }
+
+.bubble { white-space: pre-wrap; }
+.chat-model details { margin-block: .7rem; }
+.chat-model details pre { max-height: 20rem; overflow: auto; }
+
+.attachment-bar,.attachment-review { border:1px solid var(--chrome-border);border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:13px; }
+#setup-gmail-controls[hidden], #setup-google-calendar[hidden], #setup-gmail-inbox[hidden] { display:none; }
+.attachment-bar[hidden],.attachment-review[hidden] { display:none; }
+.attachment-bar { display:flex;flex-wrap:wrap;gap:8px;align-items:center; }
+.attachment-bar span { flex:1;min-width:120px;overflow-wrap:anywhere;unicode-bidi:plaintext; }
+.attachment-bar button,.attachment-review button,.attachment-saved button { padding:5px 8px;font-size:12px; }
+.attachment-status { color:var(--muted,#aaa);font-size:12px;margin:0 0 8px; }
+.attachment-status:empty { display:none; }
+.attachment-review p { margin:0 0 10px;line-height:1.5; }
+#account-setup h4,#account-setup h5 { margin:0 0 5px; font-size:1em; }
+#account-setup .setup-purpose { border-top:1px solid var(--chrome-border); margin-top:10px; padding:8px 0 0; }
+#account-setup .setup-feedback { margin:6px 0 0; }
+#account-setup .setup-feedback:empty { display:none; }
+#account-setup .setup-alternatives { margin:10px 0; }
+#account-setup .setup-alternatives p { margin:6px 0; }
+#account-setup { max-height: min(45dvh, 26rem); overflow-y:auto; overscroll-behavior:contain; }
+.attachment-saved { display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0; }
+.attachment-saved span { flex:1;min-width:120px;overflow-wrap:anywhere;unicode-bidi:plaintext; }
+#foreground-review:not([hidden]) { align-self:flex-start;margin:0 0 8px;font-size:0.875rem; }
+.saved-browser-text { flex-basis:100%;min-width:0; }
+.saved-browser-text pre {
+  min-height:0;max-height:16rem;overflow:auto;overscroll-behavior:contain;unicode-bidi:plaintext;
+}
+#chat-form .actions { display:flex;align-items:center;gap:8px; }
+#chat-form #mic-controls[hidden] { display:none; }
+
+/* Secondary inputs stay available without turning the composer into a toolbar. */
+#chat-form .composer-actions { justify-content:space-between; }
+.composer-add { position:relative; }
+.composer-add > summary { display:flex; align-items:center; justify-content:center; list-style:none; width:40px; height:40px; border-radius:50%; font-size:26px; cursor:pointer; color:var(--ivory); }
+.composer-add > summary::-webkit-details-marker { display:none; }
+.composer-add > summary:hover,.composer-add > summary:focus-visible { background:var(--hover); }
+.composer-add-menu { position:absolute; bottom:48px; left:0; z-index:20; padding:8px; width:210px; max-height:40vh; overflow:auto; border:1px solid var(--drawer-border); border-radius:14px; background:var(--menu); box-shadow:0 8px 28px #0006; }
+.composer-add:not([open]) .composer-add-menu { display:none; }
+#chat-form .composer-add-menu button { display:block; width:100%; margin:2px 0; text-align:left; background:transparent; border-color:transparent; border-radius:8px; color:var(--ivory); }
+#chat-form .composer-add-menu button:hover { background:var(--menu-hover); }
+
+#personal-memory-rows p { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+#tracked-goal-rows li { margin-block: .75rem; overflow-wrap: anywhere; }

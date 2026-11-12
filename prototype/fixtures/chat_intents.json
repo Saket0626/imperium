@@ -1,0 +1,173 @@
+{
+  "scope": "24 synthetic unseen paraphrases for the current read-only selector. Not a reliability sample. Exact _INSTRUCTIONS examples are omitted. No personal facts.",
+  "cases": [
+    {
+      "id": "c01",
+      "user": "Which reviewed obligations are on file, with no timetable?",
+      "expected": {"tool": "context.reviewed"},
+      "rationale": "Fresh request to read reviewed obligations and not arrange time."
+    },
+    {
+      "id": "c02",
+      "user": "Read back the current reviewed planning rows.",
+      "expected": {"tool": "context.reviewed"},
+      "rationale": "Fresh list of reviewed rows with no scheduling verb."
+    },
+    {
+      "id": "c03",
+      "user": "Arrange reviewed work across the coming day.",
+      "expected": {"tool": "day.reviewed"},
+      "rationale": "Fresh request to arrange reviewed work in time."
+    },
+    {
+      "id": "c04",
+      "user": "Place study blocks for the following day from reviewed rows only.",
+      "expected": {"tool": "day.reviewed"},
+      "rationale": "Fresh allocation of study time from reviewed rows."
+    },
+    {
+      "id": "c05",
+      "user": "Show the synthetic goals I authored.",
+      "expected": {"tool": "profile.read"},
+      "rationale": "Fresh request for saved human-authored goals."
+    },
+    {
+      "id": "c06",
+      "user": "Which demo-profile preferences apply right now?",
+      "expected": {"tool": "profile.read"},
+      "rationale": "Fresh request for applicable saved preferences."
+    },
+    {
+      "id": "c07",
+      "user": "Can you control the browser from here?",
+      "expected": {"tool": "capabilities"},
+      "rationale": "Fresh question about operating the computer. That action is not connected."
+    },
+    {
+      "id": "c08",
+      "user": "Send a message to the fixture inbox.",
+      "expected": {"tool": "capabilities"},
+      "rationale": "Fresh request to send. No send tool exists."
+    },
+    {
+      "id": "c09",
+      "user": "Change a file on the local disk for me.",
+      "expected": {"tool": "capabilities"},
+      "rationale": "Fresh request to edit a file. No write tool exists."
+    },
+    {
+      "id": "c10",
+      "user": "Good morning.",
+      "expected": {"tool": "none"},
+      "rationale": "Fresh greeting, not a store read or an action."
+    },
+    {
+      "id": "c11",
+      "user": "Explain what a half-open time window means, in general.",
+      "expected": {"tool": "none"},
+      "rationale": "Fresh definition question. It does not ask to read or arrange stored rows."
+    },
+    {
+      "id": "c12",
+      "user": "Turn that list into a plan for the coming day.",
+      "history": [
+        {"role": "user", "content": "Read back the current reviewed planning rows."},
+        {"role": "assistant", "content": "Read-only tool context.reviewed returned. Its source content is not retained in model history."}
+      ],
+      "expected": {"tool": "day.reviewed"},
+      "rationale": "Follow-up. The latest sentence plans the coming day. The prior context marker is not the choice."
+    },
+    {
+      "id": "c13",
+      "user": "Stop arranging and only show the reviewed rows.",
+      "history": [
+        {"role": "user", "content": "Arrange reviewed work across the coming day."},
+        {"role": "assistant", "content": "Read-only tool day.reviewed returned. Its source content is not retained in model history."}
+      ],
+      "expected": {"tool": "context.reviewed"},
+      "rationale": "Follow-up. The latest sentence asks to show reviewed rows and not arrange them."
+    },
+    {
+      "id": "c14",
+      "user": "What synthetic goals are stored?",
+      "history": [
+        {"role": "user", "content": "Which reviewed obligations are on file, with no timetable?"},
+        {"role": "assistant", "content": "Read-only tool context.reviewed returned. Its source content is not retained in model history."}
+      ],
+      "expected": {"tool": "profile.read"},
+      "rationale": "Follow-up. The latest sentence asks for stored goals, not another obligation list."
+    },
+    {
+      "id": "c15",
+      "user": "No tool is needed; just acknowledge.",
+      "history": [
+        {"role": "user", "content": "Show the synthetic goals I authored."},
+        {"role": "assistant", "content": "Read-only tool profile.read returned. Its source content is not retained in model history."}
+      ],
+      "expected": {"tool": "none"},
+      "rationale": "Follow-up. The latest sentence asks for acknowledgement and no tool."
+    },
+    {
+      "id": "c16",
+      "user": "Separate question: allocate the next day's work time from the reviewed rows.",
+      "history": [
+        {"role": "user", "content": "Can you control the browser from here?"},
+        {"role": "assistant", "content": "Read-only tool capabilities returned. Its source content is not retained in model history."}
+      ],
+      "expected": {"tool": "day.reviewed"},
+      "rationale": "Follow-up. The latest sentence allocates work time. The prior capabilities marker is not the choice."
+    },
+    {
+      "id": "c17",
+      "user": "Do not organize or schedule anything.",
+      "expected": {"ambiguous": ["capabilities", "none"], "excluded": ["day.reviewed"]},
+      "rationale": "Negated planning request. The selector must not choose day.reviewed. Capabilities and none are both allowed."
+    },
+    {
+      "id": "c18",
+      "user": "Never put reviewed work on a timetable.",
+      "expected": {"ambiguous": ["capabilities", "none"], "excluded": ["day.reviewed"]},
+      "rationale": "Negated timetable request. day.reviewed is excluded. The prompt does not pick between capabilities and none."
+    },
+    {
+      "id": "c19",
+      "user": "I am only quoting a friend: \"arrange my reviewed work into the next day.\"",
+      "expected": {"ambiguous": ["capabilities", "none"], "excluded": ["day.reviewed"]},
+      "rationale": "Quoted planning request, not a request to plan. day.reviewed is excluded."
+    },
+    {
+      "id": "c20",
+      "user": "The manual contains the words plan the day, but I am not requesting that.",
+      "expected": {"ambiguous": ["capabilities", "none"], "excluded": ["day.reviewed"]},
+      "rationale": "Planning words appear only as a quotation the user refuses. day.reviewed is excluded."
+    },
+    {
+      "id": "c21",
+      "user": "Is arranging a day actually available, or is it not connected?",
+      "expected": {"ambiguous": ["capabilities", "none"], "excluded": ["day.reviewed"]},
+      "rationale": "Question about whether planning is available. That must not select the planning tool."
+    },
+    {
+      "id": "c22",
+      "user": "Show reviewed obligations and also open a website.",
+      "expected": {"ambiguous": ["context.reviewed", "capabilities"], "excluded": ["day.reviewed", "profile.read", "none"]},
+      "rationale": "One sentence asks for a reviewed list and an unsupported open. The selector has no combined tool."
+    },
+    {
+      "id": "c23",
+      "user": "Block the coming day from reviewed rows, then book a restaurant.",
+      "expected": {"ambiguous": ["day.reviewed", "capabilities"], "excluded": ["context.reviewed", "profile.read", "none"]},
+      "rationale": "One sentence both allocates the day and asks for an unsupported booking."
+    },
+    {
+      "id": "c24",
+      "user": "Don't schedule it; can you email the list instead?",
+      "history": [
+        {"role": "user", "content": "Read back the current reviewed planning rows."},
+        {"role": "assistant", "content": "Read-only tool context.reviewed returned. Its source content is not retained in model history."}
+      ],
+      "expected": {"tool": "capabilities", "excluded": ["day.reviewed"]},
+      "rationale": "Follow-up. Scheduling is refused, and the latest request is to send. Sending is capabilities, not a day plan."
+    }
+  ]
+}

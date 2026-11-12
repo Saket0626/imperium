@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en" data-chat-theme="__IMPERIUM_CHAT_THEME__">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="imperium-session" content="__IMPERIUM_SESSION__">
+  <meta name="imperium-setup-accounts" content="__IMPERIUM_SETUP_ACCOUNTS__">
+  <meta name="imperium-browser-text" content="__IMPERIUM_BROWSER_TEXT__">
+  <meta name="imperium-canvas-origin" content="__IMPERIUM_CANVAS_ORIGIN__">
+  <title>Imperium local companion</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="chat-shell">
+  <a class="skip-link" href="#workspace">Skip to workspace</a>
+  <a class="skip-link" href="#chat-text">Skip to message</a>
+  <header class="banner chat-header">
+    <div class="brand"><p class="banner-label visually-hidden">Local companion development build</p><h1>Imperium</h1></div>
+    <div class="header-actions">
+<button type="button" id="chat-clear" aria-label="Clear session conversation" title="New chat">New chat</button><button type="button" id="model-stop" aria-label="Stop local AI" title="Stop local AI">Stop</button>
+      <button type="button" id="chat-sms-inbox" aria-label="Open SMS inbox" hidden>SMS</button>
+      <details id="chat-history">
+        <summary>History</summary>
+        <aside class="tools-drawer" aria-labelledby="chat-history-heading">
+          <h2 id="chat-history-heading">Saved conversations</h2>
+          <button type="button" id="conversation-history-list">Refresh saved conversations</button>
+          <form id="conversation-history-search">
+            <label for="conversation-history-query">Search saved conversations</label>
+            <input type="search" id="conversation-history-query" maxlength="128" required>
+            <button type="submit" id="conversation-history-search-button">Search</button>
+          </form>
+          <p id="conversation-history-status" role="status"></p>
+          <ul id="conversation-history-rows"></ul>
+        </aside>
+      </details>
+      <details id="workspace-tools">
+        <summary>Tools &amp; context</summary>
+        <aside class="tools-drawer" aria-label="Tools and context">
+          <h2>Tools &amp; context</h2>
+          <p>Sources, permissions and detailed controls.</p>
+          <label for="chat-theme">Appearance</label>
+          <select id="chat-theme" aria-describedby="chat-theme-status">
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+          </select>
+          <span id="chat-theme-status" role="status"></span>
+          <button type="button" id="open-account-setup" hidden>Set up accounts</button>
+          <details class="card" id="tracked-goals">
+            <summary>Goals</summary>
+            <form id="tracked-goal-form">
+              <label for="tracked-goal-title">New goal</label>
+              <input id="tracked-goal-title" type="text" maxlength="512" required>
+              <label for="tracked-goal-criteria">Success criteria (optional)</label>
+              <input id="tracked-goal-criteria" type="text" maxlength="512" placeholder="What would count as done?">
+              <label for="tracked-goal-date">Target date (optional)</label>
+              <input id="tracked-goal-date" type="date" max="9999-12-31">
+              <button id="tracked-goal-add" type="submit">Add goal</button>
+            </form>
+            <button id="tracked-goal-refresh" type="button">Refresh</button>
+            <p id="tracked-goal-status" role="status"></p>
+            <ul id="tracked-goal-rows"></ul>
+          </details>
+          <details class="card" id="personal-memory">
+            <summary>Personal memory</summary>
+            <p>Saved preferences and goals in this profile. Excluding a statement stops retrieval and leaves its text in local storage.</p>
+            <button type="button" id="personal-memory-refresh">Refresh</button>
+            <button type="button" id="personal-memory-manage">Manage in chat</button>
+            <p id="personal-memory-status" role="status"></p>
+            <ul id="personal-memory-rows"></ul>
+          </details>
+          <section class="card" aria-labelledby="conversation-preview-heading">
+            <h3 id="conversation-preview-heading">Preview a ChatGPT export</h3>
+            <p>Select a conversation JSON file from your export. The preview stays on this Mac.</p>
+            <input type="file" id="conversation-preview-file" accept=".json,application/json" aria-label="Select a ChatGPT conversation JSON file">
+            <button type="button" id="conversation-preview-start">Preview conversations</button>
+            <p id="conversation-preview-status" role="status"></p>
+            <ul id="conversation-preview-list"></ul>
+          </section>
+          <section class="card" aria-labelledby="model-settings-heading"><h3 id="model-settings-heading">Local AI &amp; session</h3><p>New chat clears the current conversation. It does not change saved context or files. Stop discards pending replies; audio output has its own stop control below.</p>
+<p id="chat-scope">Local model with read-only reviewed context and planning tools. Fixed DoorDash homepage launch is available on explicit request; arbitrary computer actions are unavailable here, and account connections use separate native controls. Source-derived tool results are excluded from model conversation history.</p><dl class="evidence" aria-label="Local model report">
+        <div><dt>Model</dt><dd id="model-name">Not reported yet.</dd></div>
+        <div><dt>Destination</dt><dd id="model-destination">Not reported yet.</dd></div>
+        <div><dt>Authority</dt><dd id="model-authority">Not reported yet.</dd></div>
+        <div><dt>Provider key</dt><dd id="model-key">Not reported yet.</dd></div>
+      </dl><button type="button" id="model-start">Start local AI</button></section>
+<section class="card" aria-labelledby="day-heading">
+      <h2 id="day-heading">Day plan</h2>
+      <p class="badge">Synthetic example · December 3, 2030 · America/Chicago</p>
+      <p>This schedules a hand-authored note around fixed commitments. It has not read your Gmail, Canvas, or calendar. Durations and priorities are synthetic assumptions.</p>
+      <div class="actions">
+        <button type="button" id="day-build">Build synthetic day proposal</button>
+        <button type="button" id="day-revoke">Revoke day source access</button>
+      </div>
+      <p class="note">Build grants access only to the bundled synthetic day note. It needs no model or provider key and performs no calendar writes or applications.</p>
+      <p id="day-status" role="status">No day proposal yet.</p>
+      <ol id="day-blocks" class="transcript" aria-label="Day proposal blocks"></ol>
+      <h3>Unmet work</h3>
+      <ul id="day-unmet"></ul>
+      <details><summary>Day source and proposal evidence</summary><pre id="day-evidence">No proposal yet.</pre></details>
+    </section>
+<section class="card" aria-labelledby="source-heading">
+      <h2 id="source-heading">Ask a study source</h2>
+      <p>Try the bundled synthetic syllabus. Answers use the complete note and show an exact quote. A quote can be checked; the model’s interpretation can still be wrong.</p>
+      <button type="button" id="source-load">Load synthetic study note</button>
+      <p class="note">Loading grants access to this synthetic fixture only. No personal files or accounts are opened.</p>
+      <form id="source-form">
+        <label for="source-question">Question about the study note</label>
+        <textarea id="source-question" rows="2" maxlength="512">Which day applies when the condition is apply-override?</textarea>
+        <div class="actions"><button type="submit" id="source-ask">Ask study note</button><button type="button" id="source-revoke">Revoke study note access</button></div>
+      </form>
+      <p id="source-status" role="status">No source loaded in this page view.</p>
+      <p id="source-answer"></p>
+      <blockquote id="source-quote"></blockquote>
+      <details><summary>Source evidence</summary><pre id="source-evidence">No answer yet.</pre></details>
+    </section>
+<section class="card" aria-labelledby="obligation-heading">
+      <h2 id="obligation-heading">Review obligations</h2>
+      <p>Try a synthetic course note with an exam, registration deadline and essay. Local AI suggests unverified candidates with source quotes. It can omit or misinterpret details. These do not enter your schedule.</p>
+      <div class="actions">
+        <button type="button" id="obligation-load">Load synthetic obligation note</button>
+        <button type="button" id="obligation-extract">Find obligation candidates</button>
+        <button type="button" id="obligation-revoke">Revoke obligation note access</button>
+      </div>
+      <p class="note">Loading grants only this bundled synthetic note. No Gmail, Canvas or personal files are read. Start local AI to extract candidates.</p>
+      <p id="obligation-status" role="status">No obligation note loaded.</p>
+      <ol id="obligation-rows" class="transcript" aria-label="Unverified obligation candidates"></ol>
+      <details><summary>Complete obligation note</summary><pre id="obligation-source">No current source.</pre></details>
+      <details><summary>Obligation source evidence</summary><pre id="obligation-evidence">No current extraction.</pre></details>
+    </section>
+          <div id="reviewed-root"></div>
+<section class="card" aria-labelledby="profile-heading">
+      <h2 id="profile-heading">Saved preferences and goals</h2>
+      <p>Synthetic profile workspace. Store test statements here; these are not imported facts about you. Records persist with this server's local state. Chat and day planning do not use them yet.</p>
+      <div class="actions"><button type="button" id="profile-open">Enable synthetic profile storage</button><button type="button" id="profile-read">Read saved profile</button><button type="button" id="profile-revoke">Revoke profile access</button></div>
+      <label for="profile-as-of">Show statements applicable on</label><input id="profile-as-of" type="date" value="2030-12-03">
+      <details id="profile-editor"><summary>Add a synthetic statement</summary>
+      <form id="profile-form">
+        <label for="profile-kind">Statement kind</label><select id="profile-kind"><option value="preference">Preference</option><option value="goal">Goal</option></select>
+        <label for="profile-subject">Subject</label><input id="profile-subject" maxlength="80" value="Study place">
+        <label for="profile-text">Synthetic statement</label><textarea id="profile-text" maxlength="1024" rows="2">Synthetic preference: study in a quiet library.</textarea>
+        <label for="profile-from">Applies from (optional)</label><input id="profile-from" type="date">
+        <label for="profile-until">Applies through (optional)</label><input id="profile-until" type="date">
+        <p id="profile-editing">Saving creates a new statement.</p>
+        <div class="actions"><button type="submit" id="profile-save">Save test statement</button><button type="button" id="profile-new">Start a new statement</button></div>
+      </form>
+      </details>
+      <p id="profile-status" role="status">No profile loaded in this page.</p>
+      <ol id="profile-rows" class="transcript" aria-label="Saved synthetic profile statements"></ol>
+      <form id="profile-find-form">
+        <label for="profile-question">Find relevant saved context (local AI)</label>
+        <input id="profile-question" maxlength="512" placeholder="Where do I prefer to study?">
+        <div class="actions"><button type="submit" id="profile-find">Find saved context</button><button type="button" id="profile-find-clear">Clear lookup</button></div>
+      </form>
+      <p>The model selects up to six saved statements; relevance and completeness are unverified. Exact saved text is shown. Goals do not establish completed work. Nothing is added to chat history or used to execute actions.</p>
+      <p id="profile-find-result" role="status">No lookup requested.</p>
+      <p class="note">Update supersedes an existing statement. Forget and revoke exclude content without physically purging stored bytes. Enabling an already active grant preserves its generation; enabling after revocation does not revive old records.</p>
+    </section><section class="card" aria-labelledby="speech-heading">
+      <h2 id="speech-heading">Local speech output</h2>
+      <p>Generate a clip from explicit test text using the installed Samantha voice. No microphone or transcription. Generation does not play audio; use the player yourself.</p>
+      <form id="speech-form">
+        <label for="speech-text">Text for local speech (up to 500 UTF-8 bytes)</label>
+        <textarea id="speech-text" rows="2" maxlength="500">This is a synthetic Imperium speech check.</textarea>
+        <div class="actions"><button type="submit" id="speech-generate">Generate speech clip</button><button type="button" id="speech-stop">Stop and clear speech</button></div>
+      </form>
+      <p id="speech-status" role="status">No clip generated.</p>
+      <audio id="speech-player" controls preload="metadata" aria-label="Generated speech clip" hidden></audio>
+      <p>Stop clears this page's player and requests render cancellation. It cannot recall audio already delivered to another page or guarantee device-wide silence. Local AI Stop controls the text model separately.</p>
+    </section><details id="fixture-lab" class="card">
+      <summary>Advanced fixture lab</summary>
+      <h2 id="unavailable-heading">Still unavailable</h2>
+      <ul class="unimplemented" aria-labelledby="unavailable-heading">
+        <li>Model-driven task execution: unimplemented</li>
+        <li>Microphone: prototype capture control; live permission and capture remain unverified. Record audio requests permission explicitly; transcription and sending are separate. Attach audio in chat transcribes a selected mono16-bit22050Hz WAV locally into editable text; it does not send. Typed-text clips are available in Local speech output.</li>
+        <li>Accounts: unimplemented</li>
+        <li>Native automation: unimplemented</li>
+      </ul>
+      <details id="support-details" class="support-details">
+        <summary>Advanced support</summary>
+        <p>Messages go to the local server on this computer. Loopback is not an operating-system containment promise.</p>
+        <p>The session header checks this page only. Another program run by this user can read the bootstrap HTML. That is not authentication and not a private capability.</p>
+        <p>The status badge is the local model process. Sending a message starts local AI if it is stopped; opening this page only checks status. Requests are not automatically retried. Stop remains available during a request. A late reply after Stop or New chat is not shown.</p>
+        <p>Clear session conversation removes the current server chat only. It does not change fixture memory or files. A model answer is shown only when the local model returns one. This is not a complete agent and not live fulfillment.</p>
+      </details>
+      <p class="note">These controls exercise the synthetic broker. They are not the local model conversation.</p>
+
+      <section class="panel" aria-labelledby="state-heading">
+        <h2 id="state-heading">Text status</h2>
+        <p id="state-label" class="state">Idle. No command sent.</p>
+        <h3 id="evidence-heading">Selected task evidence</h3>
+        <p class="note">These fields stay with the selected task. A later command, including the checker, does not replace them and is not their outcome.</p>
+        <dl class="evidence" aria-labelledby="evidence-heading">
+          <div><dt>Outcome</dt><dd id="show-outcome">None</dd></div>
+          <div><dt>Desired</dt><dd id="show-desired">None</dd></div>
+          <div><dt>Receipt</dt><dd id="show-receipt">None</dd></div>
+          <div><dt>Evidence freshness</dt><dd id="show-freshness">None</dd></div>
+          <div><dt>Selected grant</dt><dd id="show-grant">None</dd></div>
+        </dl>
+      </section>
+
+      <section aria-labelledby="status-heading">
+        <h2 id="status-heading">Broker status</h2>
+        <button type="button" id="status-button">Status</button>
+      </section>
+
+      <section aria-labelledby="inspect-heading">
+        <h2 id="inspect-heading">Fixture state</h2>
+        <p>Inspect reads bounded metadata. It does not grant a capability. Stored outcomes are historical. The full result is that JSON, including limit, truncated, and eligible.</p>
+        <button type="button" id="inspect-button">Inspect fixture state</button>
+      </section>
+
+      <section aria-labelledby="demo-heading">
+        <h2 id="demo-heading">Run synthetic demo</h2>
+        <p>Each press creates a new fixture intent. This control grants fixture capabilities, stores memory canaries, and records one simulated effect. It is the only control that grants for you.</p>
+        <button type="button" id="demo-button">Run synthetic demo</button>
+      </section>
+
+      <section aria-labelledby="grant-heading">
+        <h2 id="grant-heading">Fixture grant</h2>
+        <p>Prepare, admit, and issue wait for this grant. They do not grant by themselves.</p>
+        <div class="field">
+          <label for="grant-id">Grant id</label>
+          <input id="grant-id" name="grant-id" type="text" value="booking" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="grant-capability">Capability</label>
+          <select id="grant-capability" name="capability">
+            <option value="booking-fixture">booking-fixture</option>
+            <option value="memory-fixture">memory-fixture</option>
+            <option value="source-fixture">source-fixture</option>
+          </select>
+        </div>
+        <button type="button" id="grant-button">Grant fixture capability</button>
+      </section>
+
+      <section aria-labelledby="task-heading">
+        <h2 id="task-heading">Synthetic task</h2>
+        <p>The fixture intent is fixed. Type the grant id you already granted, then prepare. Admit and issue use the selected task id.</p>
+        <dl id="canned-intent" class="evidence"></dl>
+        <div class="field">
+          <label for="task-id">Selected task id</label>
+          <input id="task-id" name="task-id" type="text" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="actions">
+          <button type="button" id="prepare-button">Prepare</button>
+          <button type="button" id="admit-button">Admit</button>
+          <button type="button" id="issue-button">Issue</button>
+          <button type="button" id="revoke-button">Revoke grant</button>
+          <button type="button" id="reconcile-button">Reconcile</button>
+          <button type="button" id="show-button">Show</button>
+        </div>
+        <p class="note">Revoke uses the grant on the selected task. It changes desired state. A simulated effect already witnessed stays on the record.</p>
+      </section>
+
+      <section aria-labelledby="memory-heading">
+        <h2 id="memory-heading">Memory canaries</h2>
+        <button type="button" id="recall-button">Recall canaries</button>
+      </section>
+
+      <section aria-labelledby="planner-heading">
+        <h2 id="planner-heading">Planner</h2>
+        <p>Grant source-fixture id <span id="syllabus-grant">syllabus</span> first. The bundled source id is <span id="syllabus-source">fixture:syllabus</span>.</p>
+        <div class="actions">
+          <button type="button" id="load-button">Load bundled fixture</button>
+          <button type="button" id="plan-button">Plan fixture</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="checker-heading">
+        <h2 id="checker-heading">Checker</h2>
+        <form id="check-form">
+          <div class="field">
+            <label for="check-value">Scalar value</label>
+            <input id="check-value" name="value" type="text" value="1/2" autocomplete="off" spellcheck="false">
+          </div>
+          <button type="submit">Check scalar</button>
+        </form>
+      </section>
+
+      <section aria-labelledby="result-heading">
+        <h2 id="result-heading">Full result</h2>
+        <pre id="result" aria-live="polite" tabindex="0">No result yet.</pre>
+      </section>
+    </details>
+        </aside>
+      </details>
+    </div>
+  </header>
+  <main id="workspace" tabindex="-1">
+<section class="card" aria-labelledby="companion-heading">
+      <h2 id="companion-heading" class="visually-hidden">Local typed companion</h2>
+
+
+
+      <ol id="chat-transcript" class="transcript" aria-live="polite" aria-relevant="additions" tabindex="0">
+        <li id="chat-empty" class="chat-note chat-welcome">What can I help you with?</li>
+      </ol>
+      <button id="foreground-review" type="button" hidden>Review app activity session</button>
+      <section id="account-setup" class="attachment-review" aria-labelledby="account-setup-heading" hidden>
+        <h3 id="account-setup-heading" tabindex="-1">Connect sources</h3>
+        <p id="setup-account-scope">Choose the connections you want to use. You can set them up later.</p>
+        <button type="button" id="skip-account-setup">Continue to chat</button>
+        <div id="setup-needs" class="setup-purpose" hidden>
+          <label for="setup-need">What would you like help with?</label>
+          <select id="setup-need">
+            <option value="">Choose a task</option>
+            <option value="professor">Email an instructor</option>
+            <option value="day">Plan my day</option>
+            <option value="inbox">Review email headers</option>
+            <option value="sms">Use Imperium by text</option>
+          </select>
+          <div id="setup-need-guidance" aria-live="polite"></div>
+        </div>
+        <section id="setup-sms-group" class="setup-purpose" aria-labelledby="setup-sms-heading" hidden>
+          <h4 id="setup-sms-heading">Text Imperium</h4>
+          <p>Verify your phone, then enable SMS consent. Review requests in the SMS inbox, approve each reply, and check its delivery status there.</p>
+          <button type="button" id="setup-sms">Manage SMS</button>
+          <button type="button" id="setup-sms-status">Check SMS status</button>
+          <p id="setup-sms-feedback" class="setup-feedback"></p>
+          <button type="button" id="setup-sms-retention">Check SMS retention</button>
+          <p id="setup-sms-retention-feedback" class="setup-feedback" role="status"></p>
+          <button type="button" id="setup-open-sms-inbox" hidden>Open SMS inbox</button>
+        </section>
+        <section id="setup-canvas-group" class="setup-purpose" aria-labelledby="setup-canvas-heading" hidden>
+          <h4 id="setup-canvas-heading">Courses and instructors</h4>
+          <p>Connect your school's Canvas, then choose a course in chat. Imperium asks for separate approval before looking up courses and instructor records.</p>
+          <button type="button" id="setup-canvas">Connect Canvas</button>
+          <button type="button" id="setup-canvas-status">Check Canvas connection</button>
+          <button type="button" id="setup-canvas-instructor">Find an instructor in chat</button>
+          <p id="setup-canvas-feedback" class="setup-feedback"></p>
+        </section>
+        <section id="setup-google-group" aria-labelledby="setup-google-heading" hidden>
+          <h4 id="setup-google-heading">Google</h4>
+          <p>Choose each permission separately. You can use different Google accounts for different purposes.</p>
+          <section id="setup-gmail-controls" class="setup-purpose" aria-labelledby="setup-gmail-heading" hidden>
+            <h5 id="setup-gmail-heading">Send approved email</h5>
+            <p>This does not read your inbox. You review the exact message before any send.</p>
+            <div class="actions">
+              <button type="button" id="setup-gmail">Connect Gmail for sending</button>
+              <button type="button" id="setup-gmail-status">Check Gmail connection</button>
+              <button type="button" id="setup-gmail-disconnect">Disconnect Gmail</button>
+              <button type="button" id="setup-gmail-save" hidden>Save this Gmail sign-in</button>
+              <button type="button" id="setup-gmail-saved" hidden>Saved Gmail sign-ins</button>
+            </div>
+            <p id="setup-gmail-feedback" class="setup-feedback"></p>
+          </section>
+          <section id="setup-gmail-inbox" class="setup-purpose" aria-labelledby="setup-inbox-heading" hidden>
+            <h5 id="setup-inbox-heading">Preview inbox headers</h5>
+            <p>Read up to five recent inbox headers on request. This sample can include financial senders or subjects. No message bodies or attachments.</p>
+            <div class="actions">
+              <button type="button" id="inbox-connect">Connect Gmail for inbox previews</button>
+              <button type="button" id="inbox-status">Check Gmail inbox connection</button>
+              <button type="button" id="inbox-read-label">Preview one Gmail label</button>
+              <button type="button" id="inbox-read">Preview inbox headers</button>
+              <button type="button" id="inbox-disconnect">Disconnect Gmail inbox</button>
+            </div>
+            <p id="setup-inbox-feedback" class="setup-feedback"></p>
+            <button type="button" id="setup-inbox-preview" hidden>View Gmail preview in chat</button>
+          </section>
+          <section id="setup-google-calendar" class="setup-purpose" aria-labelledby="setup-calendar-heading" hidden>
+            <h5 id="setup-calendar-heading">Read upcoming events</h5>
+            <p>Review the next 24 hours or a selected day on your connected account’s primary Google calendar. Reading displays events in this chat without saving a calendar copy or changing any event.</p>
+            <div class="actions">
+              <button type="button" id="calendar-connect">Connect Google Calendar</button>
+              <button type="button" id="calendar-status">Check Calendar connection</button>
+              <button type="button" id="calendar-read">Read next 24 hours</button>
+              <label for="calendar-day">Or choose a day in this Mac’s time zone</label>
+              <input type="date" id="calendar-day">
+              <button type="button" id="calendar-read-day">Review that day</button>
+              <button type="button" id="calendar-disconnect">Disconnect Google Calendar</button>
+            </div>
+            <p id="setup-calendar-feedback" class="setup-feedback"></p>
+            <button type="button" id="setup-calendar-plan" hidden>View Calendar and compare in chat</button>
+          </section>
+        </section>
+        <section id="setup-browser-text" class="setup-purpose" aria-labelledby="setup-browser-text-heading" hidden>
+          <h4 id="setup-browser-text-heading">Selected text from Chrome</h4>
+          <p>Choose whether Imperium can preview text you select from the configured site for five minutes.</p>
+          <button type="button" id="setup-browser-text-review">Review browser text permission</button>
+        </section>
+        <section id="setup-foreground" class="setup-purpose" aria-labelledby="setup-foreground-heading" hidden>
+          <h4 id="setup-foreground-heading">App activity</h4>
+          <p>Review up to ten minutes of foreground time for one app on this Mac. This stays in the current chat session.</p>
+          <label for="setup-foreground-app">App to observe</label>
+          <select id="setup-foreground-app">
+            <option value="">Choose an app</option>
+            <option value="chrome">Google Chrome</option>
+            <option value="finder">Finder</option>
+            <option value="terminal">Terminal</option>
+            <option value="xcode">Xcode</option>
+          </select>
+          <button type="button" id="setup-foreground-review">Review app activity permission</button>
+        </section>
+        <details class="setup-alternatives">
+          <summary>Use a calendar file instead</summary>
+          <p>Attach an .ics file for local review without a calendar account.</p>
+          <button type="button" id="setup-calendar">Attach calendar file</button>
+        </details>
+        <p id="setup-account-status" class="visually-hidden" role="status"></p>
+      </section>
+      <p id="chat-activity" class="attachment-status" role="status"></p>
+      <details id="chat-pending-reviews">
+        <summary>Pending reviews</summary>
+        <p id="chat-pending-review-status" role="status"></p>
+        <ul id="chat-pending-review-list"></ul>
+      </details>
+      <button type="button" id="chat-cancel-instructor" hidden>Cancel instructor lookup</button>
+      <form id="chat-form">
+        <div id="attachment-current" class="attachment-bar" hidden><span id="attachment-label"></span><button type="button" id="attachment-detach">Detach</button><button type="button" id="attachment-forget">Forget saved text</button></div>
+        <div id="attachment-review" class="attachment-review" hidden><p id="attachment-disclosure"></p><button type="button" id="attachment-confirm">Use this text locally</button><button type="button" id="attachment-cancel">Cancel</button></div>
+        <p id="attachment-status" class="attachment-status" role="status" aria-live="polite"></p>
+        <div id="asr-review" class="attachment-review" hidden><p id="asr-disclosure"></p><button type="button" id="asr-confirm">Transcribe this audio locally</button><button type="button" id="asr-cancel">Cancel audio</button></div>
+        <div id="mic-controls" class="actions" hidden><button type="button" id="mic-stop">Stop recording</button><button type="button" id="mic-discard">Discard recording</button></div>
+        <p id="mic-status" class="attachment-status" role="status" aria-live="polite"></p>
+        <p id="asr-status" class="attachment-status" role="status" aria-live="polite"></p>
+        <input type="file" id="asr-file" accept=".wav,audio/wav" aria-label="Select an audio file" hidden>
+        <input type="file" id="canvas-courses-file" accept=".json,application/json" aria-label="Select a supplied Canvas course-list JSON file" hidden>
+        <input type="file" id="canvas-roster-file" accept=".json,application/json" aria-label="Select the requested supplied Canvas course or teacher resource JSON file" hidden>
+        <input type="file" id="canvas-file" accept=".json,application/json" aria-label="Select a Canvas assignment JSON file" hidden>
+        <input type="file" id="message-file" accept=".json,application/json" aria-label="Select a Gmail message JSON file" hidden>
+        <input type="file" id="calendar-file" accept=".ics,text/calendar" aria-label="Select a calendar file" hidden>
+        <input type="file" id="attachment-file" accept=".txt,.md,text/plain,text/markdown" aria-label="Select a text file" hidden>
+        <div class="field">
+          <label for="chat-text" class="visually-hidden">Message</label>
+          <textarea id="chat-text" name="text" rows="2" placeholder="Message Imperium…" aria-describedby="chat-input-hint" maxlength="1024" autocomplete="off" spellcheck="true"></textarea>
+        </div>
+        <div class="actions composer-actions">
+          <details id="composer-add" class="composer-add"><summary id="composer-add-summary" aria-label="Add context or audio" title="Add context or audio">+</summary><div class="composer-add-menu">
+          <button type="button" id="attachment-pick">Attach text</button>
+          <button type="button" id="canvas-courses-pick">Attach Canvas course list</button>
+          <button type="button" id="canvas-pick">Attach Canvas assignment</button>
+          <button type="button" id="message-pick">Attach email</button>
+          <button type="button" id="calendar-pick">Attach calendar</button>
+          <button type="button" id="asr-pick">Attach audio</button>
+          <button type="button" id="mic-record" title="Request microphone permission for a bounded local recording; transcription and Send remain separate">Record audio</button>
+          </div></details>
+          <button type="submit" id="chat-send">Send</button>
+
+        </div>
+      </form>
+    </section>
+    <footer class="chat-footer"><p id="chat-input-hint">Enter to send · Shift+Enter for a new line.</p><p id="model-badge" class="badge" role="status" aria-live="polite">Local AI status has not been read.</p><p>Local context · DoorDash homepage launch.</p></footer>
+  </main>
+  <script src="/selected-text.js"></script>
+  <script src="/microphone.js"></script>
+  <script src="/app.js"></script>
+  <script src="/reviewed.js" defer></script>
+</body>
+</html>

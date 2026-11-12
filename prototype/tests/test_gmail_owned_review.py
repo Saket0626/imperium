@@ -1,0 +1,373 @@
+"""Exact-message review over the private socket, with no external network."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager, nullcontext
+from threading import Event
+import unittest
+from urllib.parse import parse_qs, urlencode, urlsplit
+from http.client import HTTPConnection
+from unittest.mock import patch
+
+from imperium.gmail_authorization import GmailProtectedSender
+from imperium.native_web import CanvasControlFault
+from tools.runtime_control import canvas_request
+from tests import test_canvas_tutoring_channel as canvas
+from tests import test_gmail_authorization as google
+
+
+class OwnedReviewTests(unittest.TestCase):
+    scopes = canvas.TutoringChannelTests.scopes
+    setUp = canvas.TutoringChannelTests.setUp
+
+    def gmail_factory(self, client_id):
+        self.google = google.GoogleAuthorizationTests()
+        self.google.setUp()
+        return self.google.auth
+
+    def connect_gmail(self, generation=0):
+        state = self.channel.request('gmail-begin', generation=generation, human_confirmed=True)
+        query = parse_qs(urlsplit(state['authorization_url']).query)
+        self.google.auth.complete(query['redirect_uri'][0] + '?state=' + query['state'][0] + '&code=synthetic',
+                                  generation=state['generation'])
+
+    def test_sms_origin_is_rechecked_before_starting_gmail_setup(self):
+        from imperium.text_channel import TextChannel
+
+        pair = dict(account="synthetic", sender="+12025550101", destination="+12025550102")
+        texting = TextChannel(self.broker.root / "gmail-setup-sms.sqlite", **pair, verify=lambda event: event)
+        self.service._texting_channel = texting
+        texting.set_consent(True)
+        origin = dict(inbound="setup-request", body="Email my professor")
+        self.assertEqual(texting.receive(dict(pair, receipt=origin["inbound"], body=origin["body"])), "accepted")
+        request = dict(generation=0, human_confirmed=True)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request("gmail-begin", **request, sms_origin=dict(origin, body="Changed"))
+        texting.receive(dict(pair, receipt="stop", body="STOP"))
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request("gmail-begin", **request, sms_origin=origin)
+        self.assertIsNone(self.service._gmail_listener)
+        self.assertEqual(self.channel.request("gmail-status")["phase"], "disconnected")
+        self.assertEqual(self.google.calls, [])
+
+        texting.set_consent(True)
+        origin["inbound"] = "new-setup-request"
+        self.assertEqual(texting.receive(dict(pair, receipt=origin["inbound"], body=origin["body"])), "accepted")
+        for changed in (True, False):
+            with self.subTest(changed=changed):
+                generation = self.channel.request("gmail-status")["generation"]
+                result = self.channel.request("gmail-begin", generation=generation,
+                                              human_confirmed=True, sms_origin=origin)
+                self.assertEqual(result["phase"], "awaiting-consent")
+                query = parse_qs(urlsplit(result["authorization_url"]).query)
+                redirect = urlsplit(query["redirect_uri"][0])
+                replacement = dict(status="texting-chat-draft", inbound=origin["inbound"], body="Changed")
+                if not changed:
+                    texting.receive(dict(pair, receipt="stop-after-setup", body="STOP"))
+                source = patch.object(texting, "request_draft", return_value=replacement) if changed else nullcontext()
+                callback = redirect.path + "?" + urlencode(dict(state=query["state"][0], code="synthetic"))
+                with source, closing(HTTPConnection("127.0.0.1", redirect.port, timeout=3)) as connection:
+                    connection.request("GET", callback)
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 400)
+                    response.read()
+                self.assertEqual(self.channel.request("gmail-status")["phase"], "disconnected")
+                self.assertEqual(self.google.calls, [])
+
+    def test_sms_origin_opt_out_consumes_gmail_review_before_dispatch(self):
+        from imperium.text_channel import TextChannel
+
+        self.connect_gmail()
+        pair = dict(account="synthetic", sender="+12025550101", destination="+12025550102")
+        texting = TextChannel(self.broker.root / "gmail-origin-sms.sqlite", **pair, verify=lambda event: event)
+        self.service._texting_channel = texting
+        texting.set_consent(True)
+        origin = dict(inbound="professor-request", body="Email my professor")
+        self.assertEqual(texting.receive(dict(pair, receipt=origin["inbound"], body=origin["body"])), "accepted")
+        binding = {key: self.fields[key] for key in ("generation", "connection_id", "user_id")}
+        draft = dict(recipient="teacher@example.test", subject="Course", body="May I ask about office hours?")
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request("gmail-review", draft=draft, sms_origin=dict(origin, body="Changed"), **binding)
+        review = self.channel.request("gmail-review", draft=draft, sms_origin=origin, **binding)
+        texting.receive(dict(pair, receipt="stop", body="STOP"))
+        self.assertEqual(self.channel.request("gmail-send", review=review, human_confirmed=True),
+                         {"status": "gmail-not-submitted"})
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request("gmail-send", review=review, human_confirmed=True)
+        self.assertEqual(sum(call[0] == "gmail.googleapis.com" for call in self.google.calls), 0)
+
+    def test_sms_origin_unknown_outcome_is_read_only_after_controller_restart(self):
+        import json
+        import socket
+        from urllib.parse import urlencode
+
+        from imperium.broker import Broker
+        from imperium.canvas_connection_setup import CanvasPublicAuthorization
+        from imperium.native_web import CanvasAuthControlClient, CanvasAuthControlService
+        from imperium.text_channel import TextChannel
+
+        self.connect_gmail()
+        pair = dict(account='synthetic', sender='+12025550101', destination='+12025550102')
+        path = self.broker.root / 'restart-texting.sqlite'
+        texting = TextChannel(path, **pair, verify=lambda event: event)
+        self.service._texting_channel = texting
+        texting.set_consent(True)
+        origin = dict(inbound='professor-request', body='Email my professor')
+        self.assertEqual(texting.receive(dict(pair, receipt=origin['inbound'], body=origin['body'])), 'accepted')
+        draft = dict(recipient='teacher@example.test', subject='Office hours', body='Can we meet?')
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        connect = self.google.auth._connect
+
+        def no_receipt(host, *, timeout):
+            connection = connect(host, timeout=timeout)
+            if host == 'gmail.googleapis.com':
+                def lose_response():
+                    raise TimeoutError('synthetic response lost after dispatch')
+                connection.getresponse = lose_response
+            return connection
+
+        self.google.auth._connect = no_receipt
+        review = self.channel.request('gmail-review', draft=draft, sms_origin=origin, **binding)
+        self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
+                         {'status': 'outcome-unknown'})
+        self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)
+        self.channel.close()
+        self.service.close()
+
+        reopened = TextChannel(path, **pair, verify=lambda event: event)
+        raw = json.dumps(dict(access_token='TEST_ACCESS', refresh_token='TEST_REFRESH',
+                              token_type='Bearer', expires_in=60, user={'id': 42})).encode()
+        left, right = socket.socketpair()
+        self.addCleanup(left.close)
+        self.addCleanup(right.close)
+        self.service = CanvasAuthControlService(left, 'b' * 32, self.publisher, broker=Broker(self.broker.root),
+            runtime=self.runtime, _auth_factory=lambda publisher: CanvasPublicAuthorization(publisher, lambda *a, **k: raw),
+            gmail_client_id='test-client.apps.googleusercontent.com', _gmail_factory=self.gmail_factory,
+            texting_channel=reopened)
+        self.addCleanup(self.service.close)
+        self.channel = CanvasAuthControlClient(right, 'b' * 32, self.publisher)
+        self.addCleanup(self.channel.close)
+        begin = self.channel.request('begin', generation=0, human_confirmed=True)
+        state = parse_qs(urlsplit(begin['authorization_url']).query)['state'][0]
+        connected = self.channel.request('callback', callback_url=self.publisher.callback + '?' +
+                                         urlencode(dict(state=state, code='synthetic')))
+        self.connect_gmail()
+        binding = {key: connected[key] for key in ('generation', 'connection_id', 'user_id')}
+        query = dict(draft=draft, sms_origin=origin, **binding)
+        self.assertEqual(self.channel.request('gmail-recorded-outcome', **query), {'status': 'outcome-unknown'})
+        self.assertEqual(reopened.receive(dict(pair, receipt='stop-after-restart', body='STOP')), 'opted-out')
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-recorded-outcome', **query)
+        self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
+
+    def test_switching_google_accounts_retires_approval_and_keeps_dedup_account_specific(self):
+        self.connect_gmail()
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        draft = dict(recipient='teacher@example.test', subject='ACCT question', body='May I ask about office hours?')
+        first = self.channel.request('gmail-review', draft=draft, **binding)
+        self.assertEqual(self.channel.request('gmail-send', review=first, human_confirmed=True),
+                         {'status': 'gmail-accepted', 'receipt': 'synthetic-id'})
+        calls = list(self.google.calls)
+        self.assertEqual(self.channel.request('gmail-activity')['accepted'], 1)
+        self.assertEqual(self.google.calls, calls)
+        retired = self.channel.request('gmail-review', draft=draft, **binding)
+        status = self.channel.request('gmail-status')
+        disconnected = self.channel.request('gmail-disconnect', generation=status['generation'], human_confirmed=True)
+        self.google.identity = dict(email='another@example.test', sub='another-google-subject', email_verified=True)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-activity')
+        self.connect_gmail(disconnected['generation'])
+        calls = list(self.google.calls)
+        activity = self.channel.request('gmail-activity')
+        self.assertEqual({key: activity[key] for key in ('accepted', 'refused', 'unconfirmed')},
+                         {'accepted': 0, 'refused': 0, 'unconfirmed': 0})
+        self.assertEqual(self.google.calls, calls)
+        self.assertEqual(self.channel.request('gmail-send', review=retired, human_confirmed=True),
+                         {'status': 'gmail-not-submitted'})
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-send', review=first, human_confirmed=True)
+        second = self.channel.request('gmail-review', draft=draft, **binding)
+        self.assertEqual(second['sender'], 'another@example.test')
+        self.assertEqual(self.channel.request('gmail-send', review=retired, human_confirmed=True),
+                         {'status': 'gmail-not-submitted'})
+        self.assertEqual(sum(call[0] == "gmail.googleapis.com" for call in self.google.calls), 1)
+        self.assertEqual(self.channel.request('gmail-send', review=second, human_confirmed=True),
+                         {'status': 'gmail-accepted', 'receipt': 'synthetic-id'})
+        self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 2)
+
+    def test_gmail_activity_refuses_sender_change_during_read(self):
+        from unittest.mock import patch
+
+        self.connect_gmail()
+        original = self.service._gmail_review.sender_activity
+        calls = list(self.google.calls)
+
+        def interrupted():
+            result = original()
+            self.service._gmail.disconnect()
+            return result
+
+        with patch.object(self.service._gmail_review, 'sender_activity', side_effect=interrupted):
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('gmail-activity')
+        self.assertEqual(self.google.calls, calls)
+
+    def test_renewal_precedes_a_new_review_and_never_replays_an_expired_approval(self):
+        self.connect_gmail()
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        draft = dict(recipient='teacher@example.test', subject='Course', body='Question about office hours.')
+        stale = self.channel.request('gmail-review', draft=draft, **binding)
+        self.google.now += 61
+        self.assertEqual(self.channel.request('gmail-send', review=stale, human_confirmed=True),
+                         {'status':'gmail-not-submitted'})
+        self.assertEqual(len(self.google.calls), 2)
+        self.google.token.update(access_token='renewed-access')
+        del self.google.token['refresh_token']  # A successful renewal may omit a replacement.
+        review = self.channel.request('gmail-review', draft=draft, **binding)
+        self.assertNotEqual(review['review_id'], stale['review_id'])
+        self.assertEqual(review['sender'], 'student@example.test')
+        calls = self.google.calls
+        self.assertEqual([entry[0] for entry in calls],
+                         ['oauth2.googleapis.com', 'openidconnect.googleapis.com'] * 2)
+        self.assertEqual(parse_qs(calls[2][3]), dict(
+            client_id=['test-client.apps.googleusercontent.com'], grant_type=['refresh_token'],
+            refresh_token=['test-refresh']))
+        self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
+                         {'status': 'gmail-accepted', 'receipt': 'synthetic-id'})
+        self.assertEqual(calls[-1][0], 'gmail.googleapis.com')
+        self.assertEqual(calls[-1][4]['Authorization'], 'Bearer renewed-access')
+
+    def test_disconnect_during_renewal_retires_the_preparing_review(self):
+        self.connect_gmail()
+        self.google.now += 61
+        entered, release = Event(), Event()
+        connect = self.google.auth._connect
+
+        def block_refresh(host, *, timeout):
+            if host == 'oauth2.googleapis.com':
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError()
+            return connect(host, timeout=timeout)
+
+        self.google.auth._connect = block_refresh
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        draft = dict(recipient='teacher@example.test', subject='Course', body='Question about office hours.')
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            future = worker.submit(self.channel.request, 'gmail-review', draft=draft, **binding)
+            try:
+                self.assertTrue(entered.wait(3))
+                status = self.channel.request('gmail-status', timeout=3)
+                self.assertEqual(status['phase'], 'expired')
+                disconnected = self.channel.request('gmail-disconnect', generation=status['generation'],
+                                                    human_confirmed=True, timeout=3)
+                self.assertEqual(disconnected['phase'], 'disconnected')
+            finally:
+                release.set()
+            with self.assertRaises(CanvasControlFault):
+                future.result(timeout=4)
+        self.assertEqual(self.channel.request('gmail-status')['phase'], 'disconnected')
+        self.assertEqual([entry[0] for entry in self.google.calls],
+                         ['oauth2.googleapis.com', 'openidconnect.googleapis.com', 'oauth2.googleapis.com'])
+
+    def test_review_refuses_stale_source_and_does_not_replay_dispatch(self):
+        self.connect_gmail()
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        draft = dict(recipient='teacher@example.test', subject='ACCT question', body='May I ask about office hours?')
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-review', draft=draft, **dict(binding, user_id='99'))
+        canvas_request(dict(profile='owned-canvas-auth-request-v1', command='canvas-auth',
+                            id=1, owner_generation=0, op='gmail-review', draft=draft, **binding))
+        review = self.channel.request('gmail-review', draft=draft, **binding)
+        with self.assertRaises(ValueError):
+            canvas_request(dict(profile='owned-canvas-auth-request-v1', command='canvas-auth',
+                                id=2, owner_generation=0, op='gmail-send', review=review,
+                                human_confirmed=False))
+        self.assertEqual(review['sender'], 'student@example.test')
+        self.assertEqual(self.channel.request('gmail-cancel'), {'status': 'review-cleared'})
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-send', review=review, human_confirmed=True)
+        review = self.channel.request('gmail-review', draft=draft, **binding)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-send', review=dict(review, body='Changed'), human_confirmed=True)
+        for status in ('gmail-accepted', 'gmail-already-accepted'):
+            review = self.channel.request('gmail-review', draft=draft, **binding)
+            self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
+                             {'status': status, 'receipt': 'synthetic-id'})
+        review = self.channel.request('gmail-review', draft=draft, **binding)
+        self.channel.request('disconnect', generation=binding['generation'])
+        self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
+                         {'status':'gmail-not-submitted'})
+        self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)
+
+    def test_protected_operation_is_unavailable_without_native_lease_owner(self):
+        self.connect_gmail()
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-retain-sender', generation=1, subject='google-subject',
+                                 lease_ticket='a'*32, human_confirmed=True)
+        self.assertEqual(len(self.google.calls), 2)
+
+
+class ProtectedOwnedSenderTests(unittest.TestCase):
+    scopes = canvas.TutoringChannelTests.scopes
+    setUp = canvas.TutoringChannelTests.setUp
+    gmail_factory = OwnedReviewTests.gmail_factory
+    connect_gmail = OwnedReviewTests.connect_gmail
+
+    @contextmanager
+    def gmail_protected_lease(self, locator, operation, generation, ticket):
+        approvals = getattr(self, 'approvals', {})
+        expected = approvals.pop(ticket, None)
+        if expected != (locator, operation, generation):
+            raise ValueError()
+        yield self.store
+
+    def test_consumed_saved_record_reports_reconnect_without_provider_request(self):
+        self.store = google.ProtectedStore()
+        subject = 'google-subject'
+        locator = GmailProtectedSender.item_locator('test-client.apps.googleusercontent.com', subject)
+        storage = GmailProtectedSender('test-client.apps.googleusercontent.com', subject, self.store,
+                                       lambda _binding, _operation: True)
+        self.store.records[locator] = storage._record('in-flight')
+        self.approvals = {'d'*32: (locator, 'resume-sender', 0)}
+        result = self.channel.request('gmail-resume-sender', generation=0, subject=subject,
+                                      lease_ticket='d'*32, human_confirmed=True)
+        self.assertEqual(result, {'profile': 'gmail-saved-reconnect-v1', 'generation': 0})
+        self.assertEqual(self.google.calls, [])
+        self.assertEqual(self.store.operations, ['read'])
+        self.assertEqual(self.channel.request('gmail-status')['phase'], 'disconnected')
+
+    def test_exact_private_lease_for_each_operation_and_new_message_review(self):
+        self.store = google.ProtectedStore()
+        subject = 'google-subject'
+        locator = GmailProtectedSender.item_locator('test-client.apps.googleusercontent.com', subject)
+        self.approvals = {'a'*32: (locator, 'retain-sender', 1),
+                          'b'*32: (locator, 'resume-sender', 2),
+                          'c'*32: (locator, 'forget-sender', 3)}
+        self.connect_gmail()
+        draft = dict(recipient='teacher@example.test', subject='ACCT', body='A question about office hours.')
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        stale = self.channel.request('gmail-review', draft=draft, **binding)
+        for fields in ({'subject': 'different-subject', 'lease_ticket': 'a'*32, 'generation': 1},
+                       {'subject': subject, 'lease_ticket': 'a'*32, 'generation': 0}):
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('gmail-retain-sender', human_confirmed=True, **fields)
+        self.assertEqual(self.store.operations, [])
+        retained = self.channel.request('gmail-retain-sender', generation=1, subject=subject,
+                                        human_confirmed=True, lease_ticket='a'*32)
+        self.assertEqual(retained, {'profile': 'gmail-retain-sender-v1', 'generation': 1})
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-retain-sender', generation=1, subject=subject,
+                                 human_confirmed=True, lease_ticket='a'*32)
+        self.channel.request('gmail-disconnect', generation=1, human_confirmed=True)
+        status = self.channel.request('gmail-resume-sender', generation=2, subject=subject,
+                                      human_confirmed=True, lease_ticket='b'*32)
+        self.assertEqual((status['phase'], status['generation']), ('connected', 3))
+        self.assertNotIn('google-subject', repr(status))
+        self.assertEqual(self.channel.request('gmail-send', review=stale, human_confirmed=True),
+                         {'status': 'gmail-not-submitted'})
+        review = self.channel.request('gmail-review', draft=draft, **binding)
+        self.assertNotEqual(stale['review_id'], review['review_id'])
+        self.assertEqual(review['sender'], 'student@example.test')
+        self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
+        self.channel.request('gmail-forget-sender', generation=3, subject=subject,
+                             human_confirmed=True, lease_ticket='c'*32)
+        self.assertEqual(self.store.records, {})

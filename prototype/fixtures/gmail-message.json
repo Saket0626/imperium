@@ -1,0 +1,45 @@
+{
+  "id": "synthetic-message-1",
+  "threadId": "synthetic-thread-1",
+  "internalDate": "1792790400000",
+  "payload": {
+    "mimeType": "multipart/alternative",
+    "headers": [
+      {
+        "name": "From",
+        "value": "Synthetic course <course@example.test>"
+      },
+      {
+        "name": "To",
+        "value": "student@example.test"
+      },
+      {
+        "name": "Subject",
+        "value": "Synthetic review and registration reminder"
+      }
+    ],
+    "parts": [
+      {
+        "partId": "0",
+        "mimeType": "text/plain",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": "text/plain; charset=UTF-8"
+          }
+        ],
+        "body": {
+          "data": "U1lOVEhFVElDIEVYQU1QTEUgT05MWS4KVGhlIGFjY291bnRpbmcgcmV2aWV3IHNlc3Npb24gaXMgVHVlc2RheSBhdCAzIFBNLgpJZiB5b3UgcGxhbiB0byB0YWtlIHRoZSBEZWNlbWJlciB0ZXN0LCByZWdpc3RlciBieSBGcmlkYXkuCkEgcmVwbHkgaXMgcmVxdWVzdGVkOyB0aGlzIGVtYWlsIGRvZXMgbm90IGNvbmZpcm0gcmVnaXN0cmF0aW9uLg",
+          "size": 196
+        }
+      },
+      {
+        "partId": "1",
+        "mimeType": "text/html",
+        "body": {
+          "data": "PHA-U3ludGhldGljIEhUTUwgYWx0ZXJuYXRpdmUuIE5vdCBwYXJzZWQuPC9wPg"
+        }
+      }
+    ]
+  }
+}

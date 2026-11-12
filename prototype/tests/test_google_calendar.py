@@ -1,0 +1,237 @@
+"""Synthetic account, consent and window checks for the owned Calendar connector."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from http.client import HTTPConnection
+from threading import Event
+import socket
+import unittest
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+from imperium.google_calendar import (GoogleCalendarAuthorization, OWNED_EVENT_SCOPE,
+                                      check_control_result, primary_event_candidates, reviewed_busy_intervals)
+from imperium.native_web import CanvasAuthControlClient, CanvasAuthControlService, CanvasControlFault
+from tests import test_gmail_authorization as google
+
+
+CLIENT = 'calendar-test.apps.googleusercontent.com'
+START = '2030-03-10T06:00:00Z'
+END = '2030-03-11T05:00:00Z'
+
+
+class GoogleCalendarTests(unittest.TestCase):
+    def setUp(self):
+        self.google = google.GoogleAuthorizationTests()
+        self.google.setUp()
+        self.calls = []
+        self.provider_status = 200
+        self.payload = dict(kind='calendar#events', timeZone='America/Chicago',
+            nextPageToken='not-exported', items=[dict(id='fixture', summary='Office hours',
+                start={'dateTime':'2030-03-10T10:00:00-05:00'},
+                end={'dateTime':'2030-03-10T11:00:00-05:00'}, description='not-exported')])
+        self.auth = GoogleCalendarAuthorization(CLIENT, connect=self.connect)
+        self.google.token['scope'] = ' '.join(self.auth._scopes)
+        left, right = socket.socketpair()
+        self.server = CanvasAuthControlService(left, 'a'*32, None, calendar_client_id=CLIENT,
+                                                _calendar_factory=lambda _client: self.auth)
+        self.channel = CanvasAuthControlClient(right, 'a'*32, None, gmail_only=True)
+        self.addCleanup(self.server.close)
+        self.addCleanup(self.channel.close)
+
+    def connect(self, host, *, timeout):
+        if host != 'www.googleapis.com':
+            return self.google.connect(host, timeout=timeout)
+        fixture = self
+        class Connection:
+            def request(self, method, route, body=None, headers=None):
+                fixture.calls.append((method, route, body, headers))
+
+            def getresponse(self):
+                response = google.Response(fixture.payload)
+                response.status = fixture.provider_status
+                return response
+
+            def close(self):
+                pass
+        return Connection()
+
+    def consent(self):
+        status = self.channel.request('calendar-status')
+        begin = self.channel.request('calendar-begin', generation=status['generation'], human_confirmed=True)
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        self.assertEqual(query['scope'][0].split(), ['openid', google.SCOPES[1], OWNED_EVENT_SCOPE])
+        self.assertNotIn('access_type', query)
+        self.assertTrue(query['redirect_uri'][0].endswith('/calendar/oauth/callback'))
+        self.auth.complete(query['redirect_uri'][0] + '?state=' + query['state'][0] + '&code=synthetic',
+                           generation=begin['generation'])
+        return begin['generation']
+
+    def test_separate_consent_and_bounded_primary_read(self):
+        self.assertEqual(self.channel.request('gmail-status')['phase'], 'unconfigured')
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-read-primary', generation=0, human_confirmed=True, start=START, end=END)
+        self.assertEqual(self.calls, [])
+        generation = self.consent()
+        self.assertEqual(self.channel.request('calendar-status')['phase'], 'connected')
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-read-primary', generation=generation-1, human_confirmed=True,
+                                 start=START, end=END)
+        result = self.channel.request('calendar-read-primary', generation=generation, human_confirmed=True,
+                                      start=START, end=END)
+        self.assertFalse(result['usable_complete'])
+        self.assertEqual(result['candidates'][0]['title'], 'Office hours')
+        self.assertNotIn('not-exported', repr(result))
+        method, route, body, headers = self.calls[0]
+        self.assertEqual((method, urlsplit(route).path, body),
+                         ('GET', '/calendar/v3/calendars/primary/events', None))
+        self.assertNotIn('description', parse_qs(urlsplit(route).query)['fields'][0])
+        self.assertEqual(len(self.calls), 1)
+        self.assertIsNone(self.auth._account.refresh_token)
+        self.assertFalse(hasattr(self.auth, 'refresh_for_review'))
+        self.assertFalse(hasattr(self.auth, 'sender'))
+        self.assertFalse(hasattr(self.auth, 'retain_sender'))
+        self.channel.request('calendar-disconnect', generation=generation, human_confirmed=True)
+        self.assertEqual(self.channel.request('calendar-status')['phase'], 'disconnected')
+
+    def test_expired_calendar_sign_in_can_be_replaced_directly(self):
+        generation = self.consent()
+        self.auth._clock = lambda now=self.auth._account.expires_at: now
+        self.assertEqual(self.channel.request('calendar-status')['phase'], 'expired')
+        self.google.identity = dict(self.google.identity, email='other-calendar@example.test')
+        replacement = self.consent()
+        self.assertEqual(replacement, generation + 1)
+        self.assertEqual(self.channel.request('calendar-status')['email'], 'other-calendar@example.test')
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-read-primary', generation=generation, human_confirmed=True,
+                                 start=START, end=END)
+        self.assertEqual(self.calls, [])
+
+    def test_calendar_connects_and_reads_after_inbox_consent_is_declined(self):
+        from imperium.gmail_inbox import GmailInboxMetadataAuthorization
+
+        inbox_client = 'inbox-test.apps.googleusercontent.com'
+        inbox = GmailInboxMetadataAuthorization(inbox_client, connect=self.connect)
+        left, right = socket.socketpair()
+        service = CanvasAuthControlService(
+            left, 'b'*32, None, calendar_client_id=CLIENT, inbox_client_id=inbox_client,
+            _calendar_factory=lambda _: self.auth, _inbox_factory=lambda _: inbox)
+        channel = CanvasAuthControlClient(right, 'b'*32, None, gmail_only=True, inbox_client_id=inbox_client)
+        self.addCleanup(service.close)
+        self.addCleanup(channel.close)
+
+        def callback(start, **response_fields):
+            query = parse_qs(urlsplit(start['authorization_url']).query)
+            redirect = urlsplit(query['redirect_uri'][0])
+            target = redirect.path + '?' + urlencode(dict(state=query['state'][0], **response_fields))
+            with closing(HTTPConnection(redirect.hostname, redirect.port, timeout=3)) as connection:
+                connection.request('GET', target)
+                response = connection.getresponse()
+                response.read()
+                return response.status
+
+        inbox_start = channel.request('inbox-begin', generation=0, human_confirmed=True)
+        self.assertEqual(callback(inbox_start, error='access_denied'), 400)
+        declined = channel.request('inbox-status')
+        self.assertEqual(declined['phase'], 'consent-declined')
+        self.assertEqual(self.google.calls, [])
+
+        calendar = channel.request('calendar-begin', generation=0, human_confirmed=True)
+        self.assertEqual(callback(calendar, code='synthetic'), 200)
+        status = channel.request('calendar-status')
+        self.assertEqual(status['phase'], 'connected')
+        self.assertEqual(status['email'], self.google.identity['email'])
+        self.assertEqual(channel.request('inbox-status'), declined)
+        with self.assertRaises(CanvasControlFault):
+            channel.request('inbox-read-headers', generation=declined['generation'], human_confirmed=True)
+        self.assertEqual(self.calls, [])
+        result = channel.request('calendar-read-primary', generation=status['generation'],
+                                 human_confirmed=True, start=START, end=END)
+        self.assertEqual(result['candidates'][0]['title'], 'Office hours')
+        self.assertEqual(channel.request('inbox-status'), declined)
+        self.assertEqual([request[0] for request in self.google.calls],
+                         ['oauth2.googleapis.com', 'openidconnect.googleapis.com'])
+
+    def test_civil_day_and_ambiguous_provider_rows_preserve_coverage_limits(self):
+        generation = self.consent()
+        all_day = dict(id='all-day', start={'date':'2030-03-10'}, end={'date':'2030-03-11'})
+        ambiguous = dict(id='duplicate', start={'dateTime':'2030-03-10T10:00:00-05:00'},
+                         end={'dateTime':'2030-03-10T11:00:00-05:00'})
+        outside = dict(ambiguous, id='outside', start={'dateTime':END},
+                       end={'dateTime':'2030-03-11T06:00:00Z'})
+        named = dict(id='local', start={'dateTime':'2030-03-10T12:00:00','timeZone':'America/Chicago'},
+                     end={'dateTime':'2030-03-10T13:00:00-05:00'}, transparency='transparent')
+        unknown_end = dict(named, id='unknown', endTimeUnspecified=True)
+        self.payload = dict(kind='calendar#events', timeZone='America/Chicago',
+                            items=[all_day, ambiguous, ambiguous, outside, named, unknown_end])
+        result = self.channel.request('calendar-read-primary', generation=generation, human_confirmed=True,
+                                      start=START, end=END)
+        self.assertEqual([item['event_id'] for item in result['candidates']], ['all-day', 'local'])
+        timing = result['candidates'][0]['timing']
+        self.assertEqual((timing['start_instant'], timing['end_instant']),
+                         ('2030-03-10T06:00:00+00:00', '2030-03-11T05:00:00+00:00'))
+        self.assertFalse(result['candidates'][1]['blocks_time'])
+        self.assertEqual(result['omitted_count'], 4)
+        self.assertTrue(result['page_complete'])
+        self.assertFalse(result['usable_complete'])
+
+    def test_busy_review_keeps_exact_eligible_intervals_and_checks_receipt(self):
+        def event(id, start, end, **fields):
+            return dict(id=id, start={'dateTime':start}, end={'dateTime':end}, **fields)
+
+        early, late = '2030-03-10T10:00:00-05:00', '2030-03-10T11:00:00-05:00'
+        rows = [event('eligible', early, late),
+                event('same-time', '2030-03-10T15:00:00.0Z', '2030-03-10T16:00:00Z'),
+                event('tentative', early, late, status='tentative'),
+                event('transparent', early, late, transparency='transparent'),
+                event('crosses-start', '2030-03-10T05:50:00Z', '2030-03-10T06:10:00Z'),
+                event('fraction', '2030-03-10T17:00:00.5Z', '2030-03-10T18:00:00Z'),
+                dict(id='all-day', start={'date':'2030-03-10'}, end={'date':'2030-03-11'})]
+        payload = dict(kind='calendar#events', timeZone='America/Chicago', items=rows)
+        result = dict(profile='calendar-primary-window-v1', generation=1, start=START, end=END,
+                      **primary_event_candidates(payload, START, END))
+        self.assertTrue(result['usable_complete'])
+        self.assertEqual(reviewed_busy_intervals(result),
+                         frozenset({('2030-03-10T15:00:00Z', '2030-03-10T16:00:00Z')}))
+        self.assertIs(check_control_result(result), result)
+        with_receipt = dict(result, calendar_receipt='a'*32)
+        self.assertIs(check_control_result(with_receipt), with_receipt)
+        with self.assertRaises(ValueError):
+            check_control_result(dict(with_receipt, calendar_receipt='A'*32))
+        with self.assertRaises(ValueError):
+            check_control_result(dict(with_receipt, page_complete=False, usable_complete=False))
+        with self.assertRaises(ValueError):
+            check_control_result(dict(with_receipt, candidates=[]))
+
+    def test_provider_unauthorized_retires_only_the_current_calendar_session(self):
+        generation = self.consent()
+        self.provider_status = 401
+        for expected in (generation, generation+1):
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('calendar-read-primary', generation=expected, human_confirmed=True,
+                                     start=START, end=END)
+        self.assertEqual(len(self.calls), 1)
+        status = self.channel.request('calendar-status')
+        self.assertEqual((status['phase'], status['generation'], status['email']),
+                         ('disconnected', generation+1, None))
+        self.assertEqual(self.channel.request('gmail-status')['phase'], 'unconfigured')
+
+    def test_disconnect_during_provider_read_refuses_to_publish(self):
+        generation = self.consent()
+        entered, release = Event(), Event()
+        connect = self.auth._connect
+        def held(host, *, timeout):
+            if host == 'www.googleapis.com':
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError()
+            return connect(host, timeout=timeout)
+        self.auth._connect = held
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.channel.request, 'calendar-read-primary', generation=generation,
+                                  human_confirmed=True, start=START, end=END)
+            try:
+                self.assertTrue(entered.wait(3))
+                self.channel.request('calendar-disconnect', generation=generation, human_confirmed=True)
+            finally:
+                release.set()
+            with self.assertRaises(CanvasControlFault):
+                pending.result(timeout=5)

@@ -1,0 +1,443 @@
+"""Observed hidden-selection routing defects reproduced through the actual UI script."""
+import json
+from pathlib import Path
+import subprocess
+import unittest
+from tests.test_chat_start import _DRIVER
+
+
+class RoutingBoundaryTests(unittest.TestCase):
+    def run_script(self,scenario):
+        prefix = _DRIVER.split('(async()=>{')[0].replace(
+            "window:{addEventListener(){},dispatchEvent(){}}",
+            'window:{addEventListener(name, callback){if(name==="focus")this.onFocus=callback;},dispatchEvent(){}}',
+        ).replace(
+            "if(s.includes('imperium-setup-accounts'))",
+            "if(s.includes('imperium-browser-text') && setupAccounts.includes('browser-test'))return {content:'available'};if(s.includes('imperium-setup-accounts'))",
+        )
+        script=prefix+'\n(async()=>{'+scenario+"\n})().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});"
+        result=subprocess.run(['node','-e',script,str(Path(__file__).resolve().parents[1]/'ui/app.js')],capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stderr);self.assertTrue(result.stdout)
+        return json.loads(result.stdout)
+
+    def test_native_account_setup_only_opens_reviews_on_explicit_click(self):
+        row = self.run_script(r"""
+ const requests=[];const answer=deferred();
+ const native=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+  requests.push(request);return answer.promise;
+ }}}}, "canvas gmail");
+ const visible=!native.get('account-setup').hidden;
+ const initialCount=requests.length;
+ native.get('skip-account-setup').listeners.click();
+ const skipped=native.get('account-setup').hidden;
+ native.get('open-account-setup').listeners.click();
+ const reopened=!native.get('account-setup').hidden;
+ const canvas=native.get('setup-canvas').listeners.click();
+ const blocked=native.get('setup-gmail').disabled;
+ await native.get('setup-gmail').listeners.click();
+ answer.resolve({profile:'canvas-connection-message-v1',message:'Review closed'});
+ await canvas;
+ await native.get('setup-gmail').listeners.click();
+ const browser=await boot();
+ await browser.get('setup-canvas').listeners.click();
+ process.stdout.write(JSON.stringify({visible,initialCount,skipped,reopened,blocked,requests,
+  nativeCalls:native.calls.map(x=>x.cmd),browserCalls:browser.calls.map(x=>x.cmd),
+  browserHidden:browser.get('account-setup').hidden}));
+
+""")
+        self.assertTrue(row['visible'])
+        self.assertEqual(row['initialCount'], 0)
+        self.assertTrue(row['skipped'])
+        self.assertTrue(row['reopened'])
+        self.assertTrue(row['blocked'])
+        self.assertEqual(row['requests'], [{'connect': True}, {'gmail_action': 'connect'}])
+        self.assertEqual(row['nativeCalls'], ['model-status'])
+        self.assertEqual(row['browserCalls'], ['model-status'])
+        self.assertTrue(row['browserHidden'])
+
+    def test_setup_only_offers_provisioned_accounts(self):
+        rows = self.run_script(r'''
+ const rows=[];
+ for(const accounts of ["", "canvas", "gmail"]){
+  const requests=[];
+  const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(request){
+   requests.push(request);return {profile:"canvas-connection-message-v1",message:"Review closed"};
+  }}}}, accounts);
+  await p.get("setup-canvas").listeners.click();
+  await p.get("setup-gmail").listeners.click();
+  await p.get("setup-gmail-status").listeners.click();
+  await p.get("setup-gmail-disconnect").listeners.click();
+  let calendarPicks=0;
+  p.get("calendar-file").click=()=>calendarPicks++;
+  p.get("setup-calendar").listeners.click();
+  p.get("skip-account-setup").listeners.click();
+  p.get("setup-calendar").listeners.click();
+  rows.push([p.get("setup-canvas").hidden,p.get("setup-gmail-controls").hidden,requests,
+             p.get("setup-account-status").textContent,calendarPicks]);
+ }
+ process.stdout.write(JSON.stringify(rows));''')
+        self.assertEqual(rows, [
+            [True, True, [], "", 1],
+            [False, True, [{"connect": True}], "Review closed", 1],
+            [True, False, [{"gmail_action": "connect"}, {"gmail_action": "status"},
+                           {"gmail_action": "disconnect"}], "Review closed", 1],
+        ])
+
+    def test_connected_google_setup_requires_explicit_first_read(self):
+        result = self.run_script("""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   const purpose=request.inbox_action?"inbox":"calendar";
+   return {profile:purpose+"-connection-status-v1",phase:"connected",message:"Connected as reader@example.test"};
+ }}}},"google-calendar gmail-inbox");
+ const click=id=>p.get(id).listeners.click();
+ await click("calendar-status");
+ await click("inbox-status");
+ const before=calls.slice();
+ const calendar=p.get("setup-calendar-feedback").textContent;
+ const inbox=p.get("setup-inbox-feedback").textContent;
+ await click("calendar-read");
+ await click("inbox-read");
+ process.stdout.write(JSON.stringify({before,calls,calendar,inbox}));
+""")
+        self.assertEqual(result["before"], [{"calendar_action":"status"}, {"inbox_action":"status"}])
+        self.assertEqual(result["calls"][2:], [{"calendar_action":"read"}, {"inbox_action":"read"}])
+        self.assertIn("Read next 24 hours", result["calendar"])
+        self.assertIn("Preview inbox headers", result["inbox"])
+
+    def test_first_launch_google_return_is_scoped_to_the_original_setup_panel(self):
+        rows = self.run_script("""
+ const rows=[];
+ for(const purpose of ["calendar","inbox"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     const operation=Object.keys(request)[0], declining=request[operation]==="status";
+     return {profile:operation.split("_")[0]+"-connection-status-v1",phase:declining?"consent-declined":"awaiting-consent",
+       message:declining?"Consent declined. Reconnect or continue.":"Review in browser"};
+   }}}},"google-calendar gmail-inbox");
+   const click=id=>p.get(id).listeners.click();
+   await click(purpose+"-connect");
+   const reader=p.run("[...pendingGoogleReaderReturns.keys()][0]");
+   const pending=p.run("[...pendingGoogleReaderReturns.values()][0]");
+   const steps=()=>p.run("pendingChatReviewSteps().map(step=>step.text)");
+   const pendingStep=steps().find(text=>text.includes("finish signing in"));
+   await click((purpose==="calendar"?"inbox":"calendar")+"-status");
+   const independent=steps().includes(pendingStep);
+   await click((purpose==="calendar"?"inbox":"calendar")+"-connect");
+   const focusStart=calls.length;
+   await p.run("window.onFocus()");
+   const focusCalls=calls.splice(focusStart);
+   await click(purpose+"-connect");
+   await click("skip-account-setup");
+   await click("open-account-setup");
+   await pending.refresh("status",pending.status);
+   await p.run("window.onFocus()");
+   const afterRetired=calls.length;
+   const retiredFeedback=p.get("setup-"+purpose+"-feedback").textContent;
+   const retiredStep=steps().some(text=>text.includes("finish signing in"));
+   await click(purpose+"-status");
+   const declined=p.get("setup-"+purpose+"-feedback").textContent;
+   await click(purpose+"-connect");
+   rows.push({reader,calls,afterRetired,declined,pendingStep,retiredStep,retiredFeedback,independent,focusCalls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(rows, [
+            {"reader":"Google Calendar","calls":[{"calendar_action":"connect"},{"inbox_action":"status"},{"inbox_action":"connect"},{"calendar_action":"connect"},{"calendar_action":"status"},
+                                                {"calendar_action":"connect"}],
+             "afterRetired":4,"retiredFeedback":"","independent":True,"declined":"Consent declined. Reconnect or continue.",
+             "pendingStep":"Check Google Calendar status after you finish signing in through your browser.",
+             "retiredStep":False,"focusCalls":[{"calendar_action":"status"},{"inbox_action":"status"}]},
+            {"reader":"Gmail inbox","calls":[{"inbox_action":"connect"},{"calendar_action":"status"},{"calendar_action":"connect"},{"inbox_action":"connect"},{"inbox_action":"status"},
+                                             {"inbox_action":"connect"}],
+             "afterRetired":4,"retiredFeedback":"","independent":True,"declined":"Consent declined. Reconnect or continue.",
+             "pendingStep":"Check Gmail inbox status after you finish signing in through your browser.",
+             "retiredStep":False,"focusCalls":[{"inbox_action":"status"},{"calendar_action":"status"}]},
+        ])
+
+    def test_google_reader_status_failures_end_automatic_checks_and_close_retires_visible_steps(self):
+        result = self.run_script(r"""
+ const assert=require("node:assert/strict");
+ const modes=[];
+ for(const mode of ["throw","unknown","calendar-refusal","inbox-refusal","close","close-during-status","matching-feedback","browser","foreground"]){
+   const calls=[], entered=deferred(), held=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage:async request=>{
+     calls.push({...request});
+     if(request.calendar_action==="connect")return {profile:"calendar-connection-status-v1",
+       phase:"awaiting-consent",message:"Calendar review in browser"};
+     if(request.inbox_action==="status"&&mode==="inbox-refusal")return {
+       profile:"canvas-connection-message-v1",message:"Gmail inbox status was refused."};
+     if(request.inbox_action==="status"&&mode==="matching-feedback")return {
+       profile:"inbox-connection-status-v1",phase:"consent-declined",message:"Calendar review in browser"};
+     if(request.inbox_action==="connect"||request.inbox_action==="status")return {
+       profile:"inbox-connection-status-v1",phase:"exchanging",message:"Gmail review in browser"};
+     if(request.calendar_action==="status"){
+       if(mode==="close-during-status"){
+         entered.resolve();
+         return held.promise;
+       }
+       if(mode==="inbox-refusal")return {profile:"calendar-connection-status-v1",
+         phase:"exchanging",message:"Calendar review in browser"};
+       if(mode==="throw")throw Error("synthetic bridge failure");
+       if(mode==="calendar-refusal")return {profile:"canvas-connection-message-v1",message:"Calendar status was refused."};
+       return {profile:"unexpected"};
+     }
+     throw Error("Unexpected bridge action");
+   }}}},"google-calendar gmail-inbox browser-test");
+   const click=id=>p.get(id).listeners.click();
+   await click("calendar-connect");
+   await click("inbox-connect");
+   const list=p.get("chat-pending-review-list");
+   p.get("chat-pending-reviews").open=true;
+   p.run("renderPendingChatReviewPanel()");
+   assert.match(list.textContent,/Google Calendar status/);
+   assert.match(list.textContent,/Gmail inbox status/);
+   if(mode==="close-during-status"){
+     const checking=p.run("window.onFocus()");
+     await entered.promise;
+     await click("skip-account-setup");
+     await click("open-account-setup");
+     held.resolve({profile:"calendar-connection-status-v1",phase:"exchanging",message:"Retired setup result"});
+     await checking;
+     assert.deepEqual(calls,[{calendar_action:"connect"},{inbox_action:"connect"},{calendar_action:"status"}]);
+     assert.equal(p.get("setup-calendar-feedback").textContent,"");
+     assert.doesNotMatch(list.textContent,/finish signing in/);
+   }else if(mode==="matching-feedback")await click("inbox-status");
+   else if(mode==="browser"||mode==="foreground"){
+     p.run('var sourceReview=[]; showBrowserTextConsent=async()=>sourceReview.push("browser"); reviewForegroundContext=async (...args)=>sourceReview.push(args.join(":"));');
+     p.get("setup-foreground-app").value="chrome";
+     p.run("updateCompanionControls()");
+     await click(mode==="browser"?"setup-browser-text-review":"setup-foreground-review");
+     assert.equal(p.get("account-setup").hidden,true);
+     assert.doesNotMatch(list.textContent,/finish signing in/);
+     assert.equal(p.run("sourceReview.join()"),mode==="browser"?"browser":"start:chrome");
+   }
+   else if(mode!=="close"){
+     const calendarFailed=mode!=="inbox-refusal";
+     const failedReader=calendarFailed?"Google Calendar":"Gmail inbox";
+     const activeReader=calendarFailed?"Gmail inbox":"Google Calendar";
+     await p.run("window.onFocus()");
+     assert.ok(!list.textContent.includes(failedReader+" status"));
+     assert.ok(list.textContent.includes(activeReader+" status"));
+     await p.run("window.onFocus()");
+     assert.equal(calls.filter(q=>q.calendar_action==="status").length,calendarFailed?1:2);
+     assert.equal(calls.filter(q=>q.inbox_action==="status").length,calendarFailed?2:1);
+   }
+   await click("skip-account-setup");
+   assert.doesNotMatch(list.textContent,/finish signing in/);
+   const afterClose=calls.length;
+   await p.run("window.onFocus()");
+   assert.equal(calls.length,afterClose);
+   if(mode==="matching-feedback"){
+     assert.equal(p.get("setup-calendar-feedback").textContent,"");
+     assert.equal(p.get("setup-account-status").textContent,"Calendar review in browser");
+   }else assert.equal(p.get(mode==="inbox-refusal"?"setup-calendar-feedback":"setup-inbox-feedback").textContent,"");
+   modes.push(mode);
+ }
+ process.stdout.write(JSON.stringify(modes));
+""")
+        self.assertEqual(result, ["throw", "unknown", "calendar-refusal", "inbox-refusal", "close",
+                                  "close-during-status", "matching-feedback", "browser", "foreground"])
+
+    def test_first_launch_instructor_handoff_requires_a_course_before_native_lookup(self):
+        result = self.run_script("""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.connect)return {profile:"canvas-connection-message-v1",message:"Canvas signed in. Course access is not enabled."};
+   return null;
+ }}}},"canvas");
+ const click=id=>p.get(id).listeners.click(), transcript=p.get("chat-transcript");
+ await click("setup-canvas");
+ const feedback=p.get("setup-canvas-feedback").textContent;
+ const afterSignIn=calls.length;
+ await click("setup-canvas-instructor");
+ const afterHandoff=calls.length, prompt=transcript.textContent;
+ p.get("chat-text").value="Course: ACCT";
+ await p.run("sendChat({preventDefault(){}})");
+ process.stdout.write(JSON.stringify({afterSignIn,afterHandoff,feedback,prompt,calls,hidden:p.get("account-setup").hidden}));
+""")
+        self.assertEqual(result["afterSignIn"], 1)
+        self.assertEqual(result["afterHandoff"], 1)
+        self.assertEqual(result["calls"], [{"connect": True}, {"course_clue": "ACCT"}])
+        self.assertIn("Course access is not enabled", result["feedback"])
+        self.assertIn("Imperium asks before reading Canvas", result["prompt"])
+        self.assertTrue(result["hidden"])
+
+    def test_first_launch_canvas_status_is_explicit_and_drops_late_feedback(self):
+        result = self.run_script("""
+ const calls=[], pending=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   return calls.length===1 ? pending.promise :
+     {profile:"canvas-connection-message-v1",message:"Canvas is connected at school.example.test."};
+ }}}},"canvas");
+ const click=id=>p.get(id).listeners.click(), feedback=p.get("setup-canvas-feedback");
+ const initial=calls.length, checking=click("setup-canvas-status");
+ const busy=p.get("setup-canvas-status").disabled;
+ await click("skip-account-setup");
+ await click("open-account-setup");
+ pending.resolve({profile:"canvas-connection-message-v1",message:"Retired Canvas feedback"});
+ await checking;
+ const late=feedback.textContent;
+ await click("setup-canvas-status");
+ process.stdout.write(JSON.stringify({initial,calls,busy,late,message:feedback.textContent,commands:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertEqual(result, dict(initial=0, calls=[{"canvas_action":"status"}] * 2,
+                                     busy=True, late="", message="Canvas is connected at school.example.test.",
+                                     commands=["model-status"]))
+
+    def test_first_launch_keeps_separate_account_choices_and_feedback(self):
+        result=self.run_script("""
+ const calls=[];
+ const bridge={messageHandlers:{canvasAssignment:{async postMessage(request){
+  calls.push(request);
+  const message=request.connect?"Canvas review closed":request.gmail_action?"Gmail sender review closed":
+    request.inbox_action?"Inbox connected as inbox@example.test":"Calendar connected as schedule@example.test";
+  return {profile:"canvas-connection-message-v1",message};
+ }}}};
+ const p=await boot(bridge,"canvas gmail gmail-inbox google-calendar");
+ const setup=p.get("account-setup"), hidden=[];
+ const click=id=>p.get(id).listeners.click();
+ const feedback=()=>["canvas","gmail","inbox","calendar"].map(id=>p.get("setup-"+id+"-feedback").textContent);
+ const before={requests:calls.length,feedback:feedback(),setup:setup.hidden};
+ await click("setup-canvas");await click("setup-gmail");await click("inbox-status");await click("calendar-status");
+ await click("skip-account-setup");await click("inbox-connect");await click("calendar-connect");
+ const afterSkip={requests:calls.length,hidden:setup.hidden};
+ await click("open-account-setup");
+ for(const flags of ["","canvas","gmail-inbox","google-calendar","gmail"]){
+  const view=await boot(bridge,flags);
+  hidden.push(["setup-canvas-group","setup-google-group","setup-gmail-controls",
+              "setup-gmail-inbox","setup-google-calendar"].map(id=>view.get(id).hidden));
+ }
+ const previousFeedback=feedback(),reopened=!setup.hidden,modelCalls=p.calls.map(call=>call.cmd);
+ await p.run("clearChat()");
+ process.stdout.write(JSON.stringify({before,calls,afterSkip,feedback:previousFeedback,cleared:feedback(),hidden,reopened,
+                                      modelCalls}));
+""")
+        self.assertEqual(result['before'],dict(requests=0,feedback=['']*4,setup=False))
+        self.assertEqual(result['calls'],[{'connect':True},{'gmail_action':'connect'},
+                                         {'inbox_action':'status'},{'calendar_action':'status'},{'cancel':True}])
+        self.assertEqual(result['afterSkip'],dict(requests=4,hidden=True))
+        self.assertTrue(result['reopened'])
+        self.assertEqual(result['modelCalls'],['model-status'])
+        self.assertEqual(result['cleared'],['']*4)
+        self.assertEqual(result['feedback'],['Canvas review closed','Gmail sender review closed',
+            'Inbox connected as inbox@example.test','Calendar connected as schedule@example.test'])
+        self.assertEqual(result['hidden'],[
+            [True,True,True,True,True], [False,True,True,True,True],
+            [True,False,True,False,True], [True,False,True,True,False], [True,False,False,True,True],
+        ])
+
+    def test_day_request_with_any_selection_clarifies_without_model_or_mutation(self):
+        rows=self.run_script(r'''
+ const rows=[];
+ for(const kind of ['text','message','calendar','canvas']){
+  for(const draft of [false,true]){
+   for(const question of ['Organize my day?','organize my day','make a study plan']){
+   const p=await boot();p.run('activeAttachment='+JSON.stringify({id:'synthetic',filename:'fixture',kind}));
+   if(draft)p.run('planningDraft={id:"existing",version:7}');
+   p.get('chat-text').value=question;await p.run('sendChat({preventDefault(){}})');
+   rows.push({kind,draft,question,calls:p.calls.map(x=>x.cmd),text:p.get('chat-transcript').textContent,selection:p.run('activeAttachment'),review:p.run('planningDraft'),composer:p.get('chat-text').value});
+   }
+  }
+ }
+ process.stdout.write(JSON.stringify(rows));''')
+        for row in rows:
+            with self.subTest(kind=row['kind'],draft=row['draft']):
+                self.assertEqual(row['calls'],['model-status'])
+                self.assertIn('plan my reviewed tasks',row['text'])
+                self.assertIn('selected',row['text']);self.assertEqual(row['selection']['id'],'synthetic')
+                self.assertEqual(row['review'],{'id':'existing','version':7} if row['draft'] else None)
+                self.assertEqual(row['composer'],row['question'])
+
+    def test_explicit_reviewed_proposal_works_with_selection_and_keeps_open_review(self):
+        rows=self.run_script(r'''
+ const rows=[];
+ for(const kind of ['text','message','calendar','canvas']){
+  const p=await boot();p.run('activeAttachment='+JSON.stringify({id:'synthetic',filename:'fixture',kind})+';planningDraft={id:"open-review",version:3};modelState="error"');
+  p.handlers['reviewed-day-plan']=()=>({status:'answered',tool:'day.reviewed',authority:'read-only-tools',reply:'CURRENT_REVIEWED_ONLY',data:{}});
+  p.get('chat-text').value='plan my reviewed tasks';await p.run('sendChat({preventDefault(){}})');
+  rows.push({kind,calls:p.calls.map(x=>x.cmd),review:p.run('planningDraft'),selection:p.run('activeAttachment'),text:p.get('chat-transcript').textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));''')
+        for row in rows:
+            self.assertEqual(row['calls'],['model-status','reviewed-day-plan'])
+            self.assertEqual(row['review'],{'id':'open-review','version':3})
+            self.assertEqual(row['selection']['id'],'synthetic');self.assertIn('CURRENT_REVIEWED_ONLY',row['text'])
+            self.assertIn('has not been saved',row['text'])
+
+    def test_daily_briefing_uses_reviewed_plan_and_preserves_open_review(self):
+        row = self.run_script(r"""
+ const p=await boot();
+ p.run('activeAttachment={id:"selected",filename:"fixture",kind:"canvas"};planningDraft={id:"review"};modelState="error"');
+ const data={rows:[{id:"t",human:{title:"Read chapter"}},{id:"e",human:{title:"Class"}}],
+  omitted:[{id:"stale"}],conflicts:[],ineligible:["e"],
+  proposal:{unmet:[{id:"t",reason:"unknown-duration"}],blocks:[],hard_conflicts:[]}};
+ p.handlers['local-day-briefing']=()=>({status:'answered',tool:'day.reviewed',authority:'read-only-tools',reply:'Proposal for the next 24 hours',data,
+  canvas_reminders:[{title:'Synthetic Canvas assignment',day:'2030-12-03',zone:'America/Chicago'}]});
+ p.get('chat-text').value='Show my daily briefing?';await p.run('sendChat({preventDefault(){}})');
+ const full=p.get('chat-transcript').textContent;
+ p.handlers['local-day-briefing']=()=>({status:'answered',tool:'day.reviewed',authority:'read-only-tools',reply:'No current reviewed inputs',data:{effects:[]}});
+ p.get('chat-text').value='show my operations center';await p.run('sendChat({preventDefault(){}})');
+ process.stdout.write(JSON.stringify({full,empty:p.get('chat-transcript').textContent,calls:p.calls.map(x=>x.cmd),
+  review:p.run('planningDraft'),selection:p.run('activeAttachment')}));
+""")
+        self.assertEqual(row['calls'], ['model-status', 'local-day-briefing', 'local-day-briefing'])
+        self.assertEqual(row['review'], {'id': 'review'})
+        self.assertEqual(row['selection']['id'], 'selected')
+        self.assertIn('1 unavailable or stale inputs', row['full'])
+        self.assertIn('Read chapter · unknown duration', row['full'])
+        self.assertIn('Canvas reminders due (1)', row['full'])
+        self.assertIn('Synthetic Canvas assignment · 2030-12-03 · America/Chicago', row['full'])
+        self.assertIn('Class · needs planning details', row['full'])
+        self.assertIn('No current reviewed inputs', row['empty'])
+        self.assertNotIn('Synthetic Canvas assignment', row['empty'])
+
+    def test_planning_gaps_uses_current_reviewed_inputs_and_scoped_empty_message(self):
+        row = self.run_script(r"""
+ const p=await boot();
+ p.run('modelState="error"');
+ const body={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"WHOLE_PROPOSAL"};
+ const data={rows:[{id:"t",human:{title:"Read chapter"}}],omitted:[{id:"old"}],conflicts:[],ineligible:[],
+  proposal:{unmet:[{id:"t",reason:"unknown-duration"}],blocks:[],hard_conflicts:[]}};
+ p.handlers["reviewed-day-plan"]=()=>({...body,data});
+ p.get("chat-text").value="What am I missing from my plan?";await p.run("sendChat({preventDefault(){}})");
+ const gaps=p.get("chat-transcript").textContent;
+ p.handlers["reviewed-day-plan"]=()=>({...body,reply:"ACCOUNT_CONNECTION_CLAIM",
+  data:{coverage:"no reviewed rows selected",effects:[]}});
+ p.get("chat-text").value="Show planning gaps";await p.run("sendChat({preventDefault(){}})");
+ process.stdout.write(JSON.stringify({gaps,empty:p.get("chat-transcript").textContent,calls:p.calls.map(x=>x.cmd)}));
+""")
+        self.assertEqual(row['calls'], ['model-status', 'reviewed-day-plan', 'reviewed-day-plan'])
+        self.assertIn('Read chapter · unknown duration', row['gaps'])
+        self.assertIn('1 reviewed input was unavailable or stale', row['gaps'])
+        self.assertNotIn('WHOLE_PROPOSAL', row['gaps'])
+        self.assertIn('There are no current reviewed items to plan from', row['empty'])
+        self.assertNotIn('ACCOUNT_CONNECTION_CLAIM', row['empty'])
+
+    def test_email_extraction_requires_ready_or_explicit_start_but_preview_does_not(self):
+        rows=self.run_script(r'''
+ const rows=[];
+ for(const s of ['error','loading','stopped','ready']){
+  for(const preview of [false,true]){
+   const p=await boot();p.run('activeAttachment={id:"message-id",filename:"fixture.json",kind:"message"};modelState='+JSON.stringify(s));
+   p.handlers['model-start']=()=>state('ready');p.handlers['message-candidates']=()=>({status:'candidates-only',candidates:[]});p.handlers['message-preview']=()=>({});
+   p.get('chat-text').value=preview?'show this message':'find obligations in this email';await p.run('sendChat({preventDefault(){}})');
+   rows.push({s,preview,calls:p.calls.map(x=>x.cmd),text:p.get('chat-transcript').textContent});
+  }
+ }
+ process.stdout.write(JSON.stringify(rows));''')
+        for row in rows:
+            with self.subTest(state=row['s'],preview=row['preview']):
+                expected=['model-status']
+                if row['preview']:expected+=['message-preview']
+                elif row['s']=='stopped':expected+=['model-start','message-candidates']
+                elif row['s']=='ready':expected+=['message-candidates']
+                self.assertEqual(row['calls'],expected)
+                if not row['preview'] and row['s'] in ('error','loading'):self.assertIn('Local AI is not available',row['text'])
+
+
+if __name__=='__main__':unittest.main()

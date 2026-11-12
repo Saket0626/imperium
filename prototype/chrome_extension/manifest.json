@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Imperium Companion (navigation-only development build)",
+  "version": "0.0.1",
+  "description": "Uninstalled review package. Opens only the fixed DoorDash homepage when a paired Imperium host asks. No page reading.",
+  "minimum_chrome_version": "116",
+  "permissions": ["nativeMessaging"],
+  "action": {
+    "default_title": "Imperium: click to connect or disconnect"
+  },
+  "background": {
+    "service_worker": "worker.mjs",
+    "type": "module"
+  }
+}

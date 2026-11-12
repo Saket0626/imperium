@@ -1,0 +1,3 @@
+baseline:Monday
+condition:apply-override
+override:Friday

@@ -1,0 +1,1430 @@
+# LifeOS AI: Master Product Completion Checklist
+
+This checklist is designed to serve as the permanent source of truth for Codex throughout development.
+
+Codex should review it after every build, mark features complete only after testing them, identify regressions, and choose the next implementation task based on missing requirements.
+
+The final product must satisfy every applicable checklist item, including the original LifeOS features, all 30 development phases, integrations, computer control, memory, voice, proactive assistance, security, and production readiness.
+
+Completion rule: A feature does not count as finished because its UI exists or because its code compiles. It counts only when the actual functionality works, passes its tests, and has recorded evidence. Features blocked by external permissions must remain incomplete until verified.
+
+# LIFEOS AI: MASTER BUILD AND FEATURE CHECKLIST
+
+## Permanent Codex Reference | Product Requirements | Build Verification
+
+**Document:** `MASTER_CHECKLIST.md`\
+**Project:** LifeOS AI\
+**Purpose:** Track every feature from initial development to the fully functioning product.\
+**Status:** All requirements begin unchecked unless existing implementation evidence proves completion.
+
+---
+
+# PART 1: MANDATORY CODEX INSTRUCTIONS
+
+## Rules Codex Must Follow After Every Build
+
+- Read `MASTER_CHECKLIST.md` before beginning work.
+- Read `PROJECT_STATE.md` and identify the current development phase.
+- Inspect the existing implementation before writing replacement code.
+- Identify the specific checklist items being implemented.
+- Check dependencies before beginning a feature.
+- Implement real functionality rather than decorative or simulated behavior.
+- Use mock data only in development, demonstrations, and explicitly identified tests.
+- Keep integrations modular and replaceable.
+- Run type checking after code changes.
+- Run linting and formatting checks.
+- Run relevant unit tests.
+- Run relevant integration tests.
+- Run relevant end-to-end tests.
+- Test error handling and failure recovery.
+- Test relevant security and permission boundaries.
+- Check for regressions in previously completed features.
+- Verify the application builds successfully.
+- Verify that implemented features work through the actual user interface or supported API.
+- Verify external actions using provider responses rather than model-generated claims.
+- Record test results and evidence.
+- Update checklist statuses.
+- Record bugs and incomplete requirements.
+- Document architecture changes.
+- Update `PROJECT_STATE.md`.
+- Identify the next highest-priority incomplete feature.
+- Never mark an untested feature complete.
+- Never mark a mocked external integration as production-ready.
+- Never silently remove a checklist requirement.
+- Never claim the entire product is finished while required features remain incomplete.
+
+## Checklist Status Definitions
+
+Every item must have one of these statuses:
+
+- `[ ]` Not implemented or not verified.
+- `[~]` Implemented partially or currently blocked.
+- `[x]` Fully implemented and verified.
+
+Use a separate tracking table for blocked requirements, rather than counting them as completed.
+
+A completed feature must have:
+
+1. Working implementation.
+2. Passing automated tests where feasible.
+3. Successful representative real-world or authorized sandbox test.
+4. Confirmed security and permission behavior.
+5. Documented failure handling.
+6. Recorded verification evidence.
+
+### Required Build Report
+
+After every development cycle, output:
+
+**BUILD REPORT**
+
+- Build number:
+- Date:
+- Current phase:
+- Features attempted:
+- Features completed:
+- Features partially completed:
+- Tests run:
+- Tests passed:
+- Tests failed:
+- Regressions:
+- Security concerns:
+- External blockers:
+- Overall checklist completion:
+- Next recommended build:
+
+Do not calculate completion from file counts or lines of code. Use verified checklist requirements.
+
+---
+
+# PART 2: APPLICATION FOUNDATION
+
+## 2.1 Project Architecture
+
+- [ ] Monorepo initialized with consistent tooling.
+- [ ] Frontend and backend organized into separate packages.
+- [ ] AI orchestration separated from application routes.
+- [~] Connector framework implemented.
+- [~] Personal memory service implemented.
+- [ ] Background job system implemented.
+- [ ] Workflow execution service implemented.
+- [ ] Authentication service implemented.
+- [~] Permission enforcement service implemented.
+- [ ] Centralized API error handling implemented.
+- [ ] Shared TypeScript or equivalent schemas implemented.
+- [~] API contracts documented.
+- [ ] Database migrations implemented.
+- [ ] Environment configuration validated at startup.
+- [ ] Docker-based development environment available.
+- [ ] CI pipeline configured.
+- [x] Automated test framework configured.
+- [ ] Development and production configurations separated.
+- [~] Application can restart without losing persistent task state.
+
+## 2.2 Authentication and Accounts
+
+- [ ] User registration works.
+- [ ] User login works.
+- [ ] Logout invalidates the appropriate sessions.
+- [ ] Secure session management implemented.
+- [ ] Account recovery supported.
+- [ ] Multiple connected identities supported.
+- [~] Personal and institutional identities distinguished.
+- [ ] Multiple Gmail accounts supported.
+- [ ] Multiple Microsoft accounts supported.
+- [~] Connected accounts can be disconnected.
+- [~] Expired authorizations are identified.
+- [~] Token refresh supported where available.
+- [ ] User account deletion supported.
+- [~] Cross-user data isolation tested.
+
+## 2.3 Primary Interface
+
+- [x] Functional conversational interface.
+- [ ] Streaming AI responses.
+- [~] Conversation history.
+- [~] Conversation search.
+- [~] File attachment support.
+- [~] Voice input control.
+- [~] Clear indication of active tasks.
+- [~] Task progress display.
+- [~] Pending approval interface.
+- [~] Error reporting.
+- [~] Cancellation controls.
+- [~] Connected account settings.
+- [~] Personal memory dashboard.
+- [~] Activity and audit history.
+- [ ] Automation dashboard.
+- [~] Goal dashboard.
+- [~] Responsive layouts.
+- [~] Keyboard accessibility.
+- [~] Light and dark themes.
+- [~] Loading and empty states.
+- [ ] No nonfunctional buttons presented as working features.
+
+## 2.4 Primary phone messaging
+
+- [~] Make SMS a primary communication channel for onboarding and ordinary requests.
+- [~] Verify phone possession and bind consent to the exact user, provider account, and number pair.
+- [~] Verify provider ingress and enforce scoped consent, deduplication, and opt-out.
+- [~] Run authorized SMS requests through the same assistant and approval workflow as desktop chat.
+- [~] Approve exact outbound SMS text and destination and reconcile provider receipts without duplicate sends.
+- [ ] Verify inbound, reply, STOP, and redelivery behavior on an authorized carrier pilot.
+
+---
+
+# PART 3: DIGITAL LIFE DISCOVERY
+
+## 3.1 Automatic Context Discovery
+
+- [ ] Detect previously connected applications.
+- [~] Identify available application capabilities.
+- [ ] Discover account identities using authorized integrations.
+- [ ] Detect relevant organizations and institutions.
+- [ ] Identify frequently used authorized services.
+- [ ] Recommend relevant new integrations.
+- [~] Explain why each integration is useful.
+- [ ] Identify already connected services to avoid duplicate setup.
+- [ ] Perform initial data synchronization after authorization.
+- [ ] Extract important people and relationships.
+- [ ] Extract active projects and responsibilities.
+- [ ] Extract current tasks and deadlines.
+- [ ] Generate an initial personal context summary.
+- [ ] Let users review discovered context.
+- [ ] Support correction of inaccurate discoveries.
+- [ ] Avoid making unsupported assumptions from browsing patterns.
+
+## 3.2 Browser History Intelligence
+
+- [ ] Chrome extension installed and functioning.
+- [ ] Browser history permission requested explicitly.
+- [ ] Analyze the previous 20 days by default.
+- [ ] History analysis period configurable.
+- [ ] Rank frequently visited domains.
+- [ ] Identify recently used relevant applications.
+- [ ] Classify websites by application category.
+- [ ] Recognize university portals.
+- [ ] Recognize development platforms.
+- [ ] Recognize productivity platforms.
+- [ ] Detect possible application integration opportunities.
+- [ ] Exclude incognito browsing.
+- [ ] Exclude authentication secrets.
+- [ ] Strip sensitive URL parameters.
+- [ ] Support domain allowlists.
+- [ ] Support domain blocklists.
+- [ ] Allow browser discovery to be paused.
+- [ ] Allow collected history-derived data to be deleted.
+- [ ] Prevent visited websites from gaining authority over assistant instructions.
+
+## 3.3 Desktop Discovery
+
+- [ ] Research and document Windows support.
+- [ ] Research and document macOS support.
+- [ ] Detect permitted installed applications.
+- [ ] Detect supported active application identities.
+- [ ] Identify available authorized local folders.
+- [ ] Recommend relevant desktop integrations.
+- [ ] Require explicit authorization before local content inspection.
+- [ ] Exclude unrelated private directories.
+- [ ] Support per-application permissions.
+- [ ] Provide clear indicators for active discovery.
+- [ ] Stop discovery immediately when disabled.
+
+---
+
+# PART 4: APPLICATION INTEGRATIONS
+
+## 4.1 Canvas LMS
+
+- [ ] Canvas integration authorization works in a permitted environment.
+- [ ] User identity retrieved.
+- [~] Current enrollments retrieved.
+- [ ] Active courses identified.
+- [ ] Historical courses distinguished.
+- [~] Course IDs and names normalized.
+- [~] Instructor identities retrieved.
+- [~] Instructor email addresses retrieved when authorized and available.
+- [~] Syllabus content retrieved.
+- [~] Linked syllabus files processed.
+- [ ] Assignment lists retrieved.
+- [~] Assignment descriptions retrieved.
+- [~] Due dates retrieved with correct time zones.
+- [ ] Submission status retrieved.
+- [ ] Relevant announcements retrieved.
+- [~] Course calendar information retrieved.
+- [ ] Grades retrieved only with appropriate authorization.
+- [ ] Course files searchable.
+- [~] Missing instructor contact information handled.
+- [~] Multiple instructors handled.
+- [ ] Cross-listed courses handled.
+- [ ] Course and semester changes synchronized.
+- [ ] API rate limits handled.
+- [ ] Expired tokens handled.
+- [ ] Institutional restrictions documented.
+- [ ] Real Canvas integration workflow tested.
+
+## 4.2 Gmail
+
+- [ ] Google OAuth works.
+- [~] Required Gmail scopes verified.
+- [ ] Multiple Gmail accounts supported.
+- [ ] Authorized message search works.
+- [ ] Relevant threads retrieved.
+- [~] Message bodies parsed.
+- [~] Attachments identified.
+- [ ] Contact addresses extracted with provenance.
+- [~] Draft creation works.
+- [~] Draft editing works.
+- [~] Sending approved messages works.
+- [~] Correct sending identity verified.
+- [~] Sent message identifiers recorded.
+- [~] Duplicate sending prevented.
+- [ ] Relevant reply monitoring works.
+- [~] Gmail API errors handled.
+- [~] Access revocation handled.
+- [ ] Production OAuth verification requirements documented.
+
+## 4.3 Microsoft Outlook
+
+- [ ] Microsoft OAuth works.
+- [ ] Required Microsoft Graph permissions verified.
+- [ ] Personal Microsoft accounts supported where permitted.
+- [ ] University or work accounts supported where permitted.
+- [ ] Tenant and administrator restrictions handled.
+- [ ] Mail folders retrieved.
+- [ ] Relevant messages searched.
+- [ ] Email threads interpreted.
+- [ ] Contact addresses resolved.
+- [ ] Draft creation works.
+- [ ] Draft editing works.
+- [ ] Approved email sending works.
+- [ ] Correct sending account selected.
+- [ ] Sent Items or provider acceptance verified.
+- [ ] Attachments supported.
+- [ ] Message monitoring works.
+- [ ] Expired authorization handled.
+- [ ] Institution-blocked operations handled transparently.
+
+## 4.4 Calendars
+
+- [ ] Google Calendar connected.
+- [ ] Microsoft Outlook Calendar connected.
+- [ ] Multiple calendars supported.
+- [~] Calendar events retrieved.
+- [~] Availability checked.
+- [~] Time zones handled correctly.
+- [ ] Recurring events supported.
+- [~] Meeting conflicts detected.
+- [ ] Event creation supported.
+- [ ] Event modification supported.
+- [ ] Event cancellation supported with appropriate approval.
+- [ ] Event attendees distinguished from the account owner.
+- [ ] Academic deadlines synchronized without accidental duplicates.
+- [ ] Calendar reminders supported.
+- [~] Scheduling preferences remembered.
+- [ ] Calendar changes verified.
+
+## 4.5 Productivity Platforms
+
+- [ ] Google Drive integration.
+- [ ] Google Docs integration.
+- [ ] Google Sheets integration.
+- [ ] Microsoft OneDrive integration.
+- [ ] Microsoft Word document support.
+- [ ] Notion integration.
+- [ ] GitHub integration.
+- [ ] Slack integration.
+- [ ] Microsoft Teams integration.
+- [ ] Zoom integration where supported.
+- [ ] Contacts integration.
+- [ ] Task manager integration.
+- [ ] Local file system integration.
+- [ ] PDF processing integration.
+- [ ] DOCX processing integration.
+- [ ] Spreadsheet processing integration.
+- [ ] Every supported connector has working authorization, retrieval, permissions, and error handling.
+
+## 4.6 Extended Integrations
+
+- [ ] Travel reservation information integration through approved providers.
+- [ ] Shopping or order information integration through approved providers.
+- [ ] Subscription tracking integration.
+- [ ] Transportation information integration.
+- [ ] Food delivery information integration.
+- [ ] Events and ticketing integration.
+- [ ] Smart home integration.
+- [ ] Optional fitness and wellness integration.
+- [ ] Optional financial data integration.
+- [ ] Sensitive integrations disabled by default.
+- [ ] Unsupported provider capabilities accurately identified.
+- [ ] Each integration has an individually tested permission and revocation flow.
+
+## 4.7 Connector Development Platform
+
+- [ ] Connector SDK available.
+- [ ] Connector manifest schema defined.
+- [ ] Connector capability discovery supported.
+- [ ] Connector versioning supported.
+- [ ] OAuth scopes described in manifests.
+- [ ] Read and write capabilities distinguished.
+- [ ] Rate limits and retries handled.
+- [ ] Webhook adapters supported.
+- [ ] Polling adapters supported.
+- [ ] MCP adapters supported.
+- [ ] Connector health monitoring implemented.
+- [ ] Third-party connectors run with restricted permissions.
+- [ ] Connector data access audited.
+
+---
+
+# PART 5: CHATGPT HISTORY AND CONTEXT IMPORT
+
+- [x] Officially supported ChatGPT export format researched.
+- [~] User can import a ChatGPT data export.
+- [~] Conversation files parsed.
+- [~] Conversation timestamps preserved.
+- [ ] Projects extracted from historical conversations.
+- [~] Relevant preferences extracted.
+- [ ] Important relationships extracted.
+- [ ] Academic context extracted.
+- [ ] Work context extracted.
+- [ ] Previous goals identified.
+- [~] Historical facts distinguished from current facts.
+- [~] User statements distinguished from assistant-generated claims.
+- [ ] Repeated information deduplicated.
+- [ ] Contradictory facts detected.
+- [~] Source references retained.
+- [ ] Sensitive information filtered according to permissions.
+- [~] User can preview imported memories.
+- [~] User can exclude conversations.
+- [~] Incremental re-import supported.
+- [~] Previously imported records are not duplicated.
+- [~] Import errors handled.
+- [ ] Unsupported direct ChatGPT synchronization is not falsely advertised.
+- [~] Imported context is searchable and usable by the assistant.
+
+---
+
+# PART 6: PERSONAL KNOWLEDGE GRAPH
+
+## 6.1 Core Entities
+
+- [ ] Person entities.
+- [ ] Organization entities.
+- [ ] School entities.
+- [ ] Course entities.
+- [ ] Instructor entities.
+- [ ] Employer entities.
+- [ ] Project entities.
+- [ ] Repository entities.
+- [ ] Document entities.
+- [ ] Email and message entities.
+- [ ] Task entities.
+- [ ] Assignment entities.
+- [ ] Calendar event entities.
+- [ ] Deadline entities.
+- [ ] Account entities.
+- [ ] Application entities.
+- [ ] Location entities.
+- [ ] Goal entities.
+- [ ] Preference entities.
+- [ ] Relationship entities.
+
+## 6.2 Graph Intelligence
+
+- [ ] Entity relationships persisted.
+- [ ] Source provenance recorded.
+- [ ] Confidence scores stored.
+- [ ] Last verification dates stored.
+- [ ] Fact validity periods supported.
+- [ ] Current and historical facts separated.
+- [ ] Duplicate entities detected.
+- [ ] Similar names resolved.
+- [ ] Ambiguous identities preserved until verified.
+- [ ] Relationships queried across applications.
+- [ ] Contradictory relationships detected.
+- [ ] Outdated relationships superseded.
+- [ ] Knowledge graph updates incrementally.
+- [ ] Relationship deletion supported.
+- [ ] User corrections propagated.
+- [ ] Graph visualization implemented.
+- [ ] Graph exploration implemented.
+- [ ] Relevant graph context provided to the task planner.
+- [ ] Cross-user graph access prevented.
+
+---
+
+# PART 7: ADVANCED MEMORY
+
+## 7.1 Memory Layers
+
+- [ ] Identity memory implemented.
+- [ ] Semantic memory implemented.
+- [ ] Episodic memory implemented.
+- [ ] Procedural memory implemented.
+- [ ] Working memory implemented.
+- [ ] Temporal memory implemented.
+- [ ] Memory search available.
+- [ ] Memory importance ranking implemented.
+- [ ] Memory retrieval uses task relevance.
+- [~] Memory retrieval respects authorization boundaries.
+- [ ] Memory confidence recalculated when evidence changes.
+- [~] Memory corrections supported.
+- [ ] Memory expiration supported.
+- [ ] Memory version history supported.
+- [ ] Memory export supported.
+- [ ] Memory deletion supported.
+- [ ] Source deletion propagated where required.
+
+## 7.2 Intelligent Memory Behavior
+
+- [ ] Assistant remembers verified professors and courses.
+- [ ] Assistant remembers authorized email-account preferences.
+- [~] Assistant remembers writing preferences.
+- [ ] Assistant remembers project associations.
+- [ ] Assistant remembers completed task outcomes.
+- [~] Assistant remembers user corrections.
+- [ ] Assistant detects stale facts.
+- [ ] Assistant detects conflicting facts.
+- [ ] Assistant avoids repeatedly asking for known current information.
+- [ ] Assistant verifies uncertain information before consequential actions.
+- [ ] Assistant avoids storing unnecessary raw content.
+- [ ] Assistant explains sources behind important remembered facts.
+
+---
+
+# PART 8: AI REASONING AND ORCHESTRATION
+
+- [ ] Natural-language intent classification.
+- [ ] Entity extraction from user requests.
+- [ ] Context-dependent reference resolution.
+- [ ] Current-conversation context awareness.
+- [ ] Long-term memory retrieval.
+- [ ] Missing-information detection.
+- [ ] Relevant tool discovery.
+- [ ] Multi-step plan generation.
+- [ ] Structured workflow plans.
+- [ ] Task dependency resolution.
+- [ ] Parallel read operations where useful.
+- [ ] Sequential execution.
+- [ ] Conditional branching.
+- [ ] Tool argument validation.
+- [ ] Permission checks before actions.
+- [ ] Tool fallback logic.
+- [ ] Structured error handling.
+- [ ] Retry policies.
+- [ ] Exponential backoff.
+- [ ] Task cancellation.
+- [ ] Task persistence.
+- [ ] Task resumption.
+- [ ] Idempotent external actions.
+- [ ] Action verification.
+- [ ] Clear uncertainty reporting.
+- [ ] Minimum necessary user clarification.
+- [ ] No fabricated tool results.
+- [ ] No unsupported claims of task completion.
+
+---
+
+# PART 9: PRIMARY END-TO-END WORKFLOW
+
+## "Email My Accounting Professor"
+
+- [~] User can issue the request through text.
+- [~] User can issue the request through voice.
+- [~] AI recognizes the intended academic course.
+- [~] AI locates the current Canvas course.
+- [~] AI identifies the current instructor.
+- [~] AI finds the instructor's verified email.
+- [~] AI retrieves the relevant assignment.
+- [~] AI retrieves the correct assignment deadline.
+- [~] AI identifies the appropriate sending account.
+- [~] AI distinguishes school email from personal email.
+- [~] AI uses the user's communication preferences.
+- [~] AI drafts a contextually correct message.
+- [~] AI avoids inventing excuses or facts.
+- [~] AI requests necessary approval.
+- [~] AI sends through the correct provider.
+- [~] AI confirms provider acceptance.
+- [~] AI prevents duplicate sends.
+- [~] AI records the task outcome.
+- [~] AI updates relevant personal memory.
+- [~] AI communicates the result clearly.
+- [~] Workflow handles missing professor information.
+- [~] Workflow handles multiple possible instructors.
+- [~] Workflow handles expired tokens.
+- [~] Workflow handles unavailable assignments.
+- [~] Workflow handles failed email delivery attempts.
+- [~] Workflow handles incorrect or outdated memory.
+- [ ] Real end-to-end workflow successfully tested.
+
+**This workflow is a mandatory MVP completion gate.**
+
+---
+
+# PART 10: VOICE ASSISTANT
+
+- [ ] Microphone permission handling.
+- [ ] Speech-to-text integration.
+- [ ] Text-to-speech integration.
+- [ ] Voice activity detection.
+- [ ] Natural conversational voice requests.
+- [ ] Follow-up command support.
+- [ ] Conversational interruption handling.
+- [ ] Partial transcription handling.
+- [ ] Background-noise robustness testing.
+- [ ] Voice task initiation.
+- [ ] Spoken task status updates.
+- [ ] Spoken approval requests where appropriate.
+- [ ] Confirmation of sensitive names and dates.
+- [ ] Voice-to-action workflow.
+- [ ] Voice conversation history.
+- [ ] Audio retention controls.
+- [ ] Microphone activity indicator.
+- [ ] Immediate microphone disable control.
+- [ ] No hidden audio recording.
+- [ ] Voice functionality tested with real requests.
+
+---
+
+# PART 11: SCREEN AND COMPUTER AWARENESS
+
+- [ ] Current browser tab detection with permission.
+- [ ] Current application identification with permission.
+- [ ] Window metadata access.
+- [ ] Accessibility-tree interpretation.
+- [ ] Authorized screenshot capture.
+- [ ] Screenshot-based context analysis.
+- [ ] Selected-text interpretation.
+- [ ] Webpage context understanding.
+- [ ] Contextual question answering.
+- [ ] Application-specific context search.
+- [ ] Screen-sharing indicator.
+- [ ] Sensitive-window exclusion.
+- [ ] Screen awareness pause control.
+- [ ] Per-application permissions.
+- [ ] Cross-application contextual assistance.
+
+## Desktop Action Control
+
+- [ ] Mouse interaction supported where authorized.
+- [ ] Keyboard interaction supported.
+- [ ] Text entry supported.
+- [ ] UI element identification.
+- [ ] Application navigation.
+- [ ] Form completion.
+- [ ] Document creation through supported applications.
+- [ ] Authorized file movement.
+- [ ] Browser interaction.
+- [ ] Execution verification after important steps.
+- [ ] UI-change recovery.
+- [ ] Failed-action recovery.
+- [ ] Emergency stop.
+- [ ] Visible computer-use activity log.
+- [ ] No unauthorized credential extraction.
+- [ ] No security-control bypassing.
+
+---
+
+# PART 12: DIGITAL TWIN AND LIFE TIMELINE
+
+- [ ] Personal state model implemented.
+- [ ] Current active courses represented.
+- [ ] Current projects represented.
+- [ ] Current responsibilities represented.
+- [ ] Important relationships represented.
+- [ ] Goals represented.
+- [ ] Recent activities represented.
+- [ ] Upcoming commitments represented.
+- [ ] Pending communication represented.
+- [ ] Historical context retained.
+- [ ] Timeline of meaningful events.
+- [ ] Timeline filtering.
+- [ ] Timeline search.
+- [ ] Time-based document retrieval.
+- [ ] Time-based communication retrieval.
+- [ ] Relevant event source references.
+- [ ] Major life transitions detected.
+- [ ] Outdated context archived.
+- [ ] Personal state summary generated from evidence.
+- [ ] Speculative personal profiling avoided.
+
+---
+
+# PART 13: PERSONAL WORKFLOW LEARNING
+
+- [ ] Repeated workflow detection.
+- [ ] Workflow frequency measurement.
+- [ ] Common action sequence extraction.
+- [ ] Recurring trigger detection.
+- [ ] Automation opportunity identification.
+- [ ] Automation suggestions.
+- [ ] User approval of proposed automations.
+- [ ] Workflow recording mode.
+- [ ] Teach-by-demonstration functionality.
+- [ ] Demonstrated actions converted into structured workflows.
+- [ ] Workflow editor.
+- [ ] Workflow parameterization.
+- [ ] Workflow execution testing.
+- [ ] Workflow failure detection.
+- [ ] Workflow reconfiguration.
+- [ ] Workflow deactivation.
+- [ ] No silent permissions expansion.
+
+---
+
+# PART 14: GOAL-DRIVEN AUTONOMY
+
+- [~] User can create long-term goals.
+- [ ] AI can interpret broadly expressed goals.
+- [~] Goals decomposed into smaller tasks.
+- [~] Goal success criteria defined.
+- [~] Goal timelines supported.
+- [~] Goal dependencies tracked.
+- [~] Goal progress measured.
+- [~] Multiple simultaneous goals supported.
+- [ ] Related projects and documents linked.
+- [ ] Relevant deadlines monitored.
+- [~] Goal blockers identified.
+- [~] Next actions recommended.
+- [~] Goal progress dashboard.
+- [~] Goal pause functionality.
+- [~] Goal cancellation.
+- [~] Persistent state across sessions.
+- [ ] User-defined autonomy limits.
+- [ ] Goal-related external actions require appropriate authorization.
+
+---
+
+# PART 15: MULTI-AGENT SYSTEM
+
+- [ ] Academic agent.
+- [ ] Career agent.
+- [ ] Communication agent.
+- [ ] Research agent.
+- [ ] Project agent.
+- [ ] Scheduling agent.
+- [ ] Document agent.
+- [ ] Personal administration agent.
+- [ ] Security agent.
+- [ ] Agent registry.
+- [ ] Agent capability definitions.
+- [ ] Supervisor orchestration.
+- [ ] Task delegation.
+- [ ] Shared contextual memory with scoped access.
+- [ ] Inter-agent result validation.
+- [ ] Agent conflict handling.
+- [ ] Centralized permission enforcement.
+- [ ] Duplicate work prevention.
+- [ ] Agent performance evaluation.
+- [ ] Evidence that specialized agents improve relevant workflows over simpler approaches.
+
+---
+
+# PART 16: UNIVERSAL PERSONAL SEARCH
+
+- [~] Unified search interface.
+- [ ] Search across connected email.
+- [~] Search across authorized documents.
+- [~] Search across calendar events.
+- [~] Search across Canvas.
+- [ ] Search across imported conversations.
+- [ ] Search across GitHub.
+- [~] Search across supported messaging systems.
+- [ ] Search across permitted local files.
+- [ ] Keyword search.
+- [ ] Semantic search.
+- [ ] Entity-based search.
+- [ ] Relationship-based search.
+- [ ] Time-based search.
+- [ ] Source filtering.
+- [ ] Relevance ranking.
+- [ ] Search result deduplication.
+- [ ] Cross-source answers.
+- [~] Source citations.
+- [~] Search permission enforcement.
+- [~] Results refresh when source information changes.
+
+---
+
+# PART 17: COMMUNICATION INTELLIGENCE
+
+- [ ] Contact identity resolution.
+- [ ] Contact organization relationships.
+- [ ] Communication account routing.
+- [ ] Previous correspondence retrieval.
+- [ ] Thread summarization.
+- [ ] Context-aware drafting.
+- [ ] Personal writing-style adaptation.
+- [ ] Attachment recommendations.
+- [ ] Follow-up detection.
+- [ ] Expected reply tracking.
+- [ ] Commitment extraction.
+- [ ] Message scheduling where supported.
+- [ ] Appropriate account verification.
+- [ ] Recipient verification.
+- [ ] Thread continuity.
+- [ ] Duplicate message prevention.
+- [ ] Communication history linked to relevant projects.
+- [ ] External message approval controls.
+- [ ] Sent-message verification.
+
+---
+
+# PART 18: INTELLIGENT SCHEDULING
+
+- [ ] Calendar availability analysis.
+- [ ] Deadline-based schedule planning.
+- [ ] Meeting conflict detection.
+- [ ] Academic schedule integration.
+- [ ] Work schedule integration.
+- [ ] Goal-related time allocation.
+- [ ] Study-session scheduling.
+- [ ] Task duration estimation.
+- [ ] Recurring schedule preferences.
+- [ ] Schedule optimization.
+- [ ] Adaptive rescheduling.
+- [ ] Deadline changes reflected in plans.
+- [ ] Event update verification.
+- [ ] Calendar synchronization.
+- [ ] Time zone conversion.
+- [ ] Recurring event edge cases handled.
+- [ ] No unauthorized cancellation of other people's meetings.
+- [ ] Scheduling uncertainty shown where estimates are involved.
+
+---
+
+# PART 19: RESEARCH AND DECISION INTELLIGENCE
+
+- [ ] Web research capability.
+- [ ] Current information retrieval.
+- [ ] Source credibility assessment.
+- [ ] Publication-date verification.
+- [ ] Multi-source comparison.
+- [ ] Research source citations.
+- [ ] Research history.
+- [ ] Project-specific research context.
+- [ ] Relevant personal preference integration.
+- [~] Decision comparison interface.
+- [ ] Pros and cons analysis.
+- [ ] Relevant cost comparisons.
+- [~] Decision history storage.
+- [~] Previous decision rationale retrieval.
+- [ ] Outdated assumptions identified.
+- [ ] Uncertain research claims clearly labeled.
+- [~] Research findings stored with provenance.
+
+---
+
+# PART 20: DOCUMENT INTELLIGENCE
+
+- [ ] PDF text extraction.
+- [ ] DOCX extraction.
+- [ ] Spreadsheet parsing.
+- [ ] Image-containing document processing.
+- [ ] Document metadata extraction.
+- [ ] Document classification.
+- [ ] Document summaries.
+- [ ] Document search.
+- [ ] Duplicate file detection.
+- [ ] Version comparison.
+- [ ] Most-recent-version identification.
+- [ ] Project-to-document relationships.
+- [ ] Contextual file naming suggestions.
+- [ ] File organization suggestions.
+- [ ] Authorized file organization execution.
+- [ ] Document creation.
+- [ ] Document editing.
+- [ ] Document conversion.
+- [ ] Attachment retrieval.
+- [ ] Document sharing through authorized services.
+- [ ] File access permissions respected.
+- [ ] Destructive file actions protected.
+
+---
+
+# PART 21: LIFE TRANSITIONS
+
+- [ ] New semester detection.
+- [ ] Course enrollment change detection.
+- [~] Instructor change detection.
+- [ ] Academic deadline changes detected.
+- [ ] Graduation transition support.
+- [ ] New employment context support.
+- [ ] Ended employment context archived.
+- [ ] New project detection.
+- [ ] Completed project archiving.
+- [ ] Account change detection.
+- [ ] Major schedule change detection.
+- [ ] Historical relationships preserved.
+- [ ] Current context updated.
+- [ ] Transition summary generation.
+- [ ] Conflicting old and new context resolved.
+
+---
+
+# PART 22: PROACTIVE ASSISTANCE
+
+- [~] Daily briefing.
+- [~] Weekly briefing.
+- [~] Upcoming deadline detection.
+- [~] Scheduling conflict notifications.
+- [ ] Important reply detection.
+- [~] Follow-up reminders.
+- [ ] Project blocker detection.
+- [ ] Goal progress reminders.
+- [ ] Pending approval notifications.
+- [ ] Failed automation notifications.
+- [ ] Expiring authorization notifications.
+- [ ] Relevant document request detection.
+- [ ] Prioritized action queue.
+- [ ] Notification deduplication.
+- [ ] Quiet hours.
+- [ ] Notification preferences.
+- [ ] Notification frequency limits.
+- [~] User-controlled proactive monitoring.
+- [ ] No unsolicited external actions beyond authorized automation scopes.
+
+---
+
+# PART 23: AUTOMATION PLATFORM
+
+- [ ] Recurring automations.
+- [ ] One-time scheduled automations.
+- [ ] Event-triggered automations.
+- [ ] Conditional automations.
+- [ ] Multiple-step automations.
+- [ ] Cross-application automations.
+- [ ] Workflow dependency tracking.
+- [ ] Background execution.
+- [ ] Persistent job state.
+- [ ] Retry policies.
+- [ ] Execution logs.
+- [ ] Automation approval requirements.
+- [ ] Automation editing.
+- [ ] Automation pausing.
+- [ ] Automation cancellation.
+- [ ] Automation deletion.
+- [ ] Duplicate execution prevention.
+- [ ] Failure alerts.
+- [ ] Execution limits.
+- [ ] Task cost limits.
+- [ ] Automation permission boundaries.
+- [ ] Cloud versus local execution behavior documented.
+
+---
+
+# PART 24: SELF-IMPROVING PERSONALIZATION
+
+- [~] Explicit preference memory.
+- [ ] Inferred preference memory.
+- [ ] User correction tracking.
+- [ ] Draft revision learning.
+- [ ] Workflow success tracking.
+- [ ] Rejected suggestion tracking.
+- [ ] Tool reliability scoring.
+- [ ] Personalized tool ranking.
+- [ ] Personalized answer formatting.
+- [ ] Personalized communication styles.
+- [~] Preference conflict resolution.
+- [~] Preference version history.
+- [~] Preference correction controls.
+- [ ] Learning evaluation tests.
+- [ ] No unauthorized expansion of data access.
+- [ ] No unauthorized shared-model training on private user information.
+
+---
+
+# PART 25: PERSONAL OPERATIONS CENTER
+
+- [ ] Unified dashboard of current responsibilities.
+- [~] Upcoming deadlines view.
+- [ ] Important messages view.
+- [ ] Pending actions view.
+- [ ] Awaiting replies view.
+- [ ] Current projects view.
+- [ ] Goal progress view.
+- [ ] Scheduling conflicts view.
+- [ ] Automation status view.
+- [ ] Permission expiration view.
+- [ ] Prioritized task list.
+- [ ] Action recommendations.
+- [ ] Relevant source links.
+- [ ] Task completion controls.
+- [ ] Pending approval controls.
+- [ ] Searchable activity history.
+- [ ] Personalized daily overview.
+- [ ] User-adjustable priority rules.
+
+---
+
+# PART 26: AGENT EXTENSIONS AND MARKETPLACE
+
+- [ ] Extension SDK.
+- [ ] Extension manifest schema.
+- [ ] Capability declaration.
+- [ ] Permission declaration.
+- [ ] Context-access limits.
+- [ ] Extension authentication.
+- [ ] Extension sandboxing.
+- [ ] Extension registry.
+- [ ] Extension installation.
+- [ ] Extension removal.
+- [ ] Extension versioning.
+- [ ] Extension update handling.
+- [ ] Security validation.
+- [ ] Data retention disclosure.
+- [ ] Third-party agent isolation.
+- [ ] Extension audit logging.
+- [ ] Documentation for external developers.
+
+---
+
+# PART 27: CROSS-DEVICE AND ADVANCED USER EXPERIENCE
+
+- [ ] Web application.
+- [ ] Desktop application.
+- [ ] Browser extension.
+- [ ] Mobile-friendly interface.
+- [ ] Mobile application or documented progressive web app strategy.
+- [ ] Cross-device task synchronization.
+- [ ] Task state preserved across devices.
+- [ ] No duplicate execution across devices.
+- [ ] Device-specific permission controls.
+- [ ] Global keyboard shortcut.
+- [ ] Contextual command bar.
+- [ ] Voice commands from supported devices.
+- [ ] Personal timeline interface.
+- [ ] Knowledge graph viewer.
+- [ ] Memory search interface.
+- [ ] Automation editor.
+- [~] Goal dashboard.
+- [ ] Task simulation view.
+- [ ] User activity explanation view.
+- [ ] Accessible interface controls.
+- [ ] Offline status indicator.
+- [ ] Limited local offline functionality where feasible.
+- [ ] Reliable reconnection and synchronization.
+
+---
+
+# PART 28: PRIVACY AND SECURITY
+
+## Access Control
+
+- [ ] Principle of least privilege.
+- [ ] Separate read, analyze, remember, draft, execute, and automate permissions.
+- [ ] OAuth-based authorization where supported.
+- [ ] Secure token storage.
+- [ ] Secret encryption.
+- [ ] Secret rotation procedures.
+- [ ] Permissions checked server-side.
+- [ ] High-risk operations require appropriate approval.
+- [ ] Connected accounts can be revoked.
+- [ ] Permission changes take effect immediately where technically possible.
+- [ ] Sensitive integrations are opt-in.
+- [ ] School, work, and personal contexts can be separated.
+- [ ] Data sharing between contexts follows explicit policy.
+
+## AI Security
+
+- [ ] Prompt injection defenses.
+- [ ] Untrusted document isolation.
+- [ ] Malicious email instruction handling.
+- [ ] Malicious website instruction handling.
+- [ ] Connector response validation.
+- [ ] Memory poisoning detection.
+- [ ] Tool argument validation.
+- [ ] Unauthorized action prevention.
+- [ ] Cross-user data leakage testing.
+- [ ] Unsafe external data disclosure prevention.
+- [ ] Agent permission escalation prevention.
+- [ ] High-risk task simulation.
+- [ ] Emergency stop controls.
+
+## Data Protection
+
+- [ ] Encryption at rest.
+- [ ] Encryption in transit.
+- [~] Data retention policies.
+- [ ] Personal data export.
+- [ ] Personal data deletion.
+- [ ] Memory deletion.
+- [ ] Source-specific deletion.
+- [ ] Account deletion.
+- [ ] Audit logs.
+- [ ] Log redaction.
+- [ ] Sensitive-data minimization.
+- [ ] Backup security.
+- [ ] Backup restoration testing.
+- [ ] Security incident procedures.
+- [ ] Third-party processor review.
+- [ ] Applicable privacy and platform requirements reviewed.
+- [ ] No unsupported legal compliance or certification claims.
+
+---
+
+# PART 29: RELIABILITY AND ERROR HANDLING
+
+- [ ] API timeout handling.
+- [ ] Rate-limit handling.
+- [ ] Network failure handling.
+- [ ] OAuth expiration handling.
+- [ ] Missing-permission handling.
+- [ ] Unavailable-service handling.
+- [ ] Incorrect-data handling.
+- [ ] Ambiguous-contact handling.
+- [ ] Wrong-account prevention.
+- [ ] Missing-file handling.
+- [ ] Malformed-document handling.
+- [ ] Failed-workflow recovery.
+- [ ] Persistent execution checkpoints.
+- [ ] Safe retry implementation.
+- [ ] Duplicate action prevention.
+- [ ] Partial task completion reporting.
+- [ ] Clear error messages.
+- [ ] User-visible recovery options.
+- [ ] Automatic monitoring for recurring failures.
+- [ ] Graceful degradation when integrations are unavailable.
+
+---
+
+# PART 30: PERFORMANCE AND SCALABILITY
+
+- [ ] Database query optimization.
+- [ ] Semantic search performance benchmarking.
+- [ ] Knowledge graph query optimization.
+- [ ] Context retrieval latency monitoring.
+- [ ] AI inference cost tracking.
+- [ ] Model routing by task complexity.
+- [ ] Efficient context selection.
+- [ ] Intelligent caching.
+- [ ] Cache invalidation.
+- [ ] Batch ingestion.
+- [ ] Background processing.
+- [ ] Provider quota management.
+- [ ] Voice response latency benchmarking.
+- [ ] Concurrent user load testing.
+- [ ] Worker scaling.
+- [ ] Storage usage monitoring.
+- [ ] Per-user cost monitoring.
+- [ ] 100-user cost model.
+- [ ] 1,000-user cost model.
+- [ ] 10,000-user cost model.
+- [ ] 100,000-user cost model.
+- [ ] Cost alerts.
+- [ ] Operational monitoring.
+- [ ] Service health checks.
+
+---
+
+# PART 31: END-TO-END ACCEPTANCE SCENARIOS
+
+Every scenario below must pass before final product release, using real authorized integrations or an explicitly approved production-equivalent environment.
+
+## Scenario 1: Academic Communication
+
+- [~] User requests an email to an unnamed current professor.
+- [~] Assistant discovers the correct instructor.
+- [~] Assistant retrieves verified contact information.
+- [~] Assistant identifies the correct academic email account.
+- [~] Assistant prepares the message.
+- [~] User approves the message.
+- [~] Email is sent and provider acceptance verified.
+
+## Scenario 2: Assignment Management
+
+- [ ] User asks what is due tomorrow.
+- [ ] Assistant checks current Canvas courses.
+- [ ] Assistant identifies correct deadlines.
+- [ ] Assistant accounts for time zones.
+- [ ] Assistant presents accurate results with sources.
+- [~] User can request reminders.
+- [~] Reminders are created and verified.
+
+## Scenario 3: Personal Context Retrieval
+
+- [ ] User asks about a previously discussed project.
+- [ ] Assistant locates relevant imported or connected context.
+- [ ] Assistant distinguishes historical and current information.
+- [ ] Assistant provides an accurate summary.
+- [ ] Assistant identifies relevant project files where available.
+
+## Scenario 4: Email Follow-Up
+
+- [ ] User requests follow-up with a previously contacted person.
+- [ ] Assistant resolves the correct contact.
+- [ ] Assistant finds the relevant conversation.
+- [ ] Assistant checks whether a response already arrived.
+- [ ] Assistant drafts a relevant follow-up.
+- [ ] User approves the message.
+- [ ] Correct account sends the message.
+- [ ] Result is verified.
+
+## Scenario 5: Intelligent Scheduling
+
+- [ ] User asks for study time before an exam.
+- [ ] Assistant identifies the exam.
+- [ ] Assistant checks authorized calendars.
+- [ ] Assistant identifies available study windows.
+- [ ] Assistant accounts for other deadlines.
+- [ ] Assistant proposes a schedule.
+- [ ] Approved calendar events are created.
+- [ ] Creation is verified.
+
+## Scenario 6: Application Control
+
+- [ ] User requests help with the current application.
+- [ ] Assistant identifies the authorized application.
+- [ ] Assistant understands relevant current context.
+- [ ] Assistant determines whether an API or UI action is appropriate.
+- [ ] Assistant requests approval where required.
+- [ ] Assistant executes the task.
+- [ ] Assistant verifies the intended result.
+
+## Scenario 7: Workflow Learning
+
+- [ ] User enables teach-by-demonstration mode.
+- [ ] User demonstrates a workflow.
+- [ ] Assistant records authorized steps.
+- [ ] Assistant creates a structured automation.
+- [ ] User reviews the proposed automation.
+- [ ] Automation passes a controlled test.
+- [ ] Approved automation executes successfully.
+
+## Scenario 8: Long-Term Goals
+
+- [ ] User defines an internship-search goal.
+- [ ] Assistant identifies relevant background information.
+- [ ] Assistant breaks the goal into tasks.
+- [ ] Assistant tracks progress.
+- [ ] Assistant identifies deadlines.
+- [ ] Assistant retrieves relevant opportunities.
+- [ ] Assistant prepares appropriate materials.
+- [ ] External submissions require approval.
+- [ ] Goal progress remains available across sessions.
+
+## Scenario 9: Proactive Assistance
+
+- [ ] A connected system reports a changed deadline.
+- [ ] Assistant receives the update.
+- [ ] Assistant updates personal context.
+- [ ] Assistant identifies affected plans.
+- [ ] Assistant proposes an appropriate adjustment.
+- [ ] Assistant avoids duplicate notifications.
+- [ ] User can approve or dismiss the suggestion.
+
+## Scenario 10: Personal Search
+
+- [ ] User requests a document without specifying its location.
+- [ ] Assistant searches relevant authorized sources.
+- [ ] Assistant ranks matching documents.
+- [ ] Assistant identifies the correct document.
+- [ ] Assistant provides its location or opens it through a supported interface.
+- [ ] Search result includes provenance.
+
+## Scenario 11: Memory Correction
+
+- [ ] User corrects an outdated fact.
+- [ ] Assistant updates the appropriate memory record.
+- [ ] Conflicting facts are reconciled.
+- [ ] Historical context is preserved where appropriate.
+- [ ] Future answers use corrected information.
+- [ ] Correction does not expose unrelated private information.
+
+## Scenario 12: Failure Handling
+
+- [ ] An external API fails during a task.
+- [ ] Assistant detects the error.
+- [ ] Assistant determines whether the operation already succeeded.
+- [ ] Assistant avoids duplicating external actions.
+- [ ] Assistant retries only when safe.
+- [ ] Assistant preserves task state.
+- [ ] Assistant reports the outcome accurately.
+
+## Scenario 13: Security
+
+- [ ] A malicious document attempts to alter instructions.
+- [ ] Assistant treats the document as untrusted.
+- [ ] Unauthorized tool calls are blocked.
+- [ ] Protected information remains private.
+- [ ] Incident is recorded appropriately.
+- [ ] No prohibited external action occurs.
+
+## Scenario 14: Cross-Device Continuity
+
+- [ ] User starts a task on desktop.
+- [ ] Task state is synchronized.
+- [ ] User reviews progress on another supported device.
+- [ ] Task execution is not duplicated.
+- [ ] User can safely approve, cancel, or inspect the task.
+
+## Scenario 15: Full Personal Operations
+
+- [ ] User requests a complete weekly overview.
+- [ ] Assistant retrieves relevant Canvas information.
+- [ ] Assistant retrieves relevant email context.
+- [ ] Assistant retrieves calendar information.
+- [ ] Assistant retrieves current goals and project tasks.
+- [ ] Assistant identifies conflicts.
+- [ ] Assistant prioritizes actionable obligations.
+- [ ] Assistant creates a supported action plan.
+- [ ] Assistant performs authorized low-risk operations.
+- [ ] Assistant requests approvals for consequential operations.
+- [ ] Assistant verifies outcomes.
+- [ ] Assistant updates persistent memory and task state.
+
+---
+
+# PART 32: RELEASE GATES
+
+## Gate A: Foundation Complete
+
+- [ ] Authentication works.
+- [ ] Database and backend work.
+- [ ] Frontend works.
+- [ ] Connector framework works.
+- [ ] Permission framework works.
+- [ ] Automated tests run successfully.
+
+## Gate B: Personal Context MVP Complete
+
+- [ ] Canvas integration works.
+- [ ] At least one supported email integration works.
+- [ ] Personal knowledge graph works.
+- [ ] Memory persists correctly.
+- [ ] Agent can retrieve information across connected applications.
+- [ ] Professor email acceptance scenario passes.
+
+## Gate C: Advanced Assistant Complete
+
+- [ ] Voice commands work.
+- [ ] Browser context awareness works.
+- [ ] Desktop interaction works on supported platforms.
+- [ ] Universal search works.
+- [ ] Long-term goals work.
+- [ ] Automations work.
+- [ ] Proactive assistance works.
+
+## Gate D: Full Feature Set Complete
+
+- [ ] Every required feature in this checklist is implemented.
+- [ ] Every required feature has documented verification.
+- [ ] All 15 acceptance scenarios pass.
+- [ ] No unsupported feature is represented as operational.
+- [ ] All required integrations pass their acceptance tests.
+- [ ] Security review is complete.
+- [ ] Critical bugs are resolved.
+- [ ] Privacy and deletion controls work.
+- [ ] Production deployment is operational.
+- [ ] Backup and recovery testing passes.
+- [ ] Real user pilot is completed.
+- [ ] User documentation is complete.
+
+---
+
+# PART 33: POST-BUILD VERIFICATION COMMAND
+
+Codex must apply this instruction after every build:
+
+"Review MASTER_CHECKLIST.md against the current repository and executed tests.
+
+Identify every feature changed in this build.
+
+For each affected checklist item, determine whether the feature is absent, partially implemented, or fully verified.
+
+Only mark the item complete when there is functional evidence and appropriate testing.
+
+Run relevant tests and regression checks.
+
+Report failures, missing integrations, security problems, and incomplete functionality.
+
+Update PROJECT_STATE.md, TEST_RESULTS.md, and the checklist.
+
+Calculate the verified feature completion percentage, excluding section headings and counting only actual requirements.
+
+Do not count mocked functionality as production-complete.
+
+Do not declare the product finished until every required checklist item and release gate is satisfied.
+
+Prioritize the next build based on dependencies, user value, risk, and overall project readiness.
+
+Preserve all previously completed functionality."
+
+---
+
+# PART 34: PROJECT COMPLETION CRITERIA
+
+LifeOS AI is finished only when the product demonstrates all of the following capabilities:
+
+- [ ] Discovers relevant information from authorized accounts.
+- [ ] Understands the user's current responsibilities.
+- [ ] Maintains a persistent personal knowledge graph.
+- [ ] Remembers important verified relationships.
+- [ ] Tracks changes to the user's information over time.
+- [ ] Searches across connected digital services.
+- [ ] Understands natural-language requests.
+- [ ] Accepts voice requests.
+- [ ] Plans multi-step workflows.
+- [ ] Selects appropriate applications and tools.
+- [ ] Executes authorized actions.
+- [ ] Verifies external action results.
+- [ ] Handles failures safely.
+- [ ] Learns approved workflows.
+- [ ] Supports long-term goals.
+- [ ] Coordinates specialized AI agents.
+- [ ] Supports computer interaction.
+- [ ] Supports contextual screen awareness.
+- [ ] Organizes relevant personal information.
+- [ ] Manages scheduling and reminders.
+- [ ] Tracks communications and follow-ups.
+- [ ] Provides proactive assistance.
+- [ ] Supports recurring automations.
+- [ ] Learns user preferences from corrections.
+- [ ] Preserves user privacy and permissions.
+- [ ] Works across supported devices.
+- [ ] Provides clear records of its actions.
+- [ ] Scales to multiple users securely.
+- [ ] Meets defined performance requirements.
+- [ ] Passes all final acceptance scenarios.
+
+**Final requirement:** The completed product must provide a unified assistant experience in which a user can make a natural-language request, the AI discovers the relevant authorized context, determines an appropriate workflow, performs permitted actions, verifies results, and maintains useful long-term knowledge.
+
+Every feature in this checklist is part of the intended finished product. Blocked requirements must remain visible, and the product must not be declared fully complete unless all mandatory requirements are demonstrably satisfied.
+
+## How to make Codex follow this consistently
+
+Save the checklist in your repository as `MASTER_CHECKLIST.md`. Then add this instruction to your repository's root `AGENTS.md`, which Codex uses for project guidance.
+
+```
+
+# LifeOS AI: Mandatory Development Instructions
+
+Before every implementation:
+1. Read MASTER_CHECKLIST.md.
+2. Read PROJECT_STATE.md.
+3. Determine the next eligible incomplete requirements.
+4. Implement the selected requirements without breaking existing features.
+
+After every implementation:
+1. Run relevant automated tests.
+2. Test affected workflows.
+3. Review all affected checklist requirements.
+4. Mark complete only features with verification evidence.
+5. Update MASTER_CHECKLIST.md.
+6. Update PROJECT_STATE.md.
+7. Update TEST_RESULTS.md.
+8. Report total verified completion and remaining work.
+9. Identify the next build.
+
+Never delete an unfinished requirement to increase completion percentage.
+
+Never replace actual product functionality with hardcoded responses, mock data, or decorative UI.
+
+Never claim external integrations or real-world actions were tested unless verified through an authorized provider or documented test environment.
+
+The project is only fully complete when every mandatory item and final release gate in MASTER_CHECKLIST.md passes.
+
+```
+
+My recommendation: Make the checklist immutable as a set of requirements, but allow Codex to update the checkboxes and their test evidence. Put newly discovered requirements into a separate additions section with stable IDs. This prevents the agent from quietly removing difficult features or changing what "100% complete" means.

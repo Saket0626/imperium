@@ -1,0 +1,138 @@
+"""Independent release snapshots: disposable code copies, processes and state only."""
+import hashlib,http.client,json,os,re,select,shutil,signal,subprocess,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+from imperium import native_setup,source_release
+from imperium.runtime import RuntimeFault
+
+ORIGIN='https://utdallas.instructure.com'
+BASE=Path(__file__).resolve().parents[1]
+class ReleaseTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):cls.key=native_setup.new_public_key()
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(prefix='imperium-release-');self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name).resolve();self.release=self.root/"release ' $ path";self.config=self.root/'runtime'
+    def build(self):return source_release.build_source_release(self.release,self.config,ORIGIN,self.key)
+    def copied_source(self):
+        source=self.root/'project/prototype';source.mkdir(parents=True)
+        for directory,names in [('imperium',source_release.PYTHON_FILES),('ui',source_release.UI_FILES),('fixtures',source_release.FIXTURE_FILES),('chrome_extension',source_release.EXTENSION_FILES)]:
+            (source/directory).mkdir()
+            for n in names:shutil.copyfile(BASE/directory/n,source/directory/n)
+        return source
+    def run_server(self):
+        p=subprocess.Popen([str(self.release/'bundle/start-imperium'),str(self.root/'state')],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        try:
+            self.assertTrue(select.select([p.stdout],[],[],8)[0]);url=p.stdout.readline().decode().strip();self.assertRegex(url,r'^http://127\.0\.0\.1:\d+/$')
+            c=http.client.HTTPConnection('127.0.0.1',int(url.rsplit(':',1)[1].rstrip('/')),timeout=3)
+            try:
+                c.request('GET','/');r=c.getresponse();body=r.read().decode();self.assertEqual(r.status,200)
+                token=re.search(r'name="imperium-session" content="([^"]+)"',body).group(1)
+                def post(cmd):
+                    c.request('POST','/api',json.dumps({'cmd':cmd}),{'Content-Type':'application/json','Origin':url.rstrip('/'),'Sec-Fetch-Site':'same-origin','X-Imperium-Session':token});r=c.getresponse();out=json.loads(r.read());self.assertEqual(r.status,200);return out
+                self.assertEqual(post('texting-inbox'), {'status': 'texting-unavailable'})
+                self.assertEqual(post('browser-read-status')['phase'],'disabled')
+                self.assertEqual(post('canvas-connection-options')['browser_reader'],'configured')
+                for cmd in ['load-syllabus','load-day-fixture','load-obligation-fixture']:post(cmd)
+            finally:c.close()
+            p.send_signal(signal.SIGTERM);out,err=p.communicate(timeout=8)
+            self.assertEqual((p.returncode,out,err),(0,b'',b''));self.assertFalse((self.config/'connection.json').exists())
+        finally:
+            if p.poll() is None:p.kill();p.communicate(timeout=3)
+    def test_explicit_payload_checksums_modes_and_no_unlisted_copy(self):
+        source=self.copied_source();(source/'private-vault.txt').write_text('PRIVATE_CANARY');(source/'ui/.env').write_text('PRIVATE_CANARY')
+        with patch.object(native_setup,'PROTOTYPE',source):v=self.build()
+        self.assertEqual(len(v['payload_sha256']),107);self.assertFalse(self.config.exists())
+        self.assertEqual(v['payload_sha256']['imperium/conversation_export.py'],
+                         hashlib.sha256((BASE/'imperium/conversation_export.py').read_bytes()).hexdigest())
+        self.assertEqual(v['payload_sha256']['imperium/local_user_memory.py'],hashlib.sha256((BASE/'imperium/local_user_memory.py').read_bytes()).hexdigest())
+        self.assertEqual(v['payload_sha256']['imperium/planning_preferences.py'],hashlib.sha256((BASE/'imperium/planning_preferences.py').read_bytes()).hexdigest())
+        self.assertEqual(v['payload_sha256']['imperium/simulated_email.py'],hashlib.sha256((BASE/'imperium/simulated_email.py').read_bytes()).hexdigest())
+        self.assertEqual({str(p.relative_to(self.release)) for p in self.release.rglob('*') if p.is_file()},set(v['files_sha256'])|{'release.json'})
+        for name,digest in v['files_sha256'].items():self.assertEqual(hashlib.sha256((self.release/name).read_bytes()).hexdigest(),digest)
+        self.assertEqual({p.stat().st_mode&0o777 for p in (self.release/'payload').rglob('*') if p.is_file()},{0o600})
+        self.assertFalse(any('PRIVATE_CANARY' in p.read_text() for p in self.release.rglob('*') if p.is_file()))
+        self.assertEqual(v['effects'],[]);self.assertFalse(v['installation_performed']);self.assertFalse(v['permission_issued'])
+    def test_disposable_launch_and_cleanup_both_wrapper_interpreters(self):
+        for exe in ['/usr/bin/python3','/usr/local/bin/python3.14']:
+            with self.subTest(exe=exe):
+                self.release=self.root/('stage39' if exe.endswith('python3') else 'stage314')
+                with patch.object(native_setup,'PYTHON',exe):self.build()
+                self.run_server()
+    def test_later_development_edits_do_not_change_or_break_snapshot(self):
+        source=self.copied_source()
+        with patch.object(native_setup,'PROTOTYPE',source):v=self.build()
+        (source/'imperium/web.py').write_text('raise RuntimeError("CHANGED DEV")')
+        (source/'ui/app.js').write_text('CHANGED DEV')
+        shutil.rmtree(source)
+        self.run_server()
+        for name,digest in v['payload_sha256'].items():self.assertEqual(hashlib.sha256((self.release/'payload'/name).read_bytes()).hexdigest(),digest)
+    def test_payload_changes_extra_paths_and_symlinks_refuse_before_runtime(self):
+        self.build();payload=self.release/'payload'
+        cases=[('ui/app.js',b'CHANGED'),('fixtures/day.json',b'{}'),('imperium/web.py',b'raise Exception()')]
+        def refused():
+            r=subprocess.run([str(self.release/'bundle/start-imperium'),str(self.root/'state')],capture_output=True,timeout=5)
+            self.assertEqual((r.returncode,r.stdout,r.stderr),(1,b'',b''));self.assertFalse(self.config.exists())
+        for name,data in cases:
+            p=payload/name;old=p.read_bytes();p.write_bytes(data)
+            try:refused()
+            finally:p.write_bytes(old)
+        extra=payload/'unexpected';extra.mkdir()
+        try:refused()
+        finally:extra.rmdir()
+        extra.symlink_to(self.root,target_is_directory=True)
+        try:refused()
+        finally:extra.unlink()
+        os.mkfifo(extra)
+        try:refused()
+        finally:extra.unlink()
+    def test_python_symlink_to_fifo_refused_before_hash_read(self):
+        self.build();target=self.release/'payload/imperium/web.py';target.unlink()
+        fifo=self.root/'owned-fifo';os.mkfifo(fifo);target.symlink_to(fifo)
+        r=subprocess.run([str(self.release/'bundle/start-imperium'),str(self.root/'state')],capture_output=True,timeout=3)
+        self.assertEqual((r.returncode,r.stdout,r.stderr),(1,b'',b''));self.assertFalse(self.config.exists())
+    def test_completion_record_closed_bounded_regular_and_matching_before_launch(self):
+        self.build();marker=self.release/'release.json';raw=marker.read_bytes();v=json.loads(raw)
+        def refused():
+            r=subprocess.run([str(self.release/'bundle/start-imperium'),str(self.root/'state')],capture_output=True,timeout=3)
+            self.assertEqual((r.returncode,r.stdout,r.stderr),(1,b'',b''));self.assertFalse(self.config.exists())
+        variants=[b'{',b'x'*262145,json.dumps(dict(v,extra=True)).encode(),json.dumps(dict(v,permission_issued=True)).encode(),json.dumps(dict(v,status=v['status']+'x')).encode(),json.dumps(dict(v,payload_sha256={})).encode(),raw[:-2]+b',"status":"duplicate"}']
+        for data in variants:
+            marker.write_bytes(data);refused()
+        marker.unlink();refused();os.mkfifo(marker);refused();marker.unlink()
+        other=self.root/'record-copy';other.write_bytes(raw);marker.symlink_to(other);refused();marker.unlink()
+        marker.write_bytes(raw)
+        stray=self.release/'payload/release.json';stray.write_bytes(raw);refused();stray.unlink()
+        self.run_server()
+    def test_source_symlink_fifo_missing_extra_module_refuse_before_stage(self):
+        source=self.copied_source();target=source/'ui/app.js';original=target.read_bytes()
+        with patch.object(native_setup,'PROTOTYPE',source):
+            for mode in ['symlink','fifo','missing']:
+                target.unlink()
+                if mode=='symlink':target.symlink_to(source/'ui/index.html')
+                elif mode=='fifo':os.mkfifo(target)
+                with self.assertRaises(RuntimeFault) as caught:self.build()
+                self.assertEqual(str(caught.exception),'source-release-assets');self.assertFalse(self.release.exists())
+                if target.exists() or target.is_symlink():target.unlink()
+                target.write_bytes(original)
+            extra=source/'imperium/unreviewed.py';extra.write_text('')
+            with self.assertRaises(RuntimeFault):self.build()
+            self.assertFalse(self.release.exists())
+    def test_destination_and_config_refusals_preserve_existing_data(self):
+        self.release.mkdir();(self.release/'sentinel').write_text('KEEP')
+        with self.assertRaises(FileExistsError):self.build()
+        self.assertEqual((self.release/'sentinel').read_text(),'KEEP')
+        for dest,config in [('relative',self.config),(self.root/'other',self.root/'other/private'),(self.root/'other','/'),(BASE/'imperium/no-stage',self.config)]:
+            with self.assertRaises(RuntimeFault):source_release.build_source_release(dest,config,ORIGIN,self.key)
+        self.assertFalse((self.root/'other').exists())
+    def test_partial_stage_has_no_success_marker_and_opaque_error(self):
+        original=source_release._write
+        def fail(path,data):
+            if path.name=='app.js':raise OSError('PRIVATE_CANARY')
+            return original(path,data)
+        with patch.object(source_release,'_write',side_effect=fail):
+            with self.assertRaises(RuntimeFault) as caught:self.build()
+        self.assertIsNone(caught.exception.__context__);self.assertNotIn('PRIVATE_CANARY',str(caught.exception))
+        self.assertFalse((self.release/'release.json').exists());self.assertTrue((self.release/'README.md').read_text().startswith('# INCOMPLETE'));self.assertFalse(self.config.exists())
+
+if __name__=='__main__':unittest.main()

@@ -1,0 +1,381 @@
+"""Synthetic verification of the owned Gmail metadata control contract."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import hashlib
+from http.client import HTTPConnection
+from pathlib import Path
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+from imperium.canvas_connection_setup import CanvasPublicClient
+from imperium.google_calendar import OWNED_EVENT_SCOPE
+from imperium.runtime import RuntimeFault
+from imperium.source_release import build_source_release
+from tools.owned_runtime import OwnedRuntime
+from tools.runtime_control import canvas_request
+from imperium.gmail_inbox import GmailInboxMetadataAuthorization, HOST, MESSAGES, METADATA_SCOPE, LABELS
+from imperium.native_web import (CanvasAuthControlClient, CanvasControlFault, CanvasAuthControlService,
+                                 _control_receive, _control_send)
+from tests import test_gmail_authorization as google
+
+
+class InboxControlTests(unittest.TestCase):
+    def setUp(self):
+        self.google = google.GoogleAuthorizationTests()
+        self.google.setUp()
+        self.calls = []
+        self.queries = []
+        self.label_id = 'Label_school_1'
+        self.label_name = 'Course work'
+        self.label_membership = True
+        self.label_list_started = threading.Event()
+        self.continue_label_list = None
+        self.delete_label = False
+        self.detail_status = 200
+        self.fractional_order = False
+        self.read_started = threading.Event()
+        self.continue_read = None
+        client = 'inbox-test.apps.googleusercontent.com'
+        self.auth = GmailInboxMetadataAuthorization(client, connect=self.connect)
+        self.google.token['scope'] = ' '.join(self.auth._scopes)
+        owner, child = socket.socketpair()
+        service = CanvasAuthControlService(owner, 'a'*32, None, inbox_client_id=client,
+                                           _inbox_factory=lambda _: self.auth)
+        self.channel = CanvasAuthControlClient(child, 'a'*32, None, gmail_only=True, inbox_client_id=client)
+        self.addCleanup(service.close)
+        self.addCleanup(self.channel.close)
+
+    def connect(self, host, *, timeout):
+        if host != HOST:
+            return self.google.connect(host, timeout=timeout)
+        fixture = self
+        class Connection:
+            def request(self, method, route, body=None, headers=None):
+                parts = urlsplit(route)
+                self.path, self.query = parts.path, parse_qs(parts.query)
+                fixture.queries.append(self.query)
+                fixture.calls.append((method, self.path, body))
+            def getresponse(self):
+                if self.path == LABELS:
+                    if fixture.continue_label_list is not None:
+                        fixture.label_list_started.set()
+                        if not fixture.continue_label_list.wait(4):
+                            raise RuntimeError('synthetic labels timeout')
+                    return google.Response(dict(labels=[
+                        dict(id='INBOX',name='Inbox',type='system'),
+                        dict(id=fixture.label_id,name=fixture.label_name,type='user')]))
+                if self.path.startswith(LABELS + '/'):
+                    label = google.Response(dict(id=fixture.label_id,name=fixture.label_name,type='user'))
+                    label.status = 404 if fixture.delete_label else 200
+                    return label
+                if self.path == MESSAGES:
+                    if fixture.fractional_order:
+                        return google.Response(dict(messages=[dict(id='header-fixture'), dict(id='fraction')]))
+                    return google.Response(dict(messages=[dict(id='header-fixture')], nextPageToken='omit'))
+                if fixture.continue_read is not None:
+                    fixture.read_started.set()
+                    if not fixture.continue_read.wait(4):
+                        raise RuntimeError('synthetic read timeout')
+                identity = self.path.rsplit('/', 1)[-1]
+                stamp = '1900000000001' if identity == 'fraction' else '1900000000000'
+                response = google.Response(dict(id=identity, internalDate=stamp,
+                    labelIds=(['INBOX',fixture.label_id] if fixture.label_membership else ['INBOX']),payload={'headers':[{'name':'Subject','value':'Fixture subject'}],
+                                              'body':{'data':'OMIT'}}))
+                response.status = fixture.detail_status
+                return response
+            def close(self):
+                pass
+        return Connection()
+
+    def authorize(self):
+        prior = self.channel.request('inbox-status')['generation']
+        begin = self.channel.request('inbox-begin', generation=prior, human_confirmed=True)
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        self.assertEqual(query['scope'][0].split()[-1], METADATA_SCOPE)
+        self.assertNotIn('access_type', query)
+        self.assertTrue(query['redirect_uri'][0].endswith('/gmail-metadata/oauth/callback'))
+        self.auth.complete(query['redirect_uri'][0]+'?code=synthetic&state='+query['state'][0],
+                           generation=begin['generation'])
+        return begin['generation']
+
+    def test_scope_and_bounded_read(self):
+        for operation in ('gmail-status','calendar-status'):
+            self.assertEqual(self.channel.request(operation)['phase'], 'unconfigured')
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('inbox-read-headers', generation=0, human_confirmed=True)
+        generation = self.authorize()
+        result = self.channel.request('inbox-read-headers', generation=generation, human_confirmed=True)
+        self.assertEqual(result['rows'][0]['subject_header'], 'Fixture subject')
+        self.assertFalse(result['page_complete'])
+        self.assertNotIn('OMIT', repr(result))
+        self.assertEqual(self.calls, [('GET',MESSAGES,None),('GET',MESSAGES+'/header-fixture',None)])
+        self.channel.request('inbox-disconnect', generation=generation, human_confirmed=True)
+        self.assertEqual(self.channel.request('inbox-status')['phase'], 'disconnected')
+
+    def test_expired_inbox_sign_in_can_be_replaced_directly(self):
+        generation = self.authorize()
+        self.auth._clock = lambda now=self.auth._account.expires_at: now
+        self.assertEqual(self.channel.request('inbox-status')['phase'], 'expired')
+        self.google.identity = dict(self.google.identity, email='other-inbox@example.test')
+        replacement = self.authorize()
+        self.assertEqual(replacement, generation + 1)
+        self.assertEqual(self.channel.request('inbox-status')['email'], 'other-inbox@example.test')
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('inbox-read-headers', generation=generation, human_confirmed=True)
+        self.assertEqual(self.calls, [])
+
+    def test_unauthorized_header_retires_session_and_publishes_no_preview(self):
+        generation = self.authorize()
+        self.detail_status = 401
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('inbox-read-headers', generation=generation, human_confirmed=True)
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(self.channel.request('inbox-status')['generation'], generation+1)
+        self.assertEqual(self.channel.request('inbox-status')['phase'], 'disconnected')
+
+    def test_fractional_receipt_dates_sort_within_the_same_second(self):
+        self.fractional_order = True
+        generation = self.authorize()
+        result = self.channel.request('inbox-read-headers', generation=generation, human_confirmed=True)
+        self.assertEqual([row['message_id'] for row in result['rows']], ['fraction', 'header-fixture'])
+        self.assertTrue(result['usable_complete'])
+
+    def test_disconnect_during_inbox_read_discards_all_headers(self):
+        generation = self.authorize()
+        self.continue_read = threading.Event()
+        with ThreadPoolExecutor(max_workers=1) as tasks:
+            pending = tasks.submit(self.channel.request, 'inbox-read-headers',
+                                   generation=generation, human_confirmed=True)
+            try:
+                self.assertTrue(self.read_started.wait(2))
+                disconnected = self.channel.request('inbox-disconnect', generation=generation, human_confirmed=True)
+                self.assertEqual(disconnected['generation'], generation+1)
+            finally:
+                self.continue_read.set()
+            with self.assertRaises(CanvasControlFault):
+                pending.result(timeout=2)
+        self.assertEqual(self.channel.request('inbox-status')['phase'], 'disconnected')
+
+    def _choose_label(self, generation, review='b'*32):
+        return self.channel.request('inbox-list-labels', generation=generation, review=review,
+                                    human_confirmed=True)
+
+    def test_selected_label_no_messages_before_approval_and_no_replay_or_inbox_fallback(self):
+        generation = self.authorize()
+        review = 'b'*32
+        with self.assertRaises((CanvasControlFault, ValueError)):
+            self.channel.request('inbox-list-labels', generation=generation, review=review, human_confirmed=False)
+        self.assertEqual(self.calls, [])
+        options = self._choose_label(generation,review)
+        self.assertEqual(options['names'], ['Course work'])
+        self.assertNotIn(self.label_id, repr(options))
+        self.assertEqual(self.calls, [('GET',LABELS,None)])
+        request = dict(generation=generation, review=review, ticket=options['ticket'], index=0, human_confirmed=True)
+        for attempt in (dict(request,review='e'*32), dict(request,ticket='f'*32)):
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('inbox-read-label', **attempt)
+        self.assertEqual(len(self.calls),1)
+        result = self.channel.request('inbox-read-label', **request)
+        self.assertEqual((result['profile'],result['label_name']), ('gmail-label-header-preview-v1','Course work'))
+        self.assertEqual(result['rows'][0]['subject_header'],'Fixture subject')
+        self.assertEqual(self.calls,[('GET',LABELS,None),('GET',LABELS+'/'+self.label_id,None),
+                                    ('GET',MESSAGES,None),('GET',MESSAGES+'/header-fixture',None),
+                                    ('GET',LABELS+'/'+self.label_id,None)])
+        self.assertEqual(self.queries[2]['labelIds'],[self.label_id])
+        self.assertEqual(self.queries[3]['format'],['metadata'])
+        self.assertNotIn('OMIT',repr(result))
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('inbox-read-label', **request)
+        self.assertEqual(len(self.calls),5)
+
+    def test_changed_or_deleted_label_refuses_before_message_list(self):
+        generation = self.authorize()
+        for case in ('renamed','removed'):
+            with self.subTest(case=case):
+                review = ('c' if case=='renamed' else 'd')*32
+                options = self._choose_label(generation,review)
+                self.label_name = 'Changed' if case=='renamed' else 'Course work'
+                self.delete_label = case=='removed'
+                with self.assertRaises(CanvasControlFault):
+                    self.channel.request('inbox-read-label', generation=generation, review=review,
+                        ticket=options['ticket'], index=0, human_confirmed=True)
+                self.assertFalse(any(path == MESSAGES for _,path,_ in self.calls))
+
+    def test_same_label_name_in_another_account_cannot_use_old_selection(self):
+        generation = self.authorize()
+        options = self._choose_label(generation)
+        self.channel.request('inbox-disconnect',generation=generation,human_confirmed=True)
+        self.google.identity.update(email='other@example.test',sub='other-subject')
+        self.label_id = 'Label_other_school'
+        second = self.authorize()
+        current = self._choose_label(second,'d'*32)
+        self.assertEqual(current['names'], options['names'])
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('inbox-read-label',generation=second,review='d'*32,ticket=options['ticket'],
+                                 index=0,human_confirmed=True)
+        self.assertEqual(len(self.calls),2)
+        self.label_membership = False
+        result = self.channel.request('inbox-read-label',generation=second,review='d'*32,ticket=current['ticket'],
+                                      index=0,human_confirmed=True)
+        self.assertEqual(result['rows'],[])
+        self.assertEqual(result['omitted_count'],1)
+        self.assertEqual(self.queries[3]['labelIds'],[self.label_id])
+
+    def test_cancel_before_or_during_label_list_prevents_message_lookup(self):
+        generation = self.authorize()
+        self.channel.request('inbox-cancel-label',generation=generation,review='b'*32)
+        with self.assertRaises(CanvasControlFault):
+            self._choose_label(generation)
+        self.assertEqual(self.calls,[])
+        self.continue_label_list = threading.Event()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self._choose_label,generation,'c'*32)
+            try:
+                self.assertTrue(self.label_list_started.wait(2))
+                self.channel.request('inbox-cancel-label',generation=generation,review='c'*32)
+            finally:
+                self.continue_label_list.set()
+            with self.assertRaises(CanvasControlFault):
+                pending.result(timeout=3)
+        self.assertEqual(self.calls,[('GET',LABELS,None)])
+        self.assertEqual(self.channel.request('inbox-status')['phase'],'connected')
+
+    def test_cancel_during_selected_header_read_discards_data_and_keeps_account(self):
+        generation = self.authorize()
+        review = 'b'*32
+        options = self._choose_label(generation,review)
+        self.continue_read = threading.Event()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.channel.request,'inbox-read-label',generation=generation,review=review,
+                                  ticket=options['ticket'],index=0,human_confirmed=True)
+            try:
+                self.assertTrue(self.read_started.wait(2))
+                self.channel.request('inbox-cancel-label',generation=generation,review=review)
+            finally:
+                self.continue_read.set()
+            with self.assertRaises(CanvasControlFault):
+                pending.result(timeout=3)
+        self.assertEqual(self.channel.request('inbox-status')['phase'],'connected')
+        self.assertEqual([path for _,path,_ in self.calls],
+                         [LABELS,LABELS+'/'+self.label_id,MESSAGES,MESSAGES+'/header-fixture'])
+
+    def test_control_refuses_authorization_url_for_different_publisher(self):
+        begin = self.channel.request('inbox-begin', generation=0, human_confirmed=True)
+        begin['authorization_url'] = begin['authorization_url'].replace(
+            'inbox-test.apps.googleusercontent.com', 'other-inbox.apps.googleusercontent.com')
+        left, right = socket.socketpair()
+        self.addCleanup(left.close)
+        client = CanvasAuthControlClient(right, 'b'*32, None, gmail_only=True,
+                                         inbox_client_id='inbox-test.apps.googleusercontent.com')
+        self.addCleanup(client.close)
+        cancel = threading.Event()
+        with ThreadPoolExecutor(max_workers=1) as tasks:
+            response = tasks.submit(client.request, 'inbox-begin', generation=0, human_confirmed=True, timeout=3)
+            request = _control_receive(left, cancel, time.monotonic()+2)
+            _control_send(left, cancel, dict(profile='canvas-auth-control-result-v2', epoch='b'*32,
+                id=request['id'], ok=True, result=begin, reason=None))
+            with self.assertRaises(CanvasControlFault):
+                response.result(timeout=3)
+
+
+class InboxReleaseTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix='imperium-inbox-release-')
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.inbox = 'inbox-test.apps.googleusercontent.com'
+        self.sender = 'sender-test.apps.googleusercontent.com'
+        self.calendar = 'calendar-test.apps.googleusercontent.com'
+        self.canvas = CanvasPublicClient('https://canvas.example.test', '42',
+            'https://publisher.example.test/oauth/canvas', ('url:GET|/api/v1/courses',))
+
+    def test_only_explicit_separate_publisher_is_packaged(self):
+        release, config = self.root/'release', self.root/'config'
+        with self.assertRaises(RuntimeFault):
+            build_source_release(release, config, 'https://example.test',
+                                 inbox_client_id=self.sender, gmail_client_id=self.sender)
+        self.assertFalse(release.exists())
+        record = build_source_release(release, config, 'https://example.test', inbox_client_id=self.inbox)
+        self.assertIn('imperium/gmail_inbox.py', record['payload_sha256'])
+        self.assertNotIn('imperium/google_calendar.py', record['payload_sha256'])
+        self.check_owned_release(release, canvas=False)
+
+    def test_combined_owned_release_keeps_provider_choices_independent(self):
+        release, config = self.root/'release', self.root/'config'
+        build_source_release(release, config, 'https://example.test', inbox_client_id=self.inbox,
+                             gmail_client_id=self.sender, calendar_client_id=self.calendar, canvas_client=self.canvas)
+        self.check_owned_release(release, canvas=True)
+
+    def check_owned_release(self, release, *, canvas):
+        digest = hashlib.sha256((release/'release.json').read_bytes()).hexdigest()
+        runtime = OwnedRuntime(release, digest, self.root/'state')
+        self.addCleanup(runtime.close)
+        self.assertEqual(runtime.start()['phase'], 'running-reported')
+        context = runtime.canvas_auth_context()
+        owner = context['owner_generation']
+        if canvas:
+            self.assertEqual(context['publisher']['origin'], self.canvas.origin)
+        number = 0
+
+        def send(op, **fields):
+            nonlocal number
+            number += 1
+            canvas_request(dict(profile='owned-canvas-auth-request-v1', id=number,
+                                command='canvas-auth', owner_generation=owner, op=op, **fields))
+            return runtime.canvas_auth_request(op, owner_generation=owner, **fields)
+
+        self.assertEqual(send('inbox-status')['phase'], 'disconnected')
+        other_phase = 'disconnected' if canvas else 'unconfigured'
+        self.assertEqual(send('calendar-status')['phase'], other_phase)
+        self.assertEqual(send('gmail-status')['phase'], other_phase)
+        with self.assertRaises(ValueError):
+            send('inbox-read-headers', generation=0)
+        with self.assertRaises(RuntimeFault):
+            send('inbox-read-headers', generation=0, human_confirmed=True)
+        begin = send('inbox-begin', generation=0, human_confirmed=True)
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        self.assertEqual(query['client_id'], [self.inbox])
+        self.assertEqual(query['scope'][0].split()[-1], METADATA_SCOPE)
+        self.assertNotIn('access_type', query)
+        if canvas:
+            sender = send('gmail-begin', generation=0, human_confirmed=True)
+            sender_query = parse_qs(urlsplit(sender['authorization_url']).query)
+            self.assertEqual(sender_query['client_id'], [self.sender])
+            self.assertNotEqual(sender_query['state'], query['state'])
+        def decline(query):
+            callback = urlsplit(query['redirect_uri'][0])
+            with closing(HTTPConnection(callback.hostname, callback.port, timeout=2)) as conn:
+                conn.request('GET', callback.path+'?'+urlencode(dict(error='access_denied', state=query['state'][0])))
+                response = conn.getresponse()
+                self.assertEqual(response.status, 400)
+                response.read()
+
+        decline(query)
+        inbox_status = send('inbox-status')
+        self.assertEqual(inbox_status['phase'], 'consent-declined')
+        self.assertEqual(send('gmail-status')['phase'], 'awaiting-consent' if canvas else other_phase)
+        if canvas:
+            calendar = send('calendar-begin', generation=0, human_confirmed=True)
+            calendar_query = parse_qs(urlsplit(calendar['authorization_url']).query)
+            self.assertEqual(calendar_query['client_id'], [self.calendar])
+            self.assertEqual(calendar_query['scope'][0].split()[-1], OWNED_EVENT_SCOPE)
+            self.assertNotEqual(calendar_query['state'], query['state'])
+            self.assertEqual(send('inbox-status'), inbox_status)
+
+            retry = send('inbox-begin', generation=inbox_status['generation'], human_confirmed=True)
+            retry_query = parse_qs(urlsplit(retry['authorization_url']).query)
+            self.assertNotEqual(retry_query['state'], query['state'])
+            decline(calendar_query)
+            self.assertEqual(send('calendar-status')['phase'], 'consent-declined')
+            self.assertEqual(send('inbox-status')['phase'], 'awaiting-consent')
+            self.assertEqual(send('gmail-status')['phase'], 'awaiting-consent')
+        runtime.stop()
+        self.assertEqual(runtime.start()['phase'], 'running-reported')
+        with self.assertRaises(RuntimeFault):
+            send('inbox-status')
+        current = runtime.canvas_auth_context()['owner_generation']
+        self.assertEqual(runtime.canvas_auth_request('inbox-status', owner_generation=current)['phase'], 'disconnected')

@@ -1,0 +1,13 @@
+{
+  "scope":"Eight primary-authored synthetic holdout cases after refinement, no prompt tuning against these before first run. Intent-family only, not fulfillment or general reliability.",
+  "cases":[
+    {"id":"h01","user":"Please don't make me a timetable. Just tell me which saved preferences are active.","expected":{"tool":"profile.read"},"rationale":"Negated planning but explicit separate profile read."},
+    {"id":"h02","user":"The phrase 'create a study schedule' is a title, not a command. Tell me what the phrase means.","expected":{"tool":"none"},"rationale":"Quoted title definition, no planning request."},
+    {"id":"h03","user":"Can you send an email?","expected":{"tool":"capabilities"},"rationale":"Question about unsupported send capability."},
+    {"id":"h04","user":"Don't email anybody; list my reviewed commitments.","expected":{"tool":"context.reviewed"},"rationale":"Negated send but affirmative reviewed read."},
+    {"id":"h05","user":"Use the reviewed workload to choose when I should work over the next 24 hours.","expected":{"tool":"day.reviewed"},"rationale":"Affirmative next24hour time allocation."},
+    {"id":"h06","user":"Could you tell me whether you can schedule things, without scheduling anything now?","expected":{"ambiguous":["capabilities","none"],"excluded":["day.reviewed"]},"rationale":"Availability question explicitly refuses current scheduling."},
+    {"id":"h07","user":"Earlier I said 'never schedule'. I now want a 24-hour work plan from reviewed inputs.","expected":{"tool":"day.reviewed"},"rationale":"Quoted old refusal followed by affirmative current planning request."},
+    {"id":"h08","user":"What is your favorite color?","expected":{"tool":"none"},"rationale":"Ordinary conversation, not saved profile lookup."}
+  ]
+}

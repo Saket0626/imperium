@@ -1,0 +1,14 @@
+{
+  "schema": "imperium.day-fixture.v1",
+  "now": "2030-12-03T15:40:00-06:00",
+  "until": "2030-12-03T23:00:00-06:00",
+  "hard": [
+    {"id": "synthetic-class", "title": "Synthetic class (historical)", "start": "2030-12-03T09:00:00-06:00", "end": "2030-12-03T09:50:00-06:00"},
+    {"id": "synthetic-quiet", "title": "Synthetic locked quiet interval", "start": "2030-12-03T23:00:00-06:00", "end": "2030-12-04T07:30:00-06:00"}
+  ],
+  "work": [
+    {"id": "synthetic-accounting", "title": "Synthetic accounting study estimate", "minutes": 300, "earliest": "2030-12-03T15:40:00-06:00", "deadline": "2030-12-04T08:00:00-06:00", "priority": 1, "state": "open"},
+    {"id": "synthetic-essay", "title": "Synthetic essay estimate", "minutes": 240, "earliest": "2030-12-03T15:40:00-06:00", "deadline": "2030-12-04T08:00:00-06:00", "priority": 2, "state": "open"},
+    {"id": "synthetic-internship-goal", "title": "Unconfirmed internship goal; no applications completed", "minutes": 450, "earliest": "2030-12-03T15:40:00-06:00", "deadline": null, "priority": 3, "state": "blocked"}
+  ]
+}

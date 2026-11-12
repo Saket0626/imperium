@@ -1,0 +1,12 @@
+{
+  "id": "synthetic-sitting-check",
+  "threadId": "synthetic",
+  "internalDate": "1710000000000",
+  "payload": {
+    "mimeType": "text/plain",
+    "body": {
+      "data": "U1lOVEhFVElDIEVYQU1QTEUgT05MWS4gWW91ciBvcHRpY3MgZXhhbWluYXRpb24gYXBwb2ludG1lbnQgaXMgYm9va2VkIGZvciBTZXB0ZW1iZXIgMTAsIDIwMzEgZnJvbSAxMDowMCB0byAxMTowMCBVVEMuIFlvdSBkbyBub3QgbmVlZCB0byBzaWduIHVwIGFnYWluIG9yIHJlcGx5LiBUaGlzIGlzIGEgc3VwcGxpZWQgZXhhbXBsZSwgbm90IGF1dGhlbnRpY2F0ZWQgYWNjb3VudCBkYXRhLg",
+      "size": 220
+    }
+  }
+}
