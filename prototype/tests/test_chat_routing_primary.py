@@ -531,5 +531,27 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['calls'],expected)
                 if not row['preview'] and row['s'] in ('error','loading'):self.assertIn('Local AI is not available',row['text'])
 
+    def test_messages_claim_is_released_when_composer_changes_during_handoff(self):
+        result = self.run_script(r"""
+ const calls=[], claim=deferred(), token="a".repeat(32);
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   return request.messages_professor==="claim" ? claim.promise : {released:true};
+ }}}},"canvas messages-professor");
+ const pending=p.get("chat-messages-professor").listeners.click();
+ const composer=p.get("chat-text");
+ composer.value="My new draft";
+ composer.listeners.input();
+ claim.resolve({profile:"messages-professor-review-v1",messages_origin:token,text:"Email my professor."});
+ await pending;
+ process.stdout.write(JSON.stringify({calls,value:composer.value,text:p.get("chat-transcript").textContent}));
+""")
+        self.assertEqual(result['calls'], [
+            {'messages_professor': 'claim'},
+            {'messages_professor': 'release', 'messages_origin': 'a' * 32},
+        ])
+        self.assertEqual(result['value'], 'My new draft')
+        self.assertNotIn('Email my professor.', result['text'])
+
 
 if __name__=='__main__':unittest.main()

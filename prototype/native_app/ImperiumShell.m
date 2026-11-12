@@ -1259,6 +1259,8 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
             (keys(route,@[@"phase",@"resume_ticket"]) && [route[@"phase"] isEqual:@"opted-out"] &&
              canvasPattern(route[@"resume_ticket"],@"\\A[a-f0-9]{64}\\z",64));
     }
+    if ([op isEqual:@"messages-professor-release"])
+        return keys(result,@[@"released"]) && boolean(result[@"released"]);
     if ([op isEqual:@"messages-professor-check"])
         return keys(result,@[@"current"]) && boolean(result[@"current"]);
     if ([op isEqual:@"messages-professor-claim"]) {
@@ -1590,6 +1592,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSDictionary *gmailConnectProfessorOrigin;
 @property BOOL messagesProfessorClaimPending;
 @property NSString *messagesProfessorCheckToken;
+@property BOOL messagesProfessorRelease;
 @property NSString *messagesRouteAction;
 @property BOOL leadReviewPending;
 @property NSString *gmailInboxAction;
@@ -2285,7 +2288,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.calendarDateReview=nil;self.calendarDatePending=nil;
     self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
-    self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;
+    self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;
     self.messagesRouteAction=nil;
     self.leadReviewPending=NO;
     self.canvasButton.enabled=NO;
@@ -2685,7 +2688,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
 #endif
     BOOL messagesClaim=keys(body,@[@"messages_professor"]) && [body[@"messages_professor"] isEqual:@"claim"];
     BOOL messagesCheck=keys(body,@[@"messages_professor",@"messages_origin"]) &&
-        [body[@"messages_professor"] isEqual:@"check"] &&
+        [@[@"check",@"release"] containsObject:body[@"messages_professor"] ?: @""] &&
         canvasPattern(body[@"messages_origin"],@"\\A[a-f0-9]{32}\\z",32);
     BOOL messagesRoute=keys(body,@[@"messages_route"]) &&
         [@[@"status",@"manage",@"pause"] containsObject:body[@"messages_route"] ?: @""];
@@ -2700,6 +2703,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         self.canvasPageReply=pending;
         self.messagesProfessorClaimPending=messagesClaim;
         self.messagesProfessorCheckToken=messagesCheck ? body[@"messages_origin"] : nil;
+        self.messagesProfessorRelease=messagesCheck && [body[@"messages_professor"] isEqual:@"release"];
         self.messagesRouteAction=messagesRoute ? body[@"messages_route"] : nil;
         self.leadReviewPending=leadReview;
         [self sendCanvas:@"context" fields:@{}];
@@ -4484,7 +4488,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if ([op isEqual:@"messages-professor-claim"] ||
             ([op isEqual:@"context"] && (self.messagesProfessorClaimPending || self.messagesProfessorCheckToken ||
                                         self.messagesRouteAction)) ||
-            [@[@"messages-professor-check",@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
+            [@[@"messages-professor-check",@"messages-professor-release",@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
             [self canvasSettled:@"No Apple Messages professor request is available to review."];return;
         }
         if (canvasStorageOperation(op)) {
@@ -4515,7 +4519,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if ([@[@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
         [self presentMessagesRoute:result operation:op];return;
     }
-    if ([op isEqual:@"messages-professor-claim"] || [op isEqual:@"messages-professor-check"]) {
+    if ([@[@"messages-professor-claim",@"messages-professor-check",@"messages-professor-release"] containsObject:op ?: @""]) {
         PageReply *pending=self.canvasPageReply;
         self.canvasPageReply=nil;
         if ([op isEqual:@"messages-professor-check"] && [result[@"current"] boolValue])
@@ -4561,7 +4565,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             return;
         }
         if (self.messagesProfessorCheckToken && self.canvasPageReply && self.canvasPublisher) {
-            [self sendCanvas:@"messages-professor-check" fields:@{@"messages_origin":self.messagesProfessorCheckToken}];return;
+            [self sendCanvas:(self.messagesProfessorRelease ? @"messages-professor-release" : @"messages-professor-check")
+            fields:@{@"messages_origin":self.messagesProfessorCheckToken}];return;
         }
         if (self.messagesProfessorClaimPending && self.canvasPageReply && self.canvasPublisher) {
             [self sendCanvas:@"messages-professor-claim" fields:@{@"human_confirmed":@YES}];return;

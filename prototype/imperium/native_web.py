@@ -29,7 +29,7 @@ class PairedApplication:
                  gmail_client_id=None, protected_lease=None, gmail_protected_lease=None, calendar_client_id=None,
                  inbox_client_id=None, pdf_socket=None, texting_channel=None, messages_origin_current=None,
                  messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None,
-                 messages_conversation=None, messages_route=None, messages_factory=None):
+                 messages_conversation=None, messages_route=None, messages_factory=None, messages_professor_release=None):
         self.publication = self.service = self.server = self.auth_control = None
         self.auth_cleanup = None
         self._unadopted_auth_socket = None
@@ -63,7 +63,7 @@ class PairedApplication:
                         not callable(messages_factory) or messages_conversation is not None))
                     or any(callback is not None for callback in (
                         messages_origin_current, messages_professor_claim,
-                        messages_professor_outcome, messages_route_control,
+                        messages_professor_outcome, messages_route_control, messages_professor_release,
                     ))):
                 raise RuntimeFault('native-auth-configuration')
         if messages_origin_current is not None and (auth_socket is None or canvas_client is None
@@ -74,6 +74,9 @@ class PairedApplication:
             raise RuntimeFault('native-auth-configuration')
         if messages_professor_outcome is not None and (messages_origin_current is None
                                                        or not callable(messages_professor_outcome)):
+            raise RuntimeFault('native-auth-configuration')
+        if messages_professor_release is not None and (messages_professor_claim is None
+                                                        or not callable(messages_professor_release)):
             raise RuntimeFault('native-auth-configuration')
         if messages_route_control is not None and (auth_socket is None
                 or type(messages_route_control) is not tuple or len(messages_route_control) != 3
@@ -130,6 +133,7 @@ class PairedApplication:
                 if canvas_client is not None and gmail_client_id is not None:
                     messages_origin_current = messages_conversation.professor_origin_current
                     messages_professor_claim = messages_conversation.claim_pending_professor_review
+                    messages_professor_release = messages_conversation.release_professor_claim
                     messages_professor_outcome = messages_conversation.publish_professor_outcome
             self.server.native_text_replies = texting_channel is not None
             self.server.native_canvas_options = readiness_key is not None or canvas_client is not None
@@ -149,7 +153,8 @@ class PairedApplication:
                     inbox_client_id=inbox_client_id, pdf_lease=self._pdf_lease, planning_agent=self.server.agent,
                     texting_channel=texting_channel, messages_origin_current=messages_origin_current,
                     messages_professor_claim=messages_professor_claim, messages_professor_outcome=messages_professor_outcome,
-                    messages_route_control=messages_route_control, lead_review_control=lead_review_control)
+                    messages_route_control=messages_route_control, lead_review_control=lead_review_control,
+                    messages_professor_release=messages_professor_release)
                 self._unadopted_auth_socket = None
                 self.server.canvas_auth = self.auth_control._auth
                 self.server.canvas_assignment_store = self.auth_control._assignment_store
@@ -1287,7 +1292,7 @@ def _control_request(value, epoch, *, calendar_available=True):
         fields.add('human_confirmed')
         if value.get('human_confirmed') is not True:
             raise ValueError()
-    elif op == 'messages-professor-check':
+    elif op in ('messages-professor-check', 'messages-professor-release'):
         if 'messages_origin' not in value:
             raise ValueError()
         _professor_origin_fields(value, fields)
@@ -1745,6 +1750,10 @@ def _control_result(value, op, client):
                 or not re.fullmatch('[a-f0-9]{32}', value['messages_origin'])
                 or type(value['text']) is not str or not value['text'].strip()
                 or len(value['text'].encode('utf-8')) > 1024):
+            raise ValueError()
+        return value
+    if op == 'messages-professor-release':
+        if set(value) != {'released'} or type(value['released']) is not bool:
             raise ValueError()
         return value
     if op == 'messages-professor-check':
@@ -2298,7 +2307,8 @@ class CanvasAuthControlService:
                  _auth_factory=CanvasPublicAuthorization, _gmail_factory=None, protected_lease=None,
                  gmail_protected_lease=None, calendar_client_id=None, _calendar_factory=None, inbox_client_id=None, _inbox_factory=None,
                  pdf_lease=None, planning_agent=None, texting_channel=None, messages_origin_current=None,
-                 messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None):
+                 messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None,
+                 messages_professor_release=None):
         _control_socket(sock,epoch,client, gmail_only=gmail_client_id is not None or calendar_client_id is not None or inbox_client_id is not None or texting_channel is not None
                         or messages_route_control is not None or lead_review_control is not None)
         self._socket,self._epoch,self._client = sock,epoch,client
@@ -2351,6 +2361,7 @@ class CanvasAuthControlService:
         self._texting_channel = texting_channel
         self._messages_origin_current = messages_origin_current
         self._messages_professor_claim = messages_professor_claim
+        self._messages_professor_release = messages_professor_release
         self._messages_professor_outcome = messages_professor_outcome
         self._messages_route_control = messages_route_control
         self._lead_review_control = lead_review_control
@@ -3330,6 +3341,14 @@ class CanvasAuthControlService:
                     else:
                         self._reply(request, result)
                     continue
+                if op == 'messages-professor-release':
+                    try:
+                        released = (not self._auth_quiesced and self._messages_professor_release is not None
+                                    and self._messages_professor_release(request['messages_origin']) is True)
+                    except Exception:
+                        released = False
+                    self._reply(request, {'released': released})
+                    continue
                 if op == 'messages-professor-check':
                     self._reply(request, {'current': not self._auth_quiesced
                                           and self._professor_origin_current(request)})
@@ -3691,7 +3710,7 @@ class CanvasAuthControlClient:
                                 pending["fault"] = "auth-control-stale-result"
                             else:
                                 pending["result"] = result
-                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | LEAD_REVIEW_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel', 'messages-professor-claim', 'messages-professor-check'):
+                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | LEAD_REVIEW_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel', 'messages-professor-claim', 'messages-professor-check', 'messages-professor-release'):
                             pending['result'] = result
                         elif pending['op'] in CANVAS_PROTECTED_OPERATIONS:
                             if (result['generation'] != pending['generation']

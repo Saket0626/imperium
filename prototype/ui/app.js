@@ -8470,7 +8470,14 @@ async function reviewMessagesProfessorRequest() {
   messagesProfessorButton.disabled = true;
   try {
     const result = await canvasAssignmentBridge().postMessage({messages_professor: "claim"});
-    if (ticket !== chatTicket || revision !== composerRevision || chatBusy) return;
+    if (ticket !== chatTicket || revision !== composerRevision || chatBusy) {
+      if (result?.profile === "messages-professor-review-v1" && /^[a-f0-9]{32}$/.test(result.messages_origin)) {
+        await canvasAssignmentBridge().postMessage({
+          messages_professor: "release", messages_origin: result.messages_origin,
+        });
+      }
+      return;
+    }
     if (result?.status === "canvas-connection-required") {
       addNote("Connect Canvas in Account access, then review this Messages request again.");
       return;

@@ -490,6 +490,17 @@ class MessagesConversation:
                 self._retire_professor_review()
             return disposition
 
+    def release_professor_claim(self, token):
+        """Invalidate a discarded desktop handoff without losing its pending event."""
+        with self._turn:
+            if type(token) is not str or token != self._professor_token or self._professor_review is None:
+                return False
+            if self._current_grant() != self._professor_review[1]:
+                self._retire_professor_review()
+                return False
+            self._professor_token = None
+            return True
+
     def claim_professor_review(self, route, identifier):
         """Claim a single local review. The returned check fences later source reads."""
         with self._turn:
