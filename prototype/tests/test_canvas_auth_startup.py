@@ -823,7 +823,11 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                 reads.append((method, path))
 
             def getresponse(self):
-                return Response(dict(kind='calendar#events', timeZone='UTC', items=[]))
+                return Response(dict(kind='calendar#events', timeZone='UTC', items=[
+                    dict(id='synthetic', summary='Private synthetic title', description='Private synthetic notes',
+                         start={'dateTime': '2030-12-03T10:00:00Z'},
+                         end={'dateTime': '2030-12-03T11:00:00Z'}),
+                ]))
 
             def close(self):
                 pass
@@ -848,7 +852,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
             channel.request('calendar-read-primary', **dict(read, end='2030-12-03T23:00:00Z'))
         self.assertEqual(reads, [])
         result = channel.request('calendar-read-primary', **read)
-        self.assertEqual(result['candidates'], [])
+        self.assertEqual(result['candidates'][0]['title'], 'Private synthetic title')
         (method, path), = reads
         self.assertEqual(method, 'GET')
         bounds = parse_qs(urlsplit(path).query)
@@ -857,6 +861,15 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         self.assertEqual(replies, [
             'Open Imperium to review this Google Calendar read. Calendar details stay in the local review.',
         ])
+        draft = channel.request('messages-calendar-draft', token=pending['token'])
+        self.assertEqual(len(replies), 1)
+        self.assertEqual(draft['text'],
+                         'Google Calendar primary calendar, 2030-12-03 00:00:00 to 2030-12-04 00:00:00 UTC.\n'
+                         'Confirmed timed busy windows (UTC):\n2030-12-03 10:00 to 2030-12-03 11:00')
+        confirmation = dict(token=draft['token'], human_confirmed=True)
+        self.assertEqual(channel.request('messages-calendar-confirm', **confirmation), {'status': 'accepted'})
+        self.assertEqual(replies[1:], [draft['text']])
+        self.assertEqual(len(reads), 1)
         channel.request('messages-route-pause', human_confirmed=True)
         self.assertEqual(channel.request('messages-calendar-request'), {'status': 'unavailable'})
 
