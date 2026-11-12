@@ -1188,23 +1188,25 @@ let refreshDiscordOnFocus = null;
 if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord-oauth"]')?.content === "available") {
   const button = document.querySelector("#setup-discord-connect");
   const check = document.querySelector("#setup-discord-check");
+  const cancel = document.querySelector("#setup-discord-cancel");
   const feedback = document.querySelector("#setup-discord-status");
   let pendingGeneration = null;
   async function discordSetup(action) {
     if (button.disabled || accountSetup.hidden ||
-        (action === "check" && pendingGeneration !== accountSetupGeneration)) return;
+        (action !== "begin" && pendingGeneration !== accountSetupGeneration)) return;
     const generation = accountSetupGeneration;
-    button.disabled = check.disabled = true;
+    button.disabled = check.disabled = cancel.disabled = true;
     if (action === "begin") pendingGeneration = null;
     try {
       const result = await canvasAssignmentBridge().postMessage({discord_action: action});
       if (generation !== accountSetupGeneration || accountSetup.hidden) return;
       pendingGeneration = result?.phase === "awaiting-consent" ? generation : null;
-      check.hidden = pendingGeneration === null;
+      check.hidden = cancel.hidden = pendingGeneration === null;
       if (pendingGeneration !== null) feedback.textContent = action === "begin" ?
         "Finish Discord authorization in your browser." :
         "Discord authorization is still pending. Finish in your browser, then check again.";
       else if (result?.phase === "authorized") feedback.textContent = "Discord account authorization verified.";
+      else if (result?.phase === "canceled") feedback.textContent = "Discord setup canceled on this Mac.";
       else if (result?.phase === "declined") feedback.textContent = "Discord authorization was declined. Choose Connect Discord to try again.";
       else if (result?.phase === "disconnected") feedback.textContent = "Start a new Discord connection.";
       else feedback.textContent = result?.message || "Discord setup is unavailable.";
@@ -1212,11 +1214,12 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
       if (generation === accountSetupGeneration && !accountSetup.hidden)
         feedback.textContent = "Discord setup is unavailable.";
     } finally {
-      button.disabled = check.disabled = false;
+      button.disabled = check.disabled = cancel.disabled = false;
     }
   }
   button.addEventListener("click", () => discordSetup("begin"));
   check.addEventListener("click", () => discordSetup("check"));
+  cancel.addEventListener("click", () => discordSetup("cancel"));
   refreshDiscordOnFocus = () => {
     if (pendingGeneration === accountSetupGeneration) return discordSetup("check");
   };
@@ -1906,6 +1909,7 @@ function closeAccountSetup() {
   accountSetup.hidden = true;
   document.querySelector("#setup-discord-status").textContent = "";
   document.querySelector("#setup-discord-check").hidden = true;
+  document.querySelector("#setup-discord-cancel").hidden = true;
   document.querySelector("#setup-workspace-feedback").textContent = "";
   clearSetupCalendarComparison();
   clearSetupInboxHandoff();

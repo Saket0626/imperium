@@ -2449,7 +2449,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if(self.sequence>=INT_MAX){[self unavailable];return;}
     NSMutableDictionary *packet=[@{@"id":@(++self.sequence),@"command":@"canvas-auth",
         @"profile":@"owned-canvas-auth-request-v1",@"op":operation} mutableCopy];
-    if(![@[@"context", @"institutions", @"discord-begin", @"discord-check"] containsObject:operation]){
+    if(![@[@"context", @"institutions", @"discord-begin", @"discord-check", @"discord-cancel"] containsObject:operation]){
         if(!self.canvasOwner){[self unavailable];return;}
         packet[@"owner_generation"]=self.canvasOwner;
     }
@@ -2783,7 +2783,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (self.canvasSavedLookup) {replyHandler(nil,@"Canvas storage review is in progress");return;}
 #endif
 #ifdef IMPERIUM_DISCORD_OAUTH
-    if (keys(body,@[@"discord_action"]) && [@[@"begin",@"check"] containsObject:body[@"discord_action"]]) {
+    if (keys(body,@[@"discord_action"]) && [@[@"begin",@"check",@"cancel"] containsObject:body[@"discord_action"]]) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet || !self.runtimeURL) {
             replyHandler(nil,@"Discord setup is unavailable");return;
@@ -4660,7 +4660,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if([packet[@"id"] integerValue]!=self.canvasRequest)return; // Retired request, including Stop/Close.
     NSString *op=self.canvasOperation;
     self.canvasRequest=0;self.canvasOperation=nil;
-    BOOL unbound = [@[@"context", @"institutions", @"discord-begin", @"discord-check"] containsObject:op];
+    BOOL unbound = [@[@"context", @"institutions", @"discord-begin", @"discord-check", @"discord-cancel"] containsObject:op];
     id expectedOwner = unbound ? NSNull.null : (self.canvasOwner ?: NSNull.null);
     if(![packet[@"op"] isEqual:op] || ![packet[@"owner_generation"] isEqual:expectedOwner] ||
        !boolean(packet[@"ok"])){[self unavailable];return;}
@@ -4744,7 +4744,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 @"Gmail inbox request unavailable.";
             [self canvasSettled:message];return;
         }
-        if ([@[@"discord-begin",@"discord-check"] containsObject:op]) {
+        if ([@[@"discord-begin",@"discord-check",@"discord-cancel"] containsObject:op]) {
             [self canvasSettled:@"Discord setup is unavailable."];return;
         }
         if ([op hasPrefix:@"workspace-"] || ([op isEqual:@"context"] && self.workspaceAction)) {
@@ -4760,7 +4760,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     NSDictionary *result=packet[@"result"];
 #ifdef IMPERIUM_DISCORD_OAUTH
-    if ([@[@"discord-begin",@"discord-check"] containsObject:op]) {
+    if ([@[@"discord-begin",@"discord-check",@"discord-cancel"] containsObject:op]) {
         if (packet[@"reason"] != NSNull.null) { [self unavailable];return; }
         if (![result isKindOfClass:NSDictionary.class]) { [self unavailable];return; }
         NSString *phase = result[@"phase"];
@@ -4773,6 +4773,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 ![self openGmailAuthorization:url]) {
                 [self canvasSettled:@"Discord sign-in could not be opened."];return;
             }
+        } else if ([op isEqual:@"discord-cancel"]) {
+            if (!keys(result,@[@"phase"]) || ![phase isEqual:@"canceled"]) { [self unavailable];return; }
         } else if ([phase isEqual:@"authorized"]) {
             if (!keys(result,@[@"phase",@"user_id"]) ||
                 !canvasPattern(result[@"user_id"],@"\\A[1-9][0-9]{16,19}\\z",20)) { [self unavailable];return; }

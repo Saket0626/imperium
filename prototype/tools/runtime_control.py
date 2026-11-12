@@ -30,7 +30,7 @@ def canvas_request(request):
     if request.get('profile')!='owned-canvas-auth-request-v1':raise ValueError()
     op=request.get('op')
     base={'profile','id','command','op'}
-    if op in ('context', 'institutions', 'discord-begin', 'discord-check'):
+    if op in ('context', 'institutions', 'discord-begin', 'discord-check', 'discord-cancel'):
         if set(request)!=base:raise ValueError()
         return
     if op == 'choose-institution':
@@ -88,7 +88,7 @@ def serve(runtime, source, sink):
     def auth(request):
         try:
             try:
-                if request['op'] in ('discord-begin', 'discord-check'):
+                if request['op'] in ('discord-begin', 'discord-check', 'discord-cancel'):
                     result = runtime.discord_setup_request(request['op'])
                 elif request['op'] == 'institutions':
                     result = runtime.canvas_institutions()

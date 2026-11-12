@@ -331,6 +331,26 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['hidden'])
         self.assertEqual(result['status'], 'Discord account authorization verified.')
 
+    def test_discord_cancel_retires_pending_check(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   return {phase:request.discord_action==="begin" ? "awaiting-consent" : "canceled"};
+ }}}},"discord-test");
+ await p.get("setup-discord-connect").listeners.click();
+ const cancel=p.get("setup-discord-cancel");
+ const available=!cancel.hidden;
+ await cancel.listeners.click();
+ await p.run("window.onFocus()");
+ await p.get("setup-discord-check").listeners.click();
+ process.stdout.write(JSON.stringify({calls,available,hidden:cancel.hidden,status:p.get("setup-discord-status").textContent}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'cancel'])
+        self.assertTrue(result['available'])
+        self.assertTrue(result['hidden'])
+        self.assertIn('canceled on this Mac', result['status'])
+
     def test_discord_decline_retires_pending_check_and_allows_retry(self):
         result = self.run_script(r"""
  const calls=[];

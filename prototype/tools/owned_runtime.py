@@ -622,6 +622,11 @@ class OwnedRuntime:
                 raise ValueError('Discord publisher is unconfigured')
             from imperium.discord_install import begin_publisher_setup, retrieve_setup_receipt
 
+            if operation == 'discord-cancel':
+                with self._lock:
+                    self._require_discord_owner(generation)
+                    self._discord_attempt = None
+                return {'phase': 'canceled'}
             origin, app = publisher['origin'], publisher['application_id']
             if operation == 'discord-begin':
                 self._discord_attempt = None

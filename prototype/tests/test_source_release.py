@@ -126,6 +126,14 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'authorized', 'user_id': user})
             self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
         self.assertEqual(retrieve.call_count, 2)
+        with patch('imperium.discord_install.begin_publisher_setup',
+                   return_value={'receipt': receipt, 'authorization_url': 'https://discord.com/fixture'}):
+            runtime.discord_setup_request('discord-begin')
+        self.assertEqual(runtime.discord_setup_request('discord-cancel'), {'phase': 'canceled'})
+        with patch('imperium.discord_install.retrieve_setup_receipt') as redeem:
+            self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
+        redeem.assert_not_called()
+
         runtime.stop()
         with self.assertRaises(ValueError):
             runtime.discord_setup_request('discord-check')
