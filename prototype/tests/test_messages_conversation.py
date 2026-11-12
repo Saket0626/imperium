@@ -79,6 +79,18 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(len(self.submissions), 4)
         self.assertEqual(self.prompts, [])
 
+    def test_invalid_calendar_request_explains_error_without_inference(self):
+        initial = MessagesEvent(self.route, "initial", "Show my Google Calendar on 2030-12-31")
+        invalid = MessagesEvent(self.route, "invalid", "Show my Google Calendar on 2030-02-30")
+        self.assertEqual(self.worker.receive(initial), "accepted")
+        pending = self.worker.pending_calendar_request()
+        self.assertEqual(self.worker.receive(invalid), "accepted")
+        self.assertIn("That date is invalid", self.submissions[-1][2])
+        self.assertEqual(self.worker.pending_calendar_request(), pending)
+        self.assertEqual(self.worker.receive(invalid), "duplicate-accepted")
+        self.assertEqual(len(self.submissions), 2)
+        self.assertEqual(self.prompts, [])
+
     def test_cancel_professor_email_retires_claim_without_pausing_messages(self):
         def receive(identifier, text):
             return self.worker.receive(MessagesEvent(self.route, identifier, text))

@@ -781,8 +781,11 @@ class MessagesConversation:
                     date.fromisoformat(day)
                 except ValueError:
                     calendar = None
-                    if correction:
-                        calendar_feedback = "That date is invalid. The pending Calendar request stays as it was."
+                    calendar_feedback = (
+                        "That date is invalid. The pending Calendar request stays as it was."
+                        if pending is not None and pending[1] == grant else
+                        "That date is invalid. Send a valid date in YYYY-MM-DD format."
+                    )
             if calendar:
                 self._calendar_request = self._calendar_reply = None
             professor = _PROFESSOR_REQUEST.match(text) is not None
