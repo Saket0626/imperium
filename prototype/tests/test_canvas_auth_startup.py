@@ -811,12 +811,29 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         self.assertEqual(callback(setup, error='access_denied'), 400)
         self.assertEqual(channel.request('calendar-status')['phase'], 'consent-declined')
         self.assertEqual(channel.request('messages-calendar-request'), pending)
-        from tests.test_gmail_authorization import GoogleAuthorizationTests
+        from tests.test_gmail_authorization import GoogleAuthorizationTests, Response
         google = GoogleAuthorizationTests()
         google.setUp()
         calendar = app.auth_control._calendar
         google.token['scope'] = ' '.join(calendar._scopes)
-        calendar._connect = google.connect
+        reads = []
+
+        class CalendarConnection:
+            def request(self, method, path, body=None, headers=None):
+                reads.append((method, path))
+
+            def getresponse(self):
+                return Response(dict(kind='calendar#events', timeZone='UTC', items=[]))
+
+            def close(self):
+                pass
+
+        def connect(host, *, timeout):
+            if host == 'www.googleapis.com':
+                return CalendarConnection()
+            return google.connect(host, timeout=timeout)
+
+        calendar._connect = connect
         generation = channel.request('calendar-status')['generation']
         setup = channel.request('calendar-begin', generation=generation, human_confirmed=True)
         self.assertEqual(callback(setup, code='synthetic'), 200)
@@ -824,6 +841,19 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         self.assertEqual(channel.request('messages-calendar-request'), pending)
         self.assertEqual([call[0] for call in google.calls],
                          ['oauth2.googleapis.com', 'openidconnect.googleapis.com'])
+        read = dict(generation=setup['generation'], human_confirmed=True,
+                    messages_calendar_token=pending['token'], messages_calendar_zone='UTC',
+                    start='2030-12-03T00:00:00Z', end='2030-12-04T00:00:00Z')
+        with self.assertRaises(CanvasControlFault):
+            channel.request('calendar-read-primary', **dict(read, end='2030-12-03T23:00:00Z'))
+        self.assertEqual(reads, [])
+        result = channel.request('calendar-read-primary', **read)
+        self.assertEqual(result['candidates'], [])
+        (method, path), = reads
+        self.assertEqual(method, 'GET')
+        bounds = parse_qs(urlsplit(path).query)
+        self.assertEqual(bounds['timeMin'], [read['start']])
+        self.assertEqual(bounds['timeMax'], [read['end']])
         self.assertEqual(replies, [
             'Open Imperium to review this Google Calendar read. Calendar details stay in the local review.',
         ])
