@@ -27,7 +27,7 @@ class PairedApplication:
                  inference_assets=None, inference_manifest=None, *, auth_socket=None, auth_epoch=None, canvas_client=None,
                  gmail_client_id=None, protected_lease=None, gmail_protected_lease=None, calendar_client_id=None,
                  inbox_client_id=None, pdf_socket=None, texting_channel=None, messages_origin_current=None,
-                 messages_professor_claim=None):
+                 messages_professor_claim=None, messages_professor_outcome=None):
         self.publication = self.service = self.server = self.auth_control = None
         self.auth_cleanup = None
         self._unadopted_auth_socket = None
@@ -51,6 +51,9 @@ class PairedApplication:
             raise RuntimeFault('native-auth-configuration')
         if messages_professor_claim is not None and (messages_origin_current is None
                                                      or not callable(messages_professor_claim)):
+            raise RuntimeFault('native-auth-configuration')
+        if messages_professor_outcome is not None and (messages_origin_current is None
+                                                       or not callable(messages_professor_outcome)):
             raise RuntimeFault('native-auth-configuration')
         server_options = dict(inference)
         if texting_channel is not None:
@@ -88,7 +91,7 @@ class PairedApplication:
                     gmail_protected_lease=gmail_protected_lease, calendar_client_id=calendar_client_id,
                     inbox_client_id=inbox_client_id, pdf_lease=self._pdf_lease, planning_agent=self.server.agent,
                     texting_channel=texting_channel, messages_origin_current=messages_origin_current,
-                    messages_professor_claim=messages_professor_claim)
+                    messages_professor_claim=messages_professor_claim, messages_professor_outcome=messages_professor_outcome)
                 self._unadopted_auth_socket = None
                 self.server.canvas_auth = self.auth_control._auth
                 self.server.canvas_assignment_store = self.auth_control._assignment_store
@@ -2146,7 +2149,7 @@ class CanvasAuthControlService:
                  _auth_factory=CanvasPublicAuthorization, _gmail_factory=None, protected_lease=None,
                  gmail_protected_lease=None, calendar_client_id=None, _calendar_factory=None, inbox_client_id=None, _inbox_factory=None,
                  pdf_lease=None, planning_agent=None, texting_channel=None, messages_origin_current=None,
-                 messages_professor_claim=None):
+                 messages_professor_claim=None, messages_professor_outcome=None):
         _control_socket(sock,epoch,client, gmail_only=gmail_client_id is not None or calendar_client_id is not None or inbox_client_id is not None or texting_channel is not None)
         self._socket,self._epoch,self._client = sock,epoch,client
         self._pdf_lease=pdf_lease
@@ -2198,6 +2201,7 @@ class CanvasAuthControlService:
         self._texting_channel = texting_channel
         self._messages_origin_current = messages_origin_current
         self._messages_professor_claim = messages_professor_claim
+        self._messages_professor_outcome = messages_professor_outcome
         self._sms_review = None
         self._tutor_pending = None
         self._tutor_seen = set()
@@ -2782,7 +2786,12 @@ class CanvasAuthControlService:
                 packet['receipt'] = result.receipt.message_id
             return packet
 
-        return service.prepare(source_current=source_current, **request['draft'])
+        outcome = None
+        if 'messages_origin' in request and self._messages_professor_outcome is not None:
+            def outcome(status):
+                if not self._stop.is_set() and not self._auth_quiesced and self._professor_origin_current(request):
+                    self._messages_professor_outcome(request['messages_origin'], status)
+        return service.prepare(source_current=source_current, on_outcome=outcome, **request['draft'])
 
     def _professor_origin_current(self, request):
         if 'messages_origin' in request:

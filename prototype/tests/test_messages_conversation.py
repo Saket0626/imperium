@@ -116,6 +116,22 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertFalse(self.worker.professor_origin_current(review.token))
         self.assertTrue(self.worker.professor_origin_current(new_review.token))
 
+    def test_professor_outcome_uses_exact_route_and_never_replays_uncertain_reply(self):
+        event = MessagesEvent(self.route, "professor-outcome", "Email my professor.")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        review = self.worker.claim_professor_review(self.route, event.identifier)
+        self.assertEqual(self.worker.publish_professor_outcome("wrong", "gmail-accepted"), "refused")
+        self.assertEqual(self.worker.publish_professor_outcome(review.token, "delivered"), "refused")
+        self.accepted = False
+        self.assertEqual(self.worker.publish_professor_outcome(review.token, "gmail-accepted"), "outcome-unknown")
+        self.assertEqual(self.worker.publish_professor_outcome(review.token, "gmail-accepted"), "duplicate")
+        self.assertEqual(self.make_worker().publish_professor_outcome(review.token, "gmail-accepted"), "refused")
+        self.assertEqual(len(self.submissions), 2)
+        route, dispatch, wording = self.submissions[-1]
+        self.assertEqual(route, self.route)
+        self.assertNotEqual(dispatch, event.identifier)
+        self.assertEqual(wording, "Gmail accepted the approved email. Delivery has not been confirmed.")
+
     def test_new_professor_request_retires_prior_claim_even_if_reply_is_uncertain(self):
         first = MessagesEvent(self.route, "first", "Draft an email to my professor.")
         self.assertEqual(self.worker.receive(first), "accepted")

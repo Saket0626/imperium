@@ -558,7 +558,7 @@ class GmailReviewedSend:
         except Exception:
             raise GmailAuthorizationFault('gmail-outcome-unavailable') from None
 
-    def prepare(self, *, recipient, subject, body, source_current):
+    def prepare(self, *, recipient, subject, body, source_current, on_outcome=None):
         """Trusted caller supplies the recipient from the active native source review."""
         with self._lock:
             self._pending = None
@@ -588,7 +588,7 @@ class GmailReviewedSend:
             with self._lock:
                 if generation != self._generation or self._authorization.status() != account:
                     raise ValueError()
-                self._pending = (review, account, source_current, self._clock() + 180)
+                self._pending = (review, account, source_current, self._clock() + 180, on_outcome)
                 self._review_id = review['review_id']
             return dict(review)
         except Exception:
@@ -624,7 +624,7 @@ class GmailReviewedSend:
                 generation = self._generation
             if not confirmed or reviewed != pending[0]:
                 raise ValueError()
-            review, account, source_current, deadline = pending
+            review, account, source_current, deadline, on_outcome = pending
             if (self._clock() >= deadline or source_current() is not True
                     or self._authorization.status() != account):
                 raise GmailReviewPreDispatchFault('gmail-review-no-longer-current')
@@ -646,8 +646,14 @@ class GmailReviewedSend:
         except Exception:
             pass
         else:
-            return EmailSend(self._journal_path, provider)._submit_message(
+            result = EmailSend(self._journal_path, provider)._submit_message(
                 fingerprint, message, report_previous_acceptance=True, sender_scope=self._activity_scope(account))
+            if on_outcome is not None:
+                try:
+                    on_outcome(result.status)
+                except Exception:
+                    pass
+            return result
         raise GmailAuthorizationFault('gmail-review-unavailable')
 
 

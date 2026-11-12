@@ -17,6 +17,12 @@ from .companion import Companion
 
 
 _ID = re.compile(r"[A-Za-z0-9_.:-]{1,160}")
+_PROFESSOR_OUTCOME_TEXT = {
+    "gmail-accepted": "Gmail accepted the approved email. Delivery has not been confirmed.",
+    "gmail-already-accepted": "Gmail previously accepted this exact email. It was not sent again.",
+    "gmail-refused": "Gmail refused the approved email.",
+    "outcome-unknown": "The Gmail outcome is uncertain. Check Sent before trying again.",
+}
 _PROFESSOR_REQUEST = re.compile(
     r"^(?:(?:please|(?:can|could|would|will) you(?: please)?)\s+)?"
     r"(?:(?:email|send (?:an )?email to|(?:draft|write) (?:an )?email (?:to|for)) "
@@ -105,6 +111,12 @@ class MessagesConversation:
             if "disposition" not in columns:
                 db.execute("ALTER TABLE messages_receipts ADD COLUMN "
                            "disposition TEXT NOT NULL DEFAULT 'outcome-unknown'")
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS messages_professor_outcomes (
+                    route TEXT NOT NULL, event TEXT NOT NULL,
+                    PRIMARY KEY (route, event)
+                )
+            """)
 
     @staticmethod
     def _digest(value):
@@ -156,6 +168,37 @@ class MessagesConversation:
                 self._retire_professor_review()
                 return False
             return True
+
+    def publish_professor_outcome(self, token, status):
+        """Submit at most one status-only reply for this admitted request."""
+        reply = _PROFESSOR_OUTCOME_TEXT.get(status) if type(status) is str else None
+        if reply is None:
+            return "refused"
+        with self._turn:
+            pending = self._professor_review
+            if pending is None or type(token) is not str or token != self._professor_token:
+                return "refused"
+            event, grant = pending
+            if self._current_grant() != grant:
+                self._retire_professor_review()
+                return "refused"
+            try:
+                with closing(sqlite3.connect(self._database)) as db, db:
+                    cursor = db.execute("INSERT OR IGNORE INTO messages_professor_outcomes VALUES (?, ?)",
+                                        (self._route_key, event.identifier))
+                    if not cursor.rowcount:
+                        return "duplicate"
+            except sqlite3.Error:
+                return "receipt-unavailable"
+            if self._current_grant() != grant:
+                self._retire_professor_review()
+                return "refused"
+            dispatch_id = "professor-outcome:" + self._digest(event.identifier)
+            try:
+                accepted = self._submit(self._route, grant, dispatch_id, reply)
+            except Exception:
+                accepted = None
+            return "accepted" if accepted is True else "outcome-unknown"
 
     def claim_professor_review(self, route, identifier):
         """Claim a single local review. The returned check fences later source reads."""

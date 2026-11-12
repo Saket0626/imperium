@@ -170,7 +170,7 @@ Ordinary requests, replies, and follow-ups take place in an Apple Messages conve
 - [~] Bind the approved conversation to the correct user, assistant identity, and local workspace.
 - [ ] Receive authorized Messages events with deduplication, consent enforcement, and opt-out.
 - [~] Route ordinary requests through the existing assistant and present any required action approval at the appropriate boundary.
-- [ ] Return replies to the originating Apple Messages conversation and verify the exact destination and delivery outcome.
+- [~] Return replies to the originating Apple Messages conversation and verify the exact destination and delivery outcome.
 - [ ] Verify the complete Apple Messages workflow with an authorized test identity, including restart and refusal cases.
 
 Local professor-email review has synthetic integration evidence. The exact Messages request reached the existing native Canvas and Gmail approvals. The approved case produced one synthetic Gmail submission. Decline and revocation produced none. Live Apple Messages ingress and delivery remain open.

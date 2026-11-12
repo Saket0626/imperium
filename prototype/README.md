@@ -25,6 +25,11 @@ The private controller accepts the claimed handoff token when configured
 with a trusted in-process checker. The checker ties later Canvas reads and
 Gmail approval to the current Messages grant. The token is separate from
 carrier SMS provenance and grants no additional source or send permissions.
+When an outcome callback is configured, an approved Gmail attempt can return
+a status-only reply to its originating Messages conversation. The worker
+rechecks the grant, reserves one outcome per request, and suppresses retry
+after uncertain submission. Gmail acceptance and Messages delivery are
+separate observations.
 
 Live Apple Messages transport and action approvals are pending. A
 sender-filtered Shortcuts automation on an explicitly configured Apple device
