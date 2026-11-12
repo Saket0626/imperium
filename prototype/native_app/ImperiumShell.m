@@ -5824,6 +5824,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
 - (void)webView:(WKWebView *)view decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))handler {
     NSURL *wanted=action.request.URL,*base=[NSURL URLWithString:self.runtimeURL];
     BOOL same=view==self.chat && base && [wanted.scheme isEqual:base.scheme] && [wanted.host isEqual:base.host] && [wanted.port isEqual:base.port] && !wanted.user && !wanted.password;
+    if (!same && view == self.chat && base && action.navigationType == WKNavigationTypeLinkActivated &&
+        action.sourceFrame.mainFrame &&
+        [action.sourceFrame.securityOrigin.protocol isEqual:base.scheme] &&
+        [action.sourceFrame.securityOrigin.host isEqual:base.host] &&
+        action.sourceFrame.securityOrigin.port == base.port.integerValue &&
+        canvasPattern(wanted.absoluteString,
+            @"\\Ahttps://discord[.]com/oauth2/authorize[?]client_id=[1-9][0-9]{16,19}&integration_type=1&scope=applications[.]commands\\z",
+            140)) {
+        [NSWorkspace.sharedWorkspace openURL:wanted];
+    }
     handler(same?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 @end

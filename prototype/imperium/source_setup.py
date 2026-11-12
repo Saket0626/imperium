@@ -67,7 +67,7 @@ def review_workspace_publisher(value):
 
 
 def build_source_bundle(destination, config_directory, source_origin, public_der=None, *, prototype=None, payload_hashes=None,
-                        inference_assets=None, inference_manifest=None, canvas_client=None,gmail_client_id=None,protected_canvas=False,calendar_client_id=None,inbox_client_id=None,canvas_catalog=None,pdf_channel=False,sms_pilot_sha256=None, workspace_publisher=None):
+                        inference_assets=None, inference_manifest=None, canvas_client=None,gmail_client_id=None,protected_canvas=False,calendar_client_id=None,inbox_client_id=None,canvas_catalog=None,pdf_channel=False,sms_pilot_sha256=None, workspace_publisher=None, discord_application_id=None):
     if sms_pilot_sha256 is not None and (type(sms_pilot_sha256) is not str
                                          or not re.fullmatch('[a-f0-9]{64}', sms_pilot_sha256)):
         raise RuntimeFault('sms-pilot-release-pin')
@@ -89,6 +89,9 @@ def build_source_bundle(destination, config_directory, source_origin, public_der
     if calendar_client_id is not None:
         from .google_calendar import GoogleCalendarAuthorization
         GoogleCalendarAuthorization(calendar_client_id)
+    if discord_application_id is not None:
+        from .discord_install import user_install_url
+        user_install_url(discord_application_id)
     if workspace_publisher is not None:
         workspace_publisher = review_workspace_publisher(workspace_publisher)
         if any(value is not None for value in (gmail_client_id,
@@ -173,11 +176,13 @@ def build_source_bundle(destination, config_directory, source_origin, public_der
                       ' if "--owned-sms-fd" in sys.argv else None') if sms_enabled else ''
         workspace_launch = (',workspace_publisher=' + repr(workspace_publisher)
                             if workspace_publisher is not None else '')
+        discord_launch = (',discord_application_id=' + repr(discord_application_id)
+                          if discord_application_id is not None else '')
         server_code = native_setup._boot(metadata['source_sha256'],
             ' from imperium.native_web import main,owned_start_arguments\n from imperium.canvas_connection_setup import CanvasPublicClient\n publisher='+publisher+'\n'+
             ' result=main(["--state",sys.argv[1],"--extension-id",' +
             repr(metadata['extension_id']) + ',"--config-directory",' + repr(str(Path(config_directory))) +
-            ',"--source-origin",' + repr(origin) + ']+'+repr(inference_args)+'+owned_start_arguments(sys.argv,'+repr(account_control or sms_enabled)+',protected_enabled='+repr(protected_canvas)+',pdf_enabled='+repr(pdf_channel)+',sms_enabled='+repr(sms_enabled)+'),publisher_client=publisher,gmail_client_id='+repr(gmail_client_id)+',protected_enabled='+repr(protected_canvas)+',calendar_client_id='+repr(calendar_client_id)+',inbox_client_id='+repr(inbox_client_id)+',canvas_catalog='+catalog_arg+',pdf_enabled='+repr(pdf_channel)+sms_launch+workspace_launch+')', source, payload_hashes)
+            ',"--source-origin",' + repr(origin) + ']+'+repr(inference_args)+'+owned_start_arguments(sys.argv,'+repr(account_control or sms_enabled)+',protected_enabled='+repr(protected_canvas)+',pdf_enabled='+repr(pdf_channel)+',sms_enabled='+repr(sms_enabled)+'),publisher_client=publisher,gmail_client_id='+repr(gmail_client_id)+',protected_enabled='+repr(protected_canvas)+',calendar_client_id='+repr(calendar_client_id)+',inbox_client_id='+repr(inbox_client_id)+',canvas_catalog='+catalog_arg+',pdf_enabled='+repr(pdf_channel)+sms_launch+workspace_launch+discord_launch+')', source, payload_hashes)
         wrapper=native_setup._wrapper(server_code)
         modes='[ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = "--owned-readiness" ]; }'
         if account_control:

@@ -59,7 +59,7 @@ def reviewed_planning_inputs(payload):
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('ascii')).hexdigest()
 
 
-def build_source_release(destination,config_directory,source_origin,public_der=None,*,inference_assets=None,canvas_client=None,gmail_client_id=None,protected_canvas=False,calendar_client_id=None,inbox_client_id=None,canvas_catalog=None,pdf_channel=False,sms_pilot_sha256=None,reviewed_planning_catalog=None, workspace_publisher=None):
+def build_source_release(destination,config_directory,source_origin,public_der=None,*,inference_assets=None,canvas_client=None,gmail_client_id=None,protected_canvas=False,calendar_client_id=None,inbox_client_id=None,canvas_catalog=None,pdf_channel=False,sms_pilot_sha256=None,reviewed_planning_catalog=None, workspace_publisher=None, discord_application_id=None):
     if sms_pilot_sha256 is not None and (type(sms_pilot_sha256) is not str
                                          or not re.fullmatch('[a-f0-9]{64}', sms_pilot_sha256)):
         raise RuntimeFault('sms-pilot-release-pin')
@@ -91,6 +91,9 @@ def build_source_release(destination,config_directory,source_origin,public_der=N
     if gmail_client_id is not None:
         from .gmail_authorization import GmailAuthorization
         GmailAuthorization(gmail_client_id)
+    if discord_application_id is not None:
+        from .discord_install import user_install_url
+        user_install_url(discord_application_id)
     if workspace_publisher is not None:
         workspace_publisher = source_setup.review_workspace_publisher(workspace_publisher)
         if any(value is not None for value in (gmail_client_id,
@@ -119,6 +122,8 @@ def build_source_release(destination,config_directory,source_origin,public_der=N
             python_files += (SYLLABUS_FILE_PYTHON,)
         if pdf_channel and file_scope_enabled and download_scope_enabled:
             python_files += (DOWNLOAD_PYTHON_FILE,)
+        if discord_application_id is not None:
+            python_files += ('discord_install.py',)
         present = {path.name for path in (source/'imperium').glob('*.py')}
         if not set(python_files) <= present <= set(PYTHON_FILES) | {CALENDAR_PYTHON_FILE, INBOX_PYTHON_FILE, CATALOG_PYTHON_FILE, SYLLABUS_FILE_PYTHON, DOWNLOAD_PYTHON_FILE, MESSAGES_WORKER_FILE, LEAD_CALLS_FILE, LEAD_DECISIONS_FILE, VOICE_CALLS_FILE, 'discord_install.py'}:
             raise ValueError()
@@ -153,7 +158,7 @@ def build_source_release(destination,config_directory,source_origin,public_der=N
         if reviewed_planning_catalog is not None:
             _write(root/REVIEWED_PLANNING_CATALOG,reviewed_planning_catalog)
         metadata=source_setup.build_source_bundle(root/'bundle',config,source_origin,public_der,
-            prototype=payload,payload_hashes=pins,inference_assets=inference_assets,inference_manifest=inference_manifest,canvas_client=canvas_client,gmail_client_id=gmail_client_id,protected_canvas=protected_canvas,calendar_client_id=calendar_client_id,inbox_client_id=inbox_client_id,canvas_catalog=canvas_catalog,pdf_channel=pdf_channel,sms_pilot_sha256=sms_pilot_sha256,workspace_publisher=workspace_publisher)
+            prototype=payload,payload_hashes=pins,inference_assets=inference_assets,inference_manifest=inference_manifest,canvas_client=canvas_client,gmail_client_id=gmail_client_id,protected_canvas=protected_canvas,calendar_client_id=calendar_client_id,inbox_client_id=inbox_client_id,canvas_catalog=canvas_catalog,pdf_channel=pdf_channel,sms_pilot_sha256=sms_pilot_sha256,workspace_publisher=workspace_publisher,discord_application_id=discord_application_id)
         text='# Independent selected-text release — UNINSTALLED\n\npayload/ contains only explicit Python, UI, synthetic fixtures and extension\nassets. bundle/ contains the generated fixed-origin extension/host launchers.\nThe launchers validate the complete payload file/directory set and byte hashes\nbefore importing code, and require the bounded closed release.json completion\nrecord to match the pinned payload. Later development-tree edits do not update this snapshot.\nChanges to the payload require a fresh reviewed release. Keep this absolute path;\nthis release is not relocatable. Same-user path/content changes remain possible;\nhashes are checks, not OS containment or immutable storage. No physical erasure.\n\nNo runtime, account, permission, registration or Chrome installation was started.\nReview release.json and bundle/CHECKSUMS.json independently. Read bundle/README.md\nfor the broader activeTab permission, explicit local consent/Use and limits.\nShared native host registration requires deliberate separately approved reversible\nreplacement of the known original, not silent overwrite or coexistence.\n'
         source_setup._replace(root/'README.md',text)
         files={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest()

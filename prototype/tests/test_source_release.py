@@ -60,6 +60,30 @@ class ReleaseTests(unittest.TestCase):
                 with patch.object(native_setup,'PYTHON',exe):manifest=self.build()
                 self.assertNotIn('imperium/voice_calls.py', manifest['payload_sha256'])
                 self.run_server()
+    def test_discord_setup_uses_only_the_configured_application(self):
+        application_id = '123456789012345678'
+        record = source_release.build_source_release(self.release, self.config, ORIGIN, self.key,
+                                                     discord_application_id=application_id)
+        self.assertIn('imperium/discord_install.py', record['payload_sha256'])
+        with subprocess.Popen([str(self.release/'bundle/start-imperium'), str(self.root/'state')],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            try:
+                self.assertTrue(select.select([process.stdout], [], [], 8)[0])
+                url = process.stdout.readline().decode().strip()
+                self.assertRegex(url, r'^http://127[.]0[.]0[.]1:[0-9]+/$')
+                connection = http.client.HTTPConnection('127.0.0.1', int(url.rsplit(':', 1)[1][:-1]), timeout=3)
+                try:
+                    connection.request('GET', '/')
+                    page = connection.getresponse().read().decode()
+                    self.assertIn('href="https://discord.com/oauth2/authorize?client_id='
+                                  + application_id + '&amp;integration_type=1&amp;scope=applications.commands"', page)
+                    self.assertIn('<section  aria-labelledby="setup-discord-heading">', page)
+                finally:
+                    connection.close()
+            finally:
+                process.terminate()
+                process.communicate(timeout=8)
+
     def test_later_development_edits_do_not_change_or_break_snapshot(self):
         source=self.copied_source()
         with patch.object(native_setup,'PROTOTYPE',source):v=self.build()

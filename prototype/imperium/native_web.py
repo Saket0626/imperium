@@ -31,7 +31,7 @@ class PairedApplication:
                  inbox_client_id=None, pdf_socket=None, texting_channel=None, messages_origin_current=None,
                  messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None,
                  messages_conversation=None, messages_route=None, messages_factory=None, messages_professor_release=None,
-                 voice_handoff=None, messages_attach=None, workspace_authorization=None):
+                 voice_handoff=None, messages_attach=None, workspace_authorization=None, discord_application_id=None):
         self.publication = self.service = self.server = self.auth_control = None
         self.auth_cleanup = None
         self._unadopted_auth_socket = None
@@ -165,6 +165,9 @@ class PairedApplication:
                     messages_professor_claim = messages_conversation.claim_pending_professor_review
                     messages_professor_release = messages_conversation.release_professor_claim
                     messages_professor_outcome = messages_conversation.publish_professor_outcome
+            if discord_application_id is not None:
+                from .discord_install import user_install_url
+                self.server.discord_install_url = user_install_url(discord_application_id)
             self.server.native_text_replies = texting_channel is not None
             self.server.native_canvas_options = readiness_key is not None or canvas_client is not None
             self.server.canvas_publisher_client = canvas_client
@@ -262,7 +265,7 @@ class PairedApplication:
 
 
 def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_enabled=False, calendar_client_id=None, inbox_client_id=None, canvas_catalog=None, pdf_enabled=False, texting_factory=None, sms_pilot_sha256=None,
-         messages_factory=None, messages_route=None, messages_attach=None, workspace_publisher=None):
+         messages_factory=None, messages_route=None, messages_attach=None, workspace_publisher=None, discord_application_id=None):
     parser = argparse.ArgumentParser(description='Explicit local paired navigation server; no Chrome setup')
     parser.add_argument('--state', required=True)
     parser.add_argument('--extension-id', required=True)
@@ -387,6 +390,8 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
                 raise ValueError('pdf descriptor')
             pdf_socket=socket.socket(fileno=args.owned_pdf_fd)
             options['pdf_socket']=pdf_socket
+        if discord_application_id is not None:
+            options['discord_application_id'] = discord_application_id
         app = PairedApplication(args.state, args.port, args.extension_id, args.config_directory, **options)
         pdf_socket = None  # PairedApplication owns an explicitly admitted private mailbox
         auth_socket = None  # PairedApplication now owns the validated endpoint
