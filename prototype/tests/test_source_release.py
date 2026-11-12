@@ -213,6 +213,46 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(result['installation_performed'])
         self.assertFalse(state.exists())
 
+        command = ['/usr/bin/python3', '-I', '-S', '-B', str(resources / 'bootstrap.py'),
+                   result['review_sha256'], result['completion_sha256']]
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env={}, cwd='/') as controller:
+            def receive():
+                self.assertTrue(select.select([controller.stdout], [], [], 10)[0])
+                return json.loads(controller.stdout.readline())
+
+            def send(packet, prefix=b''):
+                controller.stdin.write(prefix + json.dumps(packet).encode() + b'\n')
+                controller.stdin.flush()
+                return receive()
+
+            try:
+                self.assertEqual(receive()['status']['phase'], 'stopped')
+                started = send({'id': 1, 'command': 'start'})
+                self.assertTrue(started['ok'], started)
+                target = started['status']['url']
+                from urllib.parse import urlsplit
+
+                url = urlsplit(target)
+                from contextlib import closing
+
+                with closing(http.client.HTTPConnection(url.hostname, url.port, timeout=3)) as connection:
+                    connection.request('GET', '/')
+                    page = connection.getresponse().read()
+                    self.assertIn(b'content="canvas google-workspace"', page)
+                    self.assertIn(b'name="imperium-discord-oauth" content="available"', page)
+                discord = send({'id': 2, 'command': 'canvas-auth', 'op': 'discord-check',
+                                'profile': 'owned-canvas-auth-request-v1'}, b'@cvauth ')
+                self.assertTrue(discord['ok'], discord)
+                self.assertEqual(discord['result'], {'phase': 'disconnected'})
+                self.assertEqual(send({'id': 3, 'command': 'stop'})['status']['phase'], 'stopped')
+                controller.stdin.close()
+                self.assertEqual(controller.wait(timeout=10), 0)
+            finally:
+                if controller.poll() is None:
+                    controller.kill()
+                    controller.wait(timeout=5)
+
     def test_later_development_edits_do_not_change_or_break_snapshot(self):
         source=self.copied_source()
         with patch.object(native_setup,'PROTOTYPE',source):v=self.build()
