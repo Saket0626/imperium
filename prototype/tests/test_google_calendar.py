@@ -66,6 +66,38 @@ class GoogleCalendarTests(unittest.TestCase):
                            generation=begin['generation'])
         return begin['generation']
 
+    def test_workspace_calendar_read_uses_only_the_granted_current_purpose(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
+        from imperium.google_calendar import GoogleCalendarFault
+
+        for scope, allowed in ((SEND_SCOPE, False), (OWNED_EVENT_SCOPE, True)):
+            with self.subTest(scope=scope):
+                auth = GoogleWorkspaceAuthorization(CLIENT, purposes=('gmail-send', 'calendar-read'),
+                                                    connect=self.connect)
+                self.google.token['scope'] = ' '.join((*SCOPES[:2], scope))
+                start = auth.begin(43123, human_confirmed=True)
+                query = parse_qs(urlsplit(start['authorization_url']).query)
+                status = auth.complete(query['redirect_uri'][0] + '?' + urlencode(
+                    dict(state=query['state'][0], code='synthetic')), generation=start['generation'])
+
+                def read(admitted):
+                    return auth.read_calendar(START, END, generation=status['generation'],
+                                              subject=status['subject'], admitted=admitted)
+
+                before = len(self.calls)
+                with self.assertRaises(GoogleCalendarFault):
+                    read(lambda *_: False)
+                self.assertEqual(len(self.calls), before)
+                if allowed:
+                    self.assertEqual(read(lambda *_: True)['candidates'][0]['title'], 'Office hours')
+                else:
+                    with self.assertRaises(GoogleCalendarFault):
+                        read(lambda *_: True)
+                auth.disconnect()
+                with self.assertRaises(GoogleCalendarFault):
+                    read(lambda *_: True)
+                self.assertEqual(len(self.calls), before + int(allowed))
+
     def test_separate_consent_and_bounded_primary_read(self):
         self.assertEqual(self.channel.request('gmail-status')['phase'], 'unconfigured')
         with self.assertRaises(CanvasControlFault):

@@ -361,7 +361,7 @@ class _GoogleDesktopAuthorization:
         if (identity.get('sub') != subject or identity.get('email') != email
                 or identity.get('email_verified') is not True or current() is not True):
             raise ValueError()
-        return _Account(subject, email, access, refresh, started + expires)
+        return _Account(subject, email, access, refresh, started + expires, frozenset(scopes.split()))
 
 class GoogleWorkspaceAuthorization(_GoogleDesktopAuthorization):
     """A single consent session for explicitly selected, independently granted purposes."""
@@ -385,6 +385,12 @@ class GoogleWorkspaceAuthorization(_GoogleDesktopAuthorization):
         self._scopes = ('openid', EMAIL_SCOPE, *self._purpose_scopes.values())
         self._expected_subject = expected_subject
         super().__init__(client_id, **options)
+
+    def read_calendar(self, start, end, *, generation, subject, admitted, busy_only=False):
+        from .google_calendar import _read_primary
+
+        return _read_primary(self, start, end, generation=generation, subject=subject,
+                             admitted=admitted, busy_only=busy_only)
 
     def _accept_scopes(self, granted):
         return ({'openid', EMAIL_SCOPE} < granted <= frozenset(self._scopes))

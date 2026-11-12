@@ -143,36 +143,42 @@ class GoogleCalendarAuthorization(_GoogleDesktopAuthorization):
     _label = 'Google Calendar'
 
     def read_primary(self, start, end, *, generation, subject, admitted, busy_only=False):
-        """Fetch one explicitly admitted window for the current verified principal."""
-        def current():
-            with self._lock:
-                return (self._generation == generation and self._account is account
-                        and self._clock() < account.expires_at)
+        return _read_primary(self, start, end, generation=generation, subject=subject,
+                             admitted=admitted, busy_only=busy_only)
 
+
+def _read_primary(authorization, start, end, *, generation, subject, admitted, busy_only=False):
+    """Fetch one explicitly admitted window for the current verified principal."""
+    def current():
+        with authorization._lock:
+            return (authorization._generation == generation and authorization._account is account
+                    and authorization._clock() < account.expires_at)
+
+    try:
+        route = primary_events_route(start, end, busy_only=busy_only)
+        with authorization._lock:
+            account = authorization._account
+            if (type(generation) is not int or generation != authorization._generation or account is None
+                    or OWNED_EVENT_SCOPE not in account.granted_scopes
+                    or subject != account.subject or authorization._clock() >= account.expires_at):
+                raise ValueError()
+        if admitted(generation, subject, start, end) is not True or not current():
+            raise ValueError()
         try:
-            route = primary_events_route(start, end, busy_only=busy_only)
-            with self._lock:
-                account = self._account
-                if (type(generation) is not int or generation != self._generation or account is None
-                        or subject != account.subject or self._clock() >= account.expires_at):
-                    raise ValueError()
-            if admitted(generation, subject, start, end) is not True or not current():
-                raise ValueError()
-            try:
-                payload = _json_request(self._connect, 'www.googleapis.com', 'GET', route,
-                                        headers={'Authorization': 'Bearer ' + account.access_token})
-            except _GoogleHttpUnauthorized:
-                with self._lock:
-                    if self._generation == generation and self._account is account:
-                        self._generation += 1
-                        self._account = None
-                raise
-            result = primary_event_candidates(payload, start, end, busy_only=busy_only)
-            if admitted(generation, subject, start, end) is not True or not current():
-                raise ValueError()
-            return result
-        except Exception:
-            raise GoogleCalendarFault('google-calendar-read-unavailable') from None
+            payload = _json_request(authorization._connect, 'www.googleapis.com', 'GET', route,
+                                    headers={'Authorization': 'Bearer ' + account.access_token})
+        except _GoogleHttpUnauthorized:
+            with authorization._lock:
+                if authorization._generation == generation and authorization._account is account:
+                    authorization._generation += 1
+                    authorization._account = None
+            raise
+        result = primary_event_candidates(payload, start, end, busy_only=busy_only)
+        if admitted(generation, subject, start, end) is not True or not current():
+            raise ValueError()
+        return result
+    except Exception:
+        raise GoogleCalendarFault('google-calendar-read-unavailable') from None
 
 
 class GoogleCalendarLoopback(_GoogleLoopback):
