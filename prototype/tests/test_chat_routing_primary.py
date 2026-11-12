@@ -643,4 +643,44 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(cleared['calls'], cleared['before'] + [{'cancel': True}])
 
 
+    def test_first_gmail_inbox_preview_distinguishes_setup_empty_and_partial(self):
+        result = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["disconnected","stale","empty","partial"]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     if(request.inbox_action==="connect")return {profile:"inbox-connection-status-v1",
+       phase:"awaiting-consent",message:"Finish inbox sign-in in your browser."};
+     if(mode==="disconnected" || mode==="stale")return {profile:"inbox-connection-status-v1",
+       phase:"disconnected",message:"Gmail inbox is disconnected."};
+     return {profile:"gmail-inbox-header-preview-v1",rows:[],account_label:"reader@example.test",
+       usable_complete:mode==="empty"};
+   }}}},"gmail gmail-inbox");
+   p.get("chat-text").value="Preview my Gmail inbox";
+   await p.run("sendChat({preventDefault(){}})");
+   const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const connect=walk(transcript).find(n=>n.textContent==="Connect Gmail inbox" && n.listeners.click);
+   const before=calls.slice();
+   if(mode==="stale")await p.run('gmailInboxFromChat("status")');
+   if(connect)await connect.listeners.click();
+   rows.push({before,calls,text:transcript.textContent,connect:Boolean(connect)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        disconnected, stale, empty, partial = result
+        for row in result:
+            self.assertEqual(row['before'], [{'inbox_action': 'read'}])
+        self.assertEqual(disconnected['calls'], [
+            {'inbox_action': 'read'}, {'inbox_action': 'connect'},
+        ])
+        self.assertEqual(stale['calls'], [{'inbox_action': 'read'}, {'inbox_action': 'status'}])
+        self.assertTrue(disconnected['connect'])
+        self.assertNotIn('No headers', disconnected['text'])
+        self.assertFalse(empty['connect'])
+        self.assertIn('No headers were returned.', empty['text'])
+        self.assertFalse(partial['connect'])
+        self.assertIn('No headers were returned on this partial page.', partial['text'])
+
+
 if __name__=='__main__':unittest.main()

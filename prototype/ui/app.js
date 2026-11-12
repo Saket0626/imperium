@@ -2516,11 +2516,14 @@ function gmailInboxReadIntent(text) {
   return /^(?:preview (?:my )?gmail inbox|show my gmail inbox)[.!?]*$/i.test(text.trim());
 }
 
+let gmailInboxRevision = 0;
+
 async function gmailInboxFromChat(action, status = null, requestedLabel = null, isOpen = () => true) {
   const bridge = canvasAssignmentBridge();
   if (!bridge || !canSetUpGmailInbox || chatBusy || !isOpen()) return;
   retireGmailHeaderPreview();
   const ticket = chatTicket;
+  const revision = ++gmailInboxRevision;
   const previousReturn = pendingGoogleReaderReturns.get("Gmail inbox");
   if (action !== "status") pendingGoogleReaderReturns.delete("Gmail inbox");
   const report = message => { if (status) status.textContent = message; else addNote(message); };
@@ -2536,6 +2539,20 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
       const connectedInSetup = status === setupFeedback.inbox &&
         result.profile === "inbox-connection-status-v1" && result.phase === "connected";
       report(connectedInSetup ? result.message.trimEnd().replace(/\.$/, "") + ". Choose Preview inbox headers or Preview one Gmail label to review a read." : result.message);
+      if (!status && (action === "read" || labelRead) && result.profile === "inbox-connection-status-v1" &&
+          ["disconnected", "consent-declined", "expired"].includes(result.phase)) {
+        const entry = addEntry("chat-assistant", "Gmail inbox access",
+          "Connect inbox access, then request the preview again.", "");
+        const connect = document.createElement("button");
+        connect.type = "button";
+        connect.textContent = "Connect Gmail inbox";
+        connect.addEventListener("click", () => {
+          if (chatBusy || ticket !== chatTicket || revision !== gmailInboxRevision || !isOpen()) return;
+          connect.disabled = true;
+          return gmailInboxFromChat("connect");
+        });
+        entry.append(connect);
+      }
       if ((action === "connect" || action === "status") && result.profile === "inbox-connection-status-v1" &&
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
         pendingGoogleReaderReturns.set("Gmail inbox", {ticket, status, isOpen, message: result.message,
@@ -2565,7 +2582,8 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
         label:labelRead ? result.label_name : null, planningControls:[]};
       activeGmailHeaderPreview=preview;
       const card=addEntry("chat-assistant",scope,headers.map(row=>row.display).join("\n") ||
-        "No headers were returned.",coverage);
+        (result.usable_complete === true ? "No headers were returned." :
+          "No headers were returned on this partial page."),coverage);
       if (headers.length) {
         const hint=document.createElement("p");
         hint.textContent="To filter these returned headers, submit ‘Find in Gmail preview:’ and a sender or subject phrase.";
