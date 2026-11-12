@@ -3809,7 +3809,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     PageReply *pending=self.canvasPageReply;self.canvasPageReply=nil;
     if (![self currentCanvasWorkFit:status]) {
         [self canvasSettled:@"Canvas assignment review changed or expired."];
-        [pending resolve:nil];
+        [pending resolve:@{@"profile":@"canvas-assignment-work-fit-status-v1", @"status":@"canvas-review-required"}];
         return;
     }
     if (self.canvasWorkFitCalendarView) {
@@ -4321,7 +4321,15 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (!owner || owner.canvasSheet != alert.window || !owner.canvasConnectReply) return;
         owner.canvasSheet = nil;
         if (response != NSAlertFirstButtonReturn) {
-            [owner canvasSettled:@"Google Calendar review canceled."];return;
+            if (workFit) {
+                PageReply *pending=owner.canvasConnectReply;
+                owner.canvasConnectReply=nil;
+                [owner canvasSettled:@"Google Calendar review canceled."];
+                [pending resolve:@{@"profile":@"canvas-assignment-work-fit-status-v1", @"status":@"calendar-read-declined"}];
+            } else {
+                [owner canvasSettled:@"Google Calendar review canceled."];
+            }
+            return;
         }
         owner.googleCalendarGeneration = fields[@"generation"];
         if (read) {

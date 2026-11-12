@@ -5625,6 +5625,23 @@ function offerAssignmentWorkFit(item, current, ticket, reportedDeadline, assignm
           status.textContent = "Your inputs changed. Read the assignment again for another Calendar comparison.";
           return;
         }
+        if (response?.profile === "canvas-assignment-work-fit-status-v1") {
+          if (response.status === "canvas-review-required") {
+            status.textContent = "The Canvas assignment review changed or expired. Read the assignment again before comparing Calendar.";
+            return;
+          }
+          if (response.status === "calendar-read-declined") {
+            status.textContent = "Google Calendar read canceled. No Calendar-based suggestion was made.";
+            return;
+          }
+        }
+        if (response?.profile === "calendar-connection-status-v1" &&
+            ["disconnected", "expired", "consent-declined", "unconfigured"].includes(response.phase)) {
+          status.textContent = response.phase === "unconfigured"
+            ? "Google Calendar is unavailable in this build. No Calendar-based suggestion was made."
+            : "Google Calendar needs authorization. Connect it in Account access, then review the assignment again.";
+          return;
+        }
         if (response?.profile !== "canvas-assignment-work-fit-v1" ||
             response.origin !== assignment.origin || response.course_id !== assignment.course_id ||
             response.assignment_id !== assignment.assignment_id || response.resource_sha256 !== assignment.resource_sha256 ||
