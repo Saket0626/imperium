@@ -231,7 +231,7 @@ class ReleaseTests(unittest.TestCase):
                 started = send({'id': 1, 'command': 'start'})
                 self.assertTrue(started['ok'], started)
                 target = started['status']['url']
-                from urllib.parse import urlsplit
+                from urllib.parse import parse_qs, urlsplit
 
                 url = urlsplit(target)
                 from contextlib import closing
@@ -259,7 +259,30 @@ class ReleaseTests(unittest.TestCase):
                     if operation == 'workspace-status':
                         self.assertEqual(reply['result']['requested_purposes'], ['gmail-inbox'])
                         self.assertEqual(reply['result']['granted_purposes'], [])
-                self.assertEqual(send({'id': 6, 'command': 'stop'})['status']['phase'], 'stopped')
+                from tools.runtime_control import canvas_request
+
+                with self.assertRaises(ValueError):
+                    canvas_request({'id': 6, 'command': 'canvas-auth', 'op': 'workspace-begin',
+                                    'profile': 'owned-canvas-auth-request-v1', 'owner_generation': owner,
+                                    'generation': 0, 'human_confirmed': False})
+
+                for identifier, operation, host, client_id in (
+                        (6, 'begin', urlsplit(ORIGIN).hostname, '1234'),
+                        (7, 'workspace-begin', 'accounts.google.com', '123-test.apps.googleusercontent.com')):
+                    reply = send({'id': identifier, 'command': 'canvas-auth', 'op': operation,
+                                  'profile': 'owned-canvas-auth-request-v1', 'owner_generation': owner,
+                                  'generation': 0, 'human_confirmed': True}, b'@cvauth ')
+                    self.assertTrue(reply['ok'], reply)
+                    authorization = urlsplit(reply['result']['authorization_url'])
+                    query = parse_qs(authorization.query)
+                    self.assertEqual((authorization.scheme, authorization.hostname), ('https', host))
+                    self.assertEqual(query['client_id'], [client_id])
+                    self.assertEqual(query['code_challenge_method'], ['S256'])
+                    if operation == 'workspace-begin':
+                        self.assertEqual(urlsplit(query['redirect_uri'][0]).hostname, '127.0.0.1')
+                        self.assertIn('https://www.googleapis.com/auth/gmail.metadata', query['scope'][0].split())
+
+                self.assertEqual(send({'id': 8, 'command': 'stop'})['status']['phase'], 'stopped')
                 controller.stdin.close()
                 self.assertEqual(controller.wait(timeout=10), 0)
             finally:
