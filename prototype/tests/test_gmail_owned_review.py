@@ -298,6 +298,19 @@ class OwnedReviewTests(unittest.TestCase):
                          {'status':'gmail-not-submitted'})
         self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)
 
+    def test_replaced_approval_does_not_consume_the_current_review(self):
+        self.connect_gmail()
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        draft = dict(recipient='teacher@example.test', subject='ACCT question', body='May I ask about office hours?')
+        stale = self.channel.request('gmail-review', draft=draft, **binding)
+        current = self.channel.request('gmail-review', draft=dict(draft, body='When are your office hours?'), **binding)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-send', review=stale, human_confirmed=True)
+        self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
+        self.assertEqual(self.channel.request('gmail-send', review=current, human_confirmed=True),
+                         {'status': 'gmail-accepted', 'receipt': 'synthetic-id'})
+        self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)
+
     def test_protected_operation_is_unavailable_without_native_lease_owner(self):
         self.connect_gmail()
         with self.assertRaises(CanvasControlFault):

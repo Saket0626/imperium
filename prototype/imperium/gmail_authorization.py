@@ -611,9 +611,12 @@ class GmailReviewedSend:
                         and self._review_digest(reviewed) == self._retired_sender_review):
                     raise GmailReviewPreDispatchFault('gmail-review-no-longer-current')
                 pending = self._pending
+                if (pending is None or type(reviewed) is not dict
+                        or reviewed.get('review_id') != pending[0]['review_id']):
+                    raise ValueError()
                 self._pending = None
                 generation = self._generation
-            if not confirmed or pending is None or reviewed != pending[0]:
+            if not confirmed or reviewed != pending[0]:
                 raise ValueError()
             review, account, source_current, deadline = pending
             if (self._clock() >= deadline or source_current() is not True
