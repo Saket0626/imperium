@@ -35,7 +35,7 @@ class OwnedReviewTests(unittest.TestCase):
         route = MessagesRoute('assistant', 'thread', 'person')
         grant = 'active'
         worker = MessagesConversation(self.broker.root / 'messages.sqlite', route, None,
-                                      authorized=lambda _: grant, submit=lambda *_: True)
+                                      authorized=lambda _: grant, submit=lambda _route, _grant, _event, _text, authorize: authorize())
         event = MessagesEvent(route, 'event-1', 'Email my ACCT professor that I cannot attend.')
         self.assertEqual(worker.receive(event), 'accepted')
         with self.assertRaises(CanvasControlFault):
@@ -94,7 +94,7 @@ class OwnedReviewTests(unittest.TestCase):
         route = MessagesRoute('assistant', 'thread', 'person')
         grant = 'grant-1'
         worker = MessagesConversation(self.broker.root / 'messages.sqlite', route, None,
-                                      authorized=lambda _: grant, submit=lambda *_: True)
+                                      authorized=lambda _: grant, submit=lambda _route, _grant, _event, _text, authorize: authorize())
         with self.assertRaises(CanvasControlFault):
             self.channel.request('messages-route-status')
         self.service._messages_route_control = (worker.route_status, worker.resume_after_opt_out, worker.pause_route)
@@ -119,7 +119,7 @@ class OwnedReviewTests(unittest.TestCase):
         route = MessagesRoute('assistant', 'thread', 'person')
         grant = 'active'
         worker = MessagesConversation(self.broker.root / 'messages.sqlite', route, None,
-                                      authorized=lambda _: grant, submit=lambda *_: True)
+                                      authorized=lambda _: grant, submit=lambda _route, _grant, _event, _text, authorize: authorize())
         event = MessagesEvent(route, 'event-1', 'Email my professor.')
         self.assertEqual(worker.receive(event), 'accepted')
         origin = worker.claim_professor_review(route, event.identifier)

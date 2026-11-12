@@ -21,6 +21,7 @@ class MessagesConversationTests(unittest.TestCase):
         self.grant = "grant-1"
         self.prompts = []
         self.submissions = []
+        self.dispatch_hook = lambda: None
         self.complete_hook = lambda: None
         self.runtime = SimpleNamespace(complete=self.complete)
         self.worker = self.make_worker()
@@ -30,7 +31,10 @@ class MessagesConversationTests(unittest.TestCase):
         self.complete_hook()
         return SimpleNamespace(content='{"reply":"A local answer"}', elapsed_seconds=0.01)
 
-    def submit(self, route, grant, event, text):
+    def submit(self, route, grant, event, text, authorize):
+        self.dispatch_hook()
+        if not authorize():
+            return False
         self.assertEqual(grant, self.grant)
         self.submissions.append((route, event, text))
         return self.accepted
@@ -285,7 +289,9 @@ class MessagesConversationTests(unittest.TestCase):
         other_route = MessagesRoute("imperium", "thread-b", "person-b")
         other_submissions = []
 
-        def submit(route, grant, event, reply):
+        def submit(route, grant, event, reply, authorize):
+            if not authorize():
+                return False
             other_submissions.append((route, event))
             return True
 
@@ -302,3 +308,40 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(other_submissions, [(other_route, "same")])
         desktop.answer("Desktop follow-up")
         self.assertEqual(self.prompts[-1]["history"][0]["content"], "Desktop only")
+
+    def test_stop_after_reply_preparation_refuses_dispatch_and_replay(self):
+        observer = self.make_worker()
+        self.dispatch_hook = lambda: self.assertTrue(observer.pause_route(human_confirmed=True))
+        event = MessagesEvent(self.route, "prepared", "Hello")
+        self.assertEqual(self.worker.receive(event), "refused")
+        self.assertEqual(self.submissions, [])
+        self.grant = "fresh-grant"
+        self.assertTrue(observer.resume_after_opt_out(human_confirmed=True))
+        self.assertEqual(self.worker.receive(event), "duplicate-refused")
+        self.assertEqual(self.submissions, [])
+
+    def test_transport_cannot_claim_acceptance_without_using_dispatch_check(self):
+        callbacks = []
+
+        def submit(route, grant, event, text, authorize):
+            callbacks.append(authorize)
+            return True
+
+        worker = MessagesConversation(self.db, self.route, self.runtime,
+                                      authorized=self.authorized, submit=submit)
+        event = MessagesEvent(self.route, "unfenced", "Hello")
+        self.assertEqual(worker.receive(event), "outcome-unknown")
+        self.assertFalse(callbacks[0]())
+        self.assertEqual(worker.receive(event), "duplicate-outcome-unknown")
+
+    def test_dispatch_authorization_is_consumed_once(self):
+        checks = []
+
+        def submit(route, grant, event, text, authorize):
+            checks.extend((authorize(), authorize()))
+            return checks[0]
+
+        worker = MessagesConversation(self.db, self.route, self.runtime,
+                                      authorized=self.authorized, submit=submit)
+        self.assertEqual(worker.receive(MessagesEvent(self.route, "one-use", "Hello")), "accepted")
+        self.assertEqual(checks, [True, False])

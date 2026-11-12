@@ -509,7 +509,7 @@ class GoogleAuthorizationTests(unittest.TestCase):
             root = Path(directory).resolve()
             journal = root / 'gmail.sqlite3'
             worker = MessagesConversation(root / 'messages.sqlite3', route, None,
-                                          authorized=lambda _: grant, submit=lambda *_: True)
+                                          authorized=lambda _: grant, submit=lambda _route, _grant, _event, _text, authorize: authorize())
             event = MessagesEvent(route, 'initial-request', 'Email my professor that I cannot attend.')
             self.assertEqual(worker.receive(event), 'accepted')
             origin = worker.claim_professor_review(route, event.identifier)

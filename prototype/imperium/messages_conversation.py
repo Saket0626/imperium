@@ -64,8 +64,9 @@ class MessagesConversation:
     """Process one explicitly bound conversation with an injected adapter.
 
     The adapter authenticates ingress before calling receive. Authorization
-    returns the current grant revision, or None. Submit checks that revision
-    at dispatch and returns true only for acceptance, independently of delivery.
+    returns the current grant revision, or None. Submit calls its one-use check
+    immediately before dispatch and returns True only for acceptance, False
+    for confirmed pre-dispatch refusal, or None for an uncertain outcome.
     Reserve each event durably before inference, including across restart.
     A replay reports the recorded disposition without another submission.
     """
@@ -282,6 +283,34 @@ class MessagesConversation:
                 return False
             return True
 
+    def _dispatch_reply(self, grant, identifier, reply):
+        """Give the transport a one-use authorization check at its send boundary."""
+        checked = False
+        permitted = False
+        lock = threading.Lock()
+
+        def authorize_dispatch():
+            nonlocal checked, permitted
+            with lock:
+                if checked:
+                    return False
+                checked = True
+                permitted = self._current_grant() == grant
+                return permitted
+
+        try:
+            accepted = self._submit(self._route, grant, identifier, reply, authorize_dispatch)
+        except Exception:
+            return "outcome-unknown"
+        finally:
+            with lock:
+                checked = True
+        if permitted and accepted is True:
+            return "accepted"
+        if not permitted and accepted is False:
+            return "refused"
+        return "outcome-unknown"
+
     def publish_professor_outcome(self, token, status):
         """Submit at most one status-only reply for this admitted request."""
         reply = _PROFESSOR_OUTCOME_TEXT.get(status) if type(status) is str else None
@@ -307,11 +336,10 @@ class MessagesConversation:
                 self._retire_professor_review()
                 return "refused"
             dispatch_id = "professor-outcome:" + self._digest(event.identifier)
-            try:
-                accepted = self._submit(self._route, grant, dispatch_id, reply)
-            except Exception:
-                accepted = None
-            return "accepted" if accepted is True else "outcome-unknown"
+            disposition = self._dispatch_reply(grant, dispatch_id, reply)
+            if disposition == "refused":
+                self._retire_professor_review()
+            return disposition
 
     def claim_professor_review(self, route, identifier):
         """Claim a single local review. The returned check fences later source reads."""
@@ -387,14 +415,14 @@ class MessagesConversation:
                 self._retire_professor_review()
                 self._grant = None
                 return self._finish(event, "refused")
-            try:
-                accepted = self._submit(self._route, grant, event.identifier, reply)
-            except Exception:
-                accepted = None
-            if accepted is not True:
-                # Uncertain output cannot enter the context seen by a later reply.
+            result = self._dispatch_reply(grant, event.identifier, reply)
+            if result != "accepted":
                 self._companion.clear()
-                return "outcome-unknown"
+                if result == "refused":
+                    self._retire_professor_review()
+                    self._grant = None
+                    return self._finish(event, "refused")
+                return result
             disposition = self._finish(event, "accepted")
             if professor and disposition == "accepted":
                 self._professor_review = (event, grant)
