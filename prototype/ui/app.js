@@ -3186,6 +3186,21 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         result.profile === "calendar-connection-status-v1" && result.phase === "connected";
       report(connectedInSetup ? result.message.trimEnd().replace(/\.$/, "") + ". Choose Read next 24 hours or select a day to review a read." : result.message);
 
+      if (!status && (action === "read" || dated) &&
+          ["disconnected", "consent-declined", "expired"].includes(result.phase)) {
+        const entry = addEntry("chat-assistant", "Google Calendar access",
+          "Connect Google Calendar, then ask for the calendar again.", "");
+        const connect = document.createElement("button");
+        connect.type = "button";
+        connect.textContent = "Connect Google Calendar";
+        connect.addEventListener("click", () => {
+          if (chatBusy || ticket !== chatTicket || revision !== googleCalendarRevision || !isOpen()) return;
+          connect.disabled = true;
+          return googleCalendarFromChat("connect");
+        });
+        entry.append(connect);
+      }
+
       if ((action === "connect" || action === "status") &&
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
         pendingGoogleReaderReturns.set("Google Calendar", {ticket, status, isOpen, message: result.message,
@@ -3210,7 +3225,9 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         return `${window} · ${title ?? "Untitled event"}${status === "tentative" ? " · tentative" : ""}${blocks_time ? "" : " · non-blocking"}`;
       });
       const entry = addEntry("chat-assistant", "Google Calendar · " + (dated ? day : "next 24 hours"),
-        agenda.join("\n") || "No eligible events were returned.", coverage);
+        agenda.join("\n") || (result.usable_complete === true
+          ? "No eligible events were returned."
+          : "No eligible events were returned on this partial page. Availability is unconfirmed."), coverage);
       const observed = Date.now();
       const comparison = offerCalendarComparison(entry, result, agenda, coverage, ticket, revision, observed);
       if (status === setupFeedback.calendar) {

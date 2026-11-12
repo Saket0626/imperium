@@ -564,4 +564,43 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertNotIn('Email my professor.', result['text'])
 
 
+    def test_first_calendar_read_distinguishes_setup_empty_and_incomplete(self):
+        result = self.run_script(r"""
+ const rows=[];
+ for (const phase of ["disconnected","empty","partial"]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     if (request.calendar_action==="connect") return {profile:"calendar-connection-status-v1",
+       phase:"awaiting-consent",message:"Finish Google Calendar sign-in in your browser."};
+     if (phase==="disconnected") return {profile:"calendar-connection-status-v1",phase,
+       message:"Google Calendar is disconnected."};
+     return {profile:"calendar-primary-window-v1",candidates:[],calendar_zone:"UTC",
+       usable_complete:phase==="empty",page_complete:phase==="empty",account_label:"reader@example.test"};
+   }}}},"google-calendar");
+   p.get("chat-text").value="What's on my Google Calendar?";
+   await p.run("sendChat({preventDefault(){}})");
+   const transcript=p.get("chat-transcript");
+   const walk=n=>[n,...n.children.flatMap(walk)];
+   const connect=walk(transcript).find(n=>n.textContent==="Connect Google Calendar" && n.listeners.click);
+   const before=calls.slice();
+   if (connect) await connect.listeners.click();
+   rows.push({before,calls,text:transcript.textContent,connect:Boolean(connect)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        disconnected, empty, partial = result
+        self.assertEqual(disconnected['before'], [{'calendar_action': 'read'}])
+        self.assertEqual(disconnected['calls'], [
+            {'calendar_action': 'read'}, {'calendar_action': 'connect'},
+        ])
+        self.assertTrue(disconnected['connect'])
+        self.assertIn('Google Calendar is disconnected', disconnected['text'])
+        self.assertNotIn('No eligible events', disconnected['text'])
+        self.assertFalse(empty['connect'])
+        self.assertIn('No eligible events were returned.', empty['text'])
+        self.assertFalse(partial['connect'])
+        self.assertIn('Availability is unconfirmed', partial['text'])
+
+
 if __name__=='__main__':unittest.main()
