@@ -159,6 +159,7 @@ class GoogleCalendarTests(unittest.TestCase):
         self.addCleanup(worker.close)
         self.server._messages_calendar_request = worker.pending_calendar_request
         self.server._messages_calendar_worker = worker
+        self.server._messages_route_control = (worker.route_status, worker.resume_after_opt_out, worker.pause_route)
         generation = self.consent()
 
         def read(token):
@@ -300,6 +301,81 @@ class GoogleCalendarTests(unittest.TestCase):
                                          (route, draft['result']['text']))
                     child.stdin.close()
                     self.assertEqual(child.wait(timeout=5), 0)
+
+    def check_calendar_reply_control_during_preparation(self, operation):
+        worker, _, submissions, before_submit, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        result = read(token)
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        entered, release = Event(), Event()
+
+        def preparing():
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("synthetic transport did not resume")
+
+        before_submit[0] = preparing
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            send = pool.submit(self.channel.request, 'messages-calendar-confirm',
+                               token=draft['token'], human_confirmed=True)
+            try:
+                self.assertTrue(entered.wait(3))
+                with self.assertRaises(CanvasControlFault):
+                    self.channel.request('messages-calendar-draft', token=token, timeout=2)
+                if operation == 'messages-route-pause':
+                    reply = self.channel.request(operation, human_confirmed=True, timeout=2)
+                    self.assertEqual(reply, {'phase': 'opted-out'})
+                else:
+                    reply = self.channel.request(operation, generation=result['generation'],
+                                                 human_confirmed=True, timeout=2)
+                    self.assertEqual(reply['phase'], 'disconnected')
+                self.assertFalse(send.done())
+            finally:
+                release.set()
+            self.assertEqual(send.result(timeout=3), {'status': 'refused'})
+        self.assertEqual(len(submissions), 1)
+
+    def test_owner_pause_stays_available_during_calendar_reply_preparation(self):
+        self.check_calendar_reply_control_during_preparation('messages-route-pause')
+
+    def test_calendar_disconnect_stays_available_during_reply_preparation(self):
+        self.check_calendar_reply_control_during_preparation('calendar-disconnect')
+
+    def test_disconnect_after_calendar_reply_dispatch_preserves_transport_outcome(self):
+        worker, route, submissions, _, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        result = read(token)
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        dispatched, release = Event(), Event()
+
+        def submit(destination, grant, identifier, text, current):
+            if not current():
+                return False
+            submissions.append((destination, identifier, text))
+            dispatched.set()
+            if not release.wait(5):
+                raise TimeoutError("synthetic provider outcome was delayed")
+            return True
+
+        worker._submit = submit
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            send = pool.submit(self.channel.request, 'messages-calendar-confirm',
+                               token=draft['token'], human_confirmed=True)
+            try:
+                self.assertTrue(dispatched.wait(3))
+                disconnected = self.channel.request('calendar-disconnect', generation=result['generation'],
+                                                    human_confirmed=True, timeout=2)
+                self.assertEqual(disconnected['phase'], 'disconnected')
+                self.assertFalse(send.done())
+            finally:
+                release.set()
+            self.assertEqual(send.result(timeout=3), {'status': 'accepted'})
+        self.assertEqual(len(submissions), 2)
+        self.assertEqual((submissions[-1][0], submissions[-1][2]), (route, draft['text']))
 
     def test_calendar_reply_rechecks_calendar_account_at_dispatch(self):
         worker, _, submissions, before_submit, read = self.messages_calendar_fixture()

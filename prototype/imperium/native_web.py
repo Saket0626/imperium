@@ -3130,11 +3130,16 @@ class CanvasAuthControlService:
                 and receipt.get('inbound') == sms_origin['inbound']
                 and receipt.get('body') == sms_origin['body'])
 
-    def _gmail_message_worker(self, request):
+    def _message_worker(self, request, calendar_review=None):
         result = reason = None
         try:
-            result = (self._sms_operation(request) if request["op"] in SMS_OPERATIONS
-                      else self._gmail_review_operation(request))
+            if request['op'] == 'messages-calendar-confirm':
+                result = {'status': self._messages_calendar_worker.confirm_calendar_reply(
+                    calendar_review, human_confirmed=request['human_confirmed'])}
+            elif request['op'] in SMS_OPERATIONS:
+                result = self._sms_operation(request)
+            else:
+                result = self._gmail_review_operation(request)
         except Exception:
             reason = 'operation-refused'
         with self._lock:
@@ -3418,25 +3423,17 @@ class CanvasAuthControlService:
         self._messages_calendar_candidate = token, text, current
         result['messages_reply_available'] = True
 
-    def _messages_calendar_reply_control(self, request):
+    def _messages_calendar_draft(self, token):
         worker = self._messages_calendar_worker
-        if worker is None or self._auth_quiesced:
+        candidate = self._messages_calendar_candidate
+        if (worker is None or self._auth_quiesced or candidate is None or candidate[0] != token):
             raise ValueError()
-        if request['op'] == 'messages-calendar-draft':
-            candidate = self._messages_calendar_candidate
-            if candidate is None or candidate[0] != request['token']:
-                raise ValueError()
-            review = worker.prepare_calendar_reply(*candidate)
-            if review is None:
-                raise ValueError()
-            self._messages_calendar_reply = review
-            return dict(token=review.token, text=review.text, assistant=review.route.assistant,
-                        conversation=review.route.conversation, participant=review.route.participant)
-        review = self._messages_calendar_reply
-        if review is None or review.token != request['token']:
-            return {'status': 'refused'}
-        self._messages_calendar_reply = None
-        return {'status': worker.confirm_calendar_reply(review, human_confirmed=request['human_confirmed'])}
+        review = worker.prepare_calendar_reply(*candidate)
+        if review is None:
+            raise ValueError()
+        self._messages_calendar_reply = review
+        return dict(token=review.token, text=review.text, assistant=review.route.assistant,
+                    conversation=review.route.conversation, participant=review.route.participant)
 
     def _calendar_read(self, request, planning_guard):
         messages_token = request.get('messages_calendar_token')
@@ -3520,7 +3517,7 @@ class CanvasAuthControlService:
                 if op in ('gmail-review', 'gmail-send', 'gmail-recorded-outcome') or op in SMS_OPERATIONS:
                     with self._lock:
                         if not busy and not self._stop.is_set():
-                            self._worker = threading.Thread(target=self._gmail_message_worker,
+                            self._worker = threading.Thread(target=self._message_worker,
                                                             args=(request,), daemon=True)
                             self._worker.start()
                     if busy:
@@ -3556,9 +3553,26 @@ class CanvasAuthControlService:
                     else:
                         self._reply(request, result)
                     continue
-                if op in MESSAGES_CALENDAR_REPLY_OPERATIONS:
+                if op == 'messages-calendar-confirm':
+                    with self._lock:
+                        if self._stop.is_set():
+                            break
+                        review = self._messages_calendar_reply
+                        if not busy and not self._auth_quiesced and review is not None and review.token == request['token']:
+                            self._messages_calendar_reply = None
+                            self._worker = threading.Thread(target=self._message_worker, args=(request, review), daemon=True)
+                            self._worker.start()
+                            continue
+                    if busy:
+                        self._reply(request, reason='busy')
+                    else:
+                        self._reply(request, {'status': 'refused'})
+                    continue
+                if op == 'messages-calendar-draft':
                     try:
-                        result = self._messages_calendar_reply_control(request)
+                        if busy:
+                            raise ValueError()
+                        result = self._messages_calendar_draft(request['token'])
                         _control_result(result, op, self._client)
                     except Exception:
                         self._reply(request, reason='operation-refused')
