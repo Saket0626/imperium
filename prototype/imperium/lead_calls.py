@@ -43,6 +43,19 @@ class OwnerApproval:
 
 
 @dataclass(frozen=True)
+class TransferReceipt:
+    business: str
+    source: str
+    call_id: str
+    attempt: str
+    owner: str
+    destination: str
+    revision: str
+    outcome: str
+    owner_leg: str = ""
+
+
+@dataclass(frozen=True)
 class LeadCallGrant:
     business: str
     source: str
@@ -92,6 +105,9 @@ class LeadCalls:
                 started REAL NOT NULL, outcome TEXT NOT NULL
             )""")
             db.execute("CREATE INDEX IF NOT EXISTS lead_calls_owner ON lead_calls(owner_scope, started)")
+            db.execute("""CREATE TABLE IF NOT EXISTS transfer_attempts (
+                event TEXT PRIMARY KEY, binding TEXT NOT NULL, joined_leg TEXT
+            )""")
 
     @staticmethod
     def _digest(*values):
@@ -159,6 +175,46 @@ class LeadCalls:
         except Exception:
             return False
 
+    def reconcile_transfer(self, ingress):
+        """Record verified terminal evidence without dialing, joining, or notifying."""
+        try:
+            receipt = self._verify(ingress)
+            if (type(receipt) is not TransferReceipt
+                    or not all(type(value) is str and _ID.fullmatch(value) for value in (
+                        receipt.business, receipt.source, receipt.call_id, receipt.owner,
+                        receipt.destination, receipt.revision))
+                    or type(receipt.outcome) is not str
+                    or receipt.outcome not in {"transferred", "transfer-failed", "no-answer", "declined", "timed-out"}
+                    or type(receipt.owner_leg) is not str):
+                return "refused"
+            key = self._digest("waiting-caller", receipt.business, receipt.source, receipt.call_id)
+            if type(receipt.attempt) is not str or receipt.attempt != key:
+                return "refused"
+            binding = self._digest(receipt.owner, receipt.destination, receipt.revision)
+        except Exception:
+            return "refused"
+        try:
+            with closing(sqlite3.connect(self._database)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute("SELECT binding, joined_leg FROM transfer_attempts WHERE event = ?",
+                                 (key,)).fetchone()
+                if row is None or row[0] != binding:
+                    return "refused"
+                if receipt.outcome in {"transferred", "transfer-failed"}:
+                    if not _ID.fullmatch(receipt.owner_leg) or row[1] != self._digest(receipt.owner_leg):
+                        return "refused"
+                elif row[1] is not None or receipt.owner_leg:
+                    return "refused"
+                prior = db.execute("SELECT outcome FROM lead_calls WHERE event = ?", (key,)).fetchone()
+                if prior is None:
+                    return "refused"
+                if prior[0] != "outcome-unknown":
+                    return "duplicate-" + prior[0] if prior[0] == receipt.outcome else "outcome-conflict"
+                db.execute("UPDATE lead_calls SET outcome = ? WHERE event = ?", (receipt.outcome, key))
+                return receipt.outcome
+        except sqlite3.Error:
+            return "receipt-unavailable"
+
     def receive_waiting_caller(self, ingress):
         """Reserve one handoff and require an answered, approved owner leg before joining."""
         if self._transfer is None:
@@ -201,6 +257,9 @@ class LeadCalls:
             try:
                 self._transfer.inform(caller, "I’ll check whether the owner is available.")
                 if current():
+                    with closing(sqlite3.connect(self._database)) as db, db:
+                        binding = self._digest(grant.owner, grant.destination, grant.revision)
+                        db.execute("INSERT INTO transfer_attempts VALUES (?, ?, NULL)", (key, binding))
                     owner = self._transfer.dial(grant, key, current)
                     outcome = owner if type(owner) is str and owner in {
                         "no-answer", "declined", "timed-out", "not-dispatched",
@@ -211,10 +270,16 @@ class LeadCalls:
                         approved_leg = owner
                         outcome = "caller-unavailable"
                         if current():
-                            joined = self._transfer.join(caller, grant, owner, current)
-                            outcome = joined if type(joined) is str and joined in {
-                                "transferred", "transfer-failed", "caller-unavailable",
-                            } else "outcome-unknown"
+                            with closing(sqlite3.connect(self._database)) as db, db:
+                                updated = db.execute("UPDATE transfer_attempts SET joined_leg = ? "
+                                                     "WHERE event = ? AND EXISTS (SELECT 1 FROM lead_calls "
+                                                     "WHERE event = ? AND outcome = 'outcome-unknown')",
+                                                     (self._digest(owner.leg), key, key)).rowcount
+                            if updated:
+                                joined = self._transfer.join(caller, grant, owner, current)
+                                outcome = joined if type(joined) is str and joined in {
+                                    "transferred", "transfer-failed", "caller-unavailable",
+                                } else "outcome-unknown"
             except Exception:
                 outcome = "outcome-unknown"
         if approved_leg is not None and outcome != "transferred":
@@ -223,17 +288,20 @@ class LeadCalls:
                 self._transfer.release_unjoined(approved_leg)
             except Exception:
                 outcome = "outcome-unknown"
+        outcome = self._finish(key, outcome)
         if outcome not in ("transferred", "caller-unavailable", "outcome-unknown") and current():
             try:
                 self._transfer.inform(caller, "The owner could not join this call.")
             except Exception:
                 pass
-        return self._finish(key, outcome)
+        return outcome
 
     def _finish(self, key, outcome):
         try:
             with closing(sqlite3.connect(self._database)) as db, db:
-                db.execute("UPDATE lead_calls SET outcome = ? WHERE event = ?", (outcome, key))
+                db.execute("UPDATE lead_calls SET outcome = ? WHERE event = ? AND outcome = 'outcome-unknown'",
+                           (outcome, key))
+                row = db.execute("SELECT outcome FROM lead_calls WHERE event = ?", (key,)).fetchone()
         except sqlite3.Error:
             return "outcome-unknown"
-        return outcome
+        return row[0] if row else "outcome-unknown"

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
 
-from imperium.lead_calls import LeadCallGrant, LeadCalls, LeadEvent, OwnerApproval, WaitingCaller
+from imperium.lead_calls import LeadCallGrant, LeadCalls, LeadEvent, OwnerApproval, TransferReceipt, WaitingCaller
 
 
 class LeadCallsTests(unittest.TestCase):
@@ -141,9 +141,10 @@ class WaitingCallerTests(unittest.TestCase):
                                    allow_transfer=True)
         self.caller = WaitingCaller("firm", "phone", "waiting-leg", self.now + timedelta(seconds=60))
         self.adapter = SyntheticTransfer()
+        self.receipt = None
 
     def worker(self):
-        return LeadCalls(self.database, verify=lambda raw: self.caller if raw == "verified" else None,
+        return LeadCalls(self.database, verify=lambda raw: {"verified": self.caller, "verified-receipt": self.receipt}.get(raw),
                          authorized=lambda *_: self.grant, dispatch=None, clock=lambda: self.now,
                          transfer=self.adapter)
 
@@ -197,3 +198,59 @@ class WaitingCallerTests(unittest.TestCase):
         self.assertEqual(self.worker().receive_waiting_caller("verified"), "transfer-failed")
         self.assertEqual(self.worker().receive_waiting_caller("verified"), "duplicate-transfer-failed")
         self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "join", "release", "inform"])
+
+    def test_concurrent_transfer_reserves_one_dial(self):
+        entered, release = Event(), Event()
+
+        def block_dial():
+            entered.set()
+            self.assertTrue(release.wait(3))
+
+        self.adapter.after_dial = block_dial
+        owner, peer = self.worker(), self.worker()
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            attempt = executor.submit(owner.receive_waiting_caller, "verified")
+            try:
+                self.assertTrue(entered.wait(3))
+                self.assertEqual(peer.receive_waiting_caller("verified"), "duplicate-outcome-unknown")
+            finally:
+                release.set()
+            self.assertEqual(attempt.result(timeout=3), "transferred")
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "join"])
+
+    def test_reconcile_unknown_transfer_requires_exact_authenticated_receipt(self):
+        self.adapter.join_result = "unknown-provider-result"
+        worker = self.worker()
+        self.assertEqual(worker.receive_waiting_caller("verified"), "outcome-unknown")
+        attempt = worker._digest("waiting-caller", self.caller.business, self.caller.source, self.caller.call_id)
+        receipt = TransferReceipt("firm", "phone", "waiting-leg", attempt, "owner", "destination", "r1",
+                                  "transferred", "synthetic-owner-leg")
+        peer = self.worker()
+        self.assertEqual(peer.reconcile_transfer(receipt), "refused")
+        for field in ("owner_leg", "destination", "revision", "attempt", "call_id"):
+            self.receipt = replace(receipt, **{field: "substitute"})
+            self.assertEqual(peer.reconcile_transfer("verified-receipt"), "refused")
+        self.receipt = receipt
+        self.assertEqual(peer.reconcile_transfer("verified-receipt"), "transferred")
+        self.assertEqual(peer.reconcile_transfer("verified-receipt"), "duplicate-transferred")
+        self.receipt = replace(receipt, outcome="transfer-failed")
+        self.assertEqual(peer.reconcile_transfer("verified-receipt"), "outcome-conflict")
+        self.assertEqual(peer.receive_waiting_caller("verified"), "duplicate-transferred")
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "join", "release"])
+
+    def test_terminal_receipt_during_join_survives_late_unknown_result(self):
+        worker = self.worker()
+        peer = self.worker()
+
+        def join(caller, grant, approval, current):
+            self.assertTrue(current())
+            self.receipt = TransferReceipt(caller.business, caller.source, caller.call_id,
+                                           approval.attempt, grant.owner, grant.destination,
+                                           grant.revision, "transferred", approval.leg)
+            self.assertEqual(peer.reconcile_transfer("verified-receipt"), "transferred")
+            return "unknown-provider-result"
+
+        self.adapter.join = join
+        self.assertEqual(worker.receive_waiting_caller("verified"), "transferred")
+        self.assertEqual(peer.receive_waiting_caller("verified"), "duplicate-transferred")
+        self.assertEqual(sum(op[0] == "dial" for op in self.adapter.operations), 1)

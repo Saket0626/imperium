@@ -9,6 +9,10 @@ adapter must check authorization at dialing and joining, and may release
 only an owner leg it can still prove is unjoined. The live phone adapter
 and call setup are pending.
 
+An authenticated terminal receipt can resolve an uncertain handoff if it
+matches the recorded call attempt, owner, destination, grant revision, and
+the owner leg for a join result. Reconciliation cannot redial or transfer.
+
 ## Apple Messages conversation
 
 Apple Messages is the intended conversation surface. The local companion
