@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
 
-from imperium.lead_calls import LeadCallGrant, LeadCalls, LeadEvent
+from imperium.lead_calls import LeadCallGrant, LeadCalls, LeadEvent, OwnerApproval, WaitingCaller
 
 
 class LeadCallsTests(unittest.TestCase):
@@ -96,3 +96,104 @@ class LeadCallsTests(unittest.TestCase):
                 release.set()
             self.assertEqual(attempt.result(timeout=3), "accepted")
         self.assertEqual(len(self.calls), 1)
+
+
+class SyntheticTransfer:
+    def __init__(self):
+        self.active = True
+        self.operations = []
+        self.dial_result = None
+        self.join_result = "transferred"
+        self.after_dial = lambda: None
+
+    def waiting(self, caller):
+        return self.active
+
+    def inform(self, caller, text):
+        self.operations.append(("inform", caller.call_id, text))
+
+    def dial(self, grant, attempt, current):
+        if not current():
+            return "not-dispatched"
+        self.operations.append(("dial", grant.owner, grant.destination))
+        self.after_dial()
+        if self.dial_result is not None:
+            return self.dial_result
+        return OwnerApproval(attempt, grant.owner, grant.destination, "synthetic-owner-leg")
+
+    def join(self, caller, grant, approval, current):
+        if not current():
+            return "caller-unavailable"
+        self.operations.append(("join", caller.call_id, approval.leg))
+        return self.join_result
+
+    def release_unjoined(self, approval):
+        self.operations.append(("release", approval.leg))
+
+
+class WaitingCallerTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.database = Path(directory.name).resolve() / "calls.sqlite"
+        self.now = datetime(2030, 1, 1, 16, tzinfo=timezone.utc)
+        self.grant = LeadCallGrant("firm", "phone", "owner", "destination", "r1", "UTC", 9, 17, 0,
+                                   allow_transfer=True)
+        self.caller = WaitingCaller("firm", "phone", "waiting-leg", self.now + timedelta(seconds=60))
+        self.adapter = SyntheticTransfer()
+
+    def worker(self):
+        return LeadCalls(self.database, verify=lambda raw: self.caller if raw == "verified" else None,
+                         authorized=lambda *_: self.grant, dispatch=None, clock=lambda: self.now,
+                         transfer=self.adapter)
+
+    def test_same_caller_and_approved_owner_leg_join_once(self):
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "transferred")
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "duplicate-transferred")
+        self.assertEqual(self.adapter.operations, [
+            ("inform", "waiting-leg", "I’ll check whether the owner is available."),
+            ("dial", "owner", "destination"),
+            ("join", "waiting-leg", "synthetic-owner-leg"),
+        ])
+
+    def test_unverified_expired_and_ungranted_calls_have_no_side_effects(self):
+        self.assertEqual(self.worker().receive_waiting_caller("unverified"), "refused")
+        self.grant = replace(self.grant, allow_transfer=False)
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "refused")
+        self.grant = replace(self.grant, allow_transfer=True)
+        self.now = self.caller.expires_at
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "expired")
+        self.assertEqual(self.adapter.operations, [])
+
+    def test_no_answer_decline_and_timeout_inform_without_join(self):
+        for outcome in ("no-answer", "declined", "timed-out"):
+            with self.subTest(outcome=outcome):
+                self.caller = replace(self.caller, call_id=outcome)
+                self.adapter.operations.clear()
+                self.adapter.dial_result = outcome
+                self.assertEqual(self.worker().receive_waiting_caller("verified"), outcome)
+                self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "inform"])
+
+    def test_hangup_or_revocation_before_join_never_transfers(self):
+        self.adapter.after_dial = lambda: setattr(self.adapter, "active", False)
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "caller-unavailable")
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "release"])
+        self.adapter.active = True
+        self.adapter.operations.clear()
+        self.caller = replace(self.caller, call_id="second")
+        self.adapter.after_dial = lambda: setattr(self, "grant", replace(self.grant, revision="r2"))
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "caller-unavailable")
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "release"])
+
+    def test_mismatched_owner_approval_and_transfer_failure_do_not_retry(self):
+        self.adapter.dial_result = OwnerApproval("unrelated-attempt", "owner", "destination", "leg")
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "outcome-unknown")
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "duplicate-outcome-unknown")
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial"])
+        self.caller = replace(self.caller, call_id="second")
+        self.adapter.dial_result = None
+        self.adapter.join_result = "transfer-failed"
+        self.adapter.operations.clear()
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "transfer-failed")
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "duplicate-transfer-failed")
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "join", "release", "inform"])

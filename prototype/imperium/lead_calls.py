@@ -1,7 +1,7 @@
 """Local admission and dispatch for calls to a configured business owner."""
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import timezone
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -27,6 +27,22 @@ class LeadEvent:
 
 
 @dataclass(frozen=True)
+class WaitingCaller:
+    business: str
+    source: str
+    call_id: str
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class OwnerApproval:
+    attempt: str
+    owner: str
+    destination: str
+    leg: str
+
+
+@dataclass(frozen=True)
 class LeadCallGrant:
     business: str
     source: str
@@ -37,13 +53,15 @@ class LeadCallGrant:
     start_hour: int
     end_hour: int
     cooldown_seconds: int
+    allow_transfer: bool = False
 
     def __post_init__(self):
         if (not all(type(value) is str and _ID.fullmatch(value) for value in (
                 self.business, self.source, self.owner, self.destination, self.revision))
                 or not all(type(value) is int for value in (self.start_hour, self.end_hour, self.cooldown_seconds))
                 or not 0 <= self.start_hour < self.end_hour <= 24
-                or not 0 <= self.cooldown_seconds <= 86400):
+                or not 0 <= self.cooldown_seconds <= 86400
+                or type(self.allow_transfer) is not bool):
             raise ValueError("invalid lead-call grant")
         ZoneInfo(self.zone)
 
@@ -51,9 +69,10 @@ class LeadCallGrant:
 class LeadCalls:
     """The verifier authenticates ingress; dispatch calls the supplied fence before dialing."""
 
-    def __init__(self, database, *, verify, authorized, dispatch, clock):
+    def __init__(self, database, *, verify, authorized, dispatch, clock, transfer=None):
         self._verify, self._authorized, self._dispatch, self._clock = verify, authorized, dispatch, clock
         self._database = Path(database)
+        self._transfer = transfer
         parent = self._database.parent
         info = parent.stat()
         if (not self._database.is_absolute() or parent.resolve(strict=True) != parent
@@ -120,15 +139,8 @@ class LeadCalls:
             return "receipt-unavailable"
         if prior:
             return prior
-        def current():
-            try:
-                latest = self._authorized(event.business, event.source)
-                dispatch_time = self._clock()
-                return (type(latest) is LeadCallGrant and latest == grant and dispatch_time.utcoffset() is not None
-                        and grant.start_hour <= dispatch_time.astimezone(ZoneInfo(grant.zone)).hour < grant.end_hour)
-            except Exception:
-                return False
 
+        current = lambda: self._grant_current(grant)
         outcome = "not-dispatched"
         if current():
             try:
@@ -136,6 +148,89 @@ class LeadCalls:
                 outcome = result if type(result) is str and result in _OUTCOMES else "outcome-unknown"
             except Exception:
                 outcome = "outcome-unknown"
+        return self._finish(key, outcome)
+
+    def _grant_current(self, grant):
+        try:
+            latest = self._authorized(grant.business, grant.source)
+            now = self._clock()
+            return (type(latest) is LeadCallGrant and latest == grant and now.utcoffset() is not None
+                    and grant.start_hour <= now.astimezone(ZoneInfo(grant.zone)).hour < grant.end_hour)
+        except Exception:
+            return False
+
+    def receive_waiting_caller(self, ingress):
+        """Reserve one handoff and require an answered, approved owner leg before joining."""
+        if self._transfer is None:
+            return "refused"
+        try:
+            caller = self._verify(ingress)
+            if (type(caller) is not WaitingCaller or not all(type(value) is str and _ID.fullmatch(value)
+                    for value in (caller.business, caller.source, caller.call_id))
+                    or type(caller.expires_at) is not datetime or caller.expires_at.utcoffset() is None):
+                return "refused"
+            grant = self._authorized(caller.business, caller.source)
+            if (type(grant) is not LeadCallGrant or not grant.allow_transfer
+                    or (grant.business, grant.source) != (caller.business, caller.source)):
+                return "refused"
+            now = self._clock()
+            if now.utcoffset() is None or now >= caller.expires_at:
+                return "expired"
+            now = now.astimezone(timezone.utc)
+        except Exception:
+            return "refused"
+        key = self._digest("waiting-caller", caller.business, caller.source, caller.call_id)
+        event = LeadEvent(caller.business, caller.source, caller.call_id, "waiting-caller")
+        try:
+            prior = self._reserve(event, grant, key, now)
+        except sqlite3.Error:
+            return "receipt-unavailable"
+        if prior:
+            return prior
+
+        def current():
+            try:
+                return (self._clock() < caller.expires_at and self._grant_current(grant)
+                        and self._transfer.waiting(caller) is True)
+            except Exception:
+                return False
+
+        outcome = "caller-unavailable"
+        approved_leg = None
+        if current():
+            try:
+                self._transfer.inform(caller, "I’ll check whether the owner is available.")
+                if current():
+                    owner = self._transfer.dial(grant, key, current)
+                    outcome = owner if type(owner) is str and owner in {
+                        "no-answer", "declined", "timed-out", "not-dispatched",
+                    } else "outcome-unknown"
+                    if (type(owner) is OwnerApproval and (owner.attempt, owner.owner, owner.destination)
+                            == (key, grant.owner, grant.destination)
+                            and type(owner.leg) is str and _ID.fullmatch(owner.leg)):
+                        approved_leg = owner
+                        outcome = "caller-unavailable"
+                        if current():
+                            joined = self._transfer.join(caller, grant, owner, current)
+                            outcome = joined if type(joined) is str and joined in {
+                                "transferred", "transfer-failed", "caller-unavailable",
+                            } else "outcome-unknown"
+            except Exception:
+                outcome = "outcome-unknown"
+        if approved_leg is not None and outcome != "transferred":
+            try:
+                # The adapter releases only a leg it can still prove is unjoined.
+                self._transfer.release_unjoined(approved_leg)
+            except Exception:
+                outcome = "outcome-unknown"
+        if outcome not in ("transferred", "caller-unavailable", "outcome-unknown") and current():
+            try:
+                self._transfer.inform(caller, "The owner could not join this call.")
+            except Exception:
+                pass
+        return self._finish(key, outcome)
+
+    def _finish(self, key, outcome):
         try:
             with closing(sqlite3.connect(self._database)) as db, db:
                 db.execute("UPDATE lead_calls SET outcome = ? WHERE event = ?", (outcome, key))

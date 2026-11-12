@@ -1,5 +1,14 @@
 # Imperium local companion
 
+## Business call handoff
+
+The development lead-call worker accepts authenticated events through an
+injected adapter. A waiting caller can be joined only to the exact approved
+owner leg while the caller, grant, and calling window are current. The
+adapter must check authorization at dialing and joining, and may release
+only an owner leg it can still prove is unjoined. The live phone adapter
+and call setup are pending.
+
 ## Apple Messages conversation
 
 Apple Messages is the intended conversation surface. The local companion
