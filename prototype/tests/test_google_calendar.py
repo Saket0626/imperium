@@ -188,8 +188,8 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(len(submissions), 1)
         self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
                                               human_confirmed=False), {'status': 'canceled'})
-        with self.assertRaises(CanvasControlFault):
-            self.channel.request('messages-calendar-confirm', token=draft['token'], human_confirmed=True)
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
+                                              human_confirmed=True), {'status': 'refused'})
         fresh = self.channel.request('messages-calendar-draft', token=token)
         self.assertEqual(self.channel.request('messages-calendar-confirm', token=fresh['token'],
                                               human_confirmed=True), {'status': 'accepted'})
@@ -216,6 +216,90 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
                                               human_confirmed=True), {'status': 'refused'})
         self.assertEqual(len(submissions), 2)
+
+    def test_calendar_reply_native_sheet_routes_exact_text_and_refuses_revocation(self):
+        import json
+        from pathlib import Path
+        import subprocess
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+
+        root = Path(__file__).resolve().parents[1]
+        native_source = root / 'evidence' / 'CanvasAssignmentLifecycleNativeProbe.m'
+        if not native_source.is_file():
+            self.skipTest('compiled lifecycle probe is not in this checkout')
+        from evidence.run_gmail_label_native_review import NativeExchange, apply_control, event, packet
+        from tests.test_chat_routing_primary import RoutingBoundaryTests
+
+        worker, route, submissions, _, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        with TemporaryDirectory() as directory:
+            binary = Path(directory) / 'calendar-messages-reply'
+            flags = ['/usr/bin/clang', '-fobjc-arc', '-fblocks', '-Wall', '-Wextra', '-Werror',
+                     '-Wno-unused-parameter', '-DREVIEW_SHA="synthetic"', '-DBOOT_SHA="synthetic"',
+                     '-DCOMPLETE_SHA="synthetic"', '-I', str(root / 'native_app')]
+            for framework in ('Cocoa', 'WebKit', 'AuthenticationServices', 'Security', 'LocalAuthentication'):
+                flags += ['-framework', framework]
+            subprocess.run([*flags, str(native_source), '-o', str(binary)], timeout=25, check=True)
+            for mode in ('canceled', 'accepted', 'revoked'):
+                with self.subTest(mode=mode), subprocess.Popen(
+                        [str(binary), 'exchange'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE) as child:
+                    if mode == 'revoked':
+                        self.assertEqual(worker.receive('new'), 'accepted')
+                        token = worker.pending_calendar_request()['token']
+                    result = dict(read(token), requested_day='2030-03-10', day_zone='America/Chicago')
+                    call = f'googleCalendarFromChat("read-day", null, "2030-03-10", undefined, null, {json.dumps(token)})'
+                    route_request = RoutingBoundaryTests().run_script(
+                        f'const result={json.dumps(result)}, call={json.dumps(call)};' + r"""
+ const requests=[];
+ const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
+   requests.push(request);
+   return request.calendar_action==="read-day" ? result : {status:"accepted"};
+ }}}};
+ const p=await boot(bridge,"google-calendar");
+ await p.run(call);
+ const walk=node=>[node,...node.children.flatMap(walk)];
+ const button=walk(p.get("chat-transcript")).find(node=>node.textContent==="Review reply in Apple Messages");
+ if (!button || requests.length!==1) throw Error("expected one reviewed read and no automatic reply");
+ await button.listeners.click();
+ process.stdout.write(JSON.stringify(requests[1]));
+""")
+                    self.assertEqual(route_request, {'messages_route': 'calendar-reply',
+                                                     'messages_calendar_token': token})
+                    exchange = NativeExchange(child)
+
+                    def step(**fields):
+                        rows, failed = exchange.step(**fields)
+                        self.assertFalse(failed, rows)
+                        return rows
+
+                    request, = event(step(body=route_request, syntheticRuntime=True), 'control')
+                    self.assertEqual(request['op'], 'context')
+                    context = packet('context', dict(profile='owned-gmail-auth-context-v1',
+                                                     owner_generation=7), request['id'])
+                    context['owner_generation'] = None
+                    fixture = SimpleNamespace(channel=self.channel)
+                    draft = apply_control(step(packet=context), fixture, 'messages-calendar-draft')
+                    sheet, = event(step(packet=draft), 'sheet')
+                    for value in (route.assistant, route.conversation, route.participant, draft['result']['text']):
+                        self.assertIn(value, sheet['details'])
+                    self.assertNotIn(draft['result']['token'], sheet['details'])
+                    before = len(submissions)
+                    if mode == 'revoked':
+                        self.assertEqual(worker.receive('stop'), 'opted-out')
+                    rows = step(response=1 if mode == 'canceled' else 2)
+                    reply = apply_control(rows, fixture, 'messages-calendar-confirm')
+                    view, = event(step(packet=reply), 'page')
+                    self.assertEqual(view['result'], {'status': 'refused' if mode == 'revoked' else mode})
+                    self.assertEqual(len(submissions), before + (mode == 'accepted'))
+                    if mode == 'accepted':
+                        self.assertEqual((submissions[-1][0], submissions[-1][2]),
+                                         (route, draft['result']['text']))
+                    child.stdin.close()
+                    self.assertEqual(child.wait(timeout=5), 0)
 
     def test_calendar_reply_rechecks_calendar_account_at_dispatch(self):
         worker, _, submissions, before_submit, read = self.messages_calendar_fixture()

@@ -199,6 +199,10 @@ def check_control_result(value):
     fields = {'profile', 'generation', 'start', 'end', 'calendar', 'calendar_zone',
               'requested_event_types', 'candidates', 'omitted_count', 'page_complete',
               'usable_complete', 'covers_other_calendars'}
+    if 'messages_reply_available' in value:
+        fields.add('messages_reply_available')
+        if value['messages_reply_available'] is not True or value.get('usable_complete') is not True:
+            raise ValueError()
     if 'calendar_receipt' in value:
         fields.add('calendar_receipt')
         if (type(value['calendar_receipt']) is not str

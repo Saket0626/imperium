@@ -794,6 +794,11 @@ static BOOL googleCalendarReadResult(NSDictionary *result) {
     NSArray *fields=@[@"profile", @"generation", @"start", @"end", @"calendar", @"calendar_zone",
         @"requested_event_types", @"candidates", @"omitted_count", @"page_complete",
         @"usable_complete", @"covers_other_calendars"];
+    if (result[@"messages_reply_available"]) {
+        if (!boolean(result[@"messages_reply_available"]) || ![result[@"messages_reply_available"] boolValue] ||
+            ![result[@"usable_complete"] isEqual:@YES]) return NO;
+        fields=[fields arrayByAddingObject:@"messages_reply_available"];
+    }
     if (result[@"calendar_receipt"]) {
         if (!canvasPattern(result[@"calendar_receipt"],@"\\A[a-f0-9]{32}\\z",32) ||
             ![result[@"usable_complete"] isEqual:@YES]) return NO;
@@ -1265,6 +1270,17 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
         return keys(result,@[@"phase"]) && [@[@"disabled",@"expired",@"review-required",@"unavailable"]
             containsObject:result[@"phase"] ?: @""];
     }
+    if ([op isEqual:@"messages-calendar-draft"]) {
+        if (!keys(result,@[@"token",@"text",@"assistant",@"conversation",@"participant"]) ||
+            !canvasPattern(result[@"token"],@"\\A[a-f0-9]{32}\\z",32) ||
+            !canvasDraftText(result[@"text"],1024,YES)) return NO;
+        for (NSString *key in @[@"assistant",@"conversation",@"participant"])
+            if (!canvasPattern(result[key],@"\\A[A-Za-z0-9_.:-]{1,160}\\z",160)) return NO;
+        return YES;
+    }
+    if ([op isEqual:@"messages-calendar-confirm"])
+        return keys(result,@[@"status"]) && [@[@"accepted",@"canceled",@"refused",@"duplicate",
+            @"receipt-unavailable",@"outcome-unknown"] containsObject:result[@"status"] ?: @""];
     if ([op isEqual:@"messages-calendar-request"])
         return (keys(result,@[@"status"]) && [result[@"status"] isEqual:@"unavailable"]) ||
             (keys(result,@[@"status",@"day",@"token"]) && [result[@"status"] isEqual:@"review-available"] &&
@@ -2721,8 +2737,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         canvasPattern(body[@"messages_origin"],@"\\A[a-f0-9]{32}\\z",32);
     BOOL messagesRoute=keys(body,@[@"messages_route"]) &&
         [@[@"status",@"manage",@"pause",@"calendar-review",@"voice-status",@"voice-review",@"voice-revoke"] containsObject:body[@"messages_route"] ?: @""];
+    BOOL messagesCalendarReply=keys(body,@[@"messages_route",@"messages_calendar_token"]) &&
+        [body[@"messages_route"] isEqual:@"calendar-reply"] &&
+        canvasPattern(body[@"messages_calendar_token"],@"\\A[a-f0-9]{32}\\z",32);
     BOOL leadReview=keys(body,@[@"lead_review"]) && [body[@"lead_review"] isEqual:@"open"];
-    if (messagesClaim || messagesCheck || messagesRoute || leadReview) {
+    if (messagesClaim || messagesCheck || messagesRoute || messagesCalendarReply || leadReview) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet || !self.runtimeURL) {
             replyHandler(nil,@"Messages review is unavailable");return;
@@ -2733,7 +2752,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         self.messagesProfessorClaimPending=messagesClaim;
         self.messagesProfessorCheckToken=messagesCheck ? body[@"messages_origin"] : nil;
         self.messagesProfessorRelease=messagesCheck && [body[@"messages_professor"] isEqual:@"release"];
-        self.messagesRouteAction=messagesRoute ? body[@"messages_route"] : nil;
+        self.messagesRouteAction=(messagesRoute || messagesCalendarReply) ? body[@"messages_route"] : nil;
+        self.messagesCalendarToken=messagesCalendarReply ? body[@"messages_calendar_token"] : nil;
         self.leadReviewPending=leadReview;
         [self sendCanvas:@"context" fields:@{}];
         return;
@@ -3650,7 +3670,29 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             @"human_confirmed":response==NSAlertSecondButtonReturn ? @YES : @NO}];
     }];
 }
-- (void)settleMessagesVoice:(NSDictionary *)result {
+- (void)presentMessagesCalendarReply:(NSDictionary *)review {
+    if (![self.messagesRouteAction isEqual:@"calendar-reply"] || !self.canvasPageReply ||
+        !self.window || self.window.attachedSheet) {
+        [self settleMessagesReview:@{@"status":@"refused"}];return;
+    }
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=@"Send this Calendar reply in Apple Messages?";
+    alert.informativeText=[NSString stringWithFormat:
+        @"Messages account: %@\nConversation: %@\nParticipant: %@\n\n%@",
+        review[@"assistant"],review[@"conversation"],review[@"participant"],review[@"text"]];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:@"Send exact reply"];
+    self.canvasSheet=alert.window;
+    __weak Shell *weak=self;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        Shell *owner=weak;
+        if (!owner || owner.canvasSheet!=alert.window || !owner.canvasPageReply) return;
+        owner.canvasSheet=nil;
+        [owner sendCanvas:@"messages-calendar-confirm" fields:@{@"token":review[@"token"],
+            @"human_confirmed":response==NSAlertSecondButtonReturn ? @YES : @NO}];
+    }];
+}
+- (void)settleMessagesReview:(NSDictionary *)result {
     PageReply *pending=self.canvasPageReply;
     self.canvasPageReply=nil;
     [self settleIndependentAccountStatus:@"" result:nil];
@@ -3659,7 +3701,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
 - (void)presentMessagesVoice:(NSDictionary *)review {
     if (![self.messagesRouteAction isEqual:@"voice-review"] || !self.canvasPageReply ||
         !self.window || self.window.attachedSheet) {
-        [self settleMessagesVoice:@{@"phase":@"unavailable"}];return;
+        [self settleMessagesReview:@{@"phase":@"unavailable"}];return;
     }
     NSAlert *alert=[NSAlert new];
     alert.messageText=@"Allow these Messages tasks on this voice route?";
@@ -4593,9 +4635,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [pending resolve:draftResult];
             return;
         }
+        if ([op isEqual:@"messages-calendar-confirm"]) {
+            [self settleMessagesReview:@{@"status":@"outcome-unknown"}];return;
+        }
+        if ([op isEqual:@"messages-calendar-draft"] ||
+            ([op isEqual:@"context"] && [self.messagesRouteAction isEqual:@"calendar-reply"])) {
+            [self settleMessagesReview:@{@"status":@"refused"}];return;
+        }
         if ([op hasPrefix:@"messages-voice-"] ||
             ([op isEqual:@"context"] && [self.messagesRouteAction hasPrefix:@"voice-"])) {
-            [self settleMessagesVoice:@{@"phase":@"unavailable"}];return;
+            [self settleMessagesReview:@{@"phase":@"unavailable"}];return;
         }
         if ([op isEqual:@"messages-professor-claim"] ||
             ([op isEqual:@"context"] && (self.messagesProfessorClaimPending || self.messagesProfessorCheckToken ||
@@ -4628,9 +4677,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if(packet[@"reason"]!=NSNull.null || !canvasResult(result,op,self.canvasPublisher)){[self unavailable];return;}
     if ([op isEqual:@"lead-review-status"]) { [self presentLeadReview:result];return; }
     if ([op isEqual:@"lead-review-confirm"]) { [self settleLeadReview:result];return; }
+    if ([op isEqual:@"messages-calendar-draft"]) { [self presentMessagesCalendarReply:result];return; }
+    if ([op isEqual:@"messages-calendar-confirm"]) { [self settleMessagesReview:result];return; }
     if ([op isEqual:@"messages-voice-review"]) { [self presentMessagesVoice:result];return; }
     if ([@[@"messages-voice-status",@"messages-voice-approve",@"messages-voice-revoke"] containsObject:op ?: @""]) {
-        [self settleMessagesVoice:result];return;
+        [self settleMessagesReview:result];return;
     }
     if ([op isEqual:@"messages-calendar-request"]) {
         PageReply *pending=self.canvasPageReply;
@@ -4699,6 +4750,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (self.messagesRouteAction && self.canvasPageReply) {
             if ([self.messagesRouteAction isEqual:@"calendar-review"])
                 [self sendCanvas:@"messages-calendar-request" fields:@{}];
+            else if ([self.messagesRouteAction isEqual:@"calendar-reply"])
+                [self sendCanvas:@"messages-calendar-draft" fields:@{@"token":self.messagesCalendarToken}];
             else if ([self.messagesRouteAction isEqual:@"voice-status"])
                 [self sendCanvas:@"messages-voice-status" fields:@{}];
             else if ([self.messagesRouteAction isEqual:@"voice-review"])
@@ -4838,6 +4891,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 return;
             }
             NSMutableDictionary *view = [result mutableCopy];
+            if (result[@"messages_reply_available"] && !self.messagesCalendarToken) {
+                [self unavailable]; [reply resolve:nil]; return;
+            }
             view[@"account_label"] = self.googleCalendarEmail;
             if (self.googleCalendarWindow[@"requested_day"]) {
                 view[@"requested_day"]=self.googleCalendarWindow[@"requested_day"];

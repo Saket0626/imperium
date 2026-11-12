@@ -3416,6 +3416,7 @@ class CanvasAuthControlService:
                     and (live.get('generation'), live.get('subject')) == binding)
 
         self._messages_calendar_candidate = token, text, current
+        result['messages_reply_available'] = True
 
     def _messages_calendar_reply_control(self, request):
         worker = self._messages_calendar_worker
@@ -3433,7 +3434,7 @@ class CanvasAuthControlService:
                         conversation=review.route.conversation, participant=review.route.participant)
         review = self._messages_calendar_reply
         if review is None or review.token != request['token']:
-            raise ValueError()
+            return {'status': 'refused'}
         self._messages_calendar_reply = None
         return {'status': worker.confirm_calendar_reply(review, human_confirmed=request['human_confirmed'])}
 

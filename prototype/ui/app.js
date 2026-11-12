@@ -3315,6 +3315,40 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         agenda.join("\n") || (result.usable_complete === true
           ? "No eligible events were returned."
           : "No eligible events were returned on this partial page. Availability is unconfirmed."), coverage);
+      if (messagesToken && result.messages_reply_available === true && result.usable_complete === true) {
+        const review = document.createElement("button");
+        review.type = "button";
+        review.textContent = "Review reply in Apple Messages";
+        review.addEventListener("click", async () => {
+          const current = () => ticket === chatTicket && revision === googleCalendarRevision && isOpen();
+          if (chatBusy || review.disabled || !current()) return;
+          review.disabled = true;
+          chatBusy = true;
+          updateCompanionControls();
+          try {
+            const reply = await bridge.postMessage({messages_route: "calendar-reply", messages_calendar_token: messagesToken});
+            if (!current()) return;
+            const messages = {
+              accepted: "The Messages transport accepted the Calendar reply.",
+              canceled: "Calendar reply canceled.",
+              duplicate: "A Calendar reply was already attempted for this request.",
+              refused: "Calendar reply unavailable. Review a current Messages request.",
+              "receipt-unavailable": "Calendar reply could not be recorded.",
+              "outcome-unknown": "Calendar reply outcome is uncertain. Check the Messages conversation before retrying.",
+            };
+            addNote(messages[reply?.status] || messages["outcome-unknown"]);
+            if (reply?.status === "canceled") review.disabled = false;
+          } catch {
+            if (current()) addNote("Calendar reply outcome is uncertain. Check the Messages conversation before retrying.");
+          } finally {
+            if (ticket === chatTicket) {
+              chatBusy = false;
+              updateCompanionControls();
+            }
+          }
+        });
+        entry.append(review);
+      }
       const observed = Date.now();
       const comparison = offerCalendarComparison(entry, result, agenda, coverage, ticket, revision, observed);
       if (status === setupFeedback.calendar) {
