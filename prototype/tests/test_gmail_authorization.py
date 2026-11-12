@@ -78,6 +78,40 @@ class GoogleAuthorizationTests(unittest.TestCase):
 
         return Connection()
 
+    def test_workspace_reports_only_selected_grants_for_the_expected_account(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization
+        from imperium.gmail_inbox import METADATA_SCOPE
+        from imperium.google_calendar import OWNED_EVENT_SCOPE
+
+        identity_scopes = SCOPES[:2]
+        for label, scopes, subject, expected in (
+                ('partial', (*identity_scopes, OWNED_EVENT_SCOPE), 'google-subject', ('calendar-read',)),
+                ('full', (*SCOPES, OWNED_EVENT_SCOPE), 'google-subject', ('gmail-send', 'calendar-read')),
+                ('wrong-account', (*SCOPES, OWNED_EVENT_SCOPE), 'other-subject', None),
+                ('identity-only', identity_scopes, 'google-subject', None),
+                ('unrequested', (*SCOPES, METADATA_SCOPE), 'google-subject', None)):
+            with self.subTest(label=label):
+                auth = GoogleWorkspaceAuthorization('test-client.apps.googleusercontent.com',
+                    purposes=('gmail-send', 'calendar-read'), expected_subject='google-subject',
+                    connect=self.connect, clock=lambda: self.now)
+                self.token['scope'] = ' '.join(scopes)
+                self.identity['sub'] = subject
+                start = auth.begin(43123, human_confirmed=True)
+                query = parse_qs(urlsplit(start['authorization_url']).query)
+                self.assertEqual(set(query['scope'][0].split()), {*SCOPES, OWNED_EVENT_SCOPE})
+                callback = query['redirect_uri'][0] + '?' + urlencode(dict(state=query['state'][0], code='test-code'))
+                if expected is None:
+                    with self.assertRaises(GmailAuthorizationFault):
+                        auth.complete(callback, generation=start['generation'])
+                    self.assertEqual(auth.status()['granted_purposes'], ())
+                    self.assertEqual(auth.status()['phase'], 'disconnected')
+                else:
+                    status = auth.complete(callback, generation=start['generation'])
+                    self.assertEqual(status['granted_purposes'], expected)
+                    self.assertNotIn(self.token['access_token'], repr(status))
+                    auth.disconnect()
+                    self.assertEqual(auth.status()['granted_purposes'], ())
+
     def begin(self):
         start = self.auth.begin(43123, human_confirmed=True)
         url = urlsplit(start['authorization_url'])

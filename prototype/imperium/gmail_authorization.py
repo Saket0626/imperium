@@ -76,6 +76,7 @@ class _Account:
     access_token: str
     refresh_token: Optional[str]
     expires_at: float
+    granted_scopes: frozenset = frozenset()
 
 
 class GmailProtectedSender:
@@ -225,6 +226,12 @@ class _GoogleDesktopAuthorization:
                 parameters['access_type'] = 'offline'
             return dict(generation=self._generation, authorization_url=ISSUER + '/o/oauth2/v2/auth?' + urlencode(parameters))
 
+    def _accept_scopes(self, granted):
+        return granted == frozenset(self._scopes)
+
+    def _accept_subject(self, subject):
+        return True
+
     def complete(self, callback, *, generation, source_current=None):
         try:
             if (type(callback) is not str or not callback.isascii() or not 1 <= len(callback) <= 8192
@@ -271,7 +278,7 @@ class _GoogleDesktopAuthorization:
                     or (self._retain_refresh and (type(refresh) is not str or not _TOKEN.fullmatch(refresh)))
                     or type(expires) is not int or not 1 <= expires <= 86400
                     or response.get('token_type') != 'Bearer'
-                    or type(scopes) is not str or set(scopes.split()) != set(self._scopes)):
+                    or type(scopes) is not str or not self._accept_scopes(frozenset(scopes.split()))):
                 raise ValueError()
             with self._lock:
                 if (generation != self._generation or self._clock() >= min(now + expires, pending[3])
@@ -283,9 +290,9 @@ class _GoogleDesktopAuthorization:
             email = identity.get('email')
             if (type(subject) is not str or not _SUBJECT.fullmatch(subject)
                     or type(email) is not str or not _address(email)
-                    or identity.get('email_verified') is not True):
+                    or identity.get('email_verified') is not True or not self._accept_subject(subject)):
                 raise ValueError()
-            account = _Account(subject, email, access, refresh, now + expires)
+            account = _Account(subject, email, access, refresh, now + expires, frozenset(scopes.split()))
         except Exception:
             pass
 
@@ -355,6 +362,42 @@ class _GoogleDesktopAuthorization:
                 or identity.get('email_verified') is not True or current() is not True):
             raise ValueError()
         return _Account(subject, email, access, refresh, started + expires)
+
+class GoogleWorkspaceAuthorization(_GoogleDesktopAuthorization):
+    """A single consent session for explicitly selected, independently granted purposes."""
+
+    _callback_path = '/workspace/oauth/callback'
+    _allow_expired_reconnect = True
+
+    def __init__(self, client_id, *, purposes, expected_subject=None, **options):
+        from .gmail_inbox import METADATA_SCOPE
+        from .google_calendar import OWNED_EVENT_SCOPE
+
+        supported = {'gmail-inbox': METADATA_SCOPE, 'gmail-send': SEND_SCOPE,
+                     'calendar-read': OWNED_EVENT_SCOPE}
+        if (type(purposes) is not tuple or not purposes
+                or any(type(purpose) is not str or purpose not in supported for purpose in purposes)
+                or len(set(purposes)) != len(purposes)
+                or (expected_subject is not None and (
+                    type(expected_subject) is not str or not _SUBJECT.fullmatch(expected_subject)))):
+            raise GmailAuthorizationFault('google-workspace-configuration')
+        self._purpose_scopes = {purpose: supported[purpose] for purpose in purposes}
+        self._scopes = ('openid', EMAIL_SCOPE, *self._purpose_scopes.values())
+        self._expected_subject = expected_subject
+        super().__init__(client_id, **options)
+
+    def _accept_scopes(self, granted):
+        return ({'openid', EMAIL_SCOPE} < granted <= frozenset(self._scopes))
+
+    def _accept_subject(self, subject):
+        return self._expected_subject is None or subject == self._expected_subject
+
+    def _status(self):
+        status = super()._status()
+        granted = self._account.granted_scopes if status['phase'] == 'connected' else ()
+        return dict(status, granted_purposes=tuple(
+            purpose for purpose, scope in self._purpose_scopes.items() if scope in granted))
+
 
 class GmailAuthorization(_GoogleDesktopAuthorization):
     """Google connection with Gmail send authority and optional local retention."""
