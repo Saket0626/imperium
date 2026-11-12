@@ -166,7 +166,7 @@ Do not calculate completion from file counts or lines of code. Use verified chec
 
 Ordinary requests, replies, and follow-ups take place in an Apple Messages conversation with Imperium. Keep local setup, permissions, and diagnostics available when needed. Using Imperium for an ordinary conversation must require no separate portal. The historical SMS pilot has separate evidence and does not satisfy these requirements.
 
-- [ ] Start and continue an ordinary Imperium conversation in Apple Messages.
+- [~] Start and continue an ordinary Imperium conversation in Apple Messages.
 - [~] Bind the approved conversation to the correct user, assistant identity, and local workspace.
 - [~] Receive authorized Messages events with deduplication, consent enforcement, and opt-out.
 - [~] Route ordinary requests through the existing assistant and present any required action approval at the appropriate boundary.

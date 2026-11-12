@@ -41,7 +41,7 @@ class MessagesConversationTests(unittest.TestCase):
 
     def make_worker(self):
         return MessagesConversation(self.db, self.route, self.runtime,
-                                    authorized=self.authorized,
+                                    verify=lambda event: event, authorized=self.authorized,
                                     submit=self.submit)
 
     def authorized(self, route):
@@ -144,7 +144,7 @@ class MessagesConversationTests(unittest.TestCase):
         review = self.worker.claim_professor_review(self.route, event.identifier)
         other_route = MessagesRoute("imperium", "thread-b", "person-b")
         other = MessagesConversation(self.db, other_route, self.runtime,
-                                     authorized=lambda _: self.grant, submit=self.submit)
+                                     verify=lambda event: event, authorized=lambda _: self.grant, submit=self.submit)
         self.assertEqual(other.receive(MessagesEvent(self.route, "stop", "STOP")), "refused")
         self.assertTrue(review.source_current())
         self.assertEqual(self.worker.receive(MessagesEvent(self.route, event.identifier, "STOP")), "event-conflict")
@@ -297,7 +297,7 @@ class MessagesConversationTests(unittest.TestCase):
             return True
 
         other = MessagesConversation(
-            self.db, other_route, self.runtime, authorized=lambda _: self.grant,
+            self.db, other_route, self.runtime, verify=lambda event: event, authorized=lambda _: self.grant,
             submit=submit,
         )
         desktop = Companion(self.runtime)
@@ -331,7 +331,7 @@ class MessagesConversationTests(unittest.TestCase):
             return True
 
         worker = MessagesConversation(self.db, self.route, self.runtime,
-                                      authorized=self.authorized, submit=submit)
+                                      verify=lambda event: event, authorized=self.authorized, submit=submit)
         event = MessagesEvent(self.route, "unfenced", "Hello")
         self.assertEqual(worker.receive(event), "outcome-unknown")
         self.assertFalse(callbacks[0]())
@@ -345,7 +345,7 @@ class MessagesConversationTests(unittest.TestCase):
             return checks[0]
 
         worker = MessagesConversation(self.db, self.route, self.runtime,
-                                      authorized=self.authorized, submit=submit)
+                                      verify=lambda event: event, authorized=self.authorized, submit=submit)
         self.assertEqual(worker.receive(MessagesEvent(self.route, "one-use", "Hello")), "accepted")
         self.assertEqual(checks, [True, False])
 
@@ -359,7 +359,7 @@ class MessagesConversationTests(unittest.TestCase):
             return True
 
         worker = MessagesConversation(self.db, self.route, self.runtime,
-                                      authorized=self.authorized, submit=submit)
+                                      verify=lambda event: event, authorized=self.authorized, submit=submit)
         event = MessagesEvent(self.route, "professor", "Email my professor.")
         self.assertEqual(worker.receive(event), "accepted")
         review = worker.claim_professor_review(self.route, event.identifier)
@@ -389,7 +389,7 @@ class MessagesConversationTests(unittest.TestCase):
 
         def new_worker():
             return MessagesConversation(self.db, self.route, self.runtime,
-                                        authorized=self.authorized, submit=submit,
+                                        verify=lambda event: event, authorized=self.authorized, submit=submit,
                                         verify_delivery=receipts.get)
 
         worker = new_worker()
@@ -414,7 +414,7 @@ class MessagesConversationTests(unittest.TestCase):
     def test_transport_acceptance_is_separate_from_a_delivery_receipt(self):
         receipts = {}
         worker = MessagesConversation(self.db, self.route, self.runtime,
-                                      authorized=self.authorized, submit=self.submit,
+                                      verify=lambda event: event, authorized=self.authorized, submit=self.submit,
                                       verify_delivery=receipts.get)
         self.assertEqual(worker.receive(MessagesEvent(self.route, "accepted", "Hello")), "accepted")
         self.assertEqual(worker.route_status()["latest_reply"],
@@ -432,7 +432,7 @@ class MessagesConversationTests(unittest.TestCase):
     def test_resumed_grant_only_sees_its_own_reply_diagnostics(self):
         receipts = {}
         worker = MessagesConversation(self.db, self.route, self.runtime,
-                                      authorized=self.authorized, submit=self.submit,
+                                      verify=lambda event: event, authorized=self.authorized, submit=self.submit,
                                       verify_delivery=receipts.get)
         self.assertEqual(worker.receive(MessagesEvent(self.route, "old-grant", "Hello")), "accepted")
         old_dispatch = self.submissions[-1][1]
@@ -446,3 +446,21 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(worker.receive(MessagesEvent(self.route, "new-grant", "Hi")), "accepted")
         self.assertEqual(worker.route_status()["latest_reply"],
                          {"submission": "accepted", "delivery": "unconfirmed"})
+
+    def test_configured_verifier_gates_replies_and_stop(self):
+        verified = {
+            "foreign": MessagesEvent(MessagesRoute("imperium", "thread-a", "other"), "f", "Hello"),
+            "proof": MessagesEvent(self.route, "admitted", "Hello"),
+        }
+        worker = MessagesConversation(self.db, self.route, self.runtime, verify=verified.get,
+                                      authorized=self.authorized, submit=self.submit)
+        self.assertEqual(worker.receive(MessagesEvent(self.route, "raw-stop", "STOP")), "refused")
+        self.assertEqual(worker.receive("foreign"), "refused")
+        self.assertEqual(worker.receive([]), "refused")
+        self.assertEqual(worker.route_status(), {"phase": "enabled"})
+        self.assertEqual(self.prompts, [])
+        self.assertEqual(self.submissions, [])
+        self.assertEqual(worker.receive("proof"), "accepted")
+        self.assertEqual(worker.receive("proof"), "duplicate-accepted")
+        self.assertEqual(len(self.prompts), 1)
+        self.assertEqual(len(self.submissions), 1)

@@ -70,7 +70,7 @@ class MessagesProfessorReview:
 class MessagesConversation:
     """Process one explicitly bound conversation with an injected adapter.
 
-    The adapter authenticates ingress before calling receive. Authorization
+    The configured verifier authenticates ingress and returns a MessagesEvent. Authorization
     returns the current grant revision, or None. Submit calls its one-use check
     immediately before dispatch and returns True only for acceptance, False
     for confirmed pre-dispatch refusal, or None for an uncertain outcome.
@@ -78,8 +78,8 @@ class MessagesConversation:
     A replay reports the recorded disposition without another submission.
     """
 
-    def __init__(self, database, route, runtime, *, authorized, submit, verify_delivery=None):
-        if (type(route) is not MessagesRoute or not callable(authorized) or not callable(submit)
+    def __init__(self, database, route, runtime, *, verify, authorized, submit, verify_delivery=None):
+        if (type(route) is not MessagesRoute or not all(map(callable, (verify, authorized, submit)))
                 or (verify_delivery is not None and not callable(verify_delivery))):
             raise ValueError("invalid Messages conversation configuration")
         database = Path(database)
@@ -100,6 +100,7 @@ class MessagesConversation:
         self._database = database
         self._route = route
         self._companion = Companion(runtime)
+        self._verify = verify
         self._authorized = authorized
         self._submit = submit
         self._verify_delivery = verify_delivery
@@ -445,7 +446,11 @@ class MessagesConversation:
         self._professor_token = token
         return MessagesProfessorReview(event, token, lambda: self.professor_origin_current(token))
 
-    def receive(self, event):
+    def receive(self, ingress):
+        try:
+            event = self._verify(ingress)
+        except Exception:
+            return "refused"
         if (type(event) is not MessagesEvent or type(event.route) is not MessagesRoute or event.route != self._route
                 or type(event.identifier) is not str or not _ID.fullmatch(event.identifier)
                 or type(event.text) is not str or not event.text.strip()):
