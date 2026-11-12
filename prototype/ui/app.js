@@ -1184,13 +1184,20 @@ const canReviewProfessorSend = canSetUpGmail || setupAccounts.includes("workspac
 const canSetUpGoogle = canSetUpWorkspace || canSetUpGmail || canSetUpGmailInbox || canSetUpGoogleCalendar;
 document.querySelector("#setup-google-group").hidden = !canSetUpGoogle;
 document.querySelector("#setup-workspace").hidden = !canSetUpWorkspace;
+let refreshWorkspaceOnFocus = null;
 if (canSetUpWorkspace) {
   const actions = ["status", "connect", "disconnect", "preview-inbox", "read-calendar"];
   const buttons = actions.map(action => document.querySelector("#setup-workspace-" + action));
   const feedback = document.querySelector("#setup-workspace-feedback");
   const labels = new Map([["gmail-inbox", "Gmail inbox previews"], ["gmail-send", "Gmail sending"],
     ["calendar-read", "Calendar reading"]]);
-  buttons.forEach((button, index) => button.addEventListener("click", async () => {
+  let awaitingReturn = null;
+  refreshWorkspaceOnFocus = async () => {
+    if (awaitingReturn === accountSetupGeneration && !accountSetup.hidden && !buttons[0].disabled)
+      await runWorkspaceAction(0);
+  };
+  async function runWorkspaceAction(index) {
+    const button = buttons[index];
     if (button.disabled || accountSetup.hidden) return;
     const generation = accountSetupGeneration;
     const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
@@ -1199,6 +1206,11 @@ if (canSetUpWorkspace) {
     try {
       const result = await canvasAssignmentBridge().postMessage({workspace_action:actions[index]});
       if (!current()) return;
+      awaitingReturn = ["awaiting-consent", "exchanging"].includes(result?.phase) ? generation : null;
+      if (awaitingReturn !== null) {
+        feedback.textContent = "Finish Google sign-in and authorization in your browser.";
+        return;
+      }
       if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
         feedback.textContent = result.message;
       } else if (actions[index] === "preview-inbox" && result?.profile === "gmail-inbox-header-preview-v1" &&
@@ -1265,7 +1277,8 @@ if (canSetUpWorkspace) {
     } finally {
       buttons.forEach(control => { control.disabled = false; });
     }
-  }));
+  }
+  buttons.forEach((button, index) => button.addEventListener("click", () => runWorkspaceAction(index)));
 }
 document.querySelector("#setup-canvas-group").hidden = !canSetUpCanvas;
 setupGmailSave.hidden = setupGmailSaved.hidden = !canSaveGmail;
@@ -2554,6 +2567,7 @@ function retireClosedGoogleReaderReturns() {
 }
 
 window.addEventListener("focus", async () => {
+  await refreshWorkspaceOnFocus?.();
   retireClosedGoogleReaderReturns();
   for (const [reader, pending] of [...pendingGoogleReaderReturns]) {
     if (chatBusy) break;

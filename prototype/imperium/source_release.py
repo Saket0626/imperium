@@ -120,7 +120,7 @@ def build_source_release(destination,config_directory,source_origin,public_der=N
         if pdf_channel and file_scope_enabled and download_scope_enabled:
             python_files += (DOWNLOAD_PYTHON_FILE,)
         present = {path.name for path in (source/'imperium').glob('*.py')}
-        if not set(python_files) <= present <= set(PYTHON_FILES) | {CALENDAR_PYTHON_FILE, INBOX_PYTHON_FILE, CATALOG_PYTHON_FILE, SYLLABUS_FILE_PYTHON, DOWNLOAD_PYTHON_FILE, MESSAGES_WORKER_FILE, LEAD_CALLS_FILE, LEAD_DECISIONS_FILE, VOICE_CALLS_FILE}:
+        if not set(python_files) <= present <= set(PYTHON_FILES) | {CALENDAR_PYTHON_FILE, INBOX_PYTHON_FILE, CATALOG_PYTHON_FILE, SYLLABUS_FILE_PYTHON, DOWNLOAD_PYTHON_FILE, MESSAGES_WORKER_FILE, LEAD_CALLS_FILE, LEAD_DECISIONS_FILE, VOICE_CALLS_FILE, 'discord_install.py'}:
             raise ValueError()
         groups={'imperium':python_files,'ui':UI_FILES,'fixtures':FIXTURE_FILES,'chrome_extension':EXTENSION_FILES}
         values={}

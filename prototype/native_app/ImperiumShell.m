@@ -4865,7 +4865,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 [self sendCanvas:@"workspace-disconnect" fields:@{@"generation":self.workspaceGeneration, @"human_confirmed":@YES}];
                 return;
             }
-            [self canvasSettled:@"Finish Workspace sign-in in your browser, then check its status here."];
+            [self settleIndependentAccountStatus:@"" result:@{@"phase":@"awaiting-consent"}];
         } else [self canvasSettled:@"Google Workspace disconnected locally."];
         return;
     }

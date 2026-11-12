@@ -320,6 +320,23 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['feedback'], 'Workspace review canceled.')
         self.assertEqual(result['status'], 'Connected as workspace@example.test · Calendar reading')
 
+    def test_workspace_browser_return_checks_connection_automatically(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(request.workspace_action==="connect") return {phase:"awaiting-consent"};
+   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace");
+ await p.run("window.onFocus()");
+ await p.get("setup-workspace-connect").listeners.click();
+ await p.run("window.onFocus()");
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,text:p.get("setup-workspace-feedback").textContent}));
+""")
+        self.assertEqual(result['calls'], ['connect', 'status'])
+        self.assertIn('Connected as reader@example.test', result['text'])
+
     def test_workspace_inbox_preview_clears_when_setup_closes(self):
         result = self.run_script(r"""
  const calls=[];

@@ -510,6 +510,8 @@ class StartupTests(unittest.TestCase):
 
         route = MessagesRoute('synthetic-assistant', 'synthetic-thread', 'synthetic-participant')
         gmail = "synthetic-gmail.apps.googleusercontent.com"
+        workspace = dict(profile='workspace-desktop-publisher-v1',
+                         client_id='workspace-test.apps.googleusercontent.com', purposes=['gmail-send'])
         script = f"""
 import sys
 import json
@@ -552,9 +554,12 @@ def attach(worker):
         detached.write_text('closed')
     return detach
 options = {{}}
-if sys.argv[1] == "combined":
+if sys.argv[1] in ("combined", "workspace"):
     options = dict(publisher_client=CanvasPublicClient({CLIENT.origin!r}, {CLIENT.client_id!r},
                    {CLIENT.callback!r}, {CLIENT.scopes!r}), gmail_client_id={gmail!r})
+if sys.argv[1] == "workspace":
+    del options['gmail_client_id']
+    options['workspace_publisher'] = {workspace!r}
 detached = Path(sys.argv[2])
 del sys.argv[1:3]
 def exchange(transport, origin, fields, *, cancel, timeout):
@@ -569,6 +574,8 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         standalone = messages_auth_initialization(route, EPOCH)
         profile = standalone['profile']
         combined = messages_auth_initialization(route, EPOCH, canvas_client=CLIENT, gmail_client_id=gmail)
+        workspace_packet = messages_auth_initialization(
+            route, EPOCH, canvas_client=CLIENT, workspace_publisher=workspace)
         self.assertEqual(standalone['route_digest'], messages_route_digest(route))
         self.assertEqual(combined['provider_init'], initialization())
         self.assertNotIn(route.participant, json.dumps(combined))
@@ -580,6 +587,12 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                 ('carrier', dict(standalone, profile='sms-owned-channel-init-v1'), False, False),
                 ('matching', standalone, False, True),
                 ('combined', combined, True, True),
+                ('workspace', workspace_packet, 'workspace', True),
+                ('workspace-wrong-publisher', dict(workspace_packet, publisher=dict(workspace,
+                    client_id='other-test.apps.googleusercontent.com')), 'workspace', False),
+                ('workspace-wrong-route', dict(workspace_packet, route_digest='0' * 64), 'workspace', False),
+                ('workspace-wrong-canvas', dict(workspace_packet, provider_init=initialization(
+                    client=dict(initialization()['client'], client_id='5678'))), 'workspace', False),
                 ('combined-missing-route', {k: v for k, v in combined.items() if k != 'route_digest'}, True, False),
                 ('standalone-profile', dict(combined, profile=profile), True, False),
                 ('carrier-profile', dict(combined, profile='sms-owned-channel-init-v1'), True, False),
@@ -592,7 +605,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
             with self.subTest(label=label):
                 owner, child = self.pair()
                 state, config = self.root / (label + '-state'), self.root / (label + '-config')
-                args = [sys.executable, '-I', '-S', '-B', '-c', script, 'combined' if providers else 'standalone',
+                args = [sys.executable, '-I', '-S', '-B', '-c', script, 'workspace' if providers == 'workspace' else 'combined' if providers else 'standalone',
                         str(self.root / (label + '-detached')),
                         '--state', str(state), '--config-directory', str(config), '--extension-id', 'b' * 32,
                         '--owned-readiness', '--owned-auth-fd', str(child.fileno())]
@@ -637,17 +650,25 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                     self.assertEqual(control.request('messages-professor-check',
                                                      messages_origin=claim['messages_origin']), {'current': True})
                     self.assertEqual(control.request('gmail-status')['phase'], 'disconnected')
-                    gmail_setup = control.request('gmail-begin', generation=0, human_confirmed=True,
-                                                  messages_origin=claim['messages_origin'])
-                    query = parse_qs(urlsplit(gmail_setup['authorization_url']).query)
-                    redirect = urlsplit(query['redirect_uri'][0])
-                    denial = redirect.path + '?' + urlencode(dict(state=query['state'][0], error='access_denied'))
-                    with closing(HTTPConnection('127.0.0.1', redirect.port, timeout=3)) as connection:
-                        connection.request('GET', denial)
-                        response = connection.getresponse()
-                        self.assertEqual(response.status, 400)
-                        response.read()
-                    self.assertEqual(control.request('gmail-status')['phase'], 'consent-declined')
+                    if providers == 'workspace':
+                        self.assertEqual(control.request('workspace-status')['requested_purposes'], ['gmail-send'])
+                        draft = dict(recipient='instructor@example.test', subject='Office hours', body='May we meet?')
+                        self.assertEqual(control.request('gmail-review', generation=connected['generation'],
+                            connection_id=connected['connection_id'], user_id=connected['user_id'],
+                            messages_origin=claim['messages_origin'], draft=draft),
+                            {'status': 'workspace-send-unavailable'})
+                    else:
+                        gmail_setup = control.request('gmail-begin', generation=0, human_confirmed=True,
+                                                      messages_origin=claim['messages_origin'])
+                        query = parse_qs(urlsplit(gmail_setup['authorization_url']).query)
+                        redirect = urlsplit(query['redirect_uri'][0])
+                        denial = redirect.path + '?' + urlencode(dict(state=query['state'][0], error='access_denied'))
+                        with closing(HTTPConnection('127.0.0.1', redirect.port, timeout=3)) as connection:
+                            connection.request('GET', denial)
+                            response = connection.getresponse()
+                            self.assertEqual(response.status, 400)
+                            response.read()
+                        self.assertEqual(control.request('gmail-status')['phase'], 'consent-declined')
                     self.assertEqual(control.request('messages-professor-check',
                                                      messages_origin=claim['messages_origin']), {'current': True})
                     self.assertEqual(control.request('messages-professor-release',
