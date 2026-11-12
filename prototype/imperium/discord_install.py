@@ -226,6 +226,20 @@ class DiscordOAuthConnection:
             self._receipt = None
             return entry[2]
 
+    def decline(self, query):
+        if (set(query) not in ({'state', 'iss', 'error'}, {'state', 'iss', 'error', 'error_description'})
+                or query['iss'] != 'https://discord.com' or query['error'] != 'access_denied'
+                or not _setup_token(query['state'])):
+            raise ValueError('Discord authorization callback refused')
+        with self._lock:
+            attempt = self._attempt
+            if (attempt is None or attempt[2] or self._clock() >= attempt[1]
+                    or not secrets.compare_digest(attempt[0], query['state'])):
+                raise ValueError('Discord authorization callback refused')
+            self._attempt = None
+            if self._receipt is not None:
+                self._receipt = (*self._receipt[:2], {'phase': 'declined'})
+
     def complete(self, query):
         """Return account-bound OAuth evidence from Discord's authorization API."""
         if (type(query) is not dict or set(query) != {'state', 'iss', 'code'}
@@ -311,10 +325,14 @@ class DiscordOAuthConnection:
                     if len(raw) > 2048:
                         raise ValueError()
                     pairs = parse_qsl(raw, keep_blank_values=True, strict_parsing=True,
-                                      errors='strict', max_num_fields=3)
+                                      errors='strict', max_num_fields=4)
                     query = _unique_fields(pairs)
-                    record_authorization(self.complete(query))
-                    status, body = '200 OK', b'Discord authorization verified. Return to Imperium.'
+                    if 'error' in query:
+                        self.decline(query)
+                        status, body = '200 OK', b'Discord authorization declined. Return to Imperium.'
+                    else:
+                        record_authorization(self.complete(query))
+                        status, body = '200 OK', b'Discord authorization verified. Return to Imperium.'
                 except ValueError:
                     status, body = '400 Bad Request', b'Discord authorization could not be verified.'
             start_response(status, [
@@ -432,6 +450,8 @@ def retrieve_setup_receipt(publisher_origin, application_id, receipt, *, connect
         raise ValueError('Discord receipt configuration')
     evidence = _publisher_post(publisher_origin, '/discord/setup/receipt',
                                expected_status=200, connect=connect, receipt=receipt)
+    if evidence == {'phase': 'declined'}:
+        return evidence
     if evidence is not None and (set(evidence) != {'application_id', 'user_id'}
                                  or evidence['application_id'] != application_id
                                  or not _snowflake(evidence['user_id'])):
@@ -476,7 +496,7 @@ class DiscordSetupPublisher:
                     status = '201 Created'
             elif method == 'GET' and path == self._callback_path and len(raw) <= 2048:
                 try:
-                    query = _unique_fields(parse_qsl(raw, strict_parsing=True, max_num_fields=3))
+                    query = _unique_fields(parse_qsl(raw, strict_parsing=True, max_num_fields=4))
                 except ValueError:
                     query = {}
                 for _, state, connection in self._attempts.values():

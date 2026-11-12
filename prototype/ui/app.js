@@ -1205,6 +1205,7 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
         "Finish Discord authorization in your browser." :
         "Discord authorization is still pending. Finish in your browser, then check again.";
       else if (result?.phase === "authorized") feedback.textContent = "Discord account authorization verified.";
+      else if (result?.phase === "declined") feedback.textContent = "Discord authorization was declined. Choose Connect Discord to try again.";
       else if (result?.phase === "disconnected") feedback.textContent = "Start a new Discord connection.";
       else feedback.textContent = result?.message || "Discord setup is unavailable.";
     } catch {
