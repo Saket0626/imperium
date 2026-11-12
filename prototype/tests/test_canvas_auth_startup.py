@@ -798,16 +798,32 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         self.assertEqual(pending, {'status': 'review-available', 'day': '2030-12-03', 'token': pending['token']})
         self.assertEqual(channel.request('calendar-status')['phase'], 'disconnected')
         setup = channel.request('calendar-begin', generation=0, human_confirmed=True)
-        query = parse_qs(urlsplit(setup['authorization_url']).query)
-        redirect = urlsplit(query['redirect_uri'][0])
-        denial = redirect.path + '?' + urlencode(dict(state=query['state'][0], error='access_denied'))
-        with closing(HTTPConnection('127.0.0.1', redirect.port, timeout=3)) as connection:
-            connection.request('GET', denial)
-            with closing(connection.getresponse()) as response:
-                self.assertEqual(response.status, 400)
-                response.read()
+        def callback(setup, **fields):
+            query = parse_qs(urlsplit(setup['authorization_url']).query)
+            redirect = urlsplit(query['redirect_uri'][0])
+            target = redirect.path + '?' + urlencode(dict(state=query['state'][0], **fields))
+            with closing(HTTPConnection('127.0.0.1', redirect.port, timeout=3)) as connection:
+                connection.request('GET', target)
+                with closing(connection.getresponse()) as response:
+                    response.read()
+                    return response.status
+
+        self.assertEqual(callback(setup, error='access_denied'), 400)
         self.assertEqual(channel.request('calendar-status')['phase'], 'consent-declined')
         self.assertEqual(channel.request('messages-calendar-request'), pending)
+        from tests.test_gmail_authorization import GoogleAuthorizationTests
+        google = GoogleAuthorizationTests()
+        google.setUp()
+        calendar = app.auth_control._calendar
+        google.token['scope'] = ' '.join(calendar._scopes)
+        calendar._connect = google.connect
+        generation = channel.request('calendar-status')['generation']
+        setup = channel.request('calendar-begin', generation=generation, human_confirmed=True)
+        self.assertEqual(callback(setup, code='synthetic'), 200)
+        self.assertEqual(channel.request('calendar-status')['phase'], 'connected')
+        self.assertEqual(channel.request('messages-calendar-request'), pending)
+        self.assertEqual([call[0] for call in google.calls],
+                         ['oauth2.googleapis.com', 'openidconnect.googleapis.com'])
         self.assertEqual(replies, [
             'Open Imperium to review this Google Calendar read. Calendar details stay in the local review.',
         ])
