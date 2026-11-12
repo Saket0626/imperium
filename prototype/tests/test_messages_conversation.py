@@ -464,3 +464,13 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(worker.receive("proof"), "duplicate-accepted")
         self.assertEqual(len(self.prompts), 1)
         self.assertEqual(len(self.submissions), 1)
+
+    def test_shutdown_during_dispatch_refuses_reply_without_persisting_pause(self):
+        self.dispatch_hook = self.worker.close
+        event = MessagesEvent(self.route, "shutdown", "Hello")
+        self.assertEqual(self.worker.receive(event), "refused")
+        self.assertEqual(self.submissions, [])
+        self.assertEqual(self.worker.route_status(), {"phase": "unavailable"})
+        restarted = self.make_worker()
+        self.assertEqual(restarted.route_status(), {"phase": "enabled"})
+        self.assertEqual(restarted.receive(event), "duplicate-refused")

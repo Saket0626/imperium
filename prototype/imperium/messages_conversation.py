@@ -105,6 +105,7 @@ class MessagesConversation:
         self._submit = submit
         self._verify_delivery = verify_delivery
         self._turn = threading.Lock()
+        self._closed = threading.Event()
         self._unrecorded_opt_out = threading.Event()
         self._grant = None
         self._professor_review = None
@@ -149,6 +150,16 @@ class MessagesConversation:
                 db.execute("ALTER TABLE messages_opt_out ADD COLUMN revision TEXT")
             db.execute("UPDATE messages_opt_out SET revision = lower(hex(randomblob(16))) WHERE revision IS NULL")
 
+    def close(self):
+        """Stop this worker without changing the saved route consent."""
+        self._closed.set()
+        self._companion.clear()
+
+    def bound_to(self, route, workspace):
+        """Check the owner's configured route and private state directory."""
+        return (not self._closed.is_set() and type(route) is MessagesRoute and route == self._route
+                and Path(workspace) == self._database.parent)
+
     @staticmethod
     def _digest(value):
         return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -183,11 +194,13 @@ class MessagesConversation:
         return "outcome-unknown"
 
     def _configured_grant(self):
+        if self._closed.is_set():
+            return None
         try:
             grant = self._authorized(self._route)
         except Exception:
             return None
-        return grant if type(grant) is str and _ID.fullmatch(grant) else None
+        return grant if not self._closed.is_set() and type(grant) is str and _ID.fullmatch(grant) else None
 
     def _current_grant(self):
         if self._unrecorded_opt_out.is_set():
@@ -447,6 +460,8 @@ class MessagesConversation:
         return MessagesProfessorReview(event, token, lambda: self.professor_origin_current(token))
 
     def receive(self, ingress):
+        if self._closed.is_set():
+            return "refused"
         try:
             event = self._verify(ingress)
         except Exception:
@@ -459,6 +474,8 @@ class MessagesConversation:
             if len(event.text.encode("utf-8")) > 1024:
                 return "refused"
         except UnicodeError:
+            return "refused"
+        if self._closed.is_set():
             return "refused"
         if event.text.strip().casefold() == "stop":
             return self._opt_out(event)

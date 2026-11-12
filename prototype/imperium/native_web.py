@@ -27,11 +27,13 @@ class PairedApplication:
                  inference_assets=None, inference_manifest=None, *, auth_socket=None, auth_epoch=None, canvas_client=None,
                  gmail_client_id=None, protected_lease=None, gmail_protected_lease=None, calendar_client_id=None,
                  inbox_client_id=None, pdf_socket=None, texting_channel=None, messages_origin_current=None,
-                 messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None):
+                 messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None,
+                 messages_conversation=None, messages_route=None):
         self.publication = self.service = self.server = self.auth_control = None
         self.auth_cleanup = None
         self._unadopted_auth_socket = None
         self._pdf_lease = None
+        self._messages_conversation = None
         if pdf_socket is not None:
             if auth_socket is None or canvas_client is None:raise RuntimeFault("native-pdf-configuration")
         if not Path(state).is_absolute() or '..' in Path(state).parts:
@@ -46,6 +48,24 @@ class PairedApplication:
         if gmail_protected_lease is not None and (auth_socket is None or gmail_client_id is None
                                                  or not callable(gmail_protected_lease)):
             raise RuntimeFault('native-auth-configuration')
+        if messages_conversation is not None or messages_route is not None:
+            # The development worker is excluded from the frozen release payload.
+            from .messages_conversation import MessagesConversation
+            if (auth_socket is None or type(messages_conversation) is not MessagesConversation
+                    or not messages_conversation.bound_to(messages_route, state)
+                    or any(callback is not None for callback in (
+                        messages_origin_current, messages_professor_claim,
+                        messages_professor_outcome, messages_route_control,
+                    ))):
+                raise RuntimeFault('native-auth-configuration')
+            messages_route_control = (
+                messages_conversation.route_status, messages_conversation.resume_after_opt_out,
+                messages_conversation.pause_route,
+            )
+            if canvas_client is not None and gmail_client_id is not None:
+                messages_origin_current = messages_conversation.professor_origin_current
+                messages_professor_claim = messages_conversation.claim_pending_professor_review
+                messages_professor_outcome = messages_conversation.publish_professor_outcome
         if messages_origin_current is not None and (auth_socket is None or canvas_client is None
                                                     or not callable(messages_origin_current)):
             raise RuntimeFault('native-auth-configuration')
@@ -108,11 +128,15 @@ class PairedApplication:
                 self.server.canvas_assignment_store = self.auth_control._assignment_store
                 self.server.canvas_tutoring = self.auth_control._tutoring
             self.publication.publish(self.service.configuration())
+            self._messages_conversation = messages_conversation
         except BaseException:
             self.close()
             raise
 
     def close(self):
+        if self._messages_conversation is not None:
+            self._messages_conversation.close()
+            self._messages_conversation = None
         server, service, publication, auth = self.server, self.service, self.publication, self.auth_control
         raw = self._unadopted_auth_socket
         if self._pdf_lease is not None:self._pdf_lease.close();self._pdf_lease=None

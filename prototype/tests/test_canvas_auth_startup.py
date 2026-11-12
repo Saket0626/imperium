@@ -212,6 +212,73 @@ class StartupTests(unittest.TestCase):
         self.addCleanup(channel.close)
         self.assertEqual(channel.request('messages-route-status'), {'phase': 'opted-out'})
 
+    def test_owned_messages_startup_binds_route_and_workspace(self):
+        from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
+
+        a, b = self.pair()
+        state, config = self.root / 'state', self.root / 'config'
+        state.mkdir(mode=0o700)
+        route = MessagesRoute('assistant', 'thread', 'participant')
+        foreign = MessagesRoute('assistant', 'other-thread', 'participant')
+        event = MessagesEvent(route, 'request', 'Email my professor.')
+        worker = MessagesConversation(
+            state / 'messages.sqlite', route, None,
+            verify={'verified': event}.get, authorized=lambda _: 'grant',
+            submit=lambda _route, _grant, _identifier, _text, authorize: authorize(),
+        )
+        for workspace, expected, extras in (
+                (state, foreign, {}), (self.root / 'other', route, {}),
+                (state, route, {'messages_route_control': (lambda: None,) * 3})):
+            with self.assertRaisesRegex(RuntimeFault, 'native-auth-configuration'):
+                PairedApplication(str(workspace), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
+                                  messages_conversation=worker, messages_route=expected, **extras)
+            self.assertFalse(config.exists())
+            self.assertNotEqual(a.fileno(), -1)
+
+        app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
+                                messages_conversation=worker, messages_route=route)
+        self.addCleanup(app.close)
+        self.assertEqual(app.server.native_setup_accounts, ('messages-route',))
+        channel = CanvasAuthControlClient(b, EPOCH, None, gmail_only=True)
+        self.addCleanup(channel.close)
+        self.assertEqual(worker.receive(event), 'refused')
+        self.assertEqual(worker.receive('verified'), 'accepted')
+        self.assertEqual(channel.request('messages-route-status'), {'phase': 'enabled'})
+        with self.assertRaises(CanvasControlFault):
+            channel.request('messages-professor-claim', human_confirmed=True)
+        self.assertEqual(channel.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
+        self.assertEqual(worker.receive('verified'), 'refused')
+
+    def test_owned_messages_professor_review_uses_the_same_worker(self):
+        from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
+
+        a, b = self.pair()
+        state, config = self.root / 'state', self.root / 'config'
+        state.mkdir(mode=0o700)
+        route = MessagesRoute('assistant', 'thread', 'participant')
+        event = MessagesEvent(route, 'request', 'Email my professor.')
+        worker = MessagesConversation(
+            state / 'messages.sqlite', route, None,
+            verify={'verified': event}.get, authorized=lambda _: 'grant',
+            submit=lambda _route, _grant, _identifier, _text, authorize: authorize(),
+        )
+        app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
+                                canvas_client=CLIENT, gmail_client_id='synthetic-client.apps.googleusercontent.com',
+                                messages_conversation=worker, messages_route=route)
+        self.addCleanup(app.close)
+        self.assertIn('messages-professor', app.server.native_setup_accounts)
+        channel = CanvasAuthControlClient(b, EPOCH, CLIENT)
+        self.addCleanup(channel.close)
+        self.assertEqual(worker.receive('verified'), 'accepted')
+        claim = channel.request('messages-professor-claim', human_confirmed=True)
+        self.assertEqual(claim['text'], event.text)
+        self.assertEqual(channel.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
+        self.assertEqual(channel.request('messages-professor-check', messages_origin=claim['messages_origin']),
+                         {'current': False})
+        app.close()
+        self.assertEqual(worker.receive('verified'), 'refused')
+        self.assertFalse(worker.bound_to(route, state))
+
     def test_partial_constructor_config_does_not_claim_fd_or_create_state(self):
         a,b=self.pair();state=self.root/'state';config=self.root/'config'
         with self.assertRaises(Exception):PairedApplication(str(state),0,'b'*32,str(config),auth_socket=a)
