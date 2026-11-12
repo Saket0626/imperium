@@ -394,16 +394,21 @@ class MessagesConversationTests(unittest.TestCase):
             db.execute("DROP TRIGGER fail_insert")
         self.assertEqual(self.worker.receive(event), "accepted")
 
-    def test_failed_inference_is_recorded_without_submission(self):
+    def test_failed_inference_sends_one_fixed_recovery_notice(self):
         def fail():
             raise RuntimeError("synthetic model failure")
 
         self.complete_hook = fail
-        event = MessagesEvent(self.route, "a", "Hello")
-        self.assertEqual(self.worker.receive(event), "answer-unavailable")
-        self.assertEqual(self.make_worker().receive(event), "duplicate-answer-unavailable")
+        event = MessagesEvent(self.route, "a", "Private request wording")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        self.assertEqual(self.make_worker().receive(event), "duplicate-accepted")
         self.assertEqual(len(self.prompts), 1)
-        self.assertEqual(self.submissions, [])
+        self.assertEqual(len(self.submissions), 1)
+        self.assertEqual(self.submissions[0][-1],
+                         "My local assistant could not answer. Send your request again to try a new turn.")
+        self.complete_hook = None
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "b", event.text)), "accepted")
+        self.assertEqual(len(self.submissions), 2)
 
     def test_distinct_routes_and_desktop_keep_separate_context(self):
         other_route = MessagesRoute("imperium", "thread-b", "person-b")

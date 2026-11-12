@@ -815,7 +815,8 @@ class MessagesConversation:
                     self._retire_professor_review()
                     self._grant = None
                     return self._finish(event, "refused")
-                return self._finish(event, "answer-unavailable")
+                reply = ("My local assistant could not answer. "
+                         "Send your request again to try a new turn.")
             if self._current_grant() != grant:
                 self._companion.clear()
                 self._retire_professor_review()
