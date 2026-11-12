@@ -5174,6 +5174,12 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
     const result = await withChatActivity("Checking Canvas courses…", current,
       () => bridge.postMessage(request));
     if (!current()) return;
+    if (smsOrigin?.messagesOrigin && result?.status === "canvas-read-declined") {
+      addNote(result.request_available === true
+        ? "Canvas course review canceled. You can review the Messages request again."
+        : "Canvas course review canceled.");
+      return;
+    }
     if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
     if (result?.profile !== "canvas-discover-courses-v1" || result.course_clue !== clue ||
         !Array.isArray(result.matches) || result.matches.length > 20 || result.coverage_complete !== false ||

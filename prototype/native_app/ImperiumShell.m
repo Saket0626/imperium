@@ -1593,6 +1593,7 @@ static NSDictionary *foregroundApplications(void) {
 @property BOOL messagesProfessorClaimPending;
 @property NSString *messagesProfessorCheckToken;
 @property BOOL messagesProfessorRelease;
+@property BOOL messagesProfessorCourseDeclined;
 @property NSString *messagesRouteAction;
 @property BOOL leadReviewPending;
 @property NSString *gmailInboxAction;
@@ -2288,7 +2289,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.calendarDateReview=nil;self.calendarDatePending=nil;
     self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
-    self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;
+    self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;self.messagesProfessorCourseDeclined=NO;
     self.messagesRouteAction=nil;
     self.leadReviewPending=NO;
     self.canvasButton.enabled=NO;
@@ -3398,7 +3399,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (!owner || owner.canvasSheet != alert.window || !owner.canvasPageReply) return;
         owner.canvasSheet = nil;
         BOOL teachers = canReadTeachers && response == ((instructorOnly || refreshInstructor) ? NSAlertFirstButtonReturn : NSAlertSecondButtonReturn);
-        if (response != NSAlertFirstButtonReturn && !teachers) { [owner canvasSettled:@"Canvas read canceled."];return; }
+        if (response != NSAlertFirstButtonReturn && !teachers) {
+            NSString *origin = clue ? reviewOrigin[@"messages_origin"] : nil;
+            if (origin) {
+                owner.messagesProfessorCourseDeclined = YES;
+                [owner sendCanvas:@"messages-professor-release" fields:@{@"messages_origin":origin}];
+            } else {
+                [owner canvasSettled:@"Canvas read canceled."];
+            }
+            return;
+        }
         if (observed && !canvasCurrentAssignmentProfessorReview(observed)) {
             [owner canvasSettled:@"The assignment review expired. Reopen the assignment to continue."];return;
         }
@@ -4522,6 +4532,12 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if ([@[@"messages-professor-claim",@"messages-professor-check",@"messages-professor-release"] containsObject:op ?: @""]) {
         PageReply *pending=self.canvasPageReply;
         self.canvasPageReply=nil;
+        if ([op isEqual:@"messages-professor-release"] && self.messagesProfessorCourseDeclined) {
+            BOOL released=[result[@"released"] boolValue];
+            [self canvasSettled:@"Canvas read canceled."];
+            [pending resolve:@{@"status":@"canvas-read-declined", @"request_available":@(released)}];
+            return;
+        }
         if ([op isEqual:@"messages-professor-check"] && [result[@"current"] boolValue])
             [self settleIndependentAccountStatus:@"" result:nil];
         else [self canvasSettled:@""];
