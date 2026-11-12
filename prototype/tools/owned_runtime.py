@@ -649,7 +649,15 @@ class OwnedRuntime:
             if time.monotonic() >= attempt[1]:
                 self._discord_attempt = None
                 return {'phase': 'expired'}
-            evidence = retrieve_setup_receipt(origin, app, attempt[2])
+            try:
+                evidence = retrieve_setup_receipt(origin, app, attempt[2])
+            except ValueError:
+                with self._lock:
+                    self._require_discord_owner(generation)
+                    if time.monotonic() >= attempt[1]:
+                        self._discord_attempt = None
+                        return {'phase': 'expired'}
+                    return {'phase': 'check-unavailable'}
             with self._lock:
                 self._require_discord_owner(generation)
                 if time.monotonic() >= attempt[1]:

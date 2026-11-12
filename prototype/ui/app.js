@@ -1200,9 +1200,10 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
     try {
       const result = await canvasAssignmentBridge().postMessage({discord_action: action});
       if (generation !== accountSetupGeneration || accountSetup.hidden) return;
-      pendingGeneration = result?.phase === "awaiting-consent" ? generation : null;
+      pendingGeneration = ["awaiting-consent", "check-unavailable"].includes(result?.phase) ? generation : null;
       check.hidden = cancel.hidden = pendingGeneration === null;
-      if (pendingGeneration !== null) feedback.textContent = action === "begin" ?
+      if (result?.phase === "check-unavailable") feedback.textContent = "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
+      else if (pendingGeneration !== null) feedback.textContent = action === "begin" ?
         "Finish Discord authorization in your browser." :
         "Discord authorization is still pending. Finish in your browser, then check again.";
       else if (result?.phase === "authorized") feedback.textContent = "Discord account authorization verified.";

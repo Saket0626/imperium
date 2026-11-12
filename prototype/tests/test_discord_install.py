@@ -599,12 +599,21 @@ class DiscordOAuthTests(unittest.TestCase):
                 self.assertEqual((host, timeout), ('discord.com', 5))
                 return ProviderConnection()
 
-            server.set_app(create_app({
+            publisher = create_app({
                 'IMPERIUM_DISCORD_APPLICATION_ID': app,
                 'IMPERIUM_DISCORD_PUBLISHER_ORIGIN': origin,
                 'IMPERIUM_DISCORD_CALLBACK_PATH': path,
                 'IMPERIUM_DISCORD_CLIENT_SECRET': 'synthetic-secret',
-            }, connect=connect_provider))
+            }, connect=connect_provider)
+            fail_receipt = False
+
+            def ingress(environ, respond):
+                if fail_receipt and environ['PATH_INFO'] == '/discord/setup/receipt':
+                    respond('503 Service Unavailable', [('Content-Type', 'text/plain')])
+                    return [b'private fixture']
+                return publisher(environ, respond)
+
+            server.set_app(ingress)
             worker = Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:
@@ -648,6 +657,10 @@ class DiscordOAuthTests(unittest.TestCase):
                             response.read()
                         finally:
                             browser.close()
+                        fail_receipt = True
+                        self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                         {'phase': 'check-unavailable'})
+                        fail_receipt = False
                         self.assertEqual(runtime.discord_setup_request('discord-check'),
                                          {'phase': 'authorized', 'user_id': user})
                         self.assertEqual(runtime.discord_setup_request('discord-check'),
@@ -697,15 +710,19 @@ class DiscordOAuthTests(unittest.TestCase):
                             self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'expired'})
                             retrieve.assert_not_called()
                         self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
-                        runtime.discord_setup_request('discord-begin')
-                        _, deadline, receipt = runtime._discord_attempt
-                        with patch('tools.owned_runtime.time') as clock, patch(
-                                'imperium.discord_install.retrieve_setup_receipt',
-                                return_value={'user_id': user}) as retrieve:
-                            clock.monotonic.side_effect = [deadline - 1, deadline]
-                            self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'expired'})
-                            retrieve.assert_called_once_with(origin, app, receipt)
-                        self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
+                        for error in (None, ValueError('publisher unavailable')):
+                            with self.subTest(error=error):
+                                runtime.discord_setup_request('discord-begin')
+                                _, deadline, receipt = runtime._discord_attempt
+                                with patch('tools.owned_runtime.time') as clock, patch(
+                                        'imperium.discord_install.retrieve_setup_receipt',
+                                        return_value={'user_id': user}, side_effect=error) as retrieve:
+                                    clock.monotonic.side_effect = [deadline - 1, deadline]
+                                    self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                                     {'phase': 'expired'})
+                                    retrieve.assert_called_once_with(origin, app, receipt)
+                                self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                                 {'phase': 'disconnected'})
                     runtime.stop()
                     with self.assertRaises(ValueError):
                         runtime.discord_setup_request('discord-check')
