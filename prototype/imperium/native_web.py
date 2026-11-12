@@ -135,7 +135,7 @@ class PairedApplication:
                         if type(messages_conversation) is MessagesConversation:
                             messages_conversation.close()
                         raise RuntimeFault('native-auth-configuration')
-                    self._messages_conversation = messages_conversation
+                self._messages_conversation = messages_conversation
                 if voice_handoff is not None:
                     from .speech_session import SpeechSession
                     self._voice_speech = SpeechSession()
@@ -184,7 +184,6 @@ class PairedApplication:
                 self.server.canvas_assignment_store = self.auth_control._assignment_store
                 self.server.canvas_tutoring = self.auth_control._tutoring
             self.publication.publish(self.service.configuration())
-            self._messages_conversation = messages_conversation
         except BaseException:
             self.close()
             raise
