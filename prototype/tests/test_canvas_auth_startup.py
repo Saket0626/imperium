@@ -259,7 +259,7 @@ class StartupTests(unittest.TestCase):
         from imperium.speech_session import SpeechSession
         from imperium.voice_calls import MessagesVoiceConfig, VoiceEvent, VoiceGrant, VoiceMedia, VoiceRoute
 
-        a, _ = self.pair()
+        a, native_auth = self.pair()
         reopened_auth, _ = self.pair()
         state, config = self.root / 'state', self.root / 'config'
         source = MessagesRoute('assistant', 'thread', 'participant')
@@ -320,6 +320,52 @@ class StartupTests(unittest.TestCase):
         self.addCleanup(app.close)
         self.assertIsNone(app._voice_consent.authorized(source, destination))
         expires = now + timedelta(minutes=2)
+        channel = CanvasAuthControlClient(native_auth, EPOCH, None, gmail_only=True)
+        self.addCleanup(channel.close)
+        self.assertEqual(channel.request('messages-voice-status'), {'phase': 'disabled'})
+        wire = channel.request('messages-voice-review', expires=int(expires.timestamp()))
+        self.assertEqual((wire['assistant'], wire['conversation'], wire['participant']),
+                         (source.assistant, source.conversation, source.participant))
+        with self.assertRaises(CanvasControlFault):
+            channel.request('messages-voice-approve', token='0'*32, human_confirmed=True)
+        self.assertEqual(channel.request('messages-voice-status'), {'phase': 'disabled'})
+        self.assertEqual(channel.request('messages-voice-approve', token=wire['token'], human_confirmed=True),
+                         {'phase': 'enabled', 'expires': int(expires.timestamp())})
+        self.assertEqual(channel.request('messages-voice-revoke', human_confirmed=True), {'phase': 'disabled'})
+        if (ROOT / 'evidence' / 'GmailLabelNativeReviewProbe.m').is_file():
+            from types import SimpleNamespace
+            from evidence.run_gmail_label_native_review import NativeExchange, apply_control, compile_probe, event, packet
+
+            binary = self.root / 'messages-voice-native-review'
+            compile_probe(binary)
+            for response in (1, 2):
+                with self.subTest(native_response=response), subprocess.Popen(
+                        [str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+                    exchange = NativeExchange(child)
+                    wire = channel.request('messages-voice-review', expires=int(expires.timestamp()))
+                    rows, failed = exchange.step(messages_voice=True)
+                    self.assertFalse(failed)
+                    rows, failed = exchange.step(packet=packet('messages-voice-review', wire))
+                    self.assertFalse(failed)
+                    sheet, = event(rows, 'sheet')
+                    for identity in ('assistant', 'thread', 'participant', 'voice-account', 'caller', 'personal', 'Expires'):
+                        self.assertIn(identity, sheet['details'])
+                    self.assertEqual(sheet['buttons'], ['Cancel', 'Allow handoff'])
+                    rows, failed = exchange.step(response=response)
+                    self.assertFalse(failed)
+                    if response == 1:
+                        self.assertFalse(event(rows, 'control'))
+                        self.assertEqual(event(rows, 'page')[0]['result'], {'phase': 'canceled'})
+                        self.assertEqual(channel.request('messages-voice-status'), {'phase': 'disabled'})
+                    else:
+                        reply = apply_control(rows, SimpleNamespace(channel=channel), 'messages-voice-approve')
+                        rows, failed = exchange.step(packet=reply)
+                        self.assertFalse(failed)
+                        self.assertEqual(event(rows, 'page')[0]['result'],
+                                         {'phase': 'enabled', 'expires': int(expires.timestamp())})
+                    child.stdin.close()
+                    self.assertEqual(child.wait(timeout=5), 0)
+        self.assertEqual(channel.request('messages-voice-revoke', human_confirmed=True), {'phase': 'disabled'})
         review = app.review_voice_handoff(expires)
         self.assertEqual((review.source, review.destination, review.expires_at), (source, destination, expires))
         self.assertFalse(app.approve_voice_handoff(review, human_confirmed=False))

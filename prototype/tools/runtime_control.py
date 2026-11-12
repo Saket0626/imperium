@@ -25,7 +25,7 @@ def unique(pairs):
 def canvas_request(request):
     """Closed private native envelope. No generic URL/config/token operation."""
     from imperium.native_web import (CALENDAR_OPERATIONS, CANVAS_PROTECTED_OPERATIONS, GMAIL_CONTROL_OPERATIONS,
-                                     INBOX_OPERATIONS, SMS_OPERATIONS, MESSAGES_ROUTE_OPERATIONS, LEAD_REVIEW_OPERATIONS, _ASSIGNMENT_LOCAL_OPERATIONS,
+                                     INBOX_OPERATIONS, SMS_OPERATIONS, MESSAGES_ROUTE_OPERATIONS, MESSAGES_VOICE_OPERATIONS, LEAD_REVIEW_OPERATIONS, _ASSIGNMENT_LOCAL_OPERATIONS,
                                      _ASSIGNMENT_RETENTION_OPERATIONS, _control_request)
     if request.get('profile')!='owned-canvas-auth-request-v1':raise ValueError()
     op=request.get('op')
@@ -41,7 +41,7 @@ def canvas_request(request):
             raise ValueError()
         return
     if op not in (CALENDAR_OPERATIONS | CANVAS_PROTECTED_OPERATIONS | GMAIL_CONTROL_OPERATIONS |
-                  INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | LEAD_REVIEW_OPERATIONS | _ASSIGNMENT_RETENTION_OPERATIONS | _ASSIGNMENT_LOCAL_OPERATIONS) and op not in ('messages-professor-claim','messages-professor-check','messages-professor-release','status','begin','callback','cancel','disconnect','tutor','tutor-cancel','discover-courses','discover-syllabus','discover-assignments','discover-assignment-deadlines','discover-calendar','inspect-syllabus-file','read-syllabus-pdf'):raise ValueError()
+                  INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | LEAD_REVIEW_OPERATIONS | _ASSIGNMENT_RETENTION_OPERATIONS | _ASSIGNMENT_LOCAL_OPERATIONS) and op not in ('messages-professor-claim','messages-professor-check','messages-professor-release','status','begin','callback','cancel','disconnect','tutor','tutor-cancel','discover-courses','discover-syllabus','discover-assignments','discover-assignment-deadlines','discover-calendar','inspect-syllabus-file','read-syllabus-pdf'):raise ValueError()
     owner=request.get('owner_generation')
     if type(owner) is not int or not 0<=owner<2**63:raise ValueError()
     fields={k:v for k,v in request.items() if k not in base|{'owner_generation'}}

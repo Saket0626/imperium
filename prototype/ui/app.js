@@ -1329,6 +1329,39 @@ if (leadReviewSetup) {
     });
   }
 }
+const messagesVoiceSetup = document.querySelector("#setup-messages-voice");
+if (messagesVoiceSetup) {
+  messagesVoiceSetup.hidden = !(hasNativeAccountSetup && setupAccounts.includes("messages-voice"));
+  if (!messagesVoiceSetup.hidden) {
+    const actions = ["status", "review", "revoke"];
+    const buttons = actions.map(action => document.querySelector("#setup-messages-voice-" + action));
+    const feedback = document.querySelector("#setup-messages-voice-feedback");
+    const phases = {
+      disabled: "Voice handoff is off.",
+      expired: "Voice handoff access expired.",
+      "review-required": "Authorization changed. Review access again.",
+      canceled: "Review canceled.",
+    };
+    buttons.forEach((button, index) => button.addEventListener("click", async () => {
+      if (button.disabled || accountSetup.hidden) return;
+      const generation = accountSetupGeneration;
+      const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
+      buttons.forEach(control => { control.disabled = true; });
+      feedback.textContent = "";
+      try {
+        const result = await canvasAssignmentBridge().postMessage({messages_route: "voice-" + actions[index]});
+        if (!current()) return;
+        feedback.textContent = result?.phase === "enabled" && Number.isSafeInteger(result.expires)
+          ? "Voice handoff is enabled until " + new Date(result.expires * 1000).toLocaleString() + "."
+          : phases[result?.phase] || "Voice handoff status is unavailable.";
+      } catch {
+        if (current()) feedback.textContent = "Voice handoff status is unavailable.";
+      } finally {
+        buttons.forEach(control => { control.disabled = false; });
+      }
+    }));
+  }
+}
 const messagesRouteSetup = document.querySelector("#setup-messages-route");
 if (messagesRouteSetup) {
   messagesRouteSetup.hidden = !(hasNativeAccountSetup && setupAccounts.includes("messages-route"));

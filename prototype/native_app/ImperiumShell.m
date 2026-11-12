@@ -1245,6 +1245,24 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
         return keys(result,@[@"status"]) && [@[@"applied",@"duplicate-applied",@"refused",@"stale-record",
             @"not-dispatched",@"outcome-unknown",@"duplicate-outcome-unknown",@"decision-conflict",
             @"receipt-unavailable"] containsObject:result[@"status"] ?: @""];
+    if ([op isEqual:@"messages-voice-review"]) {
+        if (!keys(result,@[@"assistant",@"conversation",@"participant",@"account",@"caller",@"profile",@"business",@"token",@"expires"]) ||
+            !canvasPattern(result[@"token"],@"\\A[a-f0-9]{32}\\z",32) ||
+            !canvasGeneration(result[@"expires"]) || [result[@"expires"] unsignedLongLongValue]==0 ||
+            [result[@"expires"] unsignedLongLongValue]>=253402300800ULL) return NO;
+        for (NSString *key in @[@"assistant",@"conversation",@"participant"])
+            if (!canvasPattern(result[key],@"\\A[A-Za-z0-9_.:-]{1,160}\\z",160)) return NO;
+        for (NSString *key in @[@"account",@"caller",@"profile"])
+            if (!canvasPattern(result[key],@"\\A[A-Za-z0-9_.:+-]{1,128}\\z",128)) return NO;
+        return result[@"business"]==NSNull.null || canvasPattern(result[@"business"],@"\\A[A-Za-z0-9_.:+-]{1,128}\\z",128);
+    }
+    if ([@[@"messages-voice-status",@"messages-voice-approve",@"messages-voice-revoke"] containsObject:op ?: @""]) {
+        if ([result[@"phase"] isEqual:@"enabled"])
+            return keys(result,@[@"phase",@"expires"]) && canvasGeneration(result[@"expires"]) &&
+                [result[@"expires"] unsignedLongLongValue]>0 && [result[@"expires"] unsignedLongLongValue]<253402300800ULL;
+        return keys(result,@[@"phase"]) && [@[@"disabled",@"expired",@"review-required",@"unavailable"]
+            containsObject:result[@"phase"] ?: @""];
+    }
     if ([op isEqual:@"messages-calendar-request"])
         return (keys(result,@[@"status"]) && [result[@"status"] isEqual:@"unavailable"]) ||
             (keys(result,@[@"status",@"day",@"token"]) && [result[@"status"] isEqual:@"review-available"] &&
@@ -2700,7 +2718,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [@[@"check",@"release"] containsObject:body[@"messages_professor"] ?: @""] &&
         canvasPattern(body[@"messages_origin"],@"\\A[a-f0-9]{32}\\z",32);
     BOOL messagesRoute=keys(body,@[@"messages_route"]) &&
-        [@[@"status",@"manage",@"pause",@"calendar-review"] containsObject:body[@"messages_route"] ?: @""];
+        [@[@"status",@"manage",@"pause",@"calendar-review",@"voice-status",@"voice-review",@"voice-revoke"] containsObject:body[@"messages_route"] ?: @""];
     BOOL leadReview=keys(body,@[@"lead_review"]) && [body[@"lead_review"] isEqual:@"open"];
     if (messagesClaim || messagesCheck || messagesRoute || leadReview) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
@@ -3630,6 +3648,39 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             @"human_confirmed":response==NSAlertSecondButtonReturn ? @YES : @NO}];
     }];
 }
+- (void)settleMessagesVoice:(NSDictionary *)result {
+    PageReply *pending=self.canvasPageReply;
+    self.canvasPageReply=nil;
+    [self settleIndependentAccountStatus:@"" result:nil];
+    [pending resolve:result];
+}
+- (void)presentMessagesVoice:(NSDictionary *)review {
+    if (![self.messagesRouteAction isEqual:@"voice-review"] || !self.canvasPageReply ||
+        !self.window || self.window.attachedSheet) {
+        [self settleMessagesVoice:@{@"phase":@"unavailable"}];return;
+    }
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=@"Allow these Messages tasks on this voice route?";
+    NSDate *expires=[NSDate dateWithTimeIntervalSince1970:[review[@"expires"] doubleValue]];
+    NSString *scope=review[@"business"]==NSNull.null ? review[@"profile"] :
+        [NSString stringWithFormat:@"%@ / %@",review[@"profile"],review[@"business"]];
+    alert.informativeText=[NSString stringWithFormat:
+        @"Messages account: %@\nConversation: %@\nParticipant: %@\nVoice account: %@\nCaller: %@\nProfile: %@\nExpires: %@\n\nShares the pending Calendar window or professor review status. Source access and sending require separate approval.",
+        review[@"assistant"],review[@"conversation"],review[@"participant"],review[@"account"],review[@"caller"],
+        scope,[NSDateFormatter localizedStringFromDate:expires dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterLongStyle]];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:@"Allow handoff"];
+    self.canvasSheet=alert.window;
+    __weak Shell *weak=self;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        Shell *owner=weak;
+        if (!owner || owner.canvasSheet!=alert.window || !owner.canvasPageReply) return;
+        owner.canvasSheet=nil;
+        if (response==NSAlertSecondButtonReturn)
+            [owner sendCanvas:@"messages-voice-approve" fields:@{@"token":review[@"token"],@"human_confirmed":@YES}];
+        else [owner settleMessagesVoice:@{@"phase":@"canceled"}];
+    }];
+}
 - (void)settleMessagesRoute:(NSDictionary *)result {
     PageReply *pending=self.canvasPageReply;
     self.canvasPageReply=nil;
@@ -4541,6 +4592,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [pending resolve:draftResult];
             return;
         }
+        if ([op hasPrefix:@"messages-voice-"] ||
+            ([op isEqual:@"context"] && [self.messagesRouteAction hasPrefix:@"voice-"])) {
+            [self settleMessagesVoice:@{@"phase":@"unavailable"}];return;
+        }
         if ([op isEqual:@"messages-professor-claim"] ||
             ([op isEqual:@"context"] && (self.messagesProfessorClaimPending || self.messagesProfessorCheckToken ||
                                         self.messagesRouteAction)) ||
@@ -4572,6 +4627,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if(packet[@"reason"]!=NSNull.null || !canvasResult(result,op,self.canvasPublisher)){[self unavailable];return;}
     if ([op isEqual:@"lead-review-status"]) { [self presentLeadReview:result];return; }
     if ([op isEqual:@"lead-review-confirm"]) { [self settleLeadReview:result];return; }
+    if ([op isEqual:@"messages-voice-review"]) { [self presentMessagesVoice:result];return; }
+    if ([@[@"messages-voice-status",@"messages-voice-approve",@"messages-voice-revoke"] containsObject:op ?: @""]) {
+        [self settleMessagesVoice:result];return;
+    }
     if ([op isEqual:@"messages-calendar-request"]) {
         PageReply *pending=self.canvasPageReply;
         self.canvasPageReply=nil;
@@ -4639,6 +4698,12 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (self.messagesRouteAction && self.canvasPageReply) {
             if ([self.messagesRouteAction isEqual:@"calendar-review"])
                 [self sendCanvas:@"messages-calendar-request" fields:@{}];
+            else if ([self.messagesRouteAction isEqual:@"voice-status"])
+                [self sendCanvas:@"messages-voice-status" fields:@{}];
+            else if ([self.messagesRouteAction isEqual:@"voice-review"])
+                [self sendCanvas:@"messages-voice-review" fields:@{@"expires":@((long long)NSDate.date.timeIntervalSince1970+86400)}];
+            else if ([self.messagesRouteAction isEqual:@"voice-revoke"])
+                [self sendCanvas:@"messages-voice-revoke" fields:@{@"human_confirmed":@YES}];
             else if ([self.messagesRouteAction isEqual:@"pause"])
                 [self sendCanvas:@"messages-route-pause" fields:@{@"human_confirmed":@YES}];
             else [self sendCanvas:@"messages-route-status" fields:@{}];

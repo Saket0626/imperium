@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -179,6 +179,37 @@ class _MessagesVoiceConsent:
             if row is not None and self._clock().timestamp() < row[2] and binding == row[0]:
                 return row[1]
         return None
+
+    def status(self):
+        with self._lock:
+            if self._closed or self._revocation_unrecorded:
+                return {"phase": "unavailable"}
+            with closing(sqlite3.connect(self._database)) as db:
+                row = db.execute("SELECT binding, expires FROM messages_voice_consent WHERE scope = ?",
+                                 (self._scope,)).fetchone()
+            if row is None or not row[0]:
+                return {"phase": "disabled"}
+            if self._clock().timestamp() >= row[1]:
+                return {"phase": "expired"}
+            if self._binding() != row[0]:
+                return {"phase": "review-required"}
+            return {"phase": "enabled", "expires": int(row[1])}
+
+    def wire_review(self, expires):
+        review = self.review(datetime.fromtimestamp(expires, timezone.utc))
+        if review is None:
+            return None
+        return {"token": review.token, "expires": expires,
+                "assistant": review.source.assistant, "conversation": review.source.conversation,
+                "participant": review.source.participant, "account": review.destination.account,
+                "caller": review.destination.caller, "profile": review.destination.profile,
+                "business": review.destination.business}
+
+    def approve_token(self, token, *, human_confirmed):
+        with self._lock:
+            review = self._pending[0] if self._pending is not None else None
+        return (review is not None and review.token == token
+                and self.approve(review, human_confirmed=human_confirmed))
 
     def close(self):
         with self._lock:
