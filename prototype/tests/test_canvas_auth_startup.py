@@ -560,12 +560,15 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         digest = messages_route_digest(route)
         profile = 'messages-owned-channel-init-v1'
         standalone = dict(profile=profile, epoch=EPOCH, route_digest=digest)
-        combined = dict(standalone, gmail_client_id=gmail, provider_init=initialization())
+        combined = dict(standalone, profile='messages-professor-owned-channel-init-v1',
+                        gmail_client_id=gmail, provider_init=initialization())
         for label, packet, providers, accepted in (
                 ('wrong', dict(standalone, route_digest='0' * 64), False, False),
                 ('carrier', dict(standalone, profile='sms-owned-channel-init-v1'), False, False),
                 ('matching', standalone, False, True),
                 ('combined', combined, True, True),
+                ('standalone-profile', dict(combined, profile=profile), True, False),
+                ('carrier-profile', dict(combined, profile='sms-owned-channel-init-v1'), True, False),
                 ('missing-providers', standalone, True, False),
                 ('unexpected-providers', combined, False, False),
                 ('wrong-gmail', dict(combined, gmail_client_id='wrong'), True, False),

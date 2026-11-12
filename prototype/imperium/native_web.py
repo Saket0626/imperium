@@ -2365,10 +2365,12 @@ def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_clien
         value = _control_receive(sock,threading.Event(),time.monotonic()+2)
         if messages_digest is not None:
             fields = {'profile', 'epoch', 'route_digest'}
+            profile = 'messages-owned-channel-init-v1'
             if messages_professor_client_id is not None:
+                profile = 'messages-professor-owned-channel-init-v1'
                 fields.update(('gmail_client_id', 'provider_init'))
             if (type(value) is not dict or set(value) != fields
-                    or value['profile'] != 'messages-owned-channel-init-v1'
+                    or value['profile'] != profile
                     or value['route_digest'] != messages_digest):
                 raise ValueError()
             epoch = value['epoch']

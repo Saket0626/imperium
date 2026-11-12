@@ -90,10 +90,11 @@ experience review, and human support during business hours.
 
 The owned Python launch accepts an injected worker factory and requires proof
 of the exact route on its inherited owner socket. The standalone pilot accepts
-route proof alone. A separate combined launch requires matching Canvas and Gmail
-configuration in the same initialization packet. Source and send permissions
-still require separate approval. The packaged native bootstrap does not supply a
-Messages transport factory.
+route proof alone. The combined launch uses its own initialization profile and
+requires matching Canvas and Gmail configuration in the same packet. It rejects
+standalone and carrier SMS profiles. Source and send permissions still require
+separate approval. The packaged native bootstrap does not supply a Messages
+transport factory.
 
 Before connecting the pilot to the product, use an explicitly authorized test
 device and conversation to check that the candidate transport can:
