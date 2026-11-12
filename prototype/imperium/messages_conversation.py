@@ -744,6 +744,7 @@ class MessagesConversation:
         with self._turn:
             grant = self._current_grant()
             if grant is None:
+                self._calendar_date_prompt_grant = None
                 self._companion.clear()
                 self._retire_professor_review()
                 self._grant = None

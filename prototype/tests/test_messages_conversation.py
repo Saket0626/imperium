@@ -114,6 +114,23 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
         self.assertEqual(len(self.prompts), 2)
 
+    def test_calendar_date_prompt_cannot_cross_stop_and_resumption(self):
+        def receive(identifier, text):
+            return self.worker.receive_from_transport(MessagesEvent(self.route, identifier, text)).disposition
+
+        self.assertEqual(receive("invalid", "Show my Google Calendar on 2030-02-29"), "accepted")
+        self.assertEqual(receive("stop", "STOP"), "opted-out")
+        self.assertEqual(receive("paused", "2032-02-29"), "refused")
+        self.assertEqual(len(self.submissions), 1)
+        self.grant = "replacement-grant"
+        self.assertTrue(self.worker.resume_after_opt_out(human_confirmed=True))
+        self.assertEqual(receive("bare", "2032-02-29"), "accepted")
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        self.assertEqual(self.submissions[-1][-1], "A local answer")
+        self.assertEqual(receive("new", "Show my Google Calendar on 2032-02-29"), "accepted")
+        self.assertEqual(self.worker.pending_calendar_request()["day"], "2032-02-29")
+        self.assertEqual(len(self.prompts), 1)
+
     def test_cancel_professor_email_retires_claim_without_pausing_messages(self):
         def receive(identifier, text):
             return self.worker.receive(MessagesEvent(self.route, identifier, text))
