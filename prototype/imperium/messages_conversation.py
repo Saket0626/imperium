@@ -283,8 +283,9 @@ class MessagesConversation:
                 return False
             return True
 
-    def _dispatch_reply(self, grant, identifier, reply):
+    def _dispatch_reply(self, grant, event_id, reply, *, kind):
         """Give the transport a one-use authorization check at its send boundary."""
+        identifier = kind + ":" + self._digest([self._route_key, event_id])
         checked = False
         permitted = False
         lock = threading.Lock()
@@ -335,8 +336,7 @@ class MessagesConversation:
             if self._current_grant() != grant:
                 self._retire_professor_review()
                 return "refused"
-            dispatch_id = "professor-outcome:" + self._digest(event.identifier)
-            disposition = self._dispatch_reply(grant, dispatch_id, reply)
+            disposition = self._dispatch_reply(grant, event.identifier, reply, kind="professor-outcome")
             if disposition == "refused":
                 self._retire_professor_review()
             return disposition
@@ -415,7 +415,7 @@ class MessagesConversation:
                 self._retire_professor_review()
                 self._grant = None
                 return self._finish(event, "refused")
-            result = self._dispatch_reply(grant, event.identifier, reply)
+            result = self._dispatch_reply(grant, event.identifier, reply, kind="reply")
             if result != "accepted":
                 self._companion.clear()
                 if result == "refused":

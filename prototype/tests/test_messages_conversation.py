@@ -56,7 +56,8 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.receive(second), "accepted")
         self.assertEqual(self.prompts[1]["history"][0]["content"], first.text)
         self.assertEqual(self.submissions, [
-            (self.route, "a", "A local answer"), (self.route, "b", "A local answer"),
+            (self.route, "reply:" + self.worker._digest([self.worker._route_key, "a"]), "A local answer"),
+            (self.route, "reply:" + self.worker._digest([self.worker._route_key, "b"]), "A local answer"),
         ])
         restarted = self.make_worker()
         self.assertEqual(restarted.receive(first), "duplicate-accepted")
@@ -305,7 +306,9 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(other.receive(MessagesEvent(other_route, "same", "Second thread")), "accepted")
         self.assertEqual(self.prompts[1]["history"], [])
         self.assertEqual(self.prompts[2]["history"], [])
-        self.assertEqual(other_submissions, [(other_route, "same")])
+        self.assertEqual(len(other_submissions), 1)
+        self.assertEqual(other_submissions[0][0], other_route)
+        self.assertNotEqual(other_submissions[0][1], self.submissions[-1][1])
         desktop.answer("Desktop follow-up")
         self.assertEqual(self.prompts[-1]["history"][0]["content"], "Desktop only")
 
@@ -345,3 +348,29 @@ class MessagesConversationTests(unittest.TestCase):
                                       authorized=self.authorized, submit=submit)
         self.assertEqual(worker.receive(MessagesEvent(self.route, "one-use", "Hello")), "accepted")
         self.assertEqual(checks, [True, False])
+
+    def test_transport_deduplication_distinguishes_reply_and_outcome_ids(self):
+        submitted = {}
+
+        def submit(route, grant, dispatch_id, reply, authorize):
+            if not authorize() or dispatch_id in submitted:
+                return False
+            submitted[dispatch_id] = (route, reply)
+            return True
+
+        worker = MessagesConversation(self.db, self.route, self.runtime,
+                                      authorized=self.authorized, submit=submit)
+        event = MessagesEvent(self.route, "professor", "Email my professor.")
+        self.assertEqual(worker.receive(event), "accepted")
+        review = worker.claim_professor_review(self.route, event.identifier)
+        self.assertIsNotNone(review)
+        collision = "professor-outcome:" + worker._digest([worker._route_key, event.identifier])
+        ordinary = MessagesEvent(self.route, collision, "What did I ask?")
+        self.assertEqual(worker.receive(ordinary), "accepted")
+        self.assertEqual(worker.publish_professor_outcome(review.token, "gmail-accepted"), "accepted")
+        self.assertEqual(worker.publish_professor_outcome(review.token, "gmail-accepted"), "duplicate")
+        self.assertEqual(worker.receive(ordinary), "duplicate-accepted")
+        self.assertEqual(len(submitted), 3)
+        self.assertEqual(submitted[collision], (
+            self.route, "Gmail accepted the approved email. Delivery has not been confirmed.",
+        ))
