@@ -2554,7 +2554,7 @@ def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_clien
                 raise ValueError()
             key = value['institution_key']
             client = None if key is None else catalog.select(key, confirmed=True).client
-            _control_socket(sock, value['epoch'], client, gmail_only=sms_enabled or any(
+            _control_socket(sock, value['epoch'], client, gmail_only=sms_enabled or workspace_publisher is not None or any(
                 identifier is not None for identifier in (gmail_only_client_id, calendar_client_id, inbox_client_id)))
             return value['epoch'], client
         if inbox_client_id is not None:

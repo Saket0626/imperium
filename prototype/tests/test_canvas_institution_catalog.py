@@ -28,10 +28,10 @@ class InstitutionLaunchTests(unittest.TestCase):
                 callback=client.callback, scopes=list(client.scopes)))
             for key, client in zip(('north','south'), self.clients)])).encode()
 
-    def runtime(self, *, google=False):
+    def runtime(self, *, google=False, **publishers):
         release = self.root/'release'
         build_source_release(release, self.root/'config', 'https://example.test', canvas_catalog=self.catalog,
-            gmail_client_id='sender-test.apps.googleusercontent.com' if google else None)
+            gmail_client_id='sender-test.apps.googleusercontent.com' if google else None, **publishers)
         digest = hashlib.sha256((release/'release.json').read_bytes()).hexdigest()
         runtime = OwnedRuntime(release, digest, self.root/'state')
         self.addCleanup(runtime.close)
@@ -66,6 +66,48 @@ class InstitutionLaunchTests(unittest.TestCase):
         runtime.choose_canvas_institution('north', owner_generation=current['owner_generation'])
         runtime.start()
         self.assertEqual(runtime.canvas_auth_context()['publisher']['origin'], self.clients[0].origin)
+
+    def test_workspace_and_discord_remain_available_across_school_selection(self):
+        from unittest.mock import patch
+
+        app = '123456789012345678'
+        runtime = self.runtime(
+            workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
+                                     client_id='123-test.apps.googleusercontent.com',
+                                     purposes=['gmail-inbox']),
+            discord_application_id=app,
+            discord_oauth_publisher=dict(origin='https://publisher.example.test',
+                                         callback_path='/discord/callback'))
+
+        for school in (None, 'south', 'north'):
+            with self.subTest(school=school):
+                listing = runtime.canvas_institutions()
+                runtime.choose_canvas_institution(school, owner_generation=listing['owner_generation'])
+                target = urlsplit(runtime.start()['url'])
+                with closing(HTTPConnection(target.hostname, target.port, timeout=3)) as connection:
+                    connection.request('GET', '/')
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 200)
+                    page = response.read()
+                accounts = b'canvas google-workspace' if school else b'google-workspace'
+                self.assertIn(b'name="imperium-setup-accounts" content="' + accounts + b'"', page)
+                self.assertIn(b'name="imperium-discord-oauth" content="available"', page)
+                self.assertEqual(runtime.canvas_auth_request('workspace-status')['requested_purposes'],
+                                 ['gmail-inbox'])
+                if school:
+                    consent = runtime.canvas_auth_request('begin', generation=0, human_confirmed=True)
+                    self.assertEqual(urlsplit(consent['authorization_url']).hostname,
+                                     school + '.example.test')
+                else:
+                    with self.assertRaises(RuntimeFault):
+                        runtime.canvas_auth_request('begin', generation=0, human_confirmed=True)
+
+                with patch('imperium.discord_install.begin_publisher_setup', return_value={
+                        'receipt': 'r' * 43, 'authorization_url': 'https://discord.com/fixture'}) as start:
+                    self.assertEqual(runtime.discord_setup_request('discord-begin')['phase'], 'awaiting-consent')
+                start.assert_called_once_with('https://publisher.example.test', app,
+                                              callback_path='/discord/callback')
+                self.assertEqual(runtime.stop()['phase'], 'stopped')
 
     def test_skip_and_stop_do_not_inherit_a_previous_school(self):
         runtime = self.runtime(google=True)
