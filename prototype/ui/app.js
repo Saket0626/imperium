@@ -8471,6 +8471,10 @@ async function reviewMessagesProfessorRequest() {
   try {
     const result = await canvasAssignmentBridge().postMessage({messages_professor: "claim"});
     if (ticket !== chatTicket || revision !== composerRevision || chatBusy) return;
+    if (result?.status === "canvas-connection-required") {
+      addNote("Connect Canvas in Account access, then review this Messages request again.");
+      return;
+    }
     if (result?.profile !== "messages-professor-review-v1" || typeof result.text !== "string" ||
         !/^[a-f0-9]{32}$/.test(result.messages_origin)) {
       addNote("No Apple Messages professor request is available to review.");

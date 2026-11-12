@@ -270,7 +270,10 @@ class StartupTests(unittest.TestCase):
         channel = CanvasAuthControlClient(b, EPOCH, CLIENT)
         self.addCleanup(channel.close)
         self.assertEqual(worker.receive('verified'), 'accepted')
-        claim = channel.request('messages-professor-claim', human_confirmed=True)
+        self.assertEqual(channel.request('messages-professor-claim', human_confirmed=True),
+                         {'status': 'canvas-connection-required'})
+        with patch.object(app.auth_control._auth, 'snapshot', return_value={'phase': 'connected'}):
+            claim = channel.request('messages-professor-claim', human_confirmed=True)
         self.assertEqual(claim['text'], event.text)
         self.assertEqual(channel.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
         self.assertEqual(channel.request('messages-professor-check', messages_origin=claim['messages_origin']),

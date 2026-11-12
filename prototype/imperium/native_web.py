@@ -1737,6 +1737,8 @@ def _control_result(value, op, client):
                 raise ValueError()
         return value
     if op == 'messages-professor-claim':
+        if value == {'status': 'canvas-connection-required'}:
+            return value
         if (set(value) != {'profile', 'messages_origin', 'text'}
                 or value['profile'] != 'messages-professor-review-v1'
                 or type(value['messages_origin']) is not str
@@ -3336,6 +3338,9 @@ class CanvasAuthControlService:
                     try:
                         if busy or self._auth_quiesced or self._messages_professor_claim is None:
                             raise ValueError()
+                        if self._auth is None or self._auth.snapshot()['phase'] not in ('connected', 'refresh-required'):
+                            self._reply(request, {'status': 'canvas-connection-required'})
+                            continue
                         claim = self._messages_professor_claim()
                         result = dict(profile='messages-professor-review-v1',
                                       messages_origin=claim.token, text=claim.event.text)

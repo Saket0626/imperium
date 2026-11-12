@@ -1261,11 +1261,13 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
     }
     if ([op isEqual:@"messages-professor-check"])
         return keys(result,@[@"current"]) && boolean(result[@"current"]);
-    if ([op isEqual:@"messages-professor-claim"])
+    if ([op isEqual:@"messages-professor-claim"]) {
+        if (keys(result,@[@"status"]) && [result[@"status"] isEqual:@"canvas-connection-required"]) return YES;
         return keys(result,@[@"profile",@"messages_origin",@"text"]) &&
             [result[@"profile"] isEqual:@"messages-professor-review-v1"] &&
             canvasPattern(result[@"messages_origin"],@"\\A[a-f0-9]{32}\\z",32) &&
             canvasDraftText(result[@"text"],1024,YES);
+    }
     if(canvasLocalAssignmentOperation(op)) return canvasLocalAssignmentResult(result,op);
     if(canvasRetentionOperation(op)) return
         keys(result,@[@"profile",@"ticket",@"generation",@"course_id",@"assignment_id",@"resource_sha256"]) &&
