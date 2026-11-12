@@ -131,11 +131,14 @@ class ReleaseTests(unittest.TestCase):
             runtime.discord_setup_request('discord-check')
 
     def test_provider_readiness_distinguishes_missing_and_configured_release_inputs(self):
+        import sys
+
         from imperium.canvas_connection_setup import CanvasPublicClient
         from tools.provider_readiness import inspect_release
 
         self.build()
         digest = hashlib.sha256((self.release/'release.json').read_bytes()).hexdigest()
+        absent_digest = digest
         absent = inspect_release(self.release, digest)
         self.assertEqual(absent['canvas'], 'missing-institution-configuration')
         self.assertEqual(absent['gmail_inbox'], 'missing-inbox-configuration')
@@ -160,6 +163,16 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(configured['calendar'], 'configured')
         self.assertEqual(configured['gmail_send'], 'missing-sender-configuration')
         self.assertFalse(configured['live_authorization_verified'])
+
+        def preflight(root, pin):
+            result = subprocess.run([sys.executable, '-m', 'tools.provider_readiness',
+                                     str(root), pin, '--require-pilot'],
+                                    cwd=BASE, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.stderr, '')
+            return result.returncode, json.loads(result.stdout)['pilot_missing']
+
+        self.assertEqual(preflight(self.release, absent_digest), (2, ['canvas', 'gmail_inbox', 'discord']))
+        self.assertEqual(preflight(release, digest), (0, []))
         self.assertNotIn(app, repr(configured))
         self.assertFalse(self.config.exists())
         with self.assertRaises((RuntimeFault, ValueError)):

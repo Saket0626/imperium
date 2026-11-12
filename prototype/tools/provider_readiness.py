@@ -1,6 +1,7 @@
 """Inspect provider setup configuration in a reviewed release without starting it."""
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from imperium.runtime import RuntimeFault
@@ -45,16 +46,33 @@ def inspect_release(release, record_sha):
     }
 
 
+def pilot_missing(report):
+    """Return the provider inputs required for the read-only connector pilot."""
+    requirements = (
+        ('canvas', {'configured', 'school-selection-required'}),
+        ('gmail_inbox', {'configured'}),
+        ('discord', {'configured'}),
+    )
+    return [provider for provider, accepted in requirements if report[provider] not in accepted]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('release', type=Path)
     parser.add_argument('record_sha', help='Independently reviewed release.json SHA-256')
+    parser.add_argument('--require-pilot', action='store_true',
+                        help='Require Canvas, Gmail inbox and Discord OAuth configuration')
     args = parser.parse_args()
     try:
-        print(json.dumps(inspect_release(args.release, args.record_sha), indent=2))
+        report = inspect_release(args.release, args.record_sha)
     except (OSError, ValueError, RuntimeFault):
         parser.exit(1, 'Provider configuration inspection refused.\n')
 
+    if args.require_pilot:
+        report['pilot_missing'] = pilot_missing(report)
+    print(json.dumps(report, indent=2))
+    return 2 if report.get('pilot_missing') else 0
+
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
