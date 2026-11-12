@@ -773,6 +773,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         state, config = self.root / 'state', self.root / 'config'
         route = MessagesRoute('assistant', 'thread', 'participant')
         event = MessagesEvent(route, 'calendar', 'Show my Google Calendar on 2030-12-03.')
+        followup = MessagesEvent(route, 'second-calendar', event.text)
         replies = []
 
         def factory(workspace, runtime):
@@ -782,7 +783,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                 replies.append(text)
                 return True
             return MessagesConversation(workspace / 'messages.sqlite', route, runtime,
-                                        verify={'proof': event}.get, authorized=lambda _: 'grant', submit=submit)
+                                        verify={'proof': event, 'followup': followup}.get, authorized=lambda _: 'grant', submit=submit)
 
         app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
                                 calendar_client_id='test-calendar.apps.googleusercontent.com',
@@ -870,6 +871,17 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         self.assertEqual(channel.request('messages-calendar-confirm', **confirmation), {'status': 'accepted'})
         self.assertEqual(replies[1:], [draft['text']])
         self.assertEqual(len(reads), 1)
+        self.assertEqual(app._messages_conversation.receive_from_transport('followup').disposition, 'accepted')
+        second = channel.request('messages-calendar-request')
+        self.assertNotEqual(second['token'], pending['token'])
+        channel.request('calendar-read-primary', **dict(read, messages_calendar_token=second['token']))
+        second_draft = channel.request('messages-calendar-draft', token=second['token'])
+        self.assertEqual(second_draft['text'], draft['text'])
+        channel.request('calendar-disconnect', generation=setup['generation'], human_confirmed=True)
+        self.assertEqual(channel.request('messages-calendar-confirm', token=second_draft['token'],
+                                         human_confirmed=True), {'status': 'refused'})
+        self.assertEqual(len(replies), 3)
+        self.assertEqual(len(reads), 2)
         channel.request('messages-route-pause', human_confirmed=True)
         self.assertEqual(channel.request('messages-calendar-request'), {'status': 'unavailable'})
 
