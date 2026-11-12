@@ -131,6 +131,7 @@ class ReleaseTests(unittest.TestCase):
             runtime.discord_setup_request('discord-check')
 
     def test_provider_readiness_distinguishes_missing_and_configured_release_inputs(self):
+        from imperium.canvas_connection_setup import CanvasPublicClient
         from tools.provider_readiness import inspect_release
 
         self.build()
@@ -143,14 +144,17 @@ class ReleaseTests(unittest.TestCase):
 
         release = self.root / 'configured'
         app = '123456789012345678'
+        canvas = CanvasPublicClient(ORIGIN, '1234', 'https://publisher.example.test/canvas/callback',
+                                    ('url:GET|/api/v1/courses',))
         source_release.build_source_release(
-            release, self.config, ORIGIN, self.key, discord_application_id=app,
+            release, self.config, ORIGIN, self.key, canvas_client=canvas, discord_application_id=app,
             discord_oauth_publisher=dict(origin='https://publisher.example.test', callback_path='/discord/callback'),
             workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
                                      client_id='123-test.apps.googleusercontent.com',
                                      purposes=['gmail-inbox', 'calendar-read']))
         digest = hashlib.sha256((release/'release.json').read_bytes()).hexdigest()
         configured = inspect_release(release, digest)
+        self.assertEqual(configured['canvas'], 'configured')
         self.assertEqual(configured['discord'], 'configured')
         self.assertEqual(configured['gmail_inbox'], 'configured')
         self.assertEqual(configured['calendar'], 'configured')
