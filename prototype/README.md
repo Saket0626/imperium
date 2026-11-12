@@ -1,5 +1,25 @@
 # Imperium local companion
 
+## Apple Messages conversation
+
+Apple Messages is the intended conversation surface. The local companion
+provides setup, permission review, and diagnostics. The development-only
+`MessagesConversation` worker accepts an authenticated event from a future
+adapter, binds it to a single approved conversation, and calls the existing
+local assistant. It preserves a short in-memory context and stores receipt
+identifiers and fingerprints in a private database to suppress replay.
+
+Live Apple Messages transport and action approvals are pending. A
+sender-filtered Shortcuts automation on an explicitly configured Apple device
+is a candidate for a personal-device test. That test must verify the trigger
+payload, locked-device behavior, exact reply destination, and iMessage-only
+delivery. Apple Messages for Business requires an approved messaging provider,
+experience review, and human support during business hours.
+
+- [Apple Shortcuts communication triggers](https://support.apple.com/en-bh/guide/shortcuts/apdd711f9dff/ios)
+- [Apple Shortcuts automation behavior](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/ios)
+- [Apple Messages for Business policies](https://register.apple.com/resources/messages/messaging-documentation/policies)
+
 ## Paired Chrome navigation setup (uninstalled development stage)
 
 The optional paired server now has a private fixed-path configuration publisher

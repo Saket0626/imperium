@@ -1,0 +1,135 @@
+"""Local conversation worker for authenticated Apple Messages adapter events."""
+
+from contextlib import closing
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import stat
+import threading
+
+from .companion import Companion
+
+
+_ID = re.compile(r"[A-Za-z0-9_.:-]{1,160}")
+
+
+@dataclass(frozen=True)
+class MessagesRoute:
+    assistant: str
+    conversation: str
+    participant: str
+
+    def __post_init__(self):
+        if not all(type(value) is str and _ID.fullmatch(value)
+                   for value in (self.assistant, self.conversation, self.participant)):
+            raise ValueError("invalid Messages route")
+
+
+@dataclass(frozen=True)
+class MessagesEvent:
+    route: MessagesRoute
+    identifier: str
+    text: str
+
+
+class MessagesConversation:
+    """Process one explicitly bound conversation with an injected adapter.
+
+    The adapter authenticates ingress before calling receive. Authorization
+    returns the current grant revision, or None. Submit checks that revision
+    at dispatch and returns true only for acceptance, independently of delivery.
+    Reserve each event durably before inference, including across restart.
+    """
+
+    def __init__(self, database, route, runtime, *, authorized, submit):
+        if type(route) is not MessagesRoute or not callable(authorized) or not callable(submit):
+            raise ValueError("invalid Messages conversation configuration")
+        database = Path(database)
+        parent = database.parent
+        if not database.is_absolute() or parent.resolve(strict=True) != parent:
+            raise ValueError("invalid Messages receipt path")
+        info = parent.stat()
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError("Messages receipt directory must be private")
+        fd = os.open(database, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
+                    or info.st_uid != os.getuid() or info.st_nlink != 1):
+                raise ValueError("Messages receipt database must be private")
+        finally:
+            os.close(fd)
+        self._database = database
+        self._route = route
+        self._companion = Companion(runtime)
+        self._authorized = authorized
+        self._submit = submit
+        self._turn = threading.Lock()
+        self._grant = None
+        self._route_key = self._digest([route.assistant, route.conversation, route.participant])
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS messages_receipts (
+                    route TEXT NOT NULL, event TEXT NOT NULL, body TEXT NOT NULL,
+                    PRIMARY KEY (route, event)
+                )
+            """)
+
+    @staticmethod
+    def _digest(value):
+        return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+    def _reserve(self, event):
+        body = self._digest(event.text)
+        with closing(sqlite3.connect(self._database)) as db, db:
+            cursor = db.execute("INSERT OR IGNORE INTO messages_receipts VALUES (?, ?, ?)",
+                                (self._route_key, event.identifier, body))
+            if cursor.rowcount:
+                return None
+            row = db.execute("SELECT body FROM messages_receipts WHERE route = ? AND event = ?",
+                             (self._route_key, event.identifier)).fetchone()
+            return "duplicate" if row == (body,) else "event-conflict"
+
+    def receive(self, event):
+        if (type(event) is not MessagesEvent or type(event.route) is not MessagesRoute or event.route != self._route
+                or type(event.identifier) is not str or not _ID.fullmatch(event.identifier)
+                or type(event.text) is not str or not event.text.strip()):
+            return "refused"
+        try:
+            if len(event.text.encode("utf-8")) > 1024:
+                return "refused"
+        except UnicodeError:
+            return "refused"
+        with self._turn:
+            grant = self._authorized(self._route)
+            if type(grant) is not str or not _ID.fullmatch(grant):
+                self._companion.clear()
+                self._grant = None
+                return "refused"
+            if grant != self._grant:
+                self._companion.clear()
+                self._grant = grant
+            existing = self._reserve(event)
+            if existing:
+                return existing
+            try:
+                result = self._companion.answer(event.text)
+            except Exception:
+                return "answer-unavailable"
+            if self._authorized(self._route) != grant:
+                self._companion.clear()
+                self._grant = None
+                return "refused"
+            try:
+                accepted = self._submit(self._route, grant, event.identifier, result["reply"])
+            except Exception:
+                accepted = None
+            if accepted is not True:
+                # Uncertain output cannot enter the context seen by a later reply.
+                self._companion.clear()
+                return "outcome-unknown"
+            return "accepted"
