@@ -590,3 +590,32 @@ class DiscordOAuthTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 worker.join(timeout=3)
+
+    def test_publisher_entry_point_validates_configuration_before_serving(self):
+        import json
+        from unittest.mock import Mock
+
+        from tools.discord_publisher import create_app
+
+        settings = {
+            'IMPERIUM_DISCORD_APPLICATION_ID': '123456789012345678',
+            'IMPERIUM_DISCORD_PUBLISHER_ORIGIN': 'https://publisher.example.test',
+            'IMPERIUM_DISCORD_CALLBACK_PATH': '/discord/callback',
+            'IMPERIUM_DISCORD_CLIENT_SECRET': 'synthetic-secret',
+        }
+        for field in settings:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                create_app({key: value for key, value in settings.items() if key != field})
+
+        transport = Mock()
+        publisher = create_app(settings, connect=transport)
+        response = []
+        raw = b''.join(publisher({
+            'REQUEST_METHOD': 'POST', 'PATH_INFO': '/discord/setup/begin', 'QUERY_STRING': '',
+        }, lambda status, _: response.append(status)))
+        self.assertEqual(response, ['201 Created'])
+        setup = json.loads(raw)
+        query = parse_qs(urlsplit(setup['authorization_url']).query)
+        self.assertEqual(query['redirect_uri'], ['https://publisher.example.test/discord/callback'])
+        self.assertNotIn(b'synthetic-secret', raw)
+        transport.assert_not_called()
