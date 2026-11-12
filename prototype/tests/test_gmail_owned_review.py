@@ -138,6 +138,48 @@ class OwnedReviewTests(unittest.TestCase):
         self.assertEqual(self.channel.request('gmail-status')['phase'], 'disconnected')
         self.assertEqual(self.google.calls, [])
 
+    def test_messages_cancellation_blocks_gmail_setup_callback_without_pausing_route(self):
+        route = MessagesRoute('assistant', 'thread', 'person')
+        events = {
+            'request': MessagesEvent(route, 'request', 'Email my professor.'),
+            'replacement': MessagesEvent(route, 'replacement', 'Email my professor about office hours.'),
+            'cancel': MessagesEvent(route, 'cancel', 'Cancel my professor email.'),
+        }
+        worker = MessagesConversation(
+            self.broker.root / 'messages-gmail-cancel.sqlite', route, None,
+            verify=events.get, authorized=lambda _: 'grant',
+            submit=lambda _route, _grant, _dispatch, _reply, authorize: authorize(),
+        )
+        self.service._messages_professor_claim = worker.claim_pending_professor_review
+        self.service._messages_origin_current = worker.professor_origin_current
+        self.assertEqual(worker.receive('request'), 'accepted')
+        claim = self.channel.request('messages-professor-claim', human_confirmed=True)
+        origin = claim['messages_origin']
+        setup = self.channel.request('gmail-begin', generation=0, human_confirmed=True,
+                                     messages_origin=origin)
+        query = parse_qs(urlsplit(setup['authorization_url']).query)
+        redirect = urlsplit(query['redirect_uri'][0])
+        callback = redirect.path + '?' + urlencode(dict(state=query['state'][0], code='synthetic'))
+
+        self.assertEqual(worker.receive('cancel'), 'accepted')
+        self.assertEqual(self.channel.request('messages-professor-check', messages_origin=origin),
+                         {'current': False})
+        with closing(HTTPConnection('127.0.0.1', redirect.port, timeout=3)) as connection:
+            connection.request('GET', callback)
+            with closing(connection.getresponse()) as response:
+                self.assertEqual(response.status, 400)
+                response.read()
+        status = self.channel.request('gmail-status')
+        self.assertEqual(status['phase'], 'disconnected')
+        self.assertEqual(worker.route_status(), {'phase': 'enabled'})
+        self.assertEqual(worker.receive('replacement'), 'accepted')
+        replacement = self.channel.request('messages-professor-claim', human_confirmed=True)
+        self.assertNotEqual(replacement['messages_origin'], origin)
+        fresh = self.channel.request('gmail-begin', generation=status['generation'], human_confirmed=True,
+                                     messages_origin=replacement['messages_origin'])
+        self.assertEqual(fresh['phase'], 'awaiting-consent')
+        self.assertEqual(self.google.calls, [])
+
     def test_sms_origin_is_rechecked_before_starting_gmail_setup(self):
         from imperium.text_channel import TextChannel
 
