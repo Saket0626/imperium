@@ -1438,8 +1438,8 @@ Apple Messages stays the primary text conversation. Voice and calls share the as
 
 - [ ] Hold a responsive two-way voice conversation with interruption, turn-taking, and a visible microphone state.
 - [ ] Answer calls from an authorized user and authenticate before exposing personal or business context or accepting consequential instructions.
-- [ ] Place an approved proactive call to the user from a verified event, with urgency rules, quiet hours, cooldowns and a user-controlled fallback.
-- [ ] Admit a business lead from a configured source, deduplicate repeated events and notify the assigned owner with a concise lead briefing.
+- [~] Place an approved proactive call to the user from a verified event, with urgency rules, quiet hours, cooldowns and a user-controlled fallback.
+- [~] Admit a business lead from a configured source, deduplicate repeated events and notify the assigned owner with a concise lead briefing.
 - [ ] Keep a waiting caller informed, attempt an approved warm transfer and handle no-answer, timeout, hang-up and failed transfer without duplicate dialing.
 - [ ] Delegate routine business decisions through explicit policies scoped to business, role, action, destination, limits, expiry and revocation.
 - [ ] Escalate out-of-policy or uncertain decisions with rationale and request exact approval for consequential actions, including commitments and spend.
