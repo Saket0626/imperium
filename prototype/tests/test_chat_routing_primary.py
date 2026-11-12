@@ -603,4 +603,44 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Availability is unconfirmed', partial['text'])
 
 
+    def test_dated_calendar_setup_preserves_date_and_waits_for_explicit_read(self):
+        result = self.run_script(r"""
+ const rows=[];
+ for (const clear of [false,true]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     const message={profile:"calendar-connection-status-v1",message:"Synthetic Calendar status"};
+     if(request.calendar_action==="connect") return {...message,phase:"awaiting-consent"};
+     if(request.calendar_action==="status") return {...message,phase:"connected"};
+     return {...message,phase:"disconnected"};
+   }}}},"google-calendar");
+   const day=p.run('resolveGoogleCalendarDay("tomorrow")');
+   p.get("chat-text").value="Show my Google Calendar tomorrow";
+   await p.run("sendChat({preventDefault(){}})");
+   const transcript=p.get("chat-transcript");
+   const walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click);
+   await button("Connect Google Calendar").listeners.click();
+   await p.run("window.onFocus()");
+   const read=button("Review Calendar for "+day);
+   const before=calls.slice();
+   if(clear) await p.run("clearChat()");
+   await read.listeners.click();
+   rows.push({day,before,calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        active, cleared = result
+        for row in result:
+            self.assertEqual(row['before'], [
+                {'calendar_action': 'read-day', 'day': row['day']},
+                {'calendar_action': 'connect'}, {'calendar_action': 'status'},
+            ])
+        self.assertEqual(active['calls'], active['before'] + [
+            {'calendar_action': 'read-day', 'day': active['day']},
+        ])
+        self.assertEqual(cleared['calls'], cleared['before'] + [{'cancel': True}])
+
+
 if __name__=='__main__':unittest.main()

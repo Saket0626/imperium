@@ -3157,7 +3157,7 @@ function resolveGoogleCalendarDay(value) {
   return zone ? reviewedDeadlineDay(value.toLowerCase(),zone) : null;
 }
 
-async function googleCalendarFromChat(action, status = null, day = null, isOpen = () => true) {
+async function googleCalendarFromChat(action, status = null, day = null, isOpen = () => true, resumeDay = null) {
   const bridge = canvasAssignmentBridge();
   if (!bridge || !canSetUpGoogleCalendar || chatBusy || !isOpen()) return;
   clearSetupCalendarComparison();
@@ -3189,22 +3189,37 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
       if (!status && (action === "read" || dated) &&
           ["disconnected", "consent-declined", "expired"].includes(result.phase)) {
         const entry = addEntry("chat-assistant", "Google Calendar access",
-          "Connect Google Calendar, then ask for the calendar again.", "");
+          dated ? "Connect Google Calendar to review " + day + "." :
+            "Connect Google Calendar, then ask for the calendar again.", "");
         const connect = document.createElement("button");
         connect.type = "button";
         connect.textContent = "Connect Google Calendar";
         connect.addEventListener("click", () => {
           if (chatBusy || ticket !== chatTicket || revision !== googleCalendarRevision || !isOpen()) return;
           connect.disabled = true;
-          return googleCalendarFromChat("connect");
+          return googleCalendarFromChat("connect", null, null, isOpen, dated ? day : null);
         });
         entry.append(connect);
+      }
+
+      if (resumeDay && result.phase === "connected") {
+        const entry = addEntry("chat-assistant", "Google Calendar read",
+          "Review the requested day on the connected primary calendar.", "");
+        const read = document.createElement("button");
+        read.type = "button";
+        read.textContent = "Review Calendar for " + resumeDay;
+        read.addEventListener("click", () => {
+          if (chatBusy || ticket !== chatTicket || revision !== googleCalendarRevision || !isOpen()) return;
+          read.disabled = true;
+          return googleCalendarFromChat("read-day", null, resumeDay, isOpen);
+        });
+        entry.append(read);
       }
 
       if ((action === "connect" || action === "status") &&
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
         pendingGoogleReaderReturns.set("Google Calendar", {ticket, status, isOpen, message: result.message,
-          refresh: (operation, feedback) => googleCalendarFromChat(operation, feedback, null, isOpen)});
+          refresh: (operation, feedback) => googleCalendarFromChat(operation, feedback, null, isOpen, resumeDay)});
       }
     } else if (result?.profile === "canvas-connection-message-v1" &&
                typeof result.message === "string" && utf8Size(result.message) <= 256) {
