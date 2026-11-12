@@ -1184,7 +1184,7 @@ const canSetUpGoogle = canSetUpWorkspace || canSetUpGmail || canSetUpGmailInbox 
 document.querySelector("#setup-google-group").hidden = !canSetUpGoogle;
 document.querySelector("#setup-workspace").hidden = !canSetUpWorkspace;
 if (canSetUpWorkspace) {
-  const actions = ["status", "connect", "disconnect"];
+  const actions = ["status", "connect", "disconnect", "preview-inbox"];
   const buttons = actions.map(action => document.querySelector("#setup-workspace-" + action));
   const feedback = document.querySelector("#setup-workspace-feedback");
   const labels = new Map([["gmail-inbox", "Gmail inbox previews"], ["gmail-send", "Gmail sending"],
@@ -1200,6 +1200,29 @@ if (canSetUpWorkspace) {
       if (!current()) return;
       if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
         feedback.textContent = result.message;
+      } else if (actions[index] === "preview-inbox" && result?.profile === "gmail-inbox-header-preview-v1" &&
+          typeof result.account_label === "string" && typeof result.usable_complete === "boolean" &&
+          Array.isArray(result.rows) && result.rows.length <= 5 &&
+          result.rows.every(row => row && typeof row.internal_date === "string" &&
+            [row.from_header, row.subject_header].every(value => value === null || typeof value === "string"))) {
+        const summary = document.createElement("p");
+        summary.textContent = result.account_label + (result.usable_complete ?
+          " · Gmail inbox headers" : " · Partial Gmail inbox preview");
+        feedback.append(summary);
+        const list = document.createElement("ul");
+        for (const row of result.rows) {
+          const item = document.createElement("li");
+          const received = new Date(row.internal_date);
+          item.textContent = received.toLocaleString() + " · " +
+            (row.from_header || "Sender unavailable") + " · " + (row.subject_header || "Subject unavailable");
+          list.append(item);
+        }
+        if (result.rows.length) feedback.append(list);
+        else {
+          const empty = document.createElement("p");
+          empty.textContent = "No headers were returned.";
+          feedback.append(empty);
+        }
       } else if (result?.phase === "connected" && typeof result.email === "string" &&
           Array.isArray(result.granted_purposes) && result.granted_purposes.length &&
           result.granted_purposes.every(purpose => labels.has(purpose))) {
@@ -1800,7 +1823,9 @@ function showChatHelp() {
 }
 
 function closeAccountSetup() {
+  accountSetupGeneration++;
   accountSetup.hidden = true;
+  document.querySelector("#setup-workspace-feedback").textContent = "";
   clearSetupCalendarComparison();
   clearSetupInboxHandoff();
   retireClosedGoogleReaderReturns();

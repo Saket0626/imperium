@@ -320,6 +320,33 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['feedback'], 'Workspace review canceled.')
         self.assertEqual(result['status'], 'Connected as workspace@example.test · Calendar reading')
 
+    def test_workspace_inbox_preview_clears_when_setup_closes(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const response={profile:"gmail-inbox-header-preview-v1",account_label:"reader@example.test",
+   usable_complete:false,rows:[{from_header:"Sender",subject_header:"Synthetic subject",
+   internal_date:"2026-01-01T00:00:00+00:00"}]};
+ const answer=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   return calls.length === 1 ? response : answer.promise;
+ }}}},"google-workspace");
+ const preview=p.get("setup-workspace-preview-inbox");
+ const feedback=p.get("setup-workspace-feedback");
+ await preview.listeners.click();
+ const rendered=feedback.textContent;
+ const pending=preview.listeners.click();
+ p.get("skip-account-setup").listeners.click();
+ p.get("open-account-setup").listeners.click();
+ answer.resolve(response);
+ await pending;
+ process.stdout.write(JSON.stringify({calls,rendered,after:feedback.textContent}));
+""")
+        self.assertEqual(result['calls'], [{'workspace_action': 'preview-inbox'}] * 2)
+        self.assertIn('Synthetic subject', result['rendered'])
+        self.assertIn('Partial Gmail inbox preview', result['rendered'])
+        self.assertEqual(result['after'], '')
+
     def test_connect_google_opens_setup_without_requesting_consent(self):
         result = self.run_script(r"""
  const calls=[];
