@@ -91,6 +91,21 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(len(self.submissions), 2)
         self.assertEqual(self.prompts, [])
 
+    def test_calendar_can_recover_from_invalid_first_date_without_a_model(self):
+        def unavailable():
+            raise RuntimeFault("model-not-ready")
+
+        self.complete_hook = unavailable
+        invalid = MessagesEvent(self.route, "invalid-first", "Check my Google Calendar for 2030-02-29.")
+        self.assertEqual(self.worker.receive(invalid), "accepted")
+        self.assertEqual(self.submissions[-1][2], "That date is invalid. Send a valid date in YYYY-MM-DD format.")
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        valid = MessagesEvent(self.route, "valid-next", "Check my Google Calendar for 2032-02-29.")
+        self.assertEqual(self.worker.receive(valid), "accepted")
+        self.assertEqual(self.worker.pending_calendar_request()["day"], "2032-02-29")
+        self.assertEqual(len(self.submissions), 2)
+        self.assertEqual(self.prompts, [])
+
     def test_cancel_professor_email_retires_claim_without_pausing_messages(self):
         def receive(identifier, text):
             return self.worker.receive(MessagesEvent(self.route, identifier, text))
