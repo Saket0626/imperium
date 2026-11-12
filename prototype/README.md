@@ -3,11 +3,12 @@
 ## Business call handoff
 
 The development lead-call worker accepts authenticated events through an
-injected adapter. A waiting caller can be joined only to the exact approved
-owner leg while the caller, grant, and calling window are current. The
-adapter must check authorization at dialing and joining, and may release
-only an owner leg it can still prove is unjoined. The live phone adapter
-and call setup are pending.
+injected adapter. For a waiting caller, the worker checks the answered owner
+leg, requires the adapter to brief that isolated leg, and then waits for
+explicit acceptance from the same leg before bridging. The adapter checks
+authorization immediately before dialing, briefing, and joining. It may
+release only an owner leg it can still prove is unjoined. The live phone
+adapter and call setup are pending.
 
 An authenticated terminal receipt can resolve an uncertain handoff if it
 matches the recorded call attempt, owner, destination, grant revision, and

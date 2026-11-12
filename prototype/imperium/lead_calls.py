@@ -35,11 +35,16 @@ class WaitingCaller:
 
 
 @dataclass(frozen=True)
-class OwnerApproval:
+class OwnerLeg:
     attempt: str
     owner: str
     destination: str
     leg: str
+
+
+@dataclass(frozen=True)
+class OwnerApproval(OwnerLeg):
+    """Explicit acceptance received from the privately briefed owner leg."""
 
 
 @dataclass(frozen=True)
@@ -216,7 +221,12 @@ class LeadCalls:
             return "receipt-unavailable"
 
     def receive_waiting_caller(self, ingress):
-        """Reserve one handoff and require an answered, approved owner leg before joining."""
+        """Reserve one handoff, brief the isolated owner leg, and await explicit acceptance.
+
+        The adapter must prove the owner leg is isolated before briefing and
+        authenticate acceptance from that leg. Each provider operation must
+        recheck the supplied authorization callback immediately before acting.
+        """
         if self._transfer is None:
             return "refused"
         try:
@@ -252,7 +262,7 @@ class LeadCalls:
                 return False
 
         outcome = "caller-unavailable"
-        approved_leg = None
+        answered_leg = None
         if current():
             try:
                 self._transfer.inform(caller, "I’ll check whether the owner is available.")
@@ -264,28 +274,18 @@ class LeadCalls:
                     outcome = owner if type(owner) is str and owner in {
                         "no-answer", "declined", "timed-out", "not-dispatched",
                     } else "outcome-unknown"
-                    if (type(owner) is OwnerApproval and (owner.attempt, owner.owner, owner.destination)
+                    if (type(owner) is OwnerLeg and (owner.attempt, owner.owner, owner.destination)
                             == (key, grant.owner, grant.destination)
-                            and type(owner.leg) is str and _ID.fullmatch(owner.leg)):
-                        approved_leg = owner
-                        outcome = "caller-unavailable"
-                        if current():
-                            with closing(sqlite3.connect(self._database)) as db, db:
-                                updated = db.execute("UPDATE transfer_attempts SET joined_leg = ? "
-                                                     "WHERE event = ? AND EXISTS (SELECT 1 FROM lead_calls "
-                                                     "WHERE event = ? AND outcome = 'outcome-unknown')",
-                                                     (self._digest(owner.leg), key, key)).rowcount
-                            if updated:
-                                joined = self._transfer.join(caller, grant, owner, current)
-                                outcome = joined if type(joined) is str and joined in {
-                                    "transferred", "transfer-failed", "caller-unavailable",
-                                } else "outcome-unknown"
+                            and type(owner.leg) is str and _ID.fullmatch(owner.leg)
+                            and owner.leg != caller.call_id):
+                        answered_leg = owner
+                        outcome = self._brief_and_bridge(caller, grant, owner, current)
             except Exception:
                 outcome = "outcome-unknown"
-        if approved_leg is not None and outcome != "transferred":
+        if answered_leg is not None and outcome != "transferred":
             try:
                 # The adapter releases only a leg it can still prove is unjoined.
-                self._transfer.release_unjoined(approved_leg)
+                self._transfer.release_unjoined(answered_leg)
             except Exception:
                 outcome = "outcome-unknown"
         outcome = self._finish(key, outcome)
@@ -295,6 +295,36 @@ class LeadCalls:
             except Exception:
                 pass
         return outcome
+
+    def _brief_and_bridge(self, caller, grant, owner, current):
+        if not current():
+            return "caller-unavailable"
+        briefed = self._transfer.brief_owner(
+            owner, "A caller is waiting. Confirm if you want to take the call.", current)
+        if not current():
+            return "caller-unavailable"
+        if briefed is not True:
+            return "brief-unavailable"
+        approval = self._transfer.await_owner_approval(owner, current)
+        if type(approval) is str and approval in {"declined", "timed-out"}:
+            return approval
+        if type(approval) is not OwnerApproval or approval != OwnerApproval(
+                owner.attempt, owner.owner, owner.destination, owner.leg):
+            return "outcome-unknown"
+        if not current():
+            return "caller-unavailable"
+        with closing(sqlite3.connect(self._database)) as db, db:
+            updated = db.execute(
+                "UPDATE transfer_attempts SET joined_leg = ? WHERE event = ? AND EXISTS "
+                "(SELECT 1 FROM lead_calls WHERE event = ? AND outcome = 'outcome-unknown')",
+                (self._digest(owner.leg), owner.attempt, owner.attempt),
+            ).rowcount
+        if not updated:
+            return "outcome-unknown"
+        joined = self._transfer.join(caller, grant, approval, current)
+        return joined if type(joined) is str and joined in {
+            "transferred", "transfer-failed", "caller-unavailable",
+        } else "outcome-unknown"
 
     def _finish(self, key, outcome):
         try:

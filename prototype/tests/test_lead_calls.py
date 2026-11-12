@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
 
-from imperium.lead_calls import LeadCallGrant, LeadCalls, LeadEvent, OwnerApproval, TransferReceipt, WaitingCaller
+from imperium.lead_calls import LeadCallGrant, LeadCalls, LeadEvent, OwnerApproval, OwnerLeg, TransferReceipt, WaitingCaller
 
 
 class LeadCallsTests(unittest.TestCase):
@@ -105,6 +105,11 @@ class SyntheticTransfer:
         self.dial_result = None
         self.join_result = "transferred"
         self.after_dial = lambda: None
+        self.brief_result = True
+        self.owner_isolated = True
+        self.approval_result = None
+        self.after_brief = lambda: None
+        self.after_approval = lambda: None
 
     def waiting(self, caller):
         return self.active
@@ -119,7 +124,23 @@ class SyntheticTransfer:
         self.after_dial()
         if self.dial_result is not None:
             return self.dial_result
-        return OwnerApproval(attempt, grant.owner, grant.destination, "synthetic-owner-leg")
+        return OwnerLeg(attempt, grant.owner, grant.destination, "synthetic-owner-leg")
+
+    def brief_owner(self, owner, text, current):
+        if not self.owner_isolated or not current():
+            return False
+        self.operations.append(("brief", owner.leg, text))
+        self.after_brief()
+        return self.brief_result
+
+    def await_owner_approval(self, owner, current):
+        if not current():
+            return "timed-out"
+        self.operations.append(("approval", owner.leg))
+        self.after_approval()
+        if self.approval_result is not None:
+            return self.approval_result
+        return OwnerApproval(owner.attempt, owner.owner, owner.destination, owner.leg)
 
     def join(self, caller, grant, approval, current):
         if not current():
@@ -154,6 +175,8 @@ class WaitingCallerTests(unittest.TestCase):
         self.assertEqual(self.adapter.operations, [
             ("inform", "waiting-leg", "I’ll check whether the owner is available."),
             ("dial", "owner", "destination"),
+            ("brief", "synthetic-owner-leg", "A caller is waiting. Confirm if you want to take the call."),
+            ("approval", "synthetic-owner-leg"),
             ("join", "waiting-leg", "synthetic-owner-leg"),
         ])
 
@@ -197,7 +220,59 @@ class WaitingCallerTests(unittest.TestCase):
         self.adapter.operations.clear()
         self.assertEqual(self.worker().receive_waiting_caller("verified"), "transfer-failed")
         self.assertEqual(self.worker().receive_waiting_caller("verified"), "duplicate-transfer-failed")
-        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "join", "release", "inform"])
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "brief", "approval", "join", "release", "inform"])
+
+    def test_brief_failure_or_wrong_acceptance_cannot_bridge(self):
+        cases = (
+            (False, None, "brief-unavailable", ["inform", "dial", "brief", "release", "inform"]),
+            (True, "declined", "declined", ["inform", "dial", "brief", "approval", "release", "inform"]),
+            (True, "timed-out", "timed-out", ["inform", "dial", "brief", "approval", "release", "inform"]),
+            (True, OwnerApproval("unrelated", "owner", "destination", "leg"), "outcome-unknown",
+             ["inform", "dial", "brief", "approval", "release"]),
+        )
+        for brief, approval, outcome, operations in cases:
+            with self.subTest(outcome=outcome):
+                self.caller = replace(self.caller, call_id=outcome)
+                self.adapter.brief_result = brief
+                self.adapter.approval_result = approval
+                self.adapter.operations.clear()
+                worker = self.worker()
+                self.assertEqual(worker.receive_waiting_caller("verified"), outcome)
+                self.assertEqual(worker.receive_waiting_caller("verified"), "duplicate-" + outcome)
+                self.assertEqual([op[0] for op in self.adapter.operations], operations)
+
+    def test_acceptance_must_match_the_exact_briefed_owner_leg(self):
+        worker = self.worker()
+        attempt = worker._digest("waiting-caller", self.caller.business, self.caller.source, self.caller.call_id)
+        self.adapter.approval_result = OwnerApproval(
+            attempt, self.grant.owner, self.grant.destination, "unbriefed-owner-leg")
+        self.assertEqual(worker.receive_waiting_caller("verified"), "outcome-unknown")
+        self.assertEqual([op[0] for op in self.adapter.operations],
+                         ["inform", "dial", "brief", "approval", "release"])
+        self.assertEqual(self.adapter.operations[-1], ("release", "synthetic-owner-leg"))
+
+    def test_adapter_without_private_media_cannot_request_acceptance(self):
+        self.adapter.owner_isolated = False
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "brief-unavailable")
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "release", "inform"])
+
+    def test_shared_caller_leg_cannot_receive_the_private_briefing(self):
+        worker = self.worker()
+        attempt = worker._digest("waiting-caller", self.caller.business, self.caller.source, self.caller.call_id)
+        self.adapter.dial_result = OwnerLeg(attempt, self.grant.owner, self.grant.destination, self.caller.call_id)
+        self.assertEqual(worker.receive_waiting_caller("verified"), "outcome-unknown")
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial"])
+
+    def test_revocation_during_briefing_stops_acceptance(self):
+        self.adapter.after_brief = lambda: setattr(self, "grant", replace(self.grant, revision="r2"))
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "caller-unavailable")
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "brief", "release"])
+
+    def test_hangup_during_owner_acceptance_cannot_bridge(self):
+        self.adapter.after_approval = lambda: setattr(self.adapter, "active", False)
+        self.assertEqual(self.worker().receive_waiting_caller("verified"), "caller-unavailable")
+        self.assertEqual([op[0] for op in self.adapter.operations],
+                         ["inform", "dial", "brief", "approval", "release"])
 
     def test_concurrent_transfer_reserves_one_dial(self):
         entered, release = Event(), Event()
@@ -216,7 +291,7 @@ class WaitingCallerTests(unittest.TestCase):
             finally:
                 release.set()
             self.assertEqual(attempt.result(timeout=3), "transferred")
-        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "join"])
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "brief", "approval", "join"])
 
     def test_reconcile_unknown_transfer_requires_exact_authenticated_receipt(self):
         self.adapter.join_result = "unknown-provider-result"
@@ -236,7 +311,7 @@ class WaitingCallerTests(unittest.TestCase):
         self.receipt = replace(receipt, outcome="transfer-failed")
         self.assertEqual(peer.reconcile_transfer("verified-receipt"), "outcome-conflict")
         self.assertEqual(peer.receive_waiting_caller("verified"), "duplicate-transferred")
-        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "join", "release"])
+        self.assertEqual([op[0] for op in self.adapter.operations], ["inform", "dial", "brief", "approval", "join", "release"])
 
     def test_terminal_receipt_during_join_survives_late_unknown_result(self):
         worker = self.worker()
