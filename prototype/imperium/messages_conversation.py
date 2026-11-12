@@ -43,6 +43,7 @@ class MessagesConversation:
     returns the current grant revision, or None. Submit checks that revision
     at dispatch and returns true only for acceptance, independently of delivery.
     Reserve each event durably before inference, including across restart.
+    A replay reports the recorded disposition without another submission.
     """
 
     def __init__(self, database, route, runtime, *, authorized, submit):
@@ -72,12 +73,18 @@ class MessagesConversation:
         self._grant = None
         self._route_key = self._digest([route.assistant, route.conversation, route.participant])
         with closing(sqlite3.connect(database)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS messages_receipts (
                     route TEXT NOT NULL, event TEXT NOT NULL, body TEXT NOT NULL,
+                    disposition TEXT NOT NULL DEFAULT 'outcome-unknown',
                     PRIMARY KEY (route, event)
                 )
             """)
+            columns = {column[1] for column in db.execute("PRAGMA table_info(messages_receipts)")}
+            if "disposition" not in columns:
+                db.execute("ALTER TABLE messages_receipts ADD COLUMN "
+                           "disposition TEXT NOT NULL DEFAULT 'outcome-unknown'")
 
     @staticmethod
     def _digest(value):
@@ -86,13 +93,27 @@ class MessagesConversation:
     def _reserve(self, event):
         body = self._digest(event.text)
         with closing(sqlite3.connect(self._database)) as db, db:
-            cursor = db.execute("INSERT OR IGNORE INTO messages_receipts VALUES (?, ?, ?)",
+            cursor = db.execute("INSERT OR IGNORE INTO messages_receipts (route, event, body) VALUES (?, ?, ?)",
                                 (self._route_key, event.identifier, body))
             if cursor.rowcount:
                 return None
-            row = db.execute("SELECT body FROM messages_receipts WHERE route = ? AND event = ?",
+            row = db.execute("SELECT body, disposition FROM messages_receipts WHERE route = ? AND event = ?",
                              (self._route_key, event.identifier)).fetchone()
-            return "duplicate" if row == (body,) else "event-conflict"
+            return "duplicate-" + row[1] if row and row[0] == body else "event-conflict"
+
+    def _finish(self, event, disposition):
+        try:
+            with closing(sqlite3.connect(self._database)) as db, db:
+                changed = db.execute(
+                    "UPDATE messages_receipts SET disposition = ? WHERE route = ? AND event = ?",
+                    (disposition, self._route_key, event.identifier),
+                ).rowcount
+                if changed == 1:
+                    return disposition
+        except sqlite3.Error:
+            pass
+        self._companion.clear()
+        return "outcome-unknown"
 
     def _current_grant(self):
         try:
@@ -120,17 +141,21 @@ class MessagesConversation:
             if grant != self._grant:
                 self._companion.clear()
                 self._grant = grant
-            existing = self._reserve(event)
+            try:
+                existing = self._reserve(event)
+            except sqlite3.Error:
+                return "receipt-unavailable"
             if existing:
                 return existing
             try:
                 result = self._companion.answer(event.text)
             except Exception:
-                return "answer-unavailable"
+                self._companion.clear()
+                return self._finish(event, "answer-unavailable")
             if self._current_grant() != grant:
                 self._companion.clear()
                 self._grant = None
-                return "refused"
+                return self._finish(event, "refused")
             try:
                 accepted = self._submit(self._route, grant, event.identifier, result["reply"])
             except Exception:
@@ -139,4 +164,4 @@ class MessagesConversation:
                 # Uncertain output cannot enter the context seen by a later reply.
                 self._companion.clear()
                 return "outcome-unknown"
-            return "accepted"
+            return self._finish(event, "accepted")

@@ -8,6 +8,9 @@ provides setup, permission review, and diagnostics. The development-only
 adapter, binds it to a single approved conversation, and calls the existing
 local assistant. It preserves a short in-memory context and stores receipt
 identifiers and fingerprints in a private database to suppress replay.
+The receipt distinguishes adapter acceptance from an unknown outcome. A
+replayed event reports the recorded outcome without invoking the model or
+submitting a reply again. Adapter acceptance does not prove delivery.
 
 Live Apple Messages transport and action approvals are pending. A
 sender-filtered Shortcuts automation on an explicitly configured Apple device

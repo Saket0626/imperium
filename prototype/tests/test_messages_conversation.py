@@ -1,9 +1,12 @@
+from contextlib import closing
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 from types import SimpleNamespace
 import unittest
 
+from imperium.companion import Companion
 from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
 
 
@@ -52,7 +55,7 @@ class MessagesConversationTests(unittest.TestCase):
             (self.route, "a", "A local answer"), (self.route, "b", "A local answer"),
         ])
         restarted = self.make_worker()
-        self.assertEqual(restarted.receive(first), "duplicate")
+        self.assertEqual(restarted.receive(first), "duplicate-accepted")
         self.assertEqual(restarted.receive(MessagesEvent(self.route, "a", "Changed")), "event-conflict")
         self.assertEqual(len(self.prompts), 2)
 
@@ -72,7 +75,7 @@ class MessagesConversationTests(unittest.TestCase):
         self.accepted = False
         event = MessagesEvent(self.route, "a", "Hello")
         self.assertEqual(self.worker.receive(event), "outcome-unknown")
-        self.assertEqual(self.make_worker().receive(event), "duplicate")
+        self.assertEqual(self.make_worker().receive(event), "duplicate-outcome-unknown")
         self.assertEqual(len(self.submissions), 1)
         self.assertEqual(self.worker.receive(MessagesEvent(self.route, "b", "Next")), "outcome-unknown")
         self.assertEqual(self.prompts[-1]["history"], [])
@@ -99,3 +102,81 @@ class MessagesConversationTests(unittest.TestCase):
         self.complete_hook = lambda: None
         self.assertEqual(self.worker.receive(MessagesEvent(self.route, "b", "Next")), "accepted")
         self.assertEqual(self.prompts[-1]["history"], [])
+
+    def test_legacy_receipt_is_ambiguous_after_migration(self):
+        self.db.unlink()
+        self.db.touch(mode=0o600)
+        event = MessagesEvent(self.route, "old", "Previously processed")
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TABLE messages_receipts (route TEXT NOT NULL, event TEXT NOT NULL, "
+                       "body TEXT NOT NULL, PRIMARY KEY (route, event))")
+            db.execute("INSERT INTO messages_receipts VALUES (?, ?, ?)", (
+                self.worker._route_key, event.identifier, self.worker._digest(event.text),
+            ))
+        self.assertEqual(self.make_worker().receive(event), "duplicate-outcome-unknown")
+        self.assertEqual(self.submissions, [])
+
+    def test_second_worker_cannot_repeat_an_in_flight_submission(self):
+        observer = self.make_worker()
+        event = MessagesEvent(self.route, "a", "Hello")
+        self.complete_hook = lambda: self.assertEqual(
+            observer.receive(event), "duplicate-outcome-unknown",
+        )
+        self.assertEqual(self.worker.receive(event), "accepted")
+        self.assertEqual(observer.receive(event), "duplicate-accepted")
+        self.assertEqual(len(self.prompts), 1)
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_receipt_write_failure_keeps_submission_ambiguous(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TRIGGER fail_update BEFORE UPDATE ON messages_receipts "
+                       "BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END")
+        event = MessagesEvent(self.route, "a", "Hello")
+        self.assertEqual(self.worker.receive(event), "outcome-unknown")
+        self.assertEqual(self.make_worker().receive(event), "duplicate-outcome-unknown")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_failed_reservation_never_starts_inference(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TRIGGER fail_insert BEFORE INSERT ON messages_receipts "
+                       "BEGIN SELECT RAISE(ABORT, 'synthetic reservation failure'); END")
+        event = MessagesEvent(self.route, "a", "Hello")
+        self.assertEqual(self.worker.receive(event), "receipt-unavailable")
+        self.assertEqual(self.prompts, [])
+        self.assertEqual(self.submissions, [])
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TRIGGER fail_insert")
+        self.assertEqual(self.worker.receive(event), "accepted")
+
+    def test_failed_inference_is_recorded_without_submission(self):
+        def fail():
+            raise RuntimeError("synthetic model failure")
+
+        self.complete_hook = fail
+        event = MessagesEvent(self.route, "a", "Hello")
+        self.assertEqual(self.worker.receive(event), "answer-unavailable")
+        self.assertEqual(self.make_worker().receive(event), "duplicate-answer-unavailable")
+        self.assertEqual(len(self.prompts), 1)
+        self.assertEqual(self.submissions, [])
+
+    def test_distinct_routes_and_desktop_keep_separate_context(self):
+        other_route = MessagesRoute("imperium", "thread-b", "person-b")
+        other_submissions = []
+
+        def submit(route, grant, event, reply):
+            other_submissions.append((route, event))
+            return True
+
+        other = MessagesConversation(
+            self.db, other_route, self.runtime, authorized=lambda _: self.grant,
+            submit=submit,
+        )
+        desktop = Companion(self.runtime)
+        desktop.answer("Desktop only")
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "same", "First thread")), "accepted")
+        self.assertEqual(other.receive(MessagesEvent(other_route, "same", "Second thread")), "accepted")
+        self.assertEqual(self.prompts[1]["history"], [])
+        self.assertEqual(self.prompts[2]["history"], [])
+        self.assertEqual(other_submissions, [(other_route, "same")])
+        desktop.answer("Desktop follow-up")
+        self.assertEqual(self.prompts[-1]["history"][0]["content"], "Desktop only")
