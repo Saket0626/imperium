@@ -4002,6 +4002,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
               recover(question,ticket,subject,body,{outcomeOnly:true,outcomeRecipient:teacher.address});
             } else if (notice && ["review-cleared","review-unavailable","gmail-refused","gmail-not-submitted"].includes(draft.status)) {
               recover(question,ticket,subject,body,{
+                keptInChat: draft.status === "gmail-not-submitted",
                 gmailSetupBridge:draft.status === "review-unavailable" && canSetUpGmail ? bridge : null,
               });
             }
@@ -7632,16 +7633,16 @@ async function sendChat(event) {
       return;
     }
     if (pending.smsOrigin) {
-      const {inbound,body}=pending.smsOrigin;
+      const messagesOrigin = Boolean(pending.smsOrigin.messagesOrigin);
       const revision=composerRevision;
       chatBusy=true;
       updateCompanionControls();
       let matched;
       try {
-        matched=await matchesCurrentSMSReceipt(inbound,body,() =>
+        matched=await matchesCurrentProfessorOrigin(pending.smsOrigin, () =>
           pending.ticket===chatTicket && pendingProfessorCourse===pending);
       } catch {
-        if (pendingProfessorCourse===pending) addNote("The SMS could not be checked. Try again.");
+        if (pendingProfessorCourse===pending) addNote(messagesOrigin ? "The Apple Messages request could not be checked. Try again." : "The SMS could not be checked. Try again.");
         return;
       } finally {
         if (pending.ticket===chatTicket) {chatBusy=false;updateCompanionControls();}
@@ -7649,7 +7650,7 @@ async function sendChat(event) {
       if (pending.ticket!==chatTicket || pendingProfessorCourse!==pending || revision!==composerRevision) return;
       if (!matched) {
         pendingProfessorCourse=null;
-        addNote("This SMS is no longer available for the Canvas lookup.");
+        addNote(messagesOrigin ? "This Apple Messages request is no longer available for the Canvas lookup." : "This SMS is no longer available for the Canvas lookup.");
         return;
       }
     }
