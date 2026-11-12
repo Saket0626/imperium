@@ -31,7 +31,7 @@ class PairedApplication:
                  inbox_client_id=None, pdf_socket=None, texting_channel=None, messages_origin_current=None,
                  messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None,
                  messages_conversation=None, messages_route=None, messages_factory=None, messages_professor_release=None,
-                 voice_handoff=None, messages_attach=None):
+                 voice_handoff=None, messages_attach=None, workspace_authorization=None):
         self.publication = self.service = self.server = self.auth_control = None
         self.auth_cleanup = None
         self._unadopted_auth_socket = None
@@ -52,6 +52,11 @@ class PairedApplication:
         if gmail_protected_lease is not None and (auth_socket is None or gmail_client_id is None
                                                  or not callable(gmail_protected_lease)):
             raise RuntimeFault('native-auth-configuration')
+        if workspace_authorization is not None:
+            from .gmail_authorization import GoogleWorkspaceAuthorization
+
+            if auth_socket is None or type(workspace_authorization) is not GoogleWorkspaceAuthorization:
+                raise RuntimeFault('native-auth-configuration')
         messages_calendar_request = None
         configured_messages = any(value is not None for value in (
             messages_conversation, messages_route, messages_factory,
@@ -101,7 +106,7 @@ class PairedApplication:
         server_options = dict(inference)
         if texting_channel is not None:
             server_options['texting_channel'] = texting_channel
-        google_configured = any(value is not None for value in (gmail_client_id, calendar_client_id, inbox_client_id))
+        google_configured = any(value is not None for value in (gmail_client_id, calendar_client_id, inbox_client_id, workspace_authorization))
         standalone_control = (google_configured or texting_channel is not None or configured_messages
                               or messages_route_control is not None or lead_review_control is not None)
         if any(value is not None for value in (auth_socket, auth_epoch, canvas_client)) or standalone_control:
@@ -166,6 +171,7 @@ class PairedApplication:
                 ('canvas', canvas_client is not None), ('gmail', gmail_client_id is not None),
                 ('gmail-saved', gmail_protected_lease is not None), ('google-calendar', calendar_client_id is not None),
                 ('gmail-inbox', inbox_client_id is not None),
+                ('google-workspace', workspace_authorization is not None),
                 ('sms', texting_channel is not None and texting_channel.supports_phone_link),
                 ('messages-professor', messages_professor_claim is not None),
                 ('messages-route', messages_route_control is not None),
@@ -182,7 +188,8 @@ class PairedApplication:
                     messages_route_control=messages_route_control, lead_review_control=lead_review_control,
                     messages_professor_release=messages_professor_release,
                     messages_calendar_request=messages_calendar_request, messages_voice_consent=self._voice_consent,
-                    messages_calendar_worker=messages_conversation if messages_calendar_request else None)
+                    messages_calendar_worker=messages_conversation if messages_calendar_request else None,
+                    workspace_authorization=workspace_authorization)
                 self._unadopted_auth_socket = None
                 self.server.canvas_auth = self.auth_control._auth
                 self.server.canvas_assignment_store = self.auth_control._assignment_store

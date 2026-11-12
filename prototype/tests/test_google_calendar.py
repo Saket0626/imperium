@@ -73,9 +73,18 @@ class GoogleCalendarTests(unittest.TestCase):
                                             connect=self.connect)
         self.google.token['scope'] = ' '.join((*SCOPES[:2], OWNED_EVENT_SCOPE))
         left, right = socket.socketpair()
-        service = CanvasAuthControlService(left, 'a'*32, None, workspace_authorization=auth)
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from imperium.native_web import PairedApplication
+
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name).resolve()
+        app = PairedApplication(str(root / 'state'), 0, 'b'*32, str(root / 'config'),
+                                auth_socket=left, auth_epoch='a'*32, workspace_authorization=auth)
+        self.addCleanup(app.close)
+        self.assertEqual(app.server.native_setup_accounts, ('google-workspace',))
         client = CanvasAuthControlClient(right, 'a'*32, None, gmail_only=True)
-        self.addCleanup(service.close)
         self.addCleanup(client.close)
         self.assertEqual(client.request('workspace-status')['phase'], 'disconnected')
         begin = client.request('workspace-begin', generation=0, human_confirmed=True)
@@ -95,6 +104,8 @@ class GoogleCalendarTests(unittest.TestCase):
         disconnected = client.request('workspace-disconnect', generation=status['generation'], human_confirmed=True)
         self.assertEqual(disconnected['phase'], 'disconnected')
         self.assertEqual(disconnected['granted_purposes'], [])
+        app.close()
+        self.assertFalse((root / 'config' / 'connection.json').exists())
 
     def test_workspace_calendar_read_uses_only_the_granted_current_purpose(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
