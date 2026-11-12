@@ -177,7 +177,8 @@ class PairedApplication:
                     messages_professor_claim=messages_professor_claim, messages_professor_outcome=messages_professor_outcome,
                     messages_route_control=messages_route_control, lead_review_control=lead_review_control,
                     messages_professor_release=messages_professor_release,
-                    messages_calendar_request=messages_calendar_request, messages_voice_consent=self._voice_consent)
+                    messages_calendar_request=messages_calendar_request, messages_voice_consent=self._voice_consent,
+                    messages_calendar_worker=messages_conversation if messages_calendar_request else None)
                 self._unadopted_auth_socket = None
                 self.server.canvas_auth = self.auth_control._auth
                 self.server.canvas_assignment_store = self.auth_control._assignment_store
@@ -836,6 +837,7 @@ GMAIL_STORAGE_STATUS = 'gmail-storage-status'
 LEAD_REVIEW_OPERATIONS = frozenset(('lead-review-status', 'lead-review-confirm'))
 MESSAGES_VOICE_OPERATIONS = frozenset(('messages-voice-status', 'messages-voice-review',
                                       'messages-voice-approve', 'messages-voice-revoke'))
+MESSAGES_CALENDAR_REPLY_OPERATIONS = frozenset(('messages-calendar-draft', 'messages-calendar-confirm'))
 MESSAGES_ROUTE_OPERATIONS = frozenset(('messages-route-status', 'messages-route-resume', 'messages-route-pause', 'messages-calendar-request'))
 GMAIL_REVIEW_OPERATIONS = frozenset(('gmail-review', 'gmail-send', 'gmail-cancel', 'gmail-recorded-outcome'))
 GMAIL_CONTROL_OPERATIONS = (GMAIL_CONNECTION_OPERATIONS | GMAIL_REVIEW_OPERATIONS |
@@ -1343,6 +1345,14 @@ def _control_request(value, epoch, *, calendar_available=True):
         if type(value.get('human_confirmed')) is not bool:
             raise ValueError()
         _lead_review(value.get('review'))
+    elif op in MESSAGES_CALENDAR_REPLY_OPERATIONS:
+        fields.add('token')
+        if type(value.get('token')) is not str or not re.fullmatch('[a-f0-9]{32}', value['token']):
+            raise ValueError()
+        if op == 'messages-calendar-confirm':
+            fields.add('human_confirmed')
+            if type(value.get('human_confirmed')) is not bool:
+                raise ValueError()
     elif op == 'messages-voice-review':
         fields.add('expires')
         if type(value.get('expires')) is not int or not 0 < value['expires'] < 253402300800:
@@ -1822,6 +1832,19 @@ def _control_result(value, op, client):
         if value['day'] is not None:
             from .planning_time import parse_date
             parse_date(value['day'])
+        return value
+    if op == 'messages-calendar-draft':
+        if (set(value) != {'token', 'text', 'assistant', 'conversation', 'participant'}
+                or type(value['token']) is not str or not re.fullmatch('[a-f0-9]{32}', value['token'])
+                or type(value['text']) is not str or not 1 <= len(value['text'].encode('utf-8')) <= 1024
+                or not all(type(value[key]) is str and re.fullmatch(r'[A-Za-z0-9_.:-]{1,160}', value[key])
+                           for key in ('assistant', 'conversation', 'participant'))):
+            raise ValueError()
+        return value
+    if op == 'messages-calendar-confirm':
+        if set(value) != {'status'} or value['status'] not in (
+                'accepted', 'canceled', 'refused', 'duplicate', 'receipt-unavailable', 'outcome-unknown'):
+            raise ValueError()
         return value
     if op == 'messages-voice-review':
         identity = {'assistant', 'conversation', 'participant', 'account', 'caller', 'profile'}
@@ -2430,7 +2453,7 @@ class CanvasAuthControlService:
                  gmail_protected_lease=None, calendar_client_id=None, _calendar_factory=None, inbox_client_id=None, _inbox_factory=None,
                  pdf_lease=None, planning_agent=None, texting_channel=None, messages_origin_current=None,
                  messages_professor_claim=None, messages_professor_outcome=None, messages_route_control=None, lead_review_control=None,
-                 messages_professor_release=None, messages_calendar_request=None, messages_voice_consent=None):
+                 messages_professor_release=None, messages_calendar_request=None, messages_voice_consent=None, messages_calendar_worker=None):
         _control_socket(sock,epoch,client, gmail_only=gmail_client_id is not None or calendar_client_id is not None or inbox_client_id is not None or texting_channel is not None
                         or messages_route_control is not None or lead_review_control is not None)
         self._socket,self._epoch,self._client = sock,epoch,client
@@ -2485,6 +2508,9 @@ class CanvasAuthControlService:
         self._messages_professor_claim = messages_professor_claim
         self._messages_professor_release = messages_professor_release
         self._messages_calendar_request = messages_calendar_request
+        self._messages_calendar_worker = messages_calendar_worker
+        self._messages_calendar_candidate = None
+        self._messages_calendar_reply = None
         self._messages_professor_outcome = messages_professor_outcome
         self._messages_route_control = messages_route_control
         self._messages_voice_consent = messages_voice_consent
@@ -3363,6 +3389,54 @@ class CanvasAuthControlService:
         except Exception:
             return False
 
+    def _record_messages_calendar_candidate(self, request, status, result, intervals):
+        token = request.get('messages_calendar_token')
+        if (token is None or self._messages_calendar_worker is None or not result['usable_complete']
+                or self._calendar_plan_request != request['id']):
+            return
+        from .google_calendar import _instant
+        start, end = (_instant(result[key]).strftime('%Y-%m-%d %H:%M:%S') for key in ('start', 'end'))
+        text = f"Google Calendar primary calendar, {start} to {end} UTC."
+        if intervals:
+            text += "\nConfirmed timed busy windows (UTC):"
+            for first, last in sorted(intervals):
+                left, right = (_instant(value).strftime('%Y-%m-%d %H:%M') for value in (first, last))
+                text += f"\n{left} to {right}"
+        else:
+            text += "\nNo confirmed timed busy windows in this review."
+        if len(text.encode('utf-8')) > 1024:
+            return
+        expires = time.monotonic() + 120
+        binding = status['generation'], status['subject']
+
+        def current():
+            live = self._calendar.status()
+            return (not self._stop.is_set() and not self._auth_quiesced and time.monotonic() < expires
+                    and self._calendar_plan_request == request['id'] and live.get('phase') == 'connected'
+                    and (live.get('generation'), live.get('subject')) == binding)
+
+        self._messages_calendar_candidate = token, text, current
+
+    def _messages_calendar_reply_control(self, request):
+        worker = self._messages_calendar_worker
+        if worker is None or self._auth_quiesced:
+            raise ValueError()
+        if request['op'] == 'messages-calendar-draft':
+            candidate = self._messages_calendar_candidate
+            if candidate is None or candidate[0] != request['token']:
+                raise ValueError()
+            review = worker.prepare_calendar_reply(*candidate)
+            if review is None:
+                raise ValueError()
+            self._messages_calendar_reply = review
+            return dict(token=review.token, text=review.text, assistant=review.route.assistant,
+                        conversation=review.route.conversation, participant=review.route.participant)
+        review = self._messages_calendar_reply
+        if review is None or review.token != request['token']:
+            raise ValueError()
+        self._messages_calendar_reply = None
+        return {'status': worker.confirm_calendar_reply(review, human_confirmed=request['human_confirmed'])}
+
     def _calendar_read(self, request, planning_guard):
         messages_token = request.get('messages_calendar_token')
         result = None
@@ -3412,6 +3486,7 @@ class CanvasAuthControlService:
                                 receipt, time.monotonic()+120, binding, intervals, planning_guard,
                                 (start, end), messages_token)
                             result['calendar_receipt'] = receipt
+                    self._record_messages_calendar_candidate(request, status, result, intervals)
                     self._reply(request, result)
         except Exception:
             self.close()
@@ -3427,13 +3502,14 @@ class CanvasAuthControlService:
                 with self._lock:
                     if op in ('calendar-read-primary', 'calendar-begin', 'calendar-disconnect', 'quiesce'):
                         self._calendar_plan_review = None
+                        self._messages_calendar_candidate = self._messages_calendar_reply = None
                         self._calendar_plan_request = request['id']
                     if op in ('begin','callback','cancel','disconnect','resume-refresh','quiesce'):self._pdf_review=None
                     if op in ('begin','callback','cancel','disconnect','resume-refresh','quiesce'):
                         self._retire_assignment()
                         self._assignment_continuation = None
                     busy = self._worker is not None and self._worker.is_alive()
-                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
+                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
                     self._reply(request, reason='operation-refused')
                     continue
                 transport = self._auth.cleanup_status()['transport'] if self._auth is not None else None
@@ -3474,6 +3550,15 @@ class CanvasAuthControlService:
                         if busy or self._auth_quiesced or self._messages_calendar_request is None:
                             raise ValueError()
                         result = _control_result(self._messages_calendar_request(), op, self._client)
+                    except Exception:
+                        self._reply(request, reason='operation-refused')
+                    else:
+                        self._reply(request, result)
+                    continue
+                if op in MESSAGES_CALENDAR_REPLY_OPERATIONS:
+                    try:
+                        result = self._messages_calendar_reply_control(request)
+                        _control_result(result, op, self._client)
                     except Exception:
                         self._reply(request, reason='operation-refused')
                     else:
@@ -3760,6 +3845,7 @@ class CanvasAuthControlService:
                         self._retire_assignment()
                         self._sms_review = None
                         self._calendar_plan_review = None
+                        self._messages_calendar_candidate = self._messages_calendar_reply = None
                         self._assignment_continuation = None
                     self._pdf_review=None
                     if self._pdf_lease is not None:self._pdf_lease.close()
@@ -3884,7 +3970,7 @@ class CanvasAuthControlClient:
                                 pending["fault"] = "auth-control-stale-result"
                             else:
                                 pending["result"] = result
-                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | LEAD_REVIEW_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel', 'messages-professor-claim', 'messages-professor-check', 'messages-professor-release'):
+                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel', 'messages-professor-claim', 'messages-professor-check', 'messages-professor-release'):
                             pending['result'] = result
                         elif pending['op'] in CANVAS_PROTECTED_OPERATIONS:
                             if (result['generation'] != pending['generation']

@@ -82,6 +82,13 @@ class MessagesDelivery:
 
 
 @dataclass(frozen=True)
+class MessagesCalendarReply:
+    route: MessagesRoute
+    token: str
+    text: str
+
+
+@dataclass(frozen=True)
 class MessagesProfessorReview:
     """Original wording and the live authorization check for the local workflow."""
 
@@ -140,6 +147,7 @@ class MessagesConversation:
         self._unrecorded_opt_out = threading.Event()
         self._grant = None
         self._calendar_request = None
+        self._calendar_reply = None
         self._professor_review = None
         self._professor_token = None
         self._route_key = messages_route_digest(route)
@@ -152,6 +160,9 @@ class MessagesConversation:
                     PRIMARY KEY (route, event)
                 )
             """)
+            db.execute("""CREATE TABLE IF NOT EXISTS messages_calendar_replies (
+                route TEXT NOT NULL, event TEXT NOT NULL, PRIMARY KEY (route, event)
+            )""")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS messages_delivery (
                     route TEXT NOT NULL, dispatch TEXT NOT NULL, outcome TEXT, submission TEXT, grant_digest TEXT,
@@ -187,6 +198,7 @@ class MessagesConversation:
     def close(self):
         """Stop this worker without changing the saved route consent."""
         self._closed.set()
+        self._calendar_request = self._calendar_reply = None
         self._companion.clear()
 
     def uses_runtime(self, runtime):
@@ -296,7 +308,7 @@ class MessagesConversation:
             self._companion.clear()
             return "receipt-unavailable"
         self._unrecorded_opt_out.clear()
-        self._calendar_request = None
+        self._calendar_request = self._calendar_reply = None
         self._companion.clear()
         return "opted-out"
 
@@ -320,7 +332,7 @@ class MessagesConversation:
             self._companion.clear()
             return False
         self._unrecorded_opt_out.clear()
-        self._calendar_request = None
+        self._calendar_request = self._calendar_reply = None
         self._companion.clear()
         return True
 
@@ -426,7 +438,7 @@ class MessagesConversation:
         except sqlite3.Error:
             return "receipt-unavailable"
 
-    def _dispatch_reply(self, grant, event_id, reply, *, kind, retried=False):
+    def _dispatch_reply(self, grant, event_id, reply, *, kind, retried=False, source_current=None):
         """Give the transport a one-use authorization check at its send boundary."""
         identifier = kind + ":" + self._digest([self._route_key, event_id])
         checked = False
@@ -439,7 +451,7 @@ class MessagesConversation:
                 if checked:
                     return False
                 checked = True
-                if self._current_grant() != grant:
+                if self._current_grant() != grant or (source_current is not None and source_current() is not True):
                     return False
                 if retried or self._verify_delivery is not None:
                     with closing(sqlite3.connect(self._database)) as db, db:
@@ -453,7 +465,8 @@ class MessagesConversation:
                             ).rowcount
                             if reserved != 1:
                                 return False
-                        if self._current_grant() != grant:
+                        if (self._current_grant() != grant
+                                or (source_current is not None and source_current() is not True)):
                             db.rollback()
                             return False
                 permitted = True
@@ -578,12 +591,58 @@ class MessagesConversation:
 
         return summary, current
 
+    def prepare_calendar_reply(self, token, text, source_current):
+        """Prepare exact text from the trusted Calendar owner for separate send review."""
+        if type(text) is not str or not text.strip() or not callable(source_current):
+            return None
+        try:
+            if len(text.encode("utf-8")) > 1024:
+                return None
+        except UnicodeError:
+            return None
+        with self._turn:
+            request = self._calendar_request
+            if (request is None or type(token) is not str or token != request[2]
+                    or self._current_grant() != request[1] or source_current() is not True):
+                return None
+            review = MessagesCalendarReply(self._route, secrets.token_hex(16), text)
+            self._calendar_reply = review, request, source_current
+            return review
+
+    def confirm_calendar_reply(self, review, *, human_confirmed):
+        """Consume an exact review and send at most one reply for its Messages request."""
+        if type(review) is not MessagesCalendarReply or type(human_confirmed) is not bool:
+            return "refused"
+        with self._turn:
+            pending = self._calendar_reply
+            if pending is None or pending[0] != review:
+                return "refused"
+            self._calendar_reply = None
+            if not human_confirmed:
+                return "canceled"
+            _, request, source_current = pending
+            _, grant, _, event_id = request
+
+            def current():
+                return self._calendar_request is request and source_current() is True
+
+            if not current() or self._current_grant() != grant:
+                return "refused"
+            try:
+                with closing(sqlite3.connect(self._database)) as db, db:
+                    if not db.execute("INSERT OR IGNORE INTO messages_calendar_replies VALUES (?, ?)",
+                                      (self._route_key, event_id)).rowcount:
+                        return "duplicate"
+            except sqlite3.Error:
+                return "receipt-unavailable"
+            return self._dispatch_reply(grant, event_id, review.text, kind="calendar-reply", source_current=current)
+
     def pending_calendar_request(self):
         """Return only the requested read window to the trusted local owner."""
         with self._turn:
             pending = self._calendar_request
             if pending is None or self._current_grant() != pending[1]:
-                self._calendar_request = None
+                self._calendar_request = self._calendar_reply = None
                 return {"status": "unavailable"}
             return {"status": "review-available", "day": pending[0], "token": pending[2]}
 
@@ -624,7 +683,7 @@ class MessagesConversation:
                 self._grant = None
                 return "refused"
             if grant != self._grant:
-                self._calendar_request = None
+                self._calendar_request = self._calendar_reply = None
                 self._companion.clear()
                 self._retire_professor_review()
                 self._grant = grant
@@ -642,7 +701,7 @@ class MessagesConversation:
                 except ValueError:
                     calendar = None
             if calendar:
-                self._calendar_request = None
+                self._calendar_request = self._calendar_reply = None
             professor = _PROFESSOR_REQUEST.match(event.text.strip()) is not None
             if professor:
                 self._retire_professor_review()
@@ -682,7 +741,7 @@ class MessagesConversation:
             disposition = self._finish(event, "accepted")
             if disposition == "accepted":
                 if calendar:
-                    self._calendar_request = (day, grant, secrets.token_hex(16))
+                    self._calendar_request = (day, grant, secrets.token_hex(16), event.identifier)
                 if professor:
                     self._professor_review = (event, grant)
             return disposition

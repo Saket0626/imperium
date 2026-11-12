@@ -131,6 +131,104 @@ class GoogleCalendarTests(unittest.TestCase):
         rolling(start, timedelta(days=1))
         self.assertEqual(len(self.calls), 2)
 
+    def messages_calendar_fixture(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
+
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        route = MessagesRoute('assistant', 'calendar-thread', 'person')
+        events = {
+            'start': MessagesEvent(route, 'request', 'Show my Google Calendar on 2030-03-10'),
+            'stop': MessagesEvent(route, 'stop', 'STOP'),
+            'new': MessagesEvent(route, 'new', 'Show my Google Calendar on 2030-03-10'),
+        }
+        submissions = []
+        before_submit = [lambda: None]
+
+        def submit(destination, grant, identifier, text, current):
+            before_submit[0]()
+            if not current():
+                return False
+            submissions.append((destination, identifier, text))
+            return True
+
+        worker = MessagesConversation(Path(scratch.name).resolve() / 'messages.sqlite', route, None,
+                                      verify=events.get, authorized=lambda _: 'grant', submit=submit)
+        self.addCleanup(worker.close)
+        self.server._messages_calendar_request = worker.pending_calendar_request
+        self.server._messages_calendar_worker = worker
+        generation = self.consent()
+
+        def read(token):
+            return self.channel.request('calendar-read-primary', generation=generation, human_confirmed=True,
+                                        start=START, end=END, messages_calendar_token=token,
+                                        messages_calendar_zone='America/Chicago')
+
+        return worker, route, submissions, before_submit, read
+
+    def test_reviewed_calendar_draft_sends_exact_busy_windows_once(self):
+        worker, route, submissions, _, read = self.messages_calendar_fixture()
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('messages-calendar-draft', token=token)
+        read(token)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('messages-calendar-draft', token=token)
+        del self.payload['nextPageToken']
+        read(token)
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        self.assertEqual((draft['assistant'], draft['conversation'], draft['participant']),
+                         (route.assistant, route.conversation, route.participant))
+        self.assertIn('2030-03-10 15:00 to 2030-03-10 16:00', draft['text'])
+        self.assertNotIn('Office hours', draft['text'])
+        self.assertNotIn('not-exported', draft['text'])
+        self.assertEqual(len(submissions), 1)
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
+                                              human_confirmed=False), {'status': 'canceled'})
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('messages-calendar-confirm', token=draft['token'], human_confirmed=True)
+        fresh = self.channel.request('messages-calendar-draft', token=token)
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=fresh['token'],
+                                              human_confirmed=True), {'status': 'accepted'})
+        self.assertEqual((submissions[-1][0], submissions[-1][2]), (route, fresh['text']))
+        repeat = self.channel.request('messages-calendar-draft', token=token)
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=repeat['token'],
+                                              human_confirmed=True), {'status': 'duplicate'})
+        self.assertEqual(len(submissions), 2)
+
+    def test_calendar_reply_refuses_supersession_and_stop_at_dispatch(self):
+        worker, _, submissions, before_submit, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        read(token)
+        old = self.channel.request('messages-calendar-draft', token=token)
+        self.assertEqual(worker.receive('new'), 'accepted')
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=old['token'],
+                                              human_confirmed=True), {'status': 'refused'})
+        fresh = worker.pending_calendar_request()['token']
+        read(fresh)
+        draft = self.channel.request('messages-calendar-draft', token=fresh)
+        before_submit[0] = lambda: self.assertEqual(worker.receive('stop'), 'opted-out')
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
+                                              human_confirmed=True), {'status': 'refused'})
+        self.assertEqual(len(submissions), 2)
+
+    def test_calendar_reply_rechecks_calendar_account_at_dispatch(self):
+        worker, _, submissions, before_submit, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        read(token)
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        before_submit[0] = self.auth.disconnect
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
+                                              human_confirmed=True), {'status': 'refused'})
+        self.assertEqual(len(submissions), 1)
+
     def test_messages_calendar_discards_provider_result_after_revocation(self):
         generation = self.consent()
         token = 'c' * 32
