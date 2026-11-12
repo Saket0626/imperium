@@ -518,6 +518,7 @@ class DiscordOAuthTests(unittest.TestCase):
 
     def test_desktop_and_publisher_exchange_over_verified_loopback_tls(self):
         import hashlib
+        from contextlib import closing
         import json
         from io import BytesIO
         from http.client import HTTPSConnection
@@ -576,6 +577,10 @@ class DiscordOAuthTests(unittest.TestCase):
                 def request(self, method, route, *, body, headers):
                     provider_requests.append((method, route))
                     if (method, route) == ('POST', '/api/v10/oauth2/token'):
+                        if parse_qs(body)['code'] == ['failed-code']:
+                            self.response = ProviderResponse(b'{"error":"private fixture"}')
+                            self.response.status = 503
+                            return
                         self_payload = dict(access_token='synthetic-token', token_type='Bearer',
                                             scope=' '.join(scopes))
                     elif (method, route) == ('GET', '/api/v10/oauth2/@me'):
@@ -673,6 +678,19 @@ class DiscordOAuthTests(unittest.TestCase):
                             browser.close()
                         self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'declined'})
                         self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
+                        failed = runtime.discord_setup_request('discord-begin')
+                        state = parse_qs(urlsplit(failed['authorization_url']).query)['state'][0]
+                        query = urlencode(dict(state=state, iss='https://discord.com', code='failed-code'))
+                        with closing(connect('127.0.0.1', server.server_port, timeout=3)) as browser:
+                            browser.request('GET', path + '?' + query)
+                            response = browser.getresponse()
+                            self.assertEqual(response.status, 400)
+                            self.assertNotIn(b'private fixture', response.read())
+                        self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'failed'})
+                        self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
+                        retry = runtime.discord_setup_request('discord-begin')
+                        self.assertEqual(retry['phase'], 'awaiting-consent')
+                        self.assertNotEqual(parse_qs(urlsplit(retry['authorization_url']).query)['state'][0], state)
                     runtime.stop()
                     with self.assertRaises(ValueError):
                         runtime.discord_setup_request('discord-check')
@@ -680,7 +698,7 @@ class DiscordOAuthTests(unittest.TestCase):
                     runtime.close()
                 self.assertEqual(provider_requests, [
                     ('POST', '/api/v10/oauth2/token'), ('GET', '/api/v10/oauth2/@me'),
-                ] * 2)
+                ] * 2 + [('POST', '/api/v10/oauth2/token')])
             finally:
                 server.shutdown()
                 worker.join(timeout=3)
