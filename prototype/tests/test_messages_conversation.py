@@ -116,6 +116,53 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertFalse(self.worker.professor_origin_current(review.token))
         self.assertTrue(self.worker.professor_origin_current(new_review.token))
 
+    def test_stop_during_inference_blocks_dispatch_and_persists_across_restart(self):
+        stop = MessagesEvent(self.route, "stop", " STOP ")
+        self.complete_hook = lambda: self.assertEqual(self.worker.receive(stop), "opted-out")
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "first", "Hello")), "refused")
+        self.assertEqual(self.submissions, [])
+        restarted = self.make_worker()
+        self.assertEqual(restarted.receive(stop), "duplicate-opted-out")
+        self.assertFalse(restarted.resume_after_opt_out(human_confirmed=True))
+        self.grant = "grant-2"
+        self.assertEqual(restarted.receive(MessagesEvent(self.route, "next", "Hello")), "refused")
+        self.assertFalse(restarted.resume_after_opt_out(human_confirmed=False))
+        self.assertTrue(restarted.resume_after_opt_out(human_confirmed=True))
+        self.assertEqual(restarted.receive(stop), "duplicate-opted-out")
+        self.complete_hook = lambda: None
+        self.assertEqual(restarted.receive(MessagesEvent(self.route, "new", "Hello")), "accepted")
+        self.assertEqual(self.prompts[-1]["history"], [])
+
+    def test_stop_revokes_claim_without_affecting_other_route(self):
+        event = MessagesEvent(self.route, "professor", "Email my professor.")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        review = self.worker.claim_professor_review(self.route, event.identifier)
+        other_route = MessagesRoute("imperium", "thread-b", "person-b")
+        other = MessagesConversation(self.db, other_route, self.runtime,
+                                     authorized=lambda _: self.grant, submit=self.submit)
+        self.assertEqual(other.receive(MessagesEvent(self.route, "stop", "STOP")), "refused")
+        self.assertTrue(review.source_current())
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, event.identifier, "STOP")), "event-conflict")
+        self.assertTrue(review.source_current())
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "stop", "STOP")), "opted-out")
+        self.assertFalse(review.source_current())
+        self.assertEqual(self.worker.publish_professor_outcome(review.token, "gmail-accepted"), "refused")
+        self.assertEqual(other.receive(MessagesEvent(other_route, "other", "Hello")), "accepted")
+
+    def test_failed_stop_storage_suspends_worker_until_durable_retry(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TRIGGER fail_stop BEFORE INSERT ON messages_opt_out "
+                       "BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END")
+        stop = MessagesEvent(self.route, "stop", "STOP")
+        self.assertEqual(self.worker.receive(stop), "receipt-unavailable")
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "blocked", "Hello")), "refused")
+        self.assertFalse(self.worker.resume_after_opt_out(human_confirmed=True))
+        self.assertEqual(self.submissions, [])
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TRIGGER fail_stop")
+        self.assertEqual(self.worker.receive(stop), "opted-out")
+        self.assertEqual(self.make_worker().receive(MessagesEvent(self.route, "restart", "Hello")), "refused")
+
     def test_professor_outcome_uses_exact_route_and_never_replays_uncertain_reply(self):
         event = MessagesEvent(self.route, "professor-outcome", "Email my professor.")
         self.assertEqual(self.worker.receive(event), "accepted")

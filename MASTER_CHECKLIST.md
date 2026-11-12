@@ -168,7 +168,7 @@ Ordinary requests, replies, and follow-ups take place in an Apple Messages conve
 
 - [ ] Start and continue an ordinary Imperium conversation in Apple Messages.
 - [~] Bind the approved conversation to the correct user, assistant identity, and local workspace.
-- [ ] Receive authorized Messages events with deduplication, consent enforcement, and opt-out.
+- [~] Receive authorized Messages events with deduplication, consent enforcement, and opt-out.
 - [~] Route ordinary requests through the existing assistant and present any required action approval at the appropriate boundary.
 - [~] Return replies to the originating Apple Messages conversation and verify the exact destination and delivery outcome.
 - [ ] Verify the complete Apple Messages workflow with an authorized test identity, including restart and refusal cases.

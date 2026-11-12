@@ -31,6 +31,12 @@ rechecks the grant, reserves one outcome per request, and suppresses retry
 after uncertain submission. Gmail acceptance and Messages delivery are
 separate observations.
 
+An authenticated `STOP` in the configured conversation records opt-out for
+that route without sending a reply. It blocks pending source work and reply
+dispatch at their next authorization check, and persists across restart.
+A trusted local owner must explicitly confirm resumption with a valid
+grant. If the stopped grant is known, the owner must use a different grant.
+
 Live Apple Messages transport and action approvals are pending. A
 sender-filtered Shortcuts automation on an explicitly configured Apple device
 is a candidate for a personal-device test. That test must verify the trigger

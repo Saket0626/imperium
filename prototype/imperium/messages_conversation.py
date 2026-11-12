@@ -94,6 +94,7 @@ class MessagesConversation:
         self._authorized = authorized
         self._submit = submit
         self._turn = threading.Lock()
+        self._unrecorded_opt_out = threading.Event()
         self._grant = None
         self._professor_review = None
         self._professor_token = None
@@ -117,21 +118,30 @@ class MessagesConversation:
                     PRIMARY KEY (route, event)
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS messages_opt_out (
+                    route TEXT PRIMARY KEY, grant_digest TEXT
+                )
+            """)
 
     @staticmethod
     def _digest(value):
         return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode("utf-8")).hexdigest()
 
     def _reserve(self, event):
-        body = self._digest(event.text)
         with closing(sqlite3.connect(self._database)) as db, db:
-            cursor = db.execute("INSERT OR IGNORE INTO messages_receipts (route, event, body) VALUES (?, ?, ?)",
-                                (self._route_key, event.identifier, body))
-            if cursor.rowcount:
-                return None
-            row = db.execute("SELECT body, disposition FROM messages_receipts WHERE route = ? AND event = ?",
-                             (self._route_key, event.identifier)).fetchone()
-            return "duplicate-" + row[1] if row and row[0] == body else "event-conflict"
+            return self._reserve_receipt(db, event, "outcome-unknown")
+
+    def _reserve_receipt(self, db, event, disposition):
+        body = self._digest(event.text)
+        cursor = db.execute("INSERT OR IGNORE INTO messages_receipts (route, event, body, disposition) "
+                            "VALUES (?, ?, ?, ?)",
+                            (self._route_key, event.identifier, body, disposition))
+        if cursor.rowcount:
+            return None
+        row = db.execute("SELECT body, disposition FROM messages_receipts WHERE route = ? AND event = ?",
+                         (self._route_key, event.identifier)).fetchone()
+        return "duplicate-" + row[1] if row and row[0] == body else "event-conflict"
 
     def _finish(self, event, disposition):
         try:
@@ -147,12 +157,67 @@ class MessagesConversation:
         self._companion.clear()
         return "outcome-unknown"
 
-    def _current_grant(self):
+    def _configured_grant(self):
         try:
             grant = self._authorized(self._route)
         except Exception:
             return None
         return grant if type(grant) is str and _ID.fullmatch(grant) else None
+
+    def _current_grant(self):
+        if self._unrecorded_opt_out.is_set():
+            return None
+        grant = self._configured_grant()
+        if grant is None:
+            return None
+        try:
+            with closing(sqlite3.connect(self._database)) as db:
+                opted_out = db.execute("SELECT 1 FROM messages_opt_out WHERE route = ?",
+                                       (self._route_key,)).fetchone()
+        except sqlite3.Error:
+            return None
+        return None if opted_out else grant
+
+    def _opt_out(self, event):
+        grant = self._configured_grant()
+        try:
+            with closing(sqlite3.connect(self._database)) as db, db:
+                existing = self._reserve_receipt(db, event, "opted-out")
+                if existing:
+                    return existing
+                db.execute("INSERT INTO messages_opt_out VALUES (?, ?) ON CONFLICT (route) DO UPDATE SET "
+                           "grant_digest = COALESCE(excluded.grant_digest, messages_opt_out.grant_digest)",
+                           (self._route_key, self._digest(grant) if grant else None))
+        except sqlite3.Error:
+            self._unrecorded_opt_out.set()
+            self._companion.clear()
+            return "receipt-unavailable"
+        self._unrecorded_opt_out.clear()
+        self._companion.clear()
+        return "opted-out"
+
+    def resume_after_opt_out(self, *, human_confirmed):
+        """A trusted local owner may enable a fresh grant after explicit confirmation."""
+        if human_confirmed is not True or self._unrecorded_opt_out.is_set():
+            return False
+        with self._turn:
+            grant = self._configured_grant()
+            if grant is None:
+                return False
+            try:
+                with closing(sqlite3.connect(self._database)) as db, db:
+                    removed = db.execute(
+                        "DELETE FROM messages_opt_out WHERE route = ? AND "
+                        "(grant_digest IS NULL OR grant_digest != ?)",
+                        (self._route_key, self._digest(grant)),
+                    ).rowcount
+            except sqlite3.Error:
+                return False
+            if removed:
+                self._companion.clear()
+                self._retire_professor_review()
+                self._grant = None
+            return removed == 1
 
     def _retire_professor_review(self):
         self._professor_review = None
@@ -236,6 +301,8 @@ class MessagesConversation:
                 return "refused"
         except UnicodeError:
             return "refused"
+        if event.text.strip().casefold() == "stop":
+            return self._opt_out(event)
         with self._turn:
             grant = self._current_grant()
             if grant is None:
@@ -262,6 +329,10 @@ class MessagesConversation:
                          if professor else self._companion.answer(event.text)["reply"])
             except Exception:
                 self._companion.clear()
+                if self._current_grant() != grant:
+                    self._retire_professor_review()
+                    self._grant = None
+                    return self._finish(event, "refused")
                 return self._finish(event, "answer-unavailable")
             if self._current_grant() != grant:
                 self._companion.clear()
