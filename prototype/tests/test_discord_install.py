@@ -432,3 +432,37 @@ class DiscordOAuthTests(unittest.TestCase):
         expired = begin()
         now[0] += 300
         self.assertEqual(callback(expired, '123456789012345679'), 404)
+
+    def test_desktop_start_checks_publisher_application_callback_and_scopes(self):
+        import json
+        from io import BytesIO
+        from unittest.mock import Mock
+
+        from imperium.discord_install import DiscordOAuthConnection, begin_publisher_setup
+
+        app = '123456789012345678'
+        origin, path = 'https://publisher.example.test', '/discord/callback'
+        oauth = DiscordOAuthConnection(app, origin + path, exchange=lambda *_: None,
+                                       authorization_info=lambda _: None)
+        setup = oauth.begin_setup()
+        connect = Mock()
+
+        def start(result, status=201):
+            response = BytesIO(json.dumps(result).encode())
+            response.status = status
+            response.getheader = lambda name: 'application/json' if name == 'Content-Type' else None
+            connect.return_value.getresponse.return_value = response
+            return begin_publisher_setup(origin, app, callback_path=path, connect=connect)
+
+        self.assertEqual(start(setup), setup)
+        connect.assert_called_once_with('publisher.example.test', 443, timeout=5)
+        connect.return_value.request.assert_called_once_with('POST', '/discord/setup/begin', headers={})
+        url = setup['authorization_url']
+        for invalid in (url.replace('discord.com', 'example.test'),
+                        url.replace(app, '123456789012345679'), url.replace('callback', 'other'),
+                        url.replace('applications.commands', 'guilds'),
+                        url + '&state=' + setup['receipt']):
+            with self.subTest(url=invalid), self.assertRaises(ValueError):
+                start(dict(setup, authorization_url=invalid))
+        with self.assertRaises(ValueError):
+            start(setup, 302)

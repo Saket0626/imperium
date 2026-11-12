@@ -351,38 +351,75 @@ def discord_publisher_connection(application_id, redirect_uri, *, client_secret,
                                   authorization_info=authorization_info, clock=clock)
 
 
-def retrieve_setup_receipt(publisher_origin, application_id, receipt, *, connect=None):
-    """Retrieve an OAuth result from the configured publisher's HTTPS origin."""
+def _publisher_post(publisher_origin, path, *, expected_status, connect, receipt=None):
     from contextlib import closing
-    from http.client import HTTPSConnection
+    from http.client import HTTPSConnection, HTTPException
 
     origin = urlsplit(publisher_origin)
     if (origin.scheme != 'https' or not origin.hostname or origin.username is not None
-            or origin.password is not None or origin.path or origin.query or origin.fragment
-            or not _snowflake(application_id) or type(receipt) is not str
-            or not re.fullmatch('[A-Za-z0-9_-]{43}', receipt)):
-        raise ValueError('Discord receipt configuration')
+            or origin.password is not None or origin.path or origin.query or origin.fragment):
+        raise ValueError('Discord publisher origin')
     connect = HTTPSConnection if connect is None else connect
+    headers = {'Authorization': 'Bearer ' + receipt} if receipt is not None else {}
     try:
         with closing(connect(origin.hostname, origin.port or 443, timeout=5)) as connection:
-            connection.request('POST', '/discord/setup/receipt',
-                               headers={'Authorization': 'Bearer ' + receipt})
+            connection.request('POST', path, headers=headers)
             response = connection.getresponse()
-            if response.status == 404:
+            if receipt is not None and response.status == 404:
                 return None
-            if (response.status != 200 or response.getheader('Content-Type') != 'application/json'
+            if (response.status != expected_status or response.getheader('Content-Type') != 'application/json'
                     or response.getheader('Content-Encoding') not in (None, 'identity')):
                 raise ValueError()
-            raw = response.read(1025)
-        if len(raw) > 1024:
+            limit = 1024 if receipt is not None else 4096
+            raw = response.read(limit + 1)
+        if len(raw) > limit:
             raise ValueError()
-        evidence = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_fields)
-        if (type(evidence) is not dict or set(evidence) != {'application_id', 'user_id'}
-                or evidence['application_id'] != application_id or not _snowflake(evidence['user_id'])):
+        result = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_fields)
+        if type(result) is not dict:
             raise ValueError()
-        return evidence
-    except (OSError, ValueError):
-        raise ValueError('Discord receipt could not be verified') from None
+        return result
+    except (OSError, HTTPException, ValueError, RecursionError):
+        raise ValueError('Discord publisher response could not be verified') from None
+
+
+def _setup_token(value):
+    return type(value) is str and re.fullmatch('[A-Za-z0-9_-]{43}', value) is not None
+
+
+def begin_publisher_setup(publisher_origin, application_id, *, callback_path, connect=None):
+    """Start OAuth at the pinned publisher and verify the exact browser destination."""
+    if (not _snowflake(application_id) or type(callback_path) is not str
+            or not re.fullmatch(r'/[A-Za-z0-9_/-]+', callback_path)):
+        raise ValueError('Discord setup configuration')
+    result = _publisher_post(publisher_origin, '/discord/setup/begin', expected_status=201, connect=connect)
+    if (set(result) != {'authorization_url', 'receipt'} or not _setup_token(result['receipt'])
+            or type(result['authorization_url']) is not str):
+        raise ValueError('Discord setup response')
+    url = urlsplit(result['authorization_url'])
+    if (url.scheme, url.netloc, url.path, url.fragment) != ('https', 'discord.com', '/oauth2/authorize', ''):
+        raise ValueError('Discord authorization destination')
+    query = _unique_fields(parse_qsl(url.query, strict_parsing=True, max_num_fields=7))
+    state = query.pop('state', None)
+    if (not _setup_token(state) or state == result['receipt']
+            or query != {'client_id': application_id, 'redirect_uri': publisher_origin + callback_path,
+                         'response_type': 'code', 'scope': 'identify applications.commands',
+                         'integration_type': '1', 'prompt': 'consent'}
+            or result['receipt'] in result['authorization_url']):
+        raise ValueError('Discord authorization request')
+    return result
+
+
+def retrieve_setup_receipt(publisher_origin, application_id, receipt, *, connect=None):
+    """Retrieve an OAuth result from the configured publisher's HTTPS origin."""
+    if not _snowflake(application_id) or not _setup_token(receipt):
+        raise ValueError('Discord receipt configuration')
+    evidence = _publisher_post(publisher_origin, '/discord/setup/receipt',
+                               expected_status=200, connect=connect, receipt=receipt)
+    if evidence is not None and (set(evidence) != {'application_id', 'user_id'}
+                                 or evidence['application_id'] != application_id
+                                 or not _snowflake(evidence['user_id'])):
+        raise ValueError('Discord receipt could not be verified')
+    return evidence
 
 
 class DiscordSetupPublisher:
