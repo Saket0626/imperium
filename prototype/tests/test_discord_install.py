@@ -481,3 +481,74 @@ class DiscordOAuthTests(unittest.TestCase):
                         dict(client_secret='unexpected')):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 review_discord_publisher(dict(publisher, **invalid), app)
+
+    def test_desktop_and_publisher_exchange_over_verified_loopback_tls(self):
+        from http.client import HTTPSConnection
+        from pathlib import Path
+        import ssl
+        import subprocess
+        from tempfile import TemporaryDirectory
+        from threading import Thread
+        from urllib.parse import urlencode
+        from wsgiref.simple_server import WSGIRequestHandler, make_server
+
+        from imperium.discord_install import (
+            DiscordOAuthConnection, DiscordSetupPublisher, begin_publisher_setup, retrieve_setup_receipt,
+        )
+
+        class QuietHandler(WSGIRequestHandler):
+            def log_message(self, *_):
+                pass
+
+        app, user = '123456789012345678', '123456789012345679'
+        path = '/discord/callback'
+        scopes = ['identify', 'applications.commands']
+        with TemporaryDirectory() as directory, make_server(
+                '127.0.0.1', 0, None, handler_class=QuietHandler) as server:
+            root = Path(directory)
+            cert, key = root / 'cert.pem', root / 'key.pem'
+            config = root / 'tls.cnf'
+            config.write_text('[req]\ndistinguished_name=dn\nx509_extensions=extensions\nprompt=no\n'
+                              '[dn]\nCN=127.0.0.1\n[extensions]\nsubjectAltName=IP:127.0.0.1\n')
+            subprocess.run(['/usr/bin/openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+                            '-days', '1', '-config', str(config), '-keyout', str(key), '-out', str(cert)],
+                           check=True, capture_output=True, timeout=10)
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.load_cert_chain(cert, key)
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
+            client_tls = ssl.create_default_context(cafile=str(cert))
+            origin = f'https://127.0.0.1:{server.server_port}'
+
+            def connect(host, port, *, timeout):
+                return HTTPSConnection(host, port, timeout=timeout, context=client_tls)
+
+            def oauth():
+                return DiscordOAuthConnection(
+                    app, origin + path,
+                    exchange=lambda *_: dict(access_token='synthetic-token', token_type='Bearer',
+                                             scope=' '.join(scopes)),
+                    authorization_info=lambda _: dict(application={'id': app}, user={'id': user}, scopes=scopes))
+
+            server.set_app(DiscordSetupPublisher(oauth, path))
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                setup = begin_publisher_setup(origin, app, callback_path=path, connect=connect)
+                receipt = setup['receipt']
+                self.assertIsNone(retrieve_setup_receipt(origin, app, receipt, connect=connect))
+                state = parse_qs(urlsplit(setup['authorization_url']).query)['state'][0]
+                callback = urlencode(dict(state=state, iss='https://discord.com', code='synthetic-code'))
+                browser = connect('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    browser.request('GET', path + '?' + callback)
+                    response = browser.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertNotIn(receipt.encode(), response.read())
+                finally:
+                    browser.close()
+                self.assertEqual(retrieve_setup_receipt(origin, app, receipt, connect=connect),
+                                 {'application_id': app, 'user_id': user})
+                self.assertIsNone(retrieve_setup_receipt(origin, app, receipt, connect=connect))
+            finally:
+                server.shutdown()
+                worker.join(timeout=3)
