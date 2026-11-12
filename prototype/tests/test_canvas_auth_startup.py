@@ -15,6 +15,7 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlencode, urlsplit
 from imperium.native_web import (CanvasAuthControlClient,CanvasControlFault,PairedApplication,
     _control_receive,_control_send,_read_auth_initialization,owned_start_arguments)
 from imperium.canvas_connection_setup import CanvasProtectedRefresh, CanvasPublicClient
@@ -509,10 +510,13 @@ class StartupTests(unittest.TestCase):
         gmail = "synthetic-gmail.apps.googleusercontent.com"
         script = f"""
 import sys
+import json
+from unittest.mock import patch
 sys.path.insert(0, {str(ROOT)!r})
 from imperium.messages_conversation import MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute
 from imperium.native_web import main
 from imperium.canvas_connection_setup import CanvasPublicClient
+from imperium.canvas_read_process import CanvasTokenProcessTransport
 route = MessagesRoute({route.assistant!r}, {route.conversation!r}, {route.participant!r})
 def factory(state, runtime):
     proof = object()
@@ -542,7 +546,14 @@ if sys.argv[1] == "combined":
     options = dict(publisher_client=CanvasPublicClient({CLIENT.origin!r}, {CLIENT.client_id!r},
                    {CLIENT.callback!r}, {CLIENT.scopes!r}), gmail_client_id={gmail!r})
 del sys.argv[1]
-raise SystemExit(main(messages_factory=factory, messages_route=route, **options))
+def exchange(transport, origin, fields, *, cancel, timeout):
+    assert origin == {CLIENT.origin!r} and fields['code'] == 'synthetic-code'
+    assert fields['grant_type'] == 'authorization_code' and not cancel.is_set()
+    return json.dumps(dict(access_token='synthetic-access', refresh_token='synthetic-refresh',
+                           expires_in=60, token_type='Bearer', user=dict(id=42))).encode()
+
+with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
+    raise SystemExit(main(messages_factory=factory, messages_route=route, **options))
 """
         digest = messages_route_digest(route)
         profile = 'messages-owned-channel-init-v1'
@@ -593,6 +604,18 @@ raise SystemExit(main(messages_factory=factory, messages_route=route, **options)
                     self.assertEqual(control.request('status')['phase'], 'disconnected')
                     self.assertEqual(control.request('messages-professor-claim', human_confirmed=True),
                                      {'status': 'canvas-connection-required'})
+                    begin = control.request('begin', generation=0, human_confirmed=True)
+                    state_token = parse_qs(urlsplit(begin['authorization_url']).query)['state'][0]
+                    callback = CLIENT.callback + '?' + urlencode(dict(state=state_token, code='synthetic-code'))
+                    connected = control.request('callback', callback_url=callback)
+                    self.assertEqual((connected['phase'], connected['user_id']), ('connected', '42'))
+                    self.assertFalse(connected['account_read'])
+                    self.assertFalse(connected['action_authority'])
+                    claim = control.request('messages-professor-claim', human_confirmed=True)
+                    self.assertEqual(claim['text'], 'Email my professor.')
+                    self.assertEqual(control.request('messages-professor-check',
+                                                     messages_origin=claim['messages_origin']), {'current': True})
+                    self.assertEqual(control.request('gmail-status')['phase'], 'disconnected')
                 self.assertEqual(control.request('messages-route-pause', human_confirmed=True),
                                  dict(status, phase='opted-out'))
                 process.send_signal(signal.SIGTERM)
