@@ -1295,6 +1295,35 @@ setupInboxPreview.addEventListener("click", () => {
 });
 
 let accountSetupGeneration = 0;
+const leadReviewSetup = document.querySelector("#setup-lead-review");
+if (leadReviewSetup) {
+  leadReviewSetup.hidden = !(hasNativeAccountSetup && setupAccounts.includes("lead-review"));
+  if (!leadReviewSetup.hidden) {
+    const button = document.querySelector("#setup-lead-review-open");
+    const feedback = document.querySelector("#setup-lead-review-feedback");
+    button.addEventListener("click", async () => {
+      if (button.disabled || accountSetup.hidden) return;
+      const generation = accountSetupGeneration;
+      const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
+      button.disabled = true;
+      feedback.textContent = "";
+      try {
+        const result = await canvasAssignmentBridge().postMessage({lead_review: "open"});
+        if (!current()) return;
+        if (result?.status === "applied") feedback.textContent = "Lead priority updated.";
+        else if (result?.status === "duplicate-applied") feedback.textContent = "This change was already applied.";
+        else if (result?.status === "stale-record") feedback.textContent = "The lead changed. Review the current record.";
+        else if (["outcome-unknown", "duplicate-outcome-unknown"].includes(result?.status))
+          feedback.textContent = "The update could not be confirmed. Check the lead before trying again.";
+        else feedback.textContent = "No lead priority change was confirmed.";
+      } catch {
+        if (current()) feedback.textContent = "Lead priority review is unavailable.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+}
 const messagesRouteSetup = document.querySelector("#setup-messages-route");
 if (messagesRouteSetup) {
   messagesRouteSetup.hidden = !(hasNativeAccountSetup && setupAccounts.includes("messages-route"));

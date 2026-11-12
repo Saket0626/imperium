@@ -1227,6 +1227,24 @@ static BOOL canvasLocalAssignmentResult(NSDictionary *result, NSString *op) {
 }
 
 static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publisher) {
+    if ([op isEqual:@"lead-review-status"]) {
+        if (!keys(result,@[@"review"])) return NO;
+        id review=result[@"review"];
+        if (review==NSNull.null) return YES;
+        if (!keys(review,@[@"ticket",@"change",@"reason"]) ||
+            !canvasPattern(review[@"ticket"],@"\\A[a-f0-9]{32}\\z",32) ||
+            ![review[@"reason"] isEqual:@"This priority is outside the automatic grant."]) return NO;
+        NSDictionary *change=review[@"change"];
+        NSArray *fields=@[@"business",@"role",@"destination",@"lead",@"version",@"priority"];
+        if (!keys(change,fields)) return NO;
+        for (NSString *field in fields)
+            if (!canvasPattern(change[field],@"\\A[A-Za-z0-9_.:-]{1,128}\\z",128)) return NO;
+        return [@[@"normal",@"high",@"urgent"] containsObject:change[@"priority"]];
+    }
+    if ([op isEqual:@"lead-review-confirm"])
+        return keys(result,@[@"status"]) && [@[@"applied",@"duplicate-applied",@"refused",@"stale-record",
+            @"not-dispatched",@"outcome-unknown",@"duplicate-outcome-unknown",@"decision-conflict",
+            @"receipt-unavailable"] containsObject:result[@"status"] ?: @""];
     if ([@[@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""])
         return (keys(result,@[@"phase"]) &&
             [@[@"enabled",@"opted-out",@"unavailable"] containsObject:result[@"phase"] ?: @""]) ||
@@ -1562,6 +1580,7 @@ static NSDictionary *foregroundApplications(void) {
 @property BOOL messagesProfessorClaimPending;
 @property NSString *messagesProfessorCheckToken;
 @property NSString *messagesRouteAction;
+@property BOOL leadReviewPending;
 @property NSString *gmailInboxAction;
 @property NSNumber *gmailInboxGeneration;
 @property NSString *gmailInboxEmail;
@@ -2257,6 +2276,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
     self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;
     self.messagesRouteAction=nil;
+    self.leadReviewPending=NO;
     self.canvasButton.enabled=NO;
     self.canvasLabel.stringValue=@"";
     PageReply *page=self.canvasPageReply,*connect=self.canvasConnectReply;
@@ -2658,7 +2678,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         canvasPattern(body[@"messages_origin"],@"\\A[a-f0-9]{32}\\z",32);
     BOOL messagesRoute=keys(body,@[@"messages_route"]) &&
         [@[@"status",@"manage",@"pause"] containsObject:body[@"messages_route"] ?: @""];
-    if (messagesClaim || messagesCheck || messagesRoute) {
+    BOOL leadReview=keys(body,@[@"lead_review"]) && [body[@"lead_review"] isEqual:@"open"];
+    if (messagesClaim || messagesCheck || messagesRoute || leadReview) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet || !self.runtimeURL) {
             replyHandler(nil,@"Messages review is unavailable");return;
@@ -2669,6 +2690,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         self.messagesProfessorClaimPending=messagesClaim;
         self.messagesProfessorCheckToken=messagesCheck ? body[@"messages_origin"] : nil;
         self.messagesRouteAction=messagesRoute ? body[@"messages_route"] : nil;
+        self.leadReviewPending=leadReview;
         [self sendCanvas:@"context" fields:@{}];
         return;
     }
@@ -3528,6 +3550,37 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.canvasSheet = nil;
     self.canvasButton.enabled = !self.localPlanningOwner && self.runtimeURL != nil && !self.failed && !self.quitting;
     [pending resolve:@{@"status":status}];
+}
+- (void)settleLeadReview:(NSDictionary *)result {
+    PageReply *pending=self.canvasPageReply;
+    self.canvasPageReply=nil;
+    [self settleIndependentAccountStatus:@"" result:nil];
+    [pending resolve:result];
+}
+- (void)presentLeadReview:(NSDictionary *)result {
+    id review=result[@"review"];
+    if (review==NSNull.null || !self.leadReviewPending || !self.canvasPageReply ||
+        !self.window || self.window.attachedSheet) {
+        [self settleLeadReview:@{@"status":@"refused"}];return;
+    }
+    NSDictionary *change=review[@"change"];
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=@"Approve this lead priority change?";
+    alert.informativeText=[NSString stringWithFormat:
+        @"Business: %@\nRole: %@\nDestination: %@\nLead: %@\nVersion: %@\nNew priority: %@\n\n%@",
+        change[@"business"],change[@"role"],change[@"destination"],change[@"lead"],change[@"version"],
+        change[@"priority"],review[@"reason"]];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:@"Apply priority"];
+    self.canvasSheet=alert.window;
+    __weak Shell *weak=self;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        Shell *owner=weak;
+        if (!owner || owner.canvasSheet!=alert.window || !owner.canvasPageReply) return;
+        owner.canvasSheet=nil;
+        [owner sendCanvas:@"lead-review-confirm" fields:@{@"review":review,
+            @"human_confirmed":response==NSAlertSecondButtonReturn ? @YES : @NO}];
+    }];
 }
 - (void)settleMessagesRoute:(NSDictionary *)result {
     PageReply *pending=self.canvasPageReply;
@@ -4444,6 +4497,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     NSDictionary *result=packet[@"result"];
     if(packet[@"reason"]!=NSNull.null || !canvasResult(result,op,self.canvasPublisher)){[self unavailable];return;}
+    if ([op isEqual:@"lead-review-status"]) { [self presentLeadReview:result];return; }
+    if ([op isEqual:@"lead-review-confirm"]) { [self settleLeadReview:result];return; }
     if ([@[@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
         [self presentMessagesRoute:result operation:op];return;
     }
@@ -4482,6 +4537,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             if (self.canvasPageReply) [self sendCanvas:@"sms-review" fields:@{@"draft":self.smsDraftForReview}];
             else [self settleSMSReply:@"texting-canceled"];
             return;
+        }
+        if (self.leadReviewPending && self.canvasPageReply) {
+            [self sendCanvas:@"lead-review-status" fields:@{}];return;
         }
         if (self.messagesRouteAction && self.canvasPageReply) {
             if ([self.messagesRouteAction isEqual:@"pause"])

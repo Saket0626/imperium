@@ -117,6 +117,13 @@ class LeadDecisions:
             return "refused"
         return self._execute(pending[0].change, pending[1])
 
+    def pending_review(self):
+        with self._lock:
+            pending = self._pending
+        if pending is None or self._grant(pending[0].change) != pending[1]:
+            return None
+        return pending[0]
+
     def _execute(self, change, grant):
         def current():
             return self._grant(change) == grant

@@ -241,6 +241,25 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result, ["throw", "unknown", "calendar-refusal", "inbox-refusal", "close",
                                   "close-during-status", "matching-feedback", "browser", "foreground"])
 
+    def test_lead_review_is_configured_and_only_sends_an_open_request(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   return {status:"stale-record"};
+ }}}};
+ const hidden=(await boot(bridge,"canvas")).get("setup-lead-review").hidden;
+ const configured=await boot(bridge,"lead-review");
+ const before=calls.length;
+ await configured.get("setup-lead-review-open").listeners.click();
+ process.stdout.write(JSON.stringify({hidden,before,calls,
+   feedback:configured.get("setup-lead-review-feedback").textContent}));
+""")
+        self.assertTrue(result['hidden'])
+        self.assertEqual(result['before'], 0)
+        self.assertEqual(result['calls'], [{'lead_review': 'open'}])
+        self.assertIn('The lead changed', result['feedback'])
+
     def test_messages_permissions_are_configured_and_use_separate_native_actions(self):
         result = self.run_script(r"""
  const calls=[];
