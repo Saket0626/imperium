@@ -86,6 +86,30 @@ payload, locked-device behavior, exact reply destination, and iMessage-only
 delivery. Apple Messages for Business requires an approved messaging provider,
 experience review, and human support during business hours.
 
+### Personal-device pilot acceptance
+
+The owned Python launch accepts an injected worker factory and requires proof
+of the exact route on its inherited owner socket. Its standalone pilot
+excludes Canvas and Google provider configuration. The combined professor
+workflow has been exercised through paired startup and synthetic providers.
+The packaged native bootstrap does not supply a Messages transport factory.
+
+Before connecting the pilot to the product, use an explicitly authorized test
+device and conversation to check that the candidate transport can:
+
+1. Identify the receiving assistant, the exact one-to-one conversation and
+   the sender, including when the device is locked.
+2. Supply a stable event identity for redelivery and distinguish inbound
+   iMessage from sent messages, group messages and carrier traffic.
+3. Send to the same conversation over iMessage, with a verified refusal when
+   iMessage is unavailable. Verify the device's SMS fallback behavior.
+4. Distinguish a submitted reply from confirmed delivery, or report delivery
+   as unconfirmed when the transport supplies no usable receipt.
+
+Use synthetic message content for these checks. Keep provider or device
+identifiers out of shared evidence. The first pilot should cover an ordinary
+reply and STOP before adding provider account reviews.
+
 - [Apple Shortcuts communication triggers](https://support.apple.com/en-bh/guide/shortcuts/apdd711f9dff/ios)
 - [Apple Shortcuts automation behavior](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/ios)
 - [Apple Messages for Business policies](https://register.apple.com/resources/messages/messaging-documentation/policies)
