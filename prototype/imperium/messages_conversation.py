@@ -544,7 +544,7 @@ class MessagesConversation:
             if pending is None or self._current_grant() != pending[1]:
                 self._calendar_request = None
                 return {"status": "unavailable"}
-            return {"status": "review-available", "day": pending[0]}
+            return {"status": "review-available", "day": pending[0], "token": pending[2]}
 
     def receive_from_transport(self, ingress):
         """Report whether the owner should redeliver the exact verified event.
@@ -641,7 +641,7 @@ class MessagesConversation:
             disposition = self._finish(event, "accepted")
             if disposition == "accepted":
                 if calendar:
-                    self._calendar_request = (day, grant)
+                    self._calendar_request = (day, grant, secrets.token_hex(16))
                 if professor:
                     self._professor_review = (event, grant)
             return disposition

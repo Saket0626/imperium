@@ -387,8 +387,9 @@ raise SystemExit(main(messages_factory=factory, messages_route=route))
         self.addCleanup(channel.close)
         self.assertEqual(app._messages_conversation.receive(event), 'refused')
         self.assertEqual(app._messages_conversation.receive('proof'), 'accepted')
-        self.assertEqual(channel.request('messages-calendar-request'),
-                         {'status': 'review-available', 'day': '2030-12-03'})
+        pending = channel.request('messages-calendar-request')
+        self.assertRegex(pending.pop('token'), r'^[a-f0-9]{32}$')
+        self.assertEqual(pending, {'status': 'review-available', 'day': '2030-12-03'})
         self.assertEqual(channel.request('calendar-status')['phase'], 'disconnected')
         self.assertEqual(replies, [
             'Open Imperium to review this Google Calendar read. Calendar details stay in the local review.',

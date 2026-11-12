@@ -1247,7 +1247,8 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
             @"receipt-unavailable"] containsObject:result[@"status"] ?: @""];
     if ([op isEqual:@"messages-calendar-request"])
         return (keys(result,@[@"status"]) && [result[@"status"] isEqual:@"unavailable"]) ||
-            (keys(result,@[@"status",@"day"]) && [result[@"status"] isEqual:@"review-available"] &&
+            (keys(result,@[@"status",@"day",@"token"]) && [result[@"status"] isEqual:@"review-available"] &&
+                canvasPattern(result[@"token"],@"\\A[a-f0-9]{32}\\z",32) &&
                 (result[@"day"]==NSNull.null || canvasPattern(result[@"day"],@"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z",10)));
     if ([@[@"messages-route-status",@"messages-route-resume",@"messages-route-pause"] containsObject:op ?: @""]) {
         NSMutableDictionary *route=[result mutableCopy];
@@ -1607,6 +1608,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSString *gmailInboxEmail;
 @property NSString *gmailLabelReview, *gmailLabelName, *gmailRequestedLabel;
 @property NSString *googleCalendarAction, *googleCalendarDay;
+@property NSString *messagesCalendarToken;
 @property NSNumber *googleCalendarGeneration;
 @property NSDictionary *googleCalendarWindow;
 @property NSDictionary *calendarDateReview, *calendarDatePending;
@@ -2293,7 +2295,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.gmailInboxAction=nil;self.gmailInboxGeneration=nil;self.gmailInboxEmail=nil;
     self.gmailLabelReview=nil;self.gmailLabelName=nil;self.gmailRequestedLabel=nil;
     self.calendarDateReview=nil;self.calendarDatePending=nil;
-    self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
+    self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.messagesCalendarToken=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
     self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;self.messagesProfessorReadDeclined=NO;self.messagesProfessorDraftResult=nil;self.messagesProfessorDeclinedSendOrigin=nil;
     self.messagesRouteAction=nil;
@@ -2757,9 +2759,14 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (keys(body,@[@"calendar_date_receipt",@"work_exclusion"])) {
         [self reviewCalendarDateExclusion:body reply:replyHandler];return;
     }
-    BOOL calendarDay=keys(body,@[@"calendar_action",@"day"]) && [body[@"calendar_action"] isEqual:@"read-day"] &&
+    BOOL calendarOrigin=canvasPattern(body[@"messages_calendar_token"],@"\\A[a-f0-9]{32}\\z",32);
+    BOOL calendarDay=(keys(body,@[@"calendar_action",@"day"]) ||
+        (calendarOrigin && keys(body,@[@"calendar_action",@"day",@"messages_calendar_token"]))) &&
+        [body[@"calendar_action"] isEqual:@"read-day"] &&
         canvasPattern(body[@"day"],@"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z",10);
-    if (calendarDay || (keys(body, @[@"calendar_action"]) &&
+    BOOL calendarRolling=calendarOrigin && keys(body,@[@"calendar_action",@"messages_calendar_token"]) &&
+        [body[@"calendar_action"] isEqual:@"read"];
+    if (calendarDay || calendarRolling || (keys(body, @[@"calendar_action"]) &&
         [@[@"connect", @"status", @"disconnect", @"read"] containsObject:body[@"calendar_action"]])) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet) {replyHandler(nil,@"Google Calendar is unavailable");return;}
@@ -2769,6 +2776,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         self.calendarDateReview = nil;
         self.googleCalendarAction = body[@"calendar_action"];
         self.googleCalendarDay = calendarDay ? body[@"day"] : nil;
+        self.messagesCalendarToken = calendarOrigin ? body[@"messages_calendar_token"] : nil;
         [self sendCanvas:@"context" fields:@{}];
         return;
     }
@@ -4297,6 +4305,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         (disconnect ? @"calendar-disconnect" : @"calendar-begin");
     NSMutableDictionary *fields = [@{@"generation":result[@"generation"], @"human_confirmed":@YES} mutableCopy];
     if (read) {
+        if (self.messagesCalendarToken) fields[@"messages_calendar_token"]=self.messagesCalendarToken;
         NSISO8601DateFormatter *formatter = [NSISO8601DateFormatter new];
         formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
         NSDate *start = [NSDate date];

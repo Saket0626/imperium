@@ -14,6 +14,7 @@ import sqlite3
 import stat
 import sys
 from pathlib import Path
+from typing import Optional
 
 from .native_bridge_service import NativeService
 from .native_configuration import PublishedConfiguration
@@ -1316,6 +1317,11 @@ def _control_request(value, epoch, *, calendar_available=True):
             _professor_origin_fields(value, fields)
         if op == 'calendar-read-primary':
             fields.update(('start', 'end'))
+            if 'messages_calendar_token' in value:
+                token = value['messages_calendar_token']
+                if type(token) is not str or not re.fullmatch('[a-f0-9]{32}', token) or 'busy_only' in value:
+                    raise ValueError()
+                fields.add('messages_calendar_token')
             if 'busy_only' in value:
                 if value['busy_only'] is not True:
                     raise ValueError()
@@ -1733,7 +1739,8 @@ def _control_result(value, op, client):
     if op == 'messages-calendar-request':
         if value == {'status': 'unavailable'}:
             return value
-        if set(value) != {'status', 'day'} or value['status'] != 'review-available':
+        if (set(value) != {'status', 'day', 'token'} or value['status'] != 'review-available'
+                or type(value['token']) is not str or not re.fullmatch('[a-f0-9]{32}', value['token'])):
             raise ValueError()
         if value['day'] is not None:
             from .planning_time import parse_date
@@ -2298,6 +2305,7 @@ class _CalendarPlanReview:
     intervals: frozenset
     chat_guard: object
     window: tuple
+    messages_token: Optional[str]
 
 
 @dataclass(frozen=True)
@@ -3173,6 +3181,8 @@ class CanvasAuthControlService:
 
         def current():
             review.chat_guard()
+            if not self._messages_calendar_current(review.messages_token):
+                raise ValueError()
             status = self._calendar.status()
             with self._lock:
                 if (self._calendar_plan_request != request_id or self._stop.is_set()
@@ -3237,7 +3247,19 @@ class CanvasAuthControlService:
         current()
         return payload
 
+    def _messages_calendar_current(self, token):
+        if token is None:
+            return True
+        if self._messages_calendar_request is None:
+            return False
+        try:
+            pending = self._messages_calendar_request()
+            return pending.get('status') == 'review-available' and pending.get('token') == token
+        except Exception:
+            return False
+
     def _calendar_read(self, request, planning_guard):
+        messages_token = request.get('messages_calendar_token')
         result = None
         try:
             if self._calendar is not None:
@@ -3246,7 +3268,7 @@ class CanvasAuthControlService:
                 def admitted(generation, subject, first, last):
                     return (not self._stop.is_set() and not self._auth_quiesced
                             and generation == request['generation'] and subject == status['subject']
-                            and (first, last) == (start, end))
+                            and (first, last) == (start, end) and self._messages_calendar_current(messages_token))
                 options = {'busy_only': True} if request.get('busy_only') else {}
                 projected = self._calendar.read_primary(start, end, generation=request['generation'],
                                                         subject=status['subject'], admitted=admitted, **options)
@@ -3267,7 +3289,7 @@ class CanvasAuthControlService:
                     return
                 status = self._calendar.status() if self._calendar is not None else {}
                 if (result is None or status.get('generation') != request['generation']
-                        or status.get('phase') != 'connected'):
+                        or status.get('phase') != 'connected' or not self._messages_calendar_current(messages_token)):
                     self._reply(request, reason='operation-refused')
                 else:
                     from .google_calendar import reviewed_busy_intervals
@@ -3282,7 +3304,8 @@ class CanvasAuthControlService:
                             receipt = secrets.token_hex(16)
                             binding = (status['generation'], status['subject'], status['phase'])
                             self._calendar_plan_review = _CalendarPlanReview(
-                                receipt, time.monotonic()+120, binding, intervals, planning_guard, (start,end))
+                                receipt, time.monotonic()+120, binding, intervals, planning_guard,
+                                (start, end), messages_token)
                             result['calendar_receipt'] = receipt
                     self._reply(request, result)
         except Exception:

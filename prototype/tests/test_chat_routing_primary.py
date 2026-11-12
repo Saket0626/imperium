@@ -727,7 +727,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      calls.push(request);
      if(request.messages_route==="calendar-review") return revoked && calls.length===2 ?
-       {status:"unavailable"} : {status:"review-available",day:null};
+       {status:"unavailable"} : {status:"review-available",day:null,token:"a".repeat(32)};
      return {profile:"calendar-connection-status-v1",phase:"disconnected",message:"Calendar disconnected"};
    }}}},"google-calendar messages-calendar");
    const action=p.get("chat-messages-calendar");
@@ -744,7 +744,8 @@ class RoutingBoundaryTests(unittest.TestCase):
         lookup = {'messages_route': 'calendar-review'}
         self.assertFalse(active['hidden'])
         self.assertEqual(active['before'], [lookup])
-        self.assertEqual(active['calls'], [lookup, lookup, {'calendar_action': 'read'}])
+        self.assertEqual(active['calls'], [lookup, lookup,
+                                          {'calendar_action': 'read', 'messages_calendar_token': 'a' * 32}])
         self.assertEqual(revoked['calls'], [lookup, lookup])
         self.assertIn('request changed', revoked['text'])
 
