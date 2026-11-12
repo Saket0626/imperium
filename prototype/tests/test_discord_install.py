@@ -134,3 +134,39 @@ class DiscordInstallationEvidenceTests(unittest.TestCase):
         expired = session.begin(user)['setup_code']
         now[0] += 300
         self.assertFalse(confirm(expired))
+
+
+class DiscordOAuthTests(unittest.TestCase):
+    def test_callback_checks_issuer_state_scopes_application_and_replay(self):
+        from imperium.discord_install import DiscordOAuthConnection
+
+        app, user = '123456789012345678', '123456789012345679'
+        calls = []
+        scopes = ['identify', 'applications.commands']
+        info = dict(application={'id': app}, user={'id': user}, scopes=scopes)
+
+        def exchange(code, redirect):
+            calls.append((code, redirect))
+            return dict(access_token='synthetic-token', token_type='Bearer', scope=' '.join(scopes))
+
+        redirect = 'https://publisher.example.test/discord/callback'
+        oauth = DiscordOAuthConnection(app, redirect, exchange=exchange, authorization_info=lambda _: info)
+        query = parse_qs(urlsplit(oauth.begin()).query)
+        self.assertEqual(query['integration_type'], ['1'])
+        callback = dict(state=query['state'][0], iss='https://discord.com', code='fixture-code')
+        for invalid in (dict(callback, iss='https://example.test'), dict(callback, state='a' * 43)):
+            with self.assertRaises(ValueError):
+                oauth.complete(invalid)
+        self.assertEqual(calls, [])
+        self.assertEqual(oauth.complete(callback), {'application_id': app, 'user_id': user})
+        with self.assertRaises(ValueError):
+            oauth.complete(callback)
+        self.assertEqual(calls, [('fixture-code', redirect)])
+
+        for bad_info in (dict(application={'id': user}), dict(scopes=['identify'])):
+            original = dict(info)
+            info.update(bad_info)
+            callback['state'] = parse_qs(urlsplit(oauth.begin()).query)['state'][0]
+            with self.assertRaises(ValueError):
+                oauth.complete(callback)
+            info.update(original)

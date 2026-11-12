@@ -145,3 +145,77 @@ class DiscordInstallSession:
                 return False
             self._pending = None
             return True
+
+
+class DiscordOAuthConnection:
+    """Publisher-side Discord OAuth attempt with a fixed HTTPS callback."""
+
+    _scopes = frozenset(('identify', 'applications.commands'))
+
+    def __init__(self, application_id, redirect_uri, *, exchange, authorization_info, clock=time.monotonic):
+        from urllib.parse import urlsplit
+
+        redirect = urlsplit(redirect_uri)
+        if (not _snowflake(application_id) or redirect.scheme != 'https' or not redirect.hostname
+                or redirect.username is not None or redirect.password is not None
+                or not redirect.path or redirect.query or redirect.fragment
+                or not callable(exchange) or not callable(authorization_info)):
+            raise ValueError('Discord OAuth publisher configuration')
+        self._application_id = application_id
+        self._redirect_uri = redirect_uri
+        self._exchange = exchange
+        self._authorization_info = authorization_info
+        self._clock = clock
+        self._lock = Lock()
+        self._attempt = None
+
+    def begin(self):
+        state = secrets.token_urlsafe(32)
+        with self._lock:
+            self._attempt = (state, self._clock() + 300, False)
+        return 'https://discord.com/oauth2/authorize?' + urlencode({
+            'client_id': self._application_id, 'redirect_uri': self._redirect_uri,
+            'response_type': 'code', 'scope': 'identify applications.commands',
+            'integration_type': '1', 'prompt': 'consent', 'state': state,
+        })
+
+    def cancel(self):
+        with self._lock:
+            self._attempt = None
+
+    def complete(self, query):
+        """Return account-bound OAuth evidence from Discord's authorization API."""
+        if (type(query) is not dict or set(query) != {'state', 'iss', 'code'}
+                or query['iss'] != 'https://discord.com'
+                or type(query['state']) is not str or not re.fullmatch('[A-Za-z0-9_-]{43}', query['state'])
+                or type(query['code']) is not str or not re.fullmatch('[A-Za-z0-9_-]{1,256}', query['code'])):
+            raise ValueError('Discord authorization callback refused')
+        with self._lock:
+            attempt = self._attempt
+            if (attempt is None or attempt[2] or self._clock() >= attempt[1]
+                    or not secrets.compare_digest(attempt[0], query['state'])):
+                raise ValueError('Discord authorization callback refused')
+            claimed = (attempt[0], attempt[1], True)
+            self._attempt = claimed
+        try:
+            token = self._exchange(query['code'], self._redirect_uri)
+            if (type(token) is not dict or token.get('token_type', '').lower() != 'bearer'
+                    or type(token.get('scope')) is not str or set(token['scope'].split()) != self._scopes
+                    or type(token.get('access_token')) is not str
+                    or not re.fullmatch('[A-Za-z0-9._~-]{1,512}', token['access_token'])):
+                raise ValueError()
+            info = self._authorization_info(token['access_token'])
+            if (info['application']['id'] != self._application_id or type(info['scopes']) is not list
+                    or set(info['scopes']) != self._scopes or not _snowflake(info['user']['id'])):
+                raise ValueError()
+            account = info['user']['id']
+        except Exception:
+            raise ValueError('Discord authorization could not be verified') from None
+        finally:
+            with self._lock:
+                current = self._attempt is claimed and self._clock() < claimed[1]
+                if self._attempt is claimed:
+                    self._attempt = None
+        if not current:
+            raise ValueError('Discord authorization attempt is no longer current')
+        return {'application_id': self._application_id, 'user_id': account}
