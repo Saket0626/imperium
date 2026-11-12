@@ -363,7 +363,33 @@ class _GoogleDesktopAuthorization:
             raise ValueError()
         return _Account(subject, email, access, refresh, started + expires, frozenset(scopes.split()))
 
-class GoogleWorkspaceAuthorization(_GoogleDesktopAuthorization):
+class _GmailSending:
+    def send_status(self):
+        """Report the current sender binding only when the session can send."""
+        with self._lock:
+            status = self._status()
+            if status['phase'] == 'connected' and SEND_SCOPE not in self._account.granted_scopes:
+                return dict(status, phase='send-not-granted')
+            return status
+
+    def sender(self, *, generation, subject, source_current=None):
+        """Service-only sender acquisition. The send workflow owns message approval."""
+        with self._lock:
+            account = self._account
+            if (type(generation) is not int or generation != self._generation or not account
+                    or SEND_SCOPE not in account.granted_scopes or subject != account.subject
+                    or self._clock() >= account.expires_at):
+                raise GmailAuthorizationFault('gmail-sender-unavailable')
+        def current():
+            if source_current is not None and source_current() is not True:
+                return False
+            with self._lock:
+                return (self._generation == generation and self._account is account
+                        and self._clock() < account.expires_at)
+
+        return GmailProvider(account.email, account.access_token, connect=self._connect, current=current)
+
+class GoogleWorkspaceAuthorization(_GmailSending, _GoogleDesktopAuthorization):
     """A single consent session for explicitly selected, independently granted purposes."""
 
     _label = 'Google Workspace'
@@ -421,7 +447,7 @@ class GoogleWorkspaceAuthorization(_GoogleDesktopAuthorization):
             purpose for purpose, scope in self._purpose_scopes.items() if scope in granted))
 
 
-class GmailAuthorization(_GoogleDesktopAuthorization):
+class GmailAuthorization(_GmailSending, _GoogleDesktopAuthorization):
     """Google connection with Gmail send authority and optional local retention."""
 
     _scopes = SCOPES
@@ -545,23 +571,6 @@ class GmailAuthorization(_GoogleDesktopAuthorization):
                     self._refreshing = None
         raise GmailAuthorizationFault('gmail-authorization-unavailable')
 
-    def sender(self, *, generation, subject, source_current=None):
-        """Service-only sender acquisition. The send workflow owns message approval."""
-        with self._lock:
-            account = self._account
-            if (type(generation) is not int or generation != self._generation or not account
-                    or subject != account.subject or self._clock() >= account.expires_at):
-                raise GmailAuthorizationFault('gmail-sender-unavailable')
-        def current():
-            if source_current is not None and source_current() is not True:
-                return False
-            with self._lock:
-                return (self._generation == generation and self._account is account
-                        and self._clock() < account.expires_at)
-
-        return GmailProvider(account.email, account.access_token, connect=self._connect, current=current)
-
-
 
 def _review_text(value, limit, *, multiline=False):
     if type(value) is not str or not value.strip() or len(value.encode('utf-8')) > limit:
@@ -598,11 +607,11 @@ class GmailReviewedSend:
         return hashlib.sha256(json.dumps((identity, account['email']), ensure_ascii=True).encode('ascii')).hexdigest()
 
     def sender_activity(self):
-        account = self._authorization.status()
+        account = self._authorization.send_status()
         if account['phase'] != 'connected':
             raise GmailAuthorizationFault('gmail-activity-unavailable')
         result = EmailSend(self._journal_path, None).sender_activity(self._activity_scope(account))
-        if self._authorization.status() != account:
+        if self._authorization.send_status() != account:
             raise GmailAuthorizationFault('gmail-activity-unavailable')
         return result
 
@@ -613,12 +622,12 @@ class GmailReviewedSend:
                 raise ValueError()
             _review_text(subject, 120)
             _review_text(body, 512, multiline=True)
-            account = self._authorization.status()
+            account = self._authorization.send_status()
             if account['phase'] != 'connected' or source_current() is not True:
                 raise ValueError()
             fingerprint = self._fingerprint(account, (recipient, subject, body))
             result = EmailSend(self._journal_path, None).recorded_outcome(fingerprint)
-            if source_current() is not True or self._authorization.status() != account:
+            if source_current() is not True or self._authorization.send_status() != account:
                 raise ValueError()
             return result
         except Exception:
@@ -645,8 +654,8 @@ class GmailReviewedSend:
                 raise ValueError()
             _review_text(subject, 120)
             _review_text(body, 512, multiline=True)
-            account = self._authorization.status()
-            if account['phase'] == 'expired':
+            account = self._authorization.send_status()
+            if account['phase'] == 'expired' and isinstance(self._authorization, GmailAuthorization):
                 account = self._authorization.refresh_for_review(
                     generation=account['generation'], subject=account['subject'], current=current)
             if account['phase'] != 'connected' or current() is not True:
@@ -654,7 +663,7 @@ class GmailReviewedSend:
             review = dict(review_id=secrets.token_hex(16), sender=account['email'],
                           recipient=recipient, subject=subject, body=body)
             with self._lock:
-                if generation != self._generation or self._authorization.status() != account:
+                if generation != self._generation or self._authorization.send_status() != account:
                     raise ValueError()
                 self._pending = (review, account, source_current, self._clock() + 180, on_outcome)
                 self._review_id = review['review_id']
@@ -694,7 +703,7 @@ class GmailReviewedSend:
                 raise ValueError()
             review, account, source_current, deadline, on_outcome = pending
             if (self._clock() >= deadline or source_current() is not True
-                    or self._authorization.status() != account):
+                    or self._authorization.send_status() != account):
                 raise GmailReviewPreDispatchFault('gmail-review-no-longer-current')
 
             def current():

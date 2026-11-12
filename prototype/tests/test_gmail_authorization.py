@@ -483,6 +483,44 @@ class GoogleAuthorizationTests(unittest.TestCase):
         self.assertEqual(self.auth.status()['phase'], 'disconnected')
         self.assertEqual([call[0] for call in self.calls], ['oauth2.googleapis.com'])
 
+    def test_workspace_review_requires_send_scope_and_exact_current_approval(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization
+        from imperium.google_calendar import OWNED_EVENT_SCOPE
+
+        for allowed in (False, True):
+            with self.subTest(send_granted=allowed), tempfile.TemporaryDirectory() as directory:
+                auth = GoogleWorkspaceAuthorization('test-client.apps.googleusercontent.com',
+                    purposes=('gmail-send', 'calendar-read'), connect=self.connect, clock=lambda: self.now)
+                self.token['scope'] = ' '.join(SCOPES if allowed else (*SCOPES[:2], OWNED_EVENT_SCOPE))
+                start = auth.begin(43123, human_confirmed=True)
+                query = parse_qs(urlsplit(start['authorization_url']).query)
+                account = auth.complete(query['redirect_uri'][0] + '?' + urlencode(
+                    dict(state=query['state'][0], code='test-code')), generation=start['generation'])
+                flow = GmailReviewedSend(auth, Path(directory) / 'gmail.sqlite3', clock=lambda: self.now)
+                fields = dict(recipient='teacher@example.test', subject='Deadline',
+                              body='Could I confirm the deadline?', source_current=lambda: True)
+                if not allowed:
+                    with self.assertRaises(GmailAuthorizationFault):
+                        flow.prepare(**fields)
+                    with self.assertRaises(GmailAuthorizationFault):
+                        auth.sender(generation=account['generation'], subject=account['subject'])
+                else:
+                    review = flow.prepare(**fields)
+                    with self.assertRaises(GmailAuthorizationFault):
+                        flow.submit(dict(review, body='Substituted'), human_confirmed=True)
+                    review = flow.prepare(**fields)
+                    original_time = self.now
+                    self.now = auth._account.expires_at
+                    with self.assertRaises(GmailAuthorizationFault):
+                        flow.submit(review, human_confirmed=True)
+                    with self.assertRaises(GmailAuthorizationFault):
+                        flow.prepare(**fields)
+                    self.now = original_time
+                    self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.calls))
+                    result = flow.submit(flow.prepare(**fields), human_confirmed=True)
+                    self.assertEqual(result.status, 'gmail-accepted')
+                self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.calls), int(allowed))
+
     def test_review_binds_sender_and_exact_message_and_replay_is_journaled(self):
         generation, _, callback = self.begin()
         self.auth.complete(callback, generation=generation)
@@ -548,9 +586,9 @@ class GoogleAuthorizationTests(unittest.TestCase):
             self.assertEqual(reopened.recorded_outcome(**dict(fields, recipient='other@example.test')).status,
                              'gmail-journal-missing')
             account = self.auth.status()
-            with patch.object(self.auth, 'status', return_value=dict(account, subject='other-account')):
+            with patch.object(self.auth, 'send_status', return_value=dict(account, subject='other-account')):
                 self.assertEqual(reopened.recorded_outcome(**fields).status, 'gmail-journal-missing')
-            with patch.object(self.auth, 'status', side_effect=(account, dict(account, subject='other-account'))):
+            with patch.object(self.auth, 'send_status', side_effect=(account, dict(account, subject='other-account'))):
                 with self.assertRaises(GmailAuthorizationFault):
                     reopened.recorded_outcome(**fields)
             current = iter((True, False))
