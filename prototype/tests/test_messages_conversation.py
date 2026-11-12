@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 
 from imperium.companion import Companion
-from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
+from imperium.messages_conversation import MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute
 
 
 class MessagesConversationTests(unittest.TestCase):
@@ -374,3 +374,49 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(submitted[collision], (
             self.route, "Gmail accepted the approved email. Delivery has not been confirmed.",
         ))
+
+    def test_delivery_reconciles_before_submission_returns_and_survives_restart(self):
+        receipts = {}
+        observations = []
+
+        def submit(route, grant, dispatch, reply, authorize):
+            receipts["callback"] = MessagesDelivery(route, dispatch, "delivered")
+            observations.append(worker.reconcile_delivery("callback"))
+            if not authorize():
+                return False
+            observations.append(worker.reconcile_delivery("callback"))
+            return None
+
+        def new_worker():
+            return MessagesConversation(self.db, self.route, self.runtime,
+                                        authorized=self.authorized, submit=submit,
+                                        verify_delivery=receipts.get)
+
+        worker = new_worker()
+        event = MessagesEvent(self.route, "early-delivery", "Hello")
+        self.assertEqual(worker.receive(event), "outcome-unknown")
+        self.assertEqual(observations, ["refused", "delivered"])
+        restarted = new_worker()
+        self.assertEqual(restarted.reconcile_delivery("callback"), "duplicate-delivered")
+        self.assertEqual(restarted.receive(event), "duplicate-outcome-unknown")
+        valid = receipts["callback"]
+        receipts["callback"] = MessagesDelivery(self.route, valid.dispatch_id, "undelivered")
+        self.assertEqual(restarted.reconcile_delivery("callback"), "delivery-conflict")
+        receipts["callback"] = MessagesDelivery(
+            MessagesRoute(self.route.assistant, self.route.conversation, "other-participant"),
+            valid.dispatch_id, "delivered",
+        )
+        self.assertEqual(restarted.reconcile_delivery("callback"), "refused")
+        self.assertEqual(restarted.reconcile_delivery("unverified"), "refused")
+
+    def test_transport_acceptance_is_separate_from_a_delivery_receipt(self):
+        receipts = {}
+        worker = MessagesConversation(self.db, self.route, self.runtime,
+                                      authorized=self.authorized, submit=self.submit,
+                                      verify_delivery=receipts.get)
+        self.assertEqual(worker.receive(MessagesEvent(self.route, "accepted", "Hello")), "accepted")
+        dispatch = self.submissions[0][1]
+        receipts["failed"] = MessagesDelivery(self.route, dispatch, "undelivered")
+        self.assertEqual(worker.reconcile_delivery("failed"), "undelivered")
+        self.assertEqual(worker.reconcile_delivery("failed"), "duplicate-undelivered")
+        self.assertEqual(len(self.submissions), 1)

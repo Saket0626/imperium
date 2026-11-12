@@ -52,6 +52,13 @@ class MessagesEvent:
 
 
 @dataclass(frozen=True)
+class MessagesDelivery:
+    route: MessagesRoute
+    dispatch_id: str
+    status: str
+
+
+@dataclass(frozen=True)
 class MessagesProfessorReview:
     """Original wording and the live authorization check for the local workflow."""
 
@@ -71,8 +78,9 @@ class MessagesConversation:
     A replay reports the recorded disposition without another submission.
     """
 
-    def __init__(self, database, route, runtime, *, authorized, submit):
-        if type(route) is not MessagesRoute or not callable(authorized) or not callable(submit):
+    def __init__(self, database, route, runtime, *, authorized, submit, verify_delivery=None):
+        if (type(route) is not MessagesRoute or not callable(authorized) or not callable(submit)
+                or (verify_delivery is not None and not callable(verify_delivery))):
             raise ValueError("invalid Messages conversation configuration")
         database = Path(database)
         parent = database.parent
@@ -94,6 +102,7 @@ class MessagesConversation:
         self._companion = Companion(runtime)
         self._authorized = authorized
         self._submit = submit
+        self._verify_delivery = verify_delivery
         self._turn = threading.Lock()
         self._unrecorded_opt_out = threading.Event()
         self._grant = None
@@ -107,6 +116,12 @@ class MessagesConversation:
                     route TEXT NOT NULL, event TEXT NOT NULL, body TEXT NOT NULL,
                     disposition TEXT NOT NULL DEFAULT 'outcome-unknown',
                     PRIMARY KEY (route, event)
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS messages_delivery (
+                    route TEXT NOT NULL, dispatch TEXT NOT NULL, outcome TEXT,
+                    PRIMARY KEY (route, dispatch)
                 )
             """)
             columns = {column[1] for column in db.execute("PRAGMA table_info(messages_receipts)")}
@@ -283,6 +298,36 @@ class MessagesConversation:
                 return False
             return True
 
+    def reconcile_delivery(self, ingress):
+        """Record a verified terminal result for one previously authorized dispatch."""
+        if self._verify_delivery is None:
+            return "refused"
+        try:
+            event = self._verify_delivery(ingress)
+        except Exception:
+            return "refused"
+        if (type(event) is not MessagesDelivery or type(event.route) is not MessagesRoute
+                or event.route != self._route or type(event.dispatch_id) is not str
+                or not _ID.fullmatch(event.dispatch_id) or type(event.status) is not str
+                or event.status not in ("delivered", "undelivered")):
+            return "refused"
+        try:
+            with closing(sqlite3.connect(self._database)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                key = self._route_key, event.dispatch_id
+                row = db.execute(
+                    "SELECT outcome FROM messages_delivery WHERE route = ? AND dispatch = ?", key,
+                ).fetchone()
+                if row is None:
+                    return "refused"
+                if row[0] is not None:
+                    return "duplicate-" + event.status if row[0] == event.status else "delivery-conflict"
+                db.execute("UPDATE messages_delivery SET outcome = ? WHERE route = ? AND dispatch = ?",
+                           (event.status, *key))
+                return event.status
+        except sqlite3.Error:
+            return "receipt-unavailable"
+
     def _dispatch_reply(self, grant, event_id, reply, *, kind):
         """Give the transport a one-use authorization check at its send boundary."""
         identifier = kind + ":" + self._digest([self._route_key, event_id])
@@ -296,8 +341,19 @@ class MessagesConversation:
                 if checked:
                     return False
                 checked = True
-                permitted = self._current_grant() == grant
-                return permitted
+                if self._current_grant() != grant:
+                    return False
+                if self._verify_delivery is not None:
+                    with closing(sqlite3.connect(self._database)) as db, db:
+                        reserved = db.execute(
+                            "INSERT OR IGNORE INTO messages_delivery VALUES (?, ?, NULL)",
+                            (self._route_key, identifier),
+                        ).rowcount
+                        if reserved != 1 or self._current_grant() != grant:
+                            db.rollback()
+                            return False
+                permitted = True
+                return True
 
         try:
             accepted = self._submit(self._route, grant, identifier, reply, authorize_dispatch)
