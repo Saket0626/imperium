@@ -120,13 +120,15 @@ class MessagesConversation:
             """)
             db.execute("""
                 CREATE TABLE IF NOT EXISTS messages_delivery (
-                    route TEXT NOT NULL, dispatch TEXT NOT NULL, outcome TEXT, submission TEXT,
+                    route TEXT NOT NULL, dispatch TEXT NOT NULL, outcome TEXT, submission TEXT, grant_digest TEXT,
                     PRIMARY KEY (route, dispatch)
                 )
             """)
             delivery_columns = {column[1] for column in db.execute("PRAGMA table_info(messages_delivery)")}
             if "submission" not in delivery_columns:
                 db.execute("ALTER TABLE messages_delivery ADD COLUMN submission TEXT")
+            if "grant_digest" not in delivery_columns:
+                db.execute("ALTER TABLE messages_delivery ADD COLUMN grant_digest TEXT")
             columns = {column[1] for column in db.execute("PRAGMA table_info(messages_receipts)")}
             if "disposition" not in columns:
                 db.execute("ALTER TABLE messages_receipts ADD COLUMN "
@@ -250,8 +252,8 @@ class MessagesConversation:
                 latest = None
                 if grant and self._verify_delivery is not None:
                     latest = db.execute(
-                        "SELECT submission, outcome FROM messages_delivery WHERE route = ? "
-                        "ORDER BY rowid DESC LIMIT 1", (self._route_key,),
+                        "SELECT submission, outcome FROM messages_delivery WHERE route = ? AND grant_digest = ? "
+                        "ORDER BY rowid DESC LIMIT 1", (self._route_key, self._digest(grant)),
                     ).fetchone()
         except sqlite3.Error:
             return {"phase": "unavailable"}
@@ -359,8 +361,8 @@ class MessagesConversation:
                 if self._verify_delivery is not None:
                     with closing(sqlite3.connect(self._database)) as db, db:
                         reserved = db.execute(
-                            "INSERT OR IGNORE INTO messages_delivery (route, dispatch) VALUES (?, ?)",
-                            (self._route_key, identifier),
+                            "INSERT OR IGNORE INTO messages_delivery (route, dispatch, grant_digest) VALUES (?, ?, ?)",
+                            (self._route_key, identifier, self._digest(grant)),
                         ).rowcount
                         if reserved != 1 or self._current_grant() != grant:
                             db.rollback()

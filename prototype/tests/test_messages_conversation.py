@@ -428,3 +428,21 @@ class MessagesConversationTests(unittest.TestCase):
         self.allowed = False
         self.assertEqual(worker.route_status(), {"phase": "unavailable"})
         self.assertEqual(len(self.submissions), 1)
+
+    def test_resumed_grant_only_sees_its_own_reply_diagnostics(self):
+        receipts = {}
+        worker = MessagesConversation(self.db, self.route, self.runtime,
+                                      authorized=self.authorized, submit=self.submit,
+                                      verify_delivery=receipts.get)
+        self.assertEqual(worker.receive(MessagesEvent(self.route, "old-grant", "Hello")), "accepted")
+        old_dispatch = self.submissions[-1][1]
+        self.assertTrue(worker.pause_route(human_confirmed=True))
+        self.grant = "replacement-grant"
+        self.assertTrue(worker.resume_after_opt_out(human_confirmed=True))
+        self.assertEqual(worker.route_status(), {"phase": "enabled"})
+        receipts["late"] = MessagesDelivery(self.route, old_dispatch, "delivered")
+        self.assertEqual(worker.reconcile_delivery("late"), "delivered")
+        self.assertEqual(worker.route_status(), {"phase": "enabled"})
+        self.assertEqual(worker.receive(MessagesEvent(self.route, "new-grant", "Hi")), "accepted")
+        self.assertEqual(worker.route_status()["latest_reply"],
+                         {"submission": "accepted", "delivery": "unconfirmed"})
