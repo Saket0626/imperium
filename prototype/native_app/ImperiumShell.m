@@ -1227,6 +1227,11 @@ static BOOL canvasLocalAssignmentResult(NSDictionary *result, NSString *op) {
 }
 
 static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publisher) {
+    if ([@[@"messages-route-status",@"messages-route-resume"] containsObject:op ?: @""])
+        return (keys(result,@[@"phase"]) &&
+            [@[@"enabled",@"opted-out",@"unavailable"] containsObject:result[@"phase"] ?: @""]) ||
+            (keys(result,@[@"phase",@"resume_ticket"]) && [result[@"phase"] isEqual:@"opted-out"] &&
+             canvasPattern(result[@"resume_ticket"],@"\\A[a-f0-9]{64}\\z",64));
     if ([op isEqual:@"messages-professor-check"])
         return keys(result,@[@"current"]) && boolean(result[@"current"]);
     if ([op isEqual:@"messages-professor-claim"])
@@ -1556,6 +1561,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSDictionary *gmailConnectProfessorOrigin;
 @property BOOL messagesProfessorClaimPending;
 @property NSString *messagesProfessorCheckToken;
+@property NSString *messagesRouteAction;
 @property NSString *gmailInboxAction;
 @property NSNumber *gmailInboxGeneration;
 @property NSString *gmailInboxEmail;
@@ -2250,6 +2256,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
     self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;
+    self.messagesRouteAction=nil;
     self.canvasButton.enabled=NO;
     self.canvasLabel.stringValue=@"";
     PageReply *page=self.canvasPageReply,*connect=self.canvasConnectReply;
@@ -2649,7 +2656,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     BOOL messagesCheck=keys(body,@[@"messages_professor",@"messages_origin"]) &&
         [body[@"messages_professor"] isEqual:@"check"] &&
         canvasPattern(body[@"messages_origin"],@"\\A[a-f0-9]{32}\\z",32);
-    if (messagesClaim || messagesCheck) {
+    BOOL messagesRoute=keys(body,@[@"messages_route"]) &&
+        [@[@"status",@"manage"] containsObject:body[@"messages_route"] ?: @""];
+    if (messagesClaim || messagesCheck || messagesRoute) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet || !self.runtimeURL) {
             replyHandler(nil,@"Messages review is unavailable");return;
@@ -2659,6 +2668,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         self.canvasPageReply=pending;
         self.messagesProfessorClaimPending=messagesClaim;
         self.messagesProfessorCheckToken=messagesCheck ? body[@"messages_origin"] : nil;
+        self.messagesRouteAction=messagesRoute ? body[@"messages_route"] : nil;
         [self sendCanvas:@"context" fields:@{}];
         return;
     }
@@ -3519,6 +3529,34 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.canvasButton.enabled = !self.localPlanningOwner && self.runtimeURL != nil && !self.failed && !self.quitting;
     [pending resolve:@{@"status":status}];
 }
+- (void)settleMessagesRoute:(NSDictionary *)result {
+    PageReply *pending=self.canvasPageReply;
+    self.canvasPageReply=nil;
+    [self settleIndependentAccountStatus:@"" result:nil];
+    [pending resolve:@{@"phase":result[@"phase"], @"can_resume":@(result[@"resume_ticket"]!=nil)}];
+}
+- (void)presentMessagesRoute:(NSDictionary *)result operation:(NSString *)op {
+    NSString *ticket=result[@"resume_ticket"];
+    if (![op isEqual:@"messages-route-status"] || ![self.messagesRouteAction isEqual:@"manage"] ||
+        !ticket || !self.canvasPageReply || !self.window || self.window.attachedSheet) {
+        [self settleMessagesRoute:result];return;
+    }
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=@"Resume this Apple Messages conversation?";
+    alert.informativeText=@"This resumes Imperium replies in the configured Messages conversation.";
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:@"Resume replies"];
+    self.canvasSheet=alert.window;
+    __weak Shell *weak=self;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        Shell *owner=weak;
+        if (!owner || owner.canvasSheet!=alert.window || !owner.canvasPageReply) return;
+        owner.canvasSheet=nil;
+        if (response==NSAlertSecondButtonReturn)
+            [owner sendCanvas:@"messages-route-resume" fields:@{@"resume_ticket":ticket,@"human_confirmed":@YES}];
+        else [owner settleMessagesRoute:result];
+    }];
+}
 - (void)presentSMSSetup:(NSDictionary *)result operation:(NSString *)op {
     NSString *status = result[@"status"];
     if (!self.smsSetupPending || !self.canvasPageReply || !self.window || self.window.attachedSheet) {
@@ -4378,8 +4416,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self settleGmailDraft:@"review-unavailable" message:@"Gmail review unavailable. Check the Canvas and Gmail connections." receipt:nil];return;
         }
         if ([op isEqual:@"messages-professor-claim"] ||
-            ([op isEqual:@"context"] && (self.messagesProfessorClaimPending || self.messagesProfessorCheckToken)) ||
-            [op isEqual:@"messages-professor-check"]) {
+            ([op isEqual:@"context"] && (self.messagesProfessorClaimPending || self.messagesProfessorCheckToken ||
+                                        self.messagesRouteAction)) ||
+            [@[@"messages-professor-check",@"messages-route-status",@"messages-route-resume"] containsObject:op ?: @""]) {
             [self canvasSettled:@"No Apple Messages professor request is available to review."];return;
         }
         if (canvasStorageOperation(op)) {
@@ -4405,6 +4444,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     NSDictionary *result=packet[@"result"];
     if(packet[@"reason"]!=NSNull.null || !canvasResult(result,op,self.canvasPublisher)){[self unavailable];return;}
+    if ([@[@"messages-route-status",@"messages-route-resume"] containsObject:op ?: @""]) {
+        [self presentMessagesRoute:result operation:op];return;
+    }
     if ([op isEqual:@"messages-professor-claim"] || [op isEqual:@"messages-professor-check"]) {
         PageReply *pending=self.canvasPageReply;
         self.canvasPageReply=nil;
@@ -4440,6 +4482,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             if (self.canvasPageReply) [self sendCanvas:@"sms-review" fields:@{@"draft":self.smsDraftForReview}];
             else [self settleSMSReply:@"texting-canceled"];
             return;
+        }
+        if (self.messagesRouteAction && self.canvasPageReply && self.canvasPublisher) {
+            [self sendCanvas:@"messages-route-status" fields:@{}];return;
         }
         if (self.messagesProfessorCheckToken && self.canvasPageReply && self.canvasPublisher) {
             [self sendCanvas:@"messages-professor-check" fields:@{@"messages_origin":self.messagesProfessorCheckToken}];return;

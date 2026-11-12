@@ -1295,6 +1295,37 @@ setupInboxPreview.addEventListener("click", () => {
 });
 
 let accountSetupGeneration = 0;
+const messagesRouteSetup = document.querySelector("#setup-messages-route");
+if (messagesRouteSetup) {
+  messagesRouteSetup.hidden = !(hasNativeAccountSetup && setupAccounts.includes("messages-route"));
+  if (!messagesRouteSetup.hidden) {
+    const status = document.querySelector("#setup-messages-status");
+    const manage = document.querySelector("#setup-messages-manage");
+    const feedback = document.querySelector("#setup-messages-feedback");
+    const review = async action => {
+      if (status.disabled || accountSetup.hidden) return;
+      const generation = accountSetupGeneration;
+      const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
+      status.disabled = manage.disabled = true;
+      feedback.textContent = "";
+      try {
+        const result = await canvasAssignmentBridge().postMessage({messages_route: action});
+        if (!current()) return;
+        if (result?.phase === "enabled") feedback.textContent = "Replies are enabled for the configured conversation.";
+        else if (result?.phase === "opted-out") feedback.textContent = result.can_resume === true
+          ? "Replies are paused. Review resumption to confirm enabling them again."
+          : "Replies are paused. A new local grant is needed before they can resume.";
+        else feedback.textContent = "Messages status is unavailable.";
+      } catch {
+        if (current()) feedback.textContent = "Messages status is unavailable.";
+      } finally {
+        status.disabled = manage.disabled = false;
+      }
+    };
+    status.addEventListener("click", () => review("status"));
+    manage.addEventListener("click", () => review("manage"));
+  }
+}
 const smsSetupHandoff = document.querySelector("#setup-open-sms-inbox");
 function hideSMSSetupHandoff() {
   smsSetupHandoff.hidden = true;

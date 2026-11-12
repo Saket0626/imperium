@@ -120,9 +120,12 @@ class MessagesConversation:
             """)
             db.execute("""
                 CREATE TABLE IF NOT EXISTS messages_opt_out (
-                    route TEXT PRIMARY KEY, grant_digest TEXT
+                    route TEXT PRIMARY KEY, grant_digest TEXT, revision TEXT
                 )
             """)
+            if "revision" not in {column[1] for column in db.execute("PRAGMA table_info(messages_opt_out)")}:
+                db.execute("ALTER TABLE messages_opt_out ADD COLUMN revision TEXT")
+            db.execute("UPDATE messages_opt_out SET revision = lower(hex(randomblob(16))) WHERE revision IS NULL")
 
     @staticmethod
     def _digest(value):
@@ -185,9 +188,11 @@ class MessagesConversation:
                 existing = self._reserve_receipt(db, event, "opted-out")
                 if existing:
                     return existing
-                db.execute("INSERT INTO messages_opt_out VALUES (?, ?) ON CONFLICT (route) DO UPDATE SET "
-                           "grant_digest = COALESCE(excluded.grant_digest, messages_opt_out.grant_digest)",
-                           (self._route_key, self._digest(grant) if grant else None))
+                db.execute("INSERT INTO messages_opt_out (route, grant_digest, revision) VALUES (?, ?, ?) "
+                           "ON CONFLICT (route) DO UPDATE SET "
+                           "grant_digest = COALESCE(excluded.grant_digest, messages_opt_out.grant_digest), "
+                           "revision = excluded.revision",
+                           (self._route_key, self._digest(grant) if grant else None, secrets.token_hex(16)))
         except sqlite3.Error:
             self._unrecorded_opt_out.set()
             self._companion.clear()
@@ -196,7 +201,23 @@ class MessagesConversation:
         self._companion.clear()
         return "opted-out"
 
-    def resume_after_opt_out(self, *, human_confirmed):
+    def route_status(self):
+        if self._unrecorded_opt_out.is_set():
+            return {"phase": "unavailable"}
+        grant = self._configured_grant()
+        try:
+            with closing(sqlite3.connect(self._database)) as db:
+                stopped = db.execute("SELECT grant_digest, revision FROM messages_opt_out WHERE route = ?",
+                                     (self._route_key,)).fetchone()
+        except sqlite3.Error:
+            return {"phase": "unavailable"}
+        if stopped is None:
+            return {"phase": "enabled" if grant else "unavailable"}
+        if grant and stopped[0] != self._digest(grant):
+            return {"phase": "opted-out", "resume_ticket": self._digest([self._route_key, stopped[1], grant])}
+        return {"phase": "opted-out"}
+
+    def resume_after_opt_out(self, *, human_confirmed, resume_ticket=None):
         """A trusted local owner may enable a fresh grant after explicit confirmation."""
         if human_confirmed is not True or self._unrecorded_opt_out.is_set():
             return False
@@ -206,6 +227,14 @@ class MessagesConversation:
                 return False
             try:
                 with closing(sqlite3.connect(self._database)) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if resume_ticket is not None:
+                        stopped = db.execute("SELECT revision FROM messages_opt_out WHERE route = ?",
+                                             (self._route_key,)).fetchone()
+                        if stopped is None or resume_ticket != self._digest([self._route_key, stopped[0], grant]):
+                            return False
+                    if self._configured_grant() != grant:
+                        return False
                     removed = db.execute(
                         "DELETE FROM messages_opt_out WHERE route = ? AND "
                         "(grant_digest IS NULL OR grant_digest != ?)",

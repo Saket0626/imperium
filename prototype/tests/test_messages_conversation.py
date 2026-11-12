@@ -149,6 +149,21 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.publish_professor_outcome(review.token, "gmail-accepted"), "refused")
         self.assertEqual(other.receive(MessagesEvent(other_route, "other", "Hello")), "accepted")
 
+    def test_legacy_opt_out_stays_paused_and_can_be_reviewed_with_fresh_grant(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TABLE messages_opt_out")
+            db.execute("CREATE TABLE messages_opt_out (route TEXT PRIMARY KEY, grant_digest TEXT)")
+            db.execute("INSERT INTO messages_opt_out VALUES (?, ?)", (
+                self.worker._route_key, self.worker._digest(self.grant),
+            ))
+        restarted = self.make_worker()
+        self.assertEqual(restarted.route_status(), {"phase": "opted-out"})
+        self.grant = "fresh-grant"
+        review = restarted.route_status()
+        self.assertEqual(review["phase"], "opted-out")
+        self.assertTrue(restarted.resume_after_opt_out(human_confirmed=True, resume_ticket=review["resume_ticket"]))
+        self.assertEqual(restarted.route_status(), {"phase": "enabled"})
+
     def test_failed_stop_storage_suspends_worker_until_durable_retry(self):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TRIGGER fail_stop BEFORE INSERT ON messages_opt_out "

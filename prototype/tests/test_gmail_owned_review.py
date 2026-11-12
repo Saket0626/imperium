@@ -90,6 +90,29 @@ class OwnedReviewTests(unittest.TestCase):
             self.channel.request('discover-courses', **dict(course, ticket='e'*32), messages_origin=token)
         self.assertEqual(len(provider_paths), 1)
 
+    def test_messages_route_resume_requires_fresh_confirmation_for_exact_stop(self):
+        route = MessagesRoute('assistant', 'thread', 'person')
+        grant = 'grant-1'
+        worker = MessagesConversation(self.broker.root / 'messages.sqlite', route, None,
+                                      authorized=lambda _: grant, submit=lambda *_: True)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('messages-route-status')
+        self.service._messages_route_control = (worker.route_status, worker.resume_after_opt_out)
+        self.assertEqual(self.channel.request('messages-route-status'), {'phase': 'enabled'})
+        self.assertEqual(worker.receive(MessagesEvent(route, 'stop-1', 'STOP')), 'opted-out')
+        self.assertEqual(self.channel.request('messages-route-status'), {'phase': 'opted-out'})
+        grant = 'grant-2'
+        previous = self.channel.request('messages-route-status')['resume_ticket']
+        self.assertEqual(worker.receive(MessagesEvent(route, 'stop-2', 'STOP')), 'opted-out')
+        grant = 'grant-3'
+        with self.assertRaises((ValueError, CanvasControlFault)):
+            self.channel.request('messages-route-resume', resume_ticket=previous, human_confirmed=False)
+        current = self.channel.request('messages-route-resume', resume_ticket=previous, human_confirmed=True)
+        self.assertEqual(current['phase'], 'opted-out')
+        self.assertNotEqual(current['resume_ticket'], previous)
+        self.assertEqual(self.channel.request('messages-route-resume', **dict(
+            resume_ticket=current['resume_ticket'], human_confirmed=True)), {'phase': 'enabled'})
+
     def test_messages_origin_revocation_blocks_gmail_oauth_callback(self):
         route = MessagesRoute('assistant', 'thread', 'person')
         grant = 'active'

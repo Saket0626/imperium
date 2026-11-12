@@ -241,6 +241,31 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result, ["throw", "unknown", "calendar-refusal", "inbox-refusal", "close",
                                   "close-during-status", "matching-feedback", "browser", "foreground"])
 
+    def test_messages_permissions_are_configured_and_use_separate_native_actions(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   return request.messages_route==="status" ? {phase:"opted-out",can_resume:true} :
+     {phase:"enabled",can_resume:false};
+ }}}};
+ const hidden=(await boot(bridge,"canvas")).get("setup-messages-route").hidden;
+ const configured=await boot(bridge,"canvas messages-route");
+ const shown=!configured.get("setup-messages-route").hidden;
+ const before=calls.length;
+ await configured.get("setup-messages-status").listeners.click();
+ const paused=configured.get("setup-messages-feedback").textContent;
+ await configured.get("setup-messages-manage").listeners.click();
+ const enabled=configured.get("setup-messages-feedback").textContent;
+ process.stdout.write(JSON.stringify({hidden,shown,before,calls,paused,enabled}));
+""")
+        self.assertTrue(result['hidden'])
+        self.assertTrue(result['shown'])
+        self.assertEqual(result['before'], 0)
+        self.assertEqual(result['calls'], [{'messages_route': 'status'}, {'messages_route': 'manage'}])
+        self.assertIn('Replies are paused', result['paused'])
+        self.assertIn('Replies are enabled', result['enabled'])
+
     def test_configured_messages_review_passes_exact_origin_and_rechecks_revocation(self):
         rows = self.run_script(r"""
  const rows=[];
