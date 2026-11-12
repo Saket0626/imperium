@@ -841,6 +841,12 @@ static BOOL smsOperation(NSString *op) {
     return smsLinkOperation(op) || [@[@"sms-review", @"sms-send", @"sms-cancel"] containsObject:op ?: @""];
 }
 
+static NSDictionary *canvasProfessorOrigin(NSDictionary *value) {
+    if (value[@"sms_origin"]) return @{@"sms_origin":value[@"sms_origin"]};
+    if (value[@"messages_origin"]) return @{@"messages_origin":value[@"messages_origin"]};
+    return @{};
+}
+
 static BOOL smsDraftFields(NSDictionary *value) {
     return keys(value, @[@"inbound", @"body"]) &&
         canvasPattern(value[@"inbound"], @"\\A[A-Za-z0-9_-]{1,128}\\z", 128) &&
@@ -1540,7 +1546,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSDictionary *smsDraftForReview;
 @property BOOL smsSetupPending;
 @property NSString *gmailAction;
-@property NSDictionary *gmailConnectSMSOrigin;
+@property NSDictionary *gmailConnectProfessorOrigin;
 @property NSString *gmailInboxAction;
 @property NSNumber *gmailInboxGeneration;
 @property NSString *gmailInboxEmail;
@@ -2233,7 +2239,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.gmailLabelReview=nil;self.gmailLabelName=nil;self.gmailRequestedLabel=nil;
     self.calendarDateReview=nil;self.calendarDatePending=nil;
     self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
-    self.gmailAction=nil;self.gmailConnectSMSOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
+    self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
     self.canvasButton.enabled=NO;
     self.canvasLabel.stringValue=@"";
     PageReply *page=self.canvasPageReply,*connect=self.canvasConnectReply;
@@ -2278,7 +2284,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (!sameCanvas(draft)) draft=nil;
     if (!draft || ![file[@"binding"] isEqual:draft[@"binding"]] ||
         ![file[@"course"] isEqual:draft[@"course"]]) file=nil;
-    if ((!choice[@"navigation_ticket"] && !choice[@"sms_origin"]) || !sameCanvas(choice)) choice=nil;
+    if ((!choice[@"navigation_ticket"] && !canvasProfessorOrigin(choice).count) || !sameCanvas(choice)) choice=nil;
     [self canvasSettled:message];
     self.canvasDraftEvidence=draft;
     self.canvasFileEvidence=file;
@@ -2691,8 +2697,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [smsOrigin[@"body"] isKindOfClass:NSString.class] &&
         [smsOrigin[@"body"] lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 0 &&
         [smsOrigin[@"body"] lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 1024;
+    id messagesOrigin = body[@"messages_origin"];
+    BOOL validMessagesOrigin = !smsOrigin &&
+        canvasPattern(messagesOrigin, @"\\A[a-f0-9]{32}\\z", 32);
+    NSString *originKey = validMessagesOrigin ? @"messages_origin" :
+        validSMSOrigin && !messagesOrigin ? @"sms_origin" : nil;
     if ((keys(body, @[@"gmail_action"]) ||
-         (validSMSOrigin && keys(body, @[@"gmail_action",@"sms_origin"]) &&
+         (originKey && keys(body, @[@"gmail_action",originKey]) &&
           [body[@"gmail_action"] isEqual:@"connect"])) &&
         [@[@"connect", @"status", @"disconnect", @"save", @"saved", @"activity"] containsObject:body[@"gmail_action"]]) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
@@ -2701,7 +2712,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         pending.reply = ^(id result){replyHandler(result ?: NSNull.null, nil);};
         self.canvasConnectReply = pending;
         self.gmailAction = body[@"gmail_action"];
-        self.gmailConnectSMSOrigin = smsOrigin;
+        self.gmailConnectProfessorOrigin = canvasProfessorOrigin(body);
         if ([@[@"save", @"saved"] containsObject:self.gmailAction]) {
 #ifdef CANVAS_SIGNED_STORAGE
             if (!self.canvasStorageOwner || !self.canvasStorageChannel) {
@@ -2883,12 +2894,12 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSArray *draftFields=@[@"draft_ticket",@"teacher_index",@"message_subject",@"message_body"];
     NSArray *localDraftFields = [draftFields arrayByAddingObject:@"draft_local_only"];
     BOOL localDraft = boolean(body[@"draft_local_only"]) && [body[@"draft_local_only"] boolValue] &&
-        (keys(body,localDraftFields) || (validSMSOrigin && keys(body,[localDraftFields arrayByAddingObject:@"sms_origin"])));
-    BOOL smsDraft = keys(body,[draftFields arrayByAddingObject:@"sms_origin"]) && validSMSOrigin;
+        (keys(body,localDraftFields) || (originKey && keys(body,[localDraftFields arrayByAddingObject:originKey])));
+    BOOL boundDraft = originKey && keys(body,[draftFields arrayByAddingObject:originKey]);
     NSArray *outcomeFields = [draftFields arrayByAddingObject:@"draft_outcome_only"];
     BOOL outcomeDraft = boolean(body[@"draft_outcome_only"]) && [body[@"draft_outcome_only"] boolValue] &&
-        (keys(body,outcomeFields) || (validSMSOrigin && keys(body,[outcomeFields arrayByAddingObject:@"sms_origin"])));
-    id draftIndex = (localDraft || outcomeDraft || smsDraft || keys(body,draftFields)) ? body[@"teacher_index"] : nil;
+        (keys(body,outcomeFields) || (originKey && keys(body,[outcomeFields arrayByAddingObject:originKey])));
+    id draftIndex = (localDraft || outcomeDraft || boundDraft || keys(body,draftFields)) ? body[@"teacher_index"] : nil;
     BOOL draft = integer(draftIndex) && [draftIndex compare:@0] != NSOrderedAscending &&
         [draftIndex compare:@15] != NSOrderedDescending &&
         canvasDraftText(body[@"message_subject"], 120, NO) && canvasDraftText(body[@"message_body"], 512, YES) &&
@@ -2903,7 +2914,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     BOOL refreshProfessor = keys(body, @[@"refresh_professor_ticket"]) &&
         canvasPattern(body[@"refresh_professor_ticket"], @"\\A[a-f0-9]{32}\\z", 32);
     BOOL courseDiscovery = canvasClue(body[@"course_clue"]) &&
-        (keys(body, @[@"course_clue"]) || (validSMSOrigin && keys(body, @[@"course_clue",@"sms_origin"])));
+        (keys(body, @[@"course_clue"]) || (originKey && keys(body, @[@"course_clue",originKey])));
     BOOL assignmentProfessor = keys(body, @[@"assignment_professor_ticket"]) &&
         canvasPattern(body[@"assignment_professor_ticket"], @"\\A[a-f0-9]{32}\\z", 32);
     BOOL assignmentQuestion = canvasPattern(body[@"assignment_professor_ticket"], @"\\A[a-f0-9]{32}\\z", 32) &&
@@ -2914,10 +2925,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSArray *syllabusFields = @[@"syllabus_course_id"];
     NSArray *instructorFields = [syllabusFields arrayByAddingObject:@"instructor_only"];
     BOOL instructorOnly = (keys(body,instructorFields) ||
-        (validSMSOrigin && keys(body,[instructorFields arrayByAddingObject:@"sms_origin"]))) &&
+        (originKey && keys(body,[instructorFields arrayByAddingObject:originKey]))) &&
         boolean(body[@"instructor_only"]) && [body[@"instructor_only"] boolValue];
     BOOL syllabusDiscovery = (instructorOnly || keys(body,syllabusFields) ||
-        (validSMSOrigin && keys(body,[syllabusFields arrayByAddingObject:@"sms_origin"]))) &&
+        (originKey && keys(body,[syllabusFields arrayByAddingObject:originKey]))) &&
         canvasID(body[@"syllabus_course_id"]);
     BOOL filteredAssignments = keys(body,@[@"assignment_course_id",@"assignment_search"]) &&
         canvasAssignmentSearch(body[@"assignment_search"]);
@@ -2994,11 +3005,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         }
         NSMutableDictionary *choice = [@{@"binding":evidence[@"binding"], @"courses":@[course]} mutableCopy];
         NSMutableDictionary *request = [@{@"syllabus_course_id":course, @"refresh_instructor":@YES} mutableCopy];
-        NSDictionary *smsOrigin = evidence[@"sms_origin"];
-        if (smsOrigin) {
-            choice[@"sms_origin"] = smsOrigin;
-            request[@"sms_origin"] = smsOrigin;
-        }
+        NSDictionary *reviewOrigin = canvasProfessorOrigin(evidence);
+        [choice addEntriesFromDictionary:reviewOrigin];
+        [request addEntriesFromDictionary:reviewOrigin];
         self.canvasDiscoveryChoice = [choice copy];
         body = request;
     }
@@ -3152,7 +3161,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         NSMutableDictionary *fields = [@{@"course_id":evidence[@"course"], @"file_id":file,
             @"generation":owner.canvasGeneration, @"ticket":ticket, @"connection_id":status[@"connection_id"],
             @"user_id":status[@"user_id"], @"confirm_file_metadata":@YES} mutableCopy];
-        if (evidence[@"sms_origin"]) fields[@"sms_origin"] = evidence[@"sms_origin"];
+        [fields addEntriesFromDictionary:canvasProfessorOrigin(evidence)];
         [owner sendCanvas:@"inspect-syllabus-file" fields:fields];
     }];
 }
@@ -3254,9 +3263,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSDictionary *choice = self.canvasDiscoveryChoice;
     self.canvasDiscoveryChoice = nil;
     NSNumber *observed = choice[listing && !next ? @"course_observed" : @"observed"];
-    id smsOrigin = self.canvasAssignment[@"sms_origin"] ?: NSNull.null;
+    NSDictionary *reviewOrigin = canvasProfessorOrigin(self.canvasAssignment);
     if (course && (![binding isEqual:choice[@"binding"]] ||
-                   ![smsOrigin isEqual:(choice[@"sms_origin"] ?: NSNull.null)] ||
+                   ![reviewOrigin isEqual:canvasProfessorOrigin(choice)] ||
                    !(next ? [choice[@"course_id"] isEqual:course] && choice[@"assignment_continuation"] :
                              [choice[@"courses"] containsObject:course]) ||
                    ((listing || observed) && !canvasCurrentAssignmentProfessorReview(observed)))) {
@@ -3329,7 +3338,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (next) fields[@"assignment_continuation"] = choice[@"assignment_continuation"];
         if (search) fields[@"assignment_search"] = search;
         if (agenda) fields[@"deadline_window"] = agenda;
-        if (smsOrigin != NSNull.null) fields[@"sms_origin"] = smsOrigin;
+        [fields addEntriesFromDictionary:reviewOrigin];
         [owner sendCanvas:clue ? @"discover-courses" : agenda ? @"discover-assignment-deadlines" :
             listing ? @"discover-assignments" : @"discover-syllabus" fields:fields];
     }];
@@ -3387,7 +3396,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             @"user_id":status[@"user_id"], @"confirm_class_date":@YES} mutableCopy];
         if (zone) fields[@"course_time_zone"] = zone;
         if (section) fields[@"section_id"] = section;
-        if (evidence[@"sms_origin"]) fields[@"sms_origin"] = evidence[@"sms_origin"];
+        [fields addEntriesFromDictionary:canvasProfessorOrigin(evidence)];
         [owner sendCanvas:@"discover-calendar" fields:fields];
     }];
 }
@@ -3401,9 +3410,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (!self.window || self.window.attachedSheet || ![status[@"phase"] isEqual:@"connected"] || !teacher) {
         [self canvasSettled:@"Find the Canvas instructor again before reviewing the draft."];return;
     }
-    NSDictionary *smsOrigin = evidence[@"sms_origin"];
-    if (![(smsOrigin ?: NSNull.null) isEqual:(self.canvasAssignment[@"sms_origin"] ?: NSNull.null)]) {
-        [self canvasSettled:@"The SMS receipt no longer matches this Canvas draft."];return;
+    NSDictionary *reviewOrigin = canvasProfessorOrigin(evidence);
+    if (![reviewOrigin isEqual:canvasProfessorOrigin(self.canvasAssignment)]) {
+        [self canvasSettled:@"The originating message no longer matches this Canvas draft."];return;
     }
     NSString *address = teacher[@"address"];
     NSDictionary *pdf=canvasDraftPDFSupport(evidence,binding,self.canvasAssignment[@"draft_ticket"],index);
@@ -3439,7 +3448,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             NSDictionary *draft = @{@"recipient":address, @"subject":subject, @"body":body};
             NSMutableDictionary *fields = [@{@"generation":binding[@"generation"],
                 @"user_id":binding[@"user"], @"connection_id":binding[@"connection"], @"draft":draft} mutableCopy];
-            if (smsOrigin) fields[@"sms_origin"] = smsOrigin;
+            [fields addEntriesFromDictionary:reviewOrigin];
             [owner sendCanvas:@"gmail-recorded-outcome" fields:fields];
             return;
         }
@@ -3451,7 +3460,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 @"source_notice":sourceNotice};
             NSMutableDictionary *fields = [@{@"generation":binding[@"generation"],
                 @"user_id":binding[@"user"], @"connection_id":binding[@"connection"], @"draft":draft} mutableCopy];
-            if (smsOrigin) fields[@"sms_origin"] = smsOrigin;
+            [fields addEntriesFromDictionary:reviewOrigin];
             [owner sendCanvas:@"gmail-review" fields:fields];
             return;
         }
@@ -4023,7 +4032,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (response != NSAlertFirstButtonReturn) { [owner canvasSettled:@"Gmail review canceled."];return; }
         owner.gmailExpectedGeneration = result[@"generation"];
         NSMutableDictionary *fields = [@{@"generation":result[@"generation"], @"human_confirmed":@YES} mutableCopy];
-        if (!disconnect && owner.gmailConnectSMSOrigin) fields[@"sms_origin"] = owner.gmailConnectSMSOrigin;
+        if (!disconnect && owner.gmailConnectProfessorOrigin) [fields addEntriesFromDictionary:owner.gmailConnectProfessorOrigin];
         [owner sendCanvas:disconnect ? @"gmail-disconnect" : @"gmail-begin" fields:fields];
     }];
 }
@@ -4622,7 +4631,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
 #endif
         NSString *search = self.canvasAssignment[@"assignment_search"];
         BOOL instructorOnly=[self.canvasAssignment[@"instructor_only"] boolValue];
-        NSDictionary *smsOrigin = self.canvasAssignment[@"sms_origin"];
+        NSDictionary *reviewOrigin = canvasProfessorOrigin(self.canvasAssignment);
         [self canvasSettled:@"Canvas discovery ready."];
         if (instructorOnly) {
             NSMutableArray *names=[NSMutableArray array];
@@ -4643,8 +4652,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             NSArray *ids = [result[@"matches"] valueForKey:@"course_id"];
             NSMutableDictionary *courseChoice = [@{@"binding":binding, @"courses":ids,
                 @"course_observed":@(NSProcessInfo.processInfo.systemUptime)} mutableCopy];
-            if (smsOrigin) {
-                courseChoice[@"sms_origin"] = smsOrigin;
+            if (reviewOrigin.count) {
+                [courseChoice addEntriesFromDictionary:reviewOrigin];
             } else {
                 NSString *ticket=[[NSUUID.UUID.UUIDString lowercaseString] stringByReplacingOccurrencesOfString:@"-" withString:@""];
                 courseChoice[@"navigation_ticket"] = ticket;
@@ -4680,7 +4689,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 @"student_sections":result[@"student_sections"],
                 @"syllabus_summary":canvasDraftSyllabusSummary(result)} mutableCopy];
             if (result[@"course_time_zone"]) evidence[@"course_time_zone"] = result[@"course_time_zone"];
-            if (smsOrigin) evidence[@"sms_origin"] = smsOrigin;
+            [evidence addEntriesFromDictionary:reviewOrigin];
             self.canvasDraftEvidence = evidence;
             NSMutableDictionary *draftable = [result mutableCopy];
             draftable[@"draft_ticket"] = draftTicket;
@@ -4690,7 +4699,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             NSString *ticket = [[NSUUID.UUID.UUIDString lowercaseString] stringByReplacingOccurrencesOfString:@"-" withString:@""];
             NSMutableDictionary *evidence = [@{@"binding":binding, @"course":result[@"course_id"],
                 @"files":result[@"file_references"], @"ticket":ticket} mutableCopy];
-            if (smsOrigin) evidence[@"sms_origin"] = smsOrigin;
+            [evidence addEntriesFromDictionary:reviewOrigin];
             self.canvasFileEvidence = [evidence copy];
             NSMutableDictionary *files = [pageResult mutableCopy];
             files[@"file_ticket"] = ticket;
