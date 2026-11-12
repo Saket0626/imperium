@@ -365,6 +365,8 @@ class MessagesConversation:
                     ).fetchone()
         except sqlite3.Error:
             return {"phase": "unavailable"}
+        if self._unrecorded_opt_out.is_set() or self._configured_grant() != grant:
+            return {"phase": "unavailable"}
         result = {"phase": "opted-out" if stopped else "enabled" if grant else "unavailable"}
         if stopped and grant and stopped[0] != self._digest(grant):
             result["resume_ticket"] = self._digest([self._route_key, stopped[1], grant])

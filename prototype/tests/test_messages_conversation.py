@@ -591,6 +591,22 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(worker.route_status()["latest_reply"],
                          {"submission": "accepted", "delivery": "unconfirmed"})
 
+    def test_status_hides_reply_when_grant_changes_during_lookup(self):
+        worker = MessagesConversation(self.db, self.route, self.runtime,
+                                      verify=lambda event: event, authorized=self.authorized,
+                                      submit=self.submit, verify_delivery={}.get)
+        self.assertEqual(worker.receive(MessagesEvent(self.route, "old", "Hello")), "accepted")
+        self.assertIn("latest_reply", worker.route_status())
+        lookup = worker._calendar_reply_receipt
+
+        def change_grant(db, grant):
+            self.grant = "replacement-grant"
+            return lookup(db, grant)
+
+        with patch.object(worker, "_calendar_reply_receipt", side_effect=change_grant):
+            self.assertNotIn("latest_reply", worker.route_status())
+        self.assertEqual(worker.route_status(), {"phase": "enabled"})
+
     def test_configured_verifier_gates_replies_and_stop(self):
         verified = {
             "foreign": MessagesEvent(MessagesRoute("imperium", "thread-a", "other"), "f", "Hello"),
