@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from dataclasses import dataclass
+from typing import Callable
 import hashlib
 import json
 import os
@@ -15,6 +16,13 @@ from .companion import Companion
 
 
 _ID = re.compile(r"[A-Za-z0-9_.:-]{1,160}")
+_PROFESSOR_REQUEST = re.compile(
+    r"^(?:(?:please|(?:can|could|would|will) you(?: please)?)\s+)?"
+    r"(?:(?:email|send (?:an )?email to|(?:draft|write) (?:an )?email (?:to|for)) "
+    r"my (?:[^\s\r\n]+ ){0,4}(?:professor|instructor)\b|"
+    r"(?:send|draft|write) my (?:[^\s\r\n]+ ){0,4}(?:professor|instructor) (?:an )?email\b)",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -34,6 +42,14 @@ class MessagesEvent:
     route: MessagesRoute
     identifier: str
     text: str
+
+
+@dataclass(frozen=True)
+class MessagesProfessorReview:
+    """Original wording and the live authorization check for the local workflow."""
+
+    event: MessagesEvent
+    source_current: Callable[[], bool]
 
 
 class MessagesConversation:
@@ -71,6 +87,8 @@ class MessagesConversation:
         self._submit = submit
         self._turn = threading.Lock()
         self._grant = None
+        self._professor_review = None
+        self._professor_claimed = False
         self._route_key = self._digest([route.assistant, route.conversation, route.participant])
         with closing(sqlite3.connect(database)) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -122,6 +140,35 @@ class MessagesConversation:
             return None
         return grant if type(grant) is str and _ID.fullmatch(grant) else None
 
+    def _retire_professor_review(self):
+        self._professor_review = None
+        self._professor_claimed = False
+
+    def claim_professor_review(self, route, identifier):
+        """Claim a single local review. The returned check fences later source reads."""
+        with self._turn:
+            pending = self._professor_review
+            if (pending is None or self._professor_claimed or type(route) is not MessagesRoute
+                    or route != self._route or type(identifier) is not str
+                    or identifier != pending[0].identifier):
+                return None
+            event, grant = pending
+            if self._current_grant() != grant:
+                self._retire_professor_review()
+                return None
+            self._professor_claimed = True
+
+        def current():
+            with self._turn:
+                if self._professor_review is not pending:
+                    return False
+                if self._current_grant() != grant:
+                    self._retire_professor_review()
+                    return False
+                return True
+
+        return MessagesProfessorReview(event, current)
+
     def receive(self, event):
         if (type(event) is not MessagesEvent or type(event.route) is not MessagesRoute or event.route != self._route
                 or type(event.identifier) is not str or not _ID.fullmatch(event.identifier)
@@ -136,10 +183,12 @@ class MessagesConversation:
             grant = self._current_grant()
             if grant is None:
                 self._companion.clear()
+                self._retire_professor_review()
                 self._grant = None
                 return "refused"
             if grant != self._grant:
                 self._companion.clear()
+                self._retire_professor_review()
                 self._grant = grant
             try:
                 existing = self._reserve(event)
@@ -147,21 +196,31 @@ class MessagesConversation:
                 return "receipt-unavailable"
             if existing:
                 return existing
+            professor = _PROFESSOR_REQUEST.match(event.text.strip()) is not None
+            if professor:
+                self._retire_professor_review()
             try:
-                result = self._companion.answer(event.text)
+                reply = ("I can start a professor email review from this request. "
+                         "Canvas access and any Gmail send require separate approval."
+                         if professor else self._companion.answer(event.text)["reply"])
             except Exception:
                 self._companion.clear()
                 return self._finish(event, "answer-unavailable")
             if self._current_grant() != grant:
                 self._companion.clear()
+                self._retire_professor_review()
                 self._grant = None
                 return self._finish(event, "refused")
             try:
-                accepted = self._submit(self._route, grant, event.identifier, result["reply"])
+                accepted = self._submit(self._route, grant, event.identifier, reply)
             except Exception:
                 accepted = None
             if accepted is not True:
                 # Uncertain output cannot enter the context seen by a later reply.
                 self._companion.clear()
                 return "outcome-unknown"
-            return self._finish(event, "accepted")
+            disposition = self._finish(event, "accepted")
+            if professor and disposition == "accepted":
+                self._professor_review = (event, grant)
+                self._professor_claimed = False
+            return disposition

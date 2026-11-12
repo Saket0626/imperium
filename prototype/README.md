@@ -12,6 +12,14 @@ The receipt distinguishes adapter acceptance from an unknown outcome. A
 replayed event reports the recorded outcome without invoking the model or
 submitting a reply again. Adapter acceptance does not prove delivery.
 
+Direct professor-email requests can create one in-memory local review handoff
+with the original wording and a live check of the Messages grant. A trusted
+consumer must claim the exact route and event. Replacing the request or
+retiring the grant invalidates the handoff, including after it is claimed.
+The handoff grants no Canvas access or Gmail send authority. The native
+presenter still needs to consume it and guide the user through source and
+exact-message approval.
+
 Live Apple Messages transport and action approvals are pending. A
 sender-filtered Shortcuts automation on an explicitly configured Apple device
 is a candidate for a personal-device test. That test must verify the trigger

@@ -94,6 +94,35 @@ class MessagesConversationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must be private"):
             self.make_worker()
 
+    def test_professor_request_preserves_exact_wording_for_one_local_claim(self):
+        event = MessagesEvent(self.route, "professor", "Could you email my ACCT professor that I cannot attend?")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        self.assertEqual(self.prompts, [])
+        self.assertIn("separate approval", self.submissions[-1][2])
+        foreign = MessagesRoute(self.route.assistant, "other-thread", self.route.participant)
+        self.assertIsNone(self.worker.claim_professor_review(foreign, event.identifier))
+        review = self.worker.claim_professor_review(self.route, event.identifier)
+        self.assertEqual(review.event, event)
+        self.assertTrue(review.source_current())
+        self.assertIsNone(self.worker.claim_professor_review(self.route, event.identifier))
+        self.grant = "grant-2"
+        self.assertFalse(review.source_current())
+        self.grant = "grant-1"
+        self.assertFalse(review.source_current())
+        self.assertIsNone(self.make_worker().claim_professor_review(self.route, event.identifier))
+
+    def test_new_professor_request_retires_prior_claim_even_if_reply_is_uncertain(self):
+        first = MessagesEvent(self.route, "first", "Draft an email to my professor.")
+        self.assertEqual(self.worker.receive(first), "accepted")
+        claimed = self.worker.claim_professor_review(self.route, first.identifier)
+        self.accepted = False
+        second = MessagesEvent(self.route, "second", "Write my instructor an email about class.")
+        self.assertEqual(self.worker.receive(second), "outcome-unknown")
+        self.assertFalse(claimed.source_current())
+        self.assertIsNone(self.worker.claim_professor_review(self.route, second.identifier))
+        self.assertEqual(self.worker.receive(second), "duplicate-outcome-unknown")
+        self.assertEqual(len(self.submissions), 2)
+
     def test_authorization_error_retires_generated_but_unsent_context(self):
         self.complete_hook = lambda: setattr(self, "authorization_error", True)
         self.assertEqual(self.worker.receive(MessagesEvent(self.route, "a", "Unsent")), "refused")

@@ -13,6 +13,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from imperium.gmail_authorization import GmailAuthorization, GmailAuthorizationFault, GmailLoopback, GmailProtectedSender, GmailReviewedSend, SCOPES
+from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
 
 
 class Response:
@@ -498,6 +499,36 @@ class GoogleAuthorizationTests(unittest.TestCase):
                 reopened.recorded_outcome(**dict(fields, source_current=lambda: next(current)))
             self.assertEqual(self.calls, before)
             self.assertEqual(journal.read_bytes(), original)
+
+    def test_messages_grant_replacement_fences_an_already_prepared_gmail_review(self):
+        generation, _, callback = self.begin()
+        self.auth.complete(callback, generation=generation)
+        route = MessagesRoute('assistant', 'conversation', 'participant')
+        grant = 'first-grant'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            journal = root / 'gmail.sqlite3'
+            worker = MessagesConversation(root / 'messages.sqlite3', route, None,
+                                          authorized=lambda _: grant, submit=lambda *_: True)
+            event = MessagesEvent(route, 'initial-request', 'Email my professor that I cannot attend.')
+            self.assertEqual(worker.receive(event), 'accepted')
+            origin = worker.claim_professor_review(route, event.identifier)
+            flow = GmailReviewedSend(self.auth, journal)
+            review = flow.prepare(recipient='teacher@example.test', subject='Class',
+                                  body='I cannot attend.', source_current=origin.source_current)
+            grant = 'second-grant'
+            with self.assertRaisesRegex(GmailAuthorizationFault, 'gmail-review-no-longer-current'):
+                flow.submit(review, human_confirmed=True)
+            self.assertFalse(journal.exists())
+            self.assertFalse(any(entry[0] == 'gmail.googleapis.com' for entry in self.calls))
+
+            renewed = MessagesEvent(route, 'new-request', event.text)
+            self.assertEqual(worker.receive(renewed), 'accepted')
+            origin = worker.claim_professor_review(route, renewed.identifier)
+            review = flow.prepare(recipient='teacher@example.test', subject='Class',
+                                  body='I cannot attend.', source_current=origin.source_current)
+            self.assertEqual(flow.submit(review, human_confirmed=True).status, 'gmail-accepted')
+        self.assertEqual(sum(entry[0] == 'gmail.googleapis.com' for entry in self.calls), 1)
 
     def test_matching_cancel_retires_claimed_review_before_provider_dispatch(self):
         generation, _, callback = self.begin()
