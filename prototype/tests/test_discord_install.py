@@ -316,3 +316,70 @@ class DiscordOAuthTests(unittest.TestCase):
         complete(expired)
         now[0] += 300
         self.assertIsNone(oauth.take_setup_receipt(expired['receipt']))
+
+    def test_receipt_endpoint_accepts_only_post_with_desktop_bearer(self):
+        import json
+        from wsgiref.util import setup_testing_defaults
+
+        from imperium.discord_install import DiscordOAuthConnection
+
+        app, user = '123456789012345678', '123456789012345679'
+        scopes = ['identify', 'applications.commands']
+        oauth = DiscordOAuthConnection(
+            app, 'https://publisher.example.test/discord/callback',
+            exchange=lambda *_: dict(access_token='fixture-token', token_type='Bearer',
+                                     scope=' '.join(scopes)),
+            authorization_info=lambda _: dict(application={'id': app}, user={'id': user}, scopes=scopes))
+        handler = oauth.receipt_handler()
+        setup = oauth.begin_setup()
+        receipt = setup['receipt']
+        state = parse_qs(urlsplit(setup['authorization_url']).query)['state'][0]
+
+        def request(**overrides):
+            env, response = {}, []
+            setup_testing_defaults(env)
+            env.update(REQUEST_METHOD='POST', PATH_INFO='/discord/setup/receipt',
+                       HTTP_AUTHORIZATION='Bearer ' + receipt)
+            env.update(overrides)
+            body = b''.join(handler(env, lambda status, headers: response.extend((status, dict(headers)))))
+            self.assertEqual(response[1]['Cache-Control'], 'no-store')
+            self.assertNotIn(receipt.encode(), body)
+            return int(response[0].split()[0]), json.loads(body)
+
+        self.assertEqual(request(), (404, None))
+        oauth.complete(dict(state=state, iss='https://discord.com', code='fixture-code'))
+        self.assertEqual(request(REQUEST_METHOD='GET'), (404, None))
+        self.assertEqual(request(QUERY_STRING='receipt=' + receipt), (400, None))
+        self.assertEqual(request(CONTENT_LENGTH='1'), (400, None))
+        self.assertEqual(request(HTTP_AUTHORIZATION='Bearer ' + 'a' * 43), (404, None))
+        self.assertEqual(request(), (200, {'application_id': app, 'user_id': user}))
+        self.assertEqual(request(), (404, None))
+
+    def test_desktop_retrieves_receipt_from_configured_host_only(self):
+        import json
+        from io import BytesIO
+        from unittest.mock import Mock
+
+        from imperium.discord_install import retrieve_setup_receipt
+
+        app, user = '123456789012345678', '123456789012345679'
+        receipt = 'a' * 43
+        connect = Mock()
+        connection = connect.return_value
+
+        def retrieve(status, application):
+            response = BytesIO(json.dumps(dict(application_id=application, user_id=user)).encode())
+            response.status = status
+            response.getheader = lambda name: 'application/json' if name == 'Content-Type' else None
+            connection.getresponse.return_value = response
+            return retrieve_setup_receipt('https://publisher.example.test', app, receipt, connect=connect)
+
+        self.assertEqual(retrieve(200, app), {'application_id': app, 'user_id': user})
+        connect.assert_called_once_with('publisher.example.test', 443, timeout=5)
+        connection.request.assert_called_once_with(
+            'POST', '/discord/setup/receipt', headers={'Authorization': 'Bearer ' + receipt})
+        self.assertIsNone(retrieve(404, app))
+        for status, application in ((302, app), (200, user)):
+            with self.subTest(status=status, application=application), self.assertRaises(ValueError):
+                retrieve(status, application)
+        self.assertEqual(connect.call_count, 4)

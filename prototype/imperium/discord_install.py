@@ -253,6 +253,32 @@ class DiscordOAuthConnection:
         return evidence
 
 
+    def receipt_handler(self):
+        """Redeem a desktop receipt using a POST bearer header behind publisher HTTPS."""
+        def handle(environ, start_response):
+            path = environ.get('PATH_INFO')
+            if environ.get('REQUEST_METHOD') != 'POST' or path != '/discord/setup/receipt':
+                status, evidence = '404 Not Found', None
+            elif (environ.get('QUERY_STRING') or environ.get('CONTENT_LENGTH') not in ('', '0', None)
+                  or environ.get('HTTP_TRANSFER_ENCODING')):
+                status, evidence = '400 Bad Request', None
+            else:
+                header = environ.get('HTTP_AUTHORIZATION', '')
+                receipt = header.removeprefix('Bearer ')
+                evidence = self.take_setup_receipt(receipt) if header.startswith('Bearer ') else None
+                status = '200 OK' if evidence is not None else '404 Not Found'
+            body = json.dumps(evidence, separators=(',', ':')).encode('ascii')
+            start_response(status, [
+                ('Content-Type', 'application/json'),
+                ('Content-Length', str(len(body))),
+                ('Cache-Control', 'no-store'),
+                ('Referrer-Policy', 'no-referrer'),
+                ('X-Content-Type-Options', 'nosniff'),
+            ])
+            return [body]
+
+        return handle
+
     def callback_handler(self, record_authorization):
         """Build a WSGI callback for this setup session behind publisher HTTPS."""
         if not callable(record_authorization):
@@ -323,3 +349,37 @@ def discord_publisher_connection(application_id, redirect_uri, *, client_secret,
 
     return DiscordOAuthConnection(application_id, redirect_uri, exchange=exchange,
                                   authorization_info=authorization_info, clock=clock)
+
+
+def retrieve_setup_receipt(publisher_origin, application_id, receipt, *, connect=None):
+    """Retrieve an OAuth result from the configured publisher's HTTPS origin."""
+    from contextlib import closing
+    from http.client import HTTPSConnection
+
+    origin = urlsplit(publisher_origin)
+    if (origin.scheme != 'https' or not origin.hostname or origin.username is not None
+            or origin.password is not None or origin.path or origin.query or origin.fragment
+            or not _snowflake(application_id) or type(receipt) is not str
+            or not re.fullmatch('[A-Za-z0-9_-]{43}', receipt)):
+        raise ValueError('Discord receipt configuration')
+    connect = HTTPSConnection if connect is None else connect
+    try:
+        with closing(connect(origin.hostname, origin.port or 443, timeout=5)) as connection:
+            connection.request('POST', '/discord/setup/receipt',
+                               headers={'Authorization': 'Bearer ' + receipt})
+            response = connection.getresponse()
+            if response.status == 404:
+                return None
+            if (response.status != 200 or response.getheader('Content-Type') != 'application/json'
+                    or response.getheader('Content-Encoding') not in (None, 'identity')):
+                raise ValueError()
+            raw = response.read(1025)
+        if len(raw) > 1024:
+            raise ValueError()
+        evidence = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_fields)
+        if (type(evidence) is not dict or set(evidence) != {'application_id', 'user_id'}
+                or evidence['application_id'] != application_id or not _snowflake(evidence['user_id'])):
+            raise ValueError()
+        return evidence
+    except (OSError, ValueError):
+        raise ValueError('Discord receipt could not be verified') from None
