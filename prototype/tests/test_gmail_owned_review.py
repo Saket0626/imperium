@@ -609,3 +609,36 @@ class ProtectedOwnedSenderTests(unittest.TestCase):
         self.channel.request('gmail-forget-sender', generation=3, subject=subject,
                              human_confirmed=True, lease_ticket='c'*32)
         self.assertEqual(self.store.records, {})
+
+class WorkspaceOwnedReviewTests(unittest.TestCase):
+    scopes = canvas.TutoringChannelTests.scopes
+    gmail_factory = None
+
+    def setUp(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization
+
+        self.google = google.GoogleAuthorizationTests()
+        self.google.setUp()
+        self.workspace_authorization = GoogleWorkspaceAuthorization(
+            'test-client.apps.googleusercontent.com', purposes=('gmail-send',), connect=self.google.connect)
+        canvas.TutoringChannelTests.setUp(self)
+
+    def test_workspace_sender_requires_current_canvas_recipient_and_exact_approval(self):
+        start = self.channel.request('workspace-begin', generation=0, human_confirmed=True)
+        query = parse_qs(urlsplit(start['authorization_url']).query)
+        self.workspace_authorization.complete(query['redirect_uri'][0] + '?' + urlencode(
+            dict(state=query['state'][0], code='synthetic')), generation=start['generation'])
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        draft = dict(recipient='teacher@example.test', subject='Homework', body='Could I ask about the deadline?')
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-review', **dict(binding, user_id='999'), draft=draft)
+        review = self.channel.request('gmail-review', **binding, draft=draft)
+        self.assertEqual(review['sender'], 'student@example.test')
+        self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
+        self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True)['status'],
+                         'gmail-accepted')
+        pending = self.channel.request('gmail-review', **binding, draft=dict(draft, body='A second message.'))
+        self.channel.request('workspace-disconnect', generation=start['generation'], human_confirmed=True)
+        self.assertEqual(self.channel.request('gmail-send', review=pending, human_confirmed=True)['status'],
+                         'gmail-not-submitted')
+        self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)

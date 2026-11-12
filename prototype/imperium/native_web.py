@@ -172,6 +172,8 @@ class PairedApplication:
                 ('gmail-saved', gmail_protected_lease is not None), ('google-calendar', calendar_client_id is not None),
                 ('gmail-inbox', inbox_client_id is not None),
                 ('google-workspace', workspace_authorization is not None),
+                ('workspace-gmail-send', canvas_client is not None and workspace_authorization is not None
+                 and 'gmail-send' in workspace_authorization.requested_purposes),
                 ('sms', texting_channel is not None and texting_channel.supports_phone_link),
                 ('messages-professor', messages_professor_claim is not None),
                 ('messages-route', messages_route_control is not None),
@@ -332,9 +334,9 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
             from .gmail_authorization import GoogleWorkspaceAuthorization
             workspace_publisher = review_workspace_publisher(workspace_publisher)
             if any(value is not None for value in (
-                    publisher_client, catalog, gmail_client_id, calendar_client_id, inbox_client_id,
+                    gmail_client_id, calendar_client_id, inbox_client_id,
                     texting_factory, messages_factory)):
-                raise ValueError('Workspace publisher requires a standalone account channel')
+                raise ValueError('Workspace publisher conflicts with another account channel')
         if args.owned_auth_fd is not None:
             if (not args.owned_readiness or args.owned_auth_fd < 3
                     or all(value is None for value in (publisher_client, gmail_client_id, calendar_client_id, inbox_client_id, catalog, texting_factory, messages_factory, workspace_publisher))
@@ -2466,12 +2468,21 @@ def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_clien
         sock.getpeername();sock.set_inheritable(False);sock.setblocking(False)
         value = _control_receive(sock,threading.Event(),time.monotonic()+2)
         if workspace_publisher is not None:
-            if (type(value) is not dict or set(value) != {'profile', 'epoch', 'publisher'}
-                    or value['profile'] != 'workspace-owned-channel-init-v1'
-                    or value['publisher'] != workspace_publisher):
+            if (type(value) is not dict or value.get('publisher') != workspace_publisher):
                 raise ValueError()
-            _control_socket(sock, value['epoch'], None, gmail_only=True)
-            return value['epoch'], None
+            epoch = value.get('epoch')
+            if (set(value) == {'profile', 'epoch', 'publisher'}
+                    and value['profile'] == 'workspace-owned-channel-init-v1' and catalog is None):
+                _control_socket(sock, epoch, None, gmail_only=True)
+                return epoch, None
+            if (set(value) != {'profile', 'epoch', 'publisher', 'provider_init'}
+                    or value['profile'] != 'workspace-canvas-owned-channel-init-v1'):
+                raise ValueError()
+            value = value['provider_init']
+            if (type(value) is not dict or value.get('epoch') != epoch
+                    or value.get('profile') != ('canvas-catalog-channel-init-v1' if catalog is not None
+                                                else 'canvas-auth-channel-init-v1')):
+                raise ValueError()
         if messages_digest is not None:
             fields = {'profile', 'epoch', 'route_digest'}
             profile = 'messages-owned-channel-init-v1'
@@ -2634,8 +2645,11 @@ class CanvasAuthControlService:
         self._gmail_protected_lease = gmail_protected_lease
         self._protected_lease = protected_lease
         self._gmail_listener = None
-        self._gmail_review = (GmailReviewedSend(self._gmail, broker.root / 'gmail-send.sqlite3')
-                              if self._gmail is not None and broker is not None and self._auth is not None else None)
+        reviewed_sender = self._gmail
+        if workspace_authorization is not None and 'gmail-send' in workspace_authorization.requested_purposes:
+            reviewed_sender = workspace_authorization
+        self._gmail_review = (GmailReviewedSend(reviewed_sender, broker.root / 'gmail-send.sqlite3')
+                              if reviewed_sender is not None and broker is not None and self._auth is not None else None)
         self._stop,self._send_lock,self._lock = threading.Event(),threading.Lock(),threading.Lock()
         self._close_lock,self._closed_once,self._auth_quiesced = threading.Lock(),False,False
         from .canvas_account_sources import (CanvasAssignmentRetention, CanvasAssignmentRetentionReview,

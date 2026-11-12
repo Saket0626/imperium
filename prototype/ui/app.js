@@ -1180,6 +1180,7 @@ const canSetUpGoogleCalendar = setupAccounts.includes("google-calendar");
 document.querySelector("#setup-google-calendar").hidden = !canSetUpGoogleCalendar;
 const canSaveGmail = canSetUpGmail && setupAccounts.includes("gmail-saved");
 const canSetUpWorkspace = hasNativeAccountSetup && setupAccounts.includes("google-workspace");
+const canReviewProfessorSend = canSetUpGmail || setupAccounts.includes("workspace-gmail-send");
 const canSetUpGoogle = canSetUpWorkspace || canSetUpGmail || canSetUpGmailInbox || canSetUpGoogleCalendar;
 document.querySelector("#setup-google-group").hidden = !canSetUpGoogle;
 document.querySelector("#setup-workspace").hidden = !canSetUpWorkspace;
@@ -1796,7 +1797,7 @@ function showChatHelp() {
     ["Plan my day with transition time: 10 minutes", "Leave time after fixed commitments before flexible work in this proposal."],
     ["Draft an email to my professor", "Choose the course and review a local draft."],
   ];
-  if (hasNativeAccountSetup && canSetUpCanvas && canSetUpGmail) prompts.push(
+  if (hasNativeAccountSetup && canSetUpCanvas && canReviewProfessorSend) prompts.push(
     ["Email my professor", "Review the sender, recipient and exact message before a Gmail send."]);
   if (hasNativeAccountSetup && canSetUpCanvas) prompts.push(
     ["Show saved Canvas assignments", "Review one saved assignment for a day proposal."]);
@@ -4862,7 +4863,7 @@ function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,
   const reuse=document.createElement("button");
   reuse.type="button";
   reuse.textContent=outcomeOnly ? "Recheck saved Gmail outcome" : "Reuse wording in a new local draft";
-  const canPrepareGmail = !outcomeOnly && canSetUpGmail && (keptInChat || Boolean(gmailSetupBridge));
+  const canPrepareGmail = !outcomeOnly && canReviewProfessorSend && (keptInChat || Boolean(gmailSetupBridge));
   const current=()=>ticket===chatTicket && pendingProfessorRecovery===recovery;
   const run=async (draftOnly=true)=>{
     if (!current() || chatBusy || (!draftOnly && !canPrepareGmail)) return;

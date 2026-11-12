@@ -91,9 +91,9 @@ def build_source_bundle(destination, config_directory, source_origin, public_der
         GoogleCalendarAuthorization(calendar_client_id)
     if workspace_publisher is not None:
         workspace_publisher = review_workspace_publisher(workspace_publisher)
-        if any(value is not None for value in (canvas_client, canvas_catalog, gmail_client_id,
+        if any(value is not None for value in (gmail_client_id,
                                                calendar_client_id, inbox_client_id, sms_pilot_sha256)):
-            raise ValueError('Workspace publisher requires a standalone account channel')
+            raise ValueError('Workspace publisher conflicts with another account channel')
     if inbox_client_id is not None:
         from .gmail_inbox import GmailInboxMetadataAuthorization
         GmailInboxMetadataAuthorization(inbox_client_id)

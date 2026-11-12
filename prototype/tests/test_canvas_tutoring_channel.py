@@ -47,6 +47,7 @@ class TutoringChannelTests(unittest.TestCase):
         self.runtime = LocalFixture()
         self.service = CanvasAuthControlService(left, 'a'*32, self.publisher, broker=self.broker, runtime=self.runtime,
             _auth_factory=lambda p: CanvasPublicAuthorization(p, lambda *args, **kwargs: raw),
+            workspace_authorization=getattr(self, 'workspace_authorization', None),
             gmail_client_id='test-client.apps.googleusercontent.com' if self.gmail_factory else None,
             _gmail_factory=self.gmail_factory, gmail_protected_lease=getattr(self, 'gmail_protected_lease', None))
         self.addCleanup(self.service.close)

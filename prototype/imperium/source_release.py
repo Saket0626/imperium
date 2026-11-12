@@ -93,9 +93,9 @@ def build_source_release(destination,config_directory,source_origin,public_der=N
         GmailAuthorization(gmail_client_id)
     if workspace_publisher is not None:
         workspace_publisher = source_setup.review_workspace_publisher(workspace_publisher)
-        if any(value is not None for value in (canvas_client, canvas_catalog, gmail_client_id,
+        if any(value is not None for value in (gmail_client_id,
                                                calendar_client_id, inbox_client_id, sms_pilot_sha256)):
-            raise RuntimeFault('workspace-publisher-must-be-standalone')
+            raise RuntimeFault('workspace-publisher-conflicting-account-channel')
     root=Path(destination);config=Path(config_directory);source=Path(native_setup.PROTOTYPE)
     source_setup._origin(source_origin)
     inference_manifest=None

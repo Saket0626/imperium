@@ -452,12 +452,12 @@ class OwnedRuntime:
             client = catalog.select(key, confirmed=True).client
         workspace_publisher = _release_google_client(self.release, self.record_sha, 'workspace')
         inbox_id = _release_google_client(self.release, self.record_sha, 'inbox')
-        google_init = client is None or inbox_id is not None or catalog is not None
+        google_init = client is None or inbox_id is not None or catalog is not None or workspace_publisher is not None
         gmail_id = _release_gmail_client(self.release,self.record_sha) if google_init else None
         calendar_id = _release_google_client(self.release, self.record_sha, 'calendar') if google_init else None
         if workspace_publisher is not None and (self._sms_enabled or any(
-                value is not None for value in (client, catalog, gmail_id, calendar_id, inbox_id))):
-            raise RuntimeFault('workspace-publisher-must-be-standalone')
+                value is not None for value in (gmail_id, calendar_id, inbox_id))):
+            raise RuntimeFault('workspace-publisher-conflicting-account-channel')
         google_only = client is None and any(
             value is not None for value in (gmail_id, calendar_id, inbox_id, workspace_publisher))
         if self._sms_enabled and _release_sms_pilot(self.release, self.record_sha) != self._sms_pilot_sha256:
@@ -503,10 +503,7 @@ class OwnedRuntime:
             if relay_socket is not None:relay_socket.close();relay_socket=None
             if left is not None:
                 event=self._cancel if self._cancel is not None else threading.Event()
-                if workspace_publisher is not None:
-                    initial = dict(profile='workspace-owned-channel-init-v1', epoch=epoch,
-                                   publisher=workspace_publisher)
-                elif catalog is not None:
+                if catalog is not None:
                     initial = dict(profile='canvas-catalog-channel-init-v1', epoch=epoch, institution_key=key,
                                    gmail_client_id=gmail_id, calendar_client_id=calendar_id, inbox_client_id=inbox_id)
                 elif inbox_id is not None:
@@ -524,6 +521,13 @@ class OwnedRuntime:
                     initial = dict(profile='canvas-auth-channel-init-v1', epoch=epoch,
                         client=dict(origin=client.origin, client_id=client.client_id,
                                     callback=client.callback, scopes=list(client.scopes)))
+                if workspace_publisher is not None:
+                    if initial is None:
+                        initial = dict(profile='workspace-owned-channel-init-v1', epoch=epoch,
+                                       publisher=workspace_publisher)
+                    else:
+                        initial = dict(profile='workspace-canvas-owned-channel-init-v1', epoch=epoch,
+                                       publisher=workspace_publisher, provider_init=initial)
                 if self._sms_enabled:
                     initial = dict(profile='sms-owned-channel-init-v1', epoch=epoch, provider_init=initial)
                     if self._sms_pilot_sha256 is not None:

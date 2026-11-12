@@ -85,6 +85,25 @@ class OwnedCanvasLaunchTests(unittest.TestCase):
         self.assertEqual(disconnected['phase'], 'disconnected')
         self.assertEqual(runtime.stop()['phase'], 'stopped')
 
+    def test_workspace_canvas_launch_exposes_both_reviewed_sources(self):
+        publisher = dict(profile='workspace-desktop-publisher-v1',
+                         client_id='123-test.apps.googleusercontent.com', purposes=['gmail-send'])
+        release = self.root / 'combined'
+        build_source_release(release, self.root / 'config', CLIENT.origin, canvas_client=CLIENT,
+                             workspace_publisher=publisher)
+        digest = hashlib.sha256((release / 'release.json').read_bytes()).hexdigest()
+        runtime = OwnedRuntime(release, digest, self.root / 'state')
+        self.runtimes.append(runtime)
+        ready = runtime.start()
+        self.assertEqual(runtime.canvas_auth_context()['publisher']['origin'], CLIENT.origin)
+        self.assertEqual(runtime.canvas_auth_request('workspace-status')['requested_purposes'], ['gmail-send'])
+        target = urlsplit(ready['url'])
+        connection = HTTPConnection(target.hostname, target.port, timeout=3)
+        self.addCleanup(connection.close)
+        connection.request('GET', '/')
+        self.assertIn(b'content="canvas google-workspace workspace-gmail-send"', connection.getresponse().read())
+        self.assertEqual(runtime.stop()['phase'], 'stopped')
+
     def test_workspace_init_refuses_substituted_purposes(self):
         publisher = {'profile': 'workspace-desktop-publisher-v1',
                      'client_id': '123-test.apps.googleusercontent.com',
