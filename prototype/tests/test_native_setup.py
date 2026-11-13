@@ -119,7 +119,7 @@ class SetupTests(unittest.TestCase):
                 response = connection.getresponse()
                 body = response.read().decode()
                 self.assertEqual(response.status, 200)
-                self.assertIn('Imperium', body)
+                self.assertIn('<h1>VANCE</h1>', body)
                 self.assertTrue(config['token'] not in body, 'private transport token leaked')
                 self.assertTrue(config['socket'] not in body, 'private socket path leaked')
             finally: connection.close()

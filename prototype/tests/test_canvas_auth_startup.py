@@ -881,7 +881,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         self.assertEqual(bounds['timeMin'], [read['start']])
         self.assertEqual(bounds['timeMax'], [read['end']])
         self.assertEqual(replies, [
-            'Open Imperium to review this Google Calendar read. Calendar details stay in the local review.',
+            'Open VANCE to review this Google Calendar read. Calendar details stay in the local review.',
         ])
         draft = channel.request('messages-calendar-draft', token=pending['token'])
         self.assertEqual(len(replies), 1)

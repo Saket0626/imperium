@@ -51,7 +51,7 @@ class ExtensionChatTests(unittest.TestCase):
         self.assertEqual(sum(c['cmd'] == 'browser-launch' for c in queued['calls']), 1)
         self.assertIn('outcome is unknown', queued['text'])
         self.assertEqual(sum(c['cmd'] == 'browser-cancel' for c in queued['calls']), 1)
-        self.assertIn('Restart Imperium', values['cap']['text'])
+        self.assertIn('Restart VANCE', values['cap']['text'])
         self.assertNotIn('browser-launch', [c['cmd'] for c in values['cap']['calls']])
         for value in values.values():
             self.assertFalse(value['busy'])
