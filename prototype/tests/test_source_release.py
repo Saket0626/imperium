@@ -356,6 +356,11 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual(query['client_id'], [client_id])
                     self.assertEqual(query['code_challenge_method'], ['S256'])
                     if operation == 'begin':
+                        self.assertEqual(authorization.netloc, urlsplit(ORIGIN).netloc)
+                        self.assertEqual(authorization.path, '/login/oauth2/auth')
+                        self.assertEqual(query['redirect_uri'], [canvas.callback])
+                        self.assertEqual(query['scope'], ['url:GET|/api/v1/courses'])
+                        self.assertNotIn('access_type', query)
                         canvas_query = query
                     else:
                         self.assertEqual(urlsplit(query['redirect_uri'][0]).hostname, '127.0.0.1')
