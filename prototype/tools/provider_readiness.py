@@ -149,6 +149,10 @@ def main():
             parser.error('--require-canvas-entitlements requires a Canvas preflight')
     try:
         report = inspect_release(args.release, args.record_sha, canvas_institution=args.canvas_institution)
+        if (args.require_professor_pilot and args.canvas_institution is None
+                and report['canvas_instructor'] == 'school-selection-required'):
+            report['canvas_instructor'] = 'missing-selected-institution'
+            report['canvas_instructor_https_callback_hosts'] = []
         hosts = []
         if 'canvas' in canvas_checks and not pilot_missing(report, ('canvas',)):
             hosts = report['canvas_https_callback_hosts']

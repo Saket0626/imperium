@@ -375,6 +375,9 @@ class ReleaseTests(unittest.TestCase):
                                    '--canvas-entitlements', str(entitlements),
                                    '--require-canvas-entitlements'), (0, []))
         self.assertEqual(preflight(professor_release, professor_pin, '--require-professor-pilot',
+                                   '--canvas-entitlements', str(entitlements),
+                                   '--require-canvas-entitlements'), (2, ['canvas_instructor']))
+        self.assertEqual(preflight(professor_release, professor_pin, '--require-professor-pilot',
                                    '--canvas-institution', 'example-school'), (2, ['canvas_instructor']))
 
         install_only = self.root / 'discord-install-only'
