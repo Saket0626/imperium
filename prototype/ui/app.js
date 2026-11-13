@@ -1189,6 +1189,7 @@ if (canSetUpWorkspace) {
     "Choose one Google account for Workspace. Google shows the requested permissions during sign-in.";
 }
 let refreshDiscordOnFocus = null;
+let refreshDiscordOnOpen = null;
 if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord-oauth"]')?.content === "available") {
   const button = document.querySelector("#setup-discord-connect");
   const check = document.querySelector("#setup-discord-check");
@@ -1230,6 +1231,11 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
   cancel.addEventListener("click", () => discordSetup("cancel"));
   refreshDiscordOnFocus = () => {
     if (pendingGeneration === accountSetupGeneration) return discordSetup("check");
+  };
+  refreshDiscordOnOpen = () => {
+    if (pendingGeneration === null) return;
+    pendingGeneration = accountSetupGeneration;
+    return discordSetup("check");
   };
 }
 let refreshWorkspaceOnFocus = null;
@@ -1671,7 +1677,12 @@ function showAccountSetup() {
   workspaceTools.open = false;
   historyDrawer.open = false;
   document.querySelector("#account-setup-heading").focus?.();
-  return refreshWorkspaceOnOpen?.();
+  const generation = accountSetupGeneration;
+  const refreshWorkspace = () => {
+    if (generation === accountSetupGeneration && !accountSetup.hidden) return refreshWorkspaceOnOpen?.();
+  };
+  const discordRefresh = refreshDiscordOnOpen?.();
+  return discordRefresh ? discordRefresh.then(refreshWorkspace) : refreshWorkspace();
 }
 openAccountSetup.addEventListener("click", showAccountSetup);
 

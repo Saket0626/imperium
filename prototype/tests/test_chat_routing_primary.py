@@ -373,6 +373,27 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['retired'])
         self.assertTrue(result['retried'])
 
+    def test_discord_reopen_checks_pending_attempt_and_offers_reconnect_after_restart(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   return {phase:request.discord_action==="begin" ? "awaiting-consent" : "disconnected"};
+ }}}},"discord-test");
+ const connect=p.get("setup-discord-connect"), check=p.get("setup-discord-check");
+ await connect.listeners.click();
+ p.get("skip-account-setup").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ const message=p.get("setup-discord-status").textContent;
+ const retired=check.hidden && p.get("setup-discord-cancel").hidden;
+ await p.run("window.onFocus()");
+ await connect.listeners.click();
+ process.stdout.write(JSON.stringify({calls,message,retired}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'check', 'begin'])
+        self.assertEqual(result['message'], 'Start a new Discord connection.')
+        self.assertTrue(result['retired'])
+
     def test_discord_terminal_check_retires_pending_controls_and_allows_reconnect(self):
         for phase, message in (('expired', 'setup expired'),
                                ('receipt-unavailable', 'publisher could not recover this setup')):
