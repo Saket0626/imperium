@@ -1352,6 +1352,8 @@ if (canSetUpWorkspace) {
     const button = buttons[index];
     if (button.hidden || button.disabled || accountSetup.hidden) return;
     const generation = accountSetupGeneration;
+    const purpose = readPurposes.get(actions[index]);
+    const reviewedAccount = purpose ? reviewedGrants?.email : null;
     const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
     if (actions[index] === "status") reviewedGrants = {generation, purposes: []};
     workspaceBusy = true;
@@ -1371,7 +1373,10 @@ if (canSetUpWorkspace) {
           "Finish Google sign-in and authorization in your browser.";
         return;
       }
-      if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
+      if (purpose && typeof result?.account_label === "string" && result.account_label !== reviewedAccount) {
+        reviewedGrants = null;
+        feedback.textContent = "The Google Workspace account changed. Check Google Workspace connection before opening a preview.";
+      } else if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
         feedback.textContent = returnedFromConsent ? statusUnavailable : result.message;
       } else if (actions[index] === "preview-inbox" && result?.profile === "gmail-inbox-header-preview-v1" &&
           typeof result.account_label === "string" && typeof result.usable_complete === "boolean" &&
@@ -1428,7 +1433,7 @@ if (canSetUpWorkspace) {
           Array.isArray(result.granted_purposes) && result.granted_purposes.length &&
           result.granted_purposes.every(purpose => labels.has(purpose))) {
         awaitingReturn = false;
-        reviewedGrants = {generation, purposes: result.granted_purposes};
+        reviewedGrants = {generation, email: result.email, purposes: result.granted_purposes};
         feedback.textContent = "Connected as " + result.email + " · " +
           result.granted_purposes.map(purpose => labels.get(purpose)).join(", ");
         if (Array.isArray(result.requested_purposes) &&

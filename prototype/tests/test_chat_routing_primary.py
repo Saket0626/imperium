@@ -1282,6 +1282,44 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Partial Gmail inbox preview', result['rendered'])
         self.assertEqual(result['after'], 'Google Workspace is disconnected.')
 
+    def test_workspace_preview_requires_account_shown_in_setup(self):
+        rows = self.run_script(r"""
+ const cases=[
+   ["preview-inbox","gmail-inbox","gmail-inbox-header-preview-v1",
+    {subject_header:"Replacement private subject",from_header:"Sender",internal_date:"2026-01-01T00:00:00Z"}],
+   ["read-calendar","calendar-read","workspace-calendar-preview-v1",
+    {title:"Replacement private event",status:"confirmed",
+     timing:{kind:"instant",start:"2026-01-01T00:00:00Z",end:"2026-01-01T01:00:00Z"}}]];
+ const rows=[];
+ for(const [action,purpose,profile,row] of cases) {
+   const calls=[];
+   let email="original@example.test";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request.workspace_action);
+     if(request.workspace_action==="status")
+       return {phase:"connected",email,granted_purposes:[purpose]};
+     return {profile,account_label:"replacement@example.test",usable_complete:true,rows:[row]};
+   }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
+   const status=p.get("setup-workspace-status"), preview=p.get("setup-workspace-"+action);
+   const feedback=p.get("setup-workspace-feedback");
+   await status.listeners.click();
+   await preview.listeners.click();
+   const refused=feedback.textContent, disabled=preview.disabled;
+   email="replacement@example.test";
+   await status.listeners.click();
+   await preview.listeners.click();
+   rows.push({action,calls,refused,disabled,recovered:feedback.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(action=row['action']):
+                self.assertTrue(row['disabled'])
+                self.assertIn('Workspace account changed', row['refused'])
+                self.assertNotIn('Replacement private', row['refused'])
+                self.assertIn('Replacement private', row['recovered'])
+                self.assertEqual(row['calls'], ['status', row['action'], 'status', row['action']])
+
     def test_workspace_calendar_preview_requires_click_and_renders_events(self):
         result = self.run_script(r"""
  const calls=[];
