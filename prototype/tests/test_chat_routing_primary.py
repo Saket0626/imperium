@@ -36,6 +36,24 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Only one Canvas course page was checked', row['text'])
         self.assertIn('No matching course appeared', row['text'])
 
+    def test_canvas_course_preview_does_not_open_chrome_until_selection(self):
+        row = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   return {profile:"canvas-discover-courses-v1",course_clue:request.course_clue,
+     origin:"https://school.example.test",coverage_complete:false,
+     course_navigation_ticket:"a".repeat(32),
+     matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
+ }}}},"canvas");
+ p.get("chat-text").value="Open Canvas course ACCT";
+ await p.run("sendChat({preventDefault(){}})");
+ process.stdout.write(JSON.stringify({calls,text:p.get("chat-transcript").textContent}));
+""")
+        self.assertEqual(row['calls'], [{'course_clue': 'ACCT'}])
+        self.assertIn('ACCT · Accounting', row['text'])
+        self.assertIn('Only one Canvas course page was checked', row['text'])
+
     def test_native_account_setup_only_opens_reviews_on_explicit_click(self):
         row = self.run_script(r"""
  const requests=[];const answer=deferred();
@@ -1005,7 +1023,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
    if(request.connect)return {profile:"canvas-connection-message-v1",message:"Canvas signed in. Course access is not enabled."};
-   return null;
+   return {status:"canvas-course-scope-missing"};
  }}}},"canvas canvas-instructor-test");
  const click=id=>p.get(id).listeners.click(), transcript=p.get("chat-transcript");
  await click("setup-canvas");
@@ -1015,7 +1033,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const afterHandoff=calls.length, prompt=transcript.textContent;
  p.get("chat-text").value="Course: ACCT";
  await p.run("sendChat({preventDefault(){}})");
- process.stdout.write(JSON.stringify({afterSignIn,afterHandoff,feedback,prompt,calls,hidden:p.get("account-setup").hidden}));
+ process.stdout.write(JSON.stringify({afterSignIn,afterHandoff,feedback,prompt,calls,result:transcript.textContent,hidden:p.get("account-setup").hidden}));
 """)
         self.assertEqual(result["afterSignIn"], 1)
         self.assertEqual(result["afterHandoff"], 1)
@@ -1023,6 +1041,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn("Course access is not enabled", result["feedback"])
         self.assertIn("VANCE asks before reading Canvas", result["prompt"])
         self.assertTrue(result["hidden"])
+        self.assertIn("Ask your school administrator", result["result"])
 
     def test_first_launch_canvas_status_is_explicit_and_drops_late_feedback(self):
         result = self.run_script("""

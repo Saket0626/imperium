@@ -5640,7 +5640,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
     }
     if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
     if (result?.status === "canvas-course-scope-missing") {
-      addNote("This Canvas connection does not include permission to list courses.");
+      addNote("This Canvas connection does not include permission to list courses. Ask your school administrator whether course-list access is available for this connection.");
       return;
     }
     if (result?.profile !== "canvas-discover-courses-v1" || result.course_clue !== clue ||
