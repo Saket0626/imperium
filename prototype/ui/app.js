@@ -4647,6 +4647,10 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
             const refreshed=await bridge.postMessage({refresh_professor_ticket:syllabus.draft_ticket});
             if (!currentRefresh()) return;
             if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, currentRefresh) || !currentRefresh())) return;
+            if (refreshed?.status === "canvas-instructor-scope-missing") {
+              addNote("This Canvas connection does not include permission to read instructor records.");
+              return;
+            }
             if (refreshed?.profile==="canvas-discover-syllabus-v1" && refreshed.origin===syllabus.origin &&
                 refreshed.course_id===syllabus.course_id && Array.isArray(refreshed.contacts) &&
                 /^[a-f0-9]{32}$/.test(refreshed.draft_ticket || "") && refreshed.draft_ticket!==syllabus.draft_ticket &&
@@ -5720,6 +5724,10 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
               () => bridge.postMessage(request));
             if (!current()) return;
             if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
+            if (view?.status === "canvas-instructor-scope-missing") {
+              addNote("This Canvas connection does not include permission to read instructor records.");
+              return;
+            }
             if (!localPlanKeys(view,["profile","origin","course_id","teachers","resource_sha256"]) ||
                 view.profile!=="canvas-instructor-names-v1" || view.origin!==result.origin ||
                 view.course_id!==row.course_id || !/^[a-f0-9]{64}$/.test(view.resource_sha256) ||

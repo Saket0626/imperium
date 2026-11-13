@@ -3512,7 +3512,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     BOOL instructorOnly = [self.canvasAssignment[@"instructor_only"] boolValue];
     BOOL refreshInstructor = [self.canvasAssignment[@"refresh_instructor"] boolValue];
     if ((instructorOnly || refreshInstructor) && !canReadTeachers) {
-        [self canvasSettled:@"The Canvas connection does not include instructor records."];return;
+        PageReply *pending = self.canvasPageReply;
+        self.canvasPageReply = nil;
+        [self canvasSettled:@"The Canvas connection does not include instructor records."];
+        [pending resolve:@{@"status":@"canvas-instructor-scope-missing"}];
+        return;
     }
     self.canvasDiscoveryPending = binding;
     NSAlert *alert = [NSAlert new];
