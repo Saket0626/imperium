@@ -294,11 +294,21 @@ class OwnedReviewTests(unittest.TestCase):
             'cancel': MessagesEvent(route, 'cancel', 'Cancel my professor email'),
             'new': MessagesEvent(route, 'new', 'Email my professor about office hours.'),
         }
+        submissions = []
+
+        def submit(destination, _grant, dispatch, text, authorize):
+            if not authorize():
+                return False
+            submissions.append((destination, dispatch, text))
+            return True
+
         worker = MessagesConversation(
             self.broker.root / 'messages-replacement.sqlite', route, None,
             verify=events.get, authorized=lambda _: 'grant',
-            submit=lambda _route, _grant, _event, _text, authorize: authorize(),
+            submit=submit,
         )
+        self.addCleanup(worker.close)
+        self.service._messages_professor_outcome = worker.publish_professor_outcome
         self.service._messages_professor_claim = worker.claim_pending_professor_review
         self.service._messages_origin_current = worker.professor_origin_current
         fields = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
@@ -324,6 +334,9 @@ class OwnedReviewTests(unittest.TestCase):
         self.assertEqual(self.channel.request('gmail-recorded-outcome', **new),
                          {'status': 'gmail-already-accepted', 'receipt': 'synthetic-id'})
         self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)
+        outcomes = [(destination, text) for destination, dispatch, text in submissions
+                    if dispatch.startswith('professor-outcome:')]
+        self.assertEqual(outcomes, [(route, 'Gmail accepted the approved email. Delivery has not been confirmed.')])
 
     def test_sms_origin_opt_out_consumes_gmail_review_before_dispatch(self):
         from imperium.text_channel import TextChannel
