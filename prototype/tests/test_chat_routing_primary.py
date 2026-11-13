@@ -1475,6 +1475,26 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertIn('Replacement private', row['recovered'])
                 self.assertEqual(row['calls'], ['status', row['action'], 'status', row['action']])
 
+    def test_workspace_preview_cannot_update_connection_status(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   return {phase:"connected",generation:3,email:"reader@example.test",
+     granted_purposes:request.workspace_action==="status" ? ["gmail-inbox"] : ["calendar-read"]};
+ }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
+ const click=id=>p.get("setup-workspace-"+id).listeners.click();
+ await click("status");
+ await click("preview-inbox");
+ const feedback=p.get("setup-workspace-feedback").textContent;
+ const disabled=["preview-inbox","read-calendar"].every(id=>p.get("setup-workspace-"+id).disabled);
+ await click("read-calendar");
+ process.stdout.write(JSON.stringify({calls,disabled,feedback}));
+""")
+        self.assertEqual(result['calls'], ['status', 'preview-inbox'])
+        self.assertTrue(result['disabled'])
+        self.assertIn('Check Google Workspace connection', result['feedback'])
+
     def test_workspace_native_preview_error_requires_fresh_status(self):
         result = self.run_script(r"""
  const calls=[];

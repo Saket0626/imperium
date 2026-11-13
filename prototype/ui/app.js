@@ -1372,7 +1372,7 @@ if (canSetUpWorkspace) {
         request.workspace_generation = reviewedGrants.connectionGeneration;
       }
       const result = await canvasAssignmentBridge().postMessage(request);
-      const consentPending = ["awaiting-consent", "exchanging"].includes(result?.phase);
+      const consentPending = !purpose && ["awaiting-consent", "exchanging"].includes(result?.phase);
       if (consentPending) awaitingReturn = true;
       if (!current()) return;
       if (consentPending) {
@@ -1440,6 +1440,9 @@ if (canSetUpWorkspace) {
           empty.textContent = "No events were returned for the reviewed window.";
           feedback.append(empty);
         }
+      } else if (purpose) {
+        reviewedGrants = null;
+        feedback.textContent = "Could not confirm Google Workspace access. Check Google Workspace connection before trying again.";
       } else if (result?.phase === "connected" && typeof result.email === "string" &&
           Number.isSafeInteger(result.generation) && result.generation >= 0 &&
           Array.isArray(result.granted_purposes) && result.granted_purposes.length &&
