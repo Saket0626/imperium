@@ -217,9 +217,7 @@ class MessagesConversation:
     def close(self):
         """Stop this worker without changing the saved route consent."""
         self._closed.set()
-        self._calendar_date_prompt_grant = None
-        self._calendar_request = self._calendar_reply = None
-        self._companion.clear()
+        self._retire_inbound_grant()
 
     def uses_runtime(self, runtime):
         return self._companion.runtime is runtime
@@ -896,4 +894,6 @@ class MessagesConversation:
                     self._calendar_request = (day, grant, secrets.token_hex(16), event.identifier)
                 if professor:
                     self._professor_review = (event, grant)
+                if self._closed.is_set():
+                    self._retire_inbound_grant()
             return disposition

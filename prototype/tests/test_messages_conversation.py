@@ -338,6 +338,34 @@ class MessagesConversationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must be private"):
             self.make_worker()
 
+    def test_close_retires_pending_professor_review(self):
+        event = MessagesEvent(self.route, "professor", "Email my ACCT professor.")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        review = self.worker.claim_professor_review(self.route, event.identifier)
+        self.assertIsNotNone(review)
+        self.worker.close()
+        self.assertIsNone(self.worker._professor_review)
+        self.assertIsNone(self.worker._professor_token)
+        self.assertFalse(review.source_current())
+        self.assertEqual(self.worker.publish_professor_outcome(review.token, "gmail-accepted"), "refused")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_professor_reply_finishing_during_close_does_not_restore_review(self):
+        event = MessagesEvent(self.route, "closing-professor", "Email my ACCT professor.")
+        finish = self.worker._finish
+
+        def finish_during_close(*args, **kwargs):
+            disposition = finish(*args, **kwargs)
+            self.worker.close()
+            return disposition
+
+        with patch.object(self.worker, "_finish", side_effect=finish_during_close):
+            self.assertEqual(self.worker.receive(event), "accepted")
+        self.assertIsNone(self.worker._professor_review)
+        self.assertIsNone(self.worker.claim_pending_professor_review())
+        self.assertEqual(self.make_worker().receive(event), "duplicate-accepted")
+        self.assertEqual(len(self.submissions), 1)
+
     def test_professor_request_preserves_exact_wording_for_one_local_claim(self):
         event = MessagesEvent(self.route, "professor", "Could you email my ACCT professor that I cannot attend?")
         self.assertEqual(self.worker.receive(event), "accepted")
