@@ -672,6 +672,29 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(len(self.prompts), 1)
         self.assertEqual(len(self.submissions), 1)
 
+    def test_stop_blocks_redelivery_of_unreserved_request_after_restart(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TRIGGER fail_ordinary BEFORE INSERT ON messages_receipts "
+                       "WHEN NEW.disposition = 'outcome-unknown' "
+                       "BEGIN SELECT RAISE(ABORT, 'synthetic reservation failure'); END")
+        ordinary = MessagesEvent(self.route, "ordinary-before-stop", "Hello")
+        stop = MessagesEvent(self.route, "stop-during-retry", "STOP")
+        deferred = self.worker.receive_from_transport(ordinary)
+        self.assertEqual((deferred.disposition, deferred.retry_later), ("receipt-unavailable", True))
+        stopped = self.worker.receive_from_transport(stop)
+        self.assertEqual((stopped.disposition, stopped.retry_later), ("opted-out", False))
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TRIGGER fail_ordinary")
+
+        self.worker.close()
+        replacement = self.make_worker()
+        self.addCleanup(replacement.close)
+        refused = replacement.receive_from_transport(ordinary)
+        self.assertEqual((refused.disposition, refused.retry_later), ("refused", False))
+        self.assertEqual(replacement.receive_from_transport(stop).disposition, "duplicate-opted-out")
+        self.assertEqual(self.prompts, [])
+        self.assertEqual(self.submissions, [])
+
     def test_failed_inference_sends_one_fixed_recovery_notice(self):
         def fail():
             raise RuntimeError("synthetic model failure")

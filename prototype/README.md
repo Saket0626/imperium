@@ -83,7 +83,10 @@ that route without sending a reply. If its database write fails, the worker
 blocks further replies locally and asks the adapter to redeliver the same
 verified STOP. The adapter owns retry timing and event storage across restart. A failed ordinary
 receipt reservation also asks for redelivery. Preserve source order for
-ordinary requests when retrying, and allow STOP to take effect immediately.
+ordinary requests when retrying, and allow STOP to take effect immediately. The
+adapter must discard queued ordinary retries from the retired grant before
+resuming under a fresh grant. A failed reservation may leave no event ID in
+the worker journal, so the adapter owns this queue cleanup.
 An uncertain submission remains eligible for receipt reconciliation.
 Once saved, opt-out persists across restart and blocks pending source work
 and reply dispatch at their next authorization check.

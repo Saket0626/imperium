@@ -179,6 +179,8 @@ The personal-device acceptance guide now specifies checks for exact conversation
 
 The Messages worker now requests redelivery when ordinary receipt reservation fails before inference. The synthetic test verifies no work before recovery, one reply on exact redelivery, and duplicate refusal by a replacement worker. Ambiguous submissions still require reconciliation.
 
+A synthetic transport test confirmed that STOP persists across worker restart and blocks redelivery of an ordinary request whose receipt was never written. Both Python runtimes passed 116 focused tests. Before resuming under a fresh grant, the adapter must discard queued retries from the retired grant.
+
 First-launch guidance now includes Discord, and account access can open local setup in Discord-only and Apple Messages-only builds. The synthetic renderer cases reproduced both missing routes, then verified that navigation makes no authorization request. Both Python runtimes passed 119 guarded chat routing, startup, Discord and native web tests on 487 stable inputs.
 
 A native Discord status-check failure without a terminal phase now preserves retry and cancel controls. A synthetic renderer case reproduced the controls disappearing, then verified that the user could cancel the pending setup. Both runtimes passed 120 guarded chat routing, startup, Discord and native web checks on 487 stable inputs.
