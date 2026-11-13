@@ -89,10 +89,12 @@ class InstitutionCatalog:
             raise ValueError('institution catalog presentation size')
 
     def supports_scope(self, scope, *, institution_key=None):
-        if institution_key is not None:
-            entry = self._entries.get(institution_key)
-            return entry is not None and scope in entry.client.scopes
-        return any(scope in entry.client.scopes for entry in self._ordered)
+        return self.supports_scopes((scope,), institution_key=institution_key)
+
+    def supports_scopes(self, scopes, *, institution_key=None):
+        required = set(scopes)
+        return any(required.issubset(entry.client.scopes) for entry in self._ordered
+                   if institution_key is None or entry.key == institution_key)
 
     def required_callback_hosts(self, *, institution_key=None):
         """Hosts to compare against the signed app's associated-domain review."""

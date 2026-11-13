@@ -46,6 +46,15 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
         canvas = 'configured' if course_scope in canvas_client.scopes else 'missing-course-read-scope'
     else:
         canvas = 'missing-institution-configuration'
+    instructor_scopes = {course_scope, 'url:GET|/api/v1/courses/:id',
+                         'url:GET|/api/v1/courses/:course_id/enrollments',
+                         'url:GET|/api/v1/courses/:course_id/users'}
+    instructor = canvas
+    if canvas in ('configured', 'school-selection-required'):
+        supported = (canvas_catalog.supports_scopes(instructor_scopes, institution_key=canvas_institution)
+                     if canvas_catalog else instructor_scopes.issubset(canvas_client.scopes))
+        if not supported:
+            instructor = 'missing-instructor-read-scopes'
     if canvas_catalog:
         callback_hosts = list(canvas_catalog.required_callback_hosts(institution_key=canvas_institution))
     elif canvas_client and canvas_institution is None:
@@ -55,6 +64,7 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
     return {
         'profile': 'provider-release-configuration-v1',
         'canvas': canvas,
+        'canvas_instructor': instructor,
         'canvas_https_callback_requires_app_association': bool(callback_hosts),
         'canvas_https_callback_hosts': callback_hosts,
         'gmail_inbox': 'configured' if ('gmail-inbox' in purposes or
@@ -74,6 +84,7 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
 _PILOT_PROVIDERS = ('canvas', 'gmail_inbox', 'discord')
 _PROVIDER_STATUS = {
     'canvas': {'configured', 'school-selection-required'},
+    'canvas_instructor': {'configured', 'school-selection-required'},
     'gmail_inbox': {'configured'},
     'discord': {'configured'},
     'gmail_send': {'configured'},
@@ -113,14 +124,16 @@ def main():
     parser.add_argument('--canvas-entitlements', type=Path,
                         help='Compare exact Canvas callback hosts against an exported entitlement plist')
     args = parser.parse_args()
-    if not (args.require_pilot or 'canvas' in (args.require_provider or ())):
+    canvas_checks = ('canvas',) if args.require_pilot else tuple(
+        provider for provider in (args.require_provider or ()) if provider in ('canvas', 'canvas_instructor'))
+    if not canvas_checks:
         if args.canvas_institution is not None:
             parser.error('--canvas-institution requires a Canvas preflight')
         if args.canvas_entitlements is not None:
             parser.error('--canvas-entitlements requires a Canvas preflight')
     try:
         report = inspect_release(args.release, args.record_sha, canvas_institution=args.canvas_institution)
-        if args.canvas_entitlements is not None and not pilot_missing(report, ('canvas',)):
+        if args.canvas_entitlements is not None and not pilot_missing(report, canvas_checks):
             hosts = report['canvas_https_callback_hosts']
             descriptor = os.open(args.canvas_entitlements, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(descriptor, 'rb') as source:

@@ -197,6 +197,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(preflight(self.release, absent_digest), (2, ['canvas', 'gmail_inbox', 'discord']))
         self.assertEqual(preflight(release, digest), (0, []))
         self.assertEqual(preflight(release, digest, '--require-provider', 'calendar'), (0, []))
+        self.assertEqual(preflight(release, digest, '--require-provider', 'canvas_instructor'),
+                         (2, ['canvas_instructor']))
         self.assertEqual(preflight(release, digest, '--require-provider', 'gmail_send'), (2, ['gmail_send']))
         import plistlib
 
@@ -252,7 +254,10 @@ class ReleaseTests(unittest.TestCase):
                 scopes=list(canvas.scopes))),
             dict(key='second-school', label='Second School', publisher=dict(
                 origin='https://second.example.test', client_id=canvas.client_id,
-                callback='https://callback.example.test/canvas', scopes=list(canvas.scopes))),
+                callback='https://callback.example.test/canvas', scopes=[*canvas.scopes,
+                    'url:GET|/api/v1/courses/:id',
+                    'url:GET|/api/v1/courses/:course_id/enrollments',
+                    'url:GET|/api/v1/courses/:course_id/users'])),
         ])).encode()
         source_release.build_source_release(catalog_release, self.config, ORIGIN, self.key,
                                             canvas_catalog=catalog)
@@ -263,6 +268,10 @@ class ReleaseTests(unittest.TestCase):
                          ['canvas_https_callback_hosts'], ['publisher.example.test'])
         self.assertEqual(inspect_release(catalog_release, catalog_pin, canvas_institution='other-school')
                          ['canvas_https_callback_hosts'], [])
+        self.assertEqual(preflight(catalog_release, catalog_pin, '--require-provider', 'canvas_instructor',
+                                   '--canvas-institution', 'example-school'), (2, ['canvas_instructor']))
+        self.assertEqual(preflight(catalog_release, catalog_pin, '--require-provider', 'canvas_instructor',
+                                   '--canvas-institution', 'second-school'), (0, []))
         self.assertEqual(preflight(catalog_release, catalog_pin, '--require-provider', 'canvas',
                                    '--canvas-institution', 'example-school'), (0, []))
         self.assertEqual(preflight(catalog_release, catalog_pin, '--require-provider', 'canvas',
@@ -281,7 +290,13 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(report['pilot_missing'], ['canvas'])
         self.assertNotIn('canvas_callback_hosts_missing_exact_entitlement_entries', report)
         restricted_release = self.root / 'canvas-without-course-list'
-        restricted = catalog.replace(b'url:GET|/api/v1/courses"', b'url:GET|/api/v1/courses/:id"')
+        restricted_catalog = json.loads(catalog)
+        for institution in restricted_catalog['institutions']:
+            scopes = institution['publisher']['scopes']
+            scopes.remove('url:GET|/api/v1/courses')
+            if not scopes:
+                scopes.append('url:GET|/api/v1/courses/:id')
+        restricted = json.dumps(restricted_catalog).encode()
         source_release.build_source_release(restricted_release, self.config, ORIGIN, self.key,
                                             canvas_catalog=restricted)
         restricted_pin = hashlib.sha256((restricted_release / 'release.json').read_bytes()).hexdigest()
