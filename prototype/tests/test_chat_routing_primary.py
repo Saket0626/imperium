@@ -769,6 +769,26 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertEqual(result, {'calls': [], 'calendar': True, 'inbox': False})
 
+    def test_workspace_failed_status_blocks_previews_until_grant_is_rechecked(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(calls.length===2) throw new Error("bridge unavailable");
+   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace workspace-gmail-inbox");
+ const status=p.get("setup-workspace-status"), preview=p.get("setup-workspace-preview-inbox");
+ await status.listeners.click();
+ const initiallyAvailable=!preview.disabled;
+ await status.listeners.click();
+ const blocked=preview.disabled;
+ await preview.listeners.click();
+ await status.listeners.click();
+ process.stdout.write(JSON.stringify({calls,initiallyAvailable,blocked,restored:!preview.disabled}));
+""")
+        self.assertEqual(result, {"calls": ["status", "status", "status"],
+                                  "initiallyAvailable": True, "blocked": True, "restored": True})
+
     def test_workspace_setup_reports_partial_grants(self):
         result = self.run_script(r"""
  const calls=[];

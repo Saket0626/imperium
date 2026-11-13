@@ -1312,6 +1312,7 @@ if (canSetUpWorkspace) {
     if (button.hidden || button.disabled || accountSetup.hidden) return;
     const generation = accountSetupGeneration;
     const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
+    if (actions[index] === "status") reviewedGrants = {generation, purposes: []};
     workspaceBusy = true;
     refreshWorkspaceButtons();
     feedback.textContent = "";
