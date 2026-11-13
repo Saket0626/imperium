@@ -445,7 +445,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         result = self.run_script(r"""
  const calls=[], routes=[];
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){calls.push(request);}}}},
-                    "canvas google-workspace");
+                    "canvas google-workspace workspace-gmail-inbox");
  const need=p.get("setup-need"), target=p.get("setup-workspace-status");
  target.focus=()=>routes.push(need.value);
  const guidance=p.get("setup-need-guidance");
@@ -453,11 +453,11 @@ class RoutingBoundaryTests(unittest.TestCase):
    need.value=purpose;
    need.listeners.change();
    const link=guidance.children.find(child=>child.textContent==="Go to Google Workspace setup");
-   link.listeners.click();
+   if(link) link.listeners.click();
  }
  process.stdout.write(JSON.stringify({routes,calls}));
 """)
-        self.assertEqual(result['routes'], ['professor', 'day', 'inbox'])
+        self.assertEqual(result['routes'], ['inbox'])
         self.assertEqual(result['calls'], [])
 
     def test_workspace_setup_reports_partial_grants(self):

@@ -537,7 +537,7 @@ class ImperiumHandler(BaseHTTPRequestHandler):
             token = _html_escape(self.server.token).encode("ascii")
             payload = payload.replace(PLACEHOLDER.encode("ascii"), token, 1)
             accounts = getattr(self.server, "native_setup_accounts", ())
-            options = " ".join(name for name in ("canvas", "gmail", "gmail-saved", "google-calendar", "gmail-inbox", "google-workspace", "workspace-gmail-send", "sms", "messages-professor", "messages-route", "messages-calendar", "messages-voice", "lead-review") if name in accounts)
+            options = " ".join(name for name in ("canvas", "gmail", "gmail-saved", "google-calendar", "gmail-inbox", "google-workspace", "workspace-gmail-inbox", "workspace-calendar-read", "workspace-gmail-send", "sms", "messages-professor", "messages-route", "messages-calendar", "messages-voice", "lead-review") if name in accounts)
             payload = payload.replace(b"__IMPERIUM_SETUP_ACCOUNTS__", options.encode("ascii"), 1)
             discord = getattr(self.server, "discord_install_url", "")
             payload = payload.replace(b"__IMPERIUM_DISCORD_INSTALL__", _html_escape(discord).encode("ascii"), 1)

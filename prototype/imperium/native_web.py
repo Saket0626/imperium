@@ -177,6 +177,10 @@ class PairedApplication:
                 ('gmail-saved', gmail_protected_lease is not None), ('google-calendar', calendar_client_id is not None),
                 ('gmail-inbox', inbox_client_id is not None),
                 ('google-workspace', workspace_authorization is not None),
+                ('workspace-gmail-inbox', workspace_authorization is not None
+                 and 'gmail-inbox' in workspace_authorization.requested_purposes),
+                ('workspace-calendar-read', workspace_authorization is not None
+                 and 'calendar-read' in workspace_authorization.requested_purposes),
                 ('workspace-gmail-send', canvas_client is not None and workspace_authorization is not None
                  and 'gmail-send' in workspace_authorization.requested_purposes),
                 ('sms', texting_channel is not None and texting_channel.supports_phone_link),

@@ -66,7 +66,7 @@ class OwnedCanvasLaunchTests(unittest.TestCase):
         connection = HTTPConnection(target.hostname, target.port, timeout=3)
         self.addCleanup(connection.close)
         connection.request('GET', '/')
-        self.assertIn(b'name="imperium-setup-accounts" content="google-workspace"',
+        self.assertIn(b'name="imperium-setup-accounts" content="google-workspace workspace-gmail-inbox workspace-calendar-read"',
                       connection.getresponse().read())
         status = runtime.canvas_auth_request('workspace-status')
         self.assertEqual(status['phase'], 'disconnected')
@@ -125,7 +125,7 @@ class OwnedCanvasLaunchTests(unittest.TestCase):
         response = connection.getresponse()
         self.assertEqual(response.status, 200)
         page = response.read()
-        self.assertIn(b'content="canvas google-workspace"', page)
+        self.assertIn(b'content="canvas google-workspace workspace-gmail-inbox"', page)
         self.assertIn(b'name="imperium-discord-oauth" content="available"', page)
         self.assertIn(b'type="button" id="setup-discord-connect"', page)
         self.assertEqual(runtime.canvas_auth_request('status')['phase'], 'disconnected')

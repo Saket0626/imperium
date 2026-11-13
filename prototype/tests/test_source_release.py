@@ -313,7 +313,7 @@ class ReleaseTests(unittest.TestCase):
                 with closing(http.client.HTTPConnection(url.hostname, url.port, timeout=3)) as connection:
                     connection.request('GET', '/')
                     page = connection.getresponse().read()
-                    self.assertIn(b'content="canvas google-workspace"', page)
+                    self.assertIn(b'content="canvas google-workspace workspace-gmail-inbox"', page)
                     self.assertIn(b'name="imperium-discord-oauth" content="available"', page)
                     self.assertIn(b'id="setup-google-description"', page)
                     self.assertIn(b'id="setup-workspace-connect"', page)
