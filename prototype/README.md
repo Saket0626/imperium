@@ -211,7 +211,10 @@ python3 -m tools.provider_readiness /ABSOLUTE/RELEASE REVIEWED_RELEASE_SHA256 \
 For a catalog-backed release, pass the exact school key. For a release with
 one directly configured institution, omit that option. Gmail inbox and Calendar
 are checked separately. Exit 0 confirms configuration and matching entitlement
-entries. Exit 2 reports missing configuration or entitlement coverage, and exit 1
+entries. For a Discord pilot that uses the signed command, also pass
+`--require-provider discord_signed_installation`. That check verifies the
+reviewed release setting. Live authorization still requires the provider flow.
+Exit 2 reports missing configuration or entitlement coverage, and exit 1
 means the inspection refused its inputs. Live account consent and the first
 approved reads still require separate verification.
 

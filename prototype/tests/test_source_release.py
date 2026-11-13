@@ -160,6 +160,8 @@ class ReleaseTests(unittest.TestCase):
         redeem.assert_not_called()
 
     def test_owned_discord_installation_keeps_receipt_and_account_private(self):
+        import sys
+
         from tools.owned_runtime import OwnedRuntime
         from tools.runtime_control import canvas_request
 
@@ -184,6 +186,12 @@ class ReleaseTests(unittest.TestCase):
 
         report = inspect_release(self.release, digest)
         self.assertTrue(report['discord_signed_installation_configured'])
+        result = subprocess.run([sys.executable, '-m', 'tools.provider_readiness', str(self.release), digest,
+                                 '--require-provider', 'discord_signed_installation'],
+                                cwd=BASE, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['pilot_missing'], [])
+
         self.assertFalse(report['live_authorization_verified'])
         oauth_receipt, install_receipt, code = 'o' * 43, 'r' * 43, 'c' * 24
 
@@ -286,6 +294,10 @@ class ReleaseTests(unittest.TestCase):
 
         self.assertEqual(preflight(self.release, absent_digest), (2, ['canvas', 'gmail_inbox', 'discord']))
         self.assertEqual(preflight(release, digest), (0, []))
+        self.assertEqual(preflight(release, digest, '--require-provider', 'discord'), (0, []))
+        self.assertEqual(preflight(release, digest, '--require-provider', 'discord_signed_installation'),
+                         (2, ['discord_signed_installation']))
+
         self.assertEqual(preflight(release, digest, '--require-provider', 'calendar'), (0, []))
         self.assertEqual(preflight(release, digest, '--require-provider', 'canvas_instructor'),
                          (2, ['canvas_instructor']))

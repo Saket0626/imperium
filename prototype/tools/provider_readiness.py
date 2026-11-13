@@ -102,8 +102,11 @@ _PROVIDER_STATUS = {
 def pilot_missing(report, providers=None):
     """Return missing configuration for the selected providers or the default read-only pilot."""
     selected = _PILOT_PROVIDERS if providers is None else providers
-    return [provider for provider, accepted in _PROVIDER_STATUS.items()
-            if provider in selected and report[provider] not in accepted]
+    missing = [provider for provider, accepted in _PROVIDER_STATUS.items()
+               if provider in selected and report[provider] not in accepted]
+    if 'discord_signed_installation' in selected and not report['discord_signed_installation_configured']:
+        missing.append('discord_signed_installation')
+    return missing
 
 
 def canvas_callback_hosts_missing(hosts, entitlements):
@@ -122,7 +125,7 @@ def main():
     parser.add_argument('release', type=Path)
     parser.add_argument('record_sha', help='Independently reviewed release.json SHA-256')
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument('--require-provider', action='append', choices=tuple(_PROVIDER_STATUS),
+    selection.add_argument('--require-provider', action='append', choices=(*_PROVIDER_STATUS, 'discord_signed_installation'),
                            help='Require configuration for a selected connector. Repeat to select multiple.')
     selection.add_argument('--require-pilot', action='store_true',
                         help='Require Canvas, Gmail inbox and Discord OAuth configuration')
