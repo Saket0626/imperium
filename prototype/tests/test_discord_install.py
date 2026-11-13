@@ -610,13 +610,17 @@ class DiscordOAuthTests(unittest.TestCase):
                 'IMPERIUM_DISCORD_CALLBACK_PATH': path,
                 'IMPERIUM_DISCORD_CLIENT_SECRET': 'synthetic-secret',
             }, connect=connect_provider)
-            fail_receipt = False
+            receipt_failure = None
 
             def ingress(environ, respond):
-                if fail_receipt and environ['PATH_INFO'] == '/discord/setup/receipt':
-                    respond('503 Service Unavailable', [('Content-Type', 'text/plain')])
-                    return [b'private fixture']
-                return publisher(environ, respond)
+                if receipt_failure is None or environ['PATH_INFO'] != '/discord/setup/receipt':
+                    return publisher(environ, respond)
+                if receipt_failure == 'after-redemption':
+                    statuses = []
+                    list(publisher(environ, lambda status, _: statuses.append(status)))
+                    self.assertEqual(statuses, ['200 OK'])
+                respond('503 Service Unavailable', [('Content-Type', 'text/plain')])
+                return [b'private fixture']
 
             server.set_app(ingress)
             worker = Thread(target=server.serve_forever, daemon=True)
@@ -648,29 +652,32 @@ class DiscordOAuthTests(unittest.TestCase):
                 try:
                     runtime.start()
                     with patch('ssl._create_default_https_context', return_value=client_tls):
-                        started = runtime.discord_setup_request('discord-begin')
-                        self.assertEqual(set(started), {'phase', 'authorization_url'})
-                        self.assertEqual(started['phase'], 'awaiting-consent')
-                        self.assertEqual(runtime.discord_setup_request('discord-check'),
-                                         {'phase': 'awaiting-consent'})
-                        state = parse_qs(urlsplit(started['authorization_url']).query)['state'][0]
-                        query = urlencode(dict(state=state, iss='https://discord.com', code='synthetic-code'))
-                        browser = connect('127.0.0.1', server.server_port, timeout=3)
-                        try:
-                            browser.request('GET', path + '?' + query)
-                            response = browser.getresponse()
-                            self.assertEqual(response.status, 200)
-                            response.read()
-                        finally:
-                            browser.close()
-                        fail_receipt = True
-                        self.assertEqual(runtime.discord_setup_request('discord-check'),
-                                         {'phase': 'check-unavailable'})
-                        fail_receipt = False
-                        self.assertEqual(runtime.discord_setup_request('discord-check'),
-                                         {'phase': 'authorized', 'user_id': user})
-                        self.assertEqual(runtime.discord_setup_request('discord-check'),
-                                         {'phase': 'disconnected'})
+                        for failure in ('before-redemption', 'after-redemption'):
+                            started = runtime.discord_setup_request('discord-begin')
+                            self.assertEqual(set(started), {'phase', 'authorization_url'})
+                            self.assertEqual(started['phase'], 'awaiting-consent')
+                            self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                             {'phase': 'awaiting-consent'})
+                            state = parse_qs(urlsplit(started['authorization_url']).query)['state'][0]
+                            query = urlencode(dict(state=state, iss='https://discord.com', code='synthetic-code'))
+                            browser = connect('127.0.0.1', server.server_port, timeout=3)
+                            try:
+                                browser.request('GET', path + '?' + query)
+                                response = browser.getresponse()
+                                self.assertEqual(response.status, 200)
+                                response.read()
+                            finally:
+                                browser.close()
+                            receipt_failure = failure
+                            self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                             {'phase': 'check-unavailable'})
+                            receipt_failure = None
+                            expected = ({'phase': 'authorized', 'user_id': user}
+                                        if failure == 'before-redemption'
+                                        else {'phase': 'receipt-unavailable'})
+                            self.assertEqual(runtime.discord_setup_request('discord-check'), expected)
+                            self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                             {'phase': 'disconnected'})
                         runtime.discord_setup_request('discord-begin')
                         self.assertTrue(cancel_publisher_setup(origin, runtime._discord_attempt[2]))
                         self.assertEqual(runtime.discord_setup_request('discord-check'),
@@ -742,7 +749,7 @@ class DiscordOAuthTests(unittest.TestCase):
                     runtime.close()
                 self.assertEqual(provider_requests, [
                     ('POST', '/api/v10/oauth2/token'), ('GET', '/api/v10/oauth2/@me'),
-                ] * 2 + [('POST', '/api/v10/oauth2/token')])
+                ] * 3 + [('POST', '/api/v10/oauth2/token')])
             finally:
                 server.shutdown()
                 worker.join(timeout=3)

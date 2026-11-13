@@ -373,12 +373,15 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['retired'])
         self.assertTrue(result['retried'])
 
-    def test_discord_expiry_retires_pending_check_and_allows_retry(self):
-        result = self.run_script(r"""
+    def test_discord_terminal_check_retires_pending_controls_and_allows_reconnect(self):
+        for phase, message in (('expired', 'setup expired'),
+                               ('receipt-unavailable', 'publisher could not recover this setup')):
+            with self.subTest(phase=phase):
+                result = self.run_script(f"const terminalPhase={phase!r};" + r"""
  const calls=[];
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request.discord_action);
-   return {phase:request.discord_action==="begin" ? "awaiting-consent" : "expired"};
+   return {phase:request.discord_action==="begin" ? "awaiting-consent" : terminalPhase};
  }}}},"discord-test");
  const connect=p.get("setup-discord-connect"), check=p.get("setup-discord-check");
  await connect.listeners.click();
@@ -390,10 +393,10 @@ class RoutingBoundaryTests(unittest.TestCase):
  await connect.listeners.click();
  process.stdout.write(JSON.stringify({calls,message,retired,retried:!check.hidden}));
 """)
-        self.assertEqual(result['calls'], ['begin', 'check', 'begin'])
-        self.assertIn('setup expired', result['message'])
-        self.assertTrue(result['retired'])
-        self.assertTrue(result['retried'])
+                self.assertEqual(result['calls'], ['begin', 'check', 'begin'])
+                self.assertIn(message, result['message'])
+                self.assertTrue(result['retired'])
+                self.assertTrue(result['retried'])
 
     def test_discord_unavailable_check_preserves_retry_and_cancel(self):
         result = self.run_script(r"""
