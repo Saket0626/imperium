@@ -1667,7 +1667,7 @@ class ChatStartupTests(unittest.TestCase):
  assert.equal(p.get("inbox-connect").focused,true);
  choose("sms");
  assert.deepEqual(labels(),["Go to phone setup"]);
- assert.match(guidance.textContent,/Verify your phone.*SMS inbox/);
+ assert.match(guidance.textContent,/Verify your phone.*SMS pilot inbox/);
  const shortcut=buttons()[0], target=p.get("setup-sms");
  target.closest=()=>p.get("setup-sms-group");
  shortcut.listeners.click();

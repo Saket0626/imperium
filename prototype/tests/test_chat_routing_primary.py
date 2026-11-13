@@ -638,6 +638,32 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Choose Check Google Workspace connection to retry', result['retry'])
         self.assertEqual(result['status'], 'Connected as workspace@example.test · Gmail inbox previews')
 
+    def test_messages_setup_guidance_routes_only_to_configured_imessage(self):
+        result = self.run_script(r"""
+ const calls=[], focused=[], rows=[];
+ const bridge={messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);}}}};
+ for(const routes of ["messages-route", "sms"]) {
+   const p=await boot(bridge,routes);
+   const need=p.get("setup-need"), guidance=p.get("setup-need-guidance");
+   p.get("setup-messages-status").focus=()=>focused.push("messages");
+   p.get("setup-sms").focus=()=>focused.push("sms");
+   const shown=!p.get("setup-needs").hidden;
+   if(shown) {
+     p.get("account-setup").hidden=false;
+     need.value="messages";
+     need.listeners.change();
+     guidance.children[1]?.listeners.click();
+   }
+   rows.push({shown,note:guidance.children[0]?.textContent});
+ }
+ process.stdout.write(JSON.stringify({calls,focused,rows}));
+""")
+        self.assertEqual(result['calls'], [])
+        self.assertEqual(result['focused'], ['messages'])
+        self.assertTrue(result['rows'][0]['shown'])
+        self.assertIn('configured iMessage conversation', result['rows'][0]['note'])
+        self.assertIn('Unavailable in this build: Apple Messages', result['rows'][1]['note'])
+
     def test_workspace_guidance_links_to_combined_setup_without_connecting(self):
         result = self.run_script(r"""
  const calls=[], routes=[], guidanceMessages=[];

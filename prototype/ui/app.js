@@ -1423,13 +1423,14 @@ if (canSetUpCanvas && selectedCanvasOrigin.length <= 261 && /^https:\/\/[a-z0-9.
   setupCanvas.textContent = "Connect Canvas · " + selectedCanvasOrigin.slice(8);
 }
 document.querySelector("#setup-gmail-controls").hidden = !canSetUpGmail;
+const canSetUpMessages = hasNativeAccountSetup && setupAccounts.includes("messages-route");
 const setupScope = document.querySelector("#setup-account-scope");
-setupScope.textContent = (hasNativeAccountSetup && (canSetUpCanvas || canSetUpGoogle || canSetUpSMS)) ||
+setupScope.textContent = (hasNativeAccountSetup && (canSetUpCanvas || canSetUpGoogle || canSetUpMessages || canSetUpSMS)) ||
   canSetUpDiscord || canSetUpBrowserText ?
   "Choose which sources to set up. Each opens its own review, and you can continue to chat at any time." :
   "No account connections are available in this build. You can still continue to chat.";
 const setupNeeds = document.querySelector("#setup-needs");
-setupNeeds.hidden = !hasNativeAccountSetup || !(canSetUpCanvas || canSetUpGoogle || canSetUpSMS);
+setupNeeds.hidden = !hasNativeAccountSetup || !(canSetUpCanvas || canSetUpGoogle || canSetUpMessages || canSetUpSMS);
 if (!setupNeeds.hidden) {
   const need = document.querySelector("#setup-need");
   const guidance = document.querySelector("#setup-need-guidance");
@@ -1458,8 +1459,12 @@ if (!setupNeeds.hidden) {
       choices: [canSetUpWorkspace ? workspaceChoice("gmail-inbox", "Gmail inbox") :
         [canSetUpGmailInbox, "#inbox-connect", "Gmail inbox", "Go to Gmail inbox setup"]],
     }],
+    ["messages", {
+      description: "Use the configured iMessage conversation for requests and replies. Review its status here.",
+      choices: [[canSetUpMessages, "#setup-messages-status", "Apple Messages", "Go to Apple Messages setup"]],
+    }],
     ["sms", {
-      description: "Verify your phone, then text requests to VANCE and review them in the SMS inbox. You approve each reply.",
+      description: "Verify your phone, then review carrier texts in the SMS pilot inbox. You approve each reply.",
       choices: [[canSetUpSMS, "#setup-sms", "SMS", "Go to phone setup"]],
     }],
   ]);
@@ -1605,7 +1610,7 @@ if (messagesVoiceSetup) {
 }
 const messagesRouteSetup = document.querySelector("#setup-messages-route");
 if (messagesRouteSetup) {
-  messagesRouteSetup.hidden = !(hasNativeAccountSetup && setupAccounts.includes("messages-route"));
+  messagesRouteSetup.hidden = !canSetUpMessages;
   if (!messagesRouteSetup.hidden) {
     const status = document.querySelector("#setup-messages-status");
     const pause = document.querySelector("#setup-messages-pause");
