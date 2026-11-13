@@ -1341,13 +1341,43 @@ class RoutingBoundaryTests(unittest.TestCase):
  reopened.resolve({phase:"consent-declined"});
  await pending;
  const declined=inbox.disabled && calendar.disabled && !connect.disabled;
+ const recovery=p.get("setup-workspace-feedback").textContent;
  await connect.listeners.click();
  await p.run("window.onFocus()");
- process.stdout.write(JSON.stringify({calls,declined,inboxDisabled:inbox.disabled,calendarEnabled:!calendar.disabled}));
+ process.stdout.write(JSON.stringify({calls,declined,recovery,inboxDisabled:inbox.disabled,calendarEnabled:!calendar.disabled}));
 """)
         self.assertEqual(result, {
             'calls': ['connect', 'status', 'status', 'connect', 'status'],
-            'declined': True, 'inboxDisabled': True, 'calendarEnabled': True,
+            'declined': True, 'recovery': 'Google Workspace consent was declined. Choose Connect Google Workspace to try again.', 'inboxDisabled': True, 'calendarEnabled': True,
+        })
+
+    def test_workspace_expiry_on_reopen_requires_new_consent(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(request.workspace_action==="connect") return {phase:"awaiting-consent"};
+   if(calls.length===1) return {phase:"connected",generation:3,email:"reader@example.test",
+     granted_purposes:["gmail-inbox","calendar-read"]};
+   return {phase:"expired"};
+ }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
+ const open=p.get("open-account-setup"), close=p.get("skip-account-setup");
+ const inbox=p.get("setup-workspace-preview-inbox"), calendar=p.get("setup-workspace-read-calendar");
+ const connect=p.get("setup-workspace-connect");
+ await open.listeners.click();
+ const active=!inbox.disabled && !calendar.disabled;
+ close.listeners.click();
+ await open.listeners.click();
+ const needsConsent=inbox.disabled && calendar.disabled && !connect.disabled;
+ const message=p.get("setup-workspace-feedback").textContent;
+ await connect.listeners.click();
+ process.stdout.write(JSON.stringify({calls,active,needsConsent,message}));
+""")
+        self.assertEqual(result, {
+            'calls': ['status', 'status', 'connect'],
+            'active': True,
+            'needsConsent': True,
+            'message': 'Google Workspace access expired. Choose Connect Google Workspace to sign in again.',
         })
 
     def test_workspace_reopen_blocks_old_preview_while_discord_check_runs(self):

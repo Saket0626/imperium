@@ -1459,9 +1459,14 @@ if (canSetUpWorkspace) {
         awaitingReturn = false;
         pendingSetupRefresh = null;
         reviewedGrants = {generation, purposes: []};
-        feedback.textContent = returnedFromConsent && result.phase === "disconnected" ?
-          "Google sign-in did not complete. Choose Connect Google Workspace to try again." :
-          "Google Workspace is " + result.phase.replace("-", " ") + ".";
+        const recovery = {
+          disconnected: returnedFromConsent ?
+            "Google sign-in did not complete. Choose Connect Google Workspace to try again." :
+            "Google Workspace is disconnected.",
+          expired: "Google Workspace access expired. Choose Connect Google Workspace to sign in again.",
+          "consent-declined": "Google Workspace consent was declined. Choose Connect Google Workspace to try again.",
+        };
+        feedback.textContent = recovery[result.phase];
       } else feedback.textContent = statusUnavailable;
     } catch {
       if (current()) feedback.textContent = statusUnavailable;
