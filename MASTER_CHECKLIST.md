@@ -238,6 +238,8 @@ Local professor-email review has synthetic integration evidence. The exact Messa
 
 # PART 4: APPLICATION INTEGRATIONS
 
+The combined Gmail inbox, Canvas, and Discord setup preflight has synthetic release coverage. It checks the selected school's exact callback entitlement and reports missing Discord OAuth configuration independently. Signed builds and provider consent are still required for live acceptance.
+
 ## 4.1 Canvas LMS
 
 - [ ] Canvas integration authorization works in a permitted environment.

@@ -372,6 +372,63 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises((RuntimeFault, ValueError)):
             inspect_release(release, '0' * 64)
 
+    def test_combined_pilot_preflight_binds_canvas_school_and_reports_discord_configuration(self):
+        import plistlib
+        import sys
+
+        catalog = json.dumps({
+            'profile': 'canvas-institution-catalog-v1',
+            'institutions': [
+                {'key': school, 'label': label, 'publisher': {
+                    'origin': f'https://{school}.instructure.example.test', 'client_id': '1234',
+                    'callback': f'https://{school}.example.test/canvas',
+                    'scopes': ['url:GET|/api/v1/courses'],
+                }}
+                for school, label in [('pilot-school', 'Pilot School'), ('other-school', 'Other School')]
+            ],
+        }).encode()
+        entitlements = self.root / 'entitlements.plist'
+        entitlements.write_bytes(plistlib.dumps({
+            'com.apple.developer.associated-domains': ['applinks:pilot-school.example.test'],
+        }))
+        for configured in (False, True):
+            with self.subTest(discord_publisher=configured):
+                release = self.root / f'combined-{configured}'
+                source_release.build_source_release(
+                    release, self.config, ORIGIN, self.key, canvas_catalog=catalog,
+                    workspace_publisher={'profile': 'workspace-desktop-publisher-v1',
+                                         'client_id': '123-test.apps.googleusercontent.com',
+                                         'purposes': ['gmail-inbox']},
+                    discord_application_id='123456789012345678',
+                    discord_oauth_publisher={
+                        'origin': 'https://publisher.example.test',
+                        'callback_path': '/discord/callback',
+                    } if configured else None,
+                )
+                pin = hashlib.sha256((release / 'release.json').read_bytes()).hexdigest()
+                command = [sys.executable, '-m', 'tools.provider_readiness', str(release), pin,
+                     '--require-provider', 'gmail_inbox', '--require-provider', 'canvas',
+                     '--require-provider', 'discord', '--canvas-institution', 'pilot-school',
+                     '--canvas-entitlements', str(entitlements)]
+                result = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0 if configured else 2, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report['pilot_missing'], [] if configured else ['discord'])
+                self.assertEqual(report['canvas_https_callback_hosts'], ['pilot-school.example.test'])
+                self.assertEqual(report['canvas_callback_hosts_missing_exact_entitlement_entries'], [])
+                self.assertFalse(report['native_package_verified'])
+                self.assertFalse(report['live_authorization_verified'])
+                if configured:
+                    entitlements.write_bytes(plistlib.dumps({
+                        'com.apple.developer.associated-domains': ['applinks:other-school.example.test'],
+                    }))
+                    result = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report['pilot_missing'], [])
+                    self.assertEqual(report['canvas_callback_hosts_missing_exact_entitlement_entries'],
+                                     ['pilot-school.example.test'])
+
     def test_connector_preflight_refuses_modified_reviewed_release(self):
         import sys
 
