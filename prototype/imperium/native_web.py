@@ -3631,7 +3631,7 @@ class CanvasAuthControlService:
         if (token is None or self._messages_calendar_worker is None or not result['usable_complete']
                 or self._calendar_plan_request != request['id']):
             return
-        from .google_calendar import _instant
+        from .google_calendar import _instant, reviewed_busy_intervals
         start, end = (_instant(result[key]).strftime('%Y-%m-%d %H:%M:%S') for key in ('start', 'end'))
         text = f"Google Calendar primary calendar, {start} to {end} UTC."
         if intervals:
@@ -3641,6 +3641,9 @@ class CanvasAuthControlService:
                 text += f"\n{left} to {right}"
         else:
             text += "\nNo confirmed timed busy windows in this review."
+        if any(row['blocks_time'] and not reviewed_busy_intervals(dict(result, candidates=[row]))
+               for row in result['candidates']):
+            text += "\nSome busy events are outside this summary. Check the local review before scheduling."
         if len(text.encode('utf-8')) > 1024:
             return
         expires = time.monotonic() + 120

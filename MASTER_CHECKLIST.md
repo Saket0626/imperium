@@ -203,6 +203,8 @@ Messages now rechecks the route grant after the source check at the dispatch bou
 
 Calendar confirmation now rechecks the Messages grant after checking the source and before reserving a reply or calling the transport adapter. A synthetic pause during confirmation previously entered the adapter with an uncertain outcome. The regression now verifies refusal and zero adapter calls. Both Python runtimes passed 147 guarded Messages, Calendar, Gmail owner, release and Discord tests on 487 stable inputs.
 
+Messages Calendar replies now disclose when busy events are outside the timed-window summary and keep event titles local. An owned-channel regression reproduced the missing disclosure for an all-day event, then verified the revised draft. Both Python runtimes passed 140 guarded tests and 34 native builder and source release tests using disposable candidate hashes. Python 3.14 also passed 19 compiled Messages scenarios.
+
 The November 13 native package candidate inventory binds all 121 inputs to the retained baseline and private source snapshot ed8f0fb9d0fef55d3247f7049d2e12cd09a917bc. Each of the 22 changed inputs matched that snapshot byte for byte. Both Python runtimes passed 34 native builder and source release cases with the exact candidate hashes. Independent approval of those hashes, signed GUI and live iMessage remain open.
 
 A synthetic shutdown during the Messages opt-out lookup reproduced a stale authorization result. The worker now rechecks local shutdown and unrecorded opt-out before returning the grant. Both runtimes passed 109 guarded Messages, startup and Gmail owner tests on 487 stable inputs. Live acceptance remains open.

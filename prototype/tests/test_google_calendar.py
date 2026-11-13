@@ -345,6 +345,21 @@ class GoogleCalendarTests(unittest.TestCase):
                                               human_confirmed=True), {'status': 'duplicate'})
         self.assertEqual(len(submissions), 2)
 
+    def test_messages_calendar_reply_discloses_busy_events_outside_summary(self):
+        worker, _, _, _, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.payload['items'].append({
+            'id': 'all-day-fixture', 'summary': 'Private all-day event',
+            'start': {'date': '2030-03-10'}, 'end': {'date': '2030-03-11'},
+        })
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        read(token)
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        self.assertIn('Some busy events are outside this summary. Check the local review before scheduling.',
+                      draft['text'])
+        self.assertNotIn('Private all-day event', draft['text'])
+
     def test_calendar_reply_outcome_uses_only_its_verified_delivery_receipt(self):
         from imperium.messages_conversation import MessagesConversation, MessagesDelivery, MessagesEvent
 
