@@ -199,6 +199,8 @@ The current guarded full regression passed all 2,527 tests on both Python 3.14.7
 
 Reopening setup now disables old Workspace previews while the Discord check holds the native request slot. Messages Calendar reply preparation rechecks the route grant after checking the source, so a pause during that check prevents the review from opening. Synthetic tests reproduced both issues. Both Python runtimes passed 192 focused tests after the setup fix and 199 after the Messages fix. Python 3.14 passed 35 compiled Workspace and Discord scenarios and 19 compiled Messages professor scenarios. Live acceptance remains open.
 
+Messages now rechecks the route grant after the source check at the dispatch boundary. The Calendar regression reproduced an accepted reply when the route paused during that check, then verified refusal with no additional submission. Both Python versions passed 176 guarded cases and 19 compiled Messages scenarios. Python 3.14 passed 71 neighboring source release, Gmail and Discord cases.
+
 The November 13 native package candidate inventory binds all 121 inputs to the retained baseline and private source snapshot ed8f0fb9d0fef55d3247f7049d2e12cd09a917bc. Each of the 22 changed inputs matched that snapshot byte for byte. Both Python runtimes passed 34 native builder and source release cases with the exact candidate hashes. Independent approval of those hashes, signed GUI and live iMessage remain open.
 
 A synthetic shutdown during the Messages opt-out lookup reproduced a stale authorization result. The worker now rechecks local shutdown and unrecorded opt-out before returning the grant. Both runtimes passed 109 guarded Messages, startup and Gmail owner tests on 487 stable inputs. Live acceptance remains open.

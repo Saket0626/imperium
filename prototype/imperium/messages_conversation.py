@@ -500,10 +500,12 @@ class MessagesConversation:
                             ).rowcount
                             if reserved != 1:
                                 return False
-                        if (self._current_grant() != grant
-                                or (source_current is not None and source_current() is not True)):
+                        if ((source_current is not None and source_current() is not True)
+                                or self._current_grant() != grant):
                             db.rollback()
                             return False
+                elif source_current is not None and self._current_grant() != grant:
+                    return False
                 permitted = True
                 return True
 
