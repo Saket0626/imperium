@@ -632,6 +632,8 @@ class OwnedRuntime:
                     except ValueError:
                         pass  # Local cancellation remains effective if the publisher is unavailable.
                 if operation == 'discord-cancel':
+                    with self._lock:
+                        self._require_discord_owner(generation)
                     return {'phase': 'canceled'}
             origin, app = publisher['origin'], publisher['application_id']
             if operation == 'discord-begin':

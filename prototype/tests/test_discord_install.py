@@ -769,6 +769,19 @@ class DiscordOAuthTests(unittest.TestCase):
                                 runtime.discord_setup_request('discord-begin')
                         self.assertFalse(cancel_publisher_setup(origin, abandoned['receipt']))
                         runtime.start()
+                        runtime.discord_setup_request('discord-begin')
+
+                        def cancel_then_restart(*args):
+                            runtime.stop()
+                            runtime.start()
+                            return True
+
+                        with patch('imperium.discord_install.cancel_publisher_setup',
+                                   side_effect=cancel_then_restart):
+                            with self.assertRaises(ValueError):
+                                runtime.discord_setup_request('discord-cancel')
+                        self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                         {'phase': 'disconnected'})
                         before_restart = runtime.discord_setup_request('discord-begin')
                         old_state = parse_qs(urlsplit(before_restart['authorization_url']).query)['state']
                         runtime.stop()

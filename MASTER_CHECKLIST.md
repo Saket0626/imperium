@@ -181,6 +181,8 @@ A native Discord status-check failure without a terminal phase now preserves ret
 
 When the native Discord cancellation reply is lost, setup now reports that cancellation is unconfirmed and keeps check and cancel available. The synthetic regression reproduced generic failure copy, then verified a confirmed retry clears the controls. Both supported Python versions passed 121 guarded chat routing, startup, Discord and native web checks on 487 stable inputs.
 
+Discord cancellation now rechecks the owned runtime generation after the publisher request. A synthetic loopback TLS case reproduced an old cancellation reporting success after restart. The old request now refuses and the replacement starts disconnected. Both Python runtimes passed 87 guarded Discord, owned-runtime and chat routing tests on 487 stable inputs.
+
 The guarded full regression after the setup change passed 2,520 tests on each of Python 3.14.7 and 3.9.6, with zero failures, errors or skips and 487 stable source fingerprints. Native package tests used disposable in-memory hashes. The retained independent-review pin record still differs on 22 inputs. All 22 current input hashes matched private snapshot fd10930e78cf09f1b86496585861cb712e290ff8. Signed GUI and live iMessage acceptance remain open.
 
 The November 13 native package candidate inventory binds all 121 inputs to the retained baseline and private source snapshot ed8f0fb9d0fef55d3247f7049d2e12cd09a917bc. Each of the 22 changed inputs matched that snapshot byte for byte. Both Python runtimes passed 34 native builder and source release cases with the exact candidate hashes. Independent approval of those hashes, signed GUI and live iMessage remain open.
