@@ -33,7 +33,12 @@ class PDFChannelTests(unittest.TestCase):
   value=document(raw)
   if transform:transform(value)
   reply=raw_reply if raw_reply is not None else json.dumps(value).encode()
-  sock.setblocking(True);sock.sendall(struct.pack('>I',len(reply))+reply+extra)
+  sock.setblocking(True)
+  try:
+   sock.sendall(struct.pack('>I',len(reply))+reply+extra)
+  except OSError as error:
+   if not allow_refusal or error.errno not in (errno.ENOTCONN,errno.EPIPE):raise
+   return len(raw)
   if finish:
    try:sock.shutdown(socket.SHUT_WR)
    except OSError as error:
