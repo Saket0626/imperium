@@ -104,7 +104,9 @@ class DiscordInstallationEvidenceTests(unittest.TestCase):
             signature = run('pkeyutl', '-sign', '-inkey', str(key), '-rawin', '-in', str(data)).hex()
             session = DiscordInstallSession(application_id=app, command_id=command, public_key=public.hex(),
                                             openssl=openssl, clock=lambda: int(timestamp))
-            code = session.begin(user)['setup_code']
+            retired = session.begin(user)
+            current = session.begin(user)
+            code = current['setup_code']
             interaction = json.loads(body)
             interaction['data']['options'] = [{'name': 'setup_code', 'type': 3, 'value': code}]
             signed_body = json.dumps(interaction).encode()
@@ -145,6 +147,18 @@ class DiscordInstallationEvidenceTests(unittest.TestCase):
                 'type': 4, 'data': {'content': 'Discord installation verified.', 'flags': 64},
             }))
             self.assertEqual(post(signed_body, session_signature)[0], '400 Bad Request')
+
+            def redeem(receipt, **overrides):
+                return post(b'', '', PATH_INFO='/discord/install/receipt', CONTENT_LENGTH='0',
+                            HTTP_AUTHORIZATION='Bearer ' + receipt, **overrides)
+
+            self.assertEqual(redeem(retired['receipt']), ('404 Not Found', None))
+            self.assertEqual(redeem(current['receipt'], QUERY_STRING='unexpected'), ('404 Not Found', None))
+            self.assertEqual(redeem(current['receipt']), ('200 OK', {
+                'phase': 'installation-verified', 'application_id': app, 'user_id': user,
+            }))
+            self.assertEqual(redeem(current['receipt']), ('404 Not Found', None))
+
 
 
         options = dict(timestamp=timestamp, signature=signature, application_id=app,

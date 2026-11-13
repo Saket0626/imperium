@@ -1,5 +1,6 @@
 """WSGI application factory for the Discord OAuth publisher."""
 
+import json
 import os
 
 from imperium.discord_install import (
@@ -29,13 +30,28 @@ def create_app(environ=None, *, connect=None, interaction_session=None):
     publisher_app = DiscordSetupPublisher(connection, path)
     if interaction_session is None:
         return publisher_app
-    if path == '/discord/interactions':
+    if path in ('/discord/interactions', '/discord/install/receipt'):
         raise ValueError('Discord interaction and OAuth paths must differ')
     interaction_app = discord_interaction_receiver(interaction_session, application_id)
 
     def dispatch(request, start_response):
-        if request.get('PATH_INFO') == '/discord/interactions':
+        path = request.get('PATH_INFO')
+        if path == '/discord/interactions':
             return interaction_app(request, start_response)
+        if path == '/discord/install/receipt':
+            status, result = '404 Not Found', None
+            if (request.get('REQUEST_METHOD') == 'POST' and not request.get('QUERY_STRING')
+                    and request.get('CONTENT_LENGTH') in ('', '0', None)
+                    and not request.get('HTTP_TRANSFER_ENCODING')):
+                authorization = request.get('HTTP_AUTHORIZATION', '')
+                if authorization.startswith('Bearer '):
+                    result = interaction_session.redeem(authorization.removeprefix('Bearer '))
+                    if result is not None:
+                        status = '200 OK'
+            raw = json.dumps(result, separators=(',', ':')).encode('ascii')
+            start_response(status, [('Content-Type', 'application/json'),
+                                    ('Content-Length', str(len(raw))), ('Cache-Control', 'no-store')])
+            return [raw]
         return publisher_app(request, start_response)
 
     return dispatch

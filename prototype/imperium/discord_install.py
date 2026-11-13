@@ -174,18 +174,38 @@ class DiscordInstallSession:
         self._clock = clock
         self._lock = Lock()
         self._pending = None
+        self._verified = None
 
     def begin(self, expected_user_id):
         if not _snowflake(expected_user_id):
             raise ValueError('Discord setup account')
-        attempt = (secrets.token_urlsafe(18), expected_user_id, self._clock() + 300)
+        attempt = (secrets.token_urlsafe(18), expected_user_id, self._clock() + 300, secrets.token_urlsafe(32))
         with self._lock:
             self._pending = attempt
-        return {'setup_code': attempt[0], 'install_url': user_install_url(self._application_id)}
+            self._verified = None
+        return {'setup_code': attempt[0], 'install_url': user_install_url(self._application_id),
+                'receipt': attempt[3]}
 
     def cancel(self):
         with self._lock:
             self._pending = None
+            self._verified = None
+
+    def redeem(self, receipt):
+        if not _setup_token(receipt):
+            return None
+        with self._lock:
+            attempt = self._verified
+            if attempt is None:
+                return None
+            _, user, expires, expected = attempt
+            if self._clock() >= expires:
+                self._verified = None
+                return None
+            if not secrets.compare_digest(receipt, expected):
+                return None
+            self._verified = None
+            return {'phase': 'installation-verified', 'application_id': self._application_id, 'user_id': user}
 
     def matches_application(self, application_id):
         return application_id == self._application_id
@@ -216,7 +236,7 @@ class DiscordInstallSession:
             attempt = self._pending
         if attempt is None:
             return False
-        code, user, expires = attempt
+        code, user, expires, _ = attempt
         now = self._clock()
         if now >= expires or not verified_user_installation(
                 body, timestamp=timestamp, signature=signature, application_id=self._application_id,
@@ -227,6 +247,7 @@ class DiscordInstallSession:
             if self._pending is not attempt or self._clock() >= expires:
                 return False
             self._pending = None
+            self._verified = attempt
             return True
 
 
