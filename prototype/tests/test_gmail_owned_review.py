@@ -361,6 +361,12 @@ class OwnedReviewTests(unittest.TestCase):
         self.assertEqual(sum(call[0] == "gmail.googleapis.com" for call in self.google.calls), 0)
 
     def test_messages_reports_unknown_gmail_outcome_once_without_resending(self):
+        self.check_unknown_gmail_outcome(pause_after_dispatch=False)
+
+    def test_messages_stop_after_gmail_dispatch_suppresses_outcome_notice(self):
+        self.check_unknown_gmail_outcome(pause_after_dispatch=True)
+
+    def check_unknown_gmail_outcome(self, *, pause_after_dispatch):
         self.connect_gmail()
         route = MessagesRoute('assistant', 'thread', 'person')
         notices = []
@@ -387,6 +393,8 @@ class OwnedReviewTests(unittest.TestCase):
         connect = self.google.auth._connect
 
         def lose_response():
+            if pause_after_dispatch:
+                self.assertEqual(worker.receive(MessagesEvent(route, 'stop', 'STOP')), 'opted-out')
             raise TimeoutError('synthetic response lost after dispatch')
 
         def no_receipt(host, *, timeout):
@@ -399,10 +407,16 @@ class OwnedReviewTests(unittest.TestCase):
             review = self.channel.request('gmail-review', **fields)
             self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
                              {'status': 'outcome-unknown'})
-            self.assertEqual(self.channel.request('gmail-recorded-outcome', **fields),
-                             {'status': 'outcome-unknown'})
+            if pause_after_dispatch:
+                self.assertEqual(self.channel.request('messages-professor-check',
+                                 messages_origin=claim['messages_origin']), {'current': False})
+            else:
+                self.assertEqual(self.channel.request('gmail-recorded-outcome', **fields),
+                                 {'status': 'outcome-unknown'})
         self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)
-        self.assertEqual(notices, [(route, 'The Gmail outcome is uncertain. Check Sent before trying again.')])
+        expected = [] if pause_after_dispatch else [
+            (route, 'The Gmail outcome is uncertain. Check Sent before trying again.')]
+        self.assertEqual(notices, expected)
 
     def test_sms_origin_unknown_outcome_is_read_only_after_controller_restart(self):
         import json
