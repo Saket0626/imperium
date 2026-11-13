@@ -392,6 +392,21 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(canvas_denied['result']['phase'], 'declined')
                 self.assertEqual(auth(13, 'workspace-status')['result']['phase'], 'awaiting-consent')
                 self.assertEqual(send({'id': 14, 'command': 'stop'})['status']['phase'], 'stopped')
+                restarted = send({'id': 15, 'command': 'start'})
+                self.assertTrue(restarted['ok'], restarted)
+                stale = auth(16, 'workspace-status')
+                self.assertFalse(stale['ok'], stale)
+                context = send({'id': 17, 'command': 'canvas-auth', 'op': 'context',
+                                'profile': 'owned-canvas-auth-request-v1'}, b'@cvauth ')
+                self.assertTrue(context['ok'], context)
+                self.assertNotEqual(context['result']['owner_generation'], owner)
+                owner = context['result']['owner_generation']
+                workspace = auth(18, 'workspace-status')
+                self.assertTrue(workspace['ok'], workspace)
+                self.assertEqual(workspace['result']['phase'], 'disconnected')
+                self.assertEqual(workspace['result']['requested_purposes'], ['gmail-inbox'])
+                self.assertEqual(workspace['result']['granted_purposes'], [])
+                self.assertEqual(send({'id': 19, 'command': 'stop'})['status']['phase'], 'stopped')
                 controller.stdin.close()
                 self.assertEqual(controller.wait(timeout=10), 0)
             finally:
