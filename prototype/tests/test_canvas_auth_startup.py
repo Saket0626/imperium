@@ -550,10 +550,27 @@ class StartupTests(unittest.TestCase):
         with patch.object(app.auth_control._auth, 'snapshot', return_value={'phase': 'connected'}):
             claim = channel.request('messages-professor-claim', human_confirmed=True)
         self.assertEqual(claim['text'], event.text)
-        self.assertEqual(channel.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
-        self.assertEqual(channel.request('messages-professor-check', messages_origin=claim['messages_origin']),
-                         {'current': False})
+        origin = claim['messages_origin']
+        self.assertTrue(worker.professor_origin_current(origin))
         app.close()
+        self.assertFalse(worker.professor_origin_current(origin))
+        self.assertEqual(worker.publish_professor_outcome(origin, 'gmail-accepted'), 'refused')
+
+        other_route = MessagesRoute(route.assistant, 'replacement-thread', route.participant)
+        candidate = MessagesEvent(other_route, event.identifier, event.text)
+        replacement = MessagesConversation(
+            state / 'messages.sqlite', other_route, None,
+            verify={'verified': candidate}.get, authorized=lambda _: 'grant',
+            submit=lambda _route, _grant, _identifier, _text, authorize: authorize(),
+        )
+        self.addCleanup(replacement.close)
+        self.assertEqual(replacement.receive('verified'), 'accepted')
+        fresh = replacement.claim_pending_professor_review()
+        self.assertEqual(fresh.event, candidate)
+        self.assertFalse(replacement.professor_origin_current(origin))
+        self.assertTrue(fresh.source_current())
+        self.assertFalse(worker.professor_origin_current(origin))
+
         self.assertEqual(worker.receive('verified'), 'refused')
         self.assertFalse(worker.bound_to(route, state))
 
