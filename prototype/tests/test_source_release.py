@@ -209,6 +209,15 @@ class ReleaseTests(unittest.TestCase):
                                    '--canvas-institution', 'other-school'), (2, ['canvas']))
         self.assertEqual(preflight(release, digest, '--require-provider', 'canvas',
                                    '--canvas-institution', 'example-school'), (2, ['canvas']))
+        restricted_release = self.root / 'canvas-without-course-list'
+        restricted = catalog.replace(b'url:GET|/api/v1/courses"', b'url:GET|/api/v1/courses/:id"')
+        source_release.build_source_release(restricted_release, self.config, ORIGIN, self.key,
+                                            canvas_catalog=restricted)
+        restricted_pin = hashlib.sha256((restricted_release / 'release.json').read_bytes()).hexdigest()
+        self.assertEqual(inspect_release(restricted_release, restricted_pin)['canvas'],
+                         'missing-course-read-scope')
+        self.assertEqual(preflight(restricted_release, restricted_pin, '--require-provider', 'canvas',
+                                   '--canvas-institution', 'example-school'), (2, ['canvas']))
         self.assertNotIn(app, repr(configured))
         self.assertFalse(self.config.exists())
         with self.assertRaises((RuntimeFault, ValueError)):

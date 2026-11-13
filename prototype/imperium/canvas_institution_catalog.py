@@ -88,7 +88,10 @@ class InstitutionCatalog:
         if len(json.dumps(self.choices(), ensure_ascii=True)) > 6400:
             raise ValueError('institution catalog presentation size')
 
-    def supports_scope(self, scope):
+    def supports_scope(self, scope, *, institution_key=None):
+        if institution_key is not None:
+            entry = self._entries.get(institution_key)
+            return entry is not None and scope in entry.client.scopes
         return any(scope in entry.client.scopes for entry in self._ordered)
 
     def required_callback_hosts(self):

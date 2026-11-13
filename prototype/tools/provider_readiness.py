@@ -29,13 +29,18 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
     if canvas_client and canvas_catalog:
         raise ValueError('Conflicting Canvas publisher configuration')
     discord = _release_discord_oauth_publisher(release, record_sha)
-    canvas = 'school-selection-required' if canvas_catalog else (
-        'configured' if canvas_client else 'missing-institution-configuration')
-    if canvas_institution is not None:
-        if canvas_catalog and any(choice['key'] == canvas_institution for choice in canvas_catalog.choices()):
-            canvas = 'school-selection-required'
-        else:
-            canvas = 'missing-requested-institution'
+    course_scope = 'url:GET|/api/v1/courses'
+    if canvas_institution is not None and not (
+            canvas_catalog and any(choice['key'] == canvas_institution for choice in canvas_catalog.choices())):
+        canvas = 'missing-requested-institution'
+    elif canvas_catalog:
+        canvas = ('school-selection-required'
+                  if canvas_catalog.supports_scope(course_scope, institution_key=canvas_institution)
+                  else 'missing-course-read-scope')
+    elif canvas_client:
+        canvas = 'configured' if course_scope in canvas_client.scopes else 'missing-course-read-scope'
+    else:
+        canvas = 'missing-institution-configuration'
     return {
         'profile': 'provider-release-configuration-v1',
         'canvas': canvas,
