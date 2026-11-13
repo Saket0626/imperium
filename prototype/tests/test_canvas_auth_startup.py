@@ -524,7 +524,10 @@ from imperium.canvas_connection_setup import CanvasPublicClient
 from imperium.canvas_read_process import CanvasTokenProcessTransport
 route = MessagesRoute({route.assistant!r}, {route.conversation!r}, {route.participant!r})
 proof = object()
-inbound = MessagesEvent(route, 'professor-request', 'Email my professor.')
+inbound = MessagesEvent(route, 'professor-request', 'Email my professor.', grant='synthetic-grant')
+stale_proof = object()
+stale = MessagesEvent(route, 'retired-request', 'Email my professor.', grant='retired-grant')
+verified_events = {{proof: inbound, stale_proof: stale}}
 
 def factory(state, runtime):
     receipts = {{}}
@@ -537,7 +540,7 @@ def factory(state, runtime):
         return True
 
     worker = MessagesConversation(state / 'messages.sqlite', route, runtime,
-                                  verify=lambda value: inbound if value is proof else None,
+                                  verify=verified_events.get,
                                   authorized=lambda _: 'synthetic-grant', submit=submit,
                                   verify_delivery=receipts.get)
     return worker
@@ -545,6 +548,9 @@ def factory(state, runtime):
 def attach(worker):
     if options:
         assert worker.receive(inbound) == 'refused'
+        refused = worker.receive_from_transport(stale_proof)
+        assert refused.disposition == 'refused' and not refused.retry_later
+        assert worker.claim_pending_professor_review() is None
         assert worker.receive_from_transport(proof).disposition == 'accepted'
         assert worker.receive_from_transport(proof).disposition == 'duplicate-accepted'
         claim = worker.claim_pending_professor_review()
