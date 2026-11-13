@@ -89,6 +89,8 @@ class ReleaseTests(unittest.TestCase):
                     self.assertIn('href="https://discord.com/oauth2/authorize?client_id='
                                   + application_id + '&amp;integration_type=1&amp;scope=applications.commands"', page)
                     self.assertIn('<section  aria-labelledby="setup-discord-heading">', page)
+                    self.assertIn('<p id="setup-discord-scope" hidden>Sign in to approve VANCE on Discord.', page)
+                    self.assertNotIn('__IMPERIUM_DISCORD_OAUTH_HIDDEN__', page)
                 finally:
                     connection.close()
             finally:
@@ -661,6 +663,8 @@ class ReleaseTests(unittest.TestCase):
                     self.assertTrue(b'name="imperium-canvas-instructor" content=""' in page)
                     self.assertIn(b'id="setup-workspace-connect"', page)
                     self.assertIn(b'<button  type="button" id="setup-discord-connect">', page)
+                    self.assertIn(b'<p id="setup-discord-scope" hidden>Sign in to approve VANCE on Discord.', page)
+                    self.assertNotIn(b'__IMPERIUM_DISCORD_OAUTH_HIDDEN__', page)
                 discord = send({'id': 2, 'command': 'canvas-auth', 'op': 'discord-check',
                                 'profile': 'owned-canvas-auth-request-v1'}, b'@cvauth ')
                 self.assertTrue(discord['ok'], discord)

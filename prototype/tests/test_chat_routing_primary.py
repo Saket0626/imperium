@@ -338,12 +338,16 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify({
    configured:configured.get("setup-account-scope").textContent,
    browserButtonHidden:browser.get("setup-discord-connect").hidden === true,
+   browserScopeHidden:browser.get("setup-discord-scope").hidden === true,
+   configuredScopeVisible:configured.get("setup-discord-scope").hidden === false,
    unavailable:unavailable.get("setup-account-scope").textContent,
  }));
 """)
         self.assertIn('Choose which sources to set up', result['configured'])
         self.assertIn('No account connections', result['unavailable'])
         self.assertTrue(result['browserButtonHidden'])
+        self.assertTrue(result['browserScopeHidden'])
+        self.assertTrue(result['configuredScopeVisible'])
 
     def test_discord_only_setup_guidance_focuses_connect_without_authorizing(self):
         result = self.run_script(r"""
@@ -520,7 +524,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify({calls,status:p.get("setup-discord-status").textContent}));
 """)
         self.assertEqual(result['calls'], ['begin', 'check'])
-        self.assertEqual(result['status'], 'Discord account authorization verified.')
+        self.assertEqual(result['status'], 'Discord approved this setup. VANCE has no ongoing Discord access.')
 
     def test_discord_setup_can_recheck_pending_authorization(self):
         result = self.run_script(r"""
@@ -540,7 +544,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['begin', 'check', 'check'])
         self.assertTrue(result['pending'])
         self.assertTrue(result['hidden'])
-        self.assertEqual(result['status'], 'Discord account authorization verified.')
+        self.assertEqual(result['status'], 'Discord approved this setup. VANCE has no ongoing Discord access.')
 
     def test_discord_cancel_retires_pending_check(self):
         result = self.run_script(r"""
@@ -622,7 +626,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify({calls,status:p.get("setup-discord-status").textContent}));
 """)
         self.assertEqual(result['calls'], ['begin', 'check'])
-        self.assertEqual(result['status'], 'Discord account authorization verified.')
+        self.assertEqual(result['status'], 'Discord approved this setup. VANCE has no ongoing Discord access.')
 
     def test_discord_result_completed_while_closed_is_shown_once(self):
         result = self.run_script(r"""
@@ -645,7 +649,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify({calls,first,second:feedback.textContent}));
 """)
         self.assertEqual(result['calls'], ['begin', 'check'])
-        self.assertIn('was verified during the previous setup attempt', result['first'])
+        self.assertIn('approved the previous setup attempt', result['first'])
         self.assertEqual(result['second'], '')
 
     def test_discord_terminal_check_retires_pending_controls_and_allows_reconnect(self):
@@ -695,7 +699,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['recoverable'])
         self.assertIn('Choose Check Discord authorization to retry', result['retryMessage'])
         self.assertTrue(result['retired'])
-        self.assertEqual(result['status'], 'Discord account authorization verified.')
+        self.assertEqual(result['status'], 'Discord approved this setup. VANCE has no ongoing Discord access.')
 
     def test_discord_replacing_pending_setup_hides_retired_controls_immediately(self):
         result = self.run_script(r"""
@@ -735,7 +739,7 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertTrue(result['retryVisible'])
         self.assertEqual(result['calls'], ['begin', 'check', 'check'])
-        self.assertEqual(result['status'], 'Discord account authorization verified.')
+        self.assertEqual(result['status'], 'Discord approved this setup. VANCE has no ongoing Discord access.')
 
     def test_discord_cancel_failure_reports_uncertainty_and_allows_retry(self):
         result = self.run_script(r"""

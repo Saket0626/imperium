@@ -1194,6 +1194,7 @@ const canSetUpDiscord = hasNativeAccountSetup &&
   document.querySelector('meta[name="imperium-discord-oauth"]')?.content === "available";
 const discordConnectButton = document.querySelector("#setup-discord-connect");
 discordConnectButton.hidden = !canSetUpDiscord;
+document.querySelector("#setup-discord-scope").hidden = !canSetUpDiscord;
 if (canSetUpDiscord) {
   const button = discordConnectButton;
   const check = document.querySelector("#setup-discord-check");
@@ -1236,7 +1237,7 @@ if (canSetUpDiscord) {
       else if (pendingGeneration !== null) feedback.textContent = action === "begin" ?
         "Finish Discord authorization in your browser." :
         "Discord authorization is still pending. Finish in your browser, then check again.";
-      else if (result?.phase === "authorized") feedback.textContent = "Discord account authorization verified.";
+      else if (result?.phase === "authorized") feedback.textContent = "Discord approved this setup. VANCE has no ongoing Discord access.";
       else if (result?.phase === "canceled") feedback.textContent = "Discord setup canceled on this Mac.";
       else if (result?.phase === "failed") feedback.textContent = "Discord authorization could not be verified. Choose Connect Discord to try again.";
       else if (result?.phase === "declined") feedback.textContent = "Discord authorization was declined. Choose Connect Discord to try again.";
@@ -1269,7 +1270,7 @@ if (canSetUpDiscord) {
     }
     if (unseenAuthorization) {
       unseenAuthorization = false;
-      feedback.textContent = "Discord authorization was verified during the previous setup attempt.";
+      feedback.textContent = "Discord approved the previous setup attempt. VANCE has no ongoing Discord access.";
     }
     if (pendingGeneration === null) return;
     pendingGeneration = accountSetupGeneration;
