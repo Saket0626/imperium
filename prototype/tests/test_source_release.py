@@ -213,6 +213,10 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(json.loads(run.stdout)['canvas_callback_hosts_missing_exact_entitlement_entries'],
                                  missing)
 
+        self.assertEqual(preflight(release, digest, '--require-provider', 'gmail_inbox',
+                                   '--require-provider', 'canvas', '--canvas-entitlements',
+                                   str(entitlements)), (0, []))
+
         for malformed in (b'<plist><dict></plist>', b'x' * 65537):
             entitlements.write_bytes(malformed)
             run = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=10)
@@ -276,6 +280,17 @@ class ReleaseTests(unittest.TestCase):
             cwd=BASE, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)['canvas_callback_hosts_missing_exact_entitlement_entries'], [])
+
+        combined = subprocess.run(
+            [sys.executable, '-m', 'tools.provider_readiness', str(catalog_release), catalog_pin,
+             '--require-provider', 'canvas', '--require-provider', 'canvas_instructor',
+             '--canvas-institution', 'example-school', '--canvas-entitlements', str(entitlements)],
+            cwd=BASE, capture_output=True, text=True, timeout=10)
+        self.assertEqual(combined.returncode, 2, combined.stderr)
+        combined_report = json.loads(combined.stdout)
+        self.assertEqual(combined_report['pilot_missing'], ['canvas_instructor'])
+        self.assertEqual(combined_report['canvas_callback_hosts_missing_exact_entitlement_entries'],
+                         ['publisher.example.test'])
 
         self.assertEqual(inspect_release(catalog_release, catalog_pin, canvas_institution='example-school')
                          ['canvas_https_callback_hosts'], ['publisher.example.test'])

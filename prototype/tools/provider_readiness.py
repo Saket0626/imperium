@@ -138,9 +138,12 @@ def main():
             parser.error('--canvas-entitlements requires a Canvas preflight')
     try:
         report = inspect_release(args.release, args.record_sha, canvas_institution=args.canvas_institution)
-        if args.canvas_entitlements is not None and not pilot_missing(report, canvas_checks):
-            field = 'canvas_https_callback_hosts' if 'canvas' in canvas_checks else 'canvas_instructor_https_callback_hosts'
-            hosts = report[field]
+        hosts = []
+        if 'canvas' in canvas_checks and not pilot_missing(report, ('canvas',)):
+            hosts = report['canvas_https_callback_hosts']
+        elif 'canvas_instructor' in canvas_checks:
+            hosts = report['canvas_instructor_https_callback_hosts']
+        if args.canvas_entitlements is not None and hosts:
             descriptor = os.open(args.canvas_entitlements, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(descriptor, 'rb') as source:
                 if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
