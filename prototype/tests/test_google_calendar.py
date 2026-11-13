@@ -151,9 +151,9 @@ class GoogleCalendarTests(unittest.TestCase):
         app.close()
         self.assertFalse((root / 'config' / 'connection.json').exists())
 
-    def test_messages_calendar_uses_current_workspace_grant(self):
+    def connect_workspace_calendar(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization
-        worker, _, submissions, _, _ = self.messages_calendar_fixture(connect_calendar=False)
+
         self.server._calendar = None
         workspace = GoogleWorkspaceAuthorization(CLIENT, purposes=('calendar-read',), connect=self.connect)
         self.addCleanup(workspace.disconnect)
@@ -165,9 +165,14 @@ class GoogleCalendarTests(unittest.TestCase):
             dict(state=query['state'][0], code='synthetic')), generation=begin['generation'])
         status = self.channel.request('calendar-status')
         self.assertEqual(status['phase'], 'connected')
+        return status['generation']
+
+    def test_messages_calendar_uses_current_workspace_grant(self):
+        worker, _, submissions, _, _ = self.messages_calendar_fixture(connect_calendar=False)
+        generation = self.connect_workspace_calendar()
         self.assertEqual(worker.receive('start'), 'accepted')
         token = worker.pending_calendar_request()['token']
-        read = dict(generation=status['generation'], start=START, end=END, human_confirmed=True)
+        read = dict(generation=generation, start=START, end=END, human_confirmed=True)
         with self.assertRaises(CanvasControlFault):
             self.channel.request('calendar-read-primary', **read)
         with self.assertRaises(CanvasControlFault):
@@ -179,7 +184,7 @@ class GoogleCalendarTests(unittest.TestCase):
                                       messages_calendar_token=token, messages_calendar_zone='America/Chicago')
         self.assertTrue(result['messages_reply_available'])
         draft = self.channel.request('messages-calendar-draft', token=token)
-        self.channel.request('workspace-disconnect', generation=status['generation'], human_confirmed=True)
+        self.channel.request('workspace-disconnect', generation=generation, human_confirmed=True)
         self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
                                               human_confirmed=True), {'status': 'refused'})
         self.assertEqual(len(submissions), 1)
@@ -563,6 +568,12 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(len(submissions), 2)
 
     def test_calendar_reply_native_sheet_routes_exact_text_and_refuses_revocation(self):
+        self.check_calendar_reply_native_sheet()
+
+    def test_workspace_calendar_reply_native_sheet_refuses_disconnected_source(self):
+        self.check_calendar_reply_native_sheet(workspace=True)
+
+    def check_calendar_reply_native_sheet(self, *, workspace=False):
         import json
         from pathlib import Path
         import subprocess
@@ -578,7 +589,17 @@ class GoogleCalendarTests(unittest.TestCase):
         from imperium.messages_conversation import MessagesDelivery
 
         receipts = {}
-        worker, route, submissions, _, read = self.messages_calendar_fixture(receipts)
+        worker, route, submissions, _, read = self.messages_calendar_fixture(
+            receipts, connect_calendar=not workspace)
+        if workspace:
+            generation = self.connect_workspace_calendar()
+
+            def read(token):
+                return self.channel.request('calendar-read-primary', generation=generation,
+                                            human_confirmed=True, start=START, end=END,
+                                            messages_calendar_token=token,
+                                            messages_calendar_zone='America/Chicago')
+
         del self.payload['nextPageToken']
         self.assertEqual(worker.receive('start'), 'accepted')
         token = worker.pending_calendar_request()['token']
@@ -645,7 +666,11 @@ class GoogleCalendarTests(unittest.TestCase):
                     self.assertNotIn(draft['result']['token'], sheet['details'])
                     before = len(submissions)
                     if mode == 'revoked':
-                        self.assertEqual(worker.receive('stop'), 'opted-out')
+                        if workspace:
+                            self.channel.request('workspace-disconnect', generation=generation,
+                                                 human_confirmed=True)
+                        else:
+                            self.assertEqual(worker.receive('stop'), 'opted-out')
                     rows = step(response=1 if mode == 'canceled' else 2)
                     reply = apply_control(rows, fixture, 'messages-calendar-confirm')
                     view, = event(step(packet=reply), 'page')

@@ -209,6 +209,8 @@ A complete Calendar read with 30 confirmed busy intervals previously produced no
 
 Messages Calendar review now supports a Workspace Calendar grant. Synthetic startup, renderer and private control checks verify that Gmail-only setup does not advertise the feature, reads without the exact Messages request are refused, and disconnect prevents a prepared reply from being sent. Both Python runtimes passed 222 guarded tests on 487 stable inputs. Python 3.14 passed 19 compiled Messages scenarios after the runtime change.
 
+The compiled native Calendar reply check now covers the Workspace account path. With a synthetic Calendar grant, the exact approved reply reaches the bound Messages route once, cancel submits nothing, and disconnect before confirmation refuses the reply. Native package review and live delivery remain open.
+
 Both runtimes passed 34 native builder and source release tests using disposable hashes for the bounded Calendar summary. The local package candidate matches the changed runtime file in private snapshot a868ba21fc8a6b4f6d55c794ac344d304e649176. Independent review remains open.
 
 The November 13 native package candidate inventory binds all 121 inputs to the retained baseline and private source snapshot ed8f0fb9d0fef55d3247f7049d2e12cd09a917bc. Each of the 22 changed inputs matched that snapshot byte for byte. Both Python runtimes passed 34 native builder and source release cases with the exact candidate hashes. Independent approval of those hashes, signed GUI and live iMessage remain open.
