@@ -2514,6 +2514,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     alert.messageText=disconnect?@"Disconnect Canvas locally?":@"Sign in to Canvas?";
     alert.informativeText=disconnect?@"This clears this running connection. It does not revoke access at Canvas or delete previously retained data.":
         [NSString stringWithFormat:@"%@\n\nRequested access:\n%@\n\nSign-in keeps credentials in memory for this running session. It does not authorize Imperium to read course data, learn from it, or act on your behalf.",self.canvasPublisher[@"origin"],[self.canvasPublisher[@"scopes"] componentsJoinedByString:@"\n"]];
+    if (!disconnect && ![self.canvasPublisher[@"scopes"] containsObject:@"url:GET|/api/v1/courses"]) {
+        alert.informativeText = [alert.informativeText stringByAppendingString:
+            @"\n\nThis school's configuration does not include permission to list courses."];
+    }
     [alert addButtonWithTitle:disconnect?@"Disconnect locally":@"Continue to Canvas"];
     [alert addButtonWithTitle:@"Cancel"];
 #ifdef CANVAS_SIGNED_STORAGE
