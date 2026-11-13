@@ -199,6 +199,9 @@ are checked separately. Exit 0 confirms configuration and matching entitlement
 entries. For a Discord pilot that uses the signed command, also pass
 `--require-provider discord_signed_installation`. That check verifies the
 reviewed release setting. Live authorization still requires the provider flow.
+If preflight reports `missing-selected-institution`, run it again with the
+exact school key from the reviewed catalog. The callback entitlement check
+can then identify the host that belongs to that school.
 Exit 2 reports missing configuration or entitlement coverage, and exit 1
 means the inspection refused its inputs. Live account consent and the first
 approved reads still require separate verification.

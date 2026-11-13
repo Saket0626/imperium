@@ -159,6 +159,7 @@ def main():
                 if report[provider] == 'school-selection-required':
                     report[provider] = 'missing-selected-institution'
                     report[f'{provider}_https_callback_hosts'] = []
+            report['canvas_https_callback_requires_app_association'] = bool(report['canvas_https_callback_hosts'])
         hosts = []
         if 'canvas' in canvas_checks and not pilot_missing(report, ('canvas',)):
             hosts = report['canvas_https_callback_hosts']

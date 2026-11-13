@@ -589,8 +589,12 @@ class ReleaseTests(unittest.TestCase):
                          '--canvas-entitlements', str(entitlements), '--require-canvas-entitlements'],
                         cwd=BASE, capture_output=True, text=True, timeout=10)
                     self.assertEqual(no_school.returncode, 2, no_school.stderr)
-                    self.assertEqual(json.loads(no_school.stdout)['canvas'], 'missing-selected-institution')
-                    self.assertEqual(json.loads(no_school.stdout)['pilot_missing'], ['canvas'])
+                    report = json.loads(no_school.stdout)
+                    self.assertEqual(report['canvas'], 'missing-selected-institution')
+                    self.assertEqual(report['pilot_missing'], ['canvas'])
+                    self.assertEqual(report['canvas_https_callback_hosts'], [])
+                    self.assertFalse(report['canvas_https_callback_requires_app_association'])
+                    self.assertEqual(report['canvas_callback_entitlement_check'], 'no-configured-callback-hosts')
                 if configured:
                     no_school = subprocess.run(
                         [sys.executable, '-m', 'tools.provider_readiness', str(release), pin,
