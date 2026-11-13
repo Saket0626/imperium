@@ -432,6 +432,19 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual(unchecked.returncode, 0, unchecked.stderr)
                     self.assertEqual(json.loads(unchecked.stdout)['canvas_callback_entitlement_check'],
                                      'export-not-supplied')
+                    required = subprocess.run(
+                        [*command[:-2], '--require-canvas-entitlements'],
+                        cwd=BASE, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(required.returncode, 2, required.stderr)
+                    self.assertEqual(json.loads(required.stdout)['canvas_callback_entitlement_check'],
+                                     'export-not-supplied')
+                    entitlements.write_bytes(plistlib.dumps({
+                        'com.apple.developer.associated-domains': ['applinks:pilot-school.example.test'],
+                    }))
+                    matched = subprocess.run(
+                        [*command, '--require-canvas-entitlements'],
+                        cwd=BASE, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(matched.returncode, 0, matched.stderr)
                     self.assertEqual(report['pilot_missing'], [])
                     self.assertEqual(report['canvas_callback_hosts_missing_exact_entitlement_entries'],
                                      ['pilot-school.example.test'])

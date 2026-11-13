@@ -30,14 +30,15 @@ Build the source release in a fresh absolute directory and record its independen
 python3 -m tools.provider_readiness "$RELEASE_DIR" "$REVIEWED_RELEASE_SHA256" --require-provider gmail_inbox
 ```
 
-Use `--require-provider canvas` or `--require-provider discord` for those pilots. For professor email, require both `canvas_instructor` and `gmail_send`. Canvas instructor preflight requires course listing, course details, teacher enrollments and teacher users for the same school. Use `--require-provider calendar` or `--require-provider gmail_send` to inspect those Google purposes individually. For Canvas, an exit 0 with `canvas_callback_entitlement_check: export-not-supplied` verifies configuration only. A `matched-export` result verifies the entries in the supplied export. A passing Gmail send preflight establishes configuration only. Sending still requires the connected sender and approval of the exact message. Canvas catalog releases also accept `--canvas-institution` with the reviewed school key. Exit 0 verifies the selected release configuration. Exit 2 identifies missing configuration. Exit 1 indicates the release could not be verified.
+Use `--require-provider canvas` or `--require-provider discord` for those pilots. For professor email, require both `canvas_instructor` and `gmail_send`. Canvas instructor preflight requires course listing, course details, teacher enrollments and teacher users for the same school. Use `--require-provider calendar` or `--require-provider gmail_send` to inspect those Google purposes individually. For Canvas, an exit 0 with `canvas_callback_entitlement_check: export-not-supplied` verifies configuration only. A `matched-export` result verifies the entries in the supplied export. Add `--require-canvas-entitlements` to make a missing or unmatched export fail the preflight. A passing Gmail send preflight establishes configuration only. Sending still requires the connected sender and approval of the exact message. Canvas catalog releases also accept `--canvas-institution` with the reviewed school key. Exit 0 verifies the selected release configuration. Exit 2 identifies missing configuration. Exit 1 indicates the release could not be verified.
 
 For a combined Gmail inbox, Canvas course-list, and Discord installation pilot, check all three against the same release:
 
 ```sh
 python3 -m tools.provider_readiness "$RELEASE_DIR" "$REVIEWED_RELEASE_SHA256" \
   --require-provider gmail_inbox --require-provider canvas --require-provider discord \
-  --canvas-institution "$CANVAS_SCHOOL_KEY" --canvas-entitlements "$ENTITLEMENTS_PLIST"
+  --canvas-institution "$CANVAS_SCHOOL_KEY" --require-canvas-entitlements \
+  --canvas-entitlements "$ENTITLEMENTS_PLIST"
 ```
 
 After preflight, use the signed app's Connect buttons and approve each provider's consent screen. Verify the displayed account and one explicitly approved inbox header preview and course-list preview. To exercise Canvas with only the course-list scope, ask “Open Canvas course” followed by a known course code. Approve the course lookup and verify the one-page results. Stop before choosing a result to open in Chrome. For Discord, confirm the OAuth result for the intended test user. Record a signed user-install interaction separately when the installation verification route is configured. Record the three outcomes separately without copying provider data into the test log.

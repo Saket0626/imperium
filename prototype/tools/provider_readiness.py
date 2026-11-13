@@ -129,6 +129,8 @@ def main():
                         help='Require a specific institution key in the reviewed Canvas catalog')
     parser.add_argument('--canvas-entitlements', type=Path,
                         help='Compare exact Canvas callback hosts against an exported entitlement plist')
+    parser.add_argument('--require-canvas-entitlements', action='store_true',
+                        help='Require a matching entitlement export for the selected Canvas pilot')
     args = parser.parse_args()
     canvas_checks = ('canvas',) if args.require_pilot else tuple(
         provider for provider in (args.require_provider or ()) if provider in ('canvas', 'canvas_instructor'))
@@ -137,6 +139,8 @@ def main():
             parser.error('--canvas-institution requires a Canvas preflight')
         if args.canvas_entitlements is not None:
             parser.error('--canvas-entitlements requires a Canvas preflight')
+        if args.require_canvas_entitlements:
+            parser.error('--require-canvas-entitlements requires a Canvas preflight')
     try:
         report = inspect_release(args.release, args.record_sha, canvas_institution=args.canvas_institution)
         hosts = []
@@ -170,6 +174,8 @@ def main():
         report['pilot_missing'] = pilot_missing(report, args.require_provider)
     print(json.dumps(report, indent=2))
     missing = report.get('pilot_missing') or report.get('canvas_callback_hosts_missing_exact_entitlement_entries')
+    if args.require_canvas_entitlements and report['canvas_callback_entitlement_check'] != 'matched-export':
+        return 2
     return 2 if missing else 0
 
 
