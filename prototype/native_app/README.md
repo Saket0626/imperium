@@ -32,15 +32,15 @@ python3 -m tools.provider_readiness "$RELEASE_DIR" "$REVIEWED_RELEASE_SHA256" --
 
 Use `--require-provider canvas` or `--require-provider discord` for those pilots. For professor email, require both `canvas_instructor` and `gmail_send`. Canvas instructor preflight requires course listing, course details, teacher enrollments and teacher users for the same school. Use `--require-provider calendar` or `--require-provider gmail_send` to inspect those Google purposes individually. A passing Gmail send preflight establishes configuration only. Sending still requires the connected sender and approval of the exact message. Canvas catalog releases also accept `--canvas-institution` with the reviewed school key. Exit 0 verifies the selected release configuration. Exit 2 identifies missing configuration. Exit 1 indicates the release could not be verified.
 
-For a combined Gmail inbox and Canvas course-list pilot, check both in one run:
+For a combined Gmail inbox, Canvas course-list, and Discord installation pilot, check all three against the same release:
 
 ```sh
 python3 -m tools.provider_readiness "$RELEASE_DIR" "$REVIEWED_RELEASE_SHA256" \
-  --require-provider gmail_inbox --require-provider canvas \
+  --require-provider gmail_inbox --require-provider canvas --require-provider discord \
   --canvas-institution "$CANVAS_SCHOOL_KEY" --canvas-entitlements "$ENTITLEMENTS_PLIST"
 ```
 
-After preflight, use the signed app's Connect buttons and approve each provider's consent screen. Verify the displayed account and one explicitly approved inbox header preview and course-list preview. Record the outcomes without copying provider data into the test log.
+After preflight, use the signed app's Connect buttons and approve each provider's consent screen. Verify the displayed account and one explicitly approved inbox header preview and course-list preview. For Discord, confirm that the app shows the completed installation for the intended test user. Record the three outcomes separately without copying provider data into the test log.
 
 For Canvas, verify that the registered HTTPS callback host is associated with the signed app. The preflight reports this requirement from the release configuration. The disposable builder does not establish the association. For a static comparison, add `--canvas-entitlements /absolute/path/to/exported.plist` to Canvas preflight. It reports missing exact host entries. Verify the export provenance and server-side association separately. [Apple HTTPS authentication callbacks](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/callback/https(host:path:))
 
