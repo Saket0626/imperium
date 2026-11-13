@@ -1345,8 +1345,9 @@ if (canSetUpWorkspace) {
     else return runWorkspaceAction(0);
   };
   refreshWorkspaceOnFocus = async () => {
-    if (awaitingReturn && !accountSetup.hidden && !buttons[0].disabled)
-      await runWorkspaceAction(0);
+    if (!awaitingReturn || accountSetup.hidden) return;
+    if (workspaceBusy) pendingSetupRefresh = accountSetupGeneration;
+    else await runWorkspaceAction(0);
   };
   async function runWorkspaceAction(index) {
     const button = buttons[index];

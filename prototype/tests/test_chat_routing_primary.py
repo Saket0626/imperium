@@ -1230,6 +1230,37 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['connect', 'status'])
         self.assertIn('Connected as reader@example.test', result['text'])
 
+    def test_workspace_browser_return_during_reopened_status_is_rechecked(self):
+        result = self.run_script(r"""
+ const calls=[], first=deferred(), reopened=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(calls.length===1) return {phase:"awaiting-consent"};
+   if(calls.length===2) return first.promise;
+   if(calls.length===3) return reopened.promise;
+   return {phase:"connected",generation:9,email:"current@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace workspace-gmail-inbox");
+ const preview=p.get("setup-workspace-preview-inbox");
+ await p.get("setup-workspace-connect").listeners.click();
+ const pending=p.run("window.onFocus()");
+ p.get("skip-account-setup").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ first.resolve({phase:"connected",generation:3,email:"old@example.test",granted_purposes:["gmail-inbox"]});
+ await new Promise(resolve=>setImmediate(resolve));
+ const blocked=preview.disabled;
+ await p.run("window.onFocus()");
+ await p.run("window.onFocus()");
+ reopened.resolve({phase:"awaiting-consent"});
+ await pending;
+ process.stdout.write(JSON.stringify({calls,blocked,enabled:!preview.disabled,
+   text:p.get("setup-workspace-feedback").textContent}));
+""")
+        self.assertEqual(result['calls'], ['connect', 'status', 'status', 'status'])
+        self.assertTrue(result['blocked'])
+        self.assertTrue(result['enabled'])
+        self.assertIn('current@example.test', result['text'])
+        self.assertNotIn('old@example.test', result['text'])
+
     def test_workspace_reopen_blocks_old_preview_while_discord_check_runs(self):
         result = self.run_script(r"""
  const checking=deferred(), calls=[];
