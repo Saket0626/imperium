@@ -122,6 +122,26 @@ class GoogleCalendarTests(unittest.TestCase):
         with self.assertRaises(CanvasControlFault):
             client.request('workspace-calendar-read', human_confirmed=True, **read)
         self.assertEqual(len(self.calls), 1)
+        self.google.identity = dict(self.google.identity, email='replacement-calendar@example.test',
+                                    sub='replacement-calendar-subject')
+        replacement = client.request('workspace-begin', generation=disconnected['generation'],
+                                     human_confirmed=True)
+        query = parse_qs(urlsplit(replacement['authorization_url']).query)
+        redirect = urlsplit(query['redirect_uri'][0])
+        target = redirect.path + '?' + urlencode(dict(state=query['state'][0], code='synthetic-replacement'))
+        with closing(HTTPConnection(redirect.hostname, redirect.port, timeout=3)) as connection:
+            connection.request('GET', target)
+            with closing(connection.getresponse()) as response:
+                self.assertEqual(response.status, 200)
+                response.read()
+        self.assertEqual(client.request('workspace-status')['email'], 'replacement-calendar@example.test')
+        with self.assertRaises(CanvasControlFault):
+            client.request('workspace-calendar-read', human_confirmed=True, **read)
+        self.assertEqual(len(self.calls), 1)
+        current_read = dict(read, generation=replacement['generation'])
+        self.assertEqual(client.request('workspace-calendar-read', human_confirmed=True,
+                                        **current_read)['candidates'][0]['title'], 'Office hours')
+        self.assertEqual(len(self.calls), 2)
         app.close()
         self.assertFalse((root / 'config' / 'connection.json').exists())
 
