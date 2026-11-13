@@ -122,11 +122,35 @@ def probe(assets, manifest, root):
                 events["fresh-proof"] = MessagesEvent(route, "fresh", "Reply with MAPLE only.", grant=current_grant)
                 assert worker.receive_from_transport("fresh-proof").disposition == "accepted"
                 assert len(submissions) == 5
+                events["restart-proof"] = MessagesEvent(
+                    route, "restart", "Reply with MAPLE only.", grant=current_grant)
+                runtime.stop()
+                queued = worker.receive_from_transport("restart-proof")
+                assert queued.disposition == "model-retry" and queued.retry_later
             finally:
                 control.close()
         finally:
             app.close()
         assert runtime.status()["state"] == "stopped"
+
+    assert worker.receive_from_transport("restart-proof").disposition == "refused"
+
+    owner, child = socket.socketpair()
+    with owner, child:
+        replacement = PairedApplication(
+            str(state), 0, "b" * 32, str(root / "native"), auth_socket=child, auth_epoch=epoch,
+            messages_factory=factory, messages_route=route,
+            inference_assets=assets, inference_manifest=manifest,
+        )
+        try:
+            assert replacement.server.runtime is not runtime
+            start_runtime(replacement.server.runtime)
+            recovered = worker.receive_from_transport("restart-proof")
+            assert recovered.disposition == "accepted" and not recovered.retry_later
+            assert worker.receive_from_transport("restart-proof").disposition == "duplicate-accepted"
+            assert len(submissions) == 6 and submissions[-1].strip().upper() == "MAPLE"
+        finally:
+            replacement.close()
 
 
 def main():
