@@ -380,17 +380,17 @@ class MessagesConversation:
                         "SELECT submission, outcome FROM messages_delivery WHERE route = ? AND grant_digest = ? "
                         "ORDER BY rowid DESC LIMIT 1", (self._route_key, self._digest(grant)),
                     ).fetchone()
-                if db.execute(opt_out_query, route).fetchone() != stopped:
+                if (self._configured_grant() != grant
+                        or db.execute(opt_out_query, route).fetchone() != stopped):
                     return {"phase": "unavailable"}
         except sqlite3.Error:
             return {"phase": "unavailable"}
-        if (self._configured_grant() != grant or self._closed.is_set()
-                or self._unrecorded_opt_out.is_set()):
+        if self._closed.is_set() or self._unrecorded_opt_out.is_set():
             return {"phase": "unavailable"}
         result = {"phase": "opted-out" if stopped else "enabled" if grant else "unavailable"}
         if stopped and grant and stopped[0] != self._digest(grant):
             result["resume_ticket"] = self._digest([self._route_key, stopped[1], grant])
-        if calendar is not None and self._current_grant() == grant:
+        if calendar is not None:
             result["latest_calendar_reply"] = calendar
         if latest is not None:
             result["latest_reply"] = {

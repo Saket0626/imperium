@@ -817,6 +817,21 @@ class MessagesConversationTests(unittest.TestCase):
         })
         self.assertEqual(len(self.submissions), 1)
 
+    def test_status_withholds_snapshot_when_final_grant_check_pauses_route(self):
+        observer = self.make_worker()
+        calls = 0
+
+        def authorize(route):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                self.assertTrue(observer.pause_route(human_confirmed=True))
+            return self.authorized(route)
+
+        with patch.object(self.worker, "_authorized", side_effect=authorize):
+            self.assertEqual(self.worker.route_status(), {"phase": "unavailable"})
+        self.assertEqual(self.worker.route_status(), {"phase": "opted-out"})
+
     def test_status_hides_reply_when_grant_changes_during_lookup(self):
         worker = MessagesConversation(self.db, self.route, self.runtime,
                                       verify=lambda event: event, authorized=self.authorized,
