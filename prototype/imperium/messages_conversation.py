@@ -311,7 +311,9 @@ class MessagesConversation:
                                        (self._route_key,)).fetchone()
         except sqlite3.Error:
             return None
-        return None if opted_out else grant
+        if opted_out or self._closed.is_set() or self._unrecorded_opt_out.is_set():
+            return None
+        return grant
 
     def _opt_out(self, event):
         grant = self._configured_grant()

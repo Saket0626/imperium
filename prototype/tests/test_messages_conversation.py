@@ -881,6 +881,21 @@ class MessagesConversationTests(unittest.TestCase):
             self.assertEqual(self.worker.route_status(), {"phase": "unavailable"})
         self.assertEqual(self.worker.route_status(), {"phase": "opted-out"})
 
+    def test_closed_worker_refuses_grant_after_opt_out_lookup(self):
+        class Lookup:
+            def execute(inner_self, query, parameters):
+                return inner_self
+
+            def fetchone(inner_self):
+                self.worker.close()
+                return None
+
+            def close(inner_self):
+                pass
+
+        with patch("imperium.messages_conversation.sqlite3.connect", return_value=Lookup()):
+            self.assertIsNone(self.worker._current_grant())
+
     def test_status_hides_reply_when_grant_changes_during_lookup(self):
         worker = MessagesConversation(self.db, self.route, self.runtime,
                                       verify=lambda event: event, authorized=self.authorized,
