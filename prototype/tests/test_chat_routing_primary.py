@@ -1261,6 +1261,38 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('current@example.test', result['text'])
         self.assertNotIn('old@example.test', result['text'])
 
+    def test_workspace_closed_panel_decline_retires_queued_browser_check(self):
+        result = self.run_script(r"""
+ const calls=[], first=deferred(), reopened=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(calls.length===1 || calls.length===4 && request.workspace_action==="connect")
+     return {phase:"awaiting-consent"};
+   if(calls.length===2) return first.promise;
+   if(calls.length===3) return reopened.promise;
+   return {phase:"connected",generation:9,email:"current@example.test",granted_purposes:["calendar-read"]};
+ }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
+ const connect=p.get("setup-workspace-connect");
+ const inbox=p.get("setup-workspace-preview-inbox"), calendar=p.get("setup-workspace-read-calendar");
+ await connect.listeners.click();
+ const pending=p.run("window.onFocus()");
+ p.get("skip-account-setup").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ first.resolve({phase:"awaiting-consent"});
+ await new Promise(resolve=>setImmediate(resolve));
+ await p.run("window.onFocus()");
+ reopened.resolve({phase:"consent-declined"});
+ await pending;
+ const declined=inbox.disabled && calendar.disabled && !connect.disabled;
+ await connect.listeners.click();
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,declined,inboxDisabled:inbox.disabled,calendarEnabled:!calendar.disabled}));
+""")
+        self.assertEqual(result, {
+            'calls': ['connect', 'status', 'status', 'connect', 'status'],
+            'declined': True, 'inboxDisabled': True, 'calendarEnabled': True,
+        })
+
     def test_workspace_reopen_blocks_old_preview_while_discord_check_runs(self):
         result = self.run_script(r"""
  const checking=deferred(), calls=[];

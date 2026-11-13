@@ -1444,6 +1444,7 @@ if (canSetUpWorkspace) {
           Array.isArray(result.granted_purposes) && result.granted_purposes.length &&
           result.granted_purposes.every(purpose => labels.has(purpose))) {
         awaitingReturn = false;
+        pendingSetupRefresh = null;
         reviewedGrants = {generation, email: result.email, connectionGeneration: result.generation, purposes: result.granted_purposes};
         feedback.textContent = "Connected as " + result.email + " · " +
           result.granted_purposes.map(purpose => labels.get(purpose)).join(", ");
@@ -1455,6 +1456,7 @@ if (canSetUpWorkspace) {
         }
       } else if (["disconnected", "expired", "consent-declined"].includes(result?.phase)) {
         awaitingReturn = false;
+        pendingSetupRefresh = null;
         reviewedGrants = {generation, purposes: []};
         feedback.textContent = returnedFromConsent && result.phase === "disconnected" ?
           "Google sign-in did not complete. Choose Connect Google Workspace to try again." :
