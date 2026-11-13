@@ -810,6 +810,29 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(replacement.reconcile_delivery("late"), "delivered")
         self.assertEqual(len(self.submissions), 1)
 
+    def test_close_during_delivery_lookup_leaves_receipt_for_replacement_worker(self):
+        receipts = {}
+        options = dict(verify=lambda event: event, authorized=self.authorized,
+                       submit=self.submit, verify_delivery=receipts.get)
+        worker = MessagesConversation(self.db, self.route, self.runtime, **options)
+        self.addCleanup(worker.close)
+        self.assertEqual(worker.receive(MessagesEvent(self.route, "before-close", "Hello")), "accepted")
+        receipts["delivery"] = MessagesDelivery(self.route, self.submissions[0][1], "delivered")
+        connect = sqlite3.connect
+
+        def connect_and_close_during_lookup(*args, **kwargs):
+            db = connect(*args, **kwargs)
+            db.set_trace_callback(lambda sql: worker.close() if sql.startswith("SELECT outcome ") else None)
+            return db
+
+        with patch.object(sqlite3, "connect", side_effect=connect_and_close_during_lookup):
+            self.assertEqual(worker.reconcile_delivery("delivery"), "refused")
+        replacement = MessagesConversation(self.db, self.route, self.runtime, **options)
+        self.addCleanup(replacement.close)
+        self.assertEqual(replacement.route_status()["latest_reply"]["delivery"], "unconfirmed")
+        self.assertEqual(replacement.reconcile_delivery("delivery"), "delivered")
+        self.assertEqual(len(self.submissions), 1)
+
     def test_transport_acceptance_is_separate_from_a_delivery_receipt(self):
         receipts = {}
         worker = MessagesConversation(self.db, self.route, self.runtime,

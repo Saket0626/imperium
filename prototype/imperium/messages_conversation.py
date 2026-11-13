@@ -463,7 +463,7 @@ class MessagesConversation:
                 row = db.execute(
                     "SELECT outcome FROM messages_delivery WHERE route = ? AND dispatch = ?", key,
                 ).fetchone()
-                if row is None:
+                if self._closed.is_set() or row is None:
                     return "refused"
                 if row[0] is not None:
                     return "duplicate-" + event.status if row[0] == event.status else "delivery-conflict"
