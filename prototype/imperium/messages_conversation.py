@@ -678,6 +678,10 @@ class MessagesConversation:
                 return "receipt-unavailable"
         # Keep verified inbound corrections and cancellation responsive during preparation.
         disposition = self._dispatch_reply(grant, event_id, review.text, kind="calendar-reply", source_current=current)
+        if disposition == "refused":
+            with self._turn:
+                if self._calendar_request is request:
+                    self._calendar_request = self._calendar_reply = None
         try:
             with closing(sqlite3.connect(self._database)) as db, db:
                 db.execute("UPDATE messages_calendar_replies SET submission = ? WHERE route = ? AND event = ?",

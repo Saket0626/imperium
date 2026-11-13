@@ -267,7 +267,7 @@ class GoogleCalendarTests(unittest.TestCase):
         rolling(start, timedelta(days=1))
         self.assertEqual(len(self.calls), 2)
 
-    def messages_calendar_fixture(self, receipts=None):
+    def messages_calendar_fixture(self, receipts=None, authorized=None):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
@@ -293,7 +293,7 @@ class GoogleCalendarTests(unittest.TestCase):
             return True
 
         worker = MessagesConversation(Path(scratch.name).resolve() / 'messages.sqlite', route, None,
-                                      verify=events.get, authorized=lambda _: 'grant', submit=submit,
+                                      verify=events.get, authorized=authorized or (lambda _: 'grant'), submit=submit,
                                       verify_delivery=receipts.get if receipts is not None else None)
         self.addCleanup(worker.close)
         self.server._messages_calendar_request = worker.pending_calendar_request
@@ -450,6 +450,43 @@ class GoogleCalendarTests(unittest.TestCase):
         before_submit[0] = lambda: self.assertEqual(worker.receive('stop'), 'opted-out')
         self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
                                               human_confirmed=True), {'status': 'refused'})
+        self.assertEqual(len(submissions), 2)
+
+    def test_calendar_dispatch_refusal_retires_exact_request(self):
+        grant = ['grant']
+        worker, _, submissions, before_submit, read = self.messages_calendar_fixture(
+            authorized=lambda _: grant[0])
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        read(token)
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        def withdraw_grant():
+            grant[0] = None
+
+        before_submit[0] = withdraw_grant
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
+                                              human_confirmed=True), {'status': 'refused'})
+        grant[0] = 'grant'
+        self.assertEqual(worker.pending_calendar_request(), {'status': 'unavailable'})
+        self.assertEqual(len(submissions), 1)
+
+    def test_calendar_dispatch_refusal_preserves_newer_request(self):
+        worker, _, submissions, before_submit, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        read(token)
+        draft = self.channel.request('messages-calendar-draft', token=token)
+
+        def replace_request():
+            before_submit[0] = lambda: None
+            self.assertEqual(worker.receive('correct'), 'accepted')
+
+        before_submit[0] = replace_request
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
+                                              human_confirmed=True), {'status': 'refused'})
+        self.assertEqual(worker.pending_calendar_request()['day'], '2030-03-11')
         self.assertEqual(len(submissions), 2)
 
     def test_calendar_reply_native_sheet_routes_exact_text_and_refuses_revocation(self):
