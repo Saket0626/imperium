@@ -81,12 +81,11 @@ separate observations.
 An authenticated `STOP` in the configured conversation records opt-out for
 that route without sending a reply. If its database write fails, the worker
 blocks further replies locally and asks the adapter to redeliver the same
-verified STOP. The adapter owns retry timing and event storage across restart. A failed ordinary
-receipt reservation also asks for redelivery. Preserve source order for
-ordinary requests when retrying, and allow STOP to take effect immediately. The
-adapter must discard queued ordinary retries from the retired grant before
-resuming under a fresh grant. A failed reservation may leave no event ID in
-the worker journal, so the adapter owns this queue cleanup.
+verified STOP. The adapter owns retry timing and event storage across restart.
+For ordinary receipt failures, the verifier must supply the original grant
+on the verified event to enable redelivery. Preserve the grant and source
+order across retries. The worker checks it against the current grant before
+reservation. STOP may take effect immediately.
 An uncertain submission remains eligible for receipt reconciliation.
 Once saved, opt-out persists across restart and blocks pending source work
 and reply dispatch at their next authorization check.

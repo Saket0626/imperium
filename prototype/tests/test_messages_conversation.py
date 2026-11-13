@@ -659,7 +659,9 @@ class MessagesConversationTests(unittest.TestCase):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TRIGGER fail_insert BEFORE INSERT ON messages_receipts "
                        "BEGIN SELECT RAISE(ABORT, 'synthetic reservation failure'); END")
-        event = MessagesEvent(self.route, "a", "Hello")
+        legacy = self.worker.receive_from_transport(MessagesEvent(self.route, "a", "Hello"))
+        self.assertEqual((legacy.disposition, legacy.retry_later), ("receipt-unavailable", False))
+        event = MessagesEvent(self.route, "a", "Hello", grant=self.grant)
         failed = self.worker.receive_from_transport(event)
         self.assertEqual((failed.disposition, failed.retry_later), ("receipt-unavailable", True))
         self.assertEqual(self.prompts, [])
@@ -677,7 +679,7 @@ class MessagesConversationTests(unittest.TestCase):
             db.execute("CREATE TRIGGER fail_ordinary BEFORE INSERT ON messages_receipts "
                        "WHEN NEW.disposition = 'outcome-unknown' "
                        "BEGIN SELECT RAISE(ABORT, 'synthetic reservation failure'); END")
-        ordinary = MessagesEvent(self.route, "ordinary-before-stop", "Hello")
+        ordinary = MessagesEvent(self.route, "ordinary-before-stop", "Hello", grant=self.grant)
         stop = MessagesEvent(self.route, "stop-during-retry", "STOP")
         deferred = self.worker.receive_from_transport(ordinary)
         self.assertEqual((deferred.disposition, deferred.retry_later), ("receipt-unavailable", True))
@@ -692,8 +694,16 @@ class MessagesConversationTests(unittest.TestCase):
         refused = replacement.receive_from_transport(ordinary)
         self.assertEqual((refused.disposition, refused.retry_later), ("refused", False))
         self.assertEqual(replacement.receive_from_transport(stop).disposition, "duplicate-opted-out")
+        self.grant = "fresh-after-stop"
+        ticket = replacement.route_status()["resume_ticket"]
+        self.assertTrue(replacement.resume_after_opt_out(human_confirmed=True, resume_ticket=ticket))
+        refused = replacement.receive_from_transport(ordinary)
+        self.assertEqual((refused.disposition, refused.retry_later), ("refused", False))
         self.assertEqual(self.prompts, [])
         self.assertEqual(self.submissions, [])
+        fresh = MessagesEvent(self.route, "ordinary-after-resume", "Hello", grant=self.grant)
+        self.assertEqual(replacement.receive_from_transport(fresh).disposition, "accepted")
+        self.assertEqual(len(self.submissions), 1)
 
     def test_failed_inference_sends_one_fixed_recovery_notice(self):
         def fail():

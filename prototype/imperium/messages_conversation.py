@@ -3,7 +3,7 @@
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Callable
+from typing import Callable, Optional
 import hashlib
 import json
 import os
@@ -79,6 +79,7 @@ class MessagesEvent:
     route: MessagesRoute
     identifier: str
     text: str
+    grant: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -744,7 +745,8 @@ class MessagesConversation:
     def receive_from_transport(self, ingress):
         """Report whether the owner should redeliver the exact verified event.
 
-        Model deferrals and failed receipt reservations can be retried.
+        Model deferrals, failed STOP writes and failed grant-bound ordinary
+        reservations can be retried.
         The adapter owns event storage and preserves source order for ordinary
         requests. STOP may be delivered immediately. This result carries no message text.
         """
@@ -791,6 +793,8 @@ class MessagesConversation:
             if grant is None:
                 self._retire_inbound_grant()
                 return "refused"
+            if event.grant is not None and (type(event.grant) is not str or event.grant != grant):
+                return "refused"
             if grant != self._grant:
                 self._calendar_date_prompt_grant = None
                 self._calendar_request = self._calendar_reply = None
@@ -800,7 +804,9 @@ class MessagesConversation:
             try:
                 existing = self._reserve(event, grant)
             except sqlite3.Error:
-                return "receipt-write-retry" if report_receipt_retry else "receipt-unavailable"
+                if report_receipt_retry and event.grant is not None:
+                    return "receipt-write-retry"
+                return "receipt-unavailable"
             if existing and existing != "retry-claimed":
                 return existing
             awaiting_date = self._calendar_date_prompt_grant == grant
