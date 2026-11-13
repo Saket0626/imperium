@@ -240,6 +240,7 @@ class _GoogleDesktopAuthorization:
             parts = urlsplit(callback)
             query = _unique(parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True, max_num_fields=8))
             if (set(query) - {'code', 'state', 'scope', 'authuser', 'prompt', 'iss', 'error'}
+                    or ('code' in query and 'error' in query)
                     or query.get('iss', ISSUER) != ISSUER
                     or not re.fullmatch(r'[A-Za-z0-9_-]{43}', query.get('state', ''))):
                 raise ValueError()

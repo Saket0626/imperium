@@ -271,6 +271,8 @@ The combined Gmail inbox, Canvas, and Discord setup preflight has synthetic rele
 
 ## 4.2 Gmail
 
+Synthetic OAuth verification covers refusal of a callback containing both a code and an error, without consuming the pending sign-in.
+
 - [ ] Google OAuth works.
 - [~] Required Gmail scopes verified.
 - [ ] Multiple Gmail accounts supported.

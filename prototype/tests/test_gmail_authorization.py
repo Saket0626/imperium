@@ -339,7 +339,7 @@ class GoogleAuthorizationTests(unittest.TestCase):
             self.auth.begin(43123, human_confirmed=False)
         generation, query, callback = self.begin()
         for wrong in (callback.replace('43123', '43124'), callback + '&state=duplicate',
-                      callback.replace(query['state'], 'z'*43)):
+                      callback.replace(query['state'], 'z'*43), callback + '&error=access_denied'):
             with self.assertRaises(GmailAuthorizationFault):
                 self.auth.complete(wrong, generation=generation)
         self.assertEqual(self.calls, [])
