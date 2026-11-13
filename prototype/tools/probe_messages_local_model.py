@@ -1,8 +1,10 @@
 """Exercise an owned Messages worker with pinned local inference and synthetic transport."""
 
 import argparse
+from contextlib import closing
 from pathlib import Path
 import socket
+import sqlite3
 from tempfile import TemporaryDirectory
 import time
 
@@ -26,12 +28,14 @@ def start_runtime(runtime):
 def probe(assets, manifest, root):
     state = root / "state"
     route = MessagesRoute("synthetic-assistant", "synthetic-thread", "synthetic-participant")
+    current_grant = "synthetic-grant"
     events = {
-        "first-proof": MessagesEvent(route, "first", "Remember the code word is MAPLE. Reply with MAPLE only."),
-        "follow-proof": MessagesEvent(route, "follow", "What was my code word? Reply with the word only."),
-        "superseded-proof": MessagesEvent(route, "superseded", "Reply with synthetic marker LANTERN."),
-        "newer-proof": MessagesEvent(route, "newer", "Reply with MAPLE only."),
-        "stopped-proof": MessagesEvent(route, "stopped", "Reply with MAPLE only."),
+        "first-proof": MessagesEvent(route, "first", "Remember the code word is MAPLE. Reply with MAPLE only.", grant=current_grant),
+        "follow-proof": MessagesEvent(route, "follow", "What was my code word? Reply with the word only.", grant=current_grant),
+        "superseded-proof": MessagesEvent(route, "superseded", "Reply with synthetic marker LANTERN.", grant=current_grant),
+        "newer-proof": MessagesEvent(route, "newer", "Reply with MAPLE only.", grant=current_grant),
+        "stopped-proof": MessagesEvent(route, "stopped", "Reply with MAPLE only.", grant=current_grant),
+        "queued-proof": MessagesEvent(route, "queued", "Reply with MAPLE only.", grant=current_grant),
     }
     submissions = []
     receipts = {}
@@ -39,7 +43,7 @@ def probe(assets, manifest, root):
     def submit(destination, grant, identifier, reply, authorize):
         if not authorize():
             return False
-        assert destination == route and grant == "synthetic-grant"
+        assert destination == route and grant == current_grant
         assert identifier not in receipts
         submissions.append(reply)
         receipts[identifier] = MessagesDelivery(destination, identifier, "delivered")
@@ -52,7 +56,7 @@ def probe(assets, manifest, root):
         nonlocal worker
         worker = MessagesConversation(
             workspace / "messages.sqlite", route, runtime,
-            verify=events.get, authorized=lambda _: "synthetic-grant", submit=submit,
+            verify=events.get, authorized=lambda _: current_grant, submit=submit,
             verify_delivery=receipts.get,
         )
         return worker
@@ -99,8 +103,25 @@ def probe(assets, manifest, root):
                 assert superseded.disposition == "duplicate-superseded" and not superseded.retry_later
                 assert len(submissions) == 4
                 assert b"LANTERN" not in (state / "messages.sqlite").read_bytes()
+                with closing(sqlite3.connect(state / "messages.sqlite")) as db, db:
+                    db.execute("CREATE TRIGGER fail_receipt BEFORE INSERT ON messages_receipts "
+                               "BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END")
+                deferred = worker.receive_from_transport("queued-proof")
+                assert deferred.disposition == "receipt-unavailable" and deferred.retry_later
+                with closing(sqlite3.connect(state / "messages.sqlite")) as db, db:
+                    db.execute("DROP TRIGGER fail_receipt")
                 assert control.request("messages-route-pause", human_confirmed=True)["phase"] == "opted-out"
                 assert worker.receive("first-proof") == "refused"
+                current_grant = "synthetic-fresh-grant"
+                ticket = control.request("messages-route-status")["resume_ticket"]
+                resumed = control.request("messages-route-resume", resume_ticket=ticket, human_confirmed=True)
+                assert resumed["phase"] == "enabled"
+                stale = worker.receive_from_transport("queued-proof")
+                assert stale.disposition == "refused" and not stale.retry_later
+                assert len(submissions) == 4
+                events["fresh-proof"] = MessagesEvent(route, "fresh", "Reply with MAPLE only.", grant=current_grant)
+                assert worker.receive_from_transport("fresh-proof").disposition == "accepted"
+                assert len(submissions) == 5
             finally:
                 control.close()
         finally:

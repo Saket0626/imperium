@@ -183,6 +183,8 @@ A synthetic transport test confirmed that STOP persists across worker restart an
 
 Ordinary receipt retries now require the original grant supplied by the verifier. After STOP, restart and resume, the worker refuses a queued event tied to the retired grant and accepts a fresh event under the new grant. Existing verifiers that omit the grant can still process ordinary events but receive no retry signal for a failed receipt reservation.
 
+The owned local-model probe now supplies grant metadata on verified synthetic events. A queued receipt retry is refused after a native pause and fresh-grant resume, and a new event produces one local-model reply.
+
 First-launch guidance now includes Discord, and account access can open local setup in Discord-only and Apple Messages-only builds. The synthetic renderer cases reproduced both missing routes, then verified that navigation makes no authorization request. Both Python runtimes passed 119 guarded chat routing, startup, Discord and native web tests on 487 stable inputs.
 
 A native Discord status-check failure without a terminal phase now preserves retry and cancel controls. A synthetic renderer case reproduced the controls disappearing, then verified that the user could cancel the pending setup. Both runtimes passed 120 guarded chat routing, startup, Discord and native web checks on 487 stable inputs.
