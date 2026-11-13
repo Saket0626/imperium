@@ -222,6 +222,16 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual((run.returncode, run.stdout, run.stderr),
                          (1, '', 'Provider configuration inspection refused.\n'))
 
+        entitlements.unlink()
+        real_export = self.root / 'valid-export.plist'
+        real_export.write_bytes(plistlib.dumps({
+            'com.apple.developer.associated-domains': ['applinks:publisher.example.test'],
+        }))
+        entitlements.symlink_to(real_export)
+        run = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=3)
+        self.assertEqual((run.returncode, run.stdout, run.stderr),
+                         (1, '', 'Provider configuration inspection refused.\n'))
+
         gmail_only = self.root / 'gmail-only'
         source_release.build_source_release(
             gmail_only, self.config, ORIGIN, self.key,

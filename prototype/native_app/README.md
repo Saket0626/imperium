@@ -28,6 +28,17 @@ Use `--require-provider canvas` or `--require-provider discord` for those pilots
 
 For Canvas, verify that the registered HTTPS callback host is associated with the signed app. The preflight reports this requirement from the release configuration. The disposable builder does not establish the association. For a static comparison, add `--canvas-entitlements /absolute/path/to/exported.plist` to Canvas preflight. It reports missing exact host entries. Verify the export provenance and server-side association separately. [Apple HTTPS authentication callbacks](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/callback/https(host:path:))
 
+When a signed Canvas pilot bundle is available, verify it against the independently reviewed signing requirement before exporting its entitlements. Set `CANVAS_PILOT_APP` to the reviewed bundle path, `CANVAS_SIGNING_REQUIREMENT` to the reviewed code requirement, and `CANVAS_ENTITLEMENTS_EXPORT` to a new regular file in a private directory.
+
+```sh
+/usr/bin/codesign --verify --strict -R "$CANVAS_SIGNING_REQUIREMENT" "$CANVAS_PILOT_APP" &&
+  /usr/bin/codesign -d --entitlements - --xml "$CANVAS_PILOT_APP" > "$CANVAS_ENTITLEMENTS_EXPORT" &&
+  python3 -m tools.provider_readiness "$RELEASE_DIR" "$REVIEWED_RELEASE_SHA256" \
+    --require-provider canvas --canvas-entitlements "$CANVAS_ENTITLEMENTS_EXPORT"
+```
+
+Verify the server-side association and exercise the actual callback during the live pilot.
+
 Build the native app with the reviewed source pins and the same manifest hash. Have the user open the provider sign-in from the app and approve the intended access. Verify the displayed connection before requesting a bounded read. Record provider authorization and the read or Discord verification result separately from the configuration preflight.
 
 Only after a bounded regular/private completion marker matches its compiled hash does the native app launch fixed `/usr/bin/python3 -I -S -B` and its fixed hash-checked bootstrap via NSTask. The bootstrap independently requires that completion hash before importing controller code. The marker is written last, after successful compilation, Info.plist and output verification; an incomplete build is retained for inspection but fails these launch gates. Completion is not signing, provenance, a durable-write guarantee or human approval. The bootstrap verifies the complete controller-file set and byte hashes before importing it. Inherited pipes carry bounded ASCII JSON, monotonically increasing process-local request IDs and only start/status/stop/close. No HTTP listener, executable/argv/path command or JavaScript-to-native control bridge exists. The controller handles Start asynchronously so Stop can cancel it. A caller-owned cancellation Event is registered before thread dispatch and checked by OwnedRuntime even if Stop wins before the worker enters start. EOF closes/reaps the owned child; forced process termination and cleanup failure remain uncertain, not OS containment.
