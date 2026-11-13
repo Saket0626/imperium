@@ -678,6 +678,9 @@ class MessagesConversation:
                 return "refused"
             if not current():
                 return "refused"
+            if self._current_grant() != grant:
+                self._retire_inbound_grant()
+                return "refused"
             try:
                 with closing(sqlite3.connect(self._database)) as db, db:
                     if not db.execute(

@@ -253,6 +253,26 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(len(self.submissions), 3)
         self.assertTrue(all(not entry[1].startswith("professor-outcome:") for entry in self.submissions))
 
+    def test_calendar_confirmation_does_not_call_adapter_after_pause_in_source_check(self):
+        self.assertEqual(self.worker.receive(MessagesEvent(
+            self.route, "calendar", "Show my Google Calendar")), "accepted")
+        token = self.worker.pending_calendar_request()["token"]
+        observer = self.make_worker()
+        confirming = False
+
+        def source_current():
+            if confirming:
+                self.assertTrue(observer.pause_route(human_confirmed=True))
+            return True
+
+        review = self.worker.prepare_calendar_reply(token, "Calendar preview", source_current)
+        self.assertIsNotNone(review)
+        confirming = True
+        with patch.object(self.worker, "_submit") as submit:
+            self.assertEqual(self.worker.confirm_calendar_reply(review, human_confirmed=True), "refused")
+            submit.assert_not_called()
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+
     def test_calendar_dispatch_rechecks_route_after_source_check(self):
         event = MessagesEvent(self.route, "calendar", "Show my Google Calendar")
         self.assertEqual(self.worker.receive(event), "accepted")
