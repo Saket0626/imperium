@@ -686,6 +686,27 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.receive(current), "opted-out")
         self.assertEqual(self.submissions, [])
 
+    def test_stop_rechecks_grant_after_acquiring_write_transaction(self):
+        stop = MessagesEvent(self.route, "blocked-stop", "STOP", grant=self.grant)
+        connect = sqlite3.connect
+
+        def connect_with_grant_change(*args, **kwargs):
+            db = connect(*args, **kwargs)
+
+            def on_write(sql):
+                if sql == "BEGIN IMMEDIATE":
+                    self.grant = "fresh-grant"
+
+            db.set_trace_callback(on_write)
+            return db
+
+        with patch.object(sqlite3, "connect", side_effect=connect_with_grant_change):
+            result = self.worker.receive_from_transport(stop)
+        self.assertEqual((result.disposition, result.retry_later), ("refused", False))
+        self.assertEqual(self.worker.route_status(), {"phase": "enabled"})
+        with closing(connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM messages_receipts").fetchone(), (0,))
+
     def test_stop_blocks_redelivery_of_unreserved_request_after_restart(self):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TRIGGER fail_ordinary BEFORE INSERT ON messages_receipts "

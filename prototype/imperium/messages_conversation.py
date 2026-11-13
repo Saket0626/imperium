@@ -359,6 +359,8 @@ class MessagesConversation:
                 db.execute("BEGIN IMMEDIATE")
                 if self._closed.is_set():
                     return "refused"
+                if event.grant is not None and self._configured_grant() != grant:
+                    return "refused"
                 existing = self._reserve_receipt(db, event, "opted-out")
                 if existing:
                     return existing
