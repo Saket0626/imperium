@@ -543,33 +543,53 @@ class ReleaseTests(unittest.TestCase):
                 self.assertTrue(canvas_denied['ok'], canvas_denied)
                 self.assertEqual(canvas_denied['result']['phase'], 'declined')
                 self.assertEqual(auth(13, 'workspace-status')['result']['phase'], 'awaiting-consent')
-                pending_canvas = auth(14, 'begin', generation=canvas_denied['result']['generation'],
+                # The first listener is retired. Its state is invalid even on the new listener.
+                retry_callback = urlsplit(retry_query['redirect_uri'][0])
+                with closing(http.client.HTTPConnection(retry_callback.hostname, retry_callback.port,
+                                                        timeout=3)) as browser:
+                    browser.request('GET', retry_callback.path + '?' + denial)
+                    response = browser.getresponse()
+                    self.assertEqual(response.status, 400)
+                    response.read()
+                self.assertEqual(auth(14, 'workspace-status')['result']['phase'], 'awaiting-consent')
+                retry_denial = urlencode(dict(state=retry_query['state'][0], error='access_denied'))
+                with closing(http.client.HTTPConnection(retry_callback.hostname, retry_callback.port,
+                                                        timeout=3)) as browser:
+                    browser.request('GET', retry_callback.path + '?' + retry_denial)
+                    response = browser.getresponse()
+                    self.assertEqual(response.status, 400)
+                    response.read()
+                retry_status = auth(15, 'workspace-status')['result']
+                self.assertEqual(retry_status['phase'], 'consent-declined')
+                self.assertEqual(retry_status['generation'], retried['generation'])
+                self.assertEqual(retry_status['granted_purposes'], [])
+                pending_canvas = auth(16, 'begin', generation=canvas_denied['result']['generation'],
                                       human_confirmed=True)
                 self.assertTrue(pending_canvas['ok'], pending_canvas)
                 pending_query = parse_qs(urlsplit(pending_canvas['result']['authorization_url']).query)
                 old_callback = pending_query['redirect_uri'][0] + '?' + urlencode(
                     dict(state=pending_query['state'][0], error='access_denied'))
-                self.assertEqual(send({'id': 15, 'command': 'stop'})['status']['phase'], 'stopped')
-                restarted = send({'id': 16, 'command': 'start'})
+                self.assertEqual(send({'id': 17, 'command': 'stop'})['status']['phase'], 'stopped')
+                restarted = send({'id': 18, 'command': 'start'})
                 self.assertTrue(restarted['ok'], restarted)
-                stale = auth(17, 'workspace-status')
+                stale = auth(19, 'workspace-status')
                 self.assertFalse(stale['ok'], stale)
-                context = send({'id': 18, 'command': 'canvas-auth', 'op': 'context',
+                context = send({'id': 20, 'command': 'canvas-auth', 'op': 'context',
                                 'profile': 'owned-canvas-auth-request-v1'}, b'@cvauth ')
                 self.assertTrue(context['ok'], context)
                 self.assertNotEqual(context['result']['owner_generation'], owner)
                 owner = context['result']['owner_generation']
-                workspace = auth(19, 'workspace-status')
+                workspace = auth(21, 'workspace-status')
                 self.assertTrue(workspace['ok'], workspace)
                 self.assertEqual(workspace['result']['phase'], 'disconnected')
                 self.assertEqual(workspace['result']['requested_purposes'], ['gmail-inbox'])
                 self.assertEqual(workspace['result']['granted_purposes'], [])
-                canvas = auth(20, 'status')
+                canvas = auth(22, 'status')
                 self.assertTrue(canvas['ok'], canvas)
                 self.assertEqual(canvas['result']['phase'], 'disconnected')
-                stale_callback = auth(21, 'callback', callback_url=old_callback)
+                stale_callback = auth(23, 'callback', callback_url=old_callback)
                 self.assertFalse(stale_callback['ok'], stale_callback)
-                self.assertEqual(send({'id': 22, 'command': 'stop'})['status']['phase'], 'stopped')
+                self.assertEqual(send({'id': 24, 'command': 'stop'})['status']['phase'], 'stopped')
                 controller.stdin.close()
                 self.assertEqual(controller.wait(timeout=10), 0)
             finally:
