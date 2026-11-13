@@ -1264,7 +1264,7 @@ if (canSetUpWorkspace) {
   };
   async function runWorkspaceAction(index) {
     const button = buttons[index];
-    if (button.disabled || accountSetup.hidden) return;
+    if (button.hidden || button.disabled || accountSetup.hidden) return;
     const generation = accountSetupGeneration;
     const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
     workspaceBusy = true;
@@ -1363,6 +1363,9 @@ if (canSetUpWorkspace) {
       pendingSetupRefresh = null;
       if (refresh) await runWorkspaceAction(0);
     }
+  }
+  for (const [action, purpose] of readPurposes) {
+    buttons[actions.indexOf(action)].hidden = !setupAccounts.includes("workspace-" + purpose);
   }
   buttons.forEach((button, index) => button.addEventListener("click", () => runWorkspaceAction(index)));
 }
