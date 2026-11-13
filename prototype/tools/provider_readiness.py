@@ -106,15 +106,15 @@ def main():
     parser.add_argument('--canvas-entitlements', type=Path,
                         help='Compare exact Canvas callback hosts against an exported entitlement plist')
     args = parser.parse_args()
-    if args.canvas_institution is not None and not (
-            args.require_pilot or 'canvas' in (args.require_provider or ())):
-        parser.error('--canvas-institution requires a Canvas preflight')
+    if not (args.require_pilot or 'canvas' in (args.require_provider or ())):
+        if args.canvas_institution is not None:
+            parser.error('--canvas-institution requires a Canvas preflight')
+        if args.canvas_entitlements is not None:
+            parser.error('--canvas-entitlements requires a Canvas preflight')
     try:
         report = inspect_release(args.release, args.record_sha, canvas_institution=args.canvas_institution)
-        if args.canvas_entitlements is not None:
+        if args.canvas_entitlements is not None and not pilot_missing(report, ('canvas',)):
             hosts = report['canvas_https_callback_hosts']
-            if not hosts:
-                raise ValueError('No reviewed Canvas callback host')
             descriptor = os.open(args.canvas_entitlements, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(descriptor, 'rb') as source:
                 if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):

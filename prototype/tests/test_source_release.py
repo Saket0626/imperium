@@ -267,6 +267,17 @@ class ReleaseTests(unittest.TestCase):
                                    '--canvas-institution', 'other-school'), (2, ['canvas']))
         self.assertEqual(preflight(release, digest, '--require-provider', 'canvas',
                                    '--canvas-institution', 'example-school'), (2, ['canvas']))
+        missing_school = subprocess.run(
+            [sys.executable, '-m', 'tools.provider_readiness', str(catalog_release), catalog_pin,
+             '--require-provider', 'canvas', '--canvas-institution', 'other-school',
+             '--canvas-entitlements', str(self.root / 'not-yet-exported.plist')],
+            cwd=BASE, capture_output=True, text=True, timeout=10)
+        self.assertEqual(missing_school.returncode, 2)
+        self.assertEqual(missing_school.stderr, '')
+        report = json.loads(missing_school.stdout)
+        self.assertEqual(report['canvas'], 'missing-requested-institution')
+        self.assertEqual(report['pilot_missing'], ['canvas'])
+        self.assertNotIn('canvas_callback_hosts_missing_exact_entitlement_entries', report)
         restricted_release = self.root / 'canvas-without-course-list'
         restricted = catalog.replace(b'url:GET|/api/v1/courses"', b'url:GET|/api/v1/courses/:id"')
         source_release.build_source_release(restricted_release, self.config, ORIGIN, self.key,
