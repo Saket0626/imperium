@@ -180,6 +180,11 @@ class ReleaseTests(unittest.TestCase):
             connection.request('GET', '/')
             page = connection.getresponse().read()
         self.assertIn(b'name="imperium-discord-signed-installation" content="available"', page)
+        from tools.provider_readiness import inspect_release
+
+        report = inspect_release(self.release, digest)
+        self.assertTrue(report['discord_signed_installation_configured'])
+        self.assertFalse(report['live_authorization_verified'])
         oauth_receipt, install_receipt, code = 'o' * 43, 'r' * 43, 'c' * 24
 
         def request(operation):
@@ -237,6 +242,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(absent['canvas_https_callback_requires_app_association'])
         self.assertEqual(absent['gmail_inbox'], 'missing-inbox-configuration')
         self.assertEqual(absent['discord'], 'missing-application-configuration')
+        self.assertFalse(absent['discord_signed_installation_configured'])
         self.assertFalse(absent['live_authorization_verified'])
 
         release = self.root / 'configured'
@@ -264,6 +270,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue(configured['canvas_https_callback_requires_app_association'])
         self.assertEqual(configured['canvas_https_callback_hosts'], ['publisher.example.test'])
         self.assertEqual(configured['discord'], 'configured')
+        self.assertFalse(configured['discord_signed_installation_configured'])
         self.assertEqual(configured['gmail_inbox'], 'configured')
         self.assertEqual(configured['calendar'], 'configured')
         self.assertEqual(configured['gmail_send'], 'missing-sender-configuration')

@@ -1127,13 +1127,27 @@ class MessagesConversationTests(unittest.TestCase):
             db.execute("ALTER TABLE messages_delivery DROP COLUMN outcome_transport")
             db.execute("UPDATE messages_delivery SET outcome = 'undelivered'")
 
-        resumed = MessagesConversation(self.db, self.route, self.runtime, **options)
-        self.addCleanup(resumed.close)
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        ready = Barrier(3)
+
+        def reopen():
+            ready.wait(timeout=5)
+            return MessagesConversation(self.db, self.route, self.runtime, **options)
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            workers = [pool.submit(reopen) for _ in range(3)]
+            resumed, *peers = [future.result(timeout=10) for future in workers]
+        for reopened in (resumed, *peers):
+            self.addCleanup(reopened.close)
         self.assertEqual(resumed.route_status()["latest_reply"],
                          {"submission": "accepted", "delivery": "unconfirmed"})
         receipts["delivery"] = MessagesDelivery(self.route, dispatch, "delivered", transport="iMessage")
         self.assertEqual(resumed.reconcile_delivery("delivery"), "delivered")
-        self.assertEqual(resumed.reconcile_delivery("delivery"), "duplicate-delivered")
+        for peer in peers:
+            self.assertEqual(peer.reconcile_delivery("delivery"), "duplicate-delivered")
+            self.assertEqual(peer.route_status()["latest_reply"]["delivery"], "delivered")
         self.assertEqual(resumed.route_status()["latest_reply"]["delivery"], "delivered")
         self.assertEqual(len(self.submissions), 1)
 

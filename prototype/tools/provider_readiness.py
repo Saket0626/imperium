@@ -82,6 +82,7 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
         'discord': 'configured' if discord else (
             'missing-oauth-publisher' if _release_discord_install_url(release, record_sha)
             else 'missing-application-configuration'),
+        'discord_signed_installation_configured': bool(discord and discord.get('signed_installation')),
         'native_package_verified': False,
         'live_authorization_verified': False,
     }
