@@ -10,7 +10,7 @@ import time
 
 from imperium.messages_conversation import (
     MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute,
-    MessagesIngressProof, messages_ingress_verifier,
+    MessagesIngressProof, MessagesOutboundRoute, messages_ingress_verifier, messages_outbound_submitter,
 )
 from imperium.native_web import CanvasAuthControlClient, PairedApplication
 
@@ -41,13 +41,16 @@ def probe(assets, manifest, root):
     submissions = []
     receipts = {}
 
-    def submit(destination, grant, identifier, reply, authorize):
-        if not authorize():
-            return False
+    transport = "iMessage"
+
+    def prepare(destination, grant):
         assert destination == route and grant == current_grant
+        return MessagesOutboundRoute(destination, transport, True, False, send)
+
+    def send(identifier, reply):
         assert identifier not in receipts
         submissions.append(reply)
-        receipts[identifier] = MessagesDelivery(destination, identifier, "delivered")
+        receipts[identifier] = MessagesDelivery(route, identifier, "delivered")
         assert worker.reconcile_delivery(identifier) == "delivered"
         return True
 
@@ -75,7 +78,7 @@ def probe(assets, manifest, root):
         nonlocal worker
         worker = MessagesConversation(
             workspace / "messages.sqlite", route, runtime,
-            verify=messages_ingress_verifier(route, resolve), authorized=lambda _: current_grant, submit=submit,
+            verify=messages_ingress_verifier(route, resolve), authorized=lambda _: current_grant, submit=messages_outbound_submitter(route, prepare),
             verify_delivery=receipts.get,
         )
         return worker
@@ -149,6 +152,13 @@ def probe(assets, manifest, root):
                 events["fresh-proof"] = MessagesEvent(route, "fresh", "Reply with MAPLE only.", grant=current_grant)
                 assert worker.receive_from_transport("fresh-proof").disposition == "accepted"
                 assert len(submissions) == 5
+                transport = "SMS"
+                events["carrier-outbound"] = MessagesEvent(
+                    route, "carrier-outbound", "Show my Google Calendar tomorrow", grant=current_grant)
+                refused = worker.receive_from_transport("carrier-outbound")
+                assert refused.disposition == "refused" and not refused.retry_later
+                assert len(submissions) == 5
+                transport = "iMessage"
                 events["restart-proof"] = MessagesEvent(
                     route, "restart", "Reply with MAPLE only.", grant=current_grant)
                 runtime.stop()

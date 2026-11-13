@@ -916,6 +916,32 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.receive(event), "duplicate-refused")
         self.assertEqual(self.submissions, [])
 
+    def test_outbound_adapter_requires_exact_imessage_endpoint_before_authorizing(self):
+        from dataclasses import replace
+        from unittest.mock import Mock
+        from imperium.messages_conversation import MessagesOutboundRoute, messages_outbound_submitter
+
+        send = Mock(return_value=None)
+        authorize = Mock(return_value=True)
+        endpoint = MessagesOutboundRoute(self.route, "iMessage", True, False, send)
+        prepare = Mock()
+        submit = messages_outbound_submitter(self.route, prepare)
+        foreign = MessagesRoute(self.route.assistant, "other-thread", self.route.participant)
+        for candidate in (None, replace(endpoint, route=foreign), replace(endpoint, transport="SMS"),
+                          replace(endpoint, one_to_one=False), replace(endpoint, allows_fallback=True)):
+            with self.subTest(endpoint=candidate):
+                prepare.return_value = candidate
+                self.assertIs(submit(self.route, self.grant, "id", "reply", authorize), False)
+        authorize.assert_not_called()
+        send.assert_not_called()
+        prepare.return_value = endpoint
+        authorize.return_value = False
+        self.assertIs(submit(self.route, self.grant, "id", "reply", authorize), False)
+        send.assert_not_called()
+        authorize.return_value = True
+        self.assertIsNone(submit(self.route, self.grant, "id", "reply", authorize))
+        send.assert_called_once_with("id", "reply")
+
     def test_transport_cannot_claim_acceptance_without_using_dispatch_check(self):
         callbacks = []
 

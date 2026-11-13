@@ -117,6 +117,39 @@ def messages_ingress_verifier(route, resolve):
 
 
 @dataclass(frozen=True)
+class MessagesOutboundRoute:
+    """A transport-resolved endpoint with submission bound to that endpoint."""
+
+    route: MessagesRoute
+    transport: str
+    one_to_one: bool
+    allows_fallback: bool
+    send: Callable[[str, str], Optional[bool]]
+
+
+def messages_outbound_submitter(route, prepare):
+    """Release the reply only to a prepared exact iMessage-only endpoint."""
+    if type(route) is not MessagesRoute or not callable(prepare):
+        raise ValueError("invalid Messages outbound adapter")
+
+    def submit(destination, grant, identifier, text, authorize):
+        if type(destination) is not MessagesRoute or destination != route:
+            return False
+        endpoint = prepare(route, grant)
+        if (type(endpoint) is not MessagesOutboundRoute
+                or type(endpoint.route) is not MessagesRoute or endpoint.route != route
+                or type(endpoint.transport) is not str or endpoint.transport != "iMessage"
+                or endpoint.one_to_one is not True or endpoint.allows_fallback is not False
+                or not callable(endpoint.send)):
+            return False
+        if authorize() is not True:
+            return False
+        return endpoint.send(identifier, text)
+
+    return submit
+
+
+@dataclass(frozen=True)
 class MessagesIngressResult:
     disposition: str
     retry_later: bool
