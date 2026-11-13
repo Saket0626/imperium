@@ -471,11 +471,11 @@ class GoogleCalendarTests(unittest.TestCase):
                                               human_confirmed=True), {'status': 'accepted'})
         self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
                          {'submission': 'accepted', 'delivery': 'unconfirmed'})
-        receipts['ordinary'] = MessagesDelivery(route, submissions[0][1], 'delivered')
+        receipts['ordinary'] = MessagesDelivery(route, submissions[0][1], 'delivered', transport="iMessage")
         self.assertEqual(worker.reconcile_delivery('ordinary'), 'delivered')
         self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
                          {'submission': 'accepted', 'delivery': 'unconfirmed'})
-        receipts['calendar'] = MessagesDelivery(route, submissions[-1][1], 'delivered')
+        receipts['calendar'] = MessagesDelivery(route, submissions[-1][1], 'delivered', transport="iMessage")
         self.assertEqual(worker.reconcile_delivery('calendar'), 'delivered')
         self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
                          {'submission': 'accepted', 'delivery': 'delivered'})
@@ -731,7 +731,7 @@ class GoogleCalendarTests(unittest.TestCase):
                     if expected == 'accepted':
                         self.assertEqual((submissions[-1][0], submissions[-1][2]),
                                          (route, draft['result']['text']))
-                        receipts['verified'] = MessagesDelivery(route, submissions[-1][1], 'delivered')
+                        receipts['verified'] = MessagesDelivery(route, submissions[-1][1], 'delivered', transport="iMessage")
                         self.assertEqual(worker.reconcile_delivery('verified'), 'delivered')
                         request, = event(step(body=controls['outcome'], syntheticRuntime=True), 'control')
                         context['id'] = request['id']

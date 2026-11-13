@@ -160,6 +160,7 @@ class MessagesDelivery:
     route: MessagesRoute
     dispatch_id: str
     status: str
+    transport: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -539,7 +540,8 @@ class MessagesConversation:
         if (self._closed.is_set() or type(event) is not MessagesDelivery or type(event.route) is not MessagesRoute
                 or event.route != self._route or type(event.dispatch_id) is not str
                 or not _ID.fullmatch(event.dispatch_id) or type(event.status) is not str
-                or event.status not in ("delivered", "undelivered")):
+                or event.status not in ("delivered", "undelivered")
+                or type(event.transport) is not str or event.transport != "iMessage"):
             return "refused"
         try:
             with closing(sqlite3.connect(self._database)) as db, db:

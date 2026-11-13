@@ -999,7 +999,7 @@ class MessagesConversationTests(unittest.TestCase):
         observations = []
 
         def submit(route, grant, dispatch, reply, authorize):
-            receipts["callback"] = MessagesDelivery(route, dispatch, "delivered")
+            receipts["callback"] = MessagesDelivery(route, dispatch, "delivered", transport="iMessage")
             observations.append(worker.reconcile_delivery("callback"))
             if not authorize():
                 return False
@@ -1021,11 +1021,11 @@ class MessagesConversationTests(unittest.TestCase):
                          {"submission": "outcome-unknown", "delivery": "delivered"})
         self.assertEqual(restarted.receive(event), "duplicate-outcome-unknown")
         valid = receipts["callback"]
-        receipts["callback"] = MessagesDelivery(self.route, valid.dispatch_id, "undelivered")
+        receipts["callback"] = MessagesDelivery(self.route, valid.dispatch_id, "undelivered", transport="iMessage")
         self.assertEqual(restarted.reconcile_delivery("callback"), "delivery-conflict")
         receipts["callback"] = MessagesDelivery(
             MessagesRoute(self.route.assistant, self.route.conversation, "other-participant"),
-            valid.dispatch_id, "delivered",
+            valid.dispatch_id, "delivered", transport="iMessage",
         )
         self.assertEqual(restarted.reconcile_delivery("callback"), "refused")
         self.assertEqual(restarted.reconcile_delivery("unverified"), "refused")
@@ -1057,7 +1057,7 @@ class MessagesConversationTests(unittest.TestCase):
                        submit=self.submit, verify_delivery=receipts.get)
         worker = MessagesConversation(self.db, self.route, self.runtime, **options)
         self.assertEqual(worker.receive(MessagesEvent(self.route, "pending", "Hello")), "accepted")
-        receipts["late"] = MessagesDelivery(self.route, self.submissions[0][1], "delivered")
+        receipts["late"] = MessagesDelivery(self.route, self.submissions[0][1], "delivered", transport="iMessage")
         worker.close()
         self.assertEqual(worker.reconcile_delivery("late"), "refused")
 
@@ -1074,7 +1074,7 @@ class MessagesConversationTests(unittest.TestCase):
         worker = MessagesConversation(self.db, self.route, self.runtime, **options)
         self.addCleanup(worker.close)
         self.assertEqual(worker.receive(MessagesEvent(self.route, "before-close", "Hello")), "accepted")
-        receipts["delivery"] = MessagesDelivery(self.route, self.submissions[0][1], "delivered")
+        receipts["delivery"] = MessagesDelivery(self.route, self.submissions[0][1], "delivered", transport="iMessage")
         connect = sqlite3.connect
 
         def connect_and_close_during_lookup(*args, **kwargs):
@@ -1099,7 +1099,14 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(worker.route_status()["latest_reply"],
                          {"submission": "accepted", "delivery": "unconfirmed"})
         dispatch = self.submissions[0][1]
-        receipts["failed"] = MessagesDelivery(self.route, dispatch, "undelivered")
+        foreign = MessagesRoute(self.route.assistant, "other-thread", self.route.participant)
+        for result in (MessagesDelivery(self.route, dispatch, "delivered"),
+                       MessagesDelivery(self.route, dispatch, "delivered", transport="SMS"),
+                       MessagesDelivery(foreign, dispatch, "delivered", transport="iMessage")):
+            receipts["rejected"] = result
+            self.assertEqual(worker.reconcile_delivery("rejected"), "refused")
+            self.assertEqual(worker.route_status()["latest_reply"]["delivery"], "unconfirmed")
+        receipts["failed"] = MessagesDelivery(self.route, dispatch, "undelivered", transport="iMessage")
         self.assertEqual(worker.reconcile_delivery("failed"), "undelivered")
         self.assertEqual(worker.reconcile_delivery("failed"), "duplicate-undelivered")
         self.assertEqual(worker.route_status()["latest_reply"],
@@ -1119,7 +1126,7 @@ class MessagesConversationTests(unittest.TestCase):
         self.grant = "replacement-grant"
         self.assertTrue(worker.resume_after_opt_out(human_confirmed=True))
         self.assertEqual(worker.route_status(), {"phase": "enabled"})
-        receipts["late"] = MessagesDelivery(self.route, old_dispatch, "delivered")
+        receipts["late"] = MessagesDelivery(self.route, old_dispatch, "delivered", transport="iMessage")
         self.assertEqual(worker.reconcile_delivery("late"), "delivered")
         self.assertEqual(worker.route_status(), {"phase": "enabled"})
         self.assertEqual(worker.receive(MessagesEvent(self.route, "new-grant", "Hi")), "accepted")
@@ -1248,7 +1255,7 @@ class MessagesConversationTests(unittest.TestCase):
         other_event = MessagesEvent(other_route, "same-id", "Second route", grant=self.grant)
         self.assertEqual(other.receive_from_transport(other_event).disposition, "accepted")
         _, other_dispatch, _ = self.submissions[-1]
-        receipts["other-receipt"] = MessagesDelivery(other_route, other_dispatch, "delivered")
+        receipts["other-receipt"] = MessagesDelivery(other_route, other_dispatch, "delivered", transport="iMessage")
         self.assertEqual(other.reconcile_delivery("other-receipt"), "delivered")
         other.close()
 

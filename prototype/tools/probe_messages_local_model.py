@@ -50,7 +50,7 @@ def probe(assets, manifest, root):
     def send(identifier, reply):
         assert identifier not in receipts
         submissions.append(reply)
-        receipts[identifier] = MessagesDelivery(route, identifier, "delivered")
+        receipts[identifier] = MessagesDelivery(route, identifier, "delivered", transport="iMessage")
         assert worker.reconcile_delivery(identifier) == "delivered"
         return True
 

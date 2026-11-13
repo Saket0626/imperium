@@ -634,7 +634,7 @@ def factory(state, runtime):
     def submit(destination, grant, dispatch, text, authorize):
         assert destination == route and grant == 'synthetic-grant'
         assert 'professor email review' in text and authorize()
-        receipts[dispatch] = MessagesDelivery(destination, dispatch, 'delivered')
+        receipts[dispatch] = MessagesDelivery(destination, dispatch, 'delivered', transport="iMessage")
         assert worker.reconcile_delivery(dispatch) == 'delivered'
         return True
 
