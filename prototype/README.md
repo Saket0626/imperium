@@ -114,33 +114,17 @@ standalone and carrier SMS profiles. Source and send permissions still require
 separate approval. The packaged native bootstrap does not supply a Messages
 transport factory.
 
-The pilot ingress verifier accepts metadata from a trusted transport resolver.
-It checks the exact conversation, incoming direction, iMessage transport,
-one-to-one status, stable event identity, and grant identifier before invoking
-the text reader. The resolver must establish those facts from the transport.
-An unverified trigger payload cannot supply them by assertion.
+The pilot ingress verifier checks the conversation, direction, iMessage
+transport, one-to-one status, stable event ID and current configured grant
+before invoking the text reader. The resolver must establish those facts
+from the transport. The worker checks authorization again when admitting a
+request and before preparing or dispatching a reply. An opted-out route can
+still accept a verified STOP and retry its receipt write.
 
-Before connecting the pilot to the product, use an explicitly authorized test
-device and conversation to check that the candidate transport can:
-
-1. Identify the receiving assistant, the exact one-to-one conversation and
-   the sender, including when the device is locked.
-2. Supply a stable event identity for redelivery and distinguish inbound
-   iMessage from sent messages, group messages and carrier traffic.
-3. Send to the same conversation over iMessage, with a verified refusal when
-   iMessage is unavailable. Verify the device's SMS fallback behavior.
-4. Distinguish a submitted reply from confirmed delivery, or report delivery
-   as unconfirmed when the transport supplies no usable receipt.
-
-Record the pilot device and OS version, the approved one-to-one route, and
-the observed result for each criterion before enabling transport. Use
-synthetic message text. Keep raw conversation identifiers and message
-contents out of release evidence. Repeat the routing check with iMessage
-unavailable to verify that the pilot refuses delivery without using SMS.
-
-Use synthetic message content for these checks. Keep provider or device
-identifiers out of shared evidence. The first pilot should cover an ordinary
-reply and STOP before adding provider account reviews.
+The outbound adapter requires a prepared endpoint for the exact
+conversation. It refuses carrier, unknown, group, foreign-route and
+fallback-capable endpoints before releasing reply text. A verified
+submission and a verified delivery receipt are separate observations.
 
 ### Interpreting the transport test
 
