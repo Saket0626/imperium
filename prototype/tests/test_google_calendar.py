@@ -194,6 +194,41 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(len(submissions), 1)
         self.assertEqual(self.channel.request('calendar-status')['phase'], 'disconnected')
 
+    def test_workspace_calendar_recovers_after_fresh_consent(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
+
+        workspace = GoogleWorkspaceAuthorization(CLIENT, purposes=('gmail-send', 'calendar-read'),
+                                                 connect=self.connect)
+        self.addCleanup(workspace.disconnect)
+        self.server._workspace = workspace
+
+        def grant(generation, scopes):
+            self.google.token['scope'] = ' '.join((*SCOPES[:2], *scopes))
+            begin = self.channel.request('workspace-begin', generation=generation, human_confirmed=True)
+            query = parse_qs(urlsplit(begin['authorization_url']).query)
+            workspace.complete(query['redirect_uri'][0] + '?' + urlencode(
+                dict(state=query['state'][0], code='synthetic')), generation=begin['generation'])
+            return self.channel.request('workspace-status')
+
+        def read(generation):
+            return self.channel.request('workspace-calendar-read', generation=generation, human_confirmed=True,
+                                        start=START, end=END)
+
+        previous = grant(0, (SEND_SCOPE,))
+        self.assertEqual(previous['granted_purposes'], ['gmail-send'])
+        with self.assertRaises(CanvasControlFault):
+            read(previous['generation'])
+        disconnected = self.channel.request('workspace-disconnect', generation=previous['generation'],
+                                            human_confirmed=True)
+        current = grant(disconnected['generation'], (SEND_SCOPE, OWNED_EVENT_SCOPE))
+        self.assertEqual(current['email'], previous['email'])
+        self.assertEqual(current['granted_purposes'], ['gmail-send', 'calendar-read'])
+        with self.assertRaises(CanvasControlFault):
+            read(previous['generation'])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(read(current['generation'])['candidates'][0]['title'], 'Office hours')
+        self.assertEqual(len(self.calls), 1)
+
     def test_workspace_disconnect_closes_pending_loopback_without_exchange(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization
 
