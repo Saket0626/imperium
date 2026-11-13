@@ -413,6 +413,30 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['begin', 'check'])
         self.assertEqual(result['status'], 'Discord account authorization verified.')
 
+    def test_discord_result_completed_while_closed_is_shown_once(self):
+        result = self.run_script(r"""
+ const calls=[], answer=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   return request.discord_action==="begin" ? {phase:"awaiting-consent"} : answer.promise;
+ }}}},"discord-test");
+ await p.get("setup-discord-connect").listeners.click();
+ const pending=p.get("setup-discord-check").listeners.click();
+ const close=p.get("skip-account-setup"), open=p.get("open-account-setup");
+ close.listeners.click();
+ answer.resolve({phase:"authorized"});
+ await pending;
+ await open.listeners.click();
+ const feedback=p.get("setup-discord-status"), first=feedback.textContent;
+ await p.run("window.onFocus()");
+ close.listeners.click();
+ await open.listeners.click();
+ process.stdout.write(JSON.stringify({calls,first,second:feedback.textContent}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'check'])
+        self.assertIn('was verified during the previous setup attempt', result['first'])
+        self.assertEqual(result['second'], '')
+
     def test_discord_terminal_check_retires_pending_controls_and_allows_reconnect(self):
         for phase, message in (('expired', 'setup expired'),
                                ('receipt-unavailable', 'publisher could not recover this setup')):

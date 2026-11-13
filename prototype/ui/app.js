@@ -1197,6 +1197,7 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
   const feedback = document.querySelector("#setup-discord-status");
   let pendingGeneration = null;
   let activeRequest = null;
+  let unseenAuthorization = false;
   function discordSetup(action) {
     if (button.disabled || accountSetup.hidden ||
         (action !== "begin" && pendingGeneration !== accountSetupGeneration)) return;
@@ -1207,12 +1208,18 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
   }
   async function finishDiscordSetup(action, request) {
     button.disabled = check.disabled = cancel.disabled = true;
-    if (action === "begin") pendingGeneration = null;
+    if (action === "begin") {
+      pendingGeneration = null;
+      unseenAuthorization = false;
+    }
     try {
       const result = await canvasAssignmentBridge().postMessage({discord_action: action});
       const pending = ["awaiting-consent", "check-unavailable"].includes(result?.phase);
       pendingGeneration = pending ? request.generation : null;
-      if (request.generation !== accountSetupGeneration || accountSetup.hidden) return;
+      if (request.generation !== accountSetupGeneration || accountSetup.hidden) {
+        unseenAuthorization = result?.phase === "authorized";
+        return;
+      }
       check.hidden = cancel.hidden = pendingGeneration === null;
       if (result?.phase === "check-unavailable") feedback.textContent = "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
       else if (pendingGeneration !== null) feedback.textContent = action === "begin" ?
@@ -1244,6 +1251,10 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
     if (activeRequest) {
       activeRequest.generation = accountSetupGeneration;
       return activeRequest.done;
+    }
+    if (unseenAuthorization) {
+      unseenAuthorization = false;
+      feedback.textContent = "Discord authorization was verified during the previous setup attempt.";
     }
     if (pendingGeneration === null) return;
     pendingGeneration = accountSetupGeneration;
