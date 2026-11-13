@@ -499,6 +499,79 @@ class DiscordOAuthTests(unittest.TestCase):
             retrieve(200, evidence, 'http://publisher.example.test')
         connect.assert_not_called()
 
+    def test_installation_challenge_uses_the_completed_oauth_account(self):
+        import json
+        from unittest.mock import patch
+        from urllib.parse import urlencode
+
+        from imperium.discord_install import (DiscordInstallSession, DiscordOAuthConnection,
+                                               DiscordSetupPublisher, begin_installation_challenge)
+
+        app, user, other = '123456789012345678', '123456789012345679', '123456789012345680'
+        path = '/discord/callback'
+        scopes = ['identify', 'applications.commands']
+        clock = lambda: 100
+
+        def connection():
+            return DiscordOAuthConnection(
+                app, 'https://publisher.example.test' + path,
+                exchange=lambda code, _: dict(access_token=code, token_type='Bearer', scope=' '.join(scopes)),
+                authorization_info=lambda token: dict(application={'id': app}, user={'id': token}, scopes=scopes),
+                clock=clock)
+
+        with patch('imperium.discord_install.ed25519_verifier', return_value=lambda *_: True):
+            install = DiscordInstallSession(application_id=app, command_id=other,
+                                            public_key='ab' * 32, openssl='/unused', clock=clock)
+        publisher = DiscordSetupPublisher(connection, path, clock=clock, interaction_session=install)
+
+        def request(target, receipt='', method='POST', query=''):
+            statuses = []
+            result = b''.join(publisher({
+                'REQUEST_METHOD': method, 'PATH_INFO': target, 'QUERY_STRING': query,
+                'HTTP_AUTHORIZATION': 'Bearer ' + receipt,
+            }, lambda status, _: statuses.append(int(status.split()[0]))))
+            return statuses[0], result
+
+        def callback(setup, account):
+            state = parse_qs(urlsplit(setup['authorization_url']).query)['state'][0]
+            return request(path, method='GET', query=urlencode(dict(state=state, iss='https://discord.com', code=account)))
+
+        target = '/discord/install/begin'
+        first = json.loads(request('/discord/setup/begin')[1])
+        second = json.loads(request('/discord/setup/begin')[1])
+        self.assertEqual(request(target, first['receipt'])[0], 202)
+        self.assertEqual(request(target, 'x' * 43)[0], 404)
+        self.assertEqual(callback(first, user)[0], 200)
+        self.assertEqual(callback(second, other)[0], 200)
+        from io import BytesIO
+        from unittest.mock import Mock
+
+        client = Mock()
+
+        def post(method, path, headers):
+            self.assertEqual(method, 'POST')
+            self.assertEqual(path, target)
+            status, raw = request(path, headers['Authorization'].removeprefix('Bearer '))
+            response = BytesIO(raw)
+            response.status = status
+            response.getheader = lambda name: 'application/json' if name == 'Content-Type' else None
+            client.return_value.getresponse.return_value = response
+
+        client.return_value.request.side_effect = post
+        challenge = begin_installation_challenge('https://publisher.example.test', app,
+                                                 first['receipt'], connect=client)
+        client.assert_called_once_with('publisher.example.test', 443, timeout=5)
+        self.assertEqual((challenge['application_id'], challenge['user_id']), (app, user))
+        self.assertNotEqual(challenge['receipt'], first['receipt'])
+        self.assertEqual(request(target, first['receipt'])[0], 404)
+        self.assertEqual(request(target, second['receipt'])[0], 202)
+        self.assertEqual(install.redeem(challenge['receipt'], report_pending=True), {'phase': 'pending'})
+        install.cancel()
+        status, result = request(target, second['receipt'])
+        self.assertEqual(status, 201)
+        self.assertEqual(json.loads(result)['user_id'], other)
+        self.assertIsNone(install.redeem(challenge['receipt'], report_pending=True))
+
     def test_publisher_routes_parallel_setup_attempts_independently(self):
         import json
         from urllib.parse import urlencode

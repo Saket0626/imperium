@@ -27,10 +27,10 @@ def create_app(environ=None, *, connect=None, interaction_session=None):
         return discord_publisher_connection(application_id, redirect, client_secret=secret, connect=connect)
 
     connection()  # Reject incomplete configuration before accepting requests.
-    publisher_app = DiscordSetupPublisher(connection, path)
+    publisher_app = DiscordSetupPublisher(connection, path, interaction_session=interaction_session)
     if interaction_session is None:
         return publisher_app
-    if path in ('/discord/interactions', '/discord/install/receipt'):
+    if path in ('/discord/interactions', '/discord/install/receipt', '/discord/install/begin'):
         raise ValueError('Discord interaction and OAuth paths must differ')
     interaction_app = discord_interaction_receiver(interaction_session, application_id)
 

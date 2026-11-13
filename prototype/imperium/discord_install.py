@@ -176,11 +176,14 @@ class DiscordInstallSession:
         self._pending = None
         self._verified = None
 
-    def begin(self, expected_user_id):
+    def begin(self, expected_user_id, *, replace=True):
         if not _snowflake(expected_user_id):
             raise ValueError('Discord setup account')
         attempt = (secrets.token_urlsafe(18), expected_user_id, self._clock() + 300, secrets.token_urlsafe(32))
         with self._lock:
+            current = self._pending or self._verified
+            if not replace and current is not None and self._clock() < current[2]:
+                return None
             self._pending = attempt
             self._verified = None
         return {'setup_code': attempt[0], 'install_url': user_install_url(self._application_id),
@@ -317,6 +320,27 @@ class DiscordOAuthConnection:
                 return {'phase': 'pending'} if report_pending else None
             self._receipt = None
             return entry[2]
+
+    def take_installation_challenge(self, receipt, session):
+        """Exchange a completed OAuth receipt for a challenge of its verified user."""
+        if not _setup_token(receipt) or not session.matches_application(self._application_id):
+            return None
+        with self._lock:
+            entry = self._receipt
+            if (entry is None or self._clock() >= entry[1]
+                    or not secrets.compare_digest(entry[0], receipt)):
+                return None
+            evidence = entry[2]
+            if evidence is None:
+                return {'phase': 'pending'}
+            user = evidence.get('user_id')
+            if not _snowflake(user) or evidence.get('application_id') != self._application_id:
+                return None
+            challenge = session.begin(user, replace=False)
+            if challenge is None:
+                return {'phase': 'pending'}
+            self._receipt = None
+            return dict(challenge, application_id=self._application_id, user_id=user)
 
     def decline(self, query):
         if (set(query) not in ({'state', 'iss', 'error'}, {'state', 'iss', 'error', 'error_description'})
@@ -567,6 +591,25 @@ def retrieve_setup_receipt(publisher_origin, application_id, receipt, *, connect
     return evidence
 
 
+def begin_installation_challenge(publisher_origin, application_id, receipt, *, connect=None):
+    """Exchange a private OAuth attempt receipt for the signed-command challenge."""
+    if not _snowflake(application_id) or not _setup_token(receipt):
+        raise ValueError('Discord installation challenge configuration')
+    result = _publisher_post(publisher_origin, '/discord/install/begin',
+                             expected_status=201, connect=connect, receipt=receipt,
+                             alternate_statuses=(202, 404))
+    if result in ({'phase': 'pending'}, {'phase': 'receipt-unavailable'}):
+        return result
+    if (set(result) != {'setup_code', 'receipt', 'install_url', 'application_id', 'user_id'}
+            or result['application_id'] != application_id or not _snowflake(result['user_id'])
+            or result['install_url'] != user_install_url(application_id)
+            or not _setup_token(result['receipt']) or result['receipt'] == receipt
+            or type(result['setup_code']) is not str
+            or not re.fullmatch('[A-Za-z0-9_-]{24}', result['setup_code'])):
+        raise ValueError('Discord installation challenge could not be verified')
+    return result
+
+
 def retrieve_installation_receipt(publisher_origin, application_id, expected_user_id, receipt, *, connect=None):
     """Read installation evidence for the account already reviewed by the desktop."""
     if not (_snowflake(application_id) and _snowflake(expected_user_id) and _setup_token(receipt)):
@@ -596,7 +639,7 @@ def cancel_publisher_setup(publisher_origin, receipt, *, connect=None):
 class DiscordSetupPublisher:
     """Route independent desktop attempts behind a publisher HTTPS service."""
 
-    def __init__(self, make_connection, callback_path, *, clock=time.monotonic):
+    def __init__(self, make_connection, callback_path, *, clock=time.monotonic, interaction_session=None):
         if (not callable(make_connection) or not callback_path.startswith('/')
                 or callback_path in ('/discord/setup/begin', '/discord/setup/receipt', '/discord/setup/cancel')):
             raise ValueError('Discord setup publisher configuration')
@@ -605,6 +648,7 @@ class DiscordSetupPublisher:
         self._clock = clock
         self._lock = Lock()
         self._attempts = {}
+        self._interaction_session = interaction_session
 
     def __call__(self, environ, start_response):
         method, path = environ.get('REQUEST_METHOD'), environ.get('PATH_INFO')
@@ -648,6 +692,23 @@ class DiscordSetupPublisher:
                     if attempt is not None:
                         attempt[2].cancel()
                         status, result = '200 OK', {'phase': 'canceled'}
+            elif (method == 'POST' and path == '/discord/install/begin'
+                  and self._interaction_session is not None):
+                if (raw or environ.get('CONTENT_LENGTH') not in ('', '0', None)
+                        or environ.get('HTTP_TRANSFER_ENCODING')):
+                    status = '400 Bad Request'
+                else:
+                    header = environ.get('HTTP_AUTHORIZATION', '')
+                    receipt = header.removeprefix('Bearer ')
+                    attempt = self._attempts.get(receipt) if header.startswith('Bearer ') and _setup_token(receipt) else None
+                    result = attempt[2].take_installation_challenge(receipt, self._interaction_session) if attempt else None
+                    if result is None:
+                        result = {'phase': 'receipt-unavailable'}
+                    elif result == {'phase': 'pending'}:
+                        status = '202 Accepted'
+                    else:
+                        status = '201 Created'
+                        del self._attempts[receipt]
             elif method == 'POST' and path == '/discord/setup/receipt':
                 header = environ.get('HTTP_AUTHORIZATION', '')
                 attempt = self._attempts.get(header.removeprefix('Bearer ')) if header.startswith('Bearer ') else None
