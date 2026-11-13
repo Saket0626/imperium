@@ -675,6 +675,26 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(restarted.reconcile_delivery("callback"), "refused")
         self.assertEqual(restarted.reconcile_delivery("unverified"), "refused")
 
+    def test_closed_worker_cannot_pause_replacement_route(self):
+        self.worker.close()
+        replacement = self.make_worker()
+        self.addCleanup(replacement.close)
+        self.assertFalse(self.worker.pause_route(human_confirmed=True))
+        self.assertEqual(replacement.route_status(), {"phase": "enabled"})
+        self.assertTrue(replacement.pause_route(human_confirmed=True))
+        self.assertEqual(replacement.route_status()["phase"], "opted-out")
+
+    def test_stop_refuses_if_worker_closes_during_grant_lookup(self):
+        def close_during_lookup(route):
+            worker.close()
+            return self.authorized(route)
+
+        worker = MessagesConversation(self.db, self.route, self.runtime,
+                                      verify=lambda event: event, authorized=close_during_lookup,
+                                      submit=self.submit)
+        self.assertEqual(worker.receive(MessagesEvent(self.route, "stop", "STOP")), "refused")
+        self.assertEqual(self.worker.route_status(), {"phase": "enabled"})
+
     def test_closed_worker_leaves_delivery_reconciliation_to_replacement(self):
         receipts = {}
         options = dict(verify=lambda event: event, authorized=self.authorized,

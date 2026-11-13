@@ -319,6 +319,9 @@ class MessagesConversation:
         grant = self._configured_grant()
         try:
             with closing(sqlite3.connect(self._database)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                if self._closed.is_set():
+                    return "refused"
                 existing = self._reserve_receipt(db, event, "opted-out")
                 if existing:
                     return existing
@@ -342,11 +345,14 @@ class MessagesConversation:
 
     def pause_route(self, *, human_confirmed):
         """Pause the exact configured route at the trusted local owner's request."""
-        if human_confirmed is not True:
+        if human_confirmed is not True or self._closed.is_set():
             return False
         try:
             grant = self._configured_grant()
             with closing(sqlite3.connect(self._database)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                if self._closed.is_set():
+                    return False
                 self._record_opt_out(db, grant)
         except sqlite3.Error:
             self._unrecorded_opt_out.set()
