@@ -360,6 +360,50 @@ class OwnedReviewTests(unittest.TestCase):
             self.channel.request("gmail-send", review=review, human_confirmed=True)
         self.assertEqual(sum(call[0] == "gmail.googleapis.com" for call in self.google.calls), 0)
 
+    def test_messages_reports_unknown_gmail_outcome_once_without_resending(self):
+        self.connect_gmail()
+        route = MessagesRoute('assistant', 'thread', 'person')
+        notices = []
+
+        def submit(destination, _grant, dispatch, text, authorize):
+            if not authorize():
+                return False
+            if dispatch.startswith('professor-outcome:'):
+                notices.append((destination, text))
+            return True
+
+        worker = MessagesConversation(self.broker.root / 'messages.sqlite', route, None,
+                                      verify=lambda event: event, authorized=lambda _: 'grant', submit=submit)
+        self.addCleanup(worker.close)
+        self.service._messages_professor_claim = worker.claim_pending_professor_review
+        self.service._messages_origin_current = worker.professor_origin_current
+        self.service._messages_professor_outcome = worker.publish_professor_outcome
+        event = MessagesEvent(route, 'professor', 'Email my ACCT professor.')
+        self.assertEqual(worker.receive(event), 'accepted')
+        claim = self.channel.request('messages-professor-claim', human_confirmed=True)
+        fields = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        fields.update(messages_origin=claim['messages_origin'],
+                      draft=dict(recipient='teacher@example.test', subject='Office hours', body='Can we meet?'))
+        connect = self.google.auth._connect
+
+        def lose_response():
+            raise TimeoutError('synthetic response lost after dispatch')
+
+        def no_receipt(host, *, timeout):
+            connection = connect(host, timeout=timeout)
+            if host == 'gmail.googleapis.com':
+                connection.getresponse = lose_response
+            return connection
+
+        with patch.object(self.google.auth, '_connect', side_effect=no_receipt):
+            review = self.channel.request('gmail-review', **fields)
+            self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
+                             {'status': 'outcome-unknown'})
+            self.assertEqual(self.channel.request('gmail-recorded-outcome', **fields),
+                             {'status': 'outcome-unknown'})
+        self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)
+        self.assertEqual(notices, [(route, 'The Gmail outcome is uncertain. Check Sent before trying again.')])
+
     def test_sms_origin_unknown_outcome_is_read_only_after_controller_restart(self):
         import json
         import socket
