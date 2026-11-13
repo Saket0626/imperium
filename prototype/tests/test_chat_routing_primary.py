@@ -807,6 +807,19 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Canvas syllabus review canceled', declined_syllabus['text'])
 
 
+    def test_setup_instructor_shortcut_explains_missing_configured_scopes(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){calls.push(request);}}}},
+                    "canvas");
+ await p.get("setup-canvas-instructor").listeners.click();
+ process.stdout.write(JSON.stringify({calls,hidden:p.get("account-setup").hidden,
+   message:p.get("setup-canvas-feedback").textContent}));
+""")
+        self.assertEqual(result['calls'], [])
+        self.assertFalse(result['hidden'])
+        self.assertIn('permissions needed to find instructors', result['message'])
+
     def test_first_launch_instructor_handoff_requires_a_course_before_native_lookup(self):
         result = self.run_script("""
  const calls=[];
@@ -814,7 +827,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    calls.push(request);
    if(request.connect)return {profile:"canvas-connection-message-v1",message:"Canvas signed in. Course access is not enabled."};
    return null;
- }}}},"canvas");
+ }}}},"canvas canvas-instructor-test");
  const click=id=>p.get(id).listeners.click(), transcript=p.get("chat-transcript");
  await click("setup-canvas");
  const feedback=p.get("setup-canvas-feedback").textContent;

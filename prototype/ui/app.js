@@ -1401,6 +1401,10 @@ if (canSetUpWorkspace) {
 document.querySelector("#setup-canvas-group").hidden = !canSetUpCanvas;
 setupGmailSave.hidden = setupGmailSaved.hidden = !canSaveGmail;
 setupCanvas.hidden = !canSetUpCanvas;
+const canvasInstructorUnavailable = canSetUpCanvas &&
+  document.querySelector('meta[name="imperium-canvas-instructor"]')?.content === "";
+const canvasInstructorUnavailableMessage =
+  "This school's Canvas configuration does not include all permissions needed to find instructors.";
 const selectedCanvasOrigin = document.querySelector('meta[name="imperium-canvas-origin"]')?.content || "";
 if (canSetUpCanvas && selectedCanvasOrigin.length <= 261 && /^https:\/\/[a-z0-9.-]+$/.test(selectedCanvasOrigin)) {
   setupCanvas.textContent = "Connect Canvas · " + selectedCanvasOrigin.slice(8);
@@ -1418,9 +1422,7 @@ if (!setupNeeds.hidden) {
   const workspaceChoice = (purpose, name) => [setupAccounts.includes("workspace-" + purpose), "#setup-workspace-status", name, "Go to Google Workspace setup"];
   const tasks = new Map([
     ["professor", {
-      description: (canSetUpCanvas &&
-        document.querySelector('meta[name="imperium-canvas-instructor"]')?.content === "" ?
-        "This school's Canvas configuration does not include all permissions needed to find instructors. " :
+      description: (canvasInstructorUnavailable ? canvasInstructorUnavailableMessage + " " :
         "Canvas helps find your course and instructor. ") +
         "Gmail sending uses the sender you connect, and you approve the exact email.",
       choices: [
@@ -2043,6 +2045,10 @@ setupCanvasStatus.addEventListener("click", () => {
 setupCanvasInstructor.addEventListener("click", () => {
   if (accountSetup.hidden || setupCanvasInstructor.disabled || !hasNativeAccountSetup ||
       !canSetUpCanvas || !canvasAssignmentBridge()) return;
+  if (canvasInstructorUnavailable) {
+    setupFeedback.canvas.textContent = canvasInstructorUnavailableMessage;
+    return;
+  }
   if ([pendingProfessorCourse, pendingProfessorLookup, pendingProfessorWording].some(
       pending => pending?.ticket === chatTicket)) {
     addNote("Finish or cancel the current Canvas review before starting another instructor lookup.");
