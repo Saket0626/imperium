@@ -2527,12 +2527,22 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (canSave) [alert addButtonWithTitle:@"Save connection…"];
     if (canBrowseSaved) [alert addButtonWithTitle:@"Saved accounts…"];
 #endif
+    NSNumber *reviewedOwner = self.canvasOwner;
+    NSNumber *reviewedGeneration = status[@"generation"];
+    NSDictionary *reviewedPublisher = [self.canvasPublisher copy];
     self.canvasSheet=alert.window;
     __weak Shell *weak=self;
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
         Shell *owner=weak;
         if(!owner || owner.canvasSheet!=alert.window)return;
         owner.canvasSheet=nil;
+        if (response != NSAlertSecondButtonReturn &&
+            (![reviewedOwner isEqual:owner.canvasOwner] ||
+             ![reviewedGeneration isEqual:owner.canvasGeneration] ||
+             ![reviewedPublisher isEqual:owner.canvasPublisher])) {
+            [owner canvasSettled:@"The Canvas connection changed. Review the connection again."];
+            return;
+        }
 #ifdef CANVAS_SIGNED_STORAGE
         if (canSave && response == NSAlertThirdButtonReturn) { [owner confirmCanvasStorage:@"retain-refresh" status:status user:status[@"user_id"]]; return; }
         if (canBrowseSaved && response == (canSave ? NSAlertThirdButtonReturn + 1 : NSAlertThirdButtonReturn)) {
@@ -2540,8 +2550,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         }
 #endif
         if(response!=NSAlertFirstButtonReturn){[owner canvasSettled:@"No change to Canvas."];return;}
-        [owner sendCanvas:disconnect?@"disconnect":@"begin" fields:disconnect?@{@"generation":owner.canvasGeneration}:
-            @{@"generation":owner.canvasGeneration,@"human_confirmed":@YES}];
+        [owner sendCanvas:disconnect?@"disconnect":@"begin" fields:disconnect?@{@"generation":reviewedGeneration}:
+            @{@"generation":reviewedGeneration,@"human_confirmed":@YES}];
     }];
 }
 - (void)cancelCanvasPage {
