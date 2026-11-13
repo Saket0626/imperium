@@ -550,6 +550,10 @@ class ImperiumHandler(BaseHTTPRequestHandler):
             payload = payload.replace(b"__IMPERIUM_BROWSER_TEXT__", b"available" if browser_preview else b"", 1)
             publisher = getattr(self.server, "canvas_publisher_client", None)
             origin = publisher.origin if publisher is not None and "canvas" in accounts else ""
+            from .canvas_connection_setup import INSTRUCTOR_DISCOVERY_SCOPES
+
+            instructor = bool(origin and INSTRUCTOR_DISCOVERY_SCOPES.issubset(publisher.scopes))
+            payload = payload.replace(b"__IMPERIUM_CANVAS_INSTRUCTOR__", b"available" if instructor else b"", 1)
             payload = payload.replace(b"__IMPERIUM_CANVAS_ORIGIN__", _html_escape(origin).encode("ascii"), 1)
         self._bytes(200, payload if not head else b"", content_type, len(payload) if head else None)
 

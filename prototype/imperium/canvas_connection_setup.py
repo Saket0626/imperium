@@ -59,6 +59,11 @@ def connection_options(browser_snapshot=None, *, canvas_client=None, native=Fals
 # not reachable through connection_options or the chat HTTP command surface.
 # No transport, credential store, sign-in UI or institution config is discovered.
 
+INSTRUCTOR_DISCOVERY_SCOPES = frozenset({
+    'url:GET|/api/v1/courses', 'url:GET|/api/v1/courses/:id',
+    'url:GET|/api/v1/courses/:course_id/enrollments', 'url:GET|/api/v1/courses/:course_id/users',
+})
+
 _READ_SCOPES = frozenset({
     'url:GET|/courses/:course_id/files/:file_id/download',
     'url:GET|/api/v1/courses/:course_id/files/:id',

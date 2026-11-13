@@ -1418,7 +1418,11 @@ if (!setupNeeds.hidden) {
   const workspaceChoice = (purpose, name) => [setupAccounts.includes("workspace-" + purpose), "#setup-workspace-status", name, "Go to Google Workspace setup"];
   const tasks = new Map([
     ["professor", {
-      description: "Canvas helps find your course and instructor. Gmail sending uses the sender you connect, and you approve the exact email.",
+      description: (canSetUpCanvas &&
+        document.querySelector('meta[name="imperium-canvas-instructor"]')?.content === "" ?
+        "This school's Canvas configuration does not include all permissions needed to find instructors. " :
+        "Canvas helps find your course and instructor. ") +
+        "Gmail sending uses the sender you connect, and you approve the exact email.",
       choices: [
         [canSetUpCanvas, "#setup-canvas", "Canvas", "Go to Canvas setup"],
         canSetUpWorkspace ? workspaceChoice("gmail-send", "Gmail sending") :

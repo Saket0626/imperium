@@ -429,6 +429,7 @@ class ReleaseTests(unittest.TestCase):
                     self.assertIn(b'content="canvas google-workspace workspace-gmail-inbox"', page)
                     self.assertIn(b'name="imperium-discord-oauth" content="available"', page)
                     self.assertIn(b'id="setup-google-description"', page)
+                    self.assertTrue(b'name="imperium-canvas-instructor" content=""' in page)
                     self.assertIn(b'id="setup-workspace-connect"', page)
                     self.assertIn(b'<button  type="button" id="setup-discord-connect">', page)
                 discord = send({'id': 2, 'command': 'canvas-auth', 'op': 'discord-check',

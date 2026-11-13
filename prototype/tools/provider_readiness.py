@@ -9,6 +9,7 @@ from xml.parsers.expat import ExpatError
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from imperium.canvas_connection_setup import INSTRUCTOR_DISCOVERY_SCOPES
 from imperium.runtime import RuntimeFault
 
 from .owned_runtime import (
@@ -46,13 +47,10 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
         canvas = 'configured' if course_scope in canvas_client.scopes else 'missing-course-read-scope'
     else:
         canvas = 'missing-institution-configuration'
-    instructor_scopes = {course_scope, 'url:GET|/api/v1/courses/:id',
-                         'url:GET|/api/v1/courses/:course_id/enrollments',
-                         'url:GET|/api/v1/courses/:course_id/users'}
     instructor = canvas
     if canvas in ('configured', 'school-selection-required'):
-        supported = (canvas_catalog.supports_scopes(instructor_scopes, institution_key=canvas_institution)
-                     if canvas_catalog else instructor_scopes.issubset(canvas_client.scopes))
+        supported = (canvas_catalog.supports_scopes(INSTRUCTOR_DISCOVERY_SCOPES, institution_key=canvas_institution)
+                     if canvas_catalog else INSTRUCTOR_DISCOVERY_SCOPES.issubset(canvas_client.scopes))
         if not supported:
             instructor = 'missing-instructor-read-scopes'
     if canvas_catalog:
@@ -64,7 +62,7 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
     instructor_hosts = []
     if canvas_catalog:
         instructor_hosts = list(canvas_catalog.required_callback_hosts(
-            institution_key=canvas_institution, scopes=instructor_scopes))
+            institution_key=canvas_institution, scopes=INSTRUCTOR_DISCOVERY_SCOPES))
     elif instructor == 'configured':
         instructor_hosts = callback_hosts
     return {

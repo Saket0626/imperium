@@ -13,7 +13,7 @@ class RoutingBoundaryTests(unittest.TestCase):
             'window:{addEventListener(name, callback){if(name==="focus")this.onFocus=callback;},dispatchEvent(){}}',
         ).replace(
             "if(s.includes('imperium-setup-accounts'))",
-            "if(s.includes('imperium-discord-oauth'))return {content:setupAccounts.includes('discord-test')?'available':''};if(s.includes('imperium-browser-text') && setupAccounts.includes('browser-test'))return {content:'available'};if(s.includes('imperium-setup-accounts'))",
+            "if(s.includes('imperium-canvas-instructor'))return {content:setupAccounts.includes('canvas-instructor-test')?'available':''};if(s.includes('imperium-discord-oauth'))return {content:setupAccounts.includes('discord-test')?'available':''};if(s.includes('imperium-browser-text') && setupAccounts.includes('browser-test'))return {content:'available'};if(s.includes('imperium-setup-accounts'))",
         )
         script=prefix+'\n(async()=>{'+scenario+"\n})().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});"
         result=subprocess.run(['node','-e',script,str(Path(__file__).resolve().parents[1]/'ui/app.js')],capture_output=True,text=True,timeout=10)
@@ -507,7 +507,7 @@ class RoutingBoundaryTests(unittest.TestCase):
 
     def test_workspace_guidance_links_to_combined_setup_without_connecting(self):
         result = self.run_script(r"""
- const calls=[], routes=[];
+ const calls=[], routes=[], guidanceMessages=[];
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){calls.push(request);}}}},
                     "canvas google-workspace workspace-gmail-inbox");
  const need=p.get("setup-need"), target=p.get("setup-workspace-status");
@@ -516,13 +516,15 @@ class RoutingBoundaryTests(unittest.TestCase):
  for(const purpose of ["professor","day","inbox"]){
    need.value=purpose;
    need.listeners.change();
+   guidanceMessages.push(guidance.children[0].textContent);
    const link=guidance.children.find(child=>child.textContent==="Go to Google Workspace setup");
    if(link) link.listeners.click();
  }
- process.stdout.write(JSON.stringify({routes,calls}));
+ process.stdout.write(JSON.stringify({routes,calls,guidanceMessages}));
 """)
         self.assertEqual(result['routes'], ['inbox'])
         self.assertEqual(result['calls'], [])
+        self.assertIn('permissions needed to find instructors', result['guidanceMessages'][0])
 
     def test_workspace_inbox_only_build_hides_calendar_read(self):
         result = self.run_script(r"""
