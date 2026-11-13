@@ -264,6 +264,19 @@ class ReleaseTests(unittest.TestCase):
         catalog_pin = hashlib.sha256((catalog_release / 'release.json').read_bytes()).hexdigest()
         self.assertEqual(inspect_release(catalog_release, catalog_pin)['canvas_https_callback_hosts'],
                          ['callback.example.test', 'publisher.example.test'])
+        self.assertEqual(inspect_release(catalog_release, catalog_pin)['canvas_instructor_https_callback_hosts'],
+                         ['callback.example.test'])
+        entitlements.unlink()
+        entitlements.write_bytes(plistlib.dumps({
+            'com.apple.developer.associated-domains': ['applinks:callback.example.test'],
+        }))
+        result = subprocess.run(
+            [sys.executable, '-m', 'tools.provider_readiness', str(catalog_release), catalog_pin,
+             '--require-provider', 'canvas_instructor', '--canvas-entitlements', str(entitlements)],
+            cwd=BASE, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['canvas_callback_hosts_missing_exact_entitlement_entries'], [])
+
         self.assertEqual(inspect_release(catalog_release, catalog_pin, canvas_institution='example-school')
                          ['canvas_https_callback_hosts'], ['publisher.example.test'])
         self.assertEqual(inspect_release(catalog_release, catalog_pin, canvas_institution='other-school')

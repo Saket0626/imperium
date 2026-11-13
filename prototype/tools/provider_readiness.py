@@ -61,10 +61,17 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
         callback_hosts = [urlsplit(canvas_client.callback).hostname]
     else:
         callback_hosts = []
+    instructor_hosts = []
+    if canvas_catalog:
+        instructor_hosts = list(canvas_catalog.required_callback_hosts(
+            institution_key=canvas_institution, scopes=instructor_scopes))
+    elif instructor == 'configured':
+        instructor_hosts = callback_hosts
     return {
         'profile': 'provider-release-configuration-v1',
         'canvas': canvas,
         'canvas_instructor': instructor,
+        'canvas_instructor_https_callback_hosts': instructor_hosts,
         'canvas_https_callback_requires_app_association': bool(callback_hosts),
         'canvas_https_callback_hosts': callback_hosts,
         'gmail_inbox': 'configured' if ('gmail-inbox' in purposes or
@@ -134,7 +141,8 @@ def main():
     try:
         report = inspect_release(args.release, args.record_sha, canvas_institution=args.canvas_institution)
         if args.canvas_entitlements is not None and not pilot_missing(report, canvas_checks):
-            hosts = report['canvas_https_callback_hosts']
+            field = 'canvas_https_callback_hosts' if 'canvas' in canvas_checks else 'canvas_instructor_https_callback_hosts'
+            hosts = report[field]
             descriptor = os.open(args.canvas_entitlements, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(descriptor, 'rb') as source:
                 if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):

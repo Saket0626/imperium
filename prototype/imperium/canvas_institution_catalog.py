@@ -96,10 +96,12 @@ class InstitutionCatalog:
         return any(required.issubset(entry.client.scopes) for entry in self._ordered
                    if institution_key is None or entry.key == institution_key)
 
-    def required_callback_hosts(self, *, institution_key=None):
+    def required_callback_hosts(self, *, institution_key=None, scopes=()):
         """Hosts to compare against the signed app's associated-domain review."""
+        required = set(scopes)
         return tuple(sorted({urlsplit(entry.client.callback).hostname for entry in self._ordered
-                             if institution_key is None or entry.key == institution_key}))
+                             if (institution_key is None or entry.key == institution_key)
+                             and required.issubset(entry.client.scopes)}))
 
     def choices(self, query=''):
         if type(query) is not str or len(query) > 96:
