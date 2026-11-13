@@ -1469,7 +1469,12 @@ if (canSetUpWorkspace) {
         feedback.textContent = recovery[result.phase];
       } else feedback.textContent = statusUnavailable;
     } catch {
-      if (current()) feedback.textContent = statusUnavailable;
+      if (current()) {
+        if (purpose) {
+          reviewedGrants = null;
+          feedback.textContent = "Could not confirm Google Workspace access. Check Google Workspace connection before trying again.";
+        } else feedback.textContent = statusUnavailable;
+      }
     } finally {
       workspaceBusy = false;
       refreshWorkspaceButtons();

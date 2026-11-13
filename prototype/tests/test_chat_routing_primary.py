@@ -1475,6 +1475,34 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertIn('Replacement private', row['recovered'])
                 self.assertEqual(row['calls'], ['status', row['action'], 'status', row['action']])
 
+    def test_workspace_native_preview_error_requires_fresh_status(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(request.workspace_action==="status") return calls.length===1
+     ? {phase:"connected",generation:3,email:"reader@example.test",
+        granted_purposes:["gmail-inbox","calendar-read"]}
+     : {phase:"connected",generation:4,email:"reader@example.test",
+        granted_purposes:["calendar-read"]};
+   throw new Error("Google Workspace is unavailable");
+ }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
+ const click=id=>p.get("setup-workspace-"+id).listeners.click();
+ const inbox=p.get("setup-workspace-preview-inbox"), calendar=p.get("setup-workspace-read-calendar");
+ await click("status");
+ await click("preview-inbox");
+ const retired=inbox.disabled && calendar.disabled;
+ const recovery=p.get("setup-workspace-feedback").textContent;
+ await click("read-calendar");
+ await click("status");
+ process.stdout.write(JSON.stringify({calls,retired,recovery,inboxDisabled:inbox.disabled,calendarEnabled:!calendar.disabled}));
+""")
+        self.assertEqual(result['calls'], ['status', 'preview-inbox', 'status'])
+        self.assertTrue(result['retired'])
+        self.assertIn('Check Google Workspace connection', result['recovery'])
+        self.assertTrue(result['inboxDisabled'])
+        self.assertTrue(result['calendarEnabled'])
+
     def test_workspace_calendar_preview_requires_click_and_renders_events(self):
         result = self.run_script(r"""
  const calls=[];
