@@ -665,6 +665,25 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['connect', 'disconnect', 'status'])
         self.assertIn('Connected as reader@example.test', result['text'])
 
+    def test_workspace_reopen_preserves_pending_consent_if_status_fails(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(calls.length===1) return {phase:"awaiting-consent"};
+   if(calls.length===2) throw new Error("bridge unavailable");
+   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace workspace-gmail-inbox");
+ const connect=p.get("setup-workspace-connect"), inbox=p.get("setup-workspace-preview-inbox");
+ await connect.listeners.click();
+ p.get("skip-account-setup").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ const blocked=connect.disabled && inbox.disabled;
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,blocked,restored:!inbox.disabled}));
+""")
+        self.assertEqual(result, {'calls': ['connect', 'status', 'status'], 'blocked': True, 'restored': True})
+
     def test_workspace_reopen_during_exchange_waits_for_terminal_status(self):
         result = self.run_script(r"""
  const calls=[];

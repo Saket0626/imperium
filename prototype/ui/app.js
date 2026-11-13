@@ -1274,7 +1274,7 @@ if (canSetUpWorkspace) {
   const feedback = document.querySelector("#setup-workspace-feedback");
   const labels = new Map([["gmail-inbox", "Gmail inbox previews"], ["gmail-send", "Gmail sending"],
     ["calendar-read", "Calendar reading"]]);
-  let awaitingReturn = null;
+  let awaitingReturn = false;
   let reviewedGrants = null;
   const readPurposes = new Map([["preview-inbox", "gmail-inbox"], ["read-calendar", "calendar-read"]]);
   let workspaceBusy = false;
@@ -1283,9 +1283,9 @@ if (canSetUpWorkspace) {
     buttons.forEach((control, index) => {
       const purpose = readPurposes.get(actions[index]);
       control.disabled = workspaceBusy ||
-        (actions[index] === "connect" && awaitingReturn === accountSetupGeneration) ||
-        Boolean(purpose && (awaitingReturn === accountSetupGeneration ||
-          (reviewedGrants?.generation === accountSetupGeneration && !reviewedGrants.purposes.includes(purpose))));
+        (awaitingReturn && (actions[index] === "connect" || Boolean(purpose))) ||
+        Boolean(purpose && reviewedGrants?.generation === accountSetupGeneration &&
+          !reviewedGrants.purposes.includes(purpose));
     });
   }
   refreshWorkspaceOnOpen = () => {
@@ -1293,7 +1293,7 @@ if (canSetUpWorkspace) {
     else return runWorkspaceAction(0);
   };
   refreshWorkspaceOnFocus = async () => {
-    if (awaitingReturn === accountSetupGeneration && !accountSetup.hidden && !buttons[0].disabled)
+    if (awaitingReturn && !accountSetup.hidden && !buttons[0].disabled)
       await runWorkspaceAction(0);
   };
   async function runWorkspaceAction(index) {
@@ -1307,9 +1307,9 @@ if (canSetUpWorkspace) {
     try {
       const result = await canvasAssignmentBridge().postMessage({workspace_action:actions[index]});
       if (!current()) return;
-      const returnedFromConsent = awaitingReturn === generation && actions[index] === "status";
+      const returnedFromConsent = awaitingReturn && actions[index] === "status";
       const consentPending = ["awaiting-consent", "exchanging"].includes(result?.phase);
-      if (consentPending) awaitingReturn = generation;
+      if (consentPending) awaitingReturn = true;
       if (consentPending) {
         feedback.textContent = result.phase === "exchanging" ? "Verifying your Google authorization…" :
           "Finish Google sign-in and authorization in your browser.";
@@ -1371,7 +1371,7 @@ if (canSetUpWorkspace) {
       } else if (result?.phase === "connected" && typeof result.email === "string" &&
           Array.isArray(result.granted_purposes) && result.granted_purposes.length &&
           result.granted_purposes.every(purpose => labels.has(purpose))) {
-        awaitingReturn = null;
+        awaitingReturn = false;
         reviewedGrants = {generation, purposes: result.granted_purposes};
         feedback.textContent = "Connected as " + result.email + " · " +
           result.granted_purposes.map(purpose => labels.get(purpose)).join(", ");
@@ -1382,7 +1382,7 @@ if (canSetUpWorkspace) {
             missing.map(purpose => labels.get(purpose)).join(", ");
         }
       } else if (["disconnected", "expired", "consent-declined"].includes(result?.phase)) {
-        awaitingReturn = null;
+        awaitingReturn = false;
         reviewedGrants = {generation, purposes: []};
         feedback.textContent = returnedFromConsent && result.phase === "disconnected" ?
           "Google sign-in did not complete. Choose Connect Google Workspace to try again." :
