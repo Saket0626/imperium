@@ -555,11 +555,13 @@ class RoutingBoundaryTests(unittest.TestCase):
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  await p.get("setup-workspace-connect").listeners.click();
  await p.run("window.onFocus()");
+ const retry=p.get("setup-workspace-feedback").textContent;
+ await p.get("setup-workspace-status").listeners.click();
  await p.run("window.onFocus()");
- await p.run("window.onFocus()");
- process.stdout.write(JSON.stringify({calls,status:p.get("setup-workspace-feedback").textContent}));
+ process.stdout.write(JSON.stringify({calls,retry,status:p.get("setup-workspace-feedback").textContent}));
 """)
         self.assertEqual(result['calls'], ['connect', 'status', 'status'])
+        self.assertIn('Choose Check Google Workspace connection to retry', result['retry'])
         self.assertEqual(result['status'], 'Connected as workspace@example.test · Gmail inbox previews')
 
     def test_workspace_guidance_links_to_combined_setup_without_connecting(self):

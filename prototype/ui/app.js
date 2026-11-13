@@ -1304,9 +1304,12 @@ if (canSetUpWorkspace) {
     workspaceBusy = true;
     refreshWorkspaceButtons();
     feedback.textContent = "";
+    const returnedFromConsent = awaitingReturn && actions[index] === "status";
+    const statusUnavailable = returnedFromConsent ?
+      "Could not confirm Google sign-in. Choose Check Google Workspace connection to retry." :
+      "Google Workspace status is unavailable.";
     try {
       const result = await canvasAssignmentBridge().postMessage({workspace_action:actions[index]});
-      const returnedFromConsent = awaitingReturn && actions[index] === "status";
       const consentPending = ["awaiting-consent", "exchanging"].includes(result?.phase);
       if (consentPending) awaitingReturn = true;
       if (!current()) return;
@@ -1316,7 +1319,7 @@ if (canSetUpWorkspace) {
         return;
       }
       if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
-        feedback.textContent = result.message;
+        feedback.textContent = returnedFromConsent ? statusUnavailable : result.message;
       } else if (actions[index] === "preview-inbox" && result?.profile === "gmail-inbox-header-preview-v1" &&
           typeof result.account_label === "string" && typeof result.usable_complete === "boolean" &&
           Array.isArray(result.rows) && result.rows.length <= 5 &&
@@ -1387,9 +1390,9 @@ if (canSetUpWorkspace) {
         feedback.textContent = returnedFromConsent && result.phase === "disconnected" ?
           "Google sign-in did not complete. Choose Connect Google Workspace to try again." :
           "Google Workspace is " + result.phase.replace("-", " ") + ".";
-      } else feedback.textContent = "Google Workspace status is unavailable.";
+      } else feedback.textContent = statusUnavailable;
     } catch {
-      if (current()) feedback.textContent = "Google Workspace status is unavailable.";
+      if (current()) feedback.textContent = statusUnavailable;
     } finally {
       workspaceBusy = false;
       refreshWorkspaceButtons();
