@@ -254,6 +254,7 @@ class MessagesConversation:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS messages_delivery (
                     route TEXT NOT NULL, dispatch TEXT NOT NULL, outcome TEXT, submission TEXT, grant_digest TEXT,
+                    outcome_transport TEXT,
                     PRIMARY KEY (route, dispatch)
                 )
             """)
@@ -262,6 +263,8 @@ class MessagesConversation:
                 db.execute("ALTER TABLE messages_delivery ADD COLUMN submission TEXT")
             if "grant_digest" not in delivery_columns:
                 db.execute("ALTER TABLE messages_delivery ADD COLUMN grant_digest TEXT")
+            if "outcome_transport" not in delivery_columns:
+                db.execute("ALTER TABLE messages_delivery ADD COLUMN outcome_transport TEXT")
             columns = {column[1] for column in db.execute("PRAGMA table_info(messages_receipts)")}
             if "disposition" not in columns:
                 db.execute("ALTER TABLE messages_receipts ADD COLUMN "
@@ -461,7 +464,8 @@ class MessagesConversation:
                 calendar = self._calendar_reply_receipt(db, grant) if grant and not stopped else None
                 if grant and self._verify_delivery is not None:
                     latest = db.execute(
-                        "SELECT submission, outcome FROM messages_delivery WHERE route = ? AND grant_digest = ? "
+                        "SELECT submission, CASE WHEN outcome_transport = 'iMessage' THEN outcome END "
+                        "FROM messages_delivery WHERE route = ? AND grant_digest = ? "
                         "ORDER BY rowid DESC LIMIT 1", (self._route_key, self._digest(grant)),
                     ).fetchone()
                 if (self._configured_grant() != grant
@@ -550,14 +554,14 @@ class MessagesConversation:
                     return "refused"
                 key = self._route_key, event.dispatch_id
                 row = db.execute(
-                    "SELECT outcome FROM messages_delivery WHERE route = ? AND dispatch = ?", key,
+                    "SELECT outcome, outcome_transport FROM messages_delivery WHERE route = ? AND dispatch = ?", key,
                 ).fetchone()
                 if self._closed.is_set() or row is None:
                     return "refused"
-                if row[0] is not None:
+                if row[0] is not None and row[1] == "iMessage":
                     return "duplicate-" + event.status if row[0] == event.status else "delivery-conflict"
-                db.execute("UPDATE messages_delivery SET outcome = ? WHERE route = ? AND dispatch = ?",
-                           (event.status, *key))
+                db.execute("UPDATE messages_delivery SET outcome = ?, outcome_transport = ? WHERE route = ? AND dispatch = ?",
+                           (event.status, event.transport, *key))
                 return event.status
         except sqlite3.Error:
             return "receipt-unavailable"
@@ -803,7 +807,8 @@ class MessagesConversation:
         if row is None or row[1] not in ("accepted", "refused", "outcome-unknown"):
             return None
         dispatch = "calendar-reply:" + self._digest([self._route_key, row[0]])
-        delivery = db.execute("SELECT outcome FROM messages_delivery WHERE route = ? AND dispatch = ?",
+        delivery = db.execute("SELECT outcome FROM messages_delivery WHERE route = ? AND dispatch = ? "
+                              "AND outcome_transport = 'iMessage'",
                               (self._route_key, dispatch)).fetchone()
         return {"submission": row[1], "delivery": delivery[0] if delivery and delivery[0] else "unconfirmed"}
 

@@ -1079,7 +1079,7 @@ class MessagesConversationTests(unittest.TestCase):
 
         def connect_and_close_during_lookup(*args, **kwargs):
             db = connect(*args, **kwargs)
-            db.set_trace_callback(lambda sql: worker.close() if sql.startswith("SELECT outcome ") else None)
+            db.set_trace_callback(lambda sql: worker.close() if sql.startswith("SELECT outcome, outcome_transport ") else None)
             return db
 
         with patch.object(sqlite3, "connect", side_effect=connect_and_close_during_lookup):
@@ -1113,6 +1113,28 @@ class MessagesConversationTests(unittest.TestCase):
                          {"submission": "accepted", "delivery": "undelivered"})
         self.allowed = False
         self.assertEqual(worker.route_status(), {"phase": "unavailable"})
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_legacy_reply_outcome_requires_new_transport_proof_after_restart(self):
+        receipts = {}
+        options = dict(verify=lambda event: event, authorized=self.authorized, submit=self.submit,
+                       verify_delivery=receipts.get)
+        worker = MessagesConversation(self.db, self.route, self.runtime, **options)
+        self.assertEqual(worker.receive(MessagesEvent(self.route, "legacy", "Hello")), "accepted")
+        dispatch = self.submissions[0][1]
+        worker.close()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("ALTER TABLE messages_delivery DROP COLUMN outcome_transport")
+            db.execute("UPDATE messages_delivery SET outcome = 'undelivered'")
+
+        resumed = MessagesConversation(self.db, self.route, self.runtime, **options)
+        self.addCleanup(resumed.close)
+        self.assertEqual(resumed.route_status()["latest_reply"],
+                         {"submission": "accepted", "delivery": "unconfirmed"})
+        receipts["delivery"] = MessagesDelivery(self.route, dispatch, "delivered", transport="iMessage")
+        self.assertEqual(resumed.reconcile_delivery("delivery"), "delivered")
+        self.assertEqual(resumed.reconcile_delivery("delivery"), "duplicate-delivered")
+        self.assertEqual(resumed.route_status()["latest_reply"]["delivery"], "delivered")
         self.assertEqual(len(self.submissions), 1)
 
     def test_resumed_grant_only_sees_its_own_reply_diagnostics(self):

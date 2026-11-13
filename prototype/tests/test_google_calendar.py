@@ -475,6 +475,14 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(worker.reconcile_delivery('ordinary'), 'delivered')
         self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
                          {'submission': 'accepted', 'delivery': 'unconfirmed'})
+        import sqlite3
+        from contextlib import closing
+
+        with closing(sqlite3.connect(worker._database)) as db, db:
+            db.execute("UPDATE messages_delivery SET outcome = 'undelivered' WHERE dispatch = ?",
+                       (submissions[-1][1],))
+        self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
+                         {'submission': 'accepted', 'delivery': 'unconfirmed'})
         receipts['calendar'] = MessagesDelivery(route, submissions[-1][1], 'delivered', transport="iMessage")
         self.assertEqual(worker.reconcile_delivery('calendar'), 'delivered')
         self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
