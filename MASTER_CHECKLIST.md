@@ -177,6 +177,8 @@ Local setup exposes a separate Apple Messages entry and focuses its status contr
 
 The personal-device acceptance guide now specifies checks for exact conversation and event identity, group and carrier refusal, delivery reporting, and STOP across restart. The device checks remain open. Both local Python runtimes passed 140 guarded Messages, startup, voice and Gmail review cases.
 
+The Messages worker now requests redelivery when ordinary receipt reservation fails before inference. The synthetic test verifies no work before recovery, one reply on exact redelivery, and duplicate refusal by a replacement worker. Ambiguous submissions still require reconciliation.
+
 First-launch guidance now includes Discord, and account access can open local setup in Discord-only and Apple Messages-only builds. The synthetic renderer cases reproduced both missing routes, then verified that navigation makes no authorization request. Both Python runtimes passed 119 guarded chat routing, startup, Discord and native web tests on 487 stable inputs.
 
 A native Discord status-check failure without a terminal phase now preserves retry and cancel controls. A synthetic renderer case reproduced the controls disappearing, then verified that the user could cancel the pending setup. Both runtimes passed 120 guarded chat routing, startup, Discord and native web checks on 487 stable inputs.

@@ -661,12 +661,16 @@ class MessagesConversationTests(unittest.TestCase):
                        "BEGIN SELECT RAISE(ABORT, 'synthetic reservation failure'); END")
         event = MessagesEvent(self.route, "a", "Hello")
         failed = self.worker.receive_from_transport(event)
-        self.assertEqual((failed.disposition, failed.retry_later), ("receipt-unavailable", False))
+        self.assertEqual((failed.disposition, failed.retry_later), ("receipt-unavailable", True))
         self.assertEqual(self.prompts, [])
         self.assertEqual(self.submissions, [])
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DROP TRIGGER fail_insert")
-        self.assertEqual(self.worker.receive(event), "accepted")
+        retry = self.worker.receive_from_transport(event)
+        self.assertEqual((retry.disposition, retry.retry_later), ("accepted", False))
+        self.assertEqual(self.make_worker().receive_from_transport(event).disposition, "duplicate-accepted")
+        self.assertEqual(len(self.prompts), 1)
+        self.assertEqual(len(self.submissions), 1)
 
     def test_failed_inference_sends_one_fixed_recovery_notice(self):
         def fail():

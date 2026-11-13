@@ -744,11 +744,12 @@ class MessagesConversation:
     def receive_from_transport(self, ingress):
         """Report whether the owner should redeliver the exact verified event.
 
-        Model deferrals and failed STOP writes can be retried. The adapter owns
-        redelivery timing and event storage. This result carries no message text.
+        Model deferrals and failed receipt reservations can be retried.
+        The adapter owns event storage and preserves source order for ordinary
+        requests. STOP may be delivered immediately. This result carries no message text.
         """
-        disposition = self._receive(ingress, report_stop_retry=True)
-        if disposition == "stop-write-retry":
+        disposition = self._receive(ingress, report_receipt_retry=True)
+        if disposition == "receipt-write-retry":
             return MessagesIngressResult("receipt-unavailable", True)
         return MessagesIngressResult(disposition, disposition == "model-retry")
 
@@ -760,9 +761,9 @@ class MessagesConversation:
         self._grant = None
 
     def receive(self, ingress):
-        return self._receive(ingress, report_stop_retry=False)
+        return self._receive(ingress, report_receipt_retry=False)
 
-    def _receive(self, ingress, *, report_stop_retry):
+    def _receive(self, ingress, *, report_receipt_retry):
         if self._closed.is_set():
             return "refused"
         try:
@@ -782,8 +783,8 @@ class MessagesConversation:
             return "refused"
         if event.text.strip().casefold() == "stop":
             disposition = self._opt_out(event)
-            if report_stop_retry and disposition == "receipt-unavailable":
-                return "stop-write-retry"
+            if report_receipt_retry and disposition == "receipt-unavailable":
+                return "receipt-write-retry"
             return disposition
         with self._turn:
             grant = self._current_grant()
@@ -799,7 +800,7 @@ class MessagesConversation:
             try:
                 existing = self._reserve(event, grant)
             except sqlite3.Error:
-                return "receipt-unavailable"
+                return "receipt-write-retry" if report_receipt_retry else "receipt-unavailable"
             if existing and existing != "retry-claimed":
                 return existing
             awaiting_date = self._calendar_date_prompt_grant == grant
