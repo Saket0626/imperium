@@ -253,6 +253,44 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(channel.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
         self.assertEqual(worker.receive('verified'), 'refused')
 
+    def test_owned_messages_pause_is_bound_to_its_route_across_launches(self):
+        from imperium.messages_conversation import MessagesConversation, MessagesRoute
+
+        state, config = self.root / 'shared-state', self.root / 'shared-config'
+        first = MessagesRoute('assistant', 'thread-a', 'participant')
+        second = MessagesRoute('assistant', 'thread-b', 'participant')
+        grant = 'original-grant'
+
+        for route, phase in ((first, 'enabled'), (second, 'enabled'), (first, 'opted-out'), (second, 'enabled')):
+            with self.subTest(route=route, phase=phase):
+                owner, child = self.pair()
+
+                def factory(workspace, runtime):
+                    return MessagesConversation(
+                        workspace / 'messages.sqlite', route, runtime, verify=lambda _: None,
+                        authorized=lambda _: grant, submit=lambda *_: False,
+                    )
+
+                app = PairedApplication(
+                    str(state), 0, 'b' * 32, str(config), auth_socket=child, auth_epoch=EPOCH,
+                    messages_factory=factory, messages_route=route,
+                )
+                self.addCleanup(app.close)
+                channel = CanvasAuthControlClient(owner, EPOCH, None, gmail_only=True)
+                self.addCleanup(channel.close)
+                self.assertEqual(channel.request('messages-route-status'), {'phase': phase})
+                if route == first and phase == 'enabled':
+                    self.assertEqual(channel.request('messages-route-pause', human_confirmed=True),
+                                     {'phase': 'opted-out'})
+                elif route == first:
+                    grant = 'fresh-grant'
+                    ticket = channel.request('messages-route-status')['resume_ticket']
+                    self.assertEqual(channel.request('messages-route-resume', human_confirmed=True,
+                                                     resume_ticket=ticket), {'phase': 'enabled'})
+                channel.close()
+                app.close()
+                self.assertFalse((config / 'connection.json').exists())
+
     def test_owned_messages_voice_handoff_renders_only_current_scoped_task(self):
         from dataclasses import replace
         from datetime import datetime, timedelta, timezone

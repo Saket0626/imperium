@@ -193,6 +193,8 @@ The owned application probe now closes with a persisted model deferral and start
 
 A synthetic check on one private workspace verified that replacement Messages routes keep retries and delivery diagnostics separate even when they use the same event ID and grant string. The original route recovered its own deferred request once.
 
+Owned native controls now have test evidence that pausing one Messages route survives relaunch in the same workspace, leaves a second route enabled, and allows the first route to resume after fresh approval.
+
 First-launch guidance now includes Discord, and account access can open local setup in Discord-only and Apple Messages-only builds. The synthetic renderer cases reproduced both missing routes, then verified that navigation makes no authorization request. Both Python runtimes passed 119 guarded chat routing, startup, Discord and native web tests on 487 stable inputs.
 
 A native Discord status-check failure without a terminal phase now preserves retry and cancel controls. A synthetic renderer case reproduced the controls disappearing, then verified that the user could cancel the pending setup. Both runtimes passed 120 guarded chat routing, startup, Discord and native web checks on 487 stable inputs.
