@@ -160,6 +160,26 @@ unavailable, require the attempt to stop before sending through another
 transport. Record whether a delivery signal is available independently of the
 Send Message action completing.
 
+## Canvas, Gmail, Calendar, and Discord configuration check
+
+From the prototype directory, check the four read-only connector configurations
+against the reviewed release and the signed app’s entitlement export.
+
+```sh
+python3 -m tools.provider_readiness /ABSOLUTE/RELEASE REVIEWED_RELEASE_SHA256 \
+  --require-provider canvas --require-provider gmail_inbox \
+  --require-provider calendar --require-provider discord \
+  --canvas-institution SCHOOL_KEY \
+  --canvas-entitlements /ABSOLUTE/ENTITLEMENTS.plist --require-canvas-entitlements
+```
+
+For a catalog-backed release, pass the exact school key. For a release with
+one directly configured institution, omit that option. Gmail inbox and Calendar
+are checked separately. Exit 0 confirms configuration and matching entitlement
+entries. Exit 2 reports missing configuration or entitlement coverage, and exit 1
+means the inspection refused its inputs. Live account consent and the first
+approved reads still require separate verification.
+
 ## Professor-email pilot configuration check
 
 From the prototype directory, run the read-only preflight against the

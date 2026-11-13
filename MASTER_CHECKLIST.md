@@ -276,6 +276,8 @@ The combined Gmail inbox, Canvas, and Discord setup preflight has synthetic rele
 
 The combined Canvas, Gmail inbox and Discord preflight now requires a selected Canvas school for catalog-backed releases. A synthetic case reproduced exit 0 with no school before the fix and verified exit 2 afterward. Both supported Python versions passed 38 guarded source release, Canvas catalog and Discord tests on 487 stable inputs. No live providers or full regression ran.
 
+The prototype guide now documents a combined Canvas, Gmail inbox, Calendar and Discord preflight with a required Canvas entitlement export. Synthetic releases verified that Gmail inbox alone leaves Calendar missing, while all four configured connectors pass with the exact school and entitlement. Both Python runtimes passed 83 guarded source release, Gmail authorization, Calendar and Discord cases on 487 stable inputs.
+
 The guarded local package, owned connector, Gmail review and Messages suites passed 100 cases on each supported Python runtime. The package check used disposable synthetic pins. Fixed-pin review and live acceptance remain open. The full guarded recheck passed 2,506 cases per runtime with disposable native package hashes and zero skips.
 
 ## 4.1 Canvas LMS

@@ -411,14 +411,14 @@ class ReleaseTests(unittest.TestCase):
         entitlements.write_bytes(plistlib.dumps({
             'com.apple.developer.associated-domains': ['applinks:pilot-school.example.test'],
         }))
-        for configured in (False, True):
-            with self.subTest(discord_publisher=configured):
-                release = self.root / f'combined-{configured}'
+        for configured, calendar in ((False, False), (True, False), (True, True)):
+            with self.subTest(discord_publisher=configured, calendar=calendar):
+                release = self.root / f'combined-{configured}-{calendar}'
                 source_release.build_source_release(
                     release, self.config, ORIGIN, self.key, canvas_catalog=catalog,
                     workspace_publisher={'profile': 'workspace-desktop-publisher-v1',
                                          'client_id': '123-test.apps.googleusercontent.com',
-                                         'purposes': ['gmail-inbox']},
+                                         'purposes': ['gmail-inbox', 'calendar-read'] if calendar else ['gmail-inbox']},
                     discord_application_id='123456789012345678',
                     discord_oauth_publisher={
                         'origin': 'https://publisher.example.test',
@@ -439,6 +439,14 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(report['canvas_callback_entitlement_check'], 'matched-export')
                 self.assertFalse(report['native_package_verified'])
                 self.assertFalse(report['live_authorization_verified'])
+                with_calendar = subprocess.run(
+                    [*command, '--require-provider', 'calendar', '--require-canvas-entitlements'],
+                    cwd=BASE, capture_output=True, text=True, timeout=10)
+                missing = ([] if configured else ['discord']) + ([] if calendar else ['calendar'])
+                self.assertEqual(with_calendar.returncode, 2 if missing else 0, with_calendar.stderr)
+                calendar_report = json.loads(with_calendar.stdout)
+                self.assertEqual(calendar_report['pilot_missing'], missing)
+                self.assertEqual(calendar_report['canvas_callback_entitlement_check'], 'matched-export')
                 if configured:
                     no_school = subprocess.run(
                         [sys.executable, '-m', 'tools.provider_readiness', str(release), pin,
@@ -470,9 +478,9 @@ class ReleaseTests(unittest.TestCase):
                         [*command, '--require-canvas-entitlements'],
                         cwd=BASE, capture_output=True, text=True, timeout=10)
                     self.assertEqual(matched.returncode, 0, matched.stderr)
-                    self.assertEqual(report['pilot_missing'], [])
-                    self.assertEqual(report['canvas_callback_hosts_missing_exact_entitlement_entries'],
-                                     ['pilot-school.example.test'])
+                    matched_report = json.loads(matched.stdout)
+                    self.assertEqual(matched_report['pilot_missing'], [])
+                    self.assertEqual(matched_report['canvas_callback_hosts_missing_exact_entitlement_entries'], [])
 
     def test_connector_preflight_refuses_modified_reviewed_release(self):
         import sys
