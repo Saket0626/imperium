@@ -240,7 +240,7 @@ Local professor-email review has synthetic integration evidence. The exact Messa
 
 The combined Gmail inbox, Canvas, and Discord setup preflight has synthetic release coverage. It checks the selected school's exact callback entitlement and reports missing Discord OAuth configuration independently. Signed builds and provider consent are still required for live acceptance. Synthetic renderer coverage verifies that reopening Discord setup after a failed status check restores the retry and cancel controls for the same attempt. Starting a replacement hides the retired controls immediately, including when the replacement fails. In the loopback TLS test, a replacement cancels the prior attempt at its publisher, which rejects the retired callback. If the publisher cannot be reached, the desktop still drops its local attempt. Loopback TLS also verifies publisher cleanup when the desktop stops before it can adopt the newly issued attempt. Stopping with an adopted pending attempt also cancels its publisher callback when reachable, with a fresh attempt available after restart.
 
-The guarded local package, owned connector, Gmail review and Messages suites passed 100 cases on each supported Python runtime. The package check used disposable synthetic pins. Fixed-pin review and live acceptance remain open.
+The guarded local package, owned connector, Gmail review and Messages suites passed 100 cases on each supported Python runtime. The package check used disposable synthetic pins. Fixed-pin review and live acceptance remain open. The full guarded recheck passed 2,506 cases per runtime with disposable native package hashes and zero skips.
 
 ## 4.1 Canvas LMS
 
