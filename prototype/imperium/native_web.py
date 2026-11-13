@@ -3363,8 +3363,10 @@ class CanvasAuthControlService:
                     return dict(profile='gmail-desktop-control-v1',
                                 **{key: status[key] for key in ('generation', 'phase', 'email')})
                 if op == 'gmail-activity' and status['phase'] == 'connected':
-                    return dict(profile='gmail-sender-activity-v1', generation=status['generation'],
-                                **self._gmail_review.sender_activity())
+                    counts = self._gmail_review.sender_activity()
+                    if self._workspace.send_status() != status:
+                        raise ValueError()
+                    return dict(profile='gmail-sender-activity-v1', generation=status['generation'], **counts)
                 raise ValueError()
             if self._gmail is None:
                 if op != 'gmail-status':

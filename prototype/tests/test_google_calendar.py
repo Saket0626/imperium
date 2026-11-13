@@ -158,10 +158,14 @@ class GoogleCalendarTests(unittest.TestCase):
         workspace = GoogleWorkspaceAuthorization(CLIENT, purposes=('calendar-read',), connect=self.connect)
         self.addCleanup(workspace.disconnect)
         self.server._workspace = workspace
-        self.assertEqual(self.channel.request('calendar-status')['phase'], 'disconnected')
-        begin = self.channel.request('workspace-begin', generation=0, human_confirmed=True)
+        return self.authorize_workspace_calendar()
+
+    def authorize_workspace_calendar(self):
+        status = self.channel.request('calendar-status')
+        self.assertEqual(status['phase'], 'disconnected')
+        begin = self.channel.request('workspace-begin', generation=status['generation'], human_confirmed=True)
         query = parse_qs(urlsplit(begin['authorization_url']).query)
-        workspace.complete(query['redirect_uri'][0] + '?' + urlencode(
+        self.server._workspace.complete(query['redirect_uri'][0] + '?' + urlencode(
             dict(state=query['state'][0], code='synthetic')), generation=begin['generation'])
         status = self.channel.request('calendar-status')
         self.assertEqual(status['phase'], 'connected')
@@ -570,7 +574,7 @@ class GoogleCalendarTests(unittest.TestCase):
     def test_calendar_reply_native_sheet_routes_exact_text_and_refuses_revocation(self):
         self.check_calendar_reply_native_sheet()
 
-    def test_workspace_calendar_reply_native_sheet_refuses_disconnected_source(self):
+    def test_workspace_calendar_reply_native_sheet_refuses_replaced_account(self):
         self.check_calendar_reply_native_sheet(workspace=True)
 
     def check_calendar_reply_native_sheet(self, *, workspace=False):
@@ -611,17 +615,24 @@ class GoogleCalendarTests(unittest.TestCase):
             for framework in ('Cocoa', 'WebKit', 'AuthenticationServices', 'Security', 'LocalAuthentication'):
                 flags += ['-framework', framework]
             subprocess.run([*flags, str(native_source), '-o', str(binary)], timeout=25, check=True)
-            for mode in ('canceled', 'accepted', 'revoked'):
+            modes = ('canceled', 'accepted', 'revoked', 'recovered') if workspace else (
+                'canceled', 'accepted', 'revoked')
+            for mode in modes:
                 with self.subTest(mode=mode), subprocess.Popen(
                         [str(binary), 'exchange'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE) as child:
                     if mode == 'revoked':
                         self.assertEqual(worker.receive('new'), 'accepted')
                         token = worker.pending_calendar_request()['token']
+                    if mode == 'recovered':
+                        self.assertEqual(self.channel.request('calendar-status')['email'],
+                                         'replacement-calendar@example.test')
                     result = dict(read(token), requested_day='2030-03-10', day_zone='America/Chicago')
                     call = f'googleCalendarFromChat("read-day", null, "2030-03-10", undefined, null, {json.dumps(token)})'
+                    configuration = 'google-workspace workspace-calendar-read' if workspace else 'google-calendar'
                     controls = RoutingBoundaryTests().run_script(
-                        f'const result={json.dumps(result)}, call={json.dumps(call)};' + r"""
+                        f'const result={json.dumps(result)}, call={json.dumps(call)}, '
+                        f'configuration={json.dumps(configuration)};' + r"""
  const requests=[];
  const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
    requests.push(request);
@@ -629,7 +640,7 @@ class GoogleCalendarTests(unittest.TestCase):
    if (request.messages_route==="calendar-outcome") return {submission:"accepted",delivery:"delivered"};
    return {status:"accepted"};
  }}}};
- const p=await boot(bridge,"google-calendar");
+ const p=await boot(bridge,configuration);
  await p.run(call);
  const walk=node=>[node,...node.children.flatMap(walk)];
  const button=walk(p.get("chat-transcript")).find(node=>node.textContent==="Review reply in Apple Messages");
@@ -669,14 +680,20 @@ class GoogleCalendarTests(unittest.TestCase):
                         if workspace:
                             self.channel.request('workspace-disconnect', generation=generation,
                                                  human_confirmed=True)
+                            self.google.identity.update(sub='replacement-calendar',
+                                                        email='replacement-calendar@example.test')
+                            replacement = self.authorize_workspace_calendar()
+                            self.assertGreater(replacement, generation)
+                            generation = replacement
                         else:
                             self.assertEqual(worker.receive('stop'), 'opted-out')
                     rows = step(response=1 if mode == 'canceled' else 2)
                     reply = apply_control(rows, fixture, 'messages-calendar-confirm')
                     view, = event(step(packet=reply), 'page')
-                    self.assertEqual(view['result'], {'status': 'refused' if mode == 'revoked' else mode})
-                    self.assertEqual(len(submissions), before + (mode == 'accepted'))
-                    if mode == 'accepted':
+                    expected = {'revoked': 'refused', 'recovered': 'accepted'}.get(mode, mode)
+                    self.assertEqual(view['result'], {'status': expected})
+                    self.assertEqual(len(submissions), before + (expected == 'accepted'))
+                    if expected == 'accepted':
                         self.assertEqual((submissions[-1][0], submissions[-1][2]),
                                          (route, draft['result']['text']))
                         receipts['verified'] = MessagesDelivery(route, submissions[-1][1], 'delivered')

@@ -647,16 +647,24 @@ class ChatStartupTests(unittest.TestCase):
     def test_gmail_send_activity_uses_native_read_without_model_or_send(self):
         driver = _DRIVER.split("(async()=>{")[0] + r"""
 (async()=>{
- const assert=require("node:assert/strict"), native=[];
- const p=await boot({messageHandlers:{canvasAssignment:{postMessage:async fields=>{
-   native.push({...fields});
-   return {profile:"gmail-sender-activity-v1",accepted:2,refused:0,unconfirmed:1};
- }}}},"gmail");
- p.get("chat-text").value="Show Gmail send activity";
- await p.run("sendChat({preventDefault(){}})");
- assert.deepEqual(native,[{gmail_action:"activity"}]);
- assert.match(p.get("chat-transcript").textContent,/Accepted by Gmail: 2.*Outcome unconfirmed: 1/s);
- assert.deepEqual(p.calls.map(call=>call.cmd),["model-status"]);
+ const assert=require("node:assert/strict");
+ for (const [configuration, allowed] of [
+   ["gmail", true],
+   ["google-workspace workspace-gmail-send", true],
+   ["google-workspace workspace-gmail-inbox", false],
+ ]) {
+   const native=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage:async fields=>{
+     native.push({...fields});
+     return {profile:"gmail-sender-activity-v1",accepted:2,refused:0,unconfirmed:1};
+   }}}}, configuration);
+   p.get("chat-text").value="Show Gmail send activity";
+   await p.run("sendChat({preventDefault(){}})");
+   assert.deepEqual(native, allowed ? [{gmail_action:"activity"}] : [], configuration);
+   assert.match(p.get("chat-transcript").textContent, allowed ?
+     /Accepted by Gmail: 2.*Outcome unconfirmed: 1/s : /Gmail sending configured/);
+   assert.deepEqual(p.calls.map(call=>call.cmd),["model-status"]);
+ }
 })().catch(error=>{process.stderr.write(error.stack);process.exitCode=1;});
 """
         script = Path(__file__).resolve().parents[1] / "ui/app.js"

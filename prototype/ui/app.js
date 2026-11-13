@@ -9184,7 +9184,7 @@ function retireSMSContext() {
 
 async function showGmailSendActivity() {
   const bridge = canvasAssignmentBridge();
-  if (!canSetUpGmail || !bridge) {
+  if (!canReviewProfessorSend || !bridge) {
     addNote("Gmail send activity is available in the native window with Gmail sending configured.");
     return;
   }

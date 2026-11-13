@@ -752,3 +752,23 @@ class WorkspaceOwnedReviewTests(unittest.TestCase):
         self.assertEqual(self.channel.request('gmail-send', review=pending, human_confirmed=True)['status'],
                          'gmail-not-submitted')
         self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)
+
+    def test_workspace_gmail_activity_refuses_account_change_during_read(self):
+        from unittest.mock import patch
+
+        start = self.channel.request('workspace-begin', generation=0, human_confirmed=True)
+        query = parse_qs(urlsplit(start['authorization_url']).query)
+        self.workspace_authorization.complete(query['redirect_uri'][0] + '?' + urlencode(
+            dict(state=query['state'][0], code='synthetic')), generation=start['generation'])
+        original = self.service._gmail_review.sender_activity
+        calls = list(self.google.calls)
+
+        def interrupted():
+            result = original()
+            self.workspace_authorization.disconnect()
+            return result
+
+        with patch.object(self.service._gmail_review, 'sender_activity', side_effect=interrupted):
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('gmail-activity')
+        self.assertEqual(self.google.calls, calls)
