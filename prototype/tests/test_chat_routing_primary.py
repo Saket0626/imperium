@@ -345,6 +345,41 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('No account connections', result['unavailable'])
         self.assertTrue(result['browserButtonHidden'])
 
+    def test_discord_only_setup_guidance_focuses_connect_without_authorizing(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);}}}}, "discord-test");
+ const need=p.get("setup-need"), guidance=p.get("setup-need-guidance");
+ let focused=false;
+ p.get("setup-discord-connect").focus=()=>{focused=true;};
+ p.get("account-setup").hidden=false;
+ need.value="discord";
+ need.listeners.change?.();
+ guidance.children[1]?.listeners.click();
+ process.stdout.write(JSON.stringify({shown:!p.get("setup-needs").hidden,focused,calls}));
+""")
+        self.assertEqual(result, {"shown": True, "focused": True, "calls": []})
+
+    def test_account_access_opens_setup_for_discord_or_messages_only(self):
+        rows = self.run_script(r"""
+ const calls=[], rows=[];
+ const bridge={messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);}}}};
+ for(const configuration of ["discord-test", "messages-route", ""]) {
+   const p=await boot(bridge,configuration);
+   p.get("account-setup").hidden=true;
+   p.run("showAccountAccessInChat()");
+   const walk=node=>[node,...node.children.flatMap(walk)];
+   const setup=walk(p.get("chat-transcript")).find(node=>node.textContent==="Open account setup" && node.listeners.click);
+   setup?.listeners.click();
+   rows.push({opened:!p.get("account-setup").hidden,calls:calls.length});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(rows, [
+            {"opened": True, "calls": 0}, {"opened": True, "calls": 0},
+            {"opened": False, "calls": 0},
+        ])
+
     def test_discord_setup_checks_authorization_on_browser_return(self):
         result = self.run_script(r"""
  const calls=[];

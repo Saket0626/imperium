@@ -175,6 +175,8 @@ Ordinary requests, replies, and follow-ups take place in an Apple Messages conve
 
 Local setup exposes a separate Apple Messages entry and focuses its status control only for a configured iMessage route. A carrier-only build reports Apple Messages unavailable without opening carrier setup or dispatching anything. This has renderer and neighboring component evidence on both Python runtimes, with live transport still open.
 
+First-launch guidance now includes Discord, and account access can open local setup in Discord-only and Apple Messages-only builds. The synthetic renderer cases reproduced both missing routes, then verified that navigation makes no authorization request. Both Python runtimes passed 119 guarded chat routing, startup, Discord and native web tests on 487 stable inputs.
+
 The guarded full regression after the setup change passed 2,520 tests on each of Python 3.14.7 and 3.9.6, with zero failures, errors or skips and 487 stable source fingerprints. Native package tests used disposable in-memory hashes. The retained independent-review pin record still differs on 22 inputs. All 22 current input hashes matched private snapshot fd10930e78cf09f1b86496585861cb712e290ff8. Signed GUI and live iMessage acceptance remain open.
 
 The November 13 native package candidate inventory binds all 121 inputs to the retained baseline and private source snapshot ed8f0fb9d0fef55d3247f7049d2e12cd09a917bc. Each of the 22 changed inputs matched that snapshot byte for byte. Both Python runtimes passed 34 native builder and source release cases with the exact candidate hashes. Independent approval of those hashes, signed GUI and live iMessage remain open.
