@@ -688,7 +688,13 @@ class ReleaseTests(unittest.TestCase):
                     scopes.append('https://www.googleapis.com/auth/calendar.events.owned.readonly')
                 payload = dict(access_token=code, scope=' '.join(scopes), expires_in=600, token_type='Bearer')
             elif host == 'openidconnect.googleapis.com' and method == 'GET' and path == '/v1/userinfo':
-                payload = dict(sub='fixture-subject', email='reader@example.test', email_verified=True)
+                token = headers.get('Authorization')
+                if token == 'Bearer partial-fixture':
+                    payload = dict(sub='first-subject', email='first@example.test', email_verified=True)
+                elif token == 'Bearer full-fixture':
+                    payload = dict(sub='replacement-subject', email='replacement@example.test', email_verified=True)
+                else:
+                    raise ValueError('Unexpected synthetic account token')
             elif (host == 'gmail.googleapis.com' and method == 'GET'
                     and headers.get('Authorization') in ('Bearer partial-fixture', 'Bearer full-fixture')):
                 route = urlsplit(path)
@@ -945,6 +951,7 @@ class ReleaseTests(unittest.TestCase):
                         return auth(identifier + 1, 'workspace-status')['result']
 
                     partial = consent(27, workspace['result']['generation'], 'partial-fixture')
+                    self.assertEqual(partial['email'], 'first@example.test')
                     self.assertEqual(partial['granted_purposes'], ['gmail-inbox'])
                     window = dict(start='2030-03-10T06:00:00Z', end='2030-03-11T05:00:00Z',
                                   human_confirmed=True)
@@ -953,6 +960,7 @@ class ReleaseTests(unittest.TestCase):
                     disconnected = auth(30, 'workspace-disconnect', generation=partial['generation'],
                                         human_confirmed=True)['result']
                     current = consent(31, disconnected['generation'], 'full-fixture')
+                    self.assertEqual(current['email'], 'replacement@example.test')
                     self.assertEqual(current['granted_purposes'], ['gmail-inbox', 'calendar-read'])
                     self.assertFalse(auth(33, 'workspace-calendar-read', generation=partial['generation'],
                                           **window)['ok'])
@@ -972,7 +980,22 @@ class ReleaseTests(unittest.TestCase):
                     self.assertTrue(inbox['ok'], inbox)
                     self.assertEqual(inbox['result']['rows'][0]['subject_header'], 'Synthetic subject')
                     self.assertNotIn('excluded-body', repr(inbox))
-                    next_id = 38
+                    pending = auth(38, 'begin', generation=canvas['result']['generation'], human_confirmed=True)
+                    self.assertTrue(pending['ok'], pending)
+                    canvas_setup = pending['result']
+                    retired = auth(39, 'workspace-disconnect', generation=current['generation'], human_confirmed=True)
+                    self.assertTrue(retired['ok'], retired)
+                    self.assertEqual(retired['result']['phase'], 'disconnected')
+                    self.assertEqual(auth(40, 'status')['result']['generation'], canvas_setup['generation'])
+                    self.assertEqual(auth(41, 'status')['result']['phase'], 'authorizing')
+                    restored = consent(42, retired['result']['generation'], 'full-fixture')
+                    canceled = auth(44, 'cancel', generation=canvas_setup['generation'])
+                    self.assertTrue(canceled['ok'], canceled)
+                    self.assertEqual(canceled['result']['phase'], 'disconnected')
+                    self.assertEqual(auth(45, 'workspace-status')['result'], restored)
+                    self.assertTrue(auth(46, 'workspace-calendar-read', generation=restored['generation'],
+                                         **window)['ok'])
+                    next_id = 47
                 verification = send({'id': next_id, 'command': 'canvas-auth', 'op': 'discord-install-check',
                                      'profile': 'owned-canvas-auth-request-v1'}, b'@cvauth ')
                 self.assertEqual(verification['ok'], signed_installation)
