@@ -3,6 +3,7 @@ import argparse
 import json
 import plistlib
 import sys
+from xml.parsers.expat import ExpatError
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -118,7 +119,7 @@ def main():
                 raise ValueError('Entitlement plist too large')
             report['canvas_callback_hosts_missing_exact_entitlement_entries'] = (
                 canvas_callback_hosts_missing(hosts, plistlib.loads(raw)))
-    except (OSError, ValueError, RuntimeFault, plistlib.InvalidFileException):
+    except (OSError, ValueError, RuntimeFault, plistlib.InvalidFileException, ExpatError):
         parser.exit(1, 'Provider configuration inspection refused.\n')
 
     if args.require_pilot or args.require_provider:

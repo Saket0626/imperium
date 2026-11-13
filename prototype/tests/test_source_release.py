@@ -209,6 +209,13 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(json.loads(run.stdout)['canvas_callback_hosts_missing_exact_entitlement_entries'],
                                  missing)
 
+        for malformed in (b'<plist><dict></plist>', b'x' * 65537):
+            entitlements.write_bytes(malformed)
+            run = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 1)
+            self.assertEqual(run.stdout, '')
+            self.assertEqual(run.stderr, 'Provider configuration inspection refused.\n')
+
         gmail_only = self.root / 'gmail-only'
         source_release.build_source_release(
             gmail_only, self.config, ORIGIN, self.key,
