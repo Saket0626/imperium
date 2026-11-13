@@ -111,11 +111,18 @@ def verified_user_installation(body, *, timestamp, signature, application_id, ex
         owners = payload.get('authorizing_integration_owners')
         if type(command) is not dict or command.get('id') != command_id or type(owners) is not dict:
             return False
-        if setup_code is not None and command.get('options') != [
-                {'name': 'setup_code', 'type': 3, 'value': setup_code}]:
-            return False
-        member = payload.get('member')
-        actor = member.get('user') if type(member) is dict else payload.get('user')
+        if setup_code is not None:
+            options = command.get('options')
+            if (options != [{'name': 'setup_code', 'type': 3, 'value': setup_code}]
+                    or type(options[0]['type']) is not int):
+                return False
+        if 'member' in payload:
+            member = payload['member']
+            if type(member) is not dict or 'user' in payload:
+                return False
+            actor = member.get('user')
+        else:
+            actor = payload.get('user')
         return (type(actor) is dict and actor.get('id') == expected_user_id
                 and owners.get('1') == expected_user_id)
     except (ValueError, TypeError, RecursionError):

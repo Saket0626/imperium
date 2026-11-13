@@ -54,6 +54,29 @@ class DiscordInstallationEvidenceTests(unittest.TestCase):
                                        verify_signature=lambda *_: True))
         self.assertFalse(check(b'{"type":1,' + body[1:], verify_signature=lambda *_: True))
 
+        option = {'name': 'setup_code', 'type': 3, 'value': 'synthetic-code'}
+        for fields in (
+            {'user': {'id': user}, 'member': {'user': {'id': user}}},
+            {'user': {'id': user}, 'member': None},
+            {'data': {'id': command, 'options': [dict(option, type=3.0)]}},
+        ):
+            with self.subTest(fields=fields):
+                candidate = dict(payload, **fields)
+                setup_code = option['value'] if 'data' in fields else None
+                self.assertFalse(check(json.dumps(candidate).encode(), setup_code=setup_code,
+                                       verify_signature=lambda *_: True))
+        for fields in (
+            {'member': {'user': {'id': user}}},
+            {'user': {'id': user}, 'data': {'id': command, 'options': [option]}},
+        ):
+            with self.subTest(fields=fields):
+                candidate = {key: value for key, value in payload.items() if key != 'user'}
+                candidate.update(fields)
+                setup_code = option['value'] if 'data' in fields else None
+                self.assertTrue(check(json.dumps(candidate).encode(), setup_code=setup_code,
+                                      verify_signature=lambda *_: True))
+
+
     def test_ed25519_signature_covers_timestamp_and_exact_interaction(self):
         import json
         from pathlib import Path
