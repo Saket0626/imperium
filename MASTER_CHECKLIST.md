@@ -215,6 +215,8 @@ A compiled synthetic Workspace Calendar review refuses an approval opened under 
 
 Account Access shows read-only Gmail sender status and activity for standalone and Workspace send configurations. Inbox-only builds expose neither sender control. A refused activity check shows no counts, and a reply to a replaced card is ignored.
 
+Account Access now checks Workspace Gmail inbox and Calendar grants separately. A partial grant is reported for the corresponding purpose, and a late reply to a replaced card is ignored. Status checks issue no preview or authorization request.
+
 Both runtimes passed 34 native builder and source release tests using disposable hashes for the bounded Calendar summary. The local package candidate matches the changed runtime file in private snapshot a868ba21fc8a6b4f6d55c794ac344d304e649176. Independent review remains open.
 
 The November 13 native package candidate inventory binds all 121 inputs to the retained baseline and private source snapshot ed8f0fb9d0fef55d3247f7049d2e12cd09a917bc. Each of the 22 changed inputs matched that snapshot byte for byte. Both Python runtimes passed 34 native builder and source release cases with the exact candidate hashes. Independent approval of those hashes, signed GUI and live iMessage remain open.

@@ -1808,18 +1808,41 @@ function wireSMSRetention(button, feedback, view) {
 let activeAccountAccess = null;
 let smsAccountRetentionFeedback = null;
 
+async function checkWorkspacePurpose(purpose, label, feedback) {
+  let result;
+  try {
+    result = await canvasAssignmentBridge().postMessage({workspace_action: "status"});
+  } catch {
+    feedback.textContent = label + " status is unavailable.";
+    return;
+  }
+  if (result?.phase === "connected" && Array.isArray(result.requested_purposes) &&
+      result.requested_purposes.includes(purpose) && Array.isArray(result.granted_purposes)) {
+    feedback.textContent = result.granted_purposes.includes(purpose) ?
+      label + " access granted." : label + " access was not granted.";
+  } else if (["disconnected", "expired", "consent-declined", "awaiting-consent", "exchanging"].includes(result?.phase)) {
+    feedback.textContent = "Google Workspace is " + result.phase.replace("-", " ") + ".";
+  } else feedback.textContent = label + " status is unavailable.";
+}
+
 function showAccountAccessInChat() {
   activeAccountAccess?.remove();
   smsAccountRetentionFeedback = null;
+  const workspaceInbox = canSetUpWorkspace && setupAccounts.includes("workspace-gmail-inbox");
+  const workspaceCalendar = canSetUpWorkspace && setupAccounts.includes("workspace-calendar-read");
   const available = [
     [canSetUpCanvas, "Canvas", "Review course, syllabus, instructor and assignment information. Try “Read Canvas assignment 11 in course 82 for planning” with your course and assignment IDs.",
       field => checkCanvasStatus(message => {field.textContent = message;})],
     [canReviewProfessorSend, "Gmail sending", "Review the exact account and message before sending.",
       field => connectCanvasFromChat(canvasAssignmentBridge(), "status", message => {field.textContent = message;})],
-    [canSetUpGmailInbox, "Gmail inbox", "Preview a small header sample from the inbox or one selected label. Message bodies and attachments are outside this access.",
-      field => gmailInboxFromChat("status", field)],
-    [canSetUpGoogleCalendar, "Google Calendar", "Read the next 24 hours or a selected day on the primary calendar.",
-      field => googleCalendarFromChat("status", field)],
+    [canSetUpGmailInbox || workspaceInbox, "Gmail inbox", workspaceInbox ? "Preview a small header sample. Message bodies and attachments are outside this access." :
+      "Preview a small header sample from the inbox or one selected label. Message bodies and attachments are outside this access.",
+      workspaceInbox ? field => checkWorkspacePurpose("gmail-inbox", "Gmail inbox", field) :
+        field => gmailInboxFromChat("status", field)],
+    [canSetUpGoogleCalendar || workspaceCalendar, "Google Calendar", workspaceCalendar ? "Review a time window on the primary calendar." :
+      "Read the next 24 hours or a selected day on the primary calendar.",
+      workspaceCalendar ? field => checkWorkspacePurpose("calendar-read", "Google Calendar", field) :
+        field => googleCalendarFromChat("status", field)],
     [canSetUpSMS, "SMS", "Check whether texting is enabled for this phone without opening the inbox.",
       checkSMSStatus],
   ];

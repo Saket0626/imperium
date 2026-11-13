@@ -412,6 +412,55 @@ class RoutingBoundaryTests(unittest.TestCase):
             {"calls": [], "shown": False, "unavailable": False},
         ])
 
+    def test_account_access_checks_workspace_reader_purposes_separately(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const [configured, granted] of [
+   [["gmail-inbox","calendar-read"],["gmail-inbox"]],
+   [["calendar-read"],["calendar-read"]],
+   [["gmail-inbox"],["gmail-inbox"]],
+ ]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return {phase:"connected",email:"reader@example.test",requested_purposes:configured,granted_purposes:granted};
+   }}}}, "google-workspace "+configured.map(purpose=>"workspace-"+purpose).join(" "));
+   const transcript=p.get("chat-transcript"), walk=node=>[node,...node.children.flatMap(walk)];
+   p.run("showAccountAccessInChat()");
+   for(const name of ["Gmail inbox","Google Calendar"]) {
+     const button=walk(transcript).find(node=>node.textContent==="Check "+name+" status" && node.listeners.click);
+     await button?.listeners.click();
+   }
+   rows.push({calls, inbox:transcript.textContent.includes("Gmail inbox access granted"),
+     calendar:transcript.textContent.includes("Google Calendar access granted"),
+     missing:transcript.textContent.includes("Google Calendar access was not granted")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        status = {"workspace_action": "status"}
+        self.assertEqual(rows, [
+            {"calls": [status, status], "inbox": True, "calendar": False, "missing": True},
+            {"calls": [status], "inbox": False, "calendar": True, "missing": False},
+            {"calls": [status], "inbox": True, "calendar": False, "missing": False},
+        ])
+
+    def test_account_access_discards_workspace_status_after_the_card_is_replaced(self):
+        result = self.run_script(r"""
+ let resolve;
+ const pending=new Promise(done=>{resolve=done;});
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(){return pending;}}}},
+   "google-workspace workspace-calendar-read");
+ const transcript=p.get("chat-transcript"), walk=node=>[node,...node.children.flatMap(walk)];
+ p.run("showAccountAccessInChat()");
+ const button=walk(transcript).find(node=>node.textContent==="Check Google Calendar status" && node.listeners.click);
+ const click=button.listeners.click();
+ p.run("showAccountAccessInChat()");
+ resolve({phase:"connected",requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]});
+ await click;
+ process.stdout.write(JSON.stringify(transcript.textContent.includes("Google Calendar access granted")));
+""")
+        self.assertFalse(result)
+
     def test_account_access_discards_activity_after_the_card_is_replaced(self):
         result = self.run_script(r"""
  let resolve;
