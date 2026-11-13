@@ -738,6 +738,35 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         self.assertEqual(child.fileno(), -1)
         self.assertFalse((config / 'connection.json').exists())
 
+    def test_owned_messages_detach_failure_still_closes_worker_and_publication(self):
+        from imperium.messages_conversation import MessagesConversation, MessagesRoute
+
+        _, child = self.pair()
+        state, config = self.root / 'state', self.root / 'config'
+        route = MessagesRoute('assistant', 'thread', 'participant')
+        detached = []
+
+        def factory(workspace, runtime):
+            return MessagesConversation(workspace / 'messages.sqlite', route, runtime,
+                                        verify=lambda _: None, authorized=lambda _: 'grant',
+                                        submit=lambda *_: False)
+
+        def attach(worker):
+            def detach():
+                detached.append(worker.route_status())
+                raise RuntimeError('synthetic detach failure')
+            return detach
+
+        app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=child, auth_epoch=EPOCH,
+                                messages_factory=factory, messages_route=route, messages_attach=attach)
+        self.addCleanup(app.close)
+        self.assertTrue((config / 'connection.json').is_file())
+        with self.assertRaisesRegex(RuntimeError, 'synthetic detach failure'):
+            app.close()
+        self.assertEqual(detached, [{'phase': 'unavailable'}])
+        self.assertEqual(child.fileno(), -1)
+        self.assertFalse((config / 'connection.json').exists())
+
     def test_owned_messages_attachment_failure_removes_publication(self):
         from imperium.messages_conversation import MessagesConversation, MessagesRoute
 
