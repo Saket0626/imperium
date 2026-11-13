@@ -42,10 +42,11 @@ def probe(assets, manifest, root):
     receipts = {}
 
     transport = "iMessage"
+    allows_fallback = False
 
     def prepare(destination, grant):
         assert destination == route and grant == current_grant
-        return MessagesOutboundRoute(destination, transport, True, False, send)
+        return MessagesOutboundRoute(destination, transport, True, allows_fallback, send)
 
     def send(identifier, reply):
         assert identifier not in receipts
@@ -59,14 +60,17 @@ def probe(assets, manifest, root):
     refused_reads = []
 
     def resolve(ingress):
-        if ingress in ("carrier-proof", "unknown-transport"):
-            transport = "SMS" if ingress == "carrier-proof" else None
+        if ingress in ("carrier-proof", "unknown-transport", "group-proof", "outgoing-proof"):
+
+            # Give every negative fixture the same route and current grant.
+            transport = {"carrier-proof": "SMS", "unknown-transport": None}.get(ingress, "iMessage")
+            direction = "outgoing" if ingress == "outgoing-proof" else "incoming"
 
             def read_refused_text():
                 refused_reads.append(ingress)
                 return "STOP"
 
-            return MessagesIngressProof(route, ingress, "incoming", transport, True,
+            return MessagesIngressProof(route, ingress, direction, transport, ingress != "group-proof",
                                         current_grant, read_refused_text)
         event = events.get(ingress)
         if event is None:
@@ -110,7 +114,7 @@ def probe(assets, manifest, root):
                 deferred = worker.receive_from_transport("stopped-proof")
                 assert deferred.disposition == "model-retry" and deferred.retry_later
                 assert len(submissions) == 2
-                for ingress in ("carrier-proof", "unknown-transport"):
+                for ingress in ("carrier-proof", "unknown-transport", "group-proof", "outgoing-proof"):
                     refused = worker.receive_from_transport(ingress)
                     assert refused.disposition == "refused" and not refused.retry_later
                 assert refused_reads == [] and len(submissions) == 2
@@ -159,6 +163,13 @@ def probe(assets, manifest, root):
                 assert refused.disposition == "refused" and not refused.retry_later
                 assert len(submissions) == 5
                 transport = "iMessage"
+                allows_fallback = True
+                events["fallback-outbound"] = MessagesEvent(
+                    route, "fallback-outbound", "Show my Google Calendar tomorrow", grant=current_grant)
+                refused = worker.receive_from_transport("fallback-outbound")
+                assert refused.disposition == "refused" and not refused.retry_later
+                assert len(submissions) == 5
+                allows_fallback = False
                 events["restart-proof"] = MessagesEvent(
                     route, "restart", "Reply with MAPLE only.", grant=current_grant)
                 runtime.stop()

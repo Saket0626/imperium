@@ -137,8 +137,10 @@ successful Send Message action is insufficient to enable the adapter.
 Use a synthetic negative control from the same test sender in a group
 conversation. If the automation cannot distinguish that event from the
 one-to-one test, stop before forwarding the body to VANCE. With a separate
-test case for unavailable iMessage, verify refusal before submission. A
-successful submission with no delivery signal remains unconfirmed.
+test case for unavailable iMessage, verify refusal before submission. Include
+an iMessage-labelled reply endpoint that could fall back to a carrier. The
+adapter must also refuse that endpoint before handing it the reply text.
+A successful submission with no delivery signal remains unconfirmed.
 
 Apple's Messages extension receive callback applies while the extension is
 active and only to messages sent using that extension. This callback cannot
