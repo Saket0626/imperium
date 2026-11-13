@@ -1056,6 +1056,47 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(restarted.route_status(), {"phase": "enabled"})
         self.assertEqual(restarted.receive(event), "duplicate-refused")
 
+    def test_replacement_routes_isolate_retries_and_delivery_diagnostics(self):
+        other_route = MessagesRoute("imperium", "thread-b", "person-b")
+        receipts = {}
+
+        def make_route_worker(route):
+            worker = MessagesConversation(
+                self.db, route, self.runtime, verify=lambda event: event,
+                authorized=lambda _: self.grant, submit=self.submit, verify_delivery=receipts.get,
+            )
+            self.addCleanup(worker.close)
+            return worker
+
+        def not_ready():
+            raise RuntimeFault("model-not-ready")
+
+        first = make_route_worker(self.route)
+        first_event = MessagesEvent(self.route, "same-id", "First route", grant=self.grant)
+        self.complete_hook = not_ready
+        self.assertTrue(first.receive_from_transport(first_event).retry_later)
+        first.close()
+        self.complete_hook = lambda: None
+
+        other = make_route_worker(other_route)
+        self.assertEqual(other.receive_from_transport(first_event).disposition, "refused")
+        self.assertEqual(other.route_status(), {"phase": "enabled"})
+        other_event = MessagesEvent(other_route, "same-id", "Second route", grant=self.grant)
+        self.assertEqual(other.receive_from_transport(other_event).disposition, "accepted")
+        _, other_dispatch, _ = self.submissions[-1]
+        receipts["other-receipt"] = MessagesDelivery(other_route, other_dispatch, "delivered")
+        self.assertEqual(other.reconcile_delivery("other-receipt"), "delivered")
+        other.close()
+
+        replacement = make_route_worker(self.route)
+        self.assertEqual(replacement.route_status(), {"phase": "enabled"})
+        self.assertEqual(replacement.reconcile_delivery("other-receipt"), "refused")
+        self.assertEqual(replacement.receive_from_transport(first_event).disposition, "accepted")
+        self.assertEqual(replacement.receive_from_transport(first_event).disposition, "duplicate-accepted")
+        self.assertEqual(replacement.route_status()["latest_reply"],
+                         {"submission": "accepted", "delivery": "unconfirmed"})
+        self.assertEqual([route for route, _, _ in self.submissions], [other_route, self.route])
+
     def test_retry_preserves_event_identity_and_allows_one_worker_after_restart(self):
         event = MessagesEvent(self.route, "waiting-model", "Hello")
 

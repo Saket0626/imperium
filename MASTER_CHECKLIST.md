@@ -191,6 +191,8 @@ The inherited launch test now queues a synthetic event while the model is stoppe
 
 The owned application probe now closes with a persisted model deferral and starts a replacement application on the same private state. Once its pinned local model is ready, the exact synthetic retry produces one reply and replay remains duplicate.
 
+A synthetic check on one private workspace verified that replacement Messages routes keep retries and delivery diagnostics separate even when they use the same event ID and grant string. The original route recovered its own deferred request once.
+
 First-launch guidance now includes Discord, and account access can open local setup in Discord-only and Apple Messages-only builds. The synthetic renderer cases reproduced both missing routes, then verified that navigation makes no authorization request. Both Python runtimes passed 119 guarded chat routing, startup, Discord and native web tests on 487 stable inputs.
 
 A native Discord status-check failure without a terminal phase now preserves retry and cancel controls. A synthetic renderer case reproduced the controls disappearing, then verified that the user could cancel the pending setup. Both runtimes passed 120 guarded chat routing, startup, Discord and native web checks on 487 stable inputs.
