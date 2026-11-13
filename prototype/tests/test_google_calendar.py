@@ -365,6 +365,7 @@ class GoogleCalendarTests(unittest.TestCase):
             'cancel': MessagesEvent(route, 'cancel', 'Cancel my Calendar request.'),
             'correct': MessagesEvent(route, 'correct', '2030-03-11 instead.'),
             'new': MessagesEvent(route, 'new', 'Show my Google Calendar on 2030-03-10'),
+            'grant-replaced': MessagesEvent(route, 'grant-replaced', 'Show my Google Calendar on 2030-03-10'),
         }
         submissions = []
         before_submit = [lambda: None]
@@ -658,14 +659,16 @@ class GoogleCalendarTests(unittest.TestCase):
             for framework in ('Cocoa', 'WebKit', 'AuthenticationServices', 'Security', 'LocalAuthentication'):
                 flags += ['-framework', framework]
             subprocess.run([*flags, str(native_source), '-o', str(binary)], timeout=25, check=True)
-            modes = ('canceled', 'accepted', 'revoked', 'recovered') if workspace else (
-                'canceled', 'accepted', 'revoked')
+            modes = ('canceled', 'accepted', 'grant-replaced', 'revoked')
+            if workspace:
+                modes += ('recovered',)
             for mode in modes:
                 with self.subTest(mode=mode), subprocess.Popen(
                         [str(binary), 'exchange'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE) as child:
-                    if mode == 'revoked':
-                        self.assertEqual(worker.receive('new'), 'accepted')
+                    if mode in ('grant-replaced', 'revoked'):
+                        ingress = 'new' if mode == 'revoked' else mode
+                        self.assertEqual(worker.receive(ingress), 'accepted')
                         token = worker.pending_calendar_request()['token']
                     if mode == 'recovered':
                         self.assertEqual(self.channel.request('calendar-status')['email'],
@@ -730,10 +733,17 @@ class GoogleCalendarTests(unittest.TestCase):
                             generation = replacement
                         else:
                             self.assertEqual(worker.receive('stop'), 'opted-out')
+                    if mode == 'grant-replaced':
+                        original_authorizer = worker._authorized
+                        worker._authorized = lambda _: 'replacement-messages-grant'
                     rows = step(response=1 if mode == 'canceled' else 2)
                     reply = apply_control(rows, fixture, 'messages-calendar-confirm')
                     view, = event(step(packet=reply), 'page')
-                    expected = {'revoked': 'refused', 'recovered': 'accepted'}.get(mode, mode)
+                    expected = {'revoked': 'refused', 'grant-replaced': 'refused',
+                                'recovered': 'accepted'}.get(mode, mode)
+                    if mode == 'grant-replaced':
+                        worker._authorized = original_authorizer
+                        self.assertEqual(worker.pending_calendar_request(), {'status': 'unavailable'})
                     self.assertEqual(view['result'], {'status': expected})
                     self.assertEqual(len(submissions), before + (expected == 'accepted'))
                     if expected == 'accepted':
