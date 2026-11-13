@@ -53,6 +53,35 @@ class MessagesConversationTests(unittest.TestCase):
             raise OSError("synthetic authorization unavailable")
         return self.grant if self.allowed and route == self.route else None
 
+    def test_refused_inbound_turn_retires_pending_calendar_reply(self):
+        event = MessagesEvent(self.route, "calendar", "Show my Google Calendar tomorrow")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        token = self.worker.pending_calendar_request()["token"]
+        review = self.worker.prepare_calendar_reply(token, "Previously approved window", lambda: True)
+        self.assertIsNotNone(review)
+        self.allowed = False
+        event = MessagesEvent(self.route, "refused", "What happened overnight?")
+        self.assertEqual(self.worker.receive(event), "refused")
+        self.allowed = True
+        self.assertEqual(self.worker.confirm_calendar_reply(review, human_confirmed=True), "refused")
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_dispatch_refusal_retires_pending_calendar_reply(self):
+        event = MessagesEvent(self.route, "calendar", "Show my Google Calendar tomorrow")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        token = self.worker.pending_calendar_request()["token"]
+        review = self.worker.prepare_calendar_reply(token, "Previously approved window", lambda: True)
+        self.assertIsNotNone(review)
+
+        self.dispatch_hook = lambda: setattr(self, "allowed", False)
+        event = MessagesEvent(self.route, "dispatch-refused", "What happened overnight?")
+        self.assertEqual(self.worker.receive(event), "refused")
+        self.dispatch_hook = lambda: None
+        self.allowed = True
+        self.assertEqual(self.worker.confirm_calendar_reply(review, human_confirmed=True), "refused")
+        self.assertEqual(len(self.submissions), 1)
+
     def test_overnight_briefing_reports_missing_coverage_without_inference(self):
         event = MessagesEvent(self.route, "overnight", "Hey Vance, can you tell me what happened overnight?")
         self.assertEqual(self.worker.receive(event), "accepted")

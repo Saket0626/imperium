@@ -726,6 +726,13 @@ class MessagesConversation:
         disposition = self.receive(ingress)
         return MessagesIngressResult(disposition, disposition == "model-retry")
 
+    def _retire_inbound_grant(self):
+        self._calendar_date_prompt_grant = None
+        self._calendar_request = self._calendar_reply = None
+        self._companion.clear()
+        self._retire_professor_review()
+        self._grant = None
+
     def receive(self, ingress):
         if self._closed.is_set():
             return "refused"
@@ -749,10 +756,7 @@ class MessagesConversation:
         with self._turn:
             grant = self._current_grant()
             if grant is None:
-                self._calendar_date_prompt_grant = None
-                self._companion.clear()
-                self._retire_professor_review()
-                self._grant = None
+                self._retire_inbound_grant()
                 return "refused"
             if grant != self._grant:
                 self._calendar_date_prompt_grant = None
@@ -839,26 +843,22 @@ class MessagesConversation:
                 if (still_authorized and type(error) is RuntimeFault
                         and error.args in (("model-not-ready",), ("model-busy",))):
                     return self._finish(event, "model-retry", retry_grant=self._digest(grant))
-                self._companion.clear()
                 if not still_authorized:
-                    self._retire_professor_review()
-                    self._grant = None
+                    self._retire_inbound_grant()
                     return self._finish(event, "refused")
+                self._companion.clear()
                 reply = ("My local assistant could not answer. "
                          "Send your request again to try a new turn.")
             if self._current_grant() != grant:
-                self._companion.clear()
-                self._retire_professor_review()
-                self._grant = None
+                self._retire_inbound_grant()
                 return self._finish(event, "refused")
             result = self._dispatch_reply(grant, event.identifier, reply, kind="reply",
                                           retried=existing == "retry-claimed")
             if result != "accepted":
-                self._companion.clear()
                 if result == "refused":
-                    self._retire_professor_review()
-                    self._grant = None
+                    self._retire_inbound_grant()
                     return self._finish(event, "refused")
+                self._companion.clear()
                 return result
             disposition = self._finish(event, "accepted")
             if disposition == "accepted":
