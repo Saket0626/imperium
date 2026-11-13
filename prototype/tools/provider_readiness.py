@@ -3,6 +3,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from imperium.runtime import RuntimeFault
 
@@ -41,10 +42,17 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
         canvas = 'configured' if course_scope in canvas_client.scopes else 'missing-course-read-scope'
     else:
         canvas = 'missing-institution-configuration'
+    if canvas_catalog:
+        callback_hosts = list(canvas_catalog.required_callback_hosts(institution_key=canvas_institution))
+    elif canvas_client and canvas_institution is None:
+        callback_hosts = [urlsplit(canvas_client.callback).hostname]
+    else:
+        callback_hosts = []
     return {
         'profile': 'provider-release-configuration-v1',
         'canvas': canvas,
-        'canvas_https_callback_requires_app_association': bool(canvas_client or canvas_catalog),
+        'canvas_https_callback_requires_app_association': bool(callback_hosts),
+        'canvas_https_callback_hosts': callback_hosts,
         'gmail_inbox': 'configured' if ('gmail-inbox' in purposes or
             google_clients['inbox']) else 'missing-inbox-configuration',
         'gmail_send': 'configured' if ('gmail-send' in purposes or

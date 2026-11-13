@@ -170,6 +170,7 @@ class ReleaseTests(unittest.TestCase):
         configured = inspect_release(release, digest)
         self.assertEqual(configured['canvas'], 'configured')
         self.assertTrue(configured['canvas_https_callback_requires_app_association'])
+        self.assertEqual(configured['canvas_https_callback_hosts'], ['publisher.example.test'])
         self.assertEqual(configured['discord'], 'configured')
         self.assertEqual(configured['gmail_inbox'], 'configured')
         self.assertEqual(configured['calendar'], 'configured')
@@ -202,10 +203,19 @@ class ReleaseTests(unittest.TestCase):
             dict(key='example-school', label='Example School', publisher=dict(
                 origin=canvas.origin, client_id=canvas.client_id, callback=canvas.callback,
                 scopes=list(canvas.scopes))),
+            dict(key='second-school', label='Second School', publisher=dict(
+                origin='https://second.example.test', client_id=canvas.client_id,
+                callback='https://callback.example.test/canvas', scopes=list(canvas.scopes))),
         ])).encode()
         source_release.build_source_release(catalog_release, self.config, ORIGIN, self.key,
                                             canvas_catalog=catalog)
         catalog_pin = hashlib.sha256((catalog_release / 'release.json').read_bytes()).hexdigest()
+        self.assertEqual(inspect_release(catalog_release, catalog_pin)['canvas_https_callback_hosts'],
+                         ['callback.example.test', 'publisher.example.test'])
+        self.assertEqual(inspect_release(catalog_release, catalog_pin, canvas_institution='example-school')
+                         ['canvas_https_callback_hosts'], ['publisher.example.test'])
+        self.assertEqual(inspect_release(catalog_release, catalog_pin, canvas_institution='other-school')
+                         ['canvas_https_callback_hosts'], [])
         self.assertEqual(preflight(catalog_release, catalog_pin, '--require-provider', 'canvas',
                                    '--canvas-institution', 'example-school'), (0, []))
         self.assertEqual(preflight(catalog_release, catalog_pin, '--require-provider', 'canvas',

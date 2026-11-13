@@ -94,9 +94,10 @@ class InstitutionCatalog:
             return entry is not None and scope in entry.client.scopes
         return any(scope in entry.client.scopes for entry in self._ordered)
 
-    def required_callback_hosts(self):
+    def required_callback_hosts(self, *, institution_key=None):
         """Hosts to compare against the signed app's associated-domain review."""
-        return tuple(sorted({urlsplit(entry.client.callback).hostname for entry in self._ordered}))
+        return tuple(sorted({urlsplit(entry.client.callback).hostname for entry in self._ordered
+                             if institution_key is None or entry.key == institution_key}))
 
     def choices(self, query=''):
         if type(query) is not str or len(query) > 96:
