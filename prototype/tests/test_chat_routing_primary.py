@@ -394,6 +394,25 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['message'], 'Start a new Discord connection.')
         self.assertTrue(result['retired'])
 
+    def test_discord_reopen_uses_inflight_one_use_result(self):
+        result = self.run_script(r"""
+ const calls=[], answer=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   return request.discord_action==="begin" ? {phase:"awaiting-consent"} : answer.promise;
+ }}}},"discord-test");
+ await p.get("setup-discord-connect").listeners.click();
+ const pending=p.get("setup-discord-check").listeners.click();
+ p.get("skip-account-setup").listeners.click();
+ const reopened=p.get("open-account-setup").listeners.click();
+ answer.resolve({phase:"authorized"});
+ await Promise.all([pending,reopened]);
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,status:p.get("setup-discord-status").textContent}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'check'])
+        self.assertEqual(result['status'], 'Discord account authorization verified.')
+
     def test_discord_terminal_check_retires_pending_controls_and_allows_reconnect(self):
         for phase, message in (('expired', 'setup expired'),
                                ('receipt-unavailable', 'publisher could not recover this setup')):

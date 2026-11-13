@@ -1196,16 +1196,23 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
   const cancel = document.querySelector("#setup-discord-cancel");
   const feedback = document.querySelector("#setup-discord-status");
   let pendingGeneration = null;
-  async function discordSetup(action) {
+  let activeRequest = null;
+  function discordSetup(action) {
     if (button.disabled || accountSetup.hidden ||
         (action !== "begin" && pendingGeneration !== accountSetupGeneration)) return;
-    const generation = accountSetupGeneration;
+    const request = {generation: accountSetupGeneration};
+    activeRequest = request;
+    request.done = finishDiscordSetup(action, request);
+    return request.done;
+  }
+  async function finishDiscordSetup(action, request) {
     button.disabled = check.disabled = cancel.disabled = true;
     if (action === "begin") pendingGeneration = null;
     try {
       const result = await canvasAssignmentBridge().postMessage({discord_action: action});
-      if (generation !== accountSetupGeneration || accountSetup.hidden) return;
-      pendingGeneration = ["awaiting-consent", "check-unavailable"].includes(result?.phase) ? generation : null;
+      const pending = ["awaiting-consent", "check-unavailable"].includes(result?.phase);
+      pendingGeneration = pending ? request.generation : null;
+      if (request.generation !== accountSetupGeneration || accountSetup.hidden) return;
       check.hidden = cancel.hidden = pendingGeneration === null;
       if (result?.phase === "check-unavailable") feedback.textContent = "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
       else if (pendingGeneration !== null) feedback.textContent = action === "begin" ?
@@ -1220,9 +1227,10 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
       else if (result?.phase === "disconnected") feedback.textContent = "Start a new Discord connection.";
       else feedback.textContent = result?.message || "Discord setup is unavailable.";
     } catch {
-      if (generation === accountSetupGeneration && !accountSetup.hidden)
+      if (request.generation === accountSetupGeneration && !accountSetup.hidden)
         feedback.textContent = "Discord setup is unavailable.";
     } finally {
+      activeRequest = null;
       button.disabled = check.disabled = cancel.disabled = false;
     }
   }
@@ -1233,6 +1241,10 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
     if (pendingGeneration === accountSetupGeneration) return discordSetup("check");
   };
   refreshDiscordOnOpen = () => {
+    if (activeRequest) {
+      activeRequest.generation = accountSetupGeneration;
+      return activeRequest.done;
+    }
     if (pendingGeneration === null) return;
     pendingGeneration = accountSetupGeneration;
     return discordSetup("check");
