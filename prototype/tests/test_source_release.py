@@ -447,6 +447,16 @@ class ReleaseTests(unittest.TestCase):
                 calendar_report = json.loads(with_calendar.stdout)
                 self.assertEqual(calendar_report['pilot_missing'], missing)
                 self.assertEqual(calendar_report['canvas_callback_entitlement_check'], 'matched-export')
+                if calendar:
+                    no_school = subprocess.run(
+                        [sys.executable, '-m', 'tools.provider_readiness', str(release), pin,
+                         '--require-provider', 'canvas', '--require-provider', 'gmail_inbox',
+                         '--require-provider', 'calendar', '--require-provider', 'discord',
+                         '--canvas-entitlements', str(entitlements), '--require-canvas-entitlements'],
+                        cwd=BASE, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(no_school.returncode, 2, no_school.stderr)
+                    self.assertEqual(json.loads(no_school.stdout)['canvas'], 'missing-selected-institution')
+                    self.assertEqual(json.loads(no_school.stdout)['pilot_missing'], ['canvas'])
                 if configured:
                     no_school = subprocess.run(
                         [sys.executable, '-m', 'tools.provider_readiness', str(release), pin,
