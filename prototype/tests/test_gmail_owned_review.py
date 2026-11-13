@@ -81,7 +81,10 @@ class OwnedReviewTests(unittest.TestCase):
         self.connect_gmail()
         draft = dict(recipient='teacher@example.test', subject='ACCT class', body='I cannot attend.')
         review = self.channel.request('gmail-review', **binding, draft=draft, messages_origin=token)
-        grant = None
+        self.assertEqual(worker.receive(MessagesEvent(route, 'stop-1', 'STOP')), 'opted-out')
+        grant = 'replacement'
+        ticket = worker.route_status()['resume_ticket']
+        self.assertTrue(worker.resume_after_opt_out(human_confirmed=True, resume_ticket=ticket))
         self.assertEqual(self.channel.request('messages-professor-check', messages_origin=token), {'current': False})
         self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
                          {'status': 'gmail-not-submitted'})
