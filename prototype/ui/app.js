@@ -4643,14 +4643,12 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           const currentRefresh=()=>nextTicket===chatTicket && pendingProfessorLookup===refreshedLookup;
           chatBusy=true;
           updateCompanionControls();
+          let missingScope = false;
           try {
             const refreshed=await bridge.postMessage({refresh_professor_ticket:syllabus.draft_ticket});
             if (!currentRefresh()) return;
             if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, currentRefresh) || !currentRefresh())) return;
-            if (refreshed?.status === "canvas-instructor-scope-missing") {
-              addNote("This Canvas connection does not include permission to read instructor records.");
-              return;
-            }
+            missingScope = refreshed?.status === "canvas-instructor-scope-missing";
             if (refreshed?.profile==="canvas-discover-syllabus-v1" && refreshed.origin===syllabus.origin &&
                 refreshed.course_id===syllabus.course_id && Array.isArray(refreshed.contacts) &&
                 /^[a-f0-9]{32}$/.test(refreshed.draft_ticket || "") && refreshed.draft_ticket!==syllabus.draft_ticket &&
@@ -4669,7 +4667,9 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
             if (nextTicket===chatTicket) {chatBusy=false;updateCompanionControls();}
           }
           retireProfessorLookup();
-          addNote("A fresh Canvas recipient was unavailable. Your unsent wording is still shown.");
+          addNote(missingScope ?
+            "This Canvas connection does not include permission to read instructor records. Your unsent wording is still shown." :
+            "A fresh Canvas recipient was unavailable. Your unsent wording is still shown.");
           recover(question,nextTicket,subject,body,{partial:true,smsOrigin});
         },
         chooseCourse() {
