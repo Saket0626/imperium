@@ -359,6 +359,23 @@ class ReleaseTests(unittest.TestCase):
                                    '--require-provider', 'gmail_send'), (2, ['canvas_instructor']))
         self.assertEqual(preflight(split_release, split_pin, '--require-provider', 'canvas',
                                    '--require-provider', 'gmail_send'), (0, []))
+        self.assertEqual(preflight(split_release, split_pin, '--require-professor-pilot'),
+                         (2, ['canvas_instructor']))
+        self.assertEqual(preflight(catalog_release, catalog_pin, '--require-professor-pilot',
+                                   '--canvas-institution', 'second-school'), (2, ['gmail_send']))
+        professor_release = self.root / 'professor-pilot'
+        source_release.build_source_release(
+            professor_release, self.config, ORIGIN, self.key, canvas_catalog=catalog,
+            workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
+                                     client_id='123-test.apps.googleusercontent.com',
+                                     purposes=['gmail-send']))
+        professor_pin = hashlib.sha256((professor_release / 'release.json').read_bytes()).hexdigest()
+        self.assertEqual(preflight(professor_release, professor_pin, '--require-professor-pilot',
+                                   '--canvas-institution', 'second-school',
+                                   '--canvas-entitlements', str(entitlements),
+                                   '--require-canvas-entitlements'), (0, []))
+        self.assertEqual(preflight(professor_release, professor_pin, '--require-professor-pilot',
+                                   '--canvas-institution', 'example-school'), (2, ['canvas_instructor']))
 
         install_only = self.root / 'discord-install-only'
         source_release.build_source_release(install_only, self.config, ORIGIN, self.key,

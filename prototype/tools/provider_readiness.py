@@ -125,6 +125,8 @@ def main():
                            help='Require configuration for a selected connector. Repeat to select multiple.')
     selection.add_argument('--require-pilot', action='store_true',
                         help='Require Canvas, Gmail inbox and Discord OAuth configuration')
+    selection.add_argument('--require-professor-pilot', action='store_true',
+                        help='Require Canvas instructor discovery and Gmail sending configuration')
     parser.add_argument('--canvas-institution',
                         help='Require a specific institution key in the reviewed Canvas catalog')
     parser.add_argument('--canvas-entitlements', type=Path,
@@ -132,8 +134,12 @@ def main():
     parser.add_argument('--require-canvas-entitlements', action='store_true',
                         help='Require a matching entitlement export for the selected Canvas pilot')
     args = parser.parse_args()
-    canvas_checks = ('canvas',) if args.require_pilot else tuple(
-        provider for provider in (args.require_provider or ()) if provider in ('canvas', 'canvas_instructor'))
+    required = args.require_provider or ()
+    if args.require_pilot:
+        required = _PILOT_PROVIDERS
+    elif args.require_professor_pilot:
+        required = ('canvas_instructor', 'gmail_send')
+    canvas_checks = tuple(provider for provider in required if provider in ('canvas', 'canvas_instructor'))
     if not canvas_checks:
         if args.canvas_institution is not None:
             parser.error('--canvas-institution requires a Canvas preflight')
@@ -170,8 +176,8 @@ def main():
         else:
             entitlement_status = 'missing-entries' if missing_entries else 'matched-export'
         report['canvas_callback_entitlement_check'] = entitlement_status
-    if args.require_pilot or args.require_provider:
-        report['pilot_missing'] = pilot_missing(report, args.require_provider)
+    if required:
+        report['pilot_missing'] = pilot_missing(report, required)
     print(json.dumps(report, indent=2))
     missing = report.get('pilot_missing') or report.get('canvas_callback_hosts_missing_exact_entitlement_entries')
     if args.require_canvas_entitlements and report['canvas_callback_entitlement_check'] != 'matched-export':
