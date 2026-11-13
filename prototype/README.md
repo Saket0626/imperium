@@ -79,8 +79,11 @@ after uncertain submission. Gmail acceptance and Messages delivery are
 separate observations.
 
 An authenticated `STOP` in the configured conversation records opt-out for
-that route without sending a reply. It blocks pending source work and reply
-dispatch at their next authorization check, and persists across restart.
+that route without sending a reply. If its database write fails, the worker
+blocks further replies locally and asks the adapter to redeliver the same
+verified STOP. The adapter owns retry timing and event storage across restart.
+Once saved, opt-out persists across restart and blocks pending source work
+and reply dispatch at their next authorization check.
 A trusted local owner must explicitly confirm resumption with a valid
 grant. If the stopped grant is known, the owner must use a different grant.
 When route management is configured, the local permissions interface shows

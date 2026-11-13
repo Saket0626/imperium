@@ -450,6 +450,10 @@ class MessagesConversationTests(unittest.TestCase):
             db.execute("CREATE TRIGGER fail_stop BEFORE INSERT ON messages_opt_out "
                        "BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END")
         stop = MessagesEvent(self.route, "stop", "STOP")
+        foreign = MessagesRoute("imperium", "other-thread", "person-a")
+        refused = self.worker.receive_from_transport(MessagesEvent(foreign, "stop", "STOP"))
+        self.assertEqual((refused.disposition, refused.retry_later), ("refused", False))
+        self.assertEqual(self.worker.route_status(), {"phase": "enabled"})
         deferred = self.worker.receive_from_transport(stop)
         self.assertEqual((deferred.disposition, deferred.retry_later), ("receipt-unavailable", True))
         self.assertEqual(self.worker.receive(MessagesEvent(self.route, "blocked", "Hello")), "refused")
@@ -551,7 +555,8 @@ class MessagesConversationTests(unittest.TestCase):
             db.execute("CREATE TRIGGER fail_insert BEFORE INSERT ON messages_receipts "
                        "BEGIN SELECT RAISE(ABORT, 'synthetic reservation failure'); END")
         event = MessagesEvent(self.route, "a", "Hello")
-        self.assertEqual(self.worker.receive(event), "receipt-unavailable")
+        failed = self.worker.receive_from_transport(event)
+        self.assertEqual((failed.disposition, failed.retry_later), ("receipt-unavailable", False))
         self.assertEqual(self.prompts, [])
         self.assertEqual(self.submissions, [])
         with closing(sqlite3.connect(self.db)) as db, db:
