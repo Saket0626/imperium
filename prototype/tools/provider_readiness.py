@@ -1,7 +1,9 @@
 """Inspect provider setup configuration in a reviewed release without starting it."""
 import argparse
 import json
+import os
 import plistlib
+import stat
 import sys
 from xml.parsers.expat import ExpatError
 from pathlib import Path
@@ -113,7 +115,10 @@ def main():
             hosts = report['canvas_https_callback_hosts']
             if not hosts:
                 raise ValueError('No reviewed Canvas callback host')
-            with args.canvas_entitlements.open('rb') as source:
+            descriptor = os.open(args.canvas_entitlements, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(descriptor, 'rb') as source:
+                if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                    raise ValueError('Entitlement export must be a regular file')
                 raw = source.read(65537)
             if len(raw) > 65536:
                 raise ValueError('Entitlement plist too large')

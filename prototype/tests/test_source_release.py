@@ -216,6 +216,12 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(run.stdout, '')
             self.assertEqual(run.stderr, 'Provider configuration inspection refused.\n')
 
+        entitlements.unlink()
+        os.mkfifo(entitlements)
+        run = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=3)
+        self.assertEqual((run.returncode, run.stdout, run.stderr),
+                         (1, '', 'Provider configuration inspection refused.\n'))
+
         gmail_only = self.root / 'gmail-only'
         source_release.build_source_release(
             gmail_only, self.config, ORIGIN, self.key,
