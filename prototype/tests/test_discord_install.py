@@ -742,9 +742,17 @@ class DiscordOAuthTests(unittest.TestCase):
                                     retrieve.assert_called_once_with(origin, app, receipt)
                                 self.assertEqual(runtime.discord_setup_request('discord-check'),
                                                  {'phase': 'disconnected'})
-                    runtime.stop()
-                    with self.assertRaises(ValueError):
-                        runtime.discord_setup_request('discord-check')
+                        before_restart = runtime.discord_setup_request('discord-begin')
+                        old_state = parse_qs(urlsplit(before_restart['authorization_url']).query)['state']
+                        runtime.stop()
+                        with self.assertRaises(ValueError):
+                            runtime.discord_setup_request('discord-check')
+                        runtime.start()
+                        self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
+                        after_restart = runtime.discord_setup_request('discord-begin')
+                        new_state = parse_qs(urlsplit(after_restart['authorization_url']).query)['state']
+                        self.assertNotEqual(old_state, new_state)
+                        self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'awaiting-consent'})
                 finally:
                     runtime.close()
                 self.assertEqual(provider_requests, [
