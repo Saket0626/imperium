@@ -510,6 +510,35 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertFalse(result)
 
+    def test_discord_installation_displays_code_and_clears_it_after_verification(self):
+        result = self.run_script(r"""
+ const calls=[], code="c".repeat(24), proof=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   const action=request.discord_action; calls.push(action);
+   if(action==="begin") return {phase:"awaiting-consent"};
+   if(action==="install-begin") return calls.length===2 ?
+     {phase:"awaiting-installation",setup_code:code} : proof.promise;
+   return {phase:"installation-verified"};
+ }}}},"discord-test");
+ const status=p.get("setup-discord-status");
+ await p.get("setup-discord-install").listeners.click();
+ await p.get("setup-discord-check").listeners.click();
+ const displayed=status.textContent.includes(code);
+ await p.get("setup-discord-check").listeners.click();
+ await p.get("setup-discord-install").listeners.click();
+ const acquiring=p.get("setup-discord-check").listeners.click();
+ p.get("skip-account-setup").listeners.click();
+ proof.resolve({phase:"awaiting-installation",setup_code:code});
+ await acquiring;
+ const hidden=status.textContent==="";
+ await p.get("open-account-setup").listeners.click();
+ process.stdout.write(JSON.stringify({calls,displayed,hidden,final:status.textContent}));
+""")
+        self.assertEqual(result, {
+            'calls': ['begin', 'install-begin', 'install-check', 'begin', 'install-begin', 'install-check'],
+            'displayed': True, 'hidden': True, 'final': 'Discord installation verified for this setup.',
+        })
+
     def test_discord_setup_checks_authorization_on_browser_return(self):
         result = self.run_script(r"""
  const calls=[];

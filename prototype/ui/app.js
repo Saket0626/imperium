@@ -1199,39 +1199,61 @@ if (canSetUpDiscord) {
   const button = discordConnectButton;
   const check = document.querySelector("#setup-discord-check");
   const cancel = document.querySelector("#setup-discord-cancel");
+  const install = document.querySelector("#setup-discord-install");
   const feedback = document.querySelector("#setup-discord-status");
   let pendingGeneration = null;
   let activeRequest = null;
   let unseenAuthorization = false;
+  let installationRequested = false;
+  let installation = false;
+  let installationCode = null;
   const retryCheckMessage = "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
   const retryCancelMessage = "Could not confirm Discord setup cancellation. Check authorization or try canceling again.";
-  function discordSetup(action) {
+  function discordSetup(action, verifyInstallation = false) {
     if (button.disabled || accountSetup.hidden ||
         (action !== "begin" && pendingGeneration !== accountSetupGeneration)) return;
+    if (action === "begin") installationRequested = verifyInstallation;
     const request = {generation: accountSetupGeneration};
     activeRequest = request;
     request.done = finishDiscordSetup(action, request);
     return request.done;
   }
   async function finishDiscordSetup(action, request) {
-    button.disabled = check.disabled = cancel.disabled = true;
+    button.disabled = check.disabled = cancel.disabled = install.disabled = true;
     if (action === "begin") {
       pendingGeneration = null;
       unseenAuthorization = false;
-      check.hidden = cancel.hidden = true;
+      installation = false;
+      installationCode = null;
+      install.hidden = check.hidden = cancel.hidden = true;
       feedback.textContent = "Starting Discord authorization…";
     }
     try {
       const result = await canvasAssignmentBridge().postMessage({discord_action: action});
       const unavailable = !result?.phase && action !== "begin";
-      const pending = unavailable || ["awaiting-consent", "check-unavailable"].includes(result?.phase);
+      const pending = unavailable || ["awaiting-consent", "awaiting-installation", "check-unavailable"].includes(result?.phase);
+      if (action === "install-begin" && result?.phase === "awaiting-installation") {
+        installation = true;
+        if (/^[A-Za-z0-9_-]{24}$/.test(result.setup_code ?? "")) installationCode = result.setup_code;
+      }
+      if (!pending) {
+        installation = false;
+        installationCode = null;
+      }
       pendingGeneration = pending ? request.generation : null;
       if (request.generation !== accountSetupGeneration || accountSetup.hidden) {
         unseenAuthorization = result?.phase === "authorized";
         return;
       }
       check.hidden = cancel.hidden = pendingGeneration === null;
-      if (unavailable && action === "cancel") {
+      install.hidden = pendingGeneration !== null;
+      if (result?.phase === "installation-verified") {
+        feedback.textContent = "Discord installation verified for this setup.";
+      } else if (result?.phase === "awaiting-installation") {
+        feedback.textContent = installationCode ?
+          "In Discord, run the VANCE verification command with this setup code: " + installationCode :
+          "Finish the verification command in Discord, then check again.";
+      } else if (unavailable && action === "cancel") {
         feedback.textContent = retryCancelMessage;
       } else if (unavailable || result?.phase === "check-unavailable") feedback.textContent = retryCheckMessage;
       else if (pendingGeneration !== null) feedback.textContent = action === "begin" ?
@@ -1254,14 +1276,17 @@ if (canSetUpDiscord) {
       }
     } finally {
       activeRequest = null;
-      button.disabled = check.disabled = cancel.disabled = false;
+      button.disabled = check.disabled = cancel.disabled = install.disabled = false;
     }
   }
   button.addEventListener("click", () => discordSetup("begin"));
-  check.addEventListener("click", () => discordSetup("check"));
+  install.hidden = false;
+  install.addEventListener("click", () => discordSetup("begin", true));
+  const checkAction = () => installation ? "install-check" : installationRequested ? "install-begin" : "check";
+  check.addEventListener("click", () => discordSetup(checkAction()));
   cancel.addEventListener("click", () => discordSetup("cancel"));
   refreshDiscordOnFocus = () => {
-    if (pendingGeneration === accountSetupGeneration) return discordSetup("check");
+    if (pendingGeneration === accountSetupGeneration) return discordSetup(checkAction());
   };
   refreshDiscordOnOpen = () => {
     if (activeRequest) {
@@ -1274,7 +1299,7 @@ if (canSetUpDiscord) {
     }
     if (pendingGeneration === null) return;
     pendingGeneration = accountSetupGeneration;
-    return discordSetup("check");
+    return discordSetup(checkAction());
   };
 }
 let refreshWorkspaceOnFocus = null;
