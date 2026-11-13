@@ -71,6 +71,23 @@ class NativeBuildTests(unittest.TestCase):
         path=self.sources/'native_app/bootstrap.py'
         with path.open('wb') as stream:stream.seek(1048576);stream.write(b'x')
         self.refused()
+    def test_compiled_executable_can_exceed_source_file_limit(self):
+        fixture_pins = {
+            name: hashlib.sha256((self.sources / name).read_bytes()).hexdigest()
+            for name in nb.SOURCE_FILES
+        }
+        executable = b'x' * (1048576 + 1)
+
+        def compile_fixture(argv, **options):
+            Path(argv[-1]).write_bytes(executable)
+
+        with patch.object(nb.subprocess, 'run', side_effect=compile_fixture):
+            record = self.build(fixture_pins)
+
+        self.assertEqual(record['files_sha256']['Contents/MacOS/ImperiumShell'],
+                         hashlib.sha256(executable).hexdigest())
+        self.assertTrue((self.app / 'Contents/Resources/complete.json').is_file())
+
     def test_changed_during_source_read_is_refused(self):
         real=nb.os.fstat;calls=[0]
         def altered(fd):
