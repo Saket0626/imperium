@@ -1243,12 +1243,21 @@ if (canSetUpDiscord) {
         installation = false;
         installationCode = null;
       }
+      const restart = installationRequested ? "Verify Discord installation" : "Connect Discord";
+      const terminalFeedback = {
+        canceled: "Discord setup canceled on this Mac.",
+        failed: "Discord authorization could not be verified. Choose Connect Discord to try again.",
+        declined: "Discord authorization was declined. Choose Connect Discord to try again.",
+        "receipt-unavailable": "The Discord publisher could not recover this setup. Choose " + restart + " to start again.",
+        expired: "Discord setup expired. Choose " + restart + " to start again.",
+        disconnected: "Start a new Discord connection.",
+      }[result?.phase];
       pendingGeneration = pending ? request.generation : null;
       if (request.generation !== accountSetupGeneration || accountSetup.hidden) {
         unseenOutcome = {
           authorized: "Discord approved the previous setup attempt. VANCE has no ongoing Discord access.",
           "installation-verified": "Discord installation verified for the previous setup attempt.",
-        }[result?.phase] ?? null;
+        }[result?.phase] ?? terminalFeedback ?? null;
         return;
       }
       check.hidden = cancel.hidden = pendingGeneration === null;
@@ -1266,15 +1275,7 @@ if (canSetUpDiscord) {
         "Finish Discord authorization in your browser." :
         "Discord authorization is still pending. Finish in your browser, then check again.";
       else if (result?.phase === "authorized") feedback.textContent = "Discord approved this setup. VANCE has no ongoing Discord access.";
-      else if (result?.phase === "canceled") feedback.textContent = "Discord setup canceled on this Mac.";
-      else if (result?.phase === "failed") feedback.textContent = "Discord authorization could not be verified. Choose Connect Discord to try again.";
-      else if (result?.phase === "declined") feedback.textContent = "Discord authorization was declined. Choose Connect Discord to try again.";
-      else if (result?.phase === "receipt-unavailable" || result?.phase === "expired") {
-        const reason = result.phase === "expired" ? "Discord setup expired." : "The Discord publisher could not recover this setup.";
-        const restart = installationRequested ? "Verify Discord installation" : "Connect Discord";
-        feedback.textContent = reason + " Choose " + restart + " to start again.";
-      }
-      else if (result?.phase === "disconnected") feedback.textContent = "Start a new Discord connection.";
+      else if (terminalFeedback) feedback.textContent = terminalFeedback;
       else feedback.textContent = result?.message || "Discord setup is unavailable.";
     } catch {
       if (request.generation === accountSetupGeneration && !accountSetup.hidden) {
@@ -2132,6 +2133,7 @@ function showChatHelp() {
 function closeAccountSetup() {
   accountSetupGeneration++;
   accountSetup.hidden = true;
+  document.querySelector("#setup-messages-feedback").textContent = "";
   document.querySelector("#setup-discord-status").textContent = "";
   document.querySelector("#setup-discord-check").hidden = true;
   document.querySelector("#setup-discord-cancel").hidden = true;

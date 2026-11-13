@@ -617,6 +617,34 @@ class RoutingBoundaryTests(unittest.TestCase):
                 if row['phase'] != 'canceled':
                     self.assertIn('Verify Discord installation', row['terminal'])
 
+    def test_discord_installation_expiring_while_closed_suggests_installation_retry(self):
+        result = self.run_script(r"""
+ const calls=[], receipt=deferred(), code="c".repeat(24);
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   const action=request.discord_action; calls.push(action);
+   if(action==="begin") return {phase:"awaiting-consent"};
+   if(action==="install-begin") return {phase:"awaiting-installation",setup_code:code};
+   return receipt.promise;
+ }}}},"discord-test discord-signed-test");
+ const install=p.get("setup-discord-install"), check=p.get("setup-discord-check");
+ await install.listeners.click();
+ await check.listeners.click();
+ const pending=check.listeners.click();
+ p.get("skip-account-setup").listeners.click();
+ receipt.resolve({phase:"expired"});
+ await pending;
+ await p.get("open-account-setup").listeners.click();
+ const feedback=p.get("setup-discord-status").textContent;
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,feedback,retryVisible:!install.hidden,checkHidden:check.hidden}));
+""")
+        self.assertEqual(result, {
+            'calls': ['begin', 'install-begin', 'install-check'],
+            'feedback': 'Discord setup expired. Choose Verify Discord installation to start again.',
+            'retryVisible': True,
+            'checkHidden': True,
+        })
+
     def test_discord_setup_checks_authorization_on_browser_return(self):
         result = self.run_script(r"""
  const calls=[];
@@ -758,6 +786,35 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['begin', 'check'])
         self.assertIn('approved the previous setup attempt', result['first'])
         self.assertEqual(result['second'], '')
+
+    def test_discord_decline_while_closed_explains_how_to_retry(self):
+        result = self.run_script(r"""
+ const calls=[], answer=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   return request.discord_action==="begin" ? {phase:"awaiting-consent"} : answer.promise;
+ }}}},"discord-test");
+ const connect=p.get("setup-discord-connect"), check=p.get("setup-discord-check");
+ const close=p.get("skip-account-setup"), open=p.get("open-account-setup");
+ await connect.listeners.click();
+ const pending=check.listeners.click();
+ close.listeners.click();
+ answer.resolve({phase:"declined"});
+ await pending;
+ await open.listeners.click();
+ const feedback=p.get("setup-discord-status"), first=feedback.textContent;
+ const pendingHidden=check.hidden && p.get("setup-discord-cancel").hidden;
+ await p.run("window.onFocus()");
+ close.listeners.click();
+ await open.listeners.click();
+ const second=feedback.textContent;
+ await connect.listeners.click();
+ process.stdout.write(JSON.stringify({calls,first,second,pendingHidden}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'check', 'begin'])
+        self.assertEqual(result['first'], 'Discord authorization was declined. Choose Connect Discord to try again.')
+        self.assertEqual(result['second'], '')
+        self.assertTrue(result['pendingHidden'])
 
     def test_discord_installation_verified_while_closed_is_shown_once(self):
         result = self.run_script(r"""
@@ -1437,6 +1494,28 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], [])
         self.assertEqual(result['model'], ['model-status'])
         self.assertIn('Google account setup is unavailable', result['fallback'])
+
+    def test_messages_setup_reopen_clears_delivery_status_from_previous_review(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(calls.length===1) return {phase:"enabled",latest_reply:{submission:"accepted",delivery:"delivered"}};
+   return {phase:"unavailable"};
+ }}}},"messages-route");
+ const status=p.get("setup-messages-status"), feedback=p.get("setup-messages-feedback");
+ await status.listeners.click();
+ const first=feedback.textContent;
+ p.get("skip-account-setup").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ const reopened=feedback.textContent, callsBeforeCheck=calls.length;
+ await status.listeners.click();
+ process.stdout.write(JSON.stringify({first,reopened,callsBeforeCheck,latest:feedback.textContent}));
+""")
+        self.assertIn('Delivery was confirmed.', result['first'])
+        self.assertEqual(result['reopened'], '')
+        self.assertEqual(result['callsBeforeCheck'], 1)
+        self.assertEqual(result['latest'], 'Messages status is unavailable.')
 
     def test_messages_permissions_are_configured_and_use_separate_native_actions(self):
         result = self.run_script(r"""
