@@ -3634,18 +3634,22 @@ class CanvasAuthControlService:
         from .google_calendar import _instant, reviewed_busy_intervals
         start, end = (_instant(result[key]).strftime('%Y-%m-%d %H:%M:%S') for key in ('start', 'end'))
         text = f"Google Calendar primary calendar, {start} to {end} UTC."
+        coverage_note = "\nSome busy events are outside this summary. Check the local review before scheduling."
+        incomplete = any(row['blocks_time'] and not reviewed_busy_intervals(dict(result, candidates=[row]))
+                         for row in result['candidates'])
         if intervals:
             text += "\nConfirmed timed busy windows (UTC):"
             for first, last in sorted(intervals):
                 left, right = (_instant(value).strftime('%Y-%m-%d %H:%M') for value in (first, last))
-                text += f"\n{left} to {right}"
+                line = f"\n{left} to {right}"
+                if len((text + line + coverage_note).encode('utf-8')) > 1024:
+                    incomplete = True
+                    break
+                text += line
         else:
             text += "\nNo confirmed timed busy windows in this review."
-        if any(row['blocks_time'] and not reviewed_busy_intervals(dict(result, candidates=[row]))
-               for row in result['candidates']):
-            text += "\nSome busy events are outside this summary. Check the local review before scheduling."
-        if len(text.encode('utf-8')) > 1024:
-            return
+        if incomplete:
+            text += coverage_note
         expires = time.monotonic() + 120
         binding = status['generation'], status['subject']
 

@@ -360,6 +360,24 @@ class GoogleCalendarTests(unittest.TestCase):
                       draft['text'])
         self.assertNotIn('Private all-day event', draft['text'])
 
+    def test_messages_calendar_reply_bounds_long_summary_without_hiding_omissions(self):
+        worker, _, _, _, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.payload['items'] = [
+            {'id': f'event-{hour}-{minute}', 'summary': 'Private title',
+             'start': {'dateTime': f'2030-03-10T{hour:02d}:{minute:02d}:00Z'},
+             'end': {'dateTime': f'2030-03-10T{hour:02d}:{minute + 1:02d}:00Z'}}
+            for hour in range(7, 12) for minute in range(0, 60, 10)
+        ]
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        self.assertTrue(read(token)['usable_complete'])
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        self.assertLessEqual(len(draft['text'].encode('utf-8')), 1024)
+        self.assertIn('Some busy events are outside this summary.', draft['text'])
+        self.assertIn('2030-03-10 07:00 to 2030-03-10 07:01', draft['text'])
+        self.assertNotIn('Private title', draft['text'])
+
     def test_calendar_reply_outcome_uses_only_its_verified_delivery_receipt(self):
         from imperium.messages_conversation import MessagesConversation, MessagesDelivery, MessagesEvent
 
