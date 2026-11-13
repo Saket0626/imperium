@@ -743,6 +743,75 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(peer.receive(newer), "accepted")
         self.assertEqual(len(self.submissions), 1)
 
+    def test_native_pause_at_admission_refuses_request_across_resume(self):
+        queued = MessagesEvent(self.route, "queued-at-pause", "Hello", grant=self.grant)
+        peer = self.make_worker()
+        self.addCleanup(peer.close)
+        connect = sqlite3.connect
+        pauses = []
+
+        def connect_at_admission(*args, **kwargs):
+            db = connect(*args, **kwargs)
+
+            def before_write(sql):
+                if not pauses and sql == "BEGIN IMMEDIATE":
+                    pauses.append(None)
+                    pauses[0] = peer.pause_route(human_confirmed=True)
+
+            db.set_trace_callback(before_write)
+            return db
+
+        with patch.object(sqlite3, "connect", side_effect=connect_at_admission):
+            self.assertEqual(self.worker.receive(queued), "refused")
+        self.assertEqual(pauses, [True])
+        self.assertEqual(self.worker.route_status(), {"phase": "opted-out"})
+        self.assertEqual(self.prompts, [])
+        self.assertEqual(self.submissions, [])
+        with closing(connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM messages_receipts").fetchone(), (0,))
+        self.assertFalse(peer.resume_after_opt_out(human_confirmed=True))
+        self.grant = "fresh-grant"
+        ticket = peer.route_status()["resume_ticket"]
+        self.assertTrue(peer.resume_after_opt_out(human_confirmed=True, resume_ticket=ticket))
+        self.assertEqual(self.worker.receive(queued), "refused")
+        fresh = MessagesEvent(self.route, "fresh-after-pause", "Hello", grant=self.grant)
+        self.assertEqual(self.worker.receive(fresh), "accepted")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_pause_at_deferral_write_refuses_retry(self):
+        event = MessagesEvent(self.route, "deferral-at-pause", "Hello", grant=self.grant)
+        peer = self.make_worker()
+        self.addCleanup(peer.close)
+        connect = sqlite3.connect
+        pauses = []
+        model_called = False
+
+        def defer():
+            nonlocal model_called
+            model_called = True
+            raise RuntimeFault("model-busy")
+
+        def connect_at_finish(*args, **kwargs):
+            db = connect(*args, **kwargs)
+
+            def before_write(sql):
+                if model_called and not pauses and sql == "BEGIN IMMEDIATE":
+                    pauses.append(None)
+                    pauses[0] = peer.pause_route(human_confirmed=True)
+
+            db.set_trace_callback(before_write)
+            return db
+
+        self.complete_hook = defer
+        with patch.object(sqlite3, "connect", side_effect=connect_at_finish):
+            result = self.worker.receive_from_transport(event)
+        self.assertEqual(pauses, [True])
+        self.assertEqual((result.disposition, result.retry_later), ("refused", False))
+        self.assertEqual(self.submissions, [])
+        with closing(connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT disposition, retry_grant FROM messages_receipts").fetchone(),
+                             ("refused", None))
+
     def test_stop_blocks_redelivery_of_unreserved_request_after_restart(self):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TRIGGER fail_ordinary BEFORE INSERT ON messages_receipts "

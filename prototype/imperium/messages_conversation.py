@@ -266,13 +266,19 @@ class MessagesConversation:
     def _digest(value):
         return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode("utf-8")).hexdigest()
 
+    def _grant_in_transaction(self, db):
+        grant = self._configured_grant()
+        if grant is None or self._unrecorded_opt_out.is_set():
+            return None
+        if db.execute("SELECT 1 FROM messages_opt_out WHERE route = ?",
+                      (self._route_key,)).fetchone():
+            return None
+        return grant
+
     def _reserve(self, event, grant):
         with closing(sqlite3.connect(self._database)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            if self._configured_grant() != grant or self._unrecorded_opt_out.is_set():
-                return "refused"
-            if db.execute("SELECT 1 FROM messages_opt_out WHERE route = ?",
-                          (self._route_key,)).fetchone():
+            if self._grant_in_transaction(db) != grant:
                 return "refused"
             existing = self._reserve_receipt(db, event, "outcome-unknown")
             if existing is None:
@@ -318,7 +324,10 @@ class MessagesConversation:
             with closing(sqlite3.connect(self._database)) as db, db:
                 if retry_grant is not None:
                     db.execute("BEGIN IMMEDIATE")
-                    if self._has_newer_admission(db, event.identifier):
+                    grant = self._grant_in_transaction(db)
+                    if grant is None or self._digest(grant) != retry_grant:
+                        disposition, retry_grant = "refused", None
+                    elif self._has_newer_admission(db, event.identifier):
                         disposition, retry_grant = "superseded", None
                 changed = db.execute(
                     "UPDATE messages_receipts SET disposition = ?, retry_grant = ? WHERE route = ? AND event = ?",
