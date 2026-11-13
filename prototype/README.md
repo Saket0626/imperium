@@ -160,6 +160,26 @@ unavailable, require the attempt to stop before sending through another
 transport. Record whether a delivery signal is available independently of the
 Send Message action completing.
 
+## Professor-email pilot configuration check
+
+From the prototype directory, run the read-only preflight against the
+independently reviewed release and an entitlement export from the signed app.
+
+```sh
+python3 -m tools.provider_readiness /ABSOLUTE/RELEASE REVIEWED_RELEASE_SHA256 \
+  --require-professor-pilot --canvas-institution SCHOOL_KEY \
+  --canvas-entitlements /ABSOLUTE/ENTITLEMENTS.plist --require-canvas-entitlements
+```
+
+For a catalog-backed release, use the exact school key. For a release with
+one directly configured institution, omit `--canvas-institution`. Exit 0
+means the release includes Canvas instructor discovery and Gmail sender
+configuration, and the supplied export matches the expected callback host.
+Exit 2 reports missing configuration or entitlement coverage. Exit 1
+indicates that inspection refused the inputs. The report covers configuration
+and entitlement entries. Signed app provenance, provider consent, and an
+exact-message send still require their own verification.
+
 ## Paired Chrome navigation setup (uninstalled development stage)
 
 The optional paired server now has a private fixed-path configuration publisher
