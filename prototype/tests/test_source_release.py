@@ -440,6 +440,11 @@ class ReleaseTests(unittest.TestCase):
                 self.assertFalse(report['native_package_verified'])
                 self.assertFalse(report['live_authorization_verified'])
                 if configured:
+                    no_school = subprocess.run(
+                        [sys.executable, '-m', 'tools.provider_readiness', str(release), pin,
+                         '--require-pilot'], cwd=BASE, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(no_school.returncode, 2, no_school.stderr)
+                    self.assertEqual(json.loads(no_school.stdout)['pilot_missing'], ['canvas'])
                     entitlements.write_bytes(plistlib.dumps({
                         'com.apple.developer.associated-domains': ['applinks:other-school.example.test'],
                     }))
