@@ -611,21 +611,24 @@ class RoutingBoundaryTests(unittest.TestCase):
  await p.get("setup-workspace-status").listeners.click();
  const status=p.get("setup-workspace-feedback").textContent;
  const inbox=p.get("setup-workspace-preview-inbox"), calendar=p.get("setup-workspace-read-calendar");
- const available={inbox:!inbox.disabled,calendar:!calendar.disabled};
+ const available={inbox:!inbox.disabled,calendar:!calendar.disabled,
+   connect:!p.get("setup-workspace-connect").disabled};
  await inbox.listeners.click();
  await p.get("setup-workspace-connect").listeners.click();
  await p.get("setup-workspace-disconnect").listeners.click();
- process.stdout.write(JSON.stringify({calls, status, available, description:p.get("setup-google-description").textContent, readsDisabled:inbox.disabled && calendar.disabled, hidden:absent.get("setup-workspace").hidden,
+ process.stdout.write(JSON.stringify({calls, status, available, description:p.get("setup-google-description").textContent, readsDisabled:inbox.disabled && calendar.disabled,
+   reconnect:!p.get("setup-workspace-connect").disabled, hidden:absent.get("setup-workspace").hidden,
    visible:!p.get("setup-workspace").hidden && !p.get("setup-google-group").hidden,
    feedback:p.get("setup-workspace-feedback").textContent}));
 """)
         self.assertTrue(result['hidden'])
         self.assertTrue(result['visible'])
         self.assertIn('Choose one Google account for Workspace', result['description'])
-        self.assertEqual(result['available'], {'inbox': False, 'calendar': True})
+        self.assertEqual(result['available'], {'inbox': False, 'calendar': True, 'connect': False})
         self.assertEqual(result['calls'], [{'workspace_action': action}
-                                          for action in ('status', 'connect', 'disconnect')])
+                                          for action in ('status', 'disconnect')])
         self.assertTrue(result['readsDisabled'])
+        self.assertTrue(result['reconnect'])
         self.assertEqual(result['feedback'], 'Google Workspace is disconnected.')
         self.assertEqual(result['status'], 'Connected as workspace@example.test · Calendar reading · Access not granted: Gmail inbox previews')
 
@@ -635,18 +638,20 @@ class RoutingBoundaryTests(unittest.TestCase):
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
    const action=request.workspace_action;
    calls.push(action);
+   if(action==="disconnect") return {phase:"disconnected"};
    if(action==="connect") return {phase:"awaiting-consent"};
    return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  const inbox=p.get("setup-workspace-preview-inbox"), calendar=p.get("setup-workspace-read-calendar");
  await p.get("setup-workspace-status").listeners.click();
+ await p.get("setup-workspace-disconnect").listeners.click();
  await p.get("setup-workspace-connect").listeners.click();
  const pending=inbox.disabled && calendar.disabled;
  await inbox.listeners.click();
  await p.run("window.onFocus()");
  process.stdout.write(JSON.stringify({calls,pending,restored:!inbox.disabled && calendar.disabled}));
 """)
-        self.assertEqual(result, {'calls': ['status', 'connect', 'status'], 'pending': True, 'restored': True})
+        self.assertEqual(result, {'calls': ['status', 'disconnect', 'connect', 'status'], 'pending': True, 'restored': True})
 
     def test_workspace_canceled_disconnect_keeps_pending_browser_return(self):
         result = self.run_script(r"""

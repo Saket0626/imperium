@@ -1282,10 +1282,11 @@ if (canSetUpWorkspace) {
   function refreshWorkspaceButtons() {
     buttons.forEach((control, index) => {
       const purpose = readPurposes.get(actions[index]);
+      const grants = reviewedGrants?.generation === accountSetupGeneration ? reviewedGrants.purposes : null;
       control.disabled = workspaceBusy ||
         (awaitingReturn && (actions[index] === "connect" || Boolean(purpose))) ||
-        Boolean(purpose && reviewedGrants?.generation === accountSetupGeneration &&
-          !reviewedGrants.purposes.includes(purpose));
+        Boolean(actions[index] === "connect" && grants?.length) ||
+        Boolean(purpose && grants && !grants.includes(purpose));
     });
   }
   refreshWorkspaceOnOpen = () => {
