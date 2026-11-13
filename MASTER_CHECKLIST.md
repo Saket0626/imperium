@@ -187,6 +187,8 @@ The owned local-model probe now supplies grant metadata on verified synthetic ev
 
 The inherited service launch now verifies rejection of a synthetic event from a retired grant before it can open a professor review. A current event opens one review and a duplicate reuses the saved disposition. The packaged bootstrap still needs a supported live adapter.
 
+The inherited launch test now queues a synthetic event while the model is stopped, then shuts down the service. The detach callback sees a closed route, refuses the retry, and leaves the durable deferral available for the next worker.
+
 First-launch guidance now includes Discord, and account access can open local setup in Discord-only and Apple Messages-only builds. The synthetic renderer cases reproduced both missing routes, then verified that navigation makes no authorization request. Both Python runtimes passed 119 guarded chat routing, startup, Discord and native web tests on 487 stable inputs.
 
 A native Discord status-check failure without a terminal phase now preserves retry and cancel controls. A synthetic renderer case reproduced the controls disappearing, then verified that the user could cancel the pending setup. Both runtimes passed 120 guarded chat routing, startup, Discord and native web checks on 487 stable inputs.

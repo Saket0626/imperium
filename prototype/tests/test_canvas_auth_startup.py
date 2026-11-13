@@ -515,6 +515,8 @@ class StartupTests(unittest.TestCase):
         script = f"""
 import sys
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, {str(ROOT)!r})
@@ -527,9 +529,14 @@ proof = object()
 inbound = MessagesEvent(route, 'professor-request', 'Email my professor.', grant='synthetic-grant')
 stale_proof = object()
 stale = MessagesEvent(route, 'retired-request', 'Email my professor.', grant='retired-grant')
-verified_events = {{proof: inbound, stale_proof: stale}}
+queued_proof = object()
+queued = MessagesEvent(route, 'queued-request', 'Hello', grant='synthetic-grant')
+verified_events = {{proof: inbound, stale_proof: stale, queued_proof: queued}}
+database = None
 
 def factory(state, runtime):
+    global database
+    database = state / 'messages.sqlite'
     receipts = {{}}
 
     def submit(destination, grant, dispatch, text, authorize):
@@ -539,7 +546,7 @@ def factory(state, runtime):
         assert worker.reconcile_delivery(dispatch) == 'delivered'
         return True
 
-    worker = MessagesConversation(state / 'messages.sqlite', route, runtime,
+    worker = MessagesConversation(database, route, runtime,
                                   verify=verified_events.get,
                                   authorized=lambda _: 'synthetic-grant', submit=submit,
                                   verify_delivery=receipts.get)
@@ -555,7 +562,16 @@ def attach(worker):
         assert worker.receive_from_transport(proof).disposition == 'duplicate-accepted'
         claim = worker.claim_pending_professor_review()
         assert claim.event == inbound and worker.release_professor_claim(claim.token)
+    pending = worker.receive_from_transport(queued_proof)
+    assert pending.disposition == 'model-retry' and pending.retry_later
     def detach():
+        assert worker.route_status() == {{'phase': 'unavailable'}}
+        retry = worker.receive_from_transport(queued_proof)
+        assert retry.disposition == 'refused' and not retry.retry_later
+        with closing(sqlite3.connect(database)) as db:
+            row = db.execute("SELECT disposition FROM messages_receipts WHERE event = ?",
+                             (queued.identifier,)).fetchone()
+            assert row == ('model-retry',)
         assert worker.receive_from_transport(proof).disposition == 'refused'
         detached.write_text('closed')
     return detach
