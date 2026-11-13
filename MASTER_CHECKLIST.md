@@ -207,6 +207,8 @@ Messages Calendar replies now disclose when busy events are outside the timed-wi
 
 A complete Calendar read with 30 confirmed busy intervals previously produced no Messages reply draft because it exceeded the size limit. The owned-channel regression now verifies a draft within 1,024 bytes, with whole time windows, an omission notice and no event titles. Both Python runtimes passed 141 guarded cases on 487 stable inputs.
 
+Both runtimes passed 34 native builder and source release tests using disposable hashes for the bounded Calendar summary. The local package candidate matches the changed runtime file in private snapshot a868ba21fc8a6b4f6d55c794ac344d304e649176. Independent review remains open.
+
 The November 13 native package candidate inventory binds all 121 inputs to the retained baseline and private source snapshot ed8f0fb9d0fef55d3247f7049d2e12cd09a917bc. Each of the 22 changed inputs matched that snapshot byte for byte. Both Python runtimes passed 34 native builder and source release cases with the exact candidate hashes. Independent approval of those hashes, signed GUI and live iMessage remain open.
 
 A synthetic shutdown during the Messages opt-out lookup reproduced a stale authorization result. The worker now rechecks local shutdown and unrecorded opt-out before returning the grant. Both runtimes passed 109 guarded Messages, startup and Gmail owner tests on 487 stable inputs. Live acceptance remains open.
