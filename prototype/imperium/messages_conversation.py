@@ -440,13 +440,13 @@ class MessagesConversation:
 
     def reconcile_delivery(self, ingress):
         """Record a verified terminal result for one previously authorized dispatch."""
-        if self._verify_delivery is None:
+        if self._closed.is_set() or self._verify_delivery is None:
             return "refused"
         try:
             event = self._verify_delivery(ingress)
         except Exception:
             return "refused"
-        if (type(event) is not MessagesDelivery or type(event.route) is not MessagesRoute
+        if (self._closed.is_set() or type(event) is not MessagesDelivery or type(event.route) is not MessagesRoute
                 or event.route != self._route or type(event.dispatch_id) is not str
                 or not _ID.fullmatch(event.dispatch_id) or type(event.status) is not str
                 or event.status not in ("delivered", "undelivered")):
@@ -454,6 +454,8 @@ class MessagesConversation:
         try:
             with closing(sqlite3.connect(self._database)) as db, db:
                 db.execute("BEGIN IMMEDIATE")
+                if self._closed.is_set():
+                    return "refused"
                 key = self._route_key, event.dispatch_id
                 row = db.execute(
                     "SELECT outcome FROM messages_delivery WHERE route = ? AND dispatch = ?", key,
