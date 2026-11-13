@@ -211,7 +211,7 @@ class DiscordOAuthConnection:
             self._attempt = None
             self._receipt = None
 
-    def take_setup_receipt(self, receipt):
+    def take_setup_receipt(self, receipt, *, report_pending=False):
         if type(receipt) is not str or not re.fullmatch('[A-Za-z0-9_-]{43}', receipt):
             return None
         with self._lock:
@@ -221,8 +221,10 @@ class DiscordOAuthConnection:
             if self._clock() >= entry[1]:
                 self._receipt = None
                 return None
-            if entry[2] is None or not secrets.compare_digest(entry[0], receipt):
+            if not secrets.compare_digest(entry[0], receipt):
                 return None
+            if entry[2] is None:
+                return {'phase': 'pending'} if report_pending else None
             self._receipt = None
             return entry[2]
 
@@ -297,8 +299,13 @@ class DiscordOAuthConnection:
             else:
                 header = environ.get('HTTP_AUTHORIZATION', '')
                 receipt = header.removeprefix('Bearer ')
-                evidence = self.take_setup_receipt(receipt) if header.startswith('Bearer ') else None
-                status = '200 OK' if evidence is not None else '404 Not Found'
+                evidence = self.take_setup_receipt(receipt, report_pending=True) if header.startswith('Bearer ') else None
+                if evidence == {'phase': 'pending'}:
+                    status = '202 Accepted'
+                elif evidence is not None:
+                    status = '200 OK'
+                else:
+                    status, evidence = '404 Not Found', {'phase': 'receipt-unavailable'}
             body = json.dumps(evidence, separators=(',', ':')).encode('ascii')
             start_response(status, [
                 ('Content-Type', 'application/json'),
@@ -387,7 +394,7 @@ def discord_publisher_connection(application_id, redirect_uri, *, client_secret,
                                   authorization_info=authorization_info, clock=clock)
 
 
-def _publisher_post(publisher_origin, path, *, expected_status, connect, receipt=None):
+def _publisher_post(publisher_origin, path, *, expected_status, connect, receipt=None, alternate_statuses=()):
     from contextlib import closing
     from http.client import HTTPSConnection, HTTPException
 
@@ -401,9 +408,10 @@ def _publisher_post(publisher_origin, path, *, expected_status, connect, receipt
         with closing(connect(origin.hostname, origin.port or 443, timeout=5)) as connection:
             connection.request('POST', path, headers=headers)
             response = connection.getresponse()
-            if receipt is not None and response.status == 404:
+            if path == '/discord/setup/cancel' and response.status == 404:
                 return None
-            if (response.status != expected_status or response.getheader('Content-Type') != 'application/json'
+            status = response.status
+            if (status not in (expected_status, *alternate_statuses) or response.getheader('Content-Type') != 'application/json'
                     or response.getheader('Content-Encoding') not in (None, 'identity')):
                 raise ValueError()
             limit = 1024 if receipt is not None else 4096
@@ -412,6 +420,12 @@ def _publisher_post(publisher_origin, path, *, expected_status, connect, receipt
             raise ValueError()
         result = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_fields)
         if type(result) is not dict:
+            raise ValueError()
+        alternate_results = {
+                202: {'phase': 'pending'}, 404: {'phase': 'receipt-unavailable'},
+        }
+        if ((status in alternate_statuses and result != alternate_results[status])
+                or (status == expected_status and result in alternate_results.values())):
             raise ValueError()
         return result
     except (OSError, HTTPException, ValueError, RecursionError):
@@ -450,8 +464,11 @@ def retrieve_setup_receipt(publisher_origin, application_id, receipt, *, connect
     if not _snowflake(application_id) or not _setup_token(receipt):
         raise ValueError('Discord receipt configuration')
     evidence = _publisher_post(publisher_origin, '/discord/setup/receipt',
-                               expected_status=200, connect=connect, receipt=receipt)
-    if evidence in ({'phase': 'declined'}, {'phase': 'failed'}):
+                               expected_status=200, connect=connect, receipt=receipt,
+                               alternate_statuses=(202, 404))
+    if evidence == {'phase': 'pending'}:
+        return None
+    if evidence in ({'phase': 'declined'}, {'phase': 'failed'}, {'phase': 'receipt-unavailable'}):
         return evidence
     if evidence is not None and (set(evidence) != {'application_id', 'user_id'}
                                  or evidence['application_id'] != application_id
@@ -530,6 +547,9 @@ class DiscordSetupPublisher:
                 if attempt is not None:
                     handler = attempt[2].receipt_handler()
                     redeeming = (header.removeprefix('Bearer '), attempt)
+                elif not (raw or environ.get('CONTENT_LENGTH') not in ('', '0', None)
+                          or environ.get('HTTP_TRANSFER_ENCODING')):
+                    result = {'phase': 'receipt-unavailable'}
         if handler is not None:
             if redeeming is None:
                 return handler(environ, start_response)

@@ -346,14 +346,14 @@ class DiscordOAuthTests(unittest.TestCase):
             self.assertNotIn(receipt.encode(), body)
             return int(response[0].split()[0]), json.loads(body)
 
-        self.assertEqual(request(), (404, None))
+        self.assertEqual(request(), (202, {'phase': 'pending'}))
         oauth.complete(dict(state=state, iss='https://discord.com', code='fixture-code'))
         self.assertEqual(request(REQUEST_METHOD='GET'), (404, None))
         self.assertEqual(request(QUERY_STRING='receipt=' + receipt), (400, None))
         self.assertEqual(request(CONTENT_LENGTH='1'), (400, None))
-        self.assertEqual(request(HTTP_AUTHORIZATION='Bearer ' + 'a' * 43), (404, None))
+        self.assertEqual(request(HTTP_AUTHORIZATION='Bearer ' + 'a' * 43), (404, {'phase': 'receipt-unavailable'}))
         self.assertEqual(request(), (200, {'application_id': app, 'user_id': user}))
-        self.assertEqual(request(), (404, None))
+        self.assertEqual(request(), (404, {'phase': 'receipt-unavailable'}))
 
     def test_desktop_retrieves_receipt_from_configured_host_only(self):
         import json
@@ -367,8 +367,8 @@ class DiscordOAuthTests(unittest.TestCase):
         connect = Mock()
         connection = connect.return_value
 
-        def retrieve(status, application):
-            response = BytesIO(json.dumps(dict(application_id=application, user_id=user)).encode())
+        def retrieve(status, application, payload=None):
+            response = BytesIO(json.dumps(payload or dict(application_id=application, user_id=user)).encode())
             response.status = status
             response.getheader = lambda name: 'application/json' if name == 'Content-Type' else None
             connection.getresponse.return_value = response
@@ -378,11 +378,16 @@ class DiscordOAuthTests(unittest.TestCase):
         connect.assert_called_once_with('publisher.example.test', 443, timeout=5)
         connection.request.assert_called_once_with(
             'POST', '/discord/setup/receipt', headers={'Authorization': 'Bearer ' + receipt})
-        self.assertIsNone(retrieve(404, app))
+        self.assertIsNone(retrieve(202, app, {'phase': 'pending'}))
+        self.assertEqual(retrieve(404, app, {'phase': 'receipt-unavailable'}),
+                         {'phase': 'receipt-unavailable'})
+        for status, payload in ((200, {'phase': 'pending'}), (404, {'phase': 'pending'})):
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                retrieve(status, app, payload)
         for status, application in ((302, app), (200, user)):
             with self.subTest(status=status, application=application), self.assertRaises(ValueError):
                 retrieve(status, application)
-        self.assertEqual(connect.call_count, 4)
+        self.assertEqual(connect.call_count, 7)
 
     def test_publisher_routes_parallel_setup_attempts_independently(self):
         import json
@@ -422,7 +427,7 @@ class DiscordOAuthTests(unittest.TestCase):
 
         first, second = begin(), begin()
         self.assertEqual(callback(second, '123456789012345680'), 200)
-        self.assertEqual(request('/discord/setup/receipt', receipt=first['receipt'])[0], 404)
+        self.assertEqual(request('/discord/setup/receipt', receipt=first['receipt'])[0], 202)
         self.assertEqual(callback(first, '123456789012345679'), 200)
         self.assertEqual(callback(first, '123456789012345679'), 400)
         for setup, user in ((first, '123456789012345679'), (second, '123456789012345680')):
@@ -532,7 +537,7 @@ class DiscordOAuthTests(unittest.TestCase):
         from wsgiref.simple_server import WSGIRequestHandler, make_server
 
         from imperium.discord_install import (
-            begin_publisher_setup, retrieve_setup_receipt,
+            begin_publisher_setup, cancel_publisher_setup, retrieve_setup_receipt,
         )
 
         from imperium.source_release import build_source_release
@@ -632,7 +637,8 @@ class DiscordOAuthTests(unittest.TestCase):
                     browser.close()
                 self.assertEqual(retrieve_setup_receipt(origin, app, receipt, connect=connect),
                                  {'application_id': app, 'user_id': user})
-                self.assertIsNone(retrieve_setup_receipt(origin, app, receipt, connect=connect))
+                self.assertEqual(retrieve_setup_receipt(origin, app, receipt, connect=connect),
+                                 {'phase': 'receipt-unavailable'})
                 release = root / 'release'
                 build_source_release(release, root / 'config', 'https://school.example.test',
                                      discord_application_id=app,
@@ -663,6 +669,12 @@ class DiscordOAuthTests(unittest.TestCase):
                         fail_receipt = False
                         self.assertEqual(runtime.discord_setup_request('discord-check'),
                                          {'phase': 'authorized', 'user_id': user})
+                        self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                         {'phase': 'disconnected'})
+                        runtime.discord_setup_request('discord-begin')
+                        self.assertTrue(cancel_publisher_setup(origin, runtime._discord_attempt[2]))
+                        self.assertEqual(runtime.discord_setup_request('discord-check'),
+                                         {'phase': 'receipt-unavailable'})
                         self.assertEqual(runtime.discord_setup_request('discord-check'),
                                          {'phase': 'disconnected'})
                         canceled = runtime.discord_setup_request('discord-begin')
