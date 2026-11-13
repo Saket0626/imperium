@@ -674,6 +674,18 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(len(self.prompts), 1)
         self.assertEqual(len(self.submissions), 1)
 
+    def test_delayed_stop_from_retired_grant_cannot_pause_resumed_route(self):
+        stale = MessagesEvent(self.route, "delayed-stop", "STOP", grant=self.grant)
+        self.assertTrue(self.worker.pause_route(human_confirmed=True))
+        self.grant = "fresh-grant"
+        self.assertTrue(self.worker.resume_after_opt_out(human_confirmed=True))
+        result = self.worker.receive_from_transport(stale)
+        self.assertEqual((result.disposition, result.retry_later), ("refused", False))
+        self.assertEqual(self.worker.route_status(), {"phase": "enabled"})
+        current = MessagesEvent(self.route, "fresh-stop", "STOP", grant=self.grant)
+        self.assertEqual(self.worker.receive(current), "opted-out")
+        self.assertEqual(self.submissions, [])
+
     def test_stop_blocks_redelivery_of_unreserved_request_after_restart(self):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TRIGGER fail_ordinary BEFORE INSERT ON messages_receipts "

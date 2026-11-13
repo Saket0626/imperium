@@ -10,6 +10,7 @@ import time
 
 from imperium.messages_conversation import (
     MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute,
+    MessagesIngressProof, messages_ingress_verifier,
 )
 from imperium.native_web import CanvasAuthControlClient, PairedApplication
 
@@ -52,11 +53,18 @@ def probe(assets, manifest, root):
 
     worker = None
 
+    def resolve(ingress):
+        event = events.get(ingress)
+        if event is None:
+            return None
+        return MessagesIngressProof(event.route, event.identifier, "incoming", "iMessage",
+                                    True, event.grant, lambda: event.text)
+
     def factory(workspace, runtime):
         nonlocal worker
         worker = MessagesConversation(
             workspace / "messages.sqlite", route, runtime,
-            verify=events.get, authorized=lambda _: current_grant, submit=submit,
+            verify=messages_ingress_verifier(route, resolve), authorized=lambda _: current_grant, submit=submit,
             verify_delivery=receipts.get,
         )
         return worker

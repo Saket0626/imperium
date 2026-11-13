@@ -352,6 +352,8 @@ class MessagesConversation:
 
     def _opt_out(self, event):
         grant = self._configured_grant()
+        if event.grant is not None and (type(event.grant) is not str or event.grant != grant):
+            return "refused"
         try:
             with closing(sqlite3.connect(self._database)) as db, db:
                 db.execute("BEGIN IMMEDIATE")
