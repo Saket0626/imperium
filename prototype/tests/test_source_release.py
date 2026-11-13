@@ -136,9 +136,24 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
         redeem.assert_not_called()
 
-        runtime.stop()
-        with self.assertRaises(ValueError):
-            runtime.discord_setup_request('discord-check')
+        with patch('imperium.discord_install.begin_publisher_setup',
+                   return_value={'receipt': receipt, 'authorization_url': 'https://discord.com/fixture'}):
+            runtime.discord_setup_request('discord-begin')
+
+        def stop_before_receipt(*_):
+            runtime.stop()
+            return {'application_id': app, 'user_id': user}
+
+        with patch('imperium.discord_install.retrieve_setup_receipt', side_effect=stop_before_receipt), \
+                patch('imperium.discord_install.cancel_publisher_setup', return_value=True) as cancel:
+            with self.assertRaisesRegex(ValueError, 'owner is unavailable'):
+                runtime.discord_setup_request('discord-check')
+        cancel.assert_called_once_with(publisher['origin'], receipt)
+
+        runtime.start()
+        with patch('imperium.discord_install.retrieve_setup_receipt') as redeem:
+            self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
+        redeem.assert_not_called()
 
     def test_provider_readiness_distinguishes_missing_and_configured_release_inputs(self):
         import sys

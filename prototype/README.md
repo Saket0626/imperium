@@ -126,6 +126,12 @@ device and conversation to check that the candidate transport can:
 4. Distinguish a submitted reply from confirmed delivery, or report delivery
    as unconfirmed when the transport supplies no usable receipt.
 
+Record the pilot device and OS version, the approved one-to-one route, and
+the observed result for each criterion before enabling transport. Use
+synthetic message text. Keep raw conversation identifiers and message
+contents out of release evidence. Repeat the routing check with iMessage
+unavailable to verify that the pilot refuses delivery without using SMS.
+
 Use synthetic message content for these checks. Keep provider or device
 identifiers out of shared evidence. The first pilot should cover an ordinary
 reply and STOP before adding provider account reviews.
