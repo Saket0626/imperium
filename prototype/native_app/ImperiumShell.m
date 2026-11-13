@@ -3457,9 +3457,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSString *course = self.canvasAssignment[listing ? @"assignment_course_id" : @"syllabus_course_id"];
     NSString *scope = clue ? @"url:GET|/api/v1/courses" :
         listing ? @"url:GET|/api/v1/courses/:course_id/assignments" : @"url:GET|/api/v1/courses/:id";
-    if (!self.window || self.window.attachedSheet || ![status[@"phase"] isEqual:@"connected"] ||
-        ![status[@"requested_scopes"] containsObject:scope]) {
+    if (!self.window || self.window.attachedSheet || ![status[@"phase"] isEqual:@"connected"]) {
         [self canvasSettled:@"Canvas discovery is unavailable."];return;
+    }
+    if (![status[@"requested_scopes"] containsObject:scope]) {
+        PageReply *pending = clue ? self.canvasPageReply : nil;
+        if (pending) self.canvasPageReply = nil;
+        [self canvasSettled:clue ? @"This Canvas connection does not include permission to list courses." :
+                                   @"The Canvas connection does not include the requested access."];
+        [pending resolve:@{@"status":@"canvas-course-scope-missing"}];
+        return;
     }
     NSDictionary *binding = @{@"owner":self.canvasOwner, @"generation":self.canvasGeneration,
         @"connection":status[@"connection_id"], @"origin":status[@"origin"], @"user":status[@"user_id"]};
