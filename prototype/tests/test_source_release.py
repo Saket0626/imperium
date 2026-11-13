@@ -616,12 +616,12 @@ class ReleaseTests(unittest.TestCase):
                     path.write_bytes(original)
 
     def test_combined_pilot_builds_native_package_with_reviewed_discord_controller(self):
-        self.check_combined_pilot_package()
+        self.check_combined_pilot_package(signed_installation=True)
 
     def test_packaged_workspace_recovers_after_synthetic_consent(self):
         self.check_combined_pilot_package(synthetic_transport=True)
 
-    def check_combined_pilot_package(self, *, synthetic_transport=False):
+    def check_combined_pilot_package(self, *, synthetic_transport=False, signed_installation=False):
         from imperium.canvas_connection_setup import CanvasPublicClient
         from tools import build_native_shell
 
@@ -686,13 +686,16 @@ class ReleaseTests(unittest.TestCase):
 '''
             self.assertEqual(data.count('from http.client import HTTPSConnection'), 1)
             path.write_text(data.replace('from http.client import HTTPSConnection', fixture))
+        discord = dict(origin='https://publisher.example.test', callback_path='/discord/callback')
+        if signed_installation:
+            discord['signed_installation'] = True
         with patch.object(native_setup, 'PROTOTYPE', source):
             source_release.build_source_release(
                 self.release, self.config, ORIGIN, self.key, canvas_client=canvas,
                 workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
                                          client_id='123-test.apps.googleusercontent.com', purposes=['gmail-inbox', 'calendar-read']),
                 discord_application_id='123456789012345678',
-                discord_oauth_publisher=dict(origin='https://publisher.example.test', callback_path='/discord/callback'))
+                discord_oauth_publisher=discord)
         digest = hashlib.sha256((self.release / 'release.json').read_bytes()).hexdigest()
         module = 'imperium/discord_install.py'
         # Synthetic pins exercise the builder. The release workflow still requires independent review.
@@ -744,6 +747,8 @@ class ReleaseTests(unittest.TestCase):
                     page = connection.getresponse().read()
                     self.assertIn(b'content="canvas google-workspace workspace-gmail-inbox workspace-calendar-read"', page)
                     self.assertIn(b'name="imperium-discord-oauth" content="available"', page)
+                    capability = b'available' if signed_installation else b''
+                    self.assertIn(b'name="imperium-discord-signed-installation" content="' + capability + b'"', page)
                     self.assertIn(b'id="setup-google-description"', page)
                     self.assertTrue(b'name="imperium-canvas-instructor" content=""' in page)
                     self.assertIn(b'id="setup-workspace-connect"', page)
@@ -936,6 +941,12 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual(inbox['result']['rows'][0]['subject_header'], 'Synthetic subject')
                     self.assertNotIn('excluded-body', repr(inbox))
                     next_id = 38
+                verification = send({'id': next_id, 'command': 'canvas-auth', 'op': 'discord-install-check',
+                                     'profile': 'owned-canvas-auth-request-v1'}, b'@cvauth ')
+                self.assertEqual(verification['ok'], signed_installation)
+                if signed_installation:
+                    self.assertEqual(verification['result'], {'phase': 'disconnected'})
+                next_id += 1
                 self.assertEqual(send({'id': next_id, 'command': 'stop'})['status']['phase'], 'stopped')
                 controller.stdin.close()
                 self.assertEqual(controller.wait(timeout=10), 0)
