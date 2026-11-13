@@ -229,6 +229,8 @@ The disposable package also returned an approved Gmail inbox header under the ne
 
 The compiled Workspace-backed Messages professor flow verified one exact synthetic Gmail submission after a replacement sender received fresh approval. One status-only reply returned to the bound Messages route. Reconciliation and replay caused no additional submission.
 
+The compiled replacement-sender flow also verified a pause during the synthetic Gmail response. Local diagnostics retained one accepted submission and the paused Messages route emitted no status reply.
+
 Both runtimes passed 34 native builder and source release tests using disposable hashes for the bounded Calendar summary. The local package candidate matches the changed runtime file in private snapshot a868ba21fc8a6b4f6d55c794ac344d304e649176. Independent review remains open.
 
 The November 13 native package candidate inventory binds all 121 inputs to the retained baseline and private source snapshot ed8f0fb9d0fef55d3247f7049d2e12cd09a917bc. Each of the 22 changed inputs matched that snapshot byte for byte. Both Python runtimes passed 34 native builder and source release cases with the exact candidate hashes. Independent approval of those hashes, signed GUI and live iMessage remain open.
