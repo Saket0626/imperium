@@ -4928,10 +4928,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 if (!owner || owner.canvasSheet != alert.window || !owner.canvasConnectReply) return;
                 owner.canvasSheet = nil;
                 if (response != NSAlertFirstButtonReturn) {
-                    [owner canvasSettled:readCalendar ? @"Calendar review canceled." : @"Gmail preview canceled."];return;
+                    [owner settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-canceled"}];return;
                 }
                 if (![reviewedOwner isEqual:owner.canvasOwner]) {
-                    [owner canvasSettled:@"The Google Workspace session changed. Review the request again."];
+                    [owner settleIndependentAccountStatus:@"" result:@{@"phase":@"account-changed"}];
                     return;
                 }
                 owner.workspaceGeneration = result[@"generation"];

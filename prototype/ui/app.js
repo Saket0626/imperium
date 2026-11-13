@@ -1387,6 +1387,8 @@ if (canSetUpWorkspace) {
       } else if (purpose && result?.phase === "preview-unavailable") {
         reviewedGrants = null;
         feedback.textContent = "The Google Workspace preview is unavailable. Check Google Workspace connection before trying again.";
+      } else if (purpose && result?.phase === "preview-canceled") {
+        feedback.textContent = actions[index] === "read-calendar" ? "Calendar review canceled." : "Gmail preview canceled.";
       } else if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
         feedback.textContent = returnedFromConsent ? statusUnavailable : result.message;
       } else if (actions[index] === "preview-inbox" && result?.profile === "gmail-inbox-header-preview-v1" &&
