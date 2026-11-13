@@ -1216,6 +1216,8 @@ if (canSetUpDiscord) {
     if (action === "begin") {
       pendingGeneration = null;
       unseenAuthorization = false;
+      check.hidden = cancel.hidden = true;
+      feedback.textContent = "Starting Discord authorization…";
     }
     try {
       const result = await canvasAssignmentBridge().postMessage({discord_action: action});

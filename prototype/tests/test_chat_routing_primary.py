@@ -502,6 +502,26 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['retired'])
         self.assertEqual(result['status'], 'Discord account authorization verified.')
 
+    def test_discord_replacing_pending_setup_hides_retired_controls_immediately(self):
+        result = self.run_script(r"""
+ const calls=[], replacement=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   return calls.length===1 ? {phase:"awaiting-consent"} : replacement.promise;
+ }}}},"discord-test");
+ const connect=p.get("setup-discord-connect"), check=p.get("setup-discord-check");
+ const cancel=p.get("setup-discord-cancel"), feedback=p.get("setup-discord-status");
+ await connect.listeners.click();
+ const pending=connect.listeners.click();
+ const cleared=check.hidden && cancel.hidden && !feedback.textContent.includes("Finish Discord");
+ replacement.resolve({phase:"failed"});
+ await pending;
+ process.stdout.write(JSON.stringify({calls,cleared,hidden:check.hidden && cancel.hidden}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'begin'])
+        self.assertTrue(result['cleared'])
+        self.assertTrue(result['hidden'])
+
     def test_discord_reopen_keeps_retry_controls_after_bridge_failure(self):
         result = self.run_script(r"""
  const calls=[];

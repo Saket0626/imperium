@@ -103,7 +103,7 @@ class DOMTests(unittest.TestCase):
         if r.returncode or not r.stdout:raise AssertionError(r.stderr[-2000:])
         cls.v=json.loads(r.stdout)
     def test_actual_chat_setup_file_click_and_permissions_review_have_no_auto_effects(self):
-        v=self.v;self.assertIn('Imperium has no school account connection configured',v['initial']);self.assertEqual((v['auto'],v['sync'],v['once']),(0,1,1));self.assertTrue(v['disabled'])
+        v=self.v;self.assertIn('VANCE has no school account connection configured',v['initial']);self.assertEqual((v['auto'],v['sync'],v['once']),(0,1,1));self.assertTrue(v['disabled'])
         self.assertEqual(v['commands'],['model-status','canvas-connection-options'])
         self.assertEqual(v['review'],['model-status','canvas-connection-options','browser-read-status'])
         self.assertNotIn('browser-read-issue',v['review']);self.assertIn('Enable for 5 minutes',v['permissionText'])
