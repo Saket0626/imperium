@@ -1690,6 +1690,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSString *gmailLabelReview, *gmailLabelName, *gmailRequestedLabel;
 @property NSString *googleCalendarAction, *googleCalendarDay;
 @property NSString *workspaceAction;
+@property NSString *workspaceExpectedAccount;
 @property NSString *workspaceReadEmail;
 @property NSDictionary *workspaceCalendarWindow;
 @property NSNumber *workspaceGeneration;
@@ -2381,7 +2382,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.gmailInboxAction=nil;self.gmailInboxGeneration=nil;self.gmailInboxEmail=nil;
     self.gmailLabelReview=nil;self.gmailLabelName=nil;self.gmailRequestedLabel=nil;
     self.calendarDateReview=nil;self.calendarDatePending=nil;
-    self.workspaceAction=nil;self.workspaceReadEmail=nil;self.workspaceCalendarWindow=nil;self.workspaceGeneration=nil;self.workspacePurposes=nil;
+    self.workspaceAction=nil;self.workspaceExpectedAccount=nil;self.workspaceReadEmail=nil;self.workspaceCalendarWindow=nil;self.workspaceGeneration=nil;self.workspacePurposes=nil;
     self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.messagesCalendarToken=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
     self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;self.messagesProfessorReadDeclined=NO;self.messagesProfessorDraftResult=nil;self.messagesProfessorDeclinedSendOrigin=nil;
@@ -2888,13 +2889,18 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (keys(body,@[@"calendar_date_receipt",@"work_exclusion"])) {
         [self reviewCalendarDateExclusion:body reply:replyHandler];return;
     }
-    if (keys(body, @[@"workspace_action"]) && [@[@"status", @"connect", @"disconnect", @"preview-inbox", @"read-calendar"] containsObject:body[@"workspace_action"]]) {
+    BOOL workspacePreview = keys(body, @[@"workspace_action", @"workspace_account"]) &&
+        [@[@"preview-inbox", @"read-calendar"] containsObject:body[@"workspace_action"]] &&
+        canvasPattern(body[@"workspace_account"], @"\\A[!-~]+@[!-~]+\\z", 254);
+    if (workspacePreview || (keys(body, @[@"workspace_action"]) &&
+        [@[@"status", @"connect", @"disconnect"] containsObject:body[@"workspace_action"]])) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet) {replyHandler(nil,@"Google Workspace is unavailable");return;}
         PageReply *pending = [PageReply new];
         pending.reply = ^(id result){replyHandler(result ?: NSNull.null, nil);};
         self.canvasConnectReply = pending;
         self.workspaceAction = body[@"workspace_action"];
+        self.workspaceExpectedAccount = body[@"workspace_account"];
         [self sendCanvas:@"context" fields:@{}];
         return;
     }
@@ -4877,6 +4883,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 [self canvasSettled:readCalendar ?
                     @"Connect Google Workspace and grant Calendar access to read events." :
                     @"Connect Google Workspace and grant Gmail inbox access to preview headers."];return;
+            }
+            if (![self.workspaceExpectedAccount isEqual:result[@"email"]]) {
+                [self settleIndependentAccountStatus:@"" result:@{@"phase":@"account-changed"}];
+                return;
             }
             NSDictionary *window = nil;
             NSAlert *alert = [NSAlert new];

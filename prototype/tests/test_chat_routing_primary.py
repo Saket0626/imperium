@@ -1277,7 +1277,9 @@ class RoutingBoundaryTests(unittest.TestCase):
  await pending;
  process.stdout.write(JSON.stringify({calls,rendered,after:feedback.textContent}));
 """)
-        self.assertEqual(result['calls'], [{'workspace_action': action} for action in ('status', 'preview-inbox', 'preview-inbox', 'status')])
+        self.assertEqual(result['calls'], [{'workspace_action': 'status'},
+            *[{'workspace_action': 'preview-inbox', 'workspace_account': 'reader@example.test'}] * 2,
+            {'workspace_action': 'status'}])
         self.assertIn('Synthetic subject', result['rendered'])
         self.assertIn('Partial Gmail inbox preview', result['rendered'])
         self.assertEqual(result['after'], 'Google Workspace is disconnected.')
@@ -1339,7 +1341,8 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify({before,calls,rendered,after:p.get("setup-workspace-feedback").textContent}));
 """)
         self.assertEqual(result['before'], 0)
-        self.assertEqual(result['calls'], [{'workspace_action': 'status'}, {'workspace_action': 'read-calendar'}])
+        self.assertEqual(result['calls'], [{'workspace_action': 'status'},
+                                          {'workspace_action': 'read-calendar', 'workspace_account': 'reader@example.test'}])
         self.assertIn('Partial primary calendar preview', result['rendered'])
         self.assertIn('Synthetic appointment', result['rendered'])
         self.assertIn('Tentative', result['rendered'])

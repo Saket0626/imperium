@@ -1364,7 +1364,9 @@ if (canSetUpWorkspace) {
       "Could not confirm Google sign-in. Choose Check Google Workspace connection to retry." :
       "Google Workspace status is unavailable.";
     try {
-      const result = await canvasAssignmentBridge().postMessage({workspace_action:actions[index]});
+      const request = {workspace_action: actions[index]};
+      if (purpose) request.workspace_account = reviewedAccount;
+      const result = await canvasAssignmentBridge().postMessage(request);
       const consentPending = ["awaiting-consent", "exchanging"].includes(result?.phase);
       if (consentPending) awaitingReturn = true;
       if (!current()) return;
@@ -1373,7 +1375,8 @@ if (canSetUpWorkspace) {
           "Finish Google sign-in and authorization in your browser.";
         return;
       }
-      if (purpose && typeof result?.account_label === "string" && result.account_label !== reviewedAccount) {
+      if (purpose && (result?.phase === "account-changed" ||
+          (typeof result?.account_label === "string" && result.account_label !== reviewedAccount))) {
         reviewedGrants = null;
         feedback.textContent = "The Google Workspace account changed. Check Google Workspace connection before opening a preview.";
       } else if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
