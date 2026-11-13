@@ -1292,11 +1292,11 @@ if (canSetUpWorkspace) {
   function refreshWorkspaceButtons() {
     buttons.forEach((control, index) => {
       const purpose = readPurposes.get(actions[index]);
-      const grants = reviewedGrants?.generation === accountSetupGeneration ? reviewedGrants.purposes : null;
+      const grants = reviewedGrants && reviewedGrants.generation === accountSetupGeneration ? reviewedGrants.purposes : null;
       control.disabled = workspaceBusy ||
         (awaitingReturn && (actions[index] === "connect" || Boolean(purpose))) ||
         Boolean(actions[index] === "connect" && grants?.length) ||
-        Boolean(purpose && grants && !grants.includes(purpose));
+        Boolean(purpose && !grants?.includes(purpose));
     });
   }
   refreshWorkspaceOnOpen = () => {
@@ -1417,6 +1417,7 @@ if (canSetUpWorkspace) {
     buttons[actions.indexOf(action)].hidden = !setupAccounts.includes("workspace-" + purpose);
   }
   buttons.forEach((button, index) => button.addEventListener("click", () => runWorkspaceAction(index)));
+  refreshWorkspaceButtons();
 }
 document.querySelector("#setup-canvas-group").hidden = !canSetUpCanvas;
 setupGmailSave.hidden = setupGmailSaved.hidden = !canSaveGmail;

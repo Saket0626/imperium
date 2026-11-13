@@ -778,6 +778,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox");
  const status=p.get("setup-workspace-status"), preview=p.get("setup-workspace-preview-inbox");
+ await preview.listeners.click();
  await status.listeners.click();
  const initiallyAvailable=!preview.disabled;
  await status.listeners.click();
@@ -972,11 +973,13 @@ class RoutingBoundaryTests(unittest.TestCase):
  const answer=deferred();
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
-   if(request.workspace_action==="status") return {phase:"disconnected"};
-   return calls.length === 1 ? response : answer.promise;
+   if(request.workspace_action==="status") return calls.length===1 ?
+     {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]} : {phase:"disconnected"};
+   return calls.length === 2 ? response : answer.promise;
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  const preview=p.get("setup-workspace-preview-inbox");
  const feedback=p.get("setup-workspace-feedback");
+ await p.get("setup-workspace-status").listeners.click();
  await preview.listeners.click();
  const rendered=feedback.textContent;
  const pending=preview.listeners.click();
@@ -986,7 +989,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  await pending;
  process.stdout.write(JSON.stringify({calls,rendered,after:feedback.textContent}));
 """)
-        self.assertEqual(result['calls'], [{'workspace_action': action} for action in ('preview-inbox', 'preview-inbox', 'status')])
+        self.assertEqual(result['calls'], [{'workspace_action': action} for action in ('status', 'preview-inbox', 'preview-inbox', 'status')])
         self.assertIn('Synthetic subject', result['rendered'])
         self.assertIn('Partial Gmail inbox preview', result['rendered'])
         self.assertEqual(result['after'], 'Google Workspace is disconnected.')
@@ -996,18 +999,21 @@ class RoutingBoundaryTests(unittest.TestCase):
  const calls=[];
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
+   if(request.workspace_action==="status") return {phase:"connected",email:"reader@example.test",
+     granted_purposes:["calendar-read"]};
    return {profile:"workspace-calendar-preview-v1",account_label:"reader@example.test",
      usable_complete:false,rows:[{title:"Synthetic appointment",status:"tentative",
        timing:{kind:"instant",start:"2026-01-01T12:00:00Z",end:"2026-01-01T13:00:00Z"}}]};
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  const before=calls.length;
+ await p.get("setup-workspace-status").listeners.click();
  await p.get("setup-workspace-read-calendar").listeners.click();
  const rendered=p.get("setup-workspace-feedback").textContent;
  p.get("skip-account-setup").listeners.click();
  process.stdout.write(JSON.stringify({before,calls,rendered,after:p.get("setup-workspace-feedback").textContent}));
 """)
         self.assertEqual(result['before'], 0)
-        self.assertEqual(result['calls'], [{'workspace_action': 'read-calendar'}])
+        self.assertEqual(result['calls'], [{'workspace_action': 'status'}, {'workspace_action': 'read-calendar'}])
         self.assertIn('Partial primary calendar preview', result['rendered'])
         self.assertIn('Synthetic appointment', result['rendered'])
         self.assertIn('Tentative', result['rendered'])
