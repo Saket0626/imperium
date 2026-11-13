@@ -1244,7 +1244,9 @@ if (canSetUpWorkspace) {
   function refreshWorkspaceButtons() {
     buttons.forEach((control, index) => {
       const purpose = readPurposes.get(actions[index]);
-      control.disabled = workspaceBusy || Boolean(purpose && reviewedGrants?.generation === accountSetupGeneration &&
+      control.disabled = workspaceBusy ||
+        (actions[index] === "connect" && awaitingReturn === accountSetupGeneration) ||
+        Boolean(purpose && reviewedGrants?.generation === accountSetupGeneration &&
         !reviewedGrants.purposes.includes(purpose));
     });
   }
@@ -1272,7 +1274,8 @@ if (canSetUpWorkspace) {
       else if (["connected", "disconnected", "expired", "consent-declined"].includes(result?.phase))
         awaitingReturn = null;
       if (consentPending) {
-        feedback.textContent = "Finish Google sign-in and authorization in your browser.";
+        feedback.textContent = result.phase === "exchanging" ? "Verifying your Google authorization…" :
+          "Finish Google sign-in and authorization in your browser.";
         return;
       }
       if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {

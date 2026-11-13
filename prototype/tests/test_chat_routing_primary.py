@@ -491,6 +491,30 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['connect', 'disconnect', 'status'])
         self.assertIn('Connected as reader@example.test', result['text'])
 
+    def test_workspace_reopen_during_exchange_waits_for_terminal_status(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(calls.length===1) return {phase:"awaiting-consent"};
+   if(calls.length===2) return {phase:"exchanging"};
+   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace");
+ const connect=p.get("setup-workspace-connect"), feedback=p.get("setup-workspace-feedback");
+ await connect.listeners.click();
+ p.get("skip-account-setup").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ const exchanging=feedback.textContent, connectDisabled=connect.disabled;
+ await connect.listeners.click();
+ await p.run("window.onFocus()");
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,exchanging,connectDisabled,status:feedback.textContent}));
+""")
+        self.assertEqual(result['calls'], ['connect', 'status', 'status'])
+        self.assertEqual(result['exchanging'], 'Verifying your Google authorization…')
+        self.assertTrue(result['connectDisabled'])
+        self.assertIn('Connected as reader@example.test', result['status'])
+
     def test_workspace_browser_return_checks_connection_automatically(self):
         result = self.run_script(r"""
  const calls=[];
