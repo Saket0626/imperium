@@ -18,6 +18,12 @@ This is a local AppKit/WKWebView main-app shell with a single existing chat and 
 
 Use the public configuration from the provider registration. For Gmail inbox previews, pass a `workspace_publisher` record with profile `workspace-desktop-publisher-v1`, the registered Desktop client ID and purposes `["gmail-inbox"]` to `imperium.source_release.build_source_release`. For Canvas, pass a reviewed `CanvasPublicClient` or a pinned institution catalog. For Discord, pass the registered application ID and the publisher origin and callback path. The Discord client secret belongs on the publisher server.
 
+Gather these inputs from the people who manage each provider before staging the pilot.
+
+- **Gmail inbox.** Use a Google Cloud project with the Gmail API enabled, a Desktop OAuth client, and an eligible pilot account. For an external app in testing, add that account to the test-user list. The inbox pilot requests Google identity and Gmail metadata for the header preview. [Google OAuth testing requirements](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview) · [Gmail API scopes](https://developers.google.com/workspace/gmail/api/auth/scopes)
+- **Canvas courses.** Ask the Canvas administrator for the institution origin, enabled OAuth registration, registered HTTPS callback and course-list scope `url:GET|/api/v1/courses`. Verify the callback association with the signed app on macOS 14.4 or later. [Canvas developer keys](https://developerdocs.instructure.com/services/canvas/oauth2/file.developer_keys)
+- **Discord.** Register the HTTPS publisher callback on the Discord application and enable user installation. Deploy the existing publisher factory with the Discord client secret held on the server. The desktop pilot verifies the authorization receipt for the user installation. Discord messages and server data need a separate integration and acceptance check. [Discord user-installed commands](https://docs.discord.com/developers/docs/interactions/slash-commands)
+
 Build the source release in a fresh absolute directory and record its independently reviewed manifest SHA-256. From the prototype directory, run:
 
 ```sh
