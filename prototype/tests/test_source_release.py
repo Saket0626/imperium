@@ -589,7 +589,13 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(canvas['result']['phase'], 'disconnected')
                 stale_callback = auth(23, 'callback', callback_url=old_callback)
                 self.assertFalse(stale_callback['ok'], stale_callback)
-                self.assertEqual(send({'id': 24, 'command': 'stop'})['status']['phase'], 'stopped')
+                refused_preview = auth(24, 'workspace-inbox-read-headers',
+                                       generation=workspace['result']['generation'],
+                                       human_confirmed=True)
+                self.assertFalse(refused_preview['ok'], refused_preview)
+                self.assertIsNone(refused_preview['result'])
+                self.assertEqual(auth(25, 'workspace-status')['result'], workspace['result'])
+                self.assertEqual(send({'id': 26, 'command': 'stop'})['status']['phase'], 'stopped')
                 controller.stdin.close()
                 self.assertEqual(controller.wait(timeout=10), 0)
             finally:
