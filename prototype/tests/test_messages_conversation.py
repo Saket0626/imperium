@@ -457,11 +457,24 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.submissions, [])
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DROP TRIGGER fail_stop")
+        self.worker.close()
         replacement = self.make_worker()
+        self.addCleanup(replacement.close)
         recovered = replacement.receive_from_transport(stop)
         self.assertEqual((recovered.disposition, recovered.retry_later), ("opted-out", False))
         self.assertEqual(replacement.receive_from_transport(stop).disposition, "duplicate-opted-out")
-        self.assertEqual(self.make_worker().receive(MessagesEvent(self.route, "restart", "Hello")), "refused")
+        replacement.close()
+        restarted = self.make_worker()
+        self.addCleanup(restarted.close)
+        self.assertEqual(restarted.receive(MessagesEvent(self.route, "restart", "Hello")), "refused")
+        self.assertFalse(restarted.resume_after_opt_out(human_confirmed=True))
+        self.grant = "fresh-grant"
+        ticket = restarted.route_status()["resume_ticket"]
+        self.assertTrue(restarted.resume_after_opt_out(human_confirmed=True, resume_ticket=ticket))
+        self.assertEqual(restarted.receive_from_transport(stop).disposition, "duplicate-opted-out")
+        self.assertEqual(restarted.route_status(), {"phase": "enabled"})
+        self.assertEqual(restarted.receive(MessagesEvent(self.route, "after-resume", "Hello")), "accepted")
+        self.assertEqual(len(self.submissions), 1)
 
     def test_professor_outcome_uses_exact_route_and_never_replays_uncertain_reply(self):
         event = MessagesEvent(self.route, "professor-outcome", "Email my professor.")
