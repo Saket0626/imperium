@@ -1184,6 +1184,10 @@ const canReviewProfessorSend = canSetUpGmail || setupAccounts.includes("workspac
 const canSetUpGoogle = canSetUpWorkspace || canSetUpGmail || canSetUpGmailInbox || canSetUpGoogleCalendar;
 document.querySelector("#setup-google-group").hidden = !canSetUpGoogle;
 document.querySelector("#setup-workspace").hidden = !canSetUpWorkspace;
+if (canSetUpWorkspace) {
+  document.querySelector("#setup-google-description").textContent =
+    "Choose one Google account for Workspace. Google shows the requested permissions during sign-in.";
+}
 let refreshDiscordOnFocus = null;
 if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord-oauth"]')?.content === "available") {
   const button = document.querySelector("#setup-discord-connect");

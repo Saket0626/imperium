@@ -315,6 +315,9 @@ class ReleaseTests(unittest.TestCase):
                     page = connection.getresponse().read()
                     self.assertIn(b'content="canvas google-workspace"', page)
                     self.assertIn(b'name="imperium-discord-oauth" content="available"', page)
+                    self.assertIn(b'id="setup-google-description"', page)
+                    self.assertIn(b'id="setup-workspace-connect"', page)
+                    self.assertIn(b'<button  type="button" id="setup-discord-connect">', page)
                 discord = send({'id': 2, 'command': 'canvas-auth', 'op': 'discord-check',
                                 'profile': 'owned-canvas-auth-request-v1'}, b'@cvauth ')
                 self.assertTrue(discord['ok'], discord)

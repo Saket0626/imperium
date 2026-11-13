@@ -459,12 +459,13 @@ class RoutingBoundaryTests(unittest.TestCase):
  await inbox.listeners.click();
  await p.get("setup-workspace-connect").listeners.click();
  await p.get("setup-workspace-disconnect").listeners.click();
- process.stdout.write(JSON.stringify({calls, status, available, readsDisabled:inbox.disabled && calendar.disabled, hidden:absent.get("setup-workspace").hidden,
+ process.stdout.write(JSON.stringify({calls, status, available, description:p.get("setup-google-description").textContent, readsDisabled:inbox.disabled && calendar.disabled, hidden:absent.get("setup-workspace").hidden,
    visible:!p.get("setup-workspace").hidden && !p.get("setup-google-group").hidden,
    feedback:p.get("setup-workspace-feedback").textContent}));
 """)
         self.assertTrue(result['hidden'])
         self.assertTrue(result['visible'])
+        self.assertIn('Choose one Google account for Workspace', result['description'])
         self.assertEqual(result['available'], {'inbox': False, 'calendar': True})
         self.assertEqual(result['calls'], [{'workspace_action': action}
                                           for action in ('status', 'connect', 'disconnect')])
