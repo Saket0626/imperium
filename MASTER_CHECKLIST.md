@@ -195,6 +195,8 @@ A synthetic check on one private workspace verified that replacement Messages ro
 
 Owned native controls now have test evidence that pausing one Messages route survives relaunch in the same workspace, leaves a second route enabled, and allows the first route to resume after fresh approval.
 
+The native startup test now exchanges resume tickets between two paused Messages routes in one workspace. Each foreign ticket leaves the route paused. The ticket issued for the current route resumes it.
+
 First-launch guidance now includes Discord, and account access can open local setup in Discord-only and Apple Messages-only builds. The synthetic renderer cases reproduced both missing routes, then verified that navigation makes no authorization request. Both Python runtimes passed 119 guarded chat routing, startup, Discord and native web tests on 487 stable inputs.
 
 A native Discord status-check failure without a terminal phase now preserves retry and cancel controls. A synthetic renderer case reproduced the controls disappearing, then verified that the user could cancel the pending setup. Both runtimes passed 120 guarded chat routing, startup, Discord and native web checks on 487 stable inputs.

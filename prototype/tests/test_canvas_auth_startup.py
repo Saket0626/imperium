@@ -261,7 +261,11 @@ class StartupTests(unittest.TestCase):
         second = MessagesRoute('assistant', 'thread-b', 'participant')
         grant = 'original-grant'
 
-        for route, phase in ((first, 'enabled'), (second, 'enabled'), (first, 'opted-out'), (second, 'enabled')):
+        first_ticket = None
+        for route, phase in ((first, 'enabled'), (second, 'enabled'),
+                             (first, 'opted-out'), (second, 'opted-out'), (first, 'opted-out')):
+            if route == first and phase == 'opted-out':
+                grant = 'fresh-grant'
             with self.subTest(route=route, phase=phase):
                 owner, child = self.pair()
 
@@ -278,15 +282,25 @@ class StartupTests(unittest.TestCase):
                 self.addCleanup(app.close)
                 channel = CanvasAuthControlClient(owner, EPOCH, None, gmail_only=True)
                 self.addCleanup(channel.close)
-                self.assertEqual(channel.request('messages-route-status'), {'phase': phase})
-                if route == first and phase == 'enabled':
+                status = channel.request('messages-route-status')
+                self.assertEqual(status['phase'], phase)
+                if phase == 'enabled':
                     self.assertEqual(channel.request('messages-route-pause', human_confirmed=True),
                                      {'phase': 'opted-out'})
-                elif route == first:
-                    grant = 'fresh-grant'
-                    ticket = channel.request('messages-route-status')['resume_ticket']
+                elif route == first and first_ticket is None:
+                    first_ticket = status['resume_ticket']
+                elif route == second:
+                    second_ticket = status['resume_ticket']
+                    self.assertNotEqual(first_ticket, second_ticket)
                     self.assertEqual(channel.request('messages-route-resume', human_confirmed=True,
-                                                     resume_ticket=ticket), {'phase': 'enabled'})
+                                                     resume_ticket=first_ticket), status)
+                    self.assertEqual(channel.request('messages-route-resume', human_confirmed=True,
+                                                     resume_ticket=second_ticket), {'phase': 'enabled'})
+                else:
+                    self.assertEqual(channel.request('messages-route-resume', human_confirmed=True,
+                                                     resume_ticket=second_ticket), status)
+                    self.assertEqual(channel.request('messages-route-resume', human_confirmed=True,
+                                                     resume_ticket=first_ticket), {'phase': 'enabled'})
                 channel.close()
                 app.close()
                 self.assertFalse((config / 'connection.json').exists())
