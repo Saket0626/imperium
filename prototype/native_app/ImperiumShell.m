@@ -1732,6 +1732,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSTextField *canvasLabel;
 @property NSWindow *canvasSheet;
 @property ASWebAuthenticationSession *canvasSession;
+@property BOOL canvasLoginCanceled;
 @property NSDictionary *canvasPublisher;
 @property NSDictionary *canvasFileEvidence;
 @property NSFileHandle *smsBootstrapSender;
@@ -2375,7 +2376,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
 #endif
     ASWebAuthenticationSession *session=self.canvasSession;
     NSWindow *sheet=self.canvasSheet;
-    self.canvasSession=nil;self.canvasSheet=nil;self.canvasRequest=0;self.canvasOperation=nil;
+    self.canvasSession=nil;self.canvasLoginCanceled=NO;self.canvasSheet=nil;self.canvasRequest=0;self.canvasOperation=nil;
     self.canvasPublisher=nil;self.canvasOwner=nil;self.canvasGeneration=nil;self.pendingInstitutionKey=nil;
     self.institutionMenu=nil;self.institutionStartButton=nil;
     self.canvasCourseNavigationApproved=NO;
@@ -2478,6 +2479,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if(!session || self.canvasSession!=session || self.failed || self.quitting || !self.runtimeURL ||
        !self.canvasPublisher || !self.canvasOwner || !self.canvasGeneration)return;
     self.canvasSession=nil; // Consume the session before sending any result.
+    self.canvasLoginCanceled=[error.domain isEqual:ASWebAuthenticationSessionErrorDomain] &&
+        error.code==ASWebAuthenticationSessionErrorCodeCanceledLogin;
     NSString *returned=result.absoluteString;
     NSURLComponents *parts=result?[NSURLComponents componentsWithURL:result resolvingAgainstBaseURL:NO]:nil;
     NSString *base=self.canvasPublisher[@"callback"];
@@ -5615,6 +5618,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self canvasSettled:@"Canvas is busy or unavailable."];
         else [self confirmCanvas:result];
     }else if([op isEqual:@"begin"])[self presentCanvasURL:[NSURL URLWithString:result[@"authorization_url"]]];
+    else if([op isEqual:@"cancel"] && self.canvasLoginCanceled && [result[@"phase"] isEqual:@"disconnected"])
+        [self canvasSettled:@"Canvas sign-in was canceled. Choose Connect Canvas to try again."];
     else if([op isEqual:@"callback"] && [result[@"phase"] isEqual:@"declined"])
         [self canvasSettled:@"Canvas sign-in was declined. Choose Connect Canvas to try again."];
     else if([result[@"phase"] isEqual:@"connected"])
