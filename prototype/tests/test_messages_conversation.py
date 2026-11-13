@@ -338,6 +338,27 @@ class MessagesConversationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must be private"):
             self.make_worker()
 
+    def test_pause_and_stop_discard_pending_professor_wording(self):
+        for operation in ("pause", "stop"):
+            with self.subTest(operation=operation):
+                worker = self.make_worker()
+                self.addCleanup(worker.close)
+                event = MessagesEvent(self.route, operation, "Email my ACCT professor.")
+                self.assertEqual(worker.receive(event), "accepted")
+                review = worker.claim_professor_review(self.route, event.identifier)
+                self.assertIsNotNone(review)
+                if operation == "pause":
+                    self.assertTrue(worker.pause_route(human_confirmed=True))
+                else:
+                    self.assertEqual(worker.receive(MessagesEvent(self.route, "stop-request", "STOP")),
+                                     "opted-out")
+                self.assertIsNone(worker._professor_review)
+                self.assertIsNone(worker._professor_token)
+                self.assertFalse(review.source_current())
+                self.grant += "-fresh"
+                self.assertTrue(worker.resume_after_opt_out(human_confirmed=True))
+                self.assertIsNone(worker.claim_pending_professor_review())
+
     def test_close_retires_pending_professor_review(self):
         event = MessagesEvent(self.route, "professor", "Email my ACCT professor.")
         self.assertEqual(self.worker.receive(event), "accepted")

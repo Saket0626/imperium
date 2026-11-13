@@ -326,12 +326,10 @@ class MessagesConversation:
                 self._record_opt_out(db, grant)
         except sqlite3.Error:
             self._unrecorded_opt_out.set()
-            self._companion.clear()
+            self._retire_inbound_grant()
             return "receipt-unavailable"
         self._unrecorded_opt_out.clear()
-        self._calendar_date_prompt_grant = None
-        self._calendar_request = self._calendar_reply = None
-        self._companion.clear()
+        self._retire_inbound_grant()
         return "opted-out"
 
     def _record_opt_out(self, db, grant):
@@ -354,12 +352,10 @@ class MessagesConversation:
                 self._record_opt_out(db, grant)
         except sqlite3.Error:
             self._unrecorded_opt_out.set()
-            self._companion.clear()
+            self._retire_inbound_grant()
             return False
         self._unrecorded_opt_out.clear()
-        self._calendar_date_prompt_grant = None
-        self._calendar_request = self._calendar_reply = None
-        self._companion.clear()
+        self._retire_inbound_grant()
         return True
 
     def route_status(self):
