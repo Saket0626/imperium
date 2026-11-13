@@ -522,7 +522,7 @@ class ReleaseTests(unittest.TestCase):
         source_release.build_source_release(
             self.release, self.config, ORIGIN, self.key, canvas_client=canvas,
             workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
-                                     client_id='123-test.apps.googleusercontent.com', purposes=['gmail-inbox']),
+                                     client_id='123-test.apps.googleusercontent.com', purposes=['gmail-inbox', 'calendar-read']),
             discord_application_id='123456789012345678',
             discord_oauth_publisher=dict(origin='https://publisher.example.test', callback_path='/discord/callback'))
         digest = hashlib.sha256((self.release / 'release.json').read_bytes()).hexdigest()
@@ -574,7 +574,7 @@ class ReleaseTests(unittest.TestCase):
                 with closing(http.client.HTTPConnection(url.hostname, url.port, timeout=3)) as connection:
                     connection.request('GET', '/')
                     page = connection.getresponse().read()
-                    self.assertIn(b'content="canvas google-workspace workspace-gmail-inbox"', page)
+                    self.assertIn(b'content="canvas google-workspace workspace-gmail-inbox workspace-calendar-read"', page)
                     self.assertIn(b'name="imperium-discord-oauth" content="available"', page)
                     self.assertIn(b'id="setup-google-description"', page)
                     self.assertTrue(b'name="imperium-canvas-instructor" content=""' in page)
@@ -596,7 +596,7 @@ class ReleaseTests(unittest.TestCase):
                     self.assertTrue(reply['ok'], reply)
                     self.assertEqual(reply['result']['phase'], 'disconnected')
                     if operation == 'workspace-status':
-                        self.assertEqual(reply['result']['requested_purposes'], ['gmail-inbox'])
+                        self.assertEqual(reply['result']['requested_purposes'], ['gmail-inbox', 'calendar-read'])
                         self.assertEqual(reply['result']['granted_purposes'], [])
                 from tools.runtime_control import canvas_request
 
@@ -630,6 +630,7 @@ class ReleaseTests(unittest.TestCase):
                         self.assertCountEqual(scopes.split(), [
                             'openid', 'https://www.googleapis.com/auth/userinfo.email',
                             'https://www.googleapis.com/auth/gmail.metadata',
+                            'https://www.googleapis.com/auth/calendar.events.owned.readonly',
                         ])
                         self.assertNotIn('access_type', query)
 
@@ -702,7 +703,7 @@ class ReleaseTests(unittest.TestCase):
                 workspace = auth(21, 'workspace-status')
                 self.assertTrue(workspace['ok'], workspace)
                 self.assertEqual(workspace['result']['phase'], 'disconnected')
-                self.assertEqual(workspace['result']['requested_purposes'], ['gmail-inbox'])
+                self.assertEqual(workspace['result']['requested_purposes'], ['gmail-inbox', 'calendar-read'])
                 self.assertEqual(workspace['result']['granted_purposes'], [])
                 canvas = auth(22, 'status')
                 self.assertTrue(canvas['ok'], canvas)
@@ -714,8 +715,14 @@ class ReleaseTests(unittest.TestCase):
                                        human_confirmed=True)
                 self.assertFalse(refused_preview['ok'], refused_preview)
                 self.assertIsNone(refused_preview['result'])
-                self.assertEqual(auth(25, 'workspace-status')['result'], workspace['result'])
-                self.assertEqual(send({'id': 26, 'command': 'stop'})['status']['phase'], 'stopped')
+                refused_calendar = auth(25, 'workspace-calendar-read',
+                                        generation=workspace['result']['generation'],
+                                        start='2030-03-10T06:00:00Z', end='2030-03-11T05:00:00Z',
+                                        human_confirmed=True)
+                self.assertFalse(refused_calendar['ok'], refused_calendar)
+                self.assertIsNone(refused_calendar['result'])
+                self.assertEqual(auth(26, 'workspace-status')['result'], workspace['result'])
+                self.assertEqual(send({'id': 27, 'command': 'stop'})['status']['phase'], 'stopped')
                 controller.stdin.close()
                 self.assertEqual(controller.wait(timeout=10), 0)
             finally:
