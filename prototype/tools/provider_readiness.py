@@ -54,8 +54,9 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
         if not supported:
             instructor = 'missing-instructor-read-scopes'
     if canvas_catalog:
-        callback_hosts = list(canvas_catalog.required_callback_hosts(institution_key=canvas_institution))
-    elif canvas_client and canvas_institution is None:
+        callback_hosts = list(canvas_catalog.required_callback_hosts(
+            institution_key=canvas_institution, scopes=(course_scope,)))
+    elif canvas == 'configured':
         callback_hosts = [urlsplit(canvas_client.callback).hostname]
     else:
         callback_hosts = []

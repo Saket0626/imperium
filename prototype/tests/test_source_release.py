@@ -332,6 +332,19 @@ class ReleaseTests(unittest.TestCase):
                          'missing-course-read-scope')
         self.assertEqual(preflight(restricted_release, restricted_pin, '--require-provider', 'canvas',
                                    '--canvas-institution', 'example-school'), (2, ['canvas']))
+        mixed_release = self.root / 'canvas-mixed-course-scopes'
+        mixed_catalog = json.loads(catalog)
+        mixed_catalog['institutions'][0]['publisher']['scopes'] = ['url:GET|/api/v1/courses/:id']
+        source_release.build_source_release(
+            mixed_release, self.config, ORIGIN, self.key, canvas_catalog=json.dumps(mixed_catalog).encode())
+        mixed_pin = hashlib.sha256((mixed_release / 'release.json').read_bytes()).hexdigest()
+        self.assertEqual(preflight(mixed_release, mixed_pin, '--require-provider', 'canvas',
+                                   '--canvas-entitlements', str(entitlements)), (0, []))
+        self.assertEqual(inspect_release(mixed_release, mixed_pin)['canvas_https_callback_hosts'],
+                         ['callback.example.test'])
+        self.assertEqual(inspect_release(mixed_release, mixed_pin, canvas_institution='example-school')
+                         ['canvas_https_callback_hosts'], [])
+
         split_release = self.root / 'canvas-split-instructor-scopes'
         split = json.loads(catalog)
         first, second = [row['publisher']['scopes'] for row in split['institutions']]
