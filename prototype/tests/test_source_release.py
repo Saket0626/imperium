@@ -169,6 +169,15 @@ class ReleaseTests(unittest.TestCase):
         digest = hashlib.sha256((release/'release.json').read_bytes()).hexdigest()
         configured = inspect_release(release, digest)
         self.assertEqual(configured['canvas'], 'configured')
+        from tools.provider_readiness import canvas_callback_hosts_missing
+        hosts = ['publisher.example.test']
+        self.assertEqual(canvas_callback_hosts_missing(hosts, {}), hosts)
+        self.assertEqual(canvas_callback_hosts_missing(hosts, {
+            'com.apple.developer.associated-domains': ['applinks:*.example.test'],
+        }), hosts)
+        self.assertEqual(canvas_callback_hosts_missing(hosts, {
+            'com.apple.developer.associated-domains': ['webcredentials:publisher.example.test'],
+        }), [])
         self.assertTrue(configured['canvas_https_callback_requires_app_association'])
         self.assertEqual(configured['canvas_https_callback_hosts'], ['publisher.example.test'])
         self.assertEqual(configured['discord'], 'configured')
@@ -187,6 +196,19 @@ class ReleaseTests(unittest.TestCase):
 
         self.assertEqual(preflight(self.release, absent_digest), (2, ['canvas', 'gmail_inbox', 'discord']))
         self.assertEqual(preflight(release, digest), (0, []))
+        import plistlib
+
+        entitlements = self.root / 'exported.plist'
+        command = [sys.executable, '-m', 'tools.provider_readiness', str(release), digest,
+                   '--require-provider', 'canvas', '--canvas-entitlements', str(entitlements)]
+        for entries, code, missing in (([], 2, hosts), (['applinks:publisher.example.test'], 0, [])):
+            with self.subTest(entries=entries):
+                entitlements.write_bytes(plistlib.dumps({'com.apple.developer.associated-domains': entries}))
+                run = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=10)
+                self.assertEqual(run.returncode, code, run.stderr)
+                self.assertEqual(json.loads(run.stdout)['canvas_callback_hosts_missing_exact_entitlement_entries'],
+                                 missing)
+
         gmail_only = self.root / 'gmail-only'
         source_release.build_source_release(
             gmail_only, self.config, ORIGIN, self.key,

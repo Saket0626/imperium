@@ -1,6 +1,7 @@
 """Inspect provider setup configuration in a reviewed release without starting it."""
 import argparse
 import json
+import plistlib
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -77,6 +78,17 @@ def pilot_missing(report, providers=None):
     return [provider for provider, accepted in requirements if (providers is None or provider in providers) and report[provider] not in accepted]
 
 
+def canvas_callback_hosts_missing(hosts, entitlements):
+    """Compare exact host entries in exported entitlements without trusting their provenance."""
+    if not isinstance(entitlements, dict):
+        raise ValueError('Invalid entitlements')
+    domains = entitlements.get('com.apple.developer.associated-domains', [])
+    if not isinstance(domains, list) or any(not isinstance(entry, str) for entry in domains):
+        raise ValueError('Invalid associated domains')
+    return [host for host in hosts
+            if f'applinks:{host}' not in domains and f'webcredentials:{host}' not in domains]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('release', type=Path)
@@ -88,19 +100,32 @@ def main():
                         help='Require Canvas, Gmail inbox and Discord OAuth configuration')
     parser.add_argument('--canvas-institution',
                         help='Require a specific institution key in the reviewed Canvas catalog')
+    parser.add_argument('--canvas-entitlements', type=Path,
+                        help='Compare exact Canvas callback hosts against an exported entitlement plist')
     args = parser.parse_args()
     if args.canvas_institution is not None and not (
             args.require_pilot or 'canvas' in (args.require_provider or ())):
         parser.error('--canvas-institution requires a Canvas preflight')
     try:
         report = inspect_release(args.release, args.record_sha, canvas_institution=args.canvas_institution)
-    except (OSError, ValueError, RuntimeFault):
+        if args.canvas_entitlements is not None:
+            hosts = report['canvas_https_callback_hosts']
+            if not hosts:
+                raise ValueError('No reviewed Canvas callback host')
+            with args.canvas_entitlements.open('rb') as source:
+                raw = source.read(65537)
+            if len(raw) > 65536:
+                raise ValueError('Entitlement plist too large')
+            report['canvas_callback_hosts_missing_exact_entitlement_entries'] = (
+                canvas_callback_hosts_missing(hosts, plistlib.loads(raw)))
+    except (OSError, ValueError, RuntimeFault, plistlib.InvalidFileException):
         parser.exit(1, 'Provider configuration inspection refused.\n')
 
     if args.require_pilot or args.require_provider:
         report['pilot_missing'] = pilot_missing(report, args.require_provider)
     print(json.dumps(report, indent=2))
-    return 2 if report.get('pilot_missing') else 0
+    missing = report.get('pilot_missing') or report.get('canvas_callback_hosts_missing_exact_entitlement_entries')
+    return 2 if missing else 0
 
 
 if __name__ == '__main__':
