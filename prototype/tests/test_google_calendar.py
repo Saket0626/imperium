@@ -756,6 +756,24 @@ class GoogleCalendarTests(unittest.TestCase):
                         self.assertEqual(event(status_rows, 'page')[0]['result']['latest_calendar_reply'],
                                          {'submission': 'accepted', 'delivery': 'delivered'})
                         self.assertEqual(len(submissions), before + 1)
+                        from unittest.mock import patch
+
+                        lookup = worker._calendar_reply_receipt
+
+                        def replace_grant(db, grant, token=None):
+                            receipt = lookup(db, grant, token)
+                            worker._authorized = lambda _: 'replacement-messages-grant'
+                            return receipt
+
+                        request, = event(step(body=controls['outcome'], syntheticRuntime=True), 'control')
+                        context['id'] = request['id']
+                        with patch.object(worker, '_calendar_reply_receipt', side_effect=replace_grant):
+                            outcome = apply_control(step(packet=context), fixture, 'messages-calendar-outcome')
+                        result_rows = step(packet=outcome)
+                        self.assertFalse(event(result_rows, 'sheet'))
+                        self.assertEqual(event(result_rows, 'page')[0]['result'], {'status': 'unavailable'})
+                        self.assertEqual(len(submissions), before + 1)
+                        worker._authorized = lambda _: 'grant'
                     child.stdin.close()
                     self.assertEqual(child.wait(timeout=5), 0)
 
