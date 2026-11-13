@@ -1204,11 +1204,13 @@ if (canSetUpDiscord) {
   const feedback = document.querySelector("#setup-discord-status");
   let pendingGeneration = null;
   let activeRequest = null;
-  let unseenAuthorization = false;
+  let unseenOutcome = null;
   let installationRequested = false;
   let installation = false;
   let installationCode = null;
-  const retryCheckMessage = "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
+  const retryCheckMessage = () => installationCode
+    ? "Could not check Discord installation. Use this setup code in Discord, then retry the check: " + installationCode
+    : "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
   const retryCancelMessage = "Could not confirm Discord setup cancellation. Check authorization or try canceling again.";
   function discordSetup(action, verifyInstallation = false) {
     if (button.disabled || accountSetup.hidden ||
@@ -1223,7 +1225,7 @@ if (canSetUpDiscord) {
     button.disabled = check.disabled = cancel.disabled = install.disabled = true;
     if (action === "begin") {
       pendingGeneration = null;
-      unseenAuthorization = false;
+      unseenOutcome = null;
       installation = false;
       installationCode = null;
       install.hidden = check.hidden = cancel.hidden = true;
@@ -1243,7 +1245,10 @@ if (canSetUpDiscord) {
       }
       pendingGeneration = pending ? request.generation : null;
       if (request.generation !== accountSetupGeneration || accountSetup.hidden) {
-        unseenAuthorization = result?.phase === "authorized";
+        unseenOutcome = {
+          authorized: "Discord approved the previous setup attempt. VANCE has no ongoing Discord access.",
+          "installation-verified": "Discord installation verified for the previous setup attempt.",
+        }[result?.phase] ?? null;
         return;
       }
       check.hidden = cancel.hidden = pendingGeneration === null;
@@ -1256,7 +1261,7 @@ if (canSetUpDiscord) {
           "Finish the verification command in Discord, then check again.";
       } else if (unavailable && action === "cancel") {
         feedback.textContent = retryCancelMessage;
-      } else if (unavailable || result?.phase === "check-unavailable") feedback.textContent = retryCheckMessage;
+      } else if (unavailable || result?.phase === "check-unavailable") feedback.textContent = retryCheckMessage();
       else if (pendingGeneration !== null) feedback.textContent = action === "begin" ?
         "Finish Discord authorization in your browser." :
         "Discord authorization is still pending. Finish in your browser, then check again.";
@@ -1271,8 +1276,9 @@ if (canSetUpDiscord) {
     } catch {
       if (request.generation === accountSetupGeneration && !accountSetup.hidden) {
         check.hidden = cancel.hidden = pendingGeneration !== accountSetupGeneration;
+        install.hidden = !canVerifyInstallation || !check.hidden;
         if (action === "cancel") feedback.textContent = retryCancelMessage;
-        else if (action === "check") feedback.textContent = retryCheckMessage;
+        else if (action !== "begin") feedback.textContent = retryCheckMessage();
         else feedback.textContent = "Discord setup is unavailable.";
       }
     } finally {
@@ -1294,11 +1300,14 @@ if (canSetUpDiscord) {
       activeRequest.generation = accountSetupGeneration;
       return activeRequest.done;
     }
-    if (unseenAuthorization) {
-      unseenAuthorization = false;
-      feedback.textContent = "Discord approved the previous setup attempt. VANCE has no ongoing Discord access.";
+    if (unseenOutcome) {
+      feedback.textContent = unseenOutcome;
+      unseenOutcome = null;
     }
-    if (pendingGeneration === null) return;
+    if (pendingGeneration === null) {
+      install.hidden = !canVerifyInstallation;
+      return;
+    }
     pendingGeneration = accountSetupGeneration;
     return discordSetup(checkAction());
   };

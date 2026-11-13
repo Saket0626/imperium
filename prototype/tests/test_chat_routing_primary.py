@@ -512,6 +512,24 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertFalse(result)
 
+    def test_discord_installation_can_restart_after_native_begin_failure(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   if(calls.length===1) throw Error("Native setup unavailable");
+   return {phase:"awaiting-consent"};
+ }}}},"discord-test discord-signed-test");
+ const install=p.get("setup-discord-install");
+ await install.listeners.click();
+ const retryVisible=!install.hidden && !install.disabled;
+ if (retryVisible) await install.listeners.click();
+ process.stdout.write(JSON.stringify({calls,retryVisible,status:p.get("setup-discord-status").textContent}));
+""")
+        self.assertTrue(result['retryVisible'])
+        self.assertEqual(result['calls'], ['begin', 'begin'])
+        self.assertIn('Finish Discord authorization', result['status'])
+
     def test_discord_installation_displays_code_and_clears_it_after_verification(self):
         result = self.run_script(r"""
  const calls=[], code="c".repeat(24), proof=deferred();
@@ -540,6 +558,28 @@ class RoutingBoundaryTests(unittest.TestCase):
             'calls': ['begin', 'install-begin', 'install-check', 'begin', 'install-begin', 'install-check'],
             'displayed': True, 'hidden': True, 'final': 'Discord installation verified for this setup.',
         })
+
+    def test_discord_installation_status_failure_preserves_pending_code(self):
+        result = self.run_script(r"""
+ const calls=[], code="c".repeat(24);
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   const action=request.discord_action; calls.push(action);
+   if(action==="begin") return {phase:"awaiting-consent"};
+   if(action==="install-begin") return {phase:"awaiting-installation",setup_code:code};
+   return {phase:calls.length===3 ? "check-unavailable" : "installation-verified"};
+ }}}},"discord-test discord-signed-test");
+ const status=p.get("setup-discord-status");
+ await p.get("setup-discord-install").listeners.click();
+ await p.get("setup-discord-check").listeners.click();
+ await p.get("setup-discord-check").listeners.click();
+ const pending=status.textContent;
+ await p.get("setup-discord-check").listeners.click();
+ process.stdout.write(JSON.stringify({calls,pending,verified:status.textContent}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'install-begin', 'install-check', 'install-check'])
+        self.assertIn('c' * 24, result['pending'])
+        self.assertIn('retry', result['pending'])
+        self.assertNotIn('c' * 24, result['verified'])
 
     def test_discord_setup_checks_authorization_on_browser_return(self):
         result = self.run_script(r"""
@@ -682,6 +722,35 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['begin', 'check'])
         self.assertIn('approved the previous setup attempt', result['first'])
         self.assertEqual(result['second'], '')
+
+    def test_discord_installation_verified_while_closed_is_shown_once(self):
+        result = self.run_script(r"""
+ const calls=[], answer=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   const action=request.discord_action; calls.push(action);
+   if(action==="begin") return {phase:"awaiting-consent"};
+   if(action==="install-begin") return {phase:"awaiting-installation",setup_code:"c".repeat(24)};
+   return answer.promise;
+ }}}},"discord-test discord-signed-test");
+ const install=p.get("setup-discord-install"), check=p.get("setup-discord-check");
+ const close=p.get("skip-account-setup"), open=p.get("open-account-setup");
+ await install.listeners.click();
+ await check.listeners.click();
+ const pending=check.listeners.click();
+ close.listeners.click();
+ answer.resolve({phase:"installation-verified"});
+ await pending;
+ await open.listeners.click();
+ const status=p.get("setup-discord-status"), first=status.textContent;
+ const canStart=!install.hidden;
+ close.listeners.click();
+ await open.listeners.click();
+ process.stdout.write(JSON.stringify({calls,first,second:status.textContent,canStart}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'install-begin', 'install-check'])
+        self.assertEqual(result['first'], 'Discord installation verified for the previous setup attempt.')
+        self.assertEqual(result['second'], '')
+        self.assertTrue(result['canStart'])
 
     def test_discord_terminal_check_retires_pending_controls_and_allows_reconnect(self):
         for phase, message in (('expired', 'setup expired'),
