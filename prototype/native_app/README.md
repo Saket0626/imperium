@@ -51,10 +51,16 @@ When a signed Canvas pilot bundle is available, verify it against the independen
 /usr/bin/codesign --verify --strict -R "$CANVAS_SIGNING_REQUIREMENT" "$CANVAS_PILOT_APP" &&
   /usr/bin/codesign -d --entitlements - --xml "$CANVAS_PILOT_APP" > "$CANVAS_ENTITLEMENTS_EXPORT" &&
   python3 -m tools.provider_readiness "$RELEASE_DIR" "$REVIEWED_RELEASE_SHA256" \
-    --require-provider canvas --canvas-entitlements "$CANVAS_ENTITLEMENTS_EXPORT"
+    --require-provider canvas --require-canvas-entitlements \
+    --canvas-institution "$CANVAS_SCHOOL_KEY" --canvas-entitlements "$CANVAS_ENTITLEMENTS_EXPORT"
 ```
 
+Set `CANVAS_SCHOOL_KEY` to the exact entry in the reviewed institution catalog.
+Omit the `--canvas-institution` option for a release configured directly for one school.
 Verify the server-side association and exercise the actual callback during the live pilot.
+For the professor email pilot, use `--require-professor-pilot` in place of
+`--require-provider canvas` in this command. This checks the instructor
+discovery scopes and Gmail sender configuration against the same release.
 
 Build the native app with the reviewed source pins and the same manifest hash. Have the user open the provider sign-in from the app and approve the intended access. Verify the displayed connection before requesting a bounded read. Record provider authorization and the read or Discord verification result separately from the configuration preflight.
 
