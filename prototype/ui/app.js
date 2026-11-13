@@ -1788,6 +1788,10 @@ openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 function showAccountSetup() {
   accountSetupGeneration++;
+  for (const purpose of ["canvas", "gmail"]) {
+    const field = document.querySelector("#setup-" + purpose + "-feedback");
+    setupFeedback[purpose].clearIfCurrent(field.textContent);
+  }
   refreshWorkspaceControls?.();
   clearSetupCalendarComparison();
   clearSetupInboxHandoff();

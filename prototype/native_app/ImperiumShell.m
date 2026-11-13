@@ -5615,6 +5615,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self canvasSettled:@"Canvas is busy or unavailable."];
         else [self confirmCanvas:result];
     }else if([op isEqual:@"begin"])[self presentCanvasURL:[NSURL URLWithString:result[@"authorization_url"]]];
+    else if([op isEqual:@"callback"] && [result[@"phase"] isEqual:@"declined"])
+        [self canvasSettled:@"Canvas sign-in was declined. Choose Connect Canvas to try again."];
     else if([result[@"phase"] isEqual:@"connected"])
         [self canvasSettled:@"Canvas signed in. Course access is not enabled."];
     else [self canvasSettled:[op isEqual:@"disconnect"]?@"Canvas disconnected locally.":@"Canvas sign-in did not complete."];

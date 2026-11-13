@@ -1678,6 +1678,27 @@ class RoutingBoundaryTests(unittest.TestCase):
                                      busy=True, late="", message="Canvas is connected at school.example.test.",
                                      commands=["model-status"]))
 
+    def test_reopened_setup_clears_previous_canvas_and_gmail_status(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   const message=request.canvas_action ? "Canvas is connected." : "Gmail is connected.";
+   return {profile:"canvas-connection-message-v1",message};
+ }}}},"canvas gmail");
+ const click=id=>p.get(id).listeners.click();
+ const feedback=()=>["canvas","gmail"].map(provider=>p.get("setup-"+provider+"-feedback").textContent);
+ await click("setup-canvas-status");
+ await click("setup-gmail-status");
+ const checked=feedback();
+ await click("skip-account-setup");
+ await click("open-account-setup");
+ process.stdout.write(JSON.stringify({checked,reopened:feedback(),calls}));
+""")
+        self.assertEqual(result['checked'], ['Canvas is connected.', 'Gmail is connected.'])
+        self.assertEqual(result['reopened'], ['', ''])
+        self.assertEqual(result['calls'], [{'canvas_action': 'status'}, {'gmail_action': 'status'}])
+
     def test_first_launch_keeps_separate_account_choices_and_feedback(self):
         result=self.run_script("""
  const calls=[];
@@ -1713,7 +1734,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['reopened'])
         self.assertEqual(result['modelCalls'],['model-status'])
         self.assertEqual(result['cleared'],['']*4)
-        self.assertEqual(result['feedback'],['Canvas review closed','Gmail sender review closed',
+        self.assertEqual(result['feedback'],['','',
             'Inbox connected as inbox@example.test','Calendar connected as schedule@example.test'])
         self.assertEqual(result['hidden'],[
             [True,True,True,True,True], [False,True,True,True,True],
