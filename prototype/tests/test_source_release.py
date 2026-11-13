@@ -359,7 +359,12 @@ class ReleaseTests(unittest.TestCase):
                         canvas_query = query
                     else:
                         self.assertEqual(urlsplit(query['redirect_uri'][0]).hostname, '127.0.0.1')
-                        self.assertIn('https://www.googleapis.com/auth/gmail.metadata', query['scope'][0].split())
+                        scopes, = query['scope']
+                        self.assertCountEqual(scopes.split(), [
+                            'openid', 'https://www.googleapis.com/auth/userinfo.email',
+                            'https://www.googleapis.com/auth/gmail.metadata',
+                        ])
+                        self.assertNotIn('access_type', query)
 
                 callback = urlsplit(query['redirect_uri'][0])
                 denial = urlencode(dict(state=query['state'][0], error='access_denied'))
