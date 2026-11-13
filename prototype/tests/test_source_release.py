@@ -231,6 +231,27 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises((RuntimeFault, ValueError)):
             inspect_release(release, '0' * 64)
 
+    def test_connector_preflight_refuses_modified_reviewed_release(self):
+        import sys
+
+        self.build()
+        digest = hashlib.sha256((self.release / 'release.json').read_bytes()).hexdigest()
+        command = [sys.executable, '-m', 'tools.provider_readiness', str(self.release), digest,
+                   '--require-provider', 'gmail_inbox']
+        for relative_path in ('bundle/start-imperium', 'payload/ui/app.js'):
+            with self.subTest(path=relative_path):
+                path = self.release / relative_path
+                original = path.read_bytes()
+                try:
+                    path.write_bytes(original + b'\nprivate synthetic marker\n')
+                    result = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout, '')
+                    self.assertEqual(result.stderr, 'Provider configuration inspection refused.\n')
+                    self.assertFalse(self.config.exists())
+                finally:
+                    path.write_bytes(original)
+
     def test_combined_pilot_builds_native_package_with_reviewed_discord_controller(self):
         from imperium.canvas_connection_setup import CanvasPublicClient
         from tools import build_native_shell
