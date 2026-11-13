@@ -611,6 +611,27 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['begin', 'check', 'check'])
         self.assertEqual(result['status'], 'Discord account authorization verified.')
 
+    def test_discord_cancel_failure_reports_uncertainty_and_allows_retry(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   if(calls.length===2) throw new Error("bridge unavailable");
+   return {phase:calls.length===1 ? "awaiting-consent" : "canceled"};
+ }}}},"discord-test");
+ const cancel=p.get("setup-discord-cancel"), check=p.get("setup-discord-check");
+ await p.get("setup-discord-connect").listeners.click();
+ await cancel.listeners.click();
+ const message=p.get("setup-discord-status").textContent;
+ const retryVisible=!cancel.hidden && !cancel.disabled && !check.hidden;
+ await cancel.listeners.click();
+ process.stdout.write(JSON.stringify({calls,message,retryVisible,retired:cancel.hidden && check.hidden}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'cancel', 'cancel'])
+        self.assertIn('Could not confirm Discord setup cancellation', result['message'])
+        self.assertTrue(result['retryVisible'])
+        self.assertTrue(result['retired'])
+
     def test_discord_native_check_failure_preserves_pending_setup(self):
         result = self.run_script(r"""
  const calls=[];

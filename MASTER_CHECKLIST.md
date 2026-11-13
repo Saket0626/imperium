@@ -179,6 +179,8 @@ First-launch guidance now includes Discord, and account access can open local se
 
 A native Discord status-check failure without a terminal phase now preserves retry and cancel controls. A synthetic renderer case reproduced the controls disappearing, then verified that the user could cancel the pending setup. Both runtimes passed 120 guarded chat routing, startup, Discord and native web checks on 487 stable inputs.
 
+When the native Discord cancellation reply is lost, setup now reports that cancellation is unconfirmed and keeps check and cancel available. The synthetic regression reproduced generic failure copy, then verified a confirmed retry clears the controls. Both supported Python versions passed 121 guarded chat routing, startup, Discord and native web checks on 487 stable inputs.
+
 The guarded full regression after the setup change passed 2,520 tests on each of Python 3.14.7 and 3.9.6, with zero failures, errors or skips and 487 stable source fingerprints. Native package tests used disposable in-memory hashes. The retained independent-review pin record still differs on 22 inputs. All 22 current input hashes matched private snapshot fd10930e78cf09f1b86496585861cb712e290ff8. Signed GUI and live iMessage acceptance remain open.
 
 The November 13 native package candidate inventory binds all 121 inputs to the retained baseline and private source snapshot ed8f0fb9d0fef55d3247f7049d2e12cd09a917bc. Each of the 22 changed inputs matched that snapshot byte for byte. Both Python runtimes passed 34 native builder and source release cases with the exact candidate hashes. Independent approval of those hashes, signed GUI and live iMessage remain open.

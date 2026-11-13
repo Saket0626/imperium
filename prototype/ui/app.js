@@ -1203,6 +1203,7 @@ if (canSetUpDiscord) {
   let activeRequest = null;
   let unseenAuthorization = false;
   const retryCheckMessage = "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
+  const retryCancelMessage = "Could not confirm Discord setup cancellation. Check authorization or try canceling again.";
   function discordSetup(action) {
     if (button.disabled || accountSetup.hidden ||
         (action !== "begin" && pendingGeneration !== accountSetupGeneration)) return;
@@ -1230,7 +1231,7 @@ if (canSetUpDiscord) {
       }
       check.hidden = cancel.hidden = pendingGeneration === null;
       if (unavailable && action === "cancel") {
-        feedback.textContent = "Could not confirm Discord setup cancellation. Check authorization or try canceling again.";
+        feedback.textContent = retryCancelMessage;
       } else if (unavailable || result?.phase === "check-unavailable") feedback.textContent = retryCheckMessage;
       else if (pendingGeneration !== null) feedback.textContent = action === "begin" ?
         "Finish Discord authorization in your browser." :
@@ -1246,7 +1247,9 @@ if (canSetUpDiscord) {
     } catch {
       if (request.generation === accountSetupGeneration && !accountSetup.hidden) {
         check.hidden = cancel.hidden = pendingGeneration !== accountSetupGeneration;
-        feedback.textContent = action === "check" ? retryCheckMessage : "Discord setup is unavailable.";
+        if (action === "cancel") feedback.textContent = retryCancelMessage;
+        else if (action === "check") feedback.textContent = retryCheckMessage;
+        else feedback.textContent = "Discord setup is unavailable.";
       }
     } finally {
       activeRequest = null;
