@@ -444,6 +444,34 @@ class RoutingBoundaryTests(unittest.TestCase):
             {"calls": [status], "inbox": True, "calendar": False, "missing": False},
         ])
 
+    def test_missing_workspace_grant_opens_setup_without_requesting_consent(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const reply={phase:"connected",email:"reader@example.test",requested_purposes:["gmail-inbox","calendar-read"],
+   granted_purposes:["gmail-inbox"]};
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);return reply;}}}},
+   "google-workspace workspace-gmail-inbox workspace-calendar-read");
+ p.get("account-setup").hidden=true;
+ let focused=false;
+ p.get("setup-workspace-status").focus=()=>{focused=true;};
+ const transcript=p.get("chat-transcript"),walk=node=>[node,...node.children.flatMap(walk)];
+ const find=label=>walk(transcript).find(node=>node.textContent===label && node.listeners.click);
+ p.run("showAccountAccessInChat()");
+ await find("Check Gmail inbox status").listeners.click();
+ await find("Check Google Calendar status").listeners.click();
+ const inboxLink=Boolean(find("Open Workspace setup for Gmail inbox"));
+ await find("Open Workspace setup for Google Calendar").listeners.click();
+ const opened=!p.get("account-setup").hidden;
+ reply.granted_purposes.push("calendar-read");
+ await find("Check Google Calendar status").listeners.click();
+ process.stdout.write(JSON.stringify({calls,inboxLink,opened,focused,
+   retired:!find("Open Workspace setup for Google Calendar")}));
+""")
+        self.assertEqual(result, {
+            "calls": [{"workspace_action": "status"}] * 4, "inboxLink": False,
+            "opened": True, "focused": True, "retired": True,
+        })
+
     def test_account_access_discards_workspace_status_after_the_card_is_replaced(self):
         result = self.run_script(r"""
  let resolve;

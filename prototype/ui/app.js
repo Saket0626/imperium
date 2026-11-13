@@ -1818,8 +1818,10 @@ async function checkWorkspacePurpose(purpose, label, feedback) {
   }
   if (result?.phase === "connected" && Array.isArray(result.requested_purposes) &&
       result.requested_purposes.includes(purpose) && Array.isArray(result.granted_purposes)) {
-    feedback.textContent = result.granted_purposes.includes(purpose) ?
-      label + " access granted." : label + " access was not granted.";
+    const granted = result.granted_purposes.includes(purpose);
+    feedback.textContent = granted ? label + " access granted." :
+      label + " access was not granted. Disconnect and reconnect Google Workspace to review consent again.";
+    return !granted;
   } else if (["disconnected", "expired", "consent-declined", "awaiting-consent", "exchanging"].includes(result?.phase)) {
     feedback.textContent = "Google Workspace is " + result.phase.replace("-", " ") + ".";
   } else feedback.textContent = label + " status is unavailable.";
@@ -1864,7 +1866,10 @@ function showAccountAccessInChat() {
       check.textContent = "Check " + name + " status";
       const status = document.createElement("p");
       status.setAttribute("role", "status");
+      let setup;
       localSourceAction(check, async () => {
+        setup?.remove();
+        setup = null;
         status.textContent = "Checking…";
         if (name==="Canvas" && pendingProfessorWording?.ticket===chatTicket) {
           await pendingProfessorWording.checkConnection(message=>{
@@ -1872,11 +1877,22 @@ function showAccountAccessInChat() {
           });
           return;
         }
-        await checkStatus({
+        const needsConsent = await checkStatus({
           set textContent(message) {
             if (current()) status.textContent = "Checked at " + new Date().toLocaleTimeString() + " · " + message;
           },
         }, current);
+        if (needsConsent !== true || !current()) return;
+        const recovery = document.createElement("button");
+        recovery.type = "button";
+        recovery.textContent = "Open Workspace setup for " + name;
+        setup = recovery;
+        localSourceAction(recovery, () => {
+          const opened = showAccountSetup();
+          document.querySelector("#setup-workspace-status").focus?.();
+          return opened;
+        }, () => current() && setup === recovery);
+        line.append(recovery);
       }, current);
       line.append(check, status);
       if (name === "Gmail sending") {
