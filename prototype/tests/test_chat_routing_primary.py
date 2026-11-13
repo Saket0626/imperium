@@ -608,6 +608,25 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['feedback'], 'Google Workspace is disconnected.')
         self.assertEqual(result['status'], 'Connected as workspace@example.test · Calendar reading · Access not granted: Gmail inbox previews')
 
+    def test_workspace_previews_wait_for_pending_account_switch(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   const action=request.workspace_action;
+   calls.push(action);
+   if(action==="connect") return {phase:"awaiting-consent"};
+   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
+ const inbox=p.get("setup-workspace-preview-inbox"), calendar=p.get("setup-workspace-read-calendar");
+ await p.get("setup-workspace-status").listeners.click();
+ await p.get("setup-workspace-connect").listeners.click();
+ const pending=inbox.disabled && calendar.disabled;
+ await inbox.listeners.click();
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,pending,restored:!inbox.disabled && calendar.disabled}));
+""")
+        self.assertEqual(result, {'calls': ['status', 'connect', 'status'], 'pending': True, 'restored': True})
+
     def test_workspace_canceled_disconnect_keeps_pending_browser_return(self):
         result = self.run_script(r"""
  const calls=[];

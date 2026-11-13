@@ -1284,8 +1284,8 @@ if (canSetUpWorkspace) {
       const purpose = readPurposes.get(actions[index]);
       control.disabled = workspaceBusy ||
         (actions[index] === "connect" && awaitingReturn === accountSetupGeneration) ||
-        Boolean(purpose && reviewedGrants?.generation === accountSetupGeneration &&
-        !reviewedGrants.purposes.includes(purpose));
+        Boolean(purpose && (awaitingReturn === accountSetupGeneration ||
+          (reviewedGrants?.generation === accountSetupGeneration && !reviewedGrants.purposes.includes(purpose))));
     });
   }
   refreshWorkspaceOnOpen = () => {
