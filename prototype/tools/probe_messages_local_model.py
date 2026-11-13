@@ -53,7 +53,18 @@ def probe(assets, manifest, root):
 
     worker = None
 
+    refused_reads = []
+
     def resolve(ingress):
+        if ingress in ("carrier-proof", "unknown-transport"):
+            transport = "SMS" if ingress == "carrier-proof" else None
+
+            def read_refused_text():
+                refused_reads.append(ingress)
+                return "STOP"
+
+            return MessagesIngressProof(route, ingress, "incoming", transport, True,
+                                        current_grant, read_refused_text)
         event = events.get(ingress)
         if event is None:
             return None
@@ -96,6 +107,14 @@ def probe(assets, manifest, root):
                 deferred = worker.receive_from_transport("stopped-proof")
                 assert deferred.disposition == "model-retry" and deferred.retry_later
                 assert len(submissions) == 2
+                for ingress in ("carrier-proof", "unknown-transport"):
+                    refused = worker.receive_from_transport(ingress)
+                    assert refused.disposition == "refused" and not refused.retry_later
+                assert refused_reads == [] and len(submissions) == 2
+                with closing(sqlite3.connect(state / "messages.sqlite")) as db:
+                    assert db.execute(
+                        "SELECT event, disposition FROM messages_receipts ORDER BY rowid DESC LIMIT 1"
+                    ).fetchone() == ("stopped", "model-retry")
                 start_runtime(runtime)
                 recovered = worker.receive_from_transport("stopped-proof")
                 assert recovered.disposition == "accepted" and not recovered.retry_later
