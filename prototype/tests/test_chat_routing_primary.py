@@ -1293,13 +1293,14 @@ class RoutingBoundaryTests(unittest.TestCase):
     {title:"Replacement private event",status:"confirmed",
      timing:{kind:"instant",start:"2026-01-01T00:00:00Z",end:"2026-01-01T01:00:00Z"}}]];
  const rows=[];
- for(const [action,purpose,profile,row] of cases) {
+ for(const [action,purpose,profile,row] of cases) for (const refusedRead of [true,false]) {
    const calls=[];
    let email="original@example.test";
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      calls.push(request.workspace_action);
      if(request.workspace_action==="status")
        return {phase:"connected",generation:3,email,granted_purposes:[purpose]};
+     if (refusedRead && email === "original@example.test") return {phase:"preview-unavailable"};
      return {profile,account_label:"replacement@example.test",usable_complete:true,rows:[row]};
    }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
    const status=p.get("setup-workspace-status"), preview=p.get("setup-workspace-"+action);
@@ -1310,14 +1311,16 @@ class RoutingBoundaryTests(unittest.TestCase):
    email="replacement@example.test";
    await status.listeners.click();
    await preview.listeners.click();
-   rows.push({action,calls,refused,disabled,recovered:feedback.textContent});
+   rows.push({action,calls,refused,refusedRead,disabled,recovered:feedback.textContent});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
         for row in rows:
             with self.subTest(action=row['action']):
                 self.assertTrue(row['disabled'])
-                self.assertIn('Workspace account or connection changed', row['refused'])
+                self.assertIn('Check Google Workspace connection', row['refused'])
+                expected = 'preview is unavailable' if row['refusedRead'] else 'account or connection changed'
+                self.assertIn(expected, row['refused'])
                 self.assertNotIn('Replacement private', row['refused'])
                 self.assertIn('Replacement private', row['recovered'])
                 self.assertEqual(row['calls'], ['status', row['action'], 'status', row['action']])

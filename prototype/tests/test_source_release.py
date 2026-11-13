@@ -993,9 +993,19 @@ class ReleaseTests(unittest.TestCase):
                     self.assertTrue(canceled['ok'], canceled)
                     self.assertEqual(canceled['result']['phase'], 'disconnected')
                     self.assertEqual(auth(45, 'workspace-status')['result'], restored)
-                    self.assertTrue(auth(46, 'workspace-calendar-read', generation=restored['generation'],
+                    self.assertEqual(restored['email'], current['email'])
+                    self.assertGreater(restored['generation'], current['generation'])
+                    for identifier, operation, fields in (
+                            (46, 'workspace-calendar-read', window),
+                            (47, 'workspace-inbox-read-headers', {'human_confirmed': True})):
+                        stale = auth(identifier, operation, generation=current['generation'], **fields)
+                        self.assertFalse(stale['ok'], stale)
+                        self.assertIsNone(stale['result'])
+                    self.assertTrue(auth(48, 'workspace-calendar-read', generation=restored['generation'],
                                          **window)['ok'])
-                    next_id = 47
+                    self.assertTrue(auth(49, 'workspace-inbox-read-headers', generation=restored['generation'],
+                                         human_confirmed=True)['ok'])
+                    next_id = 50
                 verification = send({'id': next_id, 'command': 'canvas-auth', 'op': 'discord-install-check',
                                      'profile': 'owned-canvas-auth-request-v1'}, b'@cvauth ')
                 self.assertEqual(verification['ok'], signed_installation)

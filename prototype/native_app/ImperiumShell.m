@@ -4794,6 +4794,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if ([@[@"discord-begin",@"discord-check",@"discord-cancel",@"discord-install-begin",@"discord-install-check"] containsObject:op]) {
             [self canvasSettled:@"Discord setup is unavailable."];return;
         }
+        if ([@[@"workspace-calendar-read", @"workspace-inbox-read-headers"] containsObject:op]) {
+            [self settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-unavailable"}];
+            return;
+        }
         if ([op hasPrefix:@"workspace-"] || ([op isEqual:@"context"] && self.workspaceAction)) {
             [self canvasSettled:@"Google Workspace request is unavailable."];return;
         }

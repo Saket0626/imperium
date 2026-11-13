@@ -1382,6 +1382,9 @@ if (canSetUpWorkspace) {
           (typeof result?.account_label === "string" && result.account_label !== reviewedAccount))) {
         reviewedGrants = null;
         feedback.textContent = "The Google Workspace account or connection changed. Check Google Workspace connection before opening a preview.";
+      } else if (purpose && result?.phase === "preview-unavailable") {
+        reviewedGrants = null;
+        feedback.textContent = "The Google Workspace preview is unavailable. Check Google Workspace connection before trying again.";
       } else if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
         feedback.textContent = returnedFromConsent ? statusUnavailable : result.message;
       } else if (actions[index] === "preview-inbox" && result?.profile === "gmail-inbox-header-preview-v1" &&
