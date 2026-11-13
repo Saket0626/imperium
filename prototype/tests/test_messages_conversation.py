@@ -731,6 +731,7 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertFalse(self.worker.pause_route(human_confirmed=True))
         self.assertEqual(replacement.route_status(), {"phase": "enabled"})
         self.assertTrue(replacement.pause_route(human_confirmed=True))
+        self.assertEqual(self.worker.route_status(), {"phase": "unavailable"})
         self.assertEqual(replacement.route_status()["phase"], "opted-out")
 
     def test_stop_refuses_if_worker_closes_during_grant_lookup(self):

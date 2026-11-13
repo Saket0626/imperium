@@ -365,7 +365,7 @@ class MessagesConversation:
         return True
 
     def route_status(self):
-        if self._unrecorded_opt_out.is_set():
+        if self._closed.is_set() or self._unrecorded_opt_out.is_set():
             return {"phase": "unavailable"}
         grant = self._configured_grant()
         try:
@@ -384,7 +384,8 @@ class MessagesConversation:
                     return {"phase": "unavailable"}
         except sqlite3.Error:
             return {"phase": "unavailable"}
-        if self._unrecorded_opt_out.is_set() or self._configured_grant() != grant:
+        if (self._configured_grant() != grant or self._closed.is_set()
+                or self._unrecorded_opt_out.is_set()):
             return {"phase": "unavailable"}
         result = {"phase": "opted-out" if stopped else "enabled" if grant else "unavailable"}
         if stopped and grant and stopped[0] != self._digest(grant):
