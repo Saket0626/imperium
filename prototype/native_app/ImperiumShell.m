@@ -4893,9 +4893,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 return;
             }
             if (![phase isEqual:@"connected"] || ![result[@"granted_purposes"] containsObject:purpose]) {
-                [self canvasSettled:readCalendar ?
-                    @"Connect Google Workspace and grant Calendar access to read events." :
-                    @"Connect Google Workspace and grant Gmail inbox access to preview headers."];return;
+                [self settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-unavailable"}];
+                return;
             }
             if (![self.workspaceExpectedAccount isEqual:result[@"email"]] ||
                 ![self.workspaceExpectedGeneration isEqual:result[@"generation"]]) {
