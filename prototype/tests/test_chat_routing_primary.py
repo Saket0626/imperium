@@ -295,6 +295,19 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['reviewing'])
         self.assertEqual(result['stale'], '')
 
+    def test_discord_only_setup_advertises_its_connection(self):
+        result = self.run_script(r"""
+ const bridge={messageHandlers:{canvasAssignment:{postMessage(){throw new Error("Unexpected dispatch");}}}};
+ const configured=await boot(bridge,"discord-test");
+ const unavailable=await boot(bridge,"");
+ process.stdout.write(JSON.stringify({
+   configured:configured.get("setup-account-scope").textContent,
+   unavailable:unavailable.get("setup-account-scope").textContent,
+ }));
+""")
+        self.assertIn('Choose which sources to set up', result['configured'])
+        self.assertIn('No account connections', result['unavailable'])
+
     def test_discord_setup_checks_authorization_on_browser_return(self):
         result = self.run_script(r"""
  const calls=[];

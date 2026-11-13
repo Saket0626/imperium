@@ -1190,7 +1190,9 @@ if (canSetUpWorkspace) {
 }
 let refreshDiscordOnFocus = null;
 let refreshDiscordOnOpen = null;
-if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord-oauth"]')?.content === "available") {
+const canSetUpDiscord = hasNativeAccountSetup &&
+  document.querySelector('meta[name="imperium-discord-oauth"]')?.content === "available";
+if (canSetUpDiscord) {
   const button = document.querySelector("#setup-discord-connect");
   const check = document.querySelector("#setup-discord-check");
   const cancel = document.querySelector("#setup-discord-cancel");
@@ -1412,7 +1414,8 @@ if (canSetUpCanvas && selectedCanvasOrigin.length <= 261 && /^https:\/\/[a-z0-9.
 }
 document.querySelector("#setup-gmail-controls").hidden = !canSetUpGmail;
 const setupScope = document.querySelector("#setup-account-scope");
-setupScope.textContent = (hasNativeAccountSetup && (canSetUpCanvas || canSetUpGoogle || canSetUpSMS)) || canSetUpBrowserText ?
+setupScope.textContent = (hasNativeAccountSetup && (canSetUpCanvas || canSetUpGoogle || canSetUpSMS)) ||
+  canSetUpDiscord || canSetUpBrowserText ?
   "Choose which sources to set up. Each opens its own review, and you can continue to chat at any time." :
   "No account connections are available in this build. You can still continue to chat.";
 const setupNeeds = document.querySelector("#setup-needs");
