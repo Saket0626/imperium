@@ -514,17 +514,72 @@ class ReleaseTests(unittest.TestCase):
                     path.write_bytes(original)
 
     def test_combined_pilot_builds_native_package_with_reviewed_discord_controller(self):
+        self.check_combined_pilot_package()
+
+    def test_packaged_workspace_recovers_after_synthetic_consent(self):
+        self.check_combined_pilot_package(synthetic_transport=True)
+
+    def check_combined_pilot_package(self, *, synthetic_transport=False):
         from imperium.canvas_connection_setup import CanvasPublicClient
         from tools import build_native_shell
 
         canvas = CanvasPublicClient(ORIGIN, '1234', 'https://publisher.example.test/canvas/callback',
                                     ('url:GET|/api/v1/courses',))
-        source_release.build_source_release(
-            self.release, self.config, ORIGIN, self.key, canvas_client=canvas,
-            workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
-                                     client_id='123-test.apps.googleusercontent.com', purposes=['gmail-inbox', 'calendar-read']),
-            discord_application_id='123456789012345678',
-            discord_oauth_publisher=dict(origin='https://publisher.example.test', callback_path='/discord/callback'))
+        source = BASE
+        if synthetic_transport:
+            source = self.copied_source()
+            for name in (source_release.CALENDAR_PYTHON_FILE, source_release.INBOX_PYTHON_FILE, 'discord_install.py'):
+                shutil.copyfile(BASE / 'imperium' / name, source / 'imperium' / name)
+            path = source / 'imperium/gmail_authorization.py'
+            data = path.read_text()
+            fixture = '''def HTTPSConnection(host, *, timeout):
+    class Response:
+        status = 200
+
+        def getheader(self, name):
+            return 'application/json' if name == 'Content-Type' else None
+
+        def read(self, limit):
+            return json.dumps(payload).encode()
+
+    class Connection:
+        def request(self, method, path, body=None, headers=None):
+            nonlocal payload
+            if host == 'oauth2.googleapis.com' and method == 'POST' and path == '/token':
+                code = dict(parse_qsl(body))['code']
+                if code not in ('partial-fixture', 'full-fixture'):
+                    raise ValueError('Unexpected synthetic consent')
+                scopes = [SCOPES[0], SCOPES[1], 'https://www.googleapis.com/auth/gmail.metadata']
+                if code == 'full-fixture':
+                    scopes.append('https://www.googleapis.com/auth/calendar.events.owned.readonly')
+                payload = dict(access_token=code, scope=' '.join(scopes), expires_in=600, token_type='Bearer')
+            elif host == 'openidconnect.googleapis.com' and method == 'GET' and path == '/v1/userinfo':
+                payload = dict(sub='fixture-subject', email='reader@example.test', email_verified=True)
+            elif (host == 'www.googleapis.com' and method == 'GET'
+                    and path.startswith('/calendar/v3/calendars/primary/events?')
+                    and headers.get('Authorization') == 'Bearer full-fixture'):
+                payload = dict(kind='calendar#events', timeZone='UTC', items=[])
+            else:
+                raise ValueError('Unexpected synthetic provider request')
+
+        def getresponse(self):
+            return Response()
+
+        def close(self):
+            pass
+
+    payload = None
+    return Connection()
+'''
+            self.assertEqual(data.count('from http.client import HTTPSConnection'), 1)
+            path.write_text(data.replace('from http.client import HTTPSConnection', fixture))
+        with patch.object(native_setup, 'PROTOTYPE', source):
+            source_release.build_source_release(
+                self.release, self.config, ORIGIN, self.key, canvas_client=canvas,
+                workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
+                                         client_id='123-test.apps.googleusercontent.com', purposes=['gmail-inbox', 'calendar-read']),
+                discord_application_id='123456789012345678',
+                discord_oauth_publisher=dict(origin='https://publisher.example.test', callback_path='/discord/callback'))
         digest = hashlib.sha256((self.release / 'release.json').read_bytes()).hexdigest()
         module = 'imperium/discord_install.py'
         # Synthetic pins exercise the builder. The release workflow still requires independent review.
@@ -722,7 +777,38 @@ class ReleaseTests(unittest.TestCase):
                 self.assertFalse(refused_calendar['ok'], refused_calendar)
                 self.assertIsNone(refused_calendar['result'])
                 self.assertEqual(auth(26, 'workspace-status')['result'], workspace['result'])
-                self.assertEqual(send({'id': 27, 'command': 'stop'})['status']['phase'], 'stopped')
+                next_id = 27
+                if synthetic_transport:
+                    def consent(identifier, generation, code):
+                        begin = auth(identifier, 'workspace-begin', generation=generation, human_confirmed=True)
+                        self.assertTrue(begin['ok'], begin)
+                        query = parse_qs(urlsplit(begin['result']['authorization_url']).query)
+                        callback = urlsplit(query['redirect_uri'][0])
+                        with closing(http.client.HTTPConnection(callback.hostname, callback.port, timeout=3)) as browser:
+                            browser.request('GET', callback.path + '?' + urlencode(
+                                dict(state=query['state'][0], code=code)))
+                            with closing(browser.getresponse()) as response:
+                                self.assertEqual(response.status, 200)
+                                response.read()
+                        return auth(identifier + 1, 'workspace-status')['result']
+
+                    partial = consent(27, workspace['result']['generation'], 'partial-fixture')
+                    self.assertEqual(partial['granted_purposes'], ['gmail-inbox'])
+                    window = dict(start='2030-03-10T06:00:00Z', end='2030-03-11T05:00:00Z',
+                                  human_confirmed=True)
+                    self.assertFalse(auth(29, 'workspace-calendar-read', generation=partial['generation'],
+                                          **window)['ok'])
+                    disconnected = auth(30, 'workspace-disconnect', generation=partial['generation'],
+                                        human_confirmed=True)['result']
+                    current = consent(31, disconnected['generation'], 'full-fixture')
+                    self.assertEqual(current['granted_purposes'], ['gmail-inbox', 'calendar-read'])
+                    self.assertFalse(auth(33, 'workspace-calendar-read', generation=partial['generation'],
+                                          **window)['ok'])
+                    read = auth(34, 'workspace-calendar-read', generation=current['generation'], **window)
+                    self.assertTrue(read['ok'], read)
+                    self.assertTrue(read['result']['usable_complete'])
+                    next_id = 35
+                self.assertEqual(send({'id': next_id, 'command': 'stop'})['status']['phase'], 'stopped')
                 controller.stdin.close()
                 self.assertEqual(controller.wait(timeout=10), 0)
             finally:
