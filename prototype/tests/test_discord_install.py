@@ -770,6 +770,16 @@ class DiscordOAuthTests(unittest.TestCase):
                         before_restart = runtime.discord_setup_request('discord-begin')
                         old_state = parse_qs(urlsplit(before_restart['authorization_url']).query)['state']
                         runtime.stop()
+                        query = urlencode(dict(state=old_state[0], iss='https://discord.com',
+                                               code='synthetic-code'))
+                        browser = connect('127.0.0.1', server.server_port, timeout=3)
+                        try:
+                            browser.request('GET', path + '?' + query)
+                            response = browser.getresponse()
+                            self.assertEqual(response.status, 404)
+                            response.read()
+                        finally:
+                            browser.close()
                         with self.assertRaises(ValueError):
                             runtime.discord_setup_request('discord-check')
                         runtime.start()

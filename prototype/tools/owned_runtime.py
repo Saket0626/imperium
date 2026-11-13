@@ -1057,12 +1057,21 @@ class OwnedRuntime:
     def stop(self):
         with self._lock:
             self._generation+=1
-            self._discord_attempt = None
+            attempt, self._discord_attempt = self._discord_attempt, None
             self._institution_key = None
             self._institution_reviewed = False
             if self._cancel is not None:self._cancel.set()
         try:
             with self._op:self._cleanup()
+            if attempt is not None and time.monotonic() < attempt[1]:
+                from imperium.discord_install import cancel_publisher_setup
+
+                try:
+                    publisher = _release_discord_oauth_publisher(self.release, self.record_sha)
+                    if publisher is not None:
+                        cancel_publisher_setup(publisher['origin'], attempt[2])
+                except (OSError, ValueError, RuntimeFault):
+                    pass  # Local shutdown does not depend on the publisher.
             return self.status()
         except Exception:pass
         raise RuntimeFault('owned-runtime-cleanup-uncertain') from None
