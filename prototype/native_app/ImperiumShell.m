@@ -4867,13 +4867,20 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         }
         NSDictionary *labels = @{@"gmail-inbox":@"Gmail inbox previews", @"gmail-send":@"Gmail sending",
                                  @"calendar-read":@"Calendar reading"};
+        NSDictionary *reviews = @{@"gmail-inbox":@"Previewing Gmail inbox headers requires separate approval.",
+                                  @"gmail-send":@"Sending an email requires approval of the exact message.",
+                                  @"calendar-read":@"Reading Calendar requires separate approval."};
         NSMutableArray *names = [NSMutableArray array];
-        for (NSString *purpose in result[@"requested_purposes"]) [names addObject:labels[purpose]];
+        NSMutableArray *reviewNotes = [NSMutableArray array];
+        for (NSString *purpose in result[@"requested_purposes"]) {
+            [names addObject:labels[purpose]];
+            [reviewNotes addObject:reviews[purpose]];
+        }
         NSAlert *alert = [NSAlert new];
         alert.messageText = disconnect ? @"Disconnect Google Workspace?" : @"Connect Google Workspace?";
         alert.informativeText = disconnect ? @"This ends this local Workspace session." :
-            [NSString stringWithFormat:@"Google will ask for consent for %@. Reading Calendar or sending an email still requires separate approval.",
-             [names componentsJoinedByString:@", "]];
+            [NSString stringWithFormat:@"Google will ask for consent for %@. %@",
+             [names componentsJoinedByString:@", "], [reviewNotes componentsJoinedByString:@" "]];
         [alert addButtonWithTitle:disconnect ? @"Disconnect" : @"Continue to Google"];
         [alert addButtonWithTitle:@"Cancel"];
         self.canvasSheet = alert.window;
