@@ -196,6 +196,8 @@ class ReleaseTests(unittest.TestCase):
 
         self.assertEqual(preflight(self.release, absent_digest), (2, ['canvas', 'gmail_inbox', 'discord']))
         self.assertEqual(preflight(release, digest), (0, []))
+        self.assertEqual(preflight(release, digest, '--require-provider', 'calendar'), (0, []))
+        self.assertEqual(preflight(release, digest, '--require-provider', 'gmail_send'), (2, ['gmail_send']))
         import plistlib
 
         entitlements = self.root / 'exported.plist'

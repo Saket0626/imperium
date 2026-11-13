@@ -71,14 +71,21 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
     }
 
 
+_PILOT_PROVIDERS = ('canvas', 'gmail_inbox', 'discord')
+_PROVIDER_STATUS = {
+    'canvas': {'configured', 'school-selection-required'},
+    'gmail_inbox': {'configured'},
+    'discord': {'configured'},
+    'gmail_send': {'configured'},
+    'calendar': {'configured'},
+}
+
+
 def pilot_missing(report, providers=None):
-    """Return the provider inputs required for the read-only connector pilot."""
-    requirements = (
-        ('canvas', {'configured', 'school-selection-required'}),
-        ('gmail_inbox', {'configured'}),
-        ('discord', {'configured'}),
-    )
-    return [provider for provider, accepted in requirements if (providers is None or provider in providers) and report[provider] not in accepted]
+    """Return missing configuration for the selected providers or the default read-only pilot."""
+    selected = _PILOT_PROVIDERS if providers is None else providers
+    return [provider for provider, accepted in _PROVIDER_STATUS.items()
+            if provider in selected and report[provider] not in accepted]
 
 
 def canvas_callback_hosts_missing(hosts, entitlements):
@@ -97,7 +104,7 @@ def main():
     parser.add_argument('release', type=Path)
     parser.add_argument('record_sha', help='Independently reviewed release.json SHA-256')
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument('--require-provider', action='append', choices=('canvas', 'gmail_inbox', 'discord'),
+    selection.add_argument('--require-provider', action='append', choices=tuple(_PROVIDER_STATUS),
                            help='Require configuration for a selected connector. Repeat to select multiple.')
     selection.add_argument('--require-pilot', action='store_true',
                         help='Require Canvas, Gmail inbox and Discord OAuth configuration')
