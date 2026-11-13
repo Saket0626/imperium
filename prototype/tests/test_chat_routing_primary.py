@@ -453,14 +453,18 @@ class RoutingBoundaryTests(unittest.TestCase):
  const p=await boot(bridge,"google-workspace");
  await p.get("setup-workspace-status").listeners.click();
  const status=p.get("setup-workspace-feedback").textContent;
+ const inbox=p.get("setup-workspace-preview-inbox"), calendar=p.get("setup-workspace-read-calendar");
+ const available={inbox:!inbox.disabled,calendar:!calendar.disabled};
+ await inbox.listeners.click();
  await p.get("setup-workspace-connect").listeners.click();
  await p.get("setup-workspace-disconnect").listeners.click();
- process.stdout.write(JSON.stringify({calls, status, hidden:absent.get("setup-workspace").hidden,
+ process.stdout.write(JSON.stringify({calls, status, available, hidden:absent.get("setup-workspace").hidden,
    visible:!p.get("setup-workspace").hidden && !p.get("setup-google-group").hidden,
    feedback:p.get("setup-workspace-feedback").textContent}));
 """)
         self.assertTrue(result['hidden'])
         self.assertTrue(result['visible'])
+        self.assertEqual(result['available'], {'inbox': False, 'calendar': True})
         self.assertEqual(result['calls'], [{'workspace_action': action}
                                           for action in ('status', 'connect', 'disconnect')])
         self.assertEqual(result['feedback'], 'Workspace review canceled.')

@@ -4946,7 +4946,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 return;
             }
             [self settleIndependentAccountStatus:@"" result:@{@"phase":@"awaiting-consent"}];
-        } else [self canvasSettled:@"Google Workspace disconnected locally."];
+        } else [self settleIndependentAccountStatus:@"Google Workspace disconnected locally."
+                                              result:@{@"phase":@"disconnected"}];
         return;
     }
     if ([op isEqual:@"lead-review-status"]) { [self presentLeadReview:result];return; }

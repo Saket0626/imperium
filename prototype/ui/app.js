@@ -1229,6 +1229,7 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
   };
 }
 let refreshWorkspaceOnFocus = null;
+let refreshWorkspaceButtons = null;
 if (canSetUpWorkspace) {
   const actions = ["status", "connect", "disconnect", "preview-inbox", "read-calendar"];
   const buttons = actions.map(action => document.querySelector("#setup-workspace-" + action));
@@ -1236,6 +1237,16 @@ if (canSetUpWorkspace) {
   const labels = new Map([["gmail-inbox", "Gmail inbox previews"], ["gmail-send", "Gmail sending"],
     ["calendar-read", "Calendar reading"]]);
   let awaitingReturn = null;
+  let reviewedGrants = null;
+  const readPurposes = new Map([["preview-inbox", "gmail-inbox"], ["read-calendar", "calendar-read"]]);
+  let workspaceBusy = false;
+  refreshWorkspaceButtons = () => {
+    buttons.forEach((control, index) => {
+      const purpose = readPurposes.get(actions[index]);
+      control.disabled = workspaceBusy || Boolean(purpose && reviewedGrants?.generation === accountSetupGeneration &&
+        !reviewedGrants.purposes.includes(purpose));
+    });
+  };
   refreshWorkspaceOnFocus = async () => {
     if (awaitingReturn === accountSetupGeneration && !accountSetup.hidden && !buttons[0].disabled)
       await runWorkspaceAction(0);
@@ -1245,7 +1256,8 @@ if (canSetUpWorkspace) {
     if (button.disabled || accountSetup.hidden) return;
     const generation = accountSetupGeneration;
     const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
-    buttons.forEach(control => { control.disabled = true; });
+    workspaceBusy = true;
+    refreshWorkspaceButtons();
     feedback.textContent = "";
     try {
       const result = await canvasAssignmentBridge().postMessage({workspace_action:actions[index]});
@@ -1314,6 +1326,7 @@ if (canSetUpWorkspace) {
       } else if (result?.phase === "connected" && typeof result.email === "string" &&
           Array.isArray(result.granted_purposes) && result.granted_purposes.length &&
           result.granted_purposes.every(purpose => labels.has(purpose))) {
+        reviewedGrants = {generation, purposes: result.granted_purposes};
         feedback.textContent = "Connected as " + result.email + " · " +
           result.granted_purposes.map(purpose => labels.get(purpose)).join(", ");
         if (Array.isArray(result.requested_purposes) &&
@@ -1323,12 +1336,14 @@ if (canSetUpWorkspace) {
             missing.map(purpose => labels.get(purpose)).join(", ");
         }
       } else if (["disconnected", "expired", "consent-declined"].includes(result?.phase)) {
+        reviewedGrants = {generation, purposes: []};
         feedback.textContent = "Google Workspace is " + result.phase.replace("-", " ") + ".";
       } else feedback.textContent = "Google Workspace status is unavailable.";
     } catch {
       if (current()) feedback.textContent = "Google Workspace status is unavailable.";
     } finally {
-      buttons.forEach(control => { control.disabled = false; });
+      workspaceBusy = false;
+      refreshWorkspaceButtons();
     }
   }
   buttons.forEach((button, index) => button.addEventListener("click", () => runWorkspaceAction(index)));
@@ -1622,6 +1637,7 @@ openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 function showAccountSetup() {
   accountSetupGeneration++;
+  refreshWorkspaceButtons?.();
   clearSetupCalendarComparison();
   clearSetupInboxHandoff();
   retireClosedGoogleReaderReturns();
