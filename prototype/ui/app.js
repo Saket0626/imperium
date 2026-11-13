@@ -1239,8 +1239,10 @@ if (canSetUpDiscord) {
       else if (result?.phase === "disconnected") feedback.textContent = "Start a new Discord connection.";
       else feedback.textContent = result?.message || "Discord setup is unavailable.";
     } catch {
-      if (request.generation === accountSetupGeneration && !accountSetup.hidden)
+      if (request.generation === accountSetupGeneration && !accountSetup.hidden) {
+        check.hidden = cancel.hidden = pendingGeneration !== accountSetupGeneration;
         feedback.textContent = action === "check" ? retryCheckMessage : "Discord setup is unavailable.";
+      }
     } finally {
       activeRequest = null;
       button.disabled = check.disabled = cancel.disabled = false;
