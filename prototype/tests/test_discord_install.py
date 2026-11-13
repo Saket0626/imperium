@@ -141,6 +141,9 @@ class DiscordInstallationEvidenceTests(unittest.TestCase):
             data.write_bytes(timestamp.encode() + ping)
             ping_signature = run('pkeyutl', '-sign', '-inkey', str(key), '-rawin', '-in', str(data)).hex()
             self.assertEqual(post(ping, ping_signature), ('200 OK', {'type': 1}))
+            self.assertEqual(post(b'', '', PATH_INFO='/discord/install/receipt',
+                                  HTTP_AUTHORIZATION='Bearer ' + current['receipt']),
+                             ('202 Accepted', {'phase': 'pending'}))
             self.assertEqual(post(signed_body, signature)[0], '401 Unauthorized')
             self.assertEqual(post(signed_body, session_signature, CONTENT_LENGTH='16385')[0], '400 Bad Request')
             self.assertEqual(post(signed_body, session_signature), ('200 OK', {
@@ -152,12 +155,12 @@ class DiscordInstallationEvidenceTests(unittest.TestCase):
                 return post(b'', '', PATH_INFO='/discord/install/receipt', CONTENT_LENGTH='0',
                             HTTP_AUTHORIZATION='Bearer ' + receipt, **overrides)
 
-            self.assertEqual(redeem(retired['receipt']), ('404 Not Found', None))
-            self.assertEqual(redeem(current['receipt'], QUERY_STRING='unexpected'), ('404 Not Found', None))
+            self.assertEqual(redeem(retired['receipt']), ('404 Not Found', {'phase': 'receipt-unavailable'}))
+            self.assertEqual(redeem(current['receipt'], QUERY_STRING='unexpected'), ('404 Not Found', {'phase': 'receipt-unavailable'}))
             self.assertEqual(redeem(current['receipt']), ('200 OK', {
                 'phase': 'installation-verified', 'application_id': app, 'user_id': user,
             }))
-            self.assertEqual(redeem(current['receipt']), ('404 Not Found', None))
+            self.assertEqual(redeem(current['receipt']), ('404 Not Found', {'phase': 'receipt-unavailable'}))
 
 
 
@@ -459,6 +462,42 @@ class DiscordOAuthTests(unittest.TestCase):
             with self.subTest(status=status, application=application), self.assertRaises(ValueError):
                 retrieve(status, application)
         self.assertEqual(connect.call_count, 7)
+
+    def test_installation_receipt_requires_the_reviewed_account_and_application(self):
+        import json
+        from io import BytesIO
+        from unittest.mock import Mock
+
+        from imperium.discord_install import retrieve_installation_receipt
+
+        origin = 'https://publisher.example.test'
+        app, user, other = '123456789012345678', '123456789012345679', '123456789012345680'
+        receipt = 'b' * 43
+        connect = Mock()
+        evidence = {'phase': 'installation-verified', 'application_id': app, 'user_id': user}
+
+        def retrieve(status, payload, destination=origin):
+            response = BytesIO(json.dumps(payload).encode())
+            response.status = status
+            response.getheader = lambda name: 'application/json' if name == 'Content-Type' else None
+            connect.return_value.getresponse.return_value = response
+            return retrieve_installation_receipt(destination, app, user, receipt, connect=connect)
+
+        self.assertEqual(retrieve(200, evidence), evidence)
+        connect.assert_called_once_with('publisher.example.test', 443, timeout=5)
+        connect.return_value.request.assert_called_once_with(
+            'POST', '/discord/install/receipt', headers={'Authorization': 'Bearer ' + receipt})
+        self.assertIsNone(retrieve(202, {'phase': 'pending'}))
+        self.assertEqual(retrieve(404, {'phase': 'receipt-unavailable'}), {'phase': 'receipt-unavailable'})
+        for status, result in ((302, evidence), (200, dict(evidence, user_id=other)),
+                               (200, dict(evidence, application_id=other)),
+                               (200, dict(evidence, phase='authorized')), (404, evidence)):
+            with self.subTest(status=status, result=result), self.assertRaises(ValueError):
+                retrieve(status, result)
+        connect.reset_mock()
+        with self.assertRaises(ValueError):
+            retrieve(200, evidence, 'http://publisher.example.test')
+        connect.assert_not_called()
 
     def test_publisher_routes_parallel_setup_attempts_independently(self):
         import json

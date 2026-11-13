@@ -191,12 +191,16 @@ class DiscordInstallSession:
             self._pending = None
             self._verified = None
 
-    def redeem(self, receipt):
+    def redeem(self, receipt, *, report_pending=False):
         if not _setup_token(receipt):
             return None
         with self._lock:
             attempt = self._verified
             if attempt is None:
+                pending = self._pending
+                if (report_pending and pending is not None and self._clock() < pending[2]
+                        and secrets.compare_digest(receipt, pending[3])):
+                    return {'phase': 'pending'}
                 return None
             _, user, expires, expected = attempt
             if self._clock() >= expires:
@@ -560,6 +564,23 @@ def retrieve_setup_receipt(publisher_origin, application_id, receipt, *, connect
                                  or evidence['application_id'] != application_id
                                  or not _snowflake(evidence['user_id'])):
         raise ValueError('Discord receipt could not be verified')
+    return evidence
+
+
+def retrieve_installation_receipt(publisher_origin, application_id, expected_user_id, receipt, *, connect=None):
+    """Read installation evidence for the account already reviewed by the desktop."""
+    if not (_snowflake(application_id) and _snowflake(expected_user_id) and _setup_token(receipt)):
+        raise ValueError('Discord installation receipt configuration')
+    evidence = _publisher_post(publisher_origin, '/discord/install/receipt',
+                               expected_status=200, connect=connect, receipt=receipt,
+                               alternate_statuses=(202, 404))
+    if evidence == {'phase': 'pending'}:
+        return None
+    if evidence == {'phase': 'receipt-unavailable'}:
+        return evidence
+    if evidence != {'phase': 'installation-verified', 'application_id': application_id,
+                    'user_id': expected_user_id}:
+        raise ValueError('Discord installation receipt could not be verified')
     return evidence
 
 

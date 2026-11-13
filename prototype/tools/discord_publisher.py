@@ -39,15 +39,17 @@ def create_app(environ=None, *, connect=None, interaction_session=None):
         if path == '/discord/interactions':
             return interaction_app(request, start_response)
         if path == '/discord/install/receipt':
-            status, result = '404 Not Found', None
+            status, result = '404 Not Found', {'phase': 'receipt-unavailable'}
             if (request.get('REQUEST_METHOD') == 'POST' and not request.get('QUERY_STRING')
                     and request.get('CONTENT_LENGTH') in ('', '0', None)
                     and not request.get('HTTP_TRANSFER_ENCODING')):
                 authorization = request.get('HTTP_AUTHORIZATION', '')
                 if authorization.startswith('Bearer '):
-                    result = interaction_session.redeem(authorization.removeprefix('Bearer '))
-                    if result is not None:
-                        status = '200 OK'
+                    evidence = interaction_session.redeem(authorization.removeprefix('Bearer '),
+                                                          report_pending=True)
+                    if evidence is not None:
+                        result = evidence
+                        status = '202 Accepted' if evidence == {'phase': 'pending'} else '200 OK'
             raw = json.dumps(result, separators=(',', ':')).encode('ascii')
             start_response(status, [('Content-Type', 'application/json'),
                                     ('Content-Length', str(len(raw))), ('Cache-Control', 'no-store')])
