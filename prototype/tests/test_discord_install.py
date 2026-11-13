@@ -754,6 +754,19 @@ class DiscordOAuthTests(unittest.TestCase):
                                     retrieve.assert_called_once_with(origin, app, receipt)
                                 self.assertEqual(runtime.discord_setup_request('discord-check'),
                                                  {'phase': 'disconnected'})
+                        abandoned = {}
+                        from imperium.discord_install import begin_publisher_setup
+
+                        def begin_then_stop(*args, **kwargs):
+                            abandoned.update(begin_publisher_setup(*args, **kwargs))
+                            runtime.stop()
+                            return abandoned
+
+                        with patch('imperium.discord_install.begin_publisher_setup', side_effect=begin_then_stop):
+                            with self.assertRaises(ValueError):
+                                runtime.discord_setup_request('discord-begin')
+                        self.assertFalse(cancel_publisher_setup(origin, abandoned['receipt']))
+                        runtime.start()
                         before_restart = runtime.discord_setup_request('discord-begin')
                         old_state = parse_qs(urlsplit(before_restart['authorization_url']).query)['state']
                         runtime.stop()

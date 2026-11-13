@@ -638,9 +638,16 @@ class OwnedRuntime:
                 with self._lock:
                     self._require_discord_owner(generation)
                 started = begin_publisher_setup(origin, app, callback_path=publisher['callback_path'])
-                with self._lock:
-                    self._require_discord_owner(generation)
-                    self._discord_attempt = (generation, time.monotonic() + 300, started['receipt'])
+                try:
+                    with self._lock:
+                        self._require_discord_owner(generation)
+                        self._discord_attempt = (generation, time.monotonic() + 300, started['receipt'])
+                except ValueError:
+                    try:
+                        cancel_publisher_setup(origin, started['receipt'])
+                    except ValueError:
+                        pass  # The publisher expires an unreachable attempt.
+                    raise
                 return {'phase': 'awaiting-consent', 'authorization_url': started['authorization_url']}
             if operation != 'discord-check':
                 raise ValueError('Discord setup operation')

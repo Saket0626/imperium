@@ -51,7 +51,7 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
         child=c._child;self.assertEqual(c.start(),first);self.assertIs(c._child,child)
         url=first['url'];port=int(url.rsplit(':',1)[1].strip('/'));connection=http.client.HTTPConnection('127.0.0.1',port,timeout=2)
         try:
-            connection.request('GET','/');response=connection.getresponse();self.assertEqual(response.status,200);self.assertIn(b'Imperium',response.read())
+            connection.request('GET','/');response=connection.getresponse();self.assertEqual(response.status,200);self.assertIn(b'<h1>VANCE</h1>',response.read())
         finally:connection.close()
         marker=self.state/'owned-marker';marker.write_text('preserve-on-restart')
         self.assertEqual(c.stop()['phase'],'stopped');self.assertIsNotNone(child.returncode);self.assertFalse((self.config/'connection.json').exists())
