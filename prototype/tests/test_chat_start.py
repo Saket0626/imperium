@@ -628,7 +628,7 @@ class ChatStartupTests(unittest.TestCase):
  assert.ok(save);
  await save.listeners.click();
  assert.equal(save.textContent,"Confirm local save");
- assert.match(transcript.textContent,/You: First question.*Imperium: First reply.*You: Synthetic question.*Imperium: Synthetic reply/);
+ assert.match(transcript.textContent,/You: First question.*VANCE: First reply.*You: Synthetic question.*VANCE: Synthetic reply/);
  assert.ok(!p.calls.some(call=>call.cmd==="agent-chat-save"));
  await save.listeners.click();
  assert.deepEqual(p.calls.at(-1),{cmd:"agent-chat-save",token,human_confirmed:true});
@@ -1561,7 +1561,7 @@ class ChatStartupTests(unittest.TestCase):
         self.assertTrue(all(item["callsBefore"] == 0 for item in observed["cases"].values()))
         self.assertEqual(observed["cases"]["configured"]["stale"], "")
         self.assertEqual(observed["cases"]["configured"]["feedback"],
-                         "Texting is enabled for the verified phone. This confirms local consent. Check carrier delivery separately for each reply. Text HELP or Show my daily briefing to the number you verified with. Open the SMS inbox in Imperium to review requests. Text STOP to turn off texting.")
+                         "Texting is enabled for the verified phone. This confirms local consent. Check carrier delivery separately for each reply. Text HELP or Show my daily briefing to the number you verified with. Open the SMS inbox in VANCE to review requests. Text STOP to turn off texting.")
         self.assertEqual(observed["calls"], [{"sms_setup": True}, {"sms_setup": True}])
 
     def test_sms_inbox_shortcut_preserves_composer_and_ignores_stale_results(self):

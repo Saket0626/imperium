@@ -1,4 +1,6 @@
-# Imperium local companion
+# VANCE local companion
+
+VANCE is the working product name for the existing Imperium implementation. The master checklist tracks the product direction across personal, school, and business workflows.
 
 ## Business call handoff
 

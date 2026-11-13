@@ -965,7 +965,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result["afterHandoff"], 1)
         self.assertEqual(result["calls"], [{"connect": True}, {"course_clue": "ACCT"}])
         self.assertIn("Course access is not enabled", result["feedback"])
-        self.assertIn("Imperium asks before reading Canvas", result["prompt"])
+        self.assertIn("VANCE asks before reading Canvas", result["prompt"])
         self.assertTrue(result["hidden"])
 
     def test_first_launch_canvas_status_is_explicit_and_drops_late_feedback(self):

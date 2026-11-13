@@ -9,14 +9,14 @@
   <meta name="imperium-browser-text" content="__IMPERIUM_BROWSER_TEXT__">
   <meta name="imperium-canvas-instructor" content="__IMPERIUM_CANVAS_INSTRUCTOR__">
   <meta name="imperium-canvas-origin" content="__IMPERIUM_CANVAS_ORIGIN__">
-  <title>Imperium local companion</title>
+  <title>VANCE local companion</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body class="chat-shell">
   <a class="skip-link" href="#workspace">Skip to workspace</a>
   <a class="skip-link" href="#chat-text">Skip to message</a>
   <header class="banner chat-header">
-    <div class="brand"><p class="banner-label visually-hidden">Local companion development build</p><h1>Imperium</h1></div>
+    <div class="brand"><p class="banner-label visually-hidden">Local companion development build</p><h1>VANCE</h1></div>
     <div class="header-actions">
 <button type="button" id="chat-clear" aria-label="Clear session conversation" title="New chat">New chat</button><button type="button" id="model-stop" aria-label="Stop local AI" title="Stop local AI">Stop</button>
       <button type="button" id="chat-messages-professor" hidden>Review Messages professor request</button>
@@ -162,7 +162,7 @@
       <p>Generate a clip from explicit test text using the installed Samantha voice. No microphone or transcription. Generation does not play audio; use the player yourself.</p>
       <form id="speech-form">
         <label for="speech-text">Text for local speech (up to 500 UTF-8 bytes)</label>
-        <textarea id="speech-text" rows="2" maxlength="500">This is a synthetic Imperium speech check.</textarea>
+        <textarea id="speech-text" rows="2" maxlength="500">This is a synthetic VANCE speech check.</textarea>
         <div class="actions"><button type="submit" id="speech-generate">Generate speech clip</button><button type="button" id="speech-stop">Stop and clear speech</button></div>
       </form>
       <p id="speech-status" role="status">No clip generated.</p>
@@ -309,7 +309,7 @@
             <option value="professor">Email an instructor</option>
             <option value="day">Plan my day</option>
             <option value="inbox">Review email headers</option>
-            <option value="sms">Use Imperium by text</option>
+            <option value="sms">Use VANCE by text</option>
           </select>
           <div id="setup-need-guidance" aria-live="polite"></div>
         </div>
@@ -334,7 +334,7 @@
           <p id="setup-messages-voice-feedback" class="setup-feedback" role="status"></p>
         </section>
         <section id="setup-sms-group" class="setup-purpose" aria-labelledby="setup-sms-heading" hidden>
-          <h4 id="setup-sms-heading">Text Imperium</h4>
+          <h4 id="setup-sms-heading">Text VANCE</h4>
           <p>Verify your phone, then enable SMS consent. Review requests in the SMS inbox, approve each reply, and check its delivery status there.</p>
           <button type="button" id="setup-sms">Manage SMS</button>
           <button type="button" id="setup-sms-status">Check SMS status</button>
@@ -345,7 +345,7 @@
         </section>
         <section id="setup-canvas-group" class="setup-purpose" aria-labelledby="setup-canvas-heading" hidden>
           <h4 id="setup-canvas-heading">Courses and instructors</h4>
-          <p>Connect your school's Canvas, then choose a course in chat. Imperium asks for separate approval before looking up courses and instructor records.</p>
+          <p>Connect your school's Canvas, then choose a course in chat. VANCE asks for separate approval before looking up courses and instructor records.</p>
           <button type="button" id="setup-canvas">Connect Canvas</button>
           <button type="button" id="setup-canvas-status">Check Canvas connection</button>
           <button type="button" id="setup-canvas-instructor">Find an instructor in chat</button>
@@ -413,7 +413,7 @@
         </section>
         <section id="setup-browser-text" class="setup-purpose" aria-labelledby="setup-browser-text-heading" hidden>
           <h4 id="setup-browser-text-heading">Selected text from Chrome</h4>
-          <p>Choose whether Imperium can preview text you select from the configured site for five minutes.</p>
+          <p>Choose whether VANCE can preview text you select from the configured site for five minutes.</p>
           <button type="button" id="setup-browser-text-review">Review browser text permission</button>
         </section>
         <section id="setup-foreground" class="setup-purpose" aria-labelledby="setup-foreground-heading" hidden>
@@ -460,7 +460,7 @@
         <input type="file" id="attachment-file" accept=".txt,.md,text/plain,text/markdown" aria-label="Select a text file" hidden>
         <div class="field">
           <label for="chat-text" class="visually-hidden">Message</label>
-          <textarea id="chat-text" name="text" rows="2" placeholder="Message Imperium…" aria-describedby="chat-input-hint" maxlength="1024" autocomplete="off" spellcheck="true"></textarea>
+          <textarea id="chat-text" name="text" rows="2" placeholder="Message VANCE…" aria-describedby="chat-input-hint" maxlength="1024" autocomplete="off" spellcheck="true"></textarea>
         </div>
         <div class="actions composer-actions">
           <details id="composer-add" class="composer-add"><summary id="composer-add-summary" aria-label="Add context or audio" title="Add context or audio">+</summary><div class="composer-add-menu">

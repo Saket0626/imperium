@@ -1165,9 +1165,9 @@ let smsInboxEmpty = null;
 let smsInboxSetup = null;
 const smsConsentEnabled = "Texting is enabled for the verified phone. This confirms local consent. " +
   "Check carrier delivery separately for each reply.";
-const smsOffRetention = "Imperium keeps receipt IDs and reply status records to prevent duplicates. These records have no automatic expiry.";
+const smsOffRetention = "VANCE keeps receipt IDs and reply status records to prevent duplicates. These records have no automatic expiry.";
 const smsFirstUse = "Text HELP or Show my daily briefing to the number you verified with. " +
-  "Open the SMS inbox in Imperium to review requests. Text STOP to turn off texting.";
+  "Open the SMS inbox in VANCE to review requests. Text STOP to turn off texting.";
 let activeSMSAnswer = null;
 if (canSetUpSMS) smsInboxButton.addEventListener("click", showSMSInbox);
 const canSetUpBrowserText = document.querySelector('meta[name="imperium-browser-text"]')?.content === "available";
@@ -1455,7 +1455,7 @@ if (!setupNeeds.hidden) {
         [canSetUpGmailInbox, "#inbox-connect", "Gmail inbox", "Go to Gmail inbox setup"]],
     }],
     ["sms", {
-      description: "Verify your phone, then text requests to Imperium and review them in the SMS inbox. You approve each reply.",
+      description: "Verify your phone, then text requests to VANCE and review them in the SMS inbox. You approve each reply.",
       choices: [[canSetUpSMS, "#setup-sms", "SMS", "Go to phone setup"]],
     }],
   ]);
@@ -1801,7 +1801,7 @@ function showAccountAccessInChat() {
   ];
   const item = addEntry("chat-assistant", "Account access",
     hasNativeAccountSetup ? "These are the connections this window can request. Check each connection separately." :
-      "Open the native Imperium window for account connections.",
+      "Open the native VANCE window for account connections.",
     "Each connection has its own account and purpose.");
   const list = document.createElement("ul");
   const ticket = chatTicket;
@@ -1934,7 +1934,7 @@ function showLocalSourceAccess() {
 }
 
 function showChatHelp() {
-  const item = addEntry("chat-assistant", "Ways to use Imperium",
+  const item = addEntry("chat-assistant", "Ways to use VANCE",
     "Start with one request in chat.", "");
   const prompts = [
     ["Organize my day", "Get a proposal from your reviewed planning inputs."],
@@ -2598,7 +2598,7 @@ async function reviewForegroundContext(action, app = null, card = null, minutes 
   if ((chatBusy && !interruptsComparison) || startBusy || obligationBusy || attachmentBusy || asrBusy ||
       microphone?.active) return;
   const bridge = canvasAssignmentBridge();
-  if (!bridge) { addNote("Open the native Imperium window to review app activity."); return; }
+  if (!bridge) { addNote("Open the native VANCE window to review app activity."); return; }
   if (card && foregroundContextCard !== card) return;
   if (interruptsComparison) pendingForegroundComparison=null;
   const ticket = chatTicket;
@@ -5551,7 +5551,7 @@ async function startCanvasInstructorLookup(text, {clue,needsCourse}, smsOrigin=n
     return;
   }
   pendingProfessorCourse={ticket:chatTicket,instructorOnly:true,smsOrigin};
-  addNote("Which course? Reply with ‘Course:’ and its name or code. No account read has been requested. After you name a course, Imperium asks before reading Canvas.");
+  addNote("Which course? Reply with ‘Course:’ and its name or code. No account read has been requested. After you name a course, VANCE asks before reading Canvas.");
 }
 
 async function confirmProfessorSMSContinuation(origin, current, ticket) {
@@ -5602,7 +5602,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
   const bridge = canvasAssignmentBridge();
   if (!bridge) {
     const unavailable = addEntry("chat-assistant", "Canvas course lookup unavailable",
-      "Open the native Imperium window to find courses in your connected Canvas account.", "");
+      "Open the native VANCE window to find courses in your connected Canvas account.", "");
     if (draftOnly?.type === "outcome") addNote("Check Sent for the exact email.");
     else if (!instructorOnly && !assignmentLookup && !navigationOnly) offerProfessorBrowserFallback(unavailable,chatTicket);
     return;
@@ -6001,7 +6001,7 @@ function offerAssignmentWorkFit(item, current, ticket, reportedDeadline, assignm
         const priorReview = reviewedCalendar;
         reviewedCalendar = null;
         status.textContent = priorReview ? "Checking the reviewed Calendar window…" :
-          "Review the Google Calendar read in the Imperium window.";
+          "Review the Google Calendar read in the VANCE window.";
         const response = await bridge.postMessage(priorReview ? {
           assignment_work_fit_reuse_ticket:priorReview.ticket, deadline:utcDeadline,
         } : {
@@ -6382,7 +6382,7 @@ function validCanvasDayPlan(plan, expectedMinutes, exclusion) {
 
 async function showSavedCanvasAssignments(next = null) {
   const bridge = canvasAssignmentBridge();
-  if (!bridge) { addNote("Open the native Imperium window to review saved Canvas assignments."); return; }
+  if (!bridge) { addNote("Open the native VANCE window to review saved Canvas assignments."); return; }
   if (chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
   retireCanvasAssignmentPlanning();
   const chat = chatTicket;
@@ -7043,7 +7043,7 @@ async function readCanvasAssignment(text, assignmentId, courseId, explain, plann
   addEntry("chat-user", "You", text, "");
   const bridge = canvasAssignmentBridge();
   if (!bridge) {
-    addNote("Open this chat in the native Imperium window to review a Canvas read.");
+    addNote("Open this chat in the native VANCE window to review a Canvas read.");
     return;
   }
   const ticket = chatTicket;
@@ -8104,7 +8104,7 @@ async function sendChat(event) {
     addEntry("chat-user", "You", text, "");
     const bridge = canvasAssignmentBridge();
     if (bridge) await connectCanvasFromChat(bridge, gmailAction);
-    else addNote("Open the native Imperium window to manage Gmail.");
+    else addNote("Open the native VANCE window to manage Gmail.");
     return;
   }
   if (/^(?:open|take me to) this (?:canvas )?assignment in (?:google )?chrome[.!?]?$/i.test(text.trim())) {
@@ -8633,7 +8633,7 @@ async function sendChat(event) {
       const prepared = await request({cmd: "browser-prepare", text});
       if (!current()) return;
       if (prepared.status === "extension-limit") {
-        addNote("This session reached its browser-request limit. Restart Imperium to continue; no request was sent.");
+        addNote("This session reached its browser-request limit. Restart VANCE to continue; no request was sent.");
         return;
       }
       if (prepared.status !== "prepared" || prepared.intent !== "browser.doordash-home" ||
@@ -8657,7 +8657,7 @@ async function sendChat(event) {
         "extension-reported-opened": "The Chrome extension reports that it opened a tab for DoorDash. The loaded page and sign-in have not been independently verified.",
         "extension-reported-failed": "The Chrome extension reported a tab-opening error. I have not retried.",
         "extension-unavailable": "The paired Chrome extension is unavailable. No command was queued and I have not used a different launcher.",
-        "extension-limit": "This session reached its browser-request limit. Restart Imperium to continue; no request was sent.",
+        "extension-limit": "This session reached its browser-request limit. Restart VANCE to continue; no request was sent.",
         "extension-queued": "The request is still queued for the paired Chrome extension. A tab opening has not been confirmed.",
         "extension-dispatched": "The request was sent to the Chrome extension; its tab result is still pending. I have not retried.",
         "extension-unknown": "The browser outcome is unknown. A tab may have opened; I have not retried.",
@@ -8667,7 +8667,7 @@ async function sendChat(event) {
         "launch-pending": "This browser operation is already in progress. It has not been sent a second time.",
         "not-sent": "The browser request was not sent and will not dispatch later."
       };
-      const item = addEntry("chat-model", "Imperium", states[result.status] || "Browser outcome unavailable. No automatic retry was made.", "Public navigation · No account read, order or payment");
+      const item = addEntry("chat-model", "VANCE", states[result.status] || "Browser outcome unavailable. No automatic retry was made.", "Public navigation · No account read, order or payment");
       const details = document.createElement("details");
       const summary = document.createElement("summary");
       summary.textContent = "Operation evidence";
@@ -8731,11 +8731,11 @@ async function sendChat(event) {
       } else if (answer.profile === "selected-text-answer-v2") {
         renderSelectedTextAnswer(answer,selected);
       } else if (answer.status === "answered-from-source" && typeof answer.quote === "string" && answer.quote) {
-        const item = addEntry("chat-model", "Imperium", "From " + selected.filename + ":\n\n" + answer.quote,
+        const item = addEntry("chat-model", "VANCE", "From " + selected.filename + ":\n\n" + answer.quote,
           "Exact source quote · Interpretation and completeness not independently verified");
         appendEvidence(item, answer, "Source & model interpretation");
       } else if (answer.status === "insufficient-evidence") {
-        addEntry("chat-model", "Imperium", "I couldn't support an answer from the selected text.", "No unsupported substitute answer");
+        addEntry("chat-model", "VANCE", "I couldn't support an answer from the selected text.", "No unsupported substitute answer");
       } else {
         addNote(answer.reason === "source-too-large-for-complete-context" ? "This text is too large for complete-source answering. It remains stored locally; no partial answer was generated." : "Selected-text answer unavailable (" + (answer.reason || "unavailable") + ").");
       }
@@ -8747,7 +8747,7 @@ async function sendChat(event) {
       () => request({cmd: "agent-chat", text}));
     if (!current()) return;
     if (payload && payload.status === "answered" && typeof payload.reply === "string" && payload.reply && (payload.authority === "text-only" && payload.tool === "none" || payload.authority === "read-only-tools" && ["capabilities", "context.reviewed", "day.reviewed", "profile.read"].includes(payload.tool))) {
-      const item = addEntry("chat-model", "Imperium", payload.reply,
+      const item = addEntry("chat-model", "VANCE", payload.reply,
         payload.authority === "text-only" ? "Local AI · Text response" : "Used " + ({"capabilities":"capability information", "context.reviewed":"reviewed context", "day.reviewed":"day planning", "profile.read":"saved context"}[payload.tool]));
       if (payload.authority === "text-only" && /^[a-f0-9]{32}$/.test(payload.save_token || "")) {
         offerChatTurnSave(item, payload.save_token, current);
@@ -8799,7 +8799,7 @@ function offerChatTurnSave(item, token, current) {
         const messages = document.createElement("ol");
         for (const message of preview.messages) {
           const row = document.createElement("li");
-          row.textContent = (message.role === "user" ? "You: " : "Imperium: ") + message.text;
+          row.textContent = (message.role === "user" ? "You: " : "VANCE: ") + message.text;
           messages.append(row);
         }
         controls.replaceChildren(feedback, messages, button);
@@ -8902,7 +8902,7 @@ async function answerSMSChatDraft(text, draft) {
       addNote("The original SMS is no longer available for this answer.");
       return;
     }
-    const item = addEntry("chat-model", "Imperium", result.reply, "Local AI · SMS text response");
+    const item = addEntry("chat-model", "VANCE", result.reply, "Local AI · SMS text response");
     trackSMSReceiptEntry(item, draft);
     if (draft.reply && result.reply_status === null && !receipt.reply_status) {
       attachSMSAnswerReply(item, draft, ticket, result.reply, {sourceBody:draft.body});
@@ -9060,7 +9060,7 @@ async function startProfessorEmailRequest(text, professorRequest, smsOrigin=null
     // Leave the request editable if there is no configured instructor source.
     const unavailable = addEntry("chat-assistant", "Canvas instructor lookup unavailable",
       bridge ? "This window has no configured Canvas school. Gmail cannot identify your instructor." :
-        "Open the native Imperium window with your Canvas school configured to find an instructor.",
+        "Open the native VANCE window with your Canvas school configured to find an instructor.",
       "No account read or send was requested.");
     if (canSetUpBrowserText || !bridge) offerProfessorBrowserFallback(unavailable,chatTicket);
     return;
@@ -9462,8 +9462,8 @@ function smsHelpReply() {
   const examples = ["Show my daily briefing", "What’s due tomorrow?"];
   if (canSetUpCanvas) examples.push("Who teaches my class?");
   if (canSetUpGoogleCalendar) examples.push("Check my Google Calendar for tomorrow");
-  return "Imperium SMS. Try: " + examples.join(" • ") +
-    ". Review requests and approve replies in Imperium. Text STOP to turn off Imperium SMS.";
+  return "VANCE SMS. Try: " + examples.join(" • ") +
+    ". Review requests and approve replies in VANCE. Text STOP to turn off VANCE SMS.";
 }
 
 function attachSMSAnswerReply(entry, origin, ticket, answer, {sourceBody,label="Draft a reply to this SMS"}={}) {
@@ -9552,7 +9552,7 @@ function textReplyOutcome(status) {
     "texting-delivered": "The SMS provider reported delivery.",
     "texting-undelivered": "The SMS provider reported that delivery failed.",
     "texting-native-approval-required": "SMS replies require protected desktop approval.",
-    "texting-outcome-unknown": "The SMS provider outcome is unknown. Imperium will not resend this reply.",
+    "texting-outcome-unknown": "The SMS provider outcome is unknown. VANCE will not resend this reply.",
     "texting-not-submitted": "The reply was not submitted.",
     "texting-disabled": "Texting is off for this phone.",
     "texting-unavailable": "SMS requires a configured phone connection.",
@@ -11039,7 +11039,7 @@ function refreshBriefingOnFocus() {
   if (awayFor < 15 * 60 * 1000) return;
   const revision = settings.returnRevision;
   refreshLocalBriefing(settings, () => settings.refreshOnReturn && settings.returnRevision === revision,
-    "After you returned to Imperium", "The local briefing could not be refreshed.");
+    "After you returned to VANCE", "The local briefing could not be refreshed.");
 }
 
 function refreshBriefingAfterReviewChange(change) {
@@ -11684,7 +11684,7 @@ function reviewedNextStep(data,{fixedOnly=false}={}) {
   if (proposal.hard_conflicts.some(pair => Array.isArray(pair) && pair.length === 2 && pair.every(id => fixed.has(id))))
     return {text:"Next: review the fixed commitments that overlap before relying on this proposal."};
   if (data.conflicts.length)
-    return {text:"Next: review the related source claims. Imperium has not chosen between them."};
+    return {text:"Next: review the related source claims. VANCE has not chosen between them."};
   if (data.omitted.length)
     return {text:"Next: inspect the unavailable or stale reviewed inputs before relying on the proposed times."};
   eligible.sort((a,b) => a.first === b.first ? 0 : a.first < b.first ? -1 : 1);
@@ -11894,7 +11894,7 @@ async function chooseAttachment(kind = "text") {
       return;
     }
     document.querySelector("#attachment-confirm").textContent = kind === "canvas" ? "Use this assignment locally" : kind === "message" ? "Use this message locally" : kind === "calendar" ? "Use this calendar locally" : "Use this text locally";
-    document.querySelector("#attachment-disclosure").textContent = "Use " + decoded.basename + " locally? " + (kind === "canvas" ? "This stores one supplied Canvas Assignment JSON snapshot on this Mac and previews metadata without AI. HTML, URLs, grades, student lists and submission details are not interpreted by this preview. No school login, course sync or work submission. " : kind === "message" ? "This stores one supplied Gmail Message JSON snapshot on this Mac. Importing does not run AI. When you ask a question, request obligation analysis or check for an exam sitting, local AI can read its decoded plain text on this Mac. No Gmail login, inbox retrieval or email sending. " : kind === "calendar" ? "This stores this selected calendar snapshot and parses a bounded nonrecurring UTC/date subset without a model. No calendar sync or account connection. " : "This stores only the selected text in Imperium on this Mac and permits local AI to read it when you ask. ") + "No folder access, cloud upload or background file watch. Forget excludes retrieval; it does not purge stored bytes.";
+    document.querySelector("#attachment-disclosure").textContent = "Use " + decoded.basename + " locally? " + (kind === "canvas" ? "This stores one supplied Canvas Assignment JSON snapshot on this Mac and previews metadata without AI. HTML, URLs, grades, student lists and submission details are not interpreted by this preview. No school login, course sync or work submission. " : kind === "message" ? "This stores one supplied Gmail Message JSON snapshot on this Mac. Importing does not run AI. When you ask a question, request obligation analysis or check for an exam sitting, local AI can read its decoded plain text on this Mac. No Gmail login, inbox retrieval or email sending. " : kind === "calendar" ? "This stores this selected calendar snapshot and parses a bounded nonrecurring UTC/date subset without a model. No calendar sync or account connection. " : "This stores only the selected text in VANCE on this Mac and permits local AI to read it when you ask. ") + "No folder access, cloud upload or background file watch. Forget excludes retrieval; it does not purge stored bytes.";
     document.querySelector("#attachment-review").hidden = false;
     document.querySelector("#attachment-status").textContent = "Ready for your file-specific acknowledgement. Nothing has been stored yet.";
   } catch (_) {
@@ -12227,7 +12227,7 @@ async function findSavedSource(filename) {
 
 function renderSavedAttachments(payload, kind = "text") {
   if (!payload || payload.status !== "attachments" || !Array.isArray(payload.items)) { addNote("Saved-text list unavailable."); return; }
-  const item = addEntry("chat-model", "Imperium", payload.items.length ? "Selected " + (kind === "canvas-courses" ? "supplied Canvas course lists" : kind === "canvas-roster" ? "supplied Canvas rosters" : kind === "canvas" ? "Canvas assignment snapshots" : kind === "message" ? "message snapshots" : kind === "calendar" ? "calendars" : "texts") + " saved in this local store:" : "No selected " + (kind === "canvas-courses" ? "supplied Canvas course lists" : kind === "canvas-roster" ? "supplied Canvas rosters" : kind === "canvas" ? "Canvas assignment snapshots" : kind === "message" ? "message snapshots" : kind === "calendar" ? "calendars" : "texts") + " are saved in this local store.", "This is not a list of everything on your laptop.");
+  const item = addEntry("chat-model", "VANCE", payload.items.length ? "Selected " + (kind === "canvas-courses" ? "supplied Canvas course lists" : kind === "canvas-roster" ? "supplied Canvas rosters" : kind === "canvas" ? "Canvas assignment snapshots" : kind === "message" ? "message snapshots" : kind === "calendar" ? "calendars" : "texts") + " saved in this local store:" : "No selected " + (kind === "canvas-courses" ? "supplied Canvas course lists" : kind === "canvas-roster" ? "supplied Canvas rosters" : kind === "canvas" ? "Canvas assignment snapshots" : kind === "message" ? "message snapshots" : kind === "calendar" ? "calendars" : "texts") + " are saved in this local store.", "This is not a list of everything on your laptop.");
   for (const row of payload.items) {
     const line = document.createElement("div"); line.className = "attachment-saved";
     const name = document.createElement("span"); name.textContent = row.filename + (row.eligible ? "" : " · retrieval excluded");
@@ -12249,14 +12249,14 @@ function renderSelectedTextAnswer(payload, selected) {
         !a || a.status!=="attachment-stored" || a.eligible!==true || a.kind!=="text" || a.id!==selected.id || a.source_id!==selected.source_id || a.sha256!==selected.sha256 ||
         typeof selected.source_id!=="string" || !/^[a-f0-9]{64}$/.test(selected.sha256 || "")) throw new Error("source");
     if (payload.status==="insufficient-evidence" && c===null) {
-      addEntry("chat-model","Imperium","I couldn't support an answer from this selected text.","This does not prove that your sources lack an answer.");return;
+      addEntry("chat-model","VANCE","I couldn't support an answer from this selected text.","This does not prove that your sources lack an answer.");return;
     }
     if (payload.status!=="answered-from-source" || !bounded(payload.answer,1024) || !bounded(payload.quote,512) || !c ||
         c.source_id!==a.source_id || c.sha256!==a.sha256 || c.offset_basis!=="utf8-bytes" || typeof c.revision!=="string" || !c.revision ||
         !Number.isSafeInteger(c.start) || c.start<0 || !Number.isSafeInteger(c.end) || c.end>5000 || c.end-c.start!==new TextEncoder().encode(payload.quote).length ||
         !Number.isSafeInteger(c.grant_generation) || c.grant_generation<1 || typeof c.store_epoch!=="string" || !c.store_epoch) throw new Error("citation");
     // Plain text only. A verified quote does not verify the model's reasoning.
-    const item=addEntry("chat-model","Imperium",payload.answer+"\n\nSource quote from "+selected.filename+":\n"+payload.quote,
+    const item=addEntry("chat-model","VANCE",payload.answer+"\n\nSource quote from "+selected.filename+":\n"+payload.quote,
       "Model interpretation · Not independently verified · Nothing scheduled or sent");
     appendEvidence(item,payload,"Source citation & interpretation limits");
   } catch {
@@ -12298,7 +12298,7 @@ function renderSelectedTextTutor(payload, selected, expectedPrevious) {
     if (expectedPrevious===true && payload.previous_turn_used!==true) throw new Error("previous-context");
     if (payload.status==="insufficient-evidence" && payload.followup!=null) throw new Error("null-context");
     if (payload.status==="insufficient-evidence" && payload.answer===null && !payload.evidence.length && !payload.qualifications.length) {
-      addEntry("chat-model","Imperium","I couldn't explain this from the supplied text.","Model abstention · This does not prove that your sources lack an answer.");return;
+      addEntry("chat-model","VANCE","I couldn't explain this from the supplied text.","Model abstention · This does not prove that your sources lack an answer.");return;
     }
     if (payload.status!=="source-tutor-explanation" || !bounded(payload.answer,2048) || !/[\p{L}\p{N}]/u.test(payload.answer) || payload.answer.split(space).filter(Boolean).length>150 || !payload.evidence.length) throw new Error("answer");
     const ids=new Set(), ranges=[], rows=[...payload.evidence,...payload.qualifications];
@@ -12331,7 +12331,7 @@ function renderSelectedTextTutor(payload, selected, expectedPrevious) {
       text+="\nPassages the model cited as qualifications:\n";
       for (const row of payload.qualifications) text+="["+row.unit_id+"] "+row.quote+"\n";
     }
-    const item=addEntry("chat-model","Imperium",text,"UNVERIFIED model explanation · Calculations and dates not host-checked · Source text is untrusted · Nothing scheduled or sent");
+    const item=addEntry("chat-model","VANCE",text,"UNVERIFIED model explanation · Calculations and dates not host-checked · Source text is untrusted · Nothing scheduled or sent");
     appendEvidence(item,payload,"Exact source units & interpretation limits");
     tutorContext=nextContext;
     if (nextContext) addNote((payload.previous_turn_used ? "Used one previous UNVERIFIED explanation as context. " : "")+"You can ask ‘explain again’ or ‘why is that?’ about this text. One previous question and UNVERIFIED explanation is kept in volatile memory; follow-up eligibility lasts up to five minutes. Expiry is checked on use and does not erase memory. Stop, New chat, forgetting or starting another text turn drops the cached reference; returned text is not physically erased.");
@@ -12367,7 +12367,7 @@ function renderMessageAnswer(payload) {
       const part=citation && payload.body_evidence.find(row=>row.part_path === citation.part_path);
       if (!part || typeof payload.quote !== "string" || !payload.quote.trim() || part.text !== payload.quote || citation.basis !== "gmail-decoded-part-v1" || citation.offset_basis !== "decoded-utf8-bytes" || citation.quote_start !== 0 || citation.quote_end !== utf8Size(payload.quote) || citation.revision !== "selected-gmail-message-v1" || !Number.isInteger(citation.grant_generation) || citation.grant_generation<1 || typeof citation.store_epoch !== "string" || !citation.store_epoch || !/^[a-f0-9]{64}$/.test(citation.resource_sha256) || !/^[a-f0-9]{64}$/.test(citation.decoded_sha256) || !payload.attachment || citation.source_id !== payload.attachment.source_id) throw new Error("citation");
     } else if (payload.quote !== null || citation !== null) throw new Error("null");
-    const item=addEntry("chat-model","Imperium",found ? "This complete passage may help answer your question. The local AI chose it; relevance and completeness are not verified." : "The local AI did not choose a supporting passage. That is not proof the answer is absent. You can read the complete supplied body below.","Selected email only · No planning or signup change");
+    const item=addEntry("chat-model","VANCE",found ? "This complete passage may help answer your question. The local AI chose it; relevance and completeness are not verified." : "The local AI did not choose a supporting passage. That is not proof the answer is absent. You can read the complete supplied body below.","Selected email only · No planning or signup change");
     if (found) { const quote=document.createElement("blockquote");quote.textContent=payload.quote;item.append(quote); }
     const body=document.createElement("details"), summary=document.createElement("summary");summary.textContent="Complete supplied message body";body.append(summary);
     for (const part of payload.body_evidence) { const pre=document.createElement("pre");pre.textContent=part.text;body.append(pre); }
@@ -12380,7 +12380,7 @@ function renderSittingEvidence(payload) {
   if (!payload || payload.status !== "sitting-evidence-judgment" || payload.profile !== "single-plain-sitting-judgment-v1" || payload.authority !== "unverified model judgment about supplied source only" || typeof payload.model_sitting_reported !== "boolean" || payload.schedule_eligible !== false || payload.human_role !== null || payload.time !== null || payload.signup !== "unverified" || typeof payload.quote !== "string" || !payload.quote || new TextEncoder().encode(payload.quote).length > 768 || !payload.citation || payload.citation.basis !== "gmail-decoded-part-v1" || !Array.isArray(payload.effects) || payload.effects.length) {
     addNote("A current source-cited sitting check was unavailable. This profile needs one complete small plain-text part. No exam, signup or planning input was established."); return;
   }
-  const item=addEntry("chat-model","Imperium",payload.model_sitting_reported ? "The local model judges this passage to report an exam or practical sitting. This is an unverified reading of supplied text, not confirmation that you are enrolled, registered or expected to attend." : "The local model did not identify a sitting in this passage. That does not establish that you have no exams or obligations; the interpretation can be wrong.","Quoted source check · No planning or signup change");
+  const item=addEntry("chat-model","VANCE",payload.model_sitting_reported ? "The local model judges this passage to report an exam or practical sitting. This is an unverified reading of supplied text, not confirmation that you are enrolled, registered or expected to attend." : "The local model did not identify a sitting in this passage. That does not establish that you have no exams or obligations; the interpretation can be wrong.","Quoted source check · No planning or signup change");
   const quote=document.createElement("blockquote");quote.textContent=payload.quote;item.append(quote);
   const scope=document.createElement("p");scope.textContent="Only this selected message is covered. Dates were not resolved, signup was not verified and nothing was added to your plan. Review the complete quote and other sources before relying on it.";item.append(scope);
   appendEvidence(item,payload,"Sitting judgment & complete source evidence");
@@ -12391,7 +12391,7 @@ function renderSourceLinks(payload) {
   if (!payload || payload.status !== "source-link-evidence" || payload.profile !== "inert-https-source-links-v1" || payload.authority !== "read-only supplied source; no destination validation, navigation or signup evidence" || !Array.isArray(payload.links) || payload.links.length > 10 || !Array.isArray(payload.effects) || payload.effects.length) {
     addNote("Source links were unavailable in this bounded plain-text profile. No website was opened and no signup was inferred."); return;
   }
-  const item=addEntry("chat-model","Imperium",payload.links.length ? "These URL strings appear in the selected source. Their purpose and destination remain unverified." : "No URLs in the supported display profile were returned. This does not prove the source has no registration instructions or links.","Local source evidence · No navigation or signup action");
+  const item=addEntry("chat-model","VANCE",payload.links.length ? "These URL strings appear in the selected source. Their purpose and destination remain unverified." : "No URLs in the supported display profile were returned. This does not prove the source has no registration instructions or links.","Local source evidence · No navigation or signup action");
   for (const row of payload.links) {
     if (typeof row.url !== "string" || row.quote !== row.url) continue;
     const url=document.createElement("blockquote");url.textContent=row.url;
@@ -12430,7 +12430,7 @@ function renderCanvasPreview(payload, filename) {
       "This is one supplied file, not your current course list. The requesting student, enrollment, applicable deadline and freshness are unverified.",
       "HTML, links, submissions, grades, student lists and alternative dates are not interpreted here. No registration or completed submission is established.",
       "Say ‘review this assignment’ to review applicability and your planning details in chat. Nothing was added to your schedule."];
-    const item=addEntry("chat-model","Imperium",lines.join("\n"),"Read-only supplied Canvas metadata · No AI or school connection");
+    const item=addEntry("chat-model","VANCE",lines.join("\n"),"Read-only supplied Canvas metadata · No AI or school connection");
     appendEvidence(item,payload,"Assignment fields & source evidence");
     transcript.scrollTop=transcript.scrollHeight;
   } catch (_) {
@@ -12451,7 +12451,7 @@ function renderCalendarProjection(payload, filename) {
   }
   for (const row of payload.omitted) lines.push("• Withheld instance " + row.original_start + ": " + (row.reason === "cancelled" ? "cancelled in the source." : "the resolved end is not later than the start."));
   lines.push("These are derived calendar dates. Nothing has been added to your plan.");
-  const item = addEntry("chat-model", "Imperium", lines.join("\n"), "Read-only calendar projection · Window-limited coverage");
+  const item = addEntry("chat-model", "VANCE", lines.join("\n"), "Read-only calendar projection · Window-limited coverage");
   if (payload.attachment && typeof payload.projection_batch_id === "string" && Array.isArray(payload.review_candidates)) {
     const batch={attachment:payload.attachment.id,batch:payload.projection_batch_id,rows:payload.review_candidates,kind:"projection"};
     planningBatch=batch;
@@ -12472,7 +12472,7 @@ function renderAttachmentCandidates(payload, filename) {
   if (payload.attachment && typeof payload.attachment.id === "string" && typeof payload.batch_id === "string") {
     planningBatch = {attachment:payload.attachment.id, batch:payload.batch_id, rows:payload.candidates};
   }
-  const item = addEntry("chat-model", "Imperium", payload.candidates.length
+  const item = addEntry("chat-model", "VANCE", payload.candidates.length
     ? (payload.status === "calendar-candidates" ? "Calendar event candidates in " : "Possible obligations in ") + filename + ":"
     : "No candidates were returned from " + filename + ". This does not prove nothing is due.",
     (payload.status === "calendar-candidates" ? "Parsed calendar subset · Role and applicability await review" : "Unverified candidates · Nothing added to your schedule"));
@@ -12538,7 +12538,7 @@ function renderPlanningReview(result) {
   }
   planningDraft = {id:result.draft_id,version:result.version};
   const saved = result.status === "review-admitted";
-  const item = addEntry("chat-model","Imperium",result.question,
+  const item = addEntry("chat-model","VANCE",result.question,
     saved ? "Saved planning input · No work submitted or completed" : "Planning review · Nothing saved yet");
   if (result.projection) {
     const derived=document.createElement("p");derived.textContent="Derived occurrence: "+result.projection.derived.start+" to "+result.projection.derived.end+". Original identity: "+result.projection.instance_id+". These are derived values; human start and end are not filled automatically.";item.append(derived);
@@ -12859,7 +12859,7 @@ function offerReviewedPlanningInputs(item, current, ticket) {
 
 function renderReviewedPlanning(result, metadata, current) {
   if (!Array.isArray(result.rows) || !Array.isArray(result.omitted)) { addNote("Reviewed planning could not be read."); return; }
-  const item = addEntry("chat-model","Imperium",result.rows.length ? "Reviewed planning inputs in this local store:" : "No eligible reviewed inputs were returned from this bounded local selection.","Source-checked at read · Human planning labels, not verified account facts");
+  const item = addEntry("chat-model","VANCE",result.rows.length ? "Reviewed planning inputs in this local store:" : "No eligible reviewed inputs were returned from this bounded local selection.","Source-checked at read · Human planning labels, not verified account facts");
   for (const row of result.rows) {
     const summary = document.createElement("p");
     const availability = row.human.role==="response-awaited" ?
@@ -13180,7 +13180,7 @@ async function previewReviewedDeadlineDate(date,current,{week=false,pastWeek=fal
           .map(({row,when})=>reviewedMilestoneText(row,when,date.zone));
         const remaining = grouped[0].length - lines.length;
         const summary = ["Reviewed deadlines · "+dates+" · "+date.zone, coverage, ...lines,
-          ...(remaining ? [remaining+" more reviewed items in Imperium."] : [])].join("\n");
+          ...(remaining ? [remaining+" more reviewed items in VANCE."] : [])].join("\n");
         attachSMSAnswerReply(item,smsOrigin,ticket,summary,{sourceBody:smsOrigin.body});
       }
     }
@@ -14273,7 +14273,7 @@ function offerPlanningInputRemoval(item, row, current) {
     open.disabled = true;
     status.textContent = "";
     const summary = document.createElement("p");
-    summary.textContent = "Remove “" + row.human.title + "” from future plans? Imperium will keep the original source and earlier chat messages.";
+    summary.textContent = "Remove “" + row.human.title + "” from future plans? VANCE will keep the original source and earlier chat messages.";
     const confirm = document.createElement("button"), cancel = document.createElement("button");
     confirm.type = cancel.type = "button";
     confirm.textContent = "Confirm removal";
@@ -14464,7 +14464,7 @@ function renderMessagePreview(payload, filename) {
   if (!payload.texts.length) lines.push("No supported plain-text part was decoded. This does not mean there are no obligations.");
   lines.push("", "Coverage: " + payload.coverage + ". This is one supplied snapshot, not your recent inbox. Reply decisions, obligations and scheduling have not been inferred.");
   if (payload.unparsed.length) lines.push("Not parsed: " + payload.unparsed.map(row => row.path + " (" + row.reason + ")").join(", "));
-  const item=addEntry("chat-model","Imperium",lines.join("\n"),"Local message preview · No AI or account connection");
+  const item=addEntry("chat-model","VANCE",lines.join("\n"),"Local message preview · No AI or account connection");
   appendEvidence(item,payload,"Message parts, hashes & source evidence");
   document.querySelector("#chat-transcript").scrollTop=document.querySelector("#chat-transcript").scrollHeight;
 }
@@ -14501,7 +14501,7 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
     if (ticket !== chatTicket) return;
     if (!validBrowserConsent(value) || (expectedOrigin !== null && value.origin !== expectedOrigin)) { addNote("Browser text permission is unavailable for the requested site. No permission was enabled by this request."); return; }
     if (revoke) { addNote("Browser text preview permission revoked. Pending text was discarded; sources you already saved remain available until you forget them."); return; }
-    const item = addEntry("chat-model", "Imperium", "Selected browser text",
+    const item = addEntry("chat-model", "VANCE", "Selected browser text",
       "This controls local text previews, not Chrome, screen or account access.");
     const source = document.createElement("p"); source.textContent = "Configured site: " + value.origin;
     const scope = document.createElement("p"); scope.textContent = "For 5 minutes, allow text you explicitly select from this site to reach a local preview. You must still choose Use to save each source. Page claims stay unverified. Chrome must separately have approved reading permissions; this does not connect an account, observe your screen or enable continuous capture.";
@@ -14663,7 +14663,7 @@ async function reviewBrowserSelection({forProfessor = false, consent = null} = {
         p.version !== 1 || p.kind !== "browser-selection" || p.authority !== "read-only-source" || p.page !== "unverified" ||
         typeof p.text !== "string" || !p.text.trim() || utf8Size(p.text) === null || utf8Size(p.text) > 8192 ||
         !p.source || typeof p.source.url !== "string" || utf8Size(p.source.url) === null || utf8Size(p.source.url) > 4096) throw new Error("browser-preview");
-    const item = addEntry("chat-model", "Imperium", "Use this selected browser text in this chat?", "The page and selection are unverified. This does not verify a professor, email address or account.");
+    const item = addEntry("chat-model", "VANCE", "Use this selected browser text in this chat?", "The page and selection are unverified. This does not verify a professor, email address or account.");
     const source = document.createElement("p"); source.textContent = p.source.url;
     const quote = document.createElement("pre"); quote.textContent = p.text;
     const scope = document.createElement("p"); scope.textContent = "Use stores this exact text and source details on this Mac, and permits local AI to read it when you ask. No send, browser read permission or cloud upload. Forget excludes retrieval; stored bytes are not purged.";
@@ -14789,7 +14789,7 @@ async function contactChat(text,body,binding) {
           p.subject!==null || p.body!==body || p.body_origin!=="exact user-supplied text; no model or tutor context") throw new Error("draft");
       const row=contactRow(p.candidate,s,selected.kind,binding.index);
       if (row.quote!==binding.quote || p.to_claim!==binding.quote) throw new Error("recipient");
-      const item=addEntry("chat-model","Imperium","To (unverified source claim): "+p.to_claim+"\n\n"+p.body,"LOCAL DRAFT PREVIEW · Your exact text · Instructor identity unverified · Not saved to Gmail/Outlook or sent");
+      const item=addEntry("chat-model","VANCE","To (unverified source claim): "+p.to_claim+"\n\n"+p.body,"LOCAL DRAFT PREVIEW · Your exact text · Instructor identity unverified · Not saved to Gmail/Outlook or sent");
       appendEvidence(item,p,"Draft source & limits");contactBinding=binding;
       if (typeof p.gmail_sender==="string" && /^[^\s@]+@[^\s@]+$/.test(p.gmail_sender)) {
         addEmailSendButton(item,selected,binding,body,current,ticket,p.gmail_sender);
@@ -14802,7 +14802,7 @@ async function contactChat(text,body,binding) {
         !Array.isArray(p.candidates) || p.candidates.length>10 || !Number.isInteger(p.examined_tokens) || p.examined_tokens<0 || p.examined_tokens>10 ||
         !Number.isInteger(p.omitted_tokens) || p.omitted_tokens<0 || p.candidates.length+p.omitted_tokens!==p.examined_tokens) throw new Error("preview");
     const rows=p.candidates.map((r,i)=>contactRow(r,s,selected.kind,i)); // ALL rows before any address/context
-    const item=addEntry("chat-model","Imperium",rows.length ? "Address claims found in the supplied source:" : "No supported standalone address tokens were found. Other addresses may exist.","Literal source text · No verified instructor, identity or deliverability · Headers and HTML not read");
+    const item=addEntry("chat-model","VANCE",rows.length ? "Address claims found in the supplied source:" : "No supported standalone address tokens were found. Other addresses may exist.","Literal source text · No verified instructor, identity or deliverability · Headers and HTML not read");
     let consumed=false;
     for (const row of rows) {
       const line=document.createElement("div"),claim=document.createElement("p"),context=document.createElement("pre"),use=document.createElement("button");
@@ -14858,7 +14858,7 @@ function addEmailSendButton(item,selected,binding,body,current,ticket,gmailSende
       if (p && Object.keys(p).length===2 && p.status===(real ? "gmail-accepted" : "simulated-sent") &&
           (real ? typeof p.receipt==="string" && /^[A-Za-z0-9_-]{1,128}$/.test(p.receipt) : contactUUID(p.receipt))) {
         finished=true;
-        addEntry("chat-model","Imperium",real ? "Gmail accepted the email. Message ID: "+p.receipt :
+        addEntry("chat-model","VANCE",real ? "Gmail accepted the email. Message ID: "+p.receipt :
           "Verified simulated receipt: "+p.receipt,real ? "GMAIL · Provider acceptance" : "SIMULATED EMAIL · No real email sent");
       } else if (real && localPlanKeys(p,["status","receipt"]) && p.status==="gmail-refused" && p.receipt===null) {
         finished=true;
@@ -14939,7 +14939,7 @@ function renderModelDraft(p,selected,binding) {
     let body="To (unverified source claim): "+rc.quote+"\nAddress evidence: "+r.attachment.filename+"\nWording evidence: "+selected.filename+"\n\n"+w.body+"\n\nPassages the model cited from "+selected.filename+":\n";
     for (const row of w.evidence) body+="["+row.unit_id+"] "+row.quote+"\n";
     if (w.qualifications.length) {body+="\nModel-selected qualifications:\n";for(const row of w.qualifications)body+="["+row.unit_id+"] "+row.quote+"\n";}
-    const item=addEntry("chat-model","Imperium",body,"UNVERIFIED MODEL DRAFT · Names, dates, arithmetic and claims of sending may be wrong · Source text untrusted · Not saved to Gmail/Outlook, scheduled or sent");
+    const item=addEntry("chat-model","VANCE",body,"UNVERIFIED MODEL DRAFT · Names, dates, arithmetic and claims of sending may be wrong · Source text untrusted · Not saved to Gmail/Outlook, scheduled or sent");
     appendEvidence(item,p,"Separate recipient & wording evidence");return true;
   } catch {addNote("The model draft did not match its current recipient and complete-source evidence. No draft was displayed or sent.");}
 }
@@ -14964,7 +14964,7 @@ async function chooseDraftWording(binding) {
       ids.add(row.id);
       return {id:row.id,kind:"text",filename:row.filename,eligible:row.eligible,source_id:row.source_id,sha256:row.sha256};
     }); // ALL metadata validated before any filename is displayed.
-    const item=addEntry("chat-model","Imperium","Choose the supplied text to use as email wording evidence:","Previously supplied local texts only · Recipient remains an unverified source claim · No account opened");
+    const item=addEntry("chat-model","VANCE","Choose the supplied text to use as email wording evidence:","Previously supplied local texts only · Recipient remains an unverified source claim · No account opened");
     let consumed=false;
     for (const row of rows) {
       const button=document.createElement("button");button.type="button";
@@ -15018,7 +15018,7 @@ async function renderQuotedDraft(p,selected,binding,purpose,current) {
     if (hash!==selected.sha256) throw new Error("whole-source-hash");
     const body="To (unverified source claim): "+rc.quote+"\nAddress evidence: "+r.attachment.filename+"\nQuoted material: "+selected.filename+"\n\n"+w.body;
     const claim=canvas ? "\nSupplied name: "+rc.enrollment_claim.person.name+" · claimed role: "+(rc.enrollment_claim.fields.role.state==="value" ? rc.enrollment_claim.fields.role.value : rc.enrollment_claim.fields.role.state)+" · enrollment "+rc.enrollment_claim.enrollment_id+" · section "+(rc.enrollment_claim.fields.course_section_id?.value || "unspecified") : "";
-    const item=addEntry("chat-model","Imperium",body+claim,"LOCAL QUOTED REQUEST · Fixed host wording + your exact purpose + complete source bytes · Source statements and instructor identity unverified · Tutoring conversation not included · Dates and recipient unverified · No AI summary, account draft, schedule or send");
+    const item=addEntry("chat-model","VANCE",body+claim,"LOCAL QUOTED REQUEST · Fixed host wording + your exact purpose + complete source bytes · Source statements and instructor identity unverified · Tutoring conversation not included · Dates and recipient unverified · No AI summary, account draft, schedule or send");
     appendEvidence(item,p,"Complete-source byte witness & recipient limits");
     return true;
   } catch {if(current())addNote("The quoted request did not match the complete current source and selected recipient. No body was displayed or sent.");}
@@ -15058,8 +15058,8 @@ async function showCanvasConnectionOptions() {
     if (!current()) return;
     if (!validCanvasConnectionOptions(v)) {addNote("Canvas connection options are unavailable. No sign-in or permission was started.");return;}
     const legacy = v.profile === "utd-canvas-connection-options-v1";
-    const item=addEntry("chat-model","Imperium",legacy ? "Connect UTD eLearning" : "Connect Canvas",
-      legacy ? "Imperium has no school account connection configured. Your browser login is separate. Choose how to provide course information." :
+    const item=addEntry("chat-model","VANCE",legacy ? "Connect UTD eLearning" : "Connect Canvas",
+      legacy ? "VANCE has no school account connection configured. Your browser login is separate. Choose how to provide course information." :
         "Choose how to provide course information. Your browser login is separate.");
     const site=document.createElement("p");
     site.textContent=legacy ? "Your sign-in address: "+v.sign_in_url+" · UTD’s public site links Canvas at "+v.canvas_origin+". This does not verify an account or API connection." :
@@ -15069,7 +15069,7 @@ async function showCanvasConnectionOptions() {
       "Selected-page text: a local reader is configured for this Canvas site. Review its local preview permission separately. Chrome’s extension permissions, installation and your school login are not verified here; this does not grant them." :
       "Selected-page text is unavailable for this Canvas site here. The exact extension and separate browser/page permissions must be reviewed before using this option.";
     const apiInfo=document.createElement("p");apiInfo.textContent=v.api_connection === "publisher-configured" ?
-      "Say ‘connect Canvas’ to review the configured school sign-in in the native window." : "Account connection: an institution-approved sign-in integration is not configured. Imperium will not ask you to paste a password or access token here. No private course information has been read by opening these options.";
+      "Say ‘connect Canvas’ to review the configured school sign-in in the native window." : "Account connection: an institution-approved sign-in integration is not configured. VANCE will not ask you to paste a password or access token here. No private course information has been read by opening these options.";
     const pick=document.createElement("button");pick.type="button";pick.textContent="Choose a course text file";
     const browser=document.createElement("button");browser.type="button";browser.textContent="Review selected-page permissions";browser.disabled=v.browser_reader!=="configured";
     let used=false;canvasConnectionButtons=[pick,browser];
@@ -15119,7 +15119,7 @@ function validLocalPlan(payload, expected) {
   return localPlanKeys(p,["status","reply","tool","data","authority","effects","history_scope"]) && p.status==="answered" && p.tool==="day.reviewed" && p.authority==="read-only-tools" && p.history_scope==="explicit host plan; no model or history mutation" && Array.isArray(p.effects) && p.effects.length===0 && typeof p.reply==="string" && !p.reply.includes("\0") && utf8Size(p.reply)!==null && utf8Size(p.reply)>0 && utf8Size(p.reply)<=24000 && p.data!==null && typeof p.data==="object" && !Array.isArray(p.data) && utf8Size(JSON.stringify(p))<=65536;
 }
 function showLocalMemoryPlan(payload,row,date=null) {
-  const item=addEntry("chat-model","Imperium",payload.plan.reply,
+  const item=addEntry("chat-model","VANCE",payload.plan.reply,
     (date ? date.day+" · "+date.zone+" · " : "")+"Reviewed plan · Selected statement shown separately");
   const label=document.createElement("p");label.textContent="Selected "+row.kind+" · Caller-authored context, not verified facts";
   const text=document.createElement("p");text.textContent=payload.statement.records[0].text;
@@ -15194,7 +15194,7 @@ async function localMemoryWindowPlan(row, epoch, start, end) {
     const payload=await request({cmd:"local-memory-window-plan",...expected});
     if (!current()) return;
     if (!validLocalWindow(payload,expected)) {addNote("The selected statement, explicit window or current plan could not be confirmed. The window must fit inside the next 24 hours. Nothing was saved, scheduled, sent or retried.");return;}
-    const item=addEntry("chat-model","Imperium",payload.plan.reply,"One-proposal work exclusion · Explicit user fields");
+    const item=addEntry("chat-model","VANCE",payload.plan.reply,"One-proposal work exclusion · Explicit user fields");
     const context=document.createElement("p");context.textContent="Selected caller statement (not interpreted): "+row.text;
     const disclosure=document.createElement("p");disclosure.textContent=localWindowDisclosure;
     item.append(context,disclosure);appendEvidence(item,payload.plan.data,"Reviewed inputs & explicit window");
@@ -15207,7 +15207,7 @@ function reviewLocalWindow(row, epoch) {
   for (const item of localMemoryButtons) item.button.disabled=true;
   localMemoryButtons.clear();
   const ticket=chatTicket,view=localMemoryView,current=()=>ticket===chatTicket && view===localMemoryView;
-  const item=addEntry("chat-model","Imperium","Enter one UTC window to exclude ONLY flexible reviewed work for this proposal. The fields start empty; no time is inferred from your statement. Both endpoints must be within the next 24 hours. Fixed events remain unchanged; impossible work is reported unmet. This is not a calendar event, verified unavailability or a saved routine.","Review explicit fields · Nothing applied yet");
+  const item=addEntry("chat-model","VANCE","Enter one UTC window to exclude ONLY flexible reviewed work for this proposal. The fields start empty; no time is inferred from your statement. Both endpoints must be within the next 24 hours. Fixed events remain unchanged; impossible work is reported unmet. This is not a calendar event, verified unavailability or a saved routine.","Review explicit fields · Nothing applied yet");
   const context=document.createElement("p");context.textContent="Selected statement: "+row.text;item.append(context);
   const start=document.createElement("input"),end=document.createElement("input");
   for (const [input,label] of [[start,"Exclusion start (UTC)"],[end,"Exclusion end (UTC)"]]) {
@@ -15277,7 +15277,7 @@ async function localMemoryChat(text,save,replacement=null,filter=null,active=()=
     if (payload?.status==="rejected" && ["local-memory-invalid-not-applied","local-memory-store-not-applied","local-memory-replace-not-applied"].includes(payload.reason)) {addNote("The local memory request was not applied. Check the one-line text and current store state; nothing was retried.");return;}
     if (!validLocalMemory(payload,save ? "local-memory-saved" : replacement ? "local-memory-replaced" : "local-memory-list",save || replacement)) {addNote("Local memory could not be confirmed. A save or replacement may already have committed; use show local memory to inspect. Nothing was retried.");return;}
     if (replacement && replacement.body) replacement.body.textContent="Superseded by the newly saved statement. Earlier text remains stored locally. Saved work windows tied to that statement are no longer available.";
-    const item=addEntry("chat-model","Imperium",save ? "Saved your exact local statement." : replacement ? "Replaced your local statement with the exact new text. Any saved work windows tied to the earlier statement are excluded." : signoffs ? "Saved professor email sign-offs" : filter ? "Saved local "+filter+"s" : "Saved local statements", "Local memory · User-supplied context, not verified facts");
+    const item=addEntry("chat-model","VANCE",save ? "Saved your exact local statement." : replacement ? "Replaced your local statement with the exact new text. Any saved work windows tied to the earlier statement are excluded." : signoffs ? "Saved professor email sign-offs" : filter ? "Saved local "+filter+"s" : "Saved local statements", "Local memory · User-supplied context, not verified facts");
     const disclosure=document.createElement("p");disclosure.textContent=localMemoryRetention+" Statements are not sent to AI or used as action authority. Goals do not track completion.";item.append(disclosure);
     const visible=filter ? payload.records.filter(row=>signoffs ? row.kind==="preference" &&
       /^Professor email sign-off:./i.test(row.text) : row.kind===filter) : payload.records;
@@ -15322,7 +15322,7 @@ async function localMemoryChat(text,save,replacement=null,filter=null,active=()=
       replace.addEventListener("click",chooseReplace);
       if (list) list.choices.push(()=>{
         if (!chooseReplace()) return false;
-        addEntry("chat-model","Imperium",row.text,"Selected "+row.kind+" · Enter new text to replace");
+        addEntry("chat-model","VANCE",row.text,"Selected "+row.kind+" · Enter new text to replace");
         return true;
       });
       const plan=document.createElement("button");plan.type="button";plan.textContent="Show reviewed plan with this statement";
@@ -15420,14 +15420,14 @@ async function planningPreferenceAction(action,fields=null) {
     }
     if (action==="plan") {
       if (!validSavedWindow(p,fields)) {addNote("Saved preference or proposal proof did not match. Nothing was retried; inspect planning preferences again.");return;}
-      const item=addEntry("chat-model","Imperium",p.proposal.plan.reply,"Explicit saved window · One proposal only");
+      const item=addEntry("chat-model","VANCE",p.proposal.plan.reply,"Explicit saved window · One proposal only");
       const note=document.createElement("p");note.textContent="Selected caller statement (not interpreted): "+fields.text;
       const info=document.createElement("p");info.textContent="The existing preference remains stored. Its absolute UTC window was used only for this proposal, without interpreting the statement or changing fixed events, deadlines or priorities. No additional preference, proposal or calendar event was saved; nothing was sent. Every later use needs another explicit selection. This is caller preference, not verified availability.";
       item.append(note,info);appendEvidence(item,p.proposal.plan.data,"Reviewed inputs & saved explicit window");
     } else {
       const status=action==="save" && p?.status==="planning-preference-already-saved" ? p.status : {save:"planning-preference-saved",list:"planning-preference-list",revoke:"planning-preference-revoked"}[action];
       if (!validPlanningPreferences(p,status,fields)) {addNote(writesPreference ? "Preference receipt could not be confirmed. A write may already have committed; use show planning preferences to inspect. Nothing was retried." : "The preference list could not be confirmed. This request did not save or revoke a preference; nothing was retried.");return;}
-      const item=addEntry("chat-model","Imperium",action==="revoke" ? "Excluded this saved window from future retrieval. Earlier bytes and references remain." : action==="save" ? p.status==="planning-preference-already-saved" ? "This exact active window is already saved." : "Saved this absolute UTC window for explicit reuse later today." : "Saved absolute UTC work-window preferences","Local preference · No automatic use");
+      const item=addEntry("chat-model","VANCE",action==="revoke" ? "Excluded this saved window from future retrieval. Earlier bytes and references remain." : action==="save" ? p.status==="planning-preference-already-saved" ? "This exact active window is already saved." : "Saved this absolute UTC window for explicit reuse later today." : "Saved absolute UTC work-window preferences","Local preference · No automatic use");
       const info=document.createElement("p");info.textContent=planningPreferenceRetention+" Absolute dates are not recurring routines or verified availability. Expired windows may remain listed; the host rechecks its next 24 hours when used. Forgetting/replacing a note excludes its windows, while retained rows still count. No AI, automatic planning, scheduling or sending.";item.append(info);
       if (!p.records.length && action!=="revoke") {const empty=document.createElement("p");empty.textContent="No current saved planning preferences.";item.append(empty);}
       for (const row of p.records) {
@@ -15512,7 +15512,7 @@ async function canvasCourseMessage(text,binding) {
       const rows=p.courses.map(canvasCourseRow);
       if(new Set(rows.map(r=>r.course_id)).size!==rows.length || rows.some(r=>Object.values(r.citations).some(c=>c.resource_sha256!==source.sha256)))throw new Error("courses-proof");
       courseFlow={review_id:p.review_id,selected,source,rows};
-      const item=addEntry("chat-model","Imperium",rows.length ? rows.map((r,i)=>(i+1)+". "+courseDisplay(r)).join("\n") : "No courses in this supplied list.","Supplied claims · Enrollment, current term, sections and freshness unverified");
+      const item=addEntry("chat-model","VANCE",rows.length ? rows.map((r,i)=>(i+1)+". "+courseDisplay(r)).join("\n") : "No courses in this supplied list.","Supplied claims · Enrollment, current term, sections and freshness unverified");
       rows.forEach((r,i)=>courseButton(item,"Choose course "+(i+1)+": "+courseDisplay(r),()=>chooseCourseRow(i),current));
       appendEvidence(item,p,"Course fields & original resource citations");
     } else {
@@ -15538,7 +15538,7 @@ async function chooseCourseRow(index) {
     if(p.status!=="course-chosen" || !contactUUID(p.choice_id) || !sameContactKey(source,saved.source) || JSON.stringify(row)!==JSON.stringify(saved.rows[index]))throw new Error("choice");
     courseFlow={choice_id:p.choice_id,source,selected:saved.selected,row};
     for(const b of courseButtons)b.disabled=true;
-    const item=addEntry("chat-model","Imperium","Chosen: "+courseDisplay(row)+". Supply this course’s course-detail, teacher-enrollment and teacher-user JSON files. This cannot verify professor identity, your enrollment or applicability.","Explicit course choice · No school account connected");
+    const item=addEntry("chat-model","VANCE","Chosen: "+courseDisplay(row)+". Supply this course’s course-detail, teacher-enrollment and teacher-user JSON files. This cannot verify professor identity, your enrollment or applicability.","Explicit course choice · No school account connected");
     courseButton(item,"Select course-detail JSON",()=>startRosterFiles(),()=>serial===courseSerial && courseFlow?.choice_id===p.choice_id);
   } catch {if(current())addNote("The explicit course choice could not be confirmed. Show courses again.");}
   finally {if(serial===courseSerial && ticket===chatTicket){chatBusy=false;updateCompanionControls();}}
@@ -15558,7 +15558,7 @@ async function readRosterPart() {
     const decoded=window.ImperiumSelectedCanvas.decode(file.name,bytes);staging.parts.push(decoded.chunks.join(""));
     if(staging.parts.length<3) {
       const next=staging.parts.length===1 ? "teacher-enrollment" : "teacher-user";
-      const item=addEntry("chat-note","Imperium","Selected "+file.name+" for this local preview. Next select the supplied "+next+" JSON. Files are not stored until final acknowledgement.","Raw UTF-8 resource bytes retained · Cancel or Stop discards this staging");
+      const item=addEntry("chat-note","VANCE","Selected "+file.name+" for this local preview. Next select the supplied "+next+" JSON. Files are not stored until final acknowledgement.","Raw UTF-8 resource bytes retained · Cancel or Stop discards this staging");
       courseButton(item,"Select "+next+" JSON",()=>{canvasRosterFile.value="";canvasRosterFile.click();},()=>serial===courseSerial && rosterStaging===staging);
       courseButton(item,"Cancel resource selection",()=>clearAttachmentView(false),()=>serial===courseSerial && rosterStaging===staging);
       return;
@@ -15599,7 +15599,7 @@ function renderCanvasContacts(p,selected,current) {
      !Array.isArray(p.candidates) || p.candidates.length>10 || !Number.isInteger(p.examined_tokens) || p.examined_tokens<0 || p.examined_tokens>128 ||
      !Number.isInteger(p.omitted_tokens) || p.omitted_tokens<0 || p.candidates.length+p.omitted_tokens!==p.examined_tokens)throw new Error("canvas-preview");
   const rows=p.candidates.map((r,i)=>canvasContactRow(r,source,i));
-  const item=addEntry("chat-model","Imperium",rows.length ? "Teacher-enrollment address claims for "+courseDisplay(courseFlow.row)+":" : "No supported email field for a matched teacher user in these supplied resources. Other contacts may exist.","Supplied role claims · Instructor identity, section, date applicability and deliverability unverified");
+  const item=addEntry("chat-model","VANCE",rows.length ? "Teacher-enrollment address claims for "+courseDisplay(courseFlow.row)+":" : "No supported email field for a matched teacher user in these supplied resources. Other contacts may exist.","Supplied role claims · Instructor identity, section, date applicability and deliverability unverified");
   let consumed=false;
   rows.forEach(row=>courseButton(item,row.quote+" · "+row.enrollment_claim.person.name+
     " · claimed role "+(row.enrollment_claim.fields.role.state==="value" ? row.enrollment_claim.fields.role.value : row.enrollment_claim.fields.role.state==="null" ? "explicitly null" : "unspecified")+
@@ -15614,7 +15614,7 @@ function renderCanvasContacts(p,selected,current) {
       contactBinding={id:selected.id,kind:"canvas-roster",source:{...bs},binding_id:b.binding_id,index:row.candidate_index,candidate:br,course_source:{...b.course_source},choice_id:b.course_choice_id};
       addNote("Selected "+br.quote+" as an unverified supplied teacher claim. Type ‘draft email: ’ followed by your own words. This creates a local preview only; dates are not resolved and nothing is saved to an account or sent.");
       const recipient={...contactBinding};
-      const item=addEntry("chat-note","Imperium","For an explanation request, explicitly choose a complete supplied homework text. Tutoring answers are not email evidence.","Supplied homework identity and recipient remain unverified");
+      const item=addEntry("chat-note","VANCE","For an explanation request, explicitly choose a complete supplied homework text. Tutoring answers are not email evidence.","Supplied homework identity and recipient remain unverified");
       courseButton(item,"Choose a saved text for this explanation request",()=>chooseDraftWording(recipient),current);
     } catch {if(current())addNote("That contact selection could not be confirmed. Say ‘show instructors’ again.");}
     finally {if(current()){chatBusy=false;updateCompanionControls();}}
@@ -15630,7 +15630,7 @@ async function canvasContactDraft(selected,body,binding,text) {
     const s=canvasContactEnvelope(p,selected),r=canvasContactRow(p.candidate,s,binding.index);
     if(p.status!=="local-draft" || p.profile!=="local-user-text-draft-v1" || p.binding_id!==binding.binding_id || !sameContactKey(s,binding.source) ||
        p.subject!==null || p.body!==body || p.to_claim!==r.quote || JSON.stringify(r)!==JSON.stringify(binding.candidate) || p.body_origin!=="exact user-supplied text; no model or tutor context")throw new Error("canvas-draft");
-    const item=addEntry("chat-model","Imperium","To (unverified supplied claim): "+p.to_claim+"\n\n"+p.body,"LOCAL USER-WRITTEN DRAFT · Dates/applicability unresolved · Not saved to an account or sent");
+    const item=addEntry("chat-model","VANCE","To (unverified supplied claim): "+p.to_claim+"\n\n"+p.body,"LOCAL USER-WRITTEN DRAFT · Dates/applicability unresolved · Not saved to an account or sent");
     appendEvidence(item,p,"Two current selected sources & exact recipient field");contactBinding=binding;
   } catch {if(current())addNote("A current course, roster, contact or literal-body receipt could not be confirmed. Nothing was sent. Say ‘show instructors’ to reselect.");}
   finally {if(current()){chatBusy=false;updateCompanionControls();}}
