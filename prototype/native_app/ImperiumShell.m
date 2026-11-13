@@ -4815,6 +4815,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self settleIndependentAccountStatus:@"Google Workspace status checked." result:view];
             return;
         }
+        NSNumber *reviewedOwner = self.canvasOwner;
         BOOL readCalendar = [self.workspaceAction isEqual:@"read-calendar"];
         if (readCalendar || [self.workspaceAction isEqual:@"preview-inbox"]) {
             NSString *purpose = readCalendar ? @"calendar-read" : @"gmail-inbox";
@@ -4851,6 +4852,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 owner.canvasSheet = nil;
                 if (response != NSAlertFirstButtonReturn) {
                     [owner canvasSettled:readCalendar ? @"Calendar review canceled." : @"Gmail preview canceled."];return;
+                }
+                if (![reviewedOwner isEqual:owner.canvasOwner]) {
+                    [owner canvasSettled:@"The Google Workspace session changed. Review the request again."];
+                    return;
                 }
                 owner.workspaceGeneration = result[@"generation"];
                 owner.workspaceReadEmail = email;
@@ -4891,6 +4896,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             owner.canvasSheet = nil;
             if (response != NSAlertFirstButtonReturn) {
                 [owner canvasSettled:@"Workspace review canceled."];return;
+            }
+            if (![reviewedOwner isEqual:owner.canvasOwner]) {
+                [owner canvasSettled:@"The Google Workspace session changed. Review the request again."];
+                return;
             }
             owner.workspaceGeneration = result[@"generation"];
             owner.workspacePurposes = result[@"requested_purposes"];
