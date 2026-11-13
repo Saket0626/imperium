@@ -441,6 +441,25 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['connect', 'status', 'status'])
         self.assertEqual(result['status'], 'Connected as workspace@example.test · Gmail inbox previews')
 
+    def test_workspace_guidance_links_to_combined_setup_without_connecting(self):
+        result = self.run_script(r"""
+ const calls=[], routes=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){calls.push(request);}}}},
+                    "canvas google-workspace");
+ const need=p.get("setup-need"), target=p.get("setup-workspace-status");
+ target.focus=()=>routes.push(need.value);
+ const guidance=p.get("setup-need-guidance");
+ for(const purpose of ["professor","day","inbox"]){
+   need.value=purpose;
+   need.listeners.change();
+   const link=guidance.children.find(child=>child.textContent==="Go to Google Workspace setup");
+   link.listeners.click();
+ }
+ process.stdout.write(JSON.stringify({routes,calls}));
+""")
+        self.assertEqual(result['routes'], ['professor', 'day', 'inbox'])
+        self.assertEqual(result['calls'], [])
+
     def test_workspace_setup_reports_partial_grants(self):
         result = self.run_script(r"""
  const calls=[];

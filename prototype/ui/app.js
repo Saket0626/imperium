@@ -1383,24 +1383,28 @@ setupNeeds.hidden = !hasNativeAccountSetup || !(canSetUpCanvas || canSetUpGoogle
 if (!setupNeeds.hidden) {
   const need = document.querySelector("#setup-need");
   const guidance = document.querySelector("#setup-need-guidance");
+  const workspaceChoice = name => [true, "#setup-workspace-status", name, "Go to Google Workspace setup"];
   const tasks = new Map([
     ["professor", {
       description: "Canvas helps find your course and instructor. Gmail sending uses the sender you connect, and you approve the exact email.",
       choices: [
         [canSetUpCanvas, "#setup-canvas", "Canvas", "Go to Canvas setup"],
-        [canSetUpGmail, "#setup-gmail", "Gmail sending", "Go to Gmail sending setup"],
+        canSetUpWorkspace ? workspaceChoice("Gmail sending") :
+          [canSetUpGmail, "#setup-gmail", "Gmail sending", "Go to Gmail sending setup"],
       ],
     }],
     ["day", {
       description: "Google Calendar supplies availability from your primary calendar. Canvas supplies reviewed course deadlines.",
       choices: [
-        [canSetUpGoogleCalendar, "#calendar-connect", "Google Calendar", "Go to Google Calendar setup"],
+        canSetUpWorkspace ? workspaceChoice("Google Calendar") :
+          [canSetUpGoogleCalendar, "#calendar-connect", "Google Calendar", "Go to Google Calendar setup"],
         [canSetUpCanvas, "#setup-canvas", "Canvas", "Go to Canvas setup"],
       ],
     }],
     ["inbox", {
       description: "Gmail inbox access previews sender and subject headers. Its permission is separate from Gmail sending.",
-      choices: [[canSetUpGmailInbox, "#inbox-connect", "Gmail inbox", "Go to Gmail inbox setup"]],
+      choices: [canSetUpWorkspace ? workspaceChoice("Gmail inbox") :
+        [canSetUpGmailInbox, "#inbox-connect", "Gmail inbox", "Go to Gmail inbox setup"]],
     }],
     ["sms", {
       description: "Verify your phone, then text requests to Imperium and review them in the SMS inbox. You approve each reply.",
