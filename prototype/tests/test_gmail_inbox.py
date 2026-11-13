@@ -168,6 +168,22 @@ class InboxControlTests(unittest.TestCase):
                     with self.assertRaises(CanvasControlFault):
                         client.request(operation, generation=generation, human_confirmed=True)
                     self.assertEqual(len(self.calls), after)
+                    if scope == METADATA_SCOPE:
+                        disconnected = client.request('workspace-status')
+                        self.google.identity.update(email='replacement@example.test', sub='replacement-subject')
+                        replacement = client.request('workspace-begin', generation=disconnected['generation'],
+                                                     human_confirmed=True)
+                        query = parse_qs(urlsplit(replacement['authorization_url']).query)
+                        auth.complete(query['redirect_uri'][0] + '?' + urlencode(
+                            dict(state=query['state'][0], code='synthetic')),
+                            generation=replacement['generation'])
+                        self.assertEqual(client.request('workspace-status')['email'], 'replacement@example.test')
+                        with self.assertRaises(CanvasControlFault):
+                            client.request(operation, generation=generation, human_confirmed=True)
+                        self.assertEqual(len(self.calls), after)
+                        self.continue_read = None
+                        client.request(operation, generation=replacement['generation'], human_confirmed=True)
+                        self.assertEqual(len(self.calls), after + 2)
                 finally:
                     client.close()
                     service.close()
