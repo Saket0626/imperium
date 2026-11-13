@@ -70,6 +70,13 @@ class InstitutionLaunchTests(unittest.TestCase):
     def test_workspace_and_discord_remain_available_across_school_selection(self):
         from unittest.mock import patch
 
+        catalog = json.loads(self.catalog)
+        catalog['institutions'][1]['publisher']['scopes'].extend([
+            'url:GET|/api/v1/courses/:id',
+            'url:GET|/api/v1/courses/:course_id/enrollments',
+            'url:GET|/api/v1/courses/:course_id/users',
+        ])
+        self.catalog = json.dumps(catalog).encode()
         app = '123456789012345678'
         runtime = self.runtime(
             workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
@@ -92,6 +99,9 @@ class InstitutionLaunchTests(unittest.TestCase):
                 accounts = (b'canvas ' if school else b'') + b'google-workspace workspace-gmail-inbox'
                 self.assertTrue(b'name="imperium-setup-accounts" content="' + accounts + b'"' in page)
                 self.assertIn(b'name="imperium-discord-oauth" content="available"', page)
+                instructor = b'available' if school == 'south' else b''
+                self.assertTrue(b'name="imperium-canvas-instructor" content="' + instructor + b'"' in page)
+
                 self.assertEqual(runtime.canvas_auth_request('workspace-status')['requested_purposes'],
                                  ['gmail-inbox'])
                 if school:
