@@ -4820,6 +4820,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         BOOL readCalendar = [self.workspaceAction isEqual:@"read-calendar"];
         if (readCalendar || [self.workspaceAction isEqual:@"preview-inbox"]) {
             NSString *purpose = readCalendar ? @"calendar-read" : @"gmail-inbox";
+            if (![result[@"requested_purposes"] containsObject:purpose]) {
+                [self canvasSettled:readCalendar ? @"This Workspace build does not include Calendar access." :
+                                                    @"This Workspace build does not include Gmail inbox access."];
+                return;
+            }
             if (![phase isEqual:@"connected"] || ![result[@"granted_purposes"] containsObject:purpose]) {
                 [self canvasSettled:readCalendar ?
                     @"Connect Google Workspace and grant Calendar access to read events." :
