@@ -555,6 +555,17 @@ class ReleaseTests(unittest.TestCase):
                 payload = dict(access_token=code, scope=' '.join(scopes), expires_in=600, token_type='Bearer')
             elif host == 'openidconnect.googleapis.com' and method == 'GET' and path == '/v1/userinfo':
                 payload = dict(sub='fixture-subject', email='reader@example.test', email_verified=True)
+            elif (host == 'gmail.googleapis.com' and method == 'GET'
+                    and headers.get('Authorization') in ('Bearer partial-fixture', 'Bearer full-fixture')):
+                route = urlsplit(path)
+                if route.path == '/gmail/v1/users/me/messages':
+                    payload = dict(messages=[dict(id='fixture-header')])
+                elif route.path == '/gmail/v1/users/me/messages/fixture-header':
+                    payload = dict(id='fixture-header', internalDate='1900000000000', labelIds=['INBOX'],
+                                   payload=dict(headers=[dict(name='Subject', value='Synthetic subject')],
+                                                body=dict(data='excluded-body')))
+                else:
+                    raise ValueError('Unexpected synthetic inbox route')
             elif (host == 'www.googleapis.com' and method == 'GET'
                     and path.startswith('/calendar/v3/calendars/primary/events?')
                     and headers.get('Authorization') == 'Bearer full-fixture'):
@@ -807,7 +818,20 @@ class ReleaseTests(unittest.TestCase):
                     read = auth(34, 'workspace-calendar-read', generation=current['generation'], **window)
                     self.assertTrue(read['ok'], read)
                     self.assertTrue(read['result']['usable_complete'])
-                    next_id = 35
+                    refused = auth(35, 'workspace-inbox-read-headers',
+                                   generation=partial['generation'], human_confirmed=True)
+                    self.assertFalse(refused['ok'], refused)
+                    self.assertIsNone(refused['result'])
+                    with self.assertRaises(ValueError):
+                        canvas_request(dict(id=36, command='canvas-auth', op='workspace-inbox-read-headers',
+                                            profile='owned-canvas-auth-request-v1', owner_generation=owner,
+                                            generation=current['generation'], human_confirmed=False))
+                    inbox = auth(37, 'workspace-inbox-read-headers',
+                                 generation=current['generation'], human_confirmed=True)
+                    self.assertTrue(inbox['ok'], inbox)
+                    self.assertEqual(inbox['result']['rows'][0]['subject_header'], 'Synthetic subject')
+                    self.assertNotIn('excluded-body', repr(inbox))
+                    next_id = 38
                 self.assertEqual(send({'id': next_id, 'command': 'stop'})['status']['phase'], 'stopped')
                 controller.stdin.close()
                 self.assertEqual(controller.wait(timeout=10), 0)
