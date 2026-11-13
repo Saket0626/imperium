@@ -1200,6 +1200,7 @@ if (canSetUpDiscord) {
   const check = document.querySelector("#setup-discord-check");
   const cancel = document.querySelector("#setup-discord-cancel");
   const install = document.querySelector("#setup-discord-install");
+  const canVerifyInstallation = document.querySelector('meta[name="imperium-discord-signed-installation"]')?.content === "available";
   const feedback = document.querySelector("#setup-discord-status");
   let pendingGeneration = null;
   let activeRequest = null;
@@ -1246,7 +1247,7 @@ if (canSetUpDiscord) {
         return;
       }
       check.hidden = cancel.hidden = pendingGeneration === null;
-      install.hidden = pendingGeneration !== null;
+      install.hidden = !canVerifyInstallation || pendingGeneration !== null;
       if (result?.phase === "installation-verified") {
         feedback.textContent = "Discord installation verified for this setup.";
       } else if (result?.phase === "awaiting-installation") {
@@ -1280,8 +1281,8 @@ if (canSetUpDiscord) {
     }
   }
   button.addEventListener("click", () => discordSetup("begin"));
-  install.hidden = false;
-  install.addEventListener("click", () => discordSetup("begin", true));
+  install.hidden = !canVerifyInstallation;
+  if (canVerifyInstallation) install.addEventListener("click", () => discordSetup("begin", true));
   const checkAction = () => installation ? "install-check" : installationRequested ? "install-begin" : "check";
   check.addEventListener("click", () => discordSetup(checkAction()));
   cancel.addEventListener("click", () => discordSetup("cancel"));

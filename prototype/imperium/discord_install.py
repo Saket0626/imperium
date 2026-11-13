@@ -37,7 +37,8 @@ def user_install_url(application_id):
 
 def review_discord_publisher(value, application_id):
     """Validate the public publisher settings embedded in a release."""
-    if (type(value) is not dict or set(value) != {'origin', 'callback_path'}
+    if (type(value) is not dict or set(value) not in ({'origin', 'callback_path'}, {'origin', 'callback_path', 'signed_installation'})
+            or ('signed_installation' in value and value['signed_installation'] is not True)
             or not _snowflake(application_id) or type(value['origin']) is not str
             or type(value['callback_path']) is not str):
         raise ValueError('Discord publisher configuration')
@@ -49,7 +50,7 @@ def review_discord_publisher(value, application_id):
     parsed = urlsplit(origin)
     if parsed.port == 0 or not parsed.hostname:
         raise ValueError('Discord publisher destination')
-    return dict(origin=origin, callback_path=path)
+    return dict(value)
 
 
 def ed25519_verifier(public_key, *, openssl):

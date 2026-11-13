@@ -13,7 +13,7 @@ class RoutingBoundaryTests(unittest.TestCase):
             'window:{addEventListener(name, callback){if(name==="focus")this.onFocus=callback;},dispatchEvent(){}}',
         ).replace(
             "if(s.includes('imperium-setup-accounts'))",
-            "if(s.includes('imperium-canvas-instructor'))return {content:setupAccounts.includes('canvas-instructor-test')?'available':''};if(s.includes('imperium-discord-oauth'))return {content:setupAccounts.includes('discord-test')?'available':''};if(s.includes('imperium-browser-text') && setupAccounts.includes('browser-test'))return {content:'available'};if(s.includes('imperium-setup-accounts'))",
+            "if(s.includes('imperium-canvas-instructor'))return {content:setupAccounts.includes('canvas-instructor-test')?'available':''};if(s.includes('imperium-discord-signed-installation'))return {content:setupAccounts.includes('discord-signed-test')?'available':''};if(s.includes('imperium-discord-oauth'))return {content:setupAccounts.includes('discord-test')?'available':''};if(s.includes('imperium-browser-text') && setupAccounts.includes('browser-test'))return {content:'available'};if(s.includes('imperium-setup-accounts'))",
         )
         script=prefix+'\n(async()=>{'+scenario+"\n})().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});"
         result=subprocess.run(['node','-e',script,str(Path(__file__).resolve().parents[1]/'ui/app.js')],capture_output=True,text=True,timeout=10)
@@ -340,6 +340,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    browserButtonHidden:browser.get("setup-discord-connect").hidden === true,
    browserScopeHidden:browser.get("setup-discord-scope").hidden === true,
    configuredScopeVisible:configured.get("setup-discord-scope").hidden === false,
+   oauthOnlyInstallHidden:configured.get("setup-discord-install").hidden === true,
    unavailable:unavailable.get("setup-account-scope").textContent,
  }));
 """)
@@ -348,6 +349,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['browserButtonHidden'])
         self.assertTrue(result['browserScopeHidden'])
         self.assertTrue(result['configuredScopeVisible'])
+        self.assertTrue(result['oauthOnlyInstallHidden'])
 
     def test_discord_only_setup_guidance_focuses_connect_without_authorizing(self):
         result = self.run_script(r"""
@@ -519,7 +521,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    if(action==="install-begin") return calls.length===2 ?
      {phase:"awaiting-installation",setup_code:code} : proof.promise;
    return {phase:"installation-verified"};
- }}}},"discord-test");
+ }}}},"discord-test discord-signed-test");
  const status=p.get("setup-discord-status");
  await p.get("setup-discord-install").listeners.click();
  await p.get("setup-discord-check").listeners.click();

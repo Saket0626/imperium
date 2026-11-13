@@ -546,6 +546,9 @@ class ImperiumHandler(BaseHTTPRequestHandler):
             payload = payload.replace(b"__IMPERIUM_DISCORD_OAUTH_HIDDEN__", b"" if oauth else b"hidden", 1)
             payload = payload.replace(b"__IMPERIUM_DISCORD_LEGACY_HIDDEN__", b"hidden" if oauth else b"", 1)
             payload = payload.replace(b"__IMPERIUM_DISCORD_OAUTH__", b"available" if oauth else b"", 1)
+            signed_installation = oauth and getattr(self.server, "discord_signed_installation", False)
+            payload = payload.replace(b"__IMPERIUM_DISCORD_SIGNED_INSTALLATION__",
+                                      b"available" if signed_installation else b"", 1)
             browser_preview = isinstance(self.server.browser_selections, ScopedBrowserSelection)
             payload = payload.replace(b"__IMPERIUM_BROWSER_TEXT__", b"available" if browser_preview else b"", 1)
             publisher = getattr(self.server, "canvas_publisher_client", None)

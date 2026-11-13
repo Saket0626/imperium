@@ -652,6 +652,8 @@ class OwnedRuntime:
                     raise
                 return {'phase': 'awaiting-consent', 'authorization_url': started['authorization_url']}
             if operation in ('discord-install-begin', 'discord-install-check'):
+                if publisher.get('signed_installation') is not True:
+                    raise ValueError('Discord installation verification is unconfigured')
                 return self._discord_install_request(operation, generation, origin, app)
             if operation != 'discord-check':
                 raise ValueError('Discord setup operation')

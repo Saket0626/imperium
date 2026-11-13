@@ -116,6 +116,8 @@ class ReleaseTests(unittest.TestCase):
         runtime = OwnedRuntime(self.release, digest, self.root/'state')
         self.addCleanup(runtime.close)
         runtime.start()
+        with self.assertRaisesRegex(ValueError, 'verification is unconfigured'):
+            runtime.discord_setup_request('discord-install-begin')
         receipt = 'r' * 43
         with patch('imperium.discord_install.begin_publisher_setup',
                    return_value={'receipt': receipt, 'authorization_url': 'https://discord.com/fixture'}) as begin:
@@ -163,13 +165,21 @@ class ReleaseTests(unittest.TestCase):
 
         app, user = '123456789012345678', '123456789012345679'
         origin = 'https://publisher.example.test'
-        publisher = dict(origin=origin, callback_path='/discord/callback')
+        publisher = dict(origin=origin, callback_path='/discord/callback', signed_installation=True)
         source_release.build_source_release(self.release, self.config, ORIGIN, self.key,
                                             discord_application_id=app, discord_oauth_publisher=publisher)
         digest = hashlib.sha256((self.release/'release.json').read_bytes()).hexdigest()
         runtime = OwnedRuntime(self.release, digest, self.root/'state')
         self.addCleanup(runtime.close)
         runtime.start()
+        from contextlib import closing
+        from urllib.parse import urlsplit
+
+        target = urlsplit(runtime.status()['url'])
+        with closing(http.client.HTTPConnection(target.hostname, target.port, timeout=3)) as connection:
+            connection.request('GET', '/')
+            page = connection.getresponse().read()
+        self.assertIn(b'name="imperium-discord-signed-installation" content="available"', page)
         oauth_receipt, install_receipt, code = 'o' * 43, 'r' * 43, 'c' * 24
 
         def request(operation):
