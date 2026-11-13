@@ -696,7 +696,19 @@ class DiscordOAuthTests(unittest.TestCase):
                             response.read()
                         finally:
                             browser.close()
+                        replaced = runtime.discord_setup_request('discord-begin')
                         declined = runtime.discord_setup_request('discord-begin')
+                        retired_state = parse_qs(urlsplit(replaced['authorization_url']).query)['state'][0]
+                        retired_query = urlencode(dict(state=retired_state, iss='https://discord.com',
+                                                       code='synthetic-code'))
+                        browser = connect('127.0.0.1', server.server_port, timeout=3)
+                        try:
+                            browser.request('GET', path + '?' + retired_query)
+                            response = browser.getresponse()
+                            self.assertEqual(response.status, 404)
+                            response.read()
+                        finally:
+                            browser.close()
                         state = parse_qs(urlsplit(declined['authorization_url']).query)['state'][0]
                         query = urlencode(dict(state=state, iss='https://discord.com', error='access_denied',
                                                error_description='private fixture'))
