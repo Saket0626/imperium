@@ -964,6 +964,28 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['connect', 'status'])
         self.assertIn('Connected as reader@example.test', result['text'])
 
+    def test_workspace_reopen_blocks_old_preview_while_discord_check_runs(self):
+        result = self.run_script(r"""
+ const checking=deferred(), calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   if(q.discord_action==="begin") return {phase:"awaiting-consent"};
+   if(q.discord_action==="check") return checking.promise;
+   calls.push(q.workspace_action);
+   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"discord-test google-workspace workspace-gmail-inbox");
+ const preview=p.get("setup-workspace-preview-inbox");
+ await p.get("setup-workspace-status").listeners.click();
+ await p.get("setup-discord-connect").listeners.click();
+ p.get("skip-account-setup").listeners.click();
+ const reopening=p.get("open-account-setup").listeners.click();
+ const blocked=preview.disabled;
+ await preview.listeners.click();
+ checking.resolve({phase:"authorized"});
+ await reopening;
+ process.stdout.write(JSON.stringify({calls,blocked,restored:!preview.disabled}));
+""")
+        self.assertEqual(result, {"calls": ["status", "status"], "blocked": True, "restored": True})
+
     def test_workspace_inbox_preview_clears_when_setup_closes(self):
         result = self.run_script(r"""
  const calls=[];

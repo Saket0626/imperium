@@ -253,6 +253,20 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(len(self.submissions), 3)
         self.assertTrue(all(not entry[1].startswith("professor-outcome:") for entry in self.submissions))
 
+    def test_calendar_review_refuses_if_route_is_paused_during_source_check(self):
+        event = MessagesEvent(self.route, "calendar", "Show my Google Calendar")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        token = self.worker.pending_calendar_request()["token"]
+        observer = self.make_worker()
+
+        def source_current():
+            self.assertTrue(observer.pause_route(human_confirmed=True))
+            return True
+
+        self.assertIsNone(self.worker.prepare_calendar_reply(token, "Calendar preview", source_current))
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        self.assertEqual(len(self.submissions), 1)
+
     def test_cancel_calendar_request_retires_only_that_workflow(self):
         def receive(identifier, text):
             return self.worker.receive(MessagesEvent(self.route, identifier, text))

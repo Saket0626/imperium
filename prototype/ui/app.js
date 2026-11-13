@@ -1278,6 +1278,7 @@ if (canSetUpDiscord) {
 }
 let refreshWorkspaceOnFocus = null;
 let refreshWorkspaceOnOpen = null;
+let refreshWorkspaceControls = null;
 if (canSetUpWorkspace) {
   const actions = ["status", "connect", "disconnect", "preview-inbox", "read-calendar"];
   const buttons = actions.map(action => document.querySelector("#setup-workspace-" + action));
@@ -1299,6 +1300,7 @@ if (canSetUpWorkspace) {
         Boolean(purpose && !grants?.includes(purpose));
     });
   }
+  refreshWorkspaceControls = refreshWorkspaceButtons;
   refreshWorkspaceOnOpen = () => {
     if (workspaceBusy) pendingSetupRefresh = accountSetupGeneration;
     else return runWorkspaceAction(0);
@@ -1728,6 +1730,7 @@ openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 function showAccountSetup() {
   accountSetupGeneration++;
+  refreshWorkspaceControls?.();
   clearSetupCalendarComparison();
   clearSetupInboxHandoff();
   retireClosedGoogleReaderReturns();

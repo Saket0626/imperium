@@ -647,6 +647,9 @@ class MessagesConversation:
                 return None
             if source_current() is not True:
                 return None
+            if self._current_grant() != request[1]:
+                self._retire_inbound_grant()
+                return None
             review = MessagesCalendarReply(self._route, secrets.token_hex(16), text)
             self._calendar_reply = review, request, source_current
             return review
