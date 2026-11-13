@@ -238,7 +238,10 @@ class _GoogleDesktopAuthorization:
                     or any(ord(char) < 33 or ord(char) == 127 for char in callback) or '#' in callback):
                 raise ValueError()
             parts = urlsplit(callback)
-            query = _unique(parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True, max_num_fields=8))
+            if re.search(r'%(?![0-9A-Fa-f]{2})', parts.query):
+                raise ValueError()
+            query = _unique(parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True,
+                                      errors='strict', max_num_fields=8))
             if (set(query) - {'code', 'state', 'scope', 'authuser', 'prompt', 'iss', 'error'}
                     or ('code' in query and 'error' in query)
                     or query.get('iss', ISSUER) != ISSUER
