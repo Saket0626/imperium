@@ -38,6 +38,11 @@ _CALENDAR_CORRECTION = re.compile(
     re.IGNORECASE,
 )
 
+_OVERNIGHT_BRIEFING = re.compile(
+    r"(?:hey vance[, ]+)?(?:can you tell me )?what happened overnight[.!?]*",
+    re.IGNORECASE,
+)
+
 _PROFESSOR_CANCEL = re.compile(r"cancel my (?:professor|instructor) email(?: request)?[.!?]?", re.IGNORECASE)
 _PROFESSOR_REQUEST = re.compile(
     r"^(?:(?:please|(?:can|could|would|will) you(?: please)?)\s+)?"
@@ -824,6 +829,9 @@ class MessagesConversation:
                 elif professor:
                     reply = ("I can start a professor email review from this request. "
                              "Canvas access and any Gmail send require separate approval.")
+                elif _OVERNIGHT_BRIEFING.fullmatch(text):
+                    reply = ("I haven’t checked overnight news, markets, business records or completed work. "
+                             "The local VANCE companion can show your current reviewed planning items.")
                 else:
                     reply = self._companion.answer(event.text)["reply"]
             except Exception as error:

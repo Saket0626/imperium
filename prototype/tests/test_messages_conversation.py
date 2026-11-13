@@ -53,6 +53,17 @@ class MessagesConversationTests(unittest.TestCase):
             raise OSError("synthetic authorization unavailable")
         return self.grant if self.allowed and route == self.route else None
 
+    def test_overnight_briefing_reports_missing_coverage_without_inference(self):
+        event = MessagesEvent(self.route, "overnight", "Hey Vance, can you tell me what happened overnight?")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        self.assertEqual(self.worker.receive(event), "duplicate-accepted")
+        self.assertEqual(self.prompts, [])
+        self.assertEqual(len(self.submissions), 1)
+        route, identifier, reply = self.submissions[0]
+        self.assertEqual(route, self.route)
+        self.assertRegex(identifier, r"^reply:[0-9a-f]{64}$")
+        self.assertIn("haven’t checked overnight news, markets, business records or completed work", reply)
+
     def test_calendar_date_correction_requires_a_current_request_and_retires_its_review(self):
         def receive(identifier, text):
             return self.worker.receive(MessagesEvent(self.route, identifier, text))
