@@ -30,7 +30,7 @@ def create_app(environ=None, *, connect=None, interaction_session=None):
     publisher_app = DiscordSetupPublisher(connection, path, interaction_session=interaction_session)
     if interaction_session is None:
         return publisher_app
-    if path in ('/discord/interactions', '/discord/install/receipt', '/discord/install/begin'):
+    if path in ('/discord/interactions', '/discord/install/receipt', '/discord/install/begin', '/discord/install/cancel'):
         raise ValueError('Discord interaction and OAuth paths must differ')
     interaction_app = discord_interaction_receiver(interaction_session, application_id)
 
@@ -38,15 +38,18 @@ def create_app(environ=None, *, connect=None, interaction_session=None):
         path = request.get('PATH_INFO')
         if path == '/discord/interactions':
             return interaction_app(request, start_response)
-        if path == '/discord/install/receipt':
+        if path in ('/discord/install/receipt', '/discord/install/cancel'):
             status, result = '404 Not Found', {'phase': 'receipt-unavailable'}
             if (request.get('REQUEST_METHOD') == 'POST' and not request.get('QUERY_STRING')
                     and request.get('CONTENT_LENGTH') in ('', '0', None)
                     and not request.get('HTTP_TRANSFER_ENCODING')):
                 authorization = request.get('HTTP_AUTHORIZATION', '')
                 if authorization.startswith('Bearer '):
-                    evidence = interaction_session.redeem(authorization.removeprefix('Bearer '),
-                                                          report_pending=True)
+                    receipt = authorization.removeprefix('Bearer ')
+                    if path == '/discord/install/cancel':
+                        evidence = {'phase': 'canceled'} if interaction_session.cancel_receipt(receipt) else None
+                    else:
+                        evidence = interaction_session.redeem(receipt, report_pending=True)
                     if evidence is not None:
                         result = evidence
                         status = '202 Accepted' if evidence == {'phase': 'pending'} else '200 OK'

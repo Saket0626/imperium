@@ -194,6 +194,18 @@ class DiscordInstallSession:
             self._pending = None
             self._verified = None
 
+    def cancel_receipt(self, receipt):
+        if not _setup_token(receipt):
+            return False
+        with self._lock:
+            attempt = self._pending or self._verified
+            if (attempt is None or self._clock() >= attempt[2]
+                    or not secrets.compare_digest(receipt, attempt[3])):
+                return False
+            self._pending = None
+            self._verified = None
+            return True
+
     def redeem(self, receipt, *, report_pending=False):
         if not _setup_token(receipt):
             return None
@@ -522,7 +534,7 @@ def _publisher_post(publisher_origin, path, *, expected_status, connect, receipt
         with closing(connect(origin.hostname, origin.port or 443, timeout=5)) as connection:
             connection.request('POST', path, headers=headers)
             response = connection.getresponse()
-            if path == '/discord/setup/cancel' and response.status == 404:
+            if path in ('/discord/setup/cancel', '/discord/install/cancel') and response.status == 404:
                 return None
             status = response.status
             if (status not in (expected_status, *alternate_statuses) or response.getheader('Content-Type') != 'application/json'
@@ -634,6 +646,13 @@ def cancel_publisher_setup(publisher_origin, receipt, *, connect=None):
     result = _publisher_post(publisher_origin, '/discord/setup/cancel',
                              expected_status=200, connect=connect, receipt=receipt)
     return result == {'phase': 'canceled'}
+
+
+def cancel_installation_challenge(publisher_origin, receipt, *, connect=None):
+    if not _setup_token(receipt):
+        raise ValueError('Discord installation receipt configuration')
+    return _publisher_post(publisher_origin, '/discord/install/cancel', expected_status=200,
+                           connect=connect, receipt=receipt) == {'phase': 'canceled'}
 
 
 class DiscordSetupPublisher:

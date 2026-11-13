@@ -628,7 +628,7 @@ class OwnedRuntime:
                     attempt, self._discord_attempt = self._discord_attempt, None
                 if attempt is not None and attempt[0] == generation and time.monotonic() < attempt[1]:
                     try:
-                        cancel_publisher_setup(publisher['origin'], attempt[2])
+                        self._cancel_discord_attempt(publisher['origin'], attempt)
                     except ValueError:
                         pass  # Local cancellation remains effective if the publisher is unavailable.
                 if operation == 'discord-cancel':
@@ -651,11 +651,12 @@ class OwnedRuntime:
                         pass  # The publisher expires an unreachable attempt.
                     raise
                 return {'phase': 'awaiting-consent', 'authorization_url': started['authorization_url']}
+            if operation in ('discord-install-begin', 'discord-install-check'):
+                return self._discord_install_request(operation, generation, origin, app)
             if operation != 'discord-check':
                 raise ValueError('Discord setup operation')
             attempt = self._discord_attempt
-            if attempt is None or attempt[0] != generation:
-                self._discord_attempt = None
+            if attempt is None or attempt[0] != generation or len(attempt) != 3:
                 return {'phase': 'disconnected'}
             if time.monotonic() >= attempt[1]:
                 self._discord_attempt = None
@@ -680,6 +681,68 @@ class OwnedRuntime:
                 if evidence in ({'phase': 'declined'}, {'phase': 'failed'}, {'phase': 'receipt-unavailable'}):
                     return evidence
                 return {'phase': 'authorized', 'user_id': evidence['user_id']}
+
+    @staticmethod
+    def _cancel_discord_attempt(origin, attempt):
+        from imperium.discord_install import cancel_installation_challenge, cancel_publisher_setup
+
+        cancel = cancel_installation_challenge if len(attempt) == 4 else cancel_publisher_setup
+        cancel(origin, attempt[2])
+
+    def _discord_install_request(self, operation, generation, origin, application):
+        from imperium.discord_install import begin_installation_challenge, retrieve_installation_receipt
+
+        begin = operation == 'discord-install-begin'
+        with self._lock:
+            self._require_discord_owner(generation)
+            attempt = self._discord_attempt
+            if attempt is None or attempt[0] != generation:
+                return {'phase': 'disconnected'}
+            if time.monotonic() >= attempt[1]:
+                self._discord_attempt = None
+                return {'phase': 'expired'}
+            if begin and len(attempt) == 4:
+                return {'phase': 'awaiting-installation'}
+            if not begin and len(attempt) != 4:
+                return {'phase': 'awaiting-consent'}
+        try:
+            result = (begin_installation_challenge(origin, application, attempt[2]) if begin else
+                      retrieve_installation_receipt(origin, application, attempt[3], attempt[2]))
+        except ValueError:
+            with self._lock:
+                self._require_discord_owner(generation)
+                if time.monotonic() >= attempt[1]:
+                    self._discord_attempt = None
+                    return {'phase': 'expired'}
+            return {'phase': 'check-unavailable'}
+        if begin and result and 'receipt' in result:
+            issued = (generation, attempt[1], result['receipt'], result['user_id'])
+            try:
+                with self._lock:
+                    self._require_discord_owner(generation)
+                    if time.monotonic() < attempt[1]:
+                        self._discord_attempt = issued
+                        return {'phase': 'awaiting-installation', 'setup_code': result['setup_code']}
+                    self._discord_attempt = None
+            finally:
+                if self._discord_attempt is not issued:
+                    try:
+                        self._cancel_discord_attempt(origin, issued)
+                    except ValueError:
+                        pass
+            return {'phase': 'expired'}
+        with self._lock:
+            self._require_discord_owner(generation)
+            if time.monotonic() >= attempt[1]:
+                self._discord_attempt = None
+                return {'phase': 'expired'}
+            if result is None or result == {'phase': 'pending'}:
+                return {'phase': 'awaiting-consent' if begin else 'awaiting-installation'}
+            if result == {'phase': 'receipt-unavailable'}:
+                self._discord_attempt = None
+                return result
+            self._discord_attempt = None
+            return {'phase': 'installation-verified'}
 
     def _require_discord_owner(self, generation):
         if (generation != self._generation or self._closed or self._poisoned
@@ -1066,12 +1129,11 @@ class OwnedRuntime:
         try:
             with self._op:self._cleanup()
             if attempt is not None and time.monotonic() < attempt[1]:
-                from imperium.discord_install import cancel_publisher_setup
 
                 try:
                     publisher = _release_discord_oauth_publisher(self.release, self.record_sha)
                     if publisher is not None:
-                        cancel_publisher_setup(publisher['origin'], attempt[2])
+                        self._cancel_discord_attempt(publisher['origin'], attempt)
                 except (OSError, ValueError, RuntimeFault):
                     pass  # Local shutdown does not depend on the publisher.
             return self.status()

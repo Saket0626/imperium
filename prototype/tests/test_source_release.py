@@ -157,6 +157,62 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
         redeem.assert_not_called()
 
+    def test_owned_discord_installation_keeps_receipt_and_account_private(self):
+        from tools.owned_runtime import OwnedRuntime
+        from tools.runtime_control import canvas_request
+
+        app, user = '123456789012345678', '123456789012345679'
+        origin = 'https://publisher.example.test'
+        publisher = dict(origin=origin, callback_path='/discord/callback')
+        source_release.build_source_release(self.release, self.config, ORIGIN, self.key,
+                                            discord_application_id=app, discord_oauth_publisher=publisher)
+        digest = hashlib.sha256((self.release/'release.json').read_bytes()).hexdigest()
+        runtime = OwnedRuntime(self.release, digest, self.root/'state')
+        self.addCleanup(runtime.close)
+        runtime.start()
+        oauth_receipt, install_receipt, code = 'o' * 43, 'r' * 43, 'c' * 24
+
+        def request(operation):
+            envelope = dict(profile='owned-canvas-auth-request-v1', id=1, command='canvas-auth', op=operation)
+            canvas_request(envelope)
+            with self.assertRaises(ValueError):
+                canvas_request(dict(envelope, receipt=install_receipt))
+            return runtime.discord_setup_request(operation)
+
+        with patch('imperium.discord_install.begin_publisher_setup',
+                   return_value={'receipt': oauth_receipt, 'authorization_url': 'https://discord.com/fixture'}):
+            request('discord-begin')
+        challenge = dict(receipt=install_receipt, setup_code=code, user_id=user)
+        with patch('imperium.discord_install.begin_installation_challenge',
+                   side_effect=[{'phase': 'pending'}, challenge]) as begin:
+            self.assertEqual(request('discord-install-begin'), {'phase': 'awaiting-consent'})
+            self.assertEqual(request('discord-install-begin'),
+                             {'phase': 'awaiting-installation', 'setup_code': code})
+        self.assertEqual(begin.call_count, 2)
+        begin.assert_called_with(origin, app, oauth_receipt)
+        self.assertEqual(request('discord-check'), {'phase': 'disconnected'})
+        with patch('imperium.discord_install.retrieve_installation_receipt',
+                   side_effect=[None, {'phase': 'installation-verified'}]) as retrieve:
+            self.assertEqual(request('discord-install-check'), {'phase': 'awaiting-installation'})
+            self.assertEqual(request('discord-install-check'), {'phase': 'installation-verified'})
+            self.assertEqual(request('discord-install-check'), {'phase': 'disconnected'})
+        retrieve.assert_called_with(origin, app, user, install_receipt)
+
+        with patch('imperium.discord_install.begin_publisher_setup',
+                   return_value={'receipt': oauth_receipt, 'authorization_url': 'https://discord.com/fixture'}):
+            request('discord-begin')
+
+        def stop_during_installation(*_):
+            runtime.stop()
+            return challenge
+
+        with patch('imperium.discord_install.begin_installation_challenge', side_effect=stop_during_installation), \
+                patch('imperium.discord_install.cancel_publisher_setup'), \
+                patch('imperium.discord_install.cancel_installation_challenge') as cancel:
+            with self.assertRaisesRegex(ValueError, 'owner is unavailable'):
+                request('discord-install-begin')
+        cancel.assert_called_once_with(origin, install_receipt)
+
     def test_provider_readiness_distinguishes_missing_and_configured_release_inputs(self):
         import sys
 
