@@ -8492,7 +8492,8 @@ async function sendChat(event) {
   }
   const candidatesRequest = ["find obligations in this email", "find obligations in this message", "review this email for planning", "show calendar events", "review this calendar", "find events in this calendar", "find obligations in this text", "find deadlines in this text", "find assignments in this text", "extract tasks from this text", "review this text for planning", "what do i need to do from this text", "plan from this text"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   if (candidatesRequest && !activeAttachment) { addNote("Select a saved text or attach one first, then ask me to find obligations in this text."); return; }
-  const briefingRequest = dailyBriefingIntent(text);
+  const overnightRequest = /^(?:hey vance[, ]+)?(?:can you tell me )?what happened overnight[.!?]*$/i.test(text.trim());
+  const briefingRequest = overnightRequest || dailyBriefingIntent(text);
   const nextReviewedStep = /^(?:what(?:'s|’s| is) next in my (?:reviewed )?plan|show my next reviewed step)[.!?]?$/i.test(text.trim());
   const beforeCommitmentRequest = /^what (?:can|could|should) i work on before my next (?:reviewed meeting|fixed commitment)[.!?]?$/i.test(text.trim());
   const nextCommitmentRequest = beforeCommitmentRequest || /^(?:what(?:'s|’s| is) my next (?:reviewed meeting|fixed commitment)|show my next (?:reviewed meeting|fixed commitment))[.!?]?$/i.test(text.trim());
@@ -8577,6 +8578,11 @@ async function sendChat(event) {
         : briefingRequest
           ? renderDailyBriefing(plan, reply, suggestion, null, reminderRevision)
           : addEntry("chat-assistant", "Proposed next 24 hours", reply, scope);
+      if (overnightRequest) {
+        const coverage = document.createElement("p");
+        coverage.textContent = "I haven’t checked overnight news, markets, business records or completed work.";
+        item.append(coverage);
+      }
       if (!nextReviewedStep && !nextCommitmentRequest && !briefingRequest) appendEvidence(item,plan.data,"Plan inputs & evidence");
       if (!planningGapsRequest && !nextReviewedStep && !nextCommitmentRequest) {
         offerReviewedDatePicker(item, current);

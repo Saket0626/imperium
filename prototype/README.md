@@ -2,6 +2,14 @@
 
 VANCE is the working product name for the existing Imperium implementation. The master checklist tracks the product direction across personal, school, and business workflows.
 
+## Morning briefing
+
+In the local companion, “Hey Vance, what happened overnight?” opens the
+read-only briefing from current reviewed planning inputs. It identifies
+overnight news, markets, business records, and completed work as unchecked.
+A source-backed overnight report and delivery through Apple Messages are
+pending.
+
 ## Business call handoff
 
 The development lead-call worker accepts authenticated events through an

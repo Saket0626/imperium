@@ -1071,6 +1071,22 @@ class RoutingBoundaryTests(unittest.TestCase):
             self.assertEqual(row['selection']['id'],'synthetic');self.assertIn('CURRENT_REVIEWED_ONLY',row['text'])
             self.assertIn('has not been saved',row['text'])
 
+    def test_overnight_request_uses_local_briefing_with_explicit_coverage(self):
+        row = self.run_script(r'''
+ const p=await boot();
+ p.run('modelState="error"');
+ p.handlers["local-day-briefing"]=()=>({status:"answered",tool:"day.reviewed",
+  authority:"read-only-tools",reply:"No current reviewed inputs",data:{effects:[]}});
+ p.get("chat-text").value="Hey Vance, can you tell me what happened overnight?";
+ await p.run("sendChat({preventDefault(){}})");
+ const transcript=p.get("chat-transcript");
+ const briefing=transcript.children.find(node=>node.className==="chat-assistant");
+ process.stdout.write(JSON.stringify({calls:p.calls.map(call=>call.cmd),text:briefing?.textContent}));
+''')
+        self.assertEqual(row['calls'], ['model-status', 'local-day-briefing'])
+        self.assertIn('No current reviewed inputs', row['text'])
+        self.assertIn('I haven’t checked overnight news, markets, business records or completed work.', row['text'])
+
     def test_daily_briefing_uses_reviewed_plan_and_preserves_open_review(self):
         row = self.run_script(r"""
  const p=await boot();
