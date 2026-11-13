@@ -1192,8 +1192,10 @@ let refreshDiscordOnFocus = null;
 let refreshDiscordOnOpen = null;
 const canSetUpDiscord = hasNativeAccountSetup &&
   document.querySelector('meta[name="imperium-discord-oauth"]')?.content === "available";
+const discordConnectButton = document.querySelector("#setup-discord-connect");
+discordConnectButton.hidden = !canSetUpDiscord;
 if (canSetUpDiscord) {
-  const button = document.querySelector("#setup-discord-connect");
+  const button = discordConnectButton;
   const check = document.querySelector("#setup-discord-check");
   const cancel = document.querySelector("#setup-discord-cancel");
   const feedback = document.querySelector("#setup-discord-status");
