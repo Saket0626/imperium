@@ -225,6 +225,38 @@ class ReleaseTests(unittest.TestCase):
                    return_value={'receipt': oauth_receipt, 'authorization_url': 'https://discord.com/fixture'}):
             request('discord-begin')
 
+        with patch('imperium.discord_install.begin_installation_challenge', return_value=challenge):
+            self.assertEqual(request('discord-install-begin'),
+                             {'phase': 'awaiting-installation', 'setup_code': code})
+        with patch('imperium.discord_install.cancel_installation_challenge') as cancel:
+            self.assertEqual(request('discord-cancel'), {'phase': 'canceled'})
+        cancel.assert_called_once_with(origin, install_receipt)
+        with patch('imperium.discord_install.retrieve_installation_receipt') as retrieve:
+            self.assertEqual(request('discord-install-check'), {'phase': 'disconnected'})
+        retrieve.assert_not_called()
+
+        for terminal in ('expired', 'receipt-unavailable'):
+            with self.subTest(terminal=terminal), \
+                    patch('imperium.discord_install.begin_publisher_setup',
+                          return_value={'receipt': oauth_receipt, 'authorization_url': 'https://discord.com/fixture'}), \
+                    patch('imperium.discord_install.begin_installation_challenge', return_value=challenge):
+                request('discord-begin')
+                self.assertEqual(request('discord-install-begin')['setup_code'], code)
+                with patch('imperium.discord_install.retrieve_installation_receipt',
+                           return_value={'phase': 'receipt-unavailable'}) as retrieve:
+                    if terminal == 'expired':
+                        with patch('tools.owned_runtime.time.monotonic', return_value=runtime._discord_attempt[1]):
+                            self.assertEqual(request('discord-install-check'), {'phase': terminal})
+                        retrieve.assert_not_called()
+                    else:
+                        self.assertEqual(request('discord-install-check'), {'phase': terminal})
+                        retrieve.assert_called_once_with(origin, app, user, install_receipt)
+                    self.assertEqual(request('discord-install-check'), {'phase': 'disconnected'})
+
+        with patch('imperium.discord_install.begin_publisher_setup',
+                   return_value={'receipt': oauth_receipt, 'authorization_url': 'https://discord.com/fixture'}):
+            request('discord-begin')
+
         def stop_during_installation(*_):
             runtime.stop()
             return challenge

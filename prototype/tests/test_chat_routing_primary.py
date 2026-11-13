@@ -581,6 +581,42 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('retry', result['pending'])
         self.assertNotIn('c' * 24, result['verified'])
 
+    def test_discord_installation_terminal_status_clears_code_across_reopen(self):
+        results = self.run_script(r"""
+ const rows=[];
+ for(const phase of ["canceled","expired","receipt-unavailable"]) {
+   const calls=[], code="c".repeat(24);
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     const action=request.discord_action; calls.push(action);
+     if(action==="begin") return {phase:"awaiting-consent"};
+     if(action==="install-begin") return {phase:"awaiting-installation",setup_code:code};
+     return {phase};
+   }}}},"discord-test discord-signed-test");
+   const install=p.get("setup-discord-install"), check=p.get("setup-discord-check");
+   const cancel=p.get("setup-discord-cancel"), status=p.get("setup-discord-status");
+   await install.listeners.click();
+   await check.listeners.click();
+   const activeCode=status.textContent.includes(code);
+   await (phase==="canceled" ? cancel : check).listeners.click();
+   const terminal=status.textContent;
+   const retired=!status.textContent.includes(code) && check.hidden && cancel.hidden;
+   p.get("skip-account-setup").listeners.click();
+   await p.get("open-account-setup").listeners.click();
+   await p.run("window.onFocus()");
+   rows.push({phase,calls,activeCode,retired,terminal,reopened:!install.hidden && !status.textContent.includes(code)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in results:
+            with self.subTest(phase=row['phase']):
+                action = 'cancel' if row['phase'] == 'canceled' else 'install-check'
+                self.assertEqual(row['calls'], ['begin', 'install-begin', action])
+                self.assertTrue(row['activeCode'])
+                self.assertTrue(row['retired'])
+                self.assertTrue(row['reopened'])
+                if row['phase'] != 'canceled':
+                    self.assertIn('Verify Discord installation', row['terminal'])
+
     def test_discord_setup_checks_authorization_on_browser_return(self):
         result = self.run_script(r"""
  const calls=[];

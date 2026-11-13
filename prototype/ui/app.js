@@ -1269,8 +1269,11 @@ if (canSetUpDiscord) {
       else if (result?.phase === "canceled") feedback.textContent = "Discord setup canceled on this Mac.";
       else if (result?.phase === "failed") feedback.textContent = "Discord authorization could not be verified. Choose Connect Discord to try again.";
       else if (result?.phase === "declined") feedback.textContent = "Discord authorization was declined. Choose Connect Discord to try again.";
-      else if (result?.phase === "receipt-unavailable") feedback.textContent = "The Discord publisher could not recover this setup. Choose Connect Discord to start again.";
-      else if (result?.phase === "expired") feedback.textContent = "Discord setup expired. Choose Connect Discord to try again.";
+      else if (result?.phase === "receipt-unavailable" || result?.phase === "expired") {
+        const reason = result.phase === "expired" ? "Discord setup expired." : "The Discord publisher could not recover this setup.";
+        const restart = installationRequested ? "Verify Discord installation" : "Connect Discord";
+        feedback.textContent = reason + " Choose " + restart + " to start again.";
+      }
       else if (result?.phase === "disconnected") feedback.textContent = "Start a new Discord connection.";
       else feedback.textContent = result?.message || "Discord setup is unavailable.";
     } catch {
