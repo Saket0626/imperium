@@ -720,7 +720,8 @@ class DiscordOAuthTests(unittest.TestCase):
         from wsgiref.simple_server import WSGIRequestHandler, make_server
 
         from imperium.discord_install import (
-            DiscordInstallSession, begin_publisher_setup, cancel_publisher_setup, retrieve_setup_receipt,
+            DiscordInstallSession, begin_publisher_setup, cancel_publisher_setup,
+            retrieve_installation_receipt, retrieve_setup_receipt,
         )
 
         from imperium.source_release import build_source_release
@@ -995,47 +996,71 @@ class DiscordOAuthTests(unittest.TestCase):
                         new_state = parse_qs(urlsplit(after_restart['authorization_url']).query)['state']
                         self.assertNotEqual(old_state, new_state)
                         self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'awaiting-consent'})
-                        query = urlencode(dict(state=new_state[0], iss='https://discord.com', code='synthetic-code'))
-                        with closing(connect('127.0.0.1', server.server_port, timeout=3)) as browser:
-                            browser.request('GET', path + '?' + query)
-                            response = browser.getresponse()
-                            self.assertEqual(response.status, 200)
-                            response.read()
-                        challenge = runtime.discord_setup_request('discord-install-begin')
-                        self.assertEqual(set(challenge), {'phase', 'setup_code'})
-                        self.assertEqual(challenge['phase'], 'awaiting-installation')
-                        self.assertEqual(runtime.discord_setup_request('discord-install-check'),
-                                         {'phase': 'awaiting-installation'})
-                        interaction = json.dumps({
-                            'application_id': app, 'type': 2, 'user': {'id': user},
-                            'authorizing_integration_owners': {'1': user},
-                            'data': {'id': command, 'options': [
-                                {'name': 'setup_code', 'type': 3, 'value': challenge['setup_code']},
-                            ]},
-                        }).encode()
-                        signing_input.write_bytes(timestamp.encode() + interaction)
-                        signature = subprocess.check_output([
-                            openssl, 'pkeyutl', '-sign', '-inkey', str(signing_key),
-                            '-rawin', '-in', str(signing_input),
-                        ]).hex()
-                        for expected in (200, 400):
-                            with closing(connect('127.0.0.1', server.server_port, timeout=3)) as discord:
-                                discord.request('POST', '/discord/interactions', body=interaction, headers={
-                                    'X-Signature-Timestamp': timestamp, 'X-Signature-Ed25519': signature,
-                                })
-                                response = discord.getresponse()
-                                self.assertEqual(response.status, expected)
+                        def issue_challenge(state):
+                            query = urlencode(dict(state=state, iss='https://discord.com', code='synthetic-code'))
+                            with closing(connect('127.0.0.1', server.server_port, timeout=3)) as browser:
+                                browser.request('GET', path + '?' + query)
+                                response = browser.getresponse()
+                                self.assertEqual(response.status, 200)
                                 response.read()
+                            challenge = runtime.discord_setup_request('discord-install-begin')
+                            self.assertEqual(set(challenge), {'phase', 'setup_code'})
+                            self.assertEqual(challenge['phase'], 'awaiting-installation')
+                            self.assertEqual(runtime.discord_setup_request('discord-install-check'),
+                                             {'phase': 'awaiting-installation'})
+                            return challenge
+
+                        def submit_challenge(challenge, *statuses):
+                            interaction = json.dumps({
+                                'application_id': app, 'type': 2, 'user': {'id': user},
+                                'authorizing_integration_owners': {'1': user},
+                                'data': {'id': command, 'options': [
+                                    {'name': 'setup_code', 'type': 3, 'value': challenge['setup_code']},
+                                ]},
+                            }).encode()
+                            signing_input.write_bytes(timestamp.encode() + interaction)
+                            signature = subprocess.check_output([
+                                openssl, 'pkeyutl', '-sign', '-inkey', str(signing_key),
+                                '-rawin', '-in', str(signing_input),
+                            ]).hex()
+                            for expected in statuses:
+                                with closing(connect('127.0.0.1', server.server_port, timeout=3)) as discord:
+                                    discord.request('POST', '/discord/interactions', body=interaction, headers={
+                                        'X-Signature-Timestamp': timestamp, 'X-Signature-Ed25519': signature,
+                                    })
+                                    response = discord.getresponse()
+                                    self.assertEqual(response.status, expected)
+                                    response.read()
+
+                        canceled = issue_challenge(new_state[0])
+                        self.assertEqual(runtime.discord_setup_request('discord-cancel'), {'phase': 'canceled'})
+                        submit_challenge(canceled, 400)
+
+                        def start_installation():
+                            started = runtime.discord_setup_request('discord-begin')
+                            state = parse_qs(urlsplit(started['authorization_url']).query)['state'][0]
+                            return issue_challenge(state)
+
+                        retired = start_installation()
+                        submit_challenge(retired, 200)
+                        receipt = runtime._discord_attempt[2]
+                        runtime.stop()
+                        self.assertEqual(retrieve_installation_receipt(origin, app, user, receipt, connect=connect),
+                                         {'phase': 'receipt-unavailable'})
+                        runtime.start()
+                        self.assertEqual(runtime.discord_setup_request('discord-install-check'),
+                                         {'phase': 'disconnected'})
+                        submit_challenge(retired, 400)
+                        current = start_installation()
+                        submit_challenge(current, 200, 400)
                         self.assertEqual(runtime.discord_setup_request('discord-install-check'),
                                          {'phase': 'installation-verified'})
                         self.assertEqual(runtime.discord_setup_request('discord-install-check'),
                                          {'phase': 'disconnected'})
                 finally:
                     runtime.close()
-                self.assertEqual(provider_requests, [
-                    ('POST', '/api/v10/oauth2/token'), ('GET', '/api/v10/oauth2/@me'),
-                ] * 3 + [('POST', '/api/v10/oauth2/token'),
-                         ('POST', '/api/v10/oauth2/token'), ('GET', '/api/v10/oauth2/@me')])
+                exchange = [('POST', '/api/v10/oauth2/token'), ('GET', '/api/v10/oauth2/@me')]
+                self.assertEqual(provider_requests, exchange * 3 + [exchange[0]] + exchange * 3)
             finally:
                 server.shutdown()
                 worker.join(timeout=3)
