@@ -112,6 +112,24 @@ class GoogleAuthorizationTests(unittest.TestCase):
                     auth.disconnect()
                     self.assertEqual(auth.status()['granted_purposes'], ())
 
+    def test_workspace_expired_consent_can_restart_without_redeeming_old_callback(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization
+
+        auth = GoogleWorkspaceAuthorization('test-client.apps.googleusercontent.com',
+            purposes=('gmail-send',), connect=self.connect, clock=lambda: self.now)
+        original = auth.begin(43123, human_confirmed=True)
+        query = parse_qs(urlsplit(original['authorization_url']).query)
+        callback = query['redirect_uri'][0] + '?' + urlencode(dict(state=query['state'][0], code='old'))
+        self.assertEqual(auth.status()['phase'], 'awaiting-consent')
+        self.now += 180
+        self.assertEqual(auth.status()['phase'], 'disconnected')
+        replacement = auth.begin(43124, human_confirmed=True)
+        with self.assertRaises(GmailAuthorizationFault):
+            auth.complete(callback, generation=original['generation'])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(auth.status()['generation'], replacement['generation'])
+        self.assertEqual(auth.status()['phase'], 'awaiting-consent')
+
     def test_workspace_loopback_completes_partial_consent_once(self):
         from contextlib import closing
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization, GoogleWorkspaceLoopback

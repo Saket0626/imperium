@@ -515,6 +515,24 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['connectDisabled'])
         self.assertIn('Connected as reader@example.test', result['status'])
 
+    def test_workspace_incomplete_browser_sign_in_offers_reconnect(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   return {phase:request.workspace_action==="connect" ? "awaiting-consent" : "disconnected"};
+ }}}},"google-workspace");
+ const connect=p.get("setup-workspace-connect");
+ await connect.listeners.click();
+ await p.run("window.onFocus()");
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,disabled:connect.disabled,
+   status:p.get("setup-workspace-feedback").textContent}));
+""")
+        self.assertEqual(result['calls'], ['connect', 'status'])
+        self.assertFalse(result['disabled'])
+        self.assertIn('Choose Connect Google Workspace to try again', result['status'])
+
     def test_workspace_browser_return_checks_connection_automatically(self):
         result = self.run_script(r"""
  const calls=[];

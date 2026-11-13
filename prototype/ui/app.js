@@ -1269,6 +1269,7 @@ if (canSetUpWorkspace) {
     try {
       const result = await canvasAssignmentBridge().postMessage({workspace_action:actions[index]});
       if (!current()) return;
+      const returnedFromConsent = awaitingReturn === generation && actions[index] === "status";
       const consentPending = ["awaiting-consent", "exchanging"].includes(result?.phase);
       if (consentPending) awaitingReturn = generation;
       else if (["connected", "disconnected", "expired", "consent-declined"].includes(result?.phase))
@@ -1345,7 +1346,9 @@ if (canSetUpWorkspace) {
         }
       } else if (["disconnected", "expired", "consent-declined"].includes(result?.phase)) {
         reviewedGrants = {generation, purposes: []};
-        feedback.textContent = "Google Workspace is " + result.phase.replace("-", " ") + ".";
+        feedback.textContent = returnedFromConsent && result.phase === "disconnected" ?
+          "Google sign-in did not complete. Choose Connect Google Workspace to try again." :
+          "Google Workspace is " + result.phase.replace("-", " ") + ".";
       } else feedback.textContent = "Google Workspace status is unavailable.";
     } catch {
       if (current()) feedback.textContent = "Google Workspace status is unavailable.";
