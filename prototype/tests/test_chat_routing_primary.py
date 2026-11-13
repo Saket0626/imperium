@@ -524,6 +524,25 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['canRetry'])
         self.assertTrue(result['retired'])
 
+    def test_workspace_malformed_connected_response_keeps_consent_pending(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(calls.length===1) return {phase:"awaiting-consent"};
+   if(calls.length===2) return {phase:"connected",granted_purposes:["gmail-inbox"]};
+   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace workspace-gmail-inbox");
+ await p.get("setup-workspace-connect").listeners.click();
+ await p.run("window.onFocus()");
+ const preview=p.get("setup-workspace-preview-inbox");
+ const blocked=preview.disabled;
+ await preview.listeners.click();
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,blocked,restored:!preview.disabled}));
+""")
+        self.assertEqual(result, {'calls': ['connect', 'status', 'status'], 'blocked': True, 'restored': True})
+
     def test_workspace_return_retries_after_unavailable_status(self):
         result = self.run_script(r"""
  const calls=[];

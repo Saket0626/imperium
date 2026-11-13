@@ -1310,8 +1310,6 @@ if (canSetUpWorkspace) {
       const returnedFromConsent = awaitingReturn === generation && actions[index] === "status";
       const consentPending = ["awaiting-consent", "exchanging"].includes(result?.phase);
       if (consentPending) awaitingReturn = generation;
-      else if (["connected", "disconnected", "expired", "consent-declined"].includes(result?.phase))
-        awaitingReturn = null;
       if (consentPending) {
         feedback.textContent = result.phase === "exchanging" ? "Verifying your Google authorization…" :
           "Finish Google sign-in and authorization in your browser.";
@@ -1373,6 +1371,7 @@ if (canSetUpWorkspace) {
       } else if (result?.phase === "connected" && typeof result.email === "string" &&
           Array.isArray(result.granted_purposes) && result.granted_purposes.length &&
           result.granted_purposes.every(purpose => labels.has(purpose))) {
+        awaitingReturn = null;
         reviewedGrants = {generation, purposes: result.granted_purposes};
         feedback.textContent = "Connected as " + result.email + " · " +
           result.granted_purposes.map(purpose => labels.get(purpose)).join(", ");
@@ -1383,6 +1382,7 @@ if (canSetUpWorkspace) {
             missing.map(purpose => labels.get(purpose)).join(", ");
         }
       } else if (["disconnected", "expired", "consent-declined"].includes(result?.phase)) {
+        awaitingReturn = null;
         reviewedGrants = {generation, purposes: []};
         feedback.textContent = returnedFromConsent && result.phase === "disconnected" ?
           "Google sign-in did not complete. Choose Connect Google Workspace to try again." :
