@@ -380,6 +380,55 @@ class RoutingBoundaryTests(unittest.TestCase):
             {"opened": False, "calls": 0},
         ])
 
+    def test_account_access_routes_only_configured_gmail_sender_diagnostics(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const [configuration, refused] of [["gmail",false],["google-workspace workspace-gmail-send",false],
+     ["google-workspace workspace-gmail-send",true],["google-workspace workspace-gmail-inbox",false]]) {
+   const calls=[];
+   const bridge={messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.gmail_action==="status") return {profile:"canvas-connection-message-v1",message:"Sender status checked."};
+     return refused ? null : {profile:"gmail-sender-activity-v1",accepted:7,refused:0,unconfirmed:0};
+   }}}};
+   const p=await boot(bridge,configuration);
+   const walk=node=>[node,...node.children.flatMap(walk)];
+   const transcript=p.get("chat-transcript");
+   p.run("showAccountAccessInChat()");
+   const find=label=>walk(transcript).find(node=>node.textContent===label && node.listeners.click);
+   const status=find("Check Gmail sending status"), activity=find("Show Gmail send activity");
+   await status?.listeners.click();
+   await activity?.listeners.click();
+   rows.push({calls, shown:transcript.textContent.includes("Accepted by Gmail: 7"),
+     unavailable:transcript.textContent.includes("Local Gmail send activity is unavailable")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        calls = [{"gmail_action": "status"}, {"gmail_action": "activity"}]
+        self.assertEqual(rows, [
+            {"calls": calls, "shown": True, "unavailable": False},
+            {"calls": calls, "shown": True, "unavailable": False},
+            {"calls": calls, "shown": False, "unavailable": True},
+            {"calls": [], "shown": False, "unavailable": False},
+        ])
+
+    def test_account_access_discards_activity_after_the_card_is_replaced(self):
+        result = self.run_script(r"""
+ let resolve;
+ const pending=new Promise(done=>{resolve=done;});
+ const bridge={messageHandlers:{canvasAssignment:{postMessage(){return pending;}}}};
+ const p=await boot(bridge,"google-workspace workspace-gmail-send");
+ const transcript=p.get("chat-transcript"), walk=node=>[node,...node.children.flatMap(walk)];
+ p.run("showAccountAccessInChat()");
+ const button=walk(transcript).find(node=>node.textContent==="Show Gmail send activity" && node.listeners.click);
+ const click=button.listeners.click();
+ p.run("showAccountAccessInChat()");
+ resolve({profile:"gmail-sender-activity-v1",accepted:19,refused:0,unconfirmed:0});
+ await click;
+ process.stdout.write(JSON.stringify(transcript.textContent.includes("Accepted by Gmail: 19")));
+""")
+        self.assertFalse(result)
+
     def test_discord_setup_checks_authorization_on_browser_return(self):
         result = self.run_script(r"""
  const calls=[];

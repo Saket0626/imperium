@@ -1814,7 +1814,7 @@ function showAccountAccessInChat() {
   const available = [
     [canSetUpCanvas, "Canvas", "Review course, syllabus, instructor and assignment information. Try “Read Canvas assignment 11 in course 82 for planning” with your course and assignment IDs.",
       field => checkCanvasStatus(message => {field.textContent = message;})],
-    [canSetUpGmail, "Gmail sending", "Review the exact account and message before sending.",
+    [canReviewProfessorSend, "Gmail sending", "Review the exact account and message before sending.",
       field => connectCanvasFromChat(canvasAssignmentBridge(), "status", message => {field.textContent = message;})],
     [canSetUpGmailInbox, "Gmail inbox", "Preview a small header sample from the inbox or one selected label. Message bodies and attachments are outside this access.",
       field => gmailInboxFromChat("status", field)],
@@ -1860,7 +1860,7 @@ function showAccountAccessInChat() {
         const activity = document.createElement("button");
         activity.type = "button";
         activity.textContent = "Show Gmail send activity";
-        localSourceAction(activity, showGmailSendActivity, current);
+        localSourceAction(activity, () => showGmailSendActivity(current), current);
         line.append(activity);
       }
       if (name === "SMS") {
@@ -9182,7 +9182,7 @@ function retireSMSContext() {
   updateCompanionControls();
 }
 
-async function showGmailSendActivity() {
+async function showGmailSendActivity(isCurrent = () => true) {
   const bridge = canvasAssignmentBridge();
   if (!canReviewProfessorSend || !bridge) {
     addNote("Gmail send activity is available in the native window with Gmail sending configured.");
@@ -9192,7 +9192,7 @@ async function showGmailSendActivity() {
   const labels = {accepted:"Accepted by Gmail", refused:"Refused by Gmail", unconfirmed:"Outcome unconfirmed"};
   try {
     const result = await bridge.postMessage({gmail_action:"activity"});
-    if (ticket !== chatTicket) return;
+    if (ticket !== chatTicket || !isCurrent()) return;
     if (!localPlanKeys(result, ["profile", ...Object.keys(labels)]) ||
         result.profile !== "gmail-sender-activity-v1" ||
         Object.keys(labels).some(key => !Number.isSafeInteger(result[key]) || result[key] < 0)) {
@@ -9202,7 +9202,7 @@ async function showGmailSendActivity() {
     addEntry("chat-assistant", "Gmail send activity", rows.join("\n"),
       "Local outcomes for the sender connected at the time of this check. Older entries without sender metadata are excluded.");
   } catch {
-    if (ticket === chatTicket) addNote("Local Gmail send activity is unavailable. Check the Gmail sending connection.");
+    if (ticket === chatTicket && isCurrent()) addNote("Local Gmail send activity is unavailable. Check the Gmail sending connection.");
   }
 }
 
