@@ -1221,14 +1221,17 @@ if (canSetUpDiscord) {
     }
     try {
       const result = await canvasAssignmentBridge().postMessage({discord_action: action});
-      const pending = ["awaiting-consent", "check-unavailable"].includes(result?.phase);
+      const unavailable = !result?.phase && action !== "begin";
+      const pending = unavailable || ["awaiting-consent", "check-unavailable"].includes(result?.phase);
       pendingGeneration = pending ? request.generation : null;
       if (request.generation !== accountSetupGeneration || accountSetup.hidden) {
         unseenAuthorization = result?.phase === "authorized";
         return;
       }
       check.hidden = cancel.hidden = pendingGeneration === null;
-      if (result?.phase === "check-unavailable") feedback.textContent = retryCheckMessage;
+      if (unavailable && action === "cancel") {
+        feedback.textContent = "Could not confirm Discord setup cancellation. Check authorization or try canceling again.";
+      } else if (unavailable || result?.phase === "check-unavailable") feedback.textContent = retryCheckMessage;
       else if (pendingGeneration !== null) feedback.textContent = action === "begin" ?
         "Finish Discord authorization in your browser." :
         "Discord authorization is still pending. Finish in your browser, then check again.";

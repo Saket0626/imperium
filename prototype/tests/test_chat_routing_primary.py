@@ -611,6 +611,22 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['begin', 'check', 'check'])
         self.assertEqual(result['status'], 'Discord account authorization verified.')
 
+    def test_discord_native_check_failure_preserves_pending_setup(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   return [{phase:"awaiting-consent"}, {message:"Discord setup is unavailable."}, {phase:"canceled"}][calls.length-1];
+ }}}},"discord-test");
+ const check=p.get("setup-discord-check"), cancel=p.get("setup-discord-cancel");
+ await p.get("setup-discord-connect").listeners.click();
+ await check.listeners.click();
+ const retryVisible=!check.hidden && !cancel.hidden;
+ if(retryVisible) await cancel.listeners.click();
+ process.stdout.write(JSON.stringify({calls,retryVisible,canceled:check.hidden && cancel.hidden}));
+""")
+        self.assertEqual(result, {"calls": ["begin", "check", "cancel"], "retryVisible": True, "canceled": True})
+
     def test_discord_bridge_failure_keeps_pending_check_retryable(self):
         result = self.run_script(r"""
  const calls=[];
