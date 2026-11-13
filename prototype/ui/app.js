@@ -5679,7 +5679,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
         (result.matches.some(row=>row.course_dates) ? "Compare the available Canvas dates and course IDs before choosing." :
           "Check the Canvas course ID before choosing.") : "") :
         "No matching course appeared in the available page.",
-      "Canvas results may be incomplete.");
+      "Only one Canvas course page was checked. Other courses may be missing.");
     trackSMSReceiptEntry(item, smsOrigin);
     if (!result.matches.length && !assignmentLookup && !navigationOnly) {
       if (!instructorOnly && draftOnly?.type !== "outcome") offerProfessorBrowserFallback(item,ticket);

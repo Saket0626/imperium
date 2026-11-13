@@ -242,6 +242,8 @@ The combined Gmail inbox, Canvas, and Discord setup preflight has synthetic rele
 
 ## 4.1 Canvas LMS
 
+Synthetic professor-email routing verifies that a course lookup reports its one-page limit even when no matching course is returned.
+
 - [ ] Canvas integration authorization works in a permitted environment.
 - [ ] User identity retrieved.
 - [~] Current enrollments retrieved.

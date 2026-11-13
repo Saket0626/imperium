@@ -1122,7 +1122,7 @@ class CanvasTutoringChatTests(unittest.TestCase):
         self.assertEqual(report['cancellations'], [{'cancel':True}])
         self.assertIn('Show reasoning <without markup>.', report['text'])
         self.assertIn('a'*64, report['text'])
-        self.assertIn('native Imperium window', report['absent'])
+        self.assertIn('native VANCE window', report['absent'])
         self.assertNotIn('WRONG_ASSIGNMENT', report['bad'])
         self.assertNotIn('Show reasoning', report['late'])
 

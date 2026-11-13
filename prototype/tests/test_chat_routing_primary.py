@@ -20,6 +20,22 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr);self.assertTrue(result.stdout)
         return json.loads(result.stdout)
 
+    def test_canvas_course_discovery_explains_one_page_coverage(self):
+        row = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   return {profile:"canvas-discover-courses-v1",course_clue:request.course_clue,
+     origin:"https://school.example.test",coverage_complete:false,matches:[]};
+ }}}},"canvas");
+ p.get("chat-text").value="Email my ACCT professor that I missed class";
+ await p.run("sendChat({preventDefault(){}})");
+ process.stdout.write(JSON.stringify({calls,text:p.get("chat-transcript").textContent}));
+""")
+        self.assertEqual(row['calls'], [{'course_clue': 'ACCT'}])
+        self.assertIn('Only one Canvas course page was checked', row['text'])
+        self.assertIn('No matching course appeared', row['text'])
+
     def test_native_account_setup_only_opens_reviews_on_explicit_click(self):
         row = self.run_script(r"""
  const requests=[];const answer=deferred();
