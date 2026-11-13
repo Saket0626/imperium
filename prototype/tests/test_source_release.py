@@ -416,6 +416,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(report['pilot_missing'], [] if configured else ['discord'])
                 self.assertEqual(report['canvas_https_callback_hosts'], ['pilot-school.example.test'])
                 self.assertEqual(report['canvas_callback_hosts_missing_exact_entitlement_entries'], [])
+                self.assertEqual(report['canvas_callback_entitlement_check'], 'matched-export')
                 self.assertFalse(report['native_package_verified'])
                 self.assertFalse(report['live_authorization_verified'])
                 if configured:
@@ -425,6 +426,12 @@ class ReleaseTests(unittest.TestCase):
                     result = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=10)
                     self.assertEqual(result.returncode, 2, result.stderr)
                     report = json.loads(result.stdout)
+                    self.assertEqual(report['canvas_callback_entitlement_check'], 'missing-entries')
+                    unchecked = subprocess.run(command[:-2], cwd=BASE, capture_output=True,
+                                               text=True, timeout=10)
+                    self.assertEqual(unchecked.returncode, 0, unchecked.stderr)
+                    self.assertEqual(json.loads(unchecked.stdout)['canvas_callback_entitlement_check'],
+                                     'export-not-supplied')
                     self.assertEqual(report['pilot_missing'], [])
                     self.assertEqual(report['canvas_callback_hosts_missing_exact_entitlement_entries'],
                                      ['pilot-school.example.test'])

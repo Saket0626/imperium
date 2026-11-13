@@ -157,6 +157,15 @@ def main():
     except (OSError, ValueError, RuntimeFault, plistlib.InvalidFileException, ExpatError):
         parser.exit(1, 'Provider configuration inspection refused.\n')
 
+    if canvas_checks:
+        missing_entries = report.get('canvas_callback_hosts_missing_exact_entitlement_entries')
+        if not hosts:
+            entitlement_status = 'no-configured-callback-hosts'
+        elif missing_entries is None:
+            entitlement_status = 'export-not-supplied'
+        else:
+            entitlement_status = 'missing-entries' if missing_entries else 'matched-export'
+        report['canvas_callback_entitlement_check'] = entitlement_status
     if args.require_pilot or args.require_provider:
         report['pilot_missing'] = pilot_missing(report, args.require_provider)
     print(json.dumps(report, indent=2))
