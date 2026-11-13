@@ -4788,10 +4788,25 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if ([op isEqual:@"discord-begin"]) {
             if (!keys(result,@[@"phase",@"authorization_url"]) || ![phase isEqual:@"awaiting-consent"] ||
                 ![result[@"authorization_url"] isKindOfClass:NSString.class]) { [self unavailable];return; }
-            NSURL *url = [NSURL URLWithString:result[@"authorization_url"]];
-            if (![url.scheme isEqual:@"https"] || ![url.host isEqual:@"discord.com"] ||
-                ![url.path isEqual:@"/oauth2/authorize"] || url.user || url.password || url.port || url.fragment ||
-                ![self openGmailAuthorization:url]) {
+            NSString *target = result[@"authorization_url"];
+            NSURLComponents *parts = canvasPattern(target, @"\\A[!-~]+\\z", 4096) ?
+                [NSURLComponents componentsWithString:target] : nil;
+            NSMutableDictionary *query = [NSMutableDictionary dictionary];
+            for (NSURLQueryItem *item in parts.queryItems) {
+                if (!item.value || query[item.name]) break;
+                query[item.name] = item.value;
+            }
+            NSURLComponents *callback = [NSURLComponents componentsWithString:query[@"redirect_uri"] ?: @""];
+            if (![target hasPrefix:@"https://discord.com/oauth2/authorize?"] || parts.fragment ||
+                parts.queryItems.count != 7 || query.count != 7 ||
+                !canvasPattern(query[@"client_id"], @"\\A[1-9][0-9]{16,19}\\z", 20) ||
+                !canvasPattern(query[@"state"], @"\\A[A-Za-z0-9_-]{43}\\z", 43) ||
+                ![query[@"response_type"] isEqual:@"code"] || ![query[@"integration_type"] isEqual:@"1"] ||
+                ![query[@"prompt"] isEqual:@"consent"] ||
+                ![[query[@"scope"] stringByReplacingOccurrencesOfString:@"+" withString:@" "] isEqual:@"identify applications.commands"] ||
+                ![callback.scheme isEqual:@"https"] || !callback.host.length || callback.user ||
+                callback.password || callback.query || callback.fragment || !callback.path.length ||
+                ![self openGmailAuthorization:parts.URL]) {
                 [self canvasSettled:@"Discord sign-in could not be opened."];return;
             }
         } else if ([op isEqual:@"discord-cancel"]) {
