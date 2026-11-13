@@ -304,6 +304,21 @@ class ReleaseTests(unittest.TestCase):
                          'missing-course-read-scope')
         self.assertEqual(preflight(restricted_release, restricted_pin, '--require-provider', 'canvas',
                                    '--canvas-institution', 'example-school'), (2, ['canvas']))
+        split_release = self.root / 'canvas-split-instructor-scopes'
+        split = json.loads(catalog)
+        first, second = [row['publisher']['scopes'] for row in split['institutions']]
+        first.append(second.pop())
+        source_release.build_source_release(
+            split_release, self.config, ORIGIN, self.key, canvas_catalog=json.dumps(split).encode(),
+            workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
+                                     client_id='123-test.apps.googleusercontent.com',
+                                     purposes=['gmail-send']))
+        split_pin = hashlib.sha256((split_release / 'release.json').read_bytes()).hexdigest()
+        self.assertEqual(preflight(split_release, split_pin, '--require-provider', 'canvas_instructor',
+                                   '--require-provider', 'gmail_send'), (2, ['canvas_instructor']))
+        self.assertEqual(preflight(split_release, split_pin, '--require-provider', 'canvas',
+                                   '--require-provider', 'gmail_send'), (0, []))
+
         install_only = self.root / 'discord-install-only'
         source_release.build_source_release(install_only, self.config, ORIGIN, self.key,
                                             discord_application_id=app)
