@@ -418,6 +418,33 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertTrue(restarted.resume_after_opt_out(human_confirmed=True, resume_ticket=review["resume_ticket"]))
         self.assertEqual(restarted.route_status(), {"phase": "enabled"})
 
+    def test_resume_does_not_clear_pause_when_stop_storage_fails_during_review(self):
+        self.assertTrue(self.worker.pause_route(human_confirmed=True))
+        self.grant = "fresh-grant"
+        ticket = self.worker.route_status()["resume_ticket"]
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TRIGGER fail_stop BEFORE INSERT ON messages_opt_out "
+                       "BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END")
+
+        def stop_during_lookup(route):
+            with patch.object(self.worker, "_authorized", self.authorized):
+                self.assertEqual(self.worker.receive(MessagesEvent(route, "stop", "STOP")),
+                                 "receipt-unavailable")
+            return self.grant
+
+        first_lookup = True
+
+        def lookup(route):
+            nonlocal first_lookup
+            if first_lookup:
+                first_lookup = False
+                return stop_during_lookup(route)
+            return self.authorized(route)
+
+        with patch.object(self.worker, "_authorized", side_effect=lookup):
+            self.assertFalse(self.worker.resume_after_opt_out(human_confirmed=True, resume_ticket=ticket))
+        self.assertEqual(self.make_worker().route_status()["phase"], "opted-out")
+
     def test_failed_stop_storage_suspends_worker_until_durable_retry(self):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TRIGGER fail_stop BEFORE INSERT ON messages_opt_out "

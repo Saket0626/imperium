@@ -414,7 +414,7 @@ class MessagesConversation:
                                              (self._route_key,)).fetchone()
                         if stopped is None or resume_ticket != self._digest([self._route_key, stopped[0], grant]):
                             return False
-                    if self._configured_grant() != grant:
+                    if self._configured_grant() != grant or self._unrecorded_opt_out.is_set():
                         return False
                     removed = db.execute(
                         "DELETE FROM messages_opt_out WHERE route = ? AND "
