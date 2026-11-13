@@ -46,21 +46,24 @@ def inspect_release(release, record_sha):
     }
 
 
-def pilot_missing(report):
+def pilot_missing(report, providers=None):
     """Return the provider inputs required for the read-only connector pilot."""
     requirements = (
         ('canvas', {'configured', 'school-selection-required'}),
         ('gmail_inbox', {'configured'}),
         ('discord', {'configured'}),
     )
-    return [provider for provider, accepted in requirements if report[provider] not in accepted]
+    return [provider for provider, accepted in requirements if (providers is None or provider in providers) and report[provider] not in accepted]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('release', type=Path)
     parser.add_argument('record_sha', help='Independently reviewed release.json SHA-256')
-    parser.add_argument('--require-pilot', action='store_true',
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--require-provider', action='append', choices=('canvas', 'gmail_inbox', 'discord'),
+                           help='Require configuration for a selected connector. Repeat to select multiple.')
+    selection.add_argument('--require-pilot', action='store_true',
                         help='Require Canvas, Gmail inbox and Discord OAuth configuration')
     args = parser.parse_args()
     try:
@@ -68,8 +71,8 @@ def main():
     except (OSError, ValueError, RuntimeFault):
         parser.exit(1, 'Provider configuration inspection refused.\n')
 
-    if args.require_pilot:
-        report['pilot_missing'] = pilot_missing(report)
+    if args.require_pilot or args.require_provider:
+        report['pilot_missing'] = pilot_missing(report, args.require_provider)
     print(json.dumps(report, indent=2))
     return 2 if report.get('pilot_missing') else 0
 

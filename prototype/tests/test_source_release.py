@@ -174,15 +174,26 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(configured['gmail_send'], 'missing-sender-configuration')
         self.assertFalse(configured['live_authorization_verified'])
 
-        def preflight(root, pin):
+        def preflight(root, pin, *options):
             result = subprocess.run([sys.executable, '-m', 'tools.provider_readiness',
-                                     str(root), pin, '--require-pilot'],
+                                     str(root), pin, *(options or ('--require-pilot',))],
                                     cwd=BASE, capture_output=True, text=True, timeout=10)
             self.assertEqual(result.stderr, '')
             return result.returncode, json.loads(result.stdout)['pilot_missing']
 
         self.assertEqual(preflight(self.release, absent_digest), (2, ['canvas', 'gmail_inbox', 'discord']))
         self.assertEqual(preflight(release, digest), (0, []))
+        gmail_only = self.root / 'gmail-only'
+        source_release.build_source_release(
+            gmail_only, self.config, ORIGIN, self.key,
+            workspace_publisher=dict(profile='workspace-desktop-publisher-v1',
+                                     client_id='123-test.apps.googleusercontent.com',
+                                     purposes=['gmail-inbox']))
+        gmail_pin = hashlib.sha256((gmail_only / 'release.json').read_bytes()).hexdigest()
+        self.assertEqual(preflight(gmail_only, gmail_pin, '--require-provider', 'gmail_inbox'), (0, []))
+        self.assertEqual(preflight(gmail_only, gmail_pin, '--require-provider', 'gmail_inbox',
+                                   '--require-provider', 'canvas'), (2, ['canvas']))
+        self.assertEqual(preflight(gmail_only, gmail_pin), (2, ['canvas', 'discord']))
         self.assertNotIn(app, repr(configured))
         self.assertFalse(self.config.exists())
         with self.assertRaises((RuntimeFault, ValueError)):
