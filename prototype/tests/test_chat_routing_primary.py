@@ -472,6 +472,25 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['feedback'], 'Google Workspace is disconnected.')
         self.assertEqual(result['status'], 'Connected as workspace@example.test · Calendar reading · Access not granted: Gmail inbox previews')
 
+    def test_workspace_canceled_disconnect_keeps_pending_browser_return(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   const action=request.workspace_action;
+   calls.push(action);
+   if(action==="connect") return {phase:"awaiting-consent"};
+   if(action==="disconnect") return {profile:"canvas-connection-message-v1",message:"Workspace review canceled."};
+   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace");
+ await p.get("setup-workspace-connect").listeners.click();
+ await p.get("setup-workspace-disconnect").listeners.click();
+ await p.run("window.onFocus()");
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,text:p.get("setup-workspace-feedback").textContent}));
+""")
+        self.assertEqual(result['calls'], ['connect', 'disconnect', 'status'])
+        self.assertIn('Connected as reader@example.test', result['text'])
+
     def test_workspace_browser_return_checks_connection_automatically(self):
         result = self.run_script(r"""
  const calls=[];

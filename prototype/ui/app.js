@@ -1269,8 +1269,8 @@ if (canSetUpWorkspace) {
       if (!current()) return;
       const consentPending = ["awaiting-consent", "exchanging"].includes(result?.phase);
       if (consentPending) awaitingReturn = generation;
-      else if (["connected", "disconnected", "expired", "consent-declined"].includes(result?.phase) ||
-               actions[index] === "disconnect") awaitingReturn = null;
+      else if (["connected", "disconnected", "expired", "consent-declined"].includes(result?.phase))
+        awaitingReturn = null;
       if (consentPending) {
         feedback.textContent = "Finish Google sign-in and authorization in your browser.";
         return;
