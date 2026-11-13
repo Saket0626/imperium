@@ -366,6 +366,8 @@ class GoogleCalendarTests(unittest.TestCase):
             'correct': MessagesEvent(route, 'correct', '2030-03-11 instead.'),
             'new': MessagesEvent(route, 'new', 'Show my Google Calendar on 2030-03-10'),
             'grant-replaced': MessagesEvent(route, 'grant-replaced', 'Show my Google Calendar on 2030-03-10'),
+            'carrier-only': MessagesEvent(route, 'carrier-only', 'Show my Google Calendar on 2030-03-10'),
+            'uncertain': MessagesEvent(route, 'uncertain', 'Show my Google Calendar on 2030-03-10'),
         }
         submissions = []
         before_submit = [lambda: None]
@@ -634,7 +636,9 @@ class GoogleCalendarTests(unittest.TestCase):
             self.skipTest('compiled lifecycle probe is not in this checkout')
         from evidence.run_gmail_label_native_review import NativeExchange, apply_control, event, packet
         from tests.test_chat_routing_primary import RoutingBoundaryTests
-        from imperium.messages_conversation import MessagesDelivery
+        from imperium.messages_conversation import (
+            MessagesDelivery, MessagesOutboundRoute, messages_outbound_submitter)
+        from unittest.mock import Mock, patch
 
         receipts = {}
         worker, route, submissions, _, read = self.messages_calendar_fixture(
@@ -659,14 +663,14 @@ class GoogleCalendarTests(unittest.TestCase):
             for framework in ('Cocoa', 'WebKit', 'AuthenticationServices', 'Security', 'LocalAuthentication'):
                 flags += ['-framework', framework]
             subprocess.run([*flags, str(native_source), '-o', str(binary)], timeout=25, check=True)
-            modes = ('canceled', 'accepted', 'grant-replaced', 'revoked')
+            modes = ('canceled', 'accepted', 'carrier-only', 'uncertain', 'grant-replaced', 'revoked')
             if workspace:
                 modes += ('recovered',)
             for mode in modes:
                 with self.subTest(mode=mode), subprocess.Popen(
                         [str(binary), 'exchange'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE) as child:
-                    if mode in ('grant-replaced', 'revoked'):
+                    if mode in ('carrier-only', 'uncertain', 'grant-replaced', 'revoked'):
                         ingress = 'new' if mode == 'revoked' else mode
                         self.assertEqual(worker.receive(ingress), 'accepted')
                         token = worker.pending_calendar_request()['token']
@@ -678,13 +682,16 @@ class GoogleCalendarTests(unittest.TestCase):
                     configuration = 'google-workspace workspace-calendar-read' if workspace else 'google-calendar'
                     controls = RoutingBoundaryTests().run_script(
                         f'const result={json.dumps(result)}, call={json.dumps(call)}, '
-                        f'configuration={json.dumps(configuration)};' + r"""
+                        f'configuration={json.dumps(configuration)}; const mode={json.dumps(mode)};' + r"""
  const requests=[];
  const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
    requests.push(request);
    if (request.calendar_action==="read-day") return result;
-   if (request.messages_route==="calendar-outcome") return {submission:"accepted",delivery:"delivered"};
-   return {status:"accepted"};
+   const submission = {"carrier-only":"refused", uncertain:"outcome-unknown"}[mode] || "accepted";
+   if (request.messages_route==="calendar-outcome") {
+     return {submission,delivery:submission==="accepted" ? "delivered" : "unconfirmed"};
+   }
+   return {status:submission};
  }}}};
  const p=await boot(bridge,configuration);
  await p.run(call);
@@ -694,13 +701,23 @@ class GoogleCalendarTests(unittest.TestCase):
  await button.listeners.click();
  const outcome=walk(p.get("chat-transcript")).find(node=>node.textContent==="Check this Calendar reply");
  if (!outcome || outcome.hidden) throw Error("missing reply outcome control");
+ const confirmationText=p.get("chat-transcript").textContent;
  await outcome.listeners.click();
  process.stdout.write(JSON.stringify({send:requests[1],outcome:requests[2],requests:requests.length,
-                                      text:p.get("chat-transcript").textContent}));
+                                      confirmationText,text:p.get("chat-transcript").textContent}));
 """)
                     route_request = controls['send']
                     self.assertEqual(controls['requests'], 3)
-                    self.assertIn('Delivery was confirmed', controls['text'])
+                    if mode == 'carrier-only':
+                        for content in (controls['confirmationText'], controls['text']):
+                            self.assertIn('Calendar reply was not submitted', content)
+                            self.assertIn('request a new Calendar review in Apple Messages', content)
+                    elif mode == 'uncertain':
+                        for content in (controls['confirmationText'], controls['text']):
+                            self.assertIn('Check the Messages conversation before retrying', content)
+                            self.assertNotIn('request a new Calendar review', content)
+                    else:
+                        self.assertIn('Delivery was confirmed', controls['text'])
                     self.assertEqual(route_request, {'messages_route': 'calendar-reply',
                                                      'messages_calendar_token': token})
                     exchange = NativeExchange(child)
@@ -737,15 +754,37 @@ class GoogleCalendarTests(unittest.TestCase):
                         original_authorizer = worker._authorized
                         worker._authorized = lambda _: 'replacement-messages-grant'
                     rows = step(response=1 if mode == 'canceled' else 2)
-                    reply = apply_control(rows, fixture, 'messages-calendar-confirm')
+                    if mode == 'carrier-only':
+                        send = Mock(return_value=True)
+                        endpoint = MessagesOutboundRoute(route, 'SMS', True, False, send)
+                        submit = messages_outbound_submitter(route, lambda _route, _grant: endpoint)
+                        with patch.object(worker, '_submit', submit):
+                            reply = apply_control(rows, fixture, 'messages-calendar-confirm')
+                        send.assert_not_called()
+                    elif mode == 'uncertain':
+                        submit = Mock(return_value=None)
+                        with patch.object(worker, '_submit', submit):
+                            reply = apply_control(rows, fixture, 'messages-calendar-confirm')
+                        submit.assert_called_once()
+                    else:
+                        reply = apply_control(rows, fixture, 'messages-calendar-confirm')
                     view, = event(step(packet=reply), 'page')
                     expected = {'revoked': 'refused', 'grant-replaced': 'refused',
-                                'recovered': 'accepted'}.get(mode, mode)
+                                'carrier-only': 'refused', 'uncertain': 'outcome-unknown', 'recovered': 'accepted'}.get(mode, mode)
                     if mode == 'grant-replaced':
                         worker._authorized = original_authorizer
                         self.assertEqual(worker.pending_calendar_request(), {'status': 'unavailable'})
                     self.assertEqual(view['result'], {'status': expected})
                     self.assertEqual(len(submissions), before + (expected == 'accepted'))
+                    if mode in ('carrier-only', 'uncertain'):
+                        request, = event(step(body=controls['outcome'], syntheticRuntime=True), 'control')
+                        context['id'] = request['id']
+                        outcome = apply_control(step(packet=context), fixture, 'messages-calendar-outcome')
+                        outcome_rows = step(packet=outcome)
+                        self.assertFalse(event(outcome_rows, 'sheet'))
+                        self.assertEqual(event(outcome_rows, 'page')[0]['result'],
+                                         {'submission': expected, 'delivery': 'unconfirmed'})
+                        self.assertEqual(len(submissions), before)
                     if expected == 'accepted':
                         self.assertEqual((submissions[-1][0], submissions[-1][2]),
                                          (route, draft['result']['text']))
@@ -766,8 +805,6 @@ class GoogleCalendarTests(unittest.TestCase):
                         self.assertEqual(event(status_rows, 'page')[0]['result']['latest_calendar_reply'],
                                          {'submission': 'accepted', 'delivery': 'delivered'})
                         self.assertEqual(len(submissions), before + 1)
-                        from unittest.mock import patch
-
                         lookup = worker._calendar_reply_receipt
 
                         def replace_grant(db, grant, token=None):

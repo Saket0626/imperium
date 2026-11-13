@@ -1688,8 +1688,8 @@ if (messagesRouteSetup) {
           if (delivery === "delivered") feedback.textContent += " The latest Calendar reply was delivered.";
           else if (delivery === "undelivered") feedback.textContent += " Delivery failed for the latest Calendar reply.";
           else if (submission === "accepted") feedback.textContent += " The latest Calendar reply was accepted. Delivery is unconfirmed.";
-          else if (submission === "refused") feedback.textContent += " The latest Calendar reply was not submitted.";
-          else if (submission === "outcome-unknown") feedback.textContent += " Submission of the latest Calendar reply is uncertain.";
+          else if (submission === "refused") feedback.textContent += " The latest Calendar reply was not submitted. " + calendarReplyRefusedNextStep;
+          else if (submission === "outcome-unknown") feedback.textContent += " Submission of the latest Calendar reply is uncertain. " + calendarReplyUncertainNextStep;
         }
       } catch {
         if (current()) feedback.textContent = "Messages status is unavailable.";
@@ -3580,6 +3580,9 @@ function resolveGoogleCalendarDay(value) {
   return zone ? reviewedDeadlineDay(value.toLowerCase(),zone) : null;
 }
 
+const calendarReplyRefusedNextStep = "Check your iMessage connection, then request a new Calendar review in Apple Messages.";
+const calendarReplyUncertainNextStep = "Check the Messages conversation before retrying.";
+
 async function googleCalendarFromChat(action, status = null, day = null, isOpen = () => true, resumeDay = null, messagesToken = null) {
   const bridge = canvasAssignmentBridge();
   if (!bridge || !(canSetUpGoogleCalendar || (messagesToken && canSetUpWorkspace)) || chatBusy || !isOpen()) return;
@@ -3675,7 +3678,8 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         review.type = "button";
         review.textContent = "Review reply in Apple Messages";
         const current = () => ticket === chatTicket && revision === googleCalendarRevision && isOpen();
-        const messagesCalendarOutcomeUnknown = "Calendar reply outcome is uncertain. Check the Messages conversation before retrying.";
+        const messagesCalendarRefused = "This Calendar reply was not submitted. " + calendarReplyRefusedNextStep;
+        const messagesCalendarOutcomeUnknown = "Calendar reply outcome is uncertain. " + calendarReplyUncertainNextStep;
         const outcome = document.createElement("button");
         outcome.type = "button";
         outcome.textContent = "Check this Calendar reply";
@@ -3694,8 +3698,8 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
             if (receipt?.delivery === "delivered") feedback.textContent = "Delivery was confirmed.";
             else if (receipt?.delivery === "undelivered") feedback.textContent = "The transport reported that delivery failed.";
             else if (receipt?.submission === "accepted") feedback.textContent = "The transport accepted this reply. Delivery is unconfirmed.";
-            else if (receipt?.submission === "refused") feedback.textContent = "This reply was not submitted.";
-            else if (receipt?.submission === "outcome-unknown") feedback.textContent = "Submission remains uncertain.";
+            else if (receipt?.submission === "refused") feedback.textContent = messagesCalendarRefused;
+            else if (receipt?.submission === "outcome-unknown") feedback.textContent = messagesCalendarOutcomeUnknown;
             else feedback.textContent = "This reply’s outcome is unavailable.";
           } catch {
             if (current()) feedback.textContent = "This reply’s outcome is unavailable.";
@@ -3719,7 +3723,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
               accepted: "The Messages transport accepted the Calendar reply.",
               canceled: "Calendar reply canceled.",
               duplicate: "A Calendar reply was already attempted for this request.",
-              refused: "Calendar reply unavailable. Review a current Messages request.",
+              refused: messagesCalendarRefused,
               "receipt-unavailable": "Calendar reply could not be recorded.",
               "outcome-unknown": messagesCalendarOutcomeUnknown,
             };

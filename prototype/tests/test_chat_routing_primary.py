@@ -1229,8 +1229,11 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_messages_permissions_are_configured_and_use_separate_native_actions(self):
         result = self.run_script(r"""
  const calls=[];
+ let calendarSubmission="accepted";
  const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
+   if (calendarSubmission!=="accepted") return {phase:"enabled",can_resume:false,
+      latest_calendar_reply:{submission:calendarSubmission,delivery:"unconfirmed"}};
    return request.messages_route!=="manage" ? {phase:"opted-out",can_resume:true} :
      {phase:"enabled",can_resume:false,latest_reply:{submission:"accepted",delivery:"undelivered"},
       latest_calendar_reply:{submission:"accepted",delivery:"delivered"}};
@@ -1244,19 +1247,30 @@ class RoutingBoundaryTests(unittest.TestCase):
  await configured.get("setup-messages-pause").listeners.click();
  await configured.get("setup-messages-manage").listeners.click();
  const enabled=configured.get("setup-messages-feedback").textContent;
- process.stdout.write(JSON.stringify({hidden,shown,before,calls,paused,enabled}));
+ calendarSubmission="refused";
+ await configured.get("setup-messages-status").listeners.click();
+ const refused=configured.get("setup-messages-feedback").textContent;
+ calendarSubmission="outcome-unknown";
+ await configured.get("setup-messages-status").listeners.click();
+ const uncertain=configured.get("setup-messages-feedback").textContent;
+ process.stdout.write(JSON.stringify({hidden,shown,before,calls,paused,enabled,refused,uncertain}));
 """)
         self.assertTrue(result['hidden'])
         self.assertTrue(result['shown'])
         self.assertEqual(result['before'], 0)
         self.assertEqual(result['calls'], [
             {'messages_route': 'status'}, {'messages_route': 'pause'}, {'messages_route': 'manage'},
+            {'messages_route': 'status'}, {'messages_route': 'status'},
         ])
         self.assertIn('Replies are paused', result['paused'])
         self.assertIn('Replies are enabled', result['enabled'])
         self.assertIn('transport accepted the latest reply', result['enabled'])
         self.assertIn('delivery failed', result['enabled'])
         self.assertIn('latest Calendar reply was delivered', result['enabled'])
+        self.assertIn('latest Calendar reply was not submitted', result['refused'])
+        self.assertIn('request a new Calendar review in Apple Messages', result['refused'])
+        self.assertIn('Check the Messages conversation before retrying', result['uncertain'])
+        self.assertNotIn('request a new Calendar review', result['uncertain'])
 
     def test_configured_messages_review_passes_exact_origin_and_rechecks_revocation(self):
         rows = self.run_script(r"""
