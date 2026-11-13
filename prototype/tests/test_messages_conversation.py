@@ -67,6 +67,34 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
         self.assertEqual(len(self.submissions), 1)
 
+    def test_calendar_preparation_retires_request_when_grant_is_unavailable(self):
+        event = MessagesEvent(self.route, "calendar", "Show my Google Calendar tomorrow")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        token = self.worker.pending_calendar_request()["token"]
+        previous = self.worker.prepare_calendar_reply(token, "Previously reviewed window", lambda: True)
+        self.assertIsNotNone(previous)
+
+        self.allowed = False
+        self.assertIsNone(self.worker.prepare_calendar_reply(token, "Another review", lambda: True))
+        self.allowed = True
+        self.assertEqual(self.worker.confirm_calendar_reply(previous, human_confirmed=True), "refused")
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_calendar_confirmation_retires_request_when_grant_is_unavailable(self):
+        event = MessagesEvent(self.route, "calendar", "Show my Google Calendar tomorrow")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        token = self.worker.pending_calendar_request()["token"]
+        review = self.worker.prepare_calendar_reply(token, "Reviewed window", lambda: True)
+        self.assertIsNotNone(review)
+
+        self.allowed = False
+        self.assertEqual(self.worker.confirm_calendar_reply(review, human_confirmed=True), "refused")
+        self.allowed = True
+        self.assertIsNone(self.worker.prepare_calendar_reply(token, "Another review", lambda: True))
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        self.assertEqual(len(self.submissions), 1)
+
     def test_dispatch_refusal_retires_pending_calendar_reply(self):
         event = MessagesEvent(self.route, "calendar", "Show my Google Calendar tomorrow")
         self.assertEqual(self.worker.receive(event), "accepted")

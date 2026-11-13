@@ -635,8 +635,12 @@ class MessagesConversation:
             return None
         with self._turn:
             request = self._calendar_request
-            if (request is None or type(token) is not str or token != request[2]
-                    or self._current_grant() != request[1] or source_current() is not True):
+            if request is None or type(token) is not str or token != request[2]:
+                return None
+            if self._current_grant() != request[1]:
+                self._retire_inbound_grant()
+                return None
+            if source_current() is not True:
                 return None
             review = MessagesCalendarReply(self._route, secrets.token_hex(16), text)
             self._calendar_reply = review, request, source_current
@@ -659,7 +663,10 @@ class MessagesConversation:
             def current():
                 return self._calendar_request is request and source_current() is True
 
-            if not current() or self._current_grant() != grant:
+            if self._current_grant() != grant:
+                self._retire_inbound_grant()
+                return "refused"
+            if not current():
                 return "refused"
             try:
                 with closing(sqlite3.connect(self._database)) as db, db:
