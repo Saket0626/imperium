@@ -1365,7 +1365,10 @@ if (canSetUpWorkspace) {
       "Google Workspace status is unavailable.";
     try {
       const request = {workspace_action: actions[index]};
-      if (purpose) request.workspace_account = reviewedAccount;
+      if (purpose) {
+        request.workspace_account = reviewedAccount;
+        request.workspace_generation = reviewedGrants.connectionGeneration;
+      }
       const result = await canvasAssignmentBridge().postMessage(request);
       const consentPending = ["awaiting-consent", "exchanging"].includes(result?.phase);
       if (consentPending) awaitingReturn = true;
@@ -1378,7 +1381,7 @@ if (canSetUpWorkspace) {
       if (purpose && (result?.phase === "account-changed" ||
           (typeof result?.account_label === "string" && result.account_label !== reviewedAccount))) {
         reviewedGrants = null;
-        feedback.textContent = "The Google Workspace account changed. Check Google Workspace connection before opening a preview.";
+        feedback.textContent = "The Google Workspace account or connection changed. Check Google Workspace connection before opening a preview.";
       } else if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
         feedback.textContent = returnedFromConsent ? statusUnavailable : result.message;
       } else if (actions[index] === "preview-inbox" && result?.profile === "gmail-inbox-header-preview-v1" &&
@@ -1433,10 +1436,11 @@ if (canSetUpWorkspace) {
           feedback.append(empty);
         }
       } else if (result?.phase === "connected" && typeof result.email === "string" &&
+          Number.isSafeInteger(result.generation) && result.generation >= 0 &&
           Array.isArray(result.granted_purposes) && result.granted_purposes.length &&
           result.granted_purposes.every(purpose => labels.has(purpose))) {
         awaitingReturn = false;
-        reviewedGrants = {generation, email: result.email, purposes: result.granted_purposes};
+        reviewedGrants = {generation, email: result.email, connectionGeneration: result.generation, purposes: result.granted_purposes};
         feedback.textContent = "Connected as " + result.email + " · " +
           result.granted_purposes.map(purpose => labels.get(purpose)).join(", ");
         if (Array.isArray(result.requested_purposes) &&

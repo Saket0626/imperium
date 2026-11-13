@@ -429,7 +429,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    const calls=[];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
-     return {phase:"connected",email:"reader@example.test",requested_purposes:configured,granted_purposes:granted};
+     return {phase:"connected",generation:3,email:"reader@example.test",requested_purposes:configured,granted_purposes:granted};
    }}}}, "google-workspace "+configured.map(purpose=>"workspace-"+purpose).join(" "));
    const transcript=p.get("chat-transcript"), walk=node=>[node,...node.children.flatMap(walk)];
    p.run("showAccountAccessInChat()");
@@ -453,7 +453,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_missing_workspace_grant_opens_setup_without_requesting_consent(self):
         result = self.run_script(r"""
  const calls=[];
- const reply={phase:"connected",email:"reader@example.test",requested_purposes:["gmail-inbox","calendar-read"],
+ const reply={phase:"connected",generation:3,email:"reader@example.test",requested_purposes:["gmail-inbox","calendar-read"],
    granted_purposes:["gmail-inbox"]};
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);return reply;}}}},
    "google-workspace workspace-gmail-inbox workspace-calendar-read");
@@ -943,7 +943,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    calls.push(request.workspace_action);
    if(calls.length===1) return {phase:"awaiting-consent"};
    if(calls.length===2) return {phase:"connected",granted_purposes:["gmail-inbox"]};
-   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+   return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox");
  await p.get("setup-workspace-connect").listeners.click();
  await p.run("window.onFocus()");
@@ -963,7 +963,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    if(calls.length===1) return {phase:"awaiting-consent"};
    if(calls.length===2) return {profile:"canvas-connection-message-v1",
      message:"Google Workspace request is unavailable."};
-   return {phase:"connected",email:"workspace@example.test",granted_purposes:["gmail-inbox"]};
+   return {phase:"connected",generation:3,email:"workspace@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  await p.get("setup-workspace-connect").listeners.click();
  await p.run("window.onFocus()");
@@ -1041,7 +1041,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request.workspace_action);
    if(calls.length===2) throw new Error("bridge unavailable");
-   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+   return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox");
  const status=p.get("setup-workspace-status"), preview=p.get("setup-workspace-preview-inbox");
  await preview.listeners.click();
@@ -1063,7 +1063,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    calls.push(request);
    if(request.workspace_action === "disconnect") return {phase:"disconnected"};
    if(request.workspace_action !== "status") return {profile:"canvas-connection-message-v1",message:"Workspace review canceled."};
-   return {phase:"connected",email:"workspace@example.test",granted_purposes:["calendar-read"],requested_purposes:["gmail-inbox","calendar-read"]};
+   return {phase:"connected",generation:3,email:"workspace@example.test",granted_purposes:["calendar-read"],requested_purposes:["gmail-inbox","calendar-read"]};
  }}}};
  const absent=await boot(bridge,"google-calendar");
  const p=await boot(bridge,"google-workspace workspace-gmail-inbox workspace-calendar-read");
@@ -1099,7 +1099,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    calls.push(action);
    if(action==="disconnect") return {phase:"disconnected"};
    if(action==="connect") return {phase:"awaiting-consent"};
-   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+   return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  const inbox=p.get("setup-workspace-preview-inbox"), calendar=p.get("setup-workspace-read-calendar");
  await p.get("setup-workspace-status").listeners.click();
@@ -1120,7 +1120,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    calls.push(action);
    if(action==="connect") return {phase:"awaiting-consent"};
    if(action==="disconnect") return {profile:"canvas-connection-message-v1",message:"Workspace review canceled."};
-   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+   return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  await p.get("setup-workspace-connect").listeners.click();
  await p.get("setup-workspace-disconnect").listeners.click();
@@ -1138,7 +1138,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    calls.push(request.workspace_action);
    if(calls.length===1) return {phase:"awaiting-consent"};
    if(calls.length===2) throw new Error("bridge unavailable");
-   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+   return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox");
  const connect=p.get("setup-workspace-connect"), inbox=p.get("setup-workspace-preview-inbox");
  await connect.listeners.click();
@@ -1157,7 +1157,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    calls.push(request.workspace_action);
    if(calls.length===1) return started.promise;
    if(calls.length===2) throw new Error("bridge unavailable");
-   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+   return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox");
  const connect=p.get("setup-workspace-connect"), inbox=p.get("setup-workspace-preview-inbox");
  const opening=connect.listeners.click();
@@ -1178,7 +1178,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    calls.push(request.workspace_action);
    if(calls.length===1) return {phase:"awaiting-consent"};
    if(calls.length===2) return {phase:"exchanging"};
-   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+   return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  const connect=p.get("setup-workspace-connect"), feedback=p.get("setup-workspace-feedback");
  await connect.listeners.click();
@@ -1219,7 +1219,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request.workspace_action);
    if(request.workspace_action==="connect") return {phase:"awaiting-consent"};
-   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+   return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  await p.run("window.onFocus()");
  await p.get("setup-workspace-connect").listeners.click();
@@ -1237,7 +1237,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    if(q.discord_action==="begin") return {phase:"awaiting-consent"};
    if(q.discord_action==="check") return checking.promise;
    calls.push(q.workspace_action);
-   return {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+   return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"discord-test google-workspace workspace-gmail-inbox");
  const preview=p.get("setup-workspace-preview-inbox");
  await p.get("setup-workspace-status").listeners.click();
@@ -1262,7 +1262,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
    if(request.workspace_action==="status") return calls.length===1 ?
-     {phase:"connected",email:"reader@example.test",granted_purposes:["gmail-inbox"]} : {phase:"disconnected"};
+     {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]} : {phase:"disconnected"};
    return calls.length === 2 ? response : answer.promise;
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  const preview=p.get("setup-workspace-preview-inbox");
@@ -1278,7 +1278,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify({calls,rendered,after:feedback.textContent}));
 """)
         self.assertEqual(result['calls'], [{'workspace_action': 'status'},
-            *[{'workspace_action': 'preview-inbox', 'workspace_account': 'reader@example.test'}] * 2,
+            *[{'workspace_action': 'preview-inbox', 'workspace_account': 'reader@example.test', 'workspace_generation': 3}] * 2,
             {'workspace_action': 'status'}])
         self.assertIn('Synthetic subject', result['rendered'])
         self.assertIn('Partial Gmail inbox preview', result['rendered'])
@@ -1299,7 +1299,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      calls.push(request.workspace_action);
      if(request.workspace_action==="status")
-       return {phase:"connected",email,granted_purposes:[purpose]};
+       return {phase:"connected",generation:3,email,granted_purposes:[purpose]};
      return {profile,account_label:"replacement@example.test",usable_complete:true,rows:[row]};
    }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
    const status=p.get("setup-workspace-status"), preview=p.get("setup-workspace-"+action);
@@ -1317,7 +1317,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         for row in rows:
             with self.subTest(action=row['action']):
                 self.assertTrue(row['disabled'])
-                self.assertIn('Workspace account changed', row['refused'])
+                self.assertIn('Workspace account or connection changed', row['refused'])
                 self.assertNotIn('Replacement private', row['refused'])
                 self.assertIn('Replacement private', row['recovered'])
                 self.assertEqual(row['calls'], ['status', row['action'], 'status', row['action']])
@@ -1327,7 +1327,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const calls=[];
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
-   if(request.workspace_action==="status") return {phase:"connected",email:"reader@example.test",
+   if(request.workspace_action==="status") return {phase:"connected",generation:3,email:"reader@example.test",
      granted_purposes:["calendar-read"]};
    return {profile:"workspace-calendar-preview-v1",account_label:"reader@example.test",
      usable_complete:false,rows:[{title:"Synthetic appointment",status:"tentative",
@@ -1342,7 +1342,7 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertEqual(result['before'], 0)
         self.assertEqual(result['calls'], [{'workspace_action': 'status'},
-                                          {'workspace_action': 'read-calendar', 'workspace_account': 'reader@example.test'}])
+                                          {'workspace_action': 'read-calendar', 'workspace_account': 'reader@example.test', 'workspace_generation': 3}])
         self.assertIn('Partial primary calendar preview', result['rendered'])
         self.assertIn('Synthetic appointment', result['rendered'])
         self.assertIn('Tentative', result['rendered'])
