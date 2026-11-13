@@ -201,6 +201,31 @@ Exit 2 reports missing configuration or entitlement coverage, and exit 1
 means the inspection refused its inputs. Live account consent and the first
 approved reads still require separate verification.
 
+### Connector pilot acceptance
+
+Use the independently reviewed release and the corresponding signed app.
+Record the release digest and one outcome per connector. Keep account names,
+authorization URLs, callback data, and provider content out of the test log.
+
+1. At first launch, verify that the configured Canvas, Google Workspace, and
+   Discord controls are available and each opens its own provider consent
+   flow. Decline each consent screen once. Verify the app reports the decline,
+   allows a fresh attempt, and leaves other connectors in their existing state.
+2. Authorize Canvas for the selected institution. Verify the institution and
+   account shown before separately approving a course list read. Canceling
+   that read should leave sign-in intact and return no course content.
+3. Authorize the configured Gmail inbox and Calendar purposes. Check the
+   account and granted purposes before each first preview. If only one purpose
+   is granted, verify that the other preview stays unavailable. An inbox
+   preview does not authorize Gmail sending.
+4. Authorize Discord. Verify the exact setup reports provider approval.
+   If the release also enables signed installation verification, check its
+   receipt separately. OAuth approval alone supplies no ongoing Discord feed.
+
+Record any blocked step with the missing input or provider response category.
+Keep live acceptance open wherever the signed app or provider behavior was
+unavailable.
+
 ## Professor-email pilot configuration check
 
 From the prototype directory, run the read-only preflight against the
