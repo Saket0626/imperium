@@ -128,6 +128,40 @@ def verified_user_installation(body, *, timestamp, signature, application_id, ex
     except (ValueError, TypeError, RecursionError):
         return False
 
+def discord_interaction_receiver(session, application_id):
+    """A bounded WSGI receiver for a configured one-use installation challenge."""
+    if type(session) is not DiscordInstallSession or not session.matches_application(application_id):
+        raise ValueError('Discord interaction session')
+
+    def receive(environ, start_response):
+        status, payload = '400 Bad Request', {}
+        if environ.get('REQUEST_METHOD') != 'POST':
+            status = '405 Method Not Allowed'
+        elif not environ.get('QUERY_STRING') and not environ.get('HTTP_TRANSFER_ENCODING'):
+            try:
+                length = environ.get('CONTENT_LENGTH')
+                if type(length) is not str or not re.fullmatch('[1-9][0-9]{0,4}', length):
+                    raise ValueError()
+                size = int(length)
+                if size > 16384:
+                    raise ValueError()
+                body = environ['wsgi.input'].read(size)
+                if type(body) is not bytes or len(body) != size:
+                    raise ValueError()
+                status, payload = session.respond(
+                    body, timestamp=environ.get('HTTP_X_SIGNATURE_TIMESTAMP'),
+                    signature=environ.get('HTTP_X_SIGNATURE_ED25519'),
+                )
+            except (KeyError, OSError, ValueError):
+                pass
+        raw = json.dumps(payload, separators=(',', ':')).encode('ascii')
+        start_response(status, [('Content-Type', 'application/json'),
+                                ('Content-Length', str(len(raw))), ('Cache-Control', 'no-store')])
+        return [raw]
+
+    return receive
+
+
 class DiscordInstallSession:
     """One in-memory setup attempt for an explicitly selected Discord account."""
 
@@ -152,6 +186,30 @@ class DiscordInstallSession:
     def cancel(self):
         with self._lock:
             self._pending = None
+
+    def matches_application(self, application_id):
+        return application_id == self._application_id
+
+    def respond(self, body, *, timestamp, signature):
+        """Acknowledge Discord PING or consume one current signed command."""
+        if (type(body) is not bytes or not 1 <= len(body) <= 16384
+                or type(timestamp) is not str or not re.fullmatch('[0-9]{1,12}', timestamp)
+                or abs(self._clock() - int(timestamp)) > 60
+                or type(signature) is not str or not re.fullmatch('[0-9a-fA-F]{128}', signature)
+                or self._verify_signature(timestamp.encode('ascii') + body, bytes.fromhex(signature)) is not True):
+            return '401 Unauthorized', {}
+        try:
+            payload = json.loads(body.decode('utf-8'), object_pairs_hook=_unique_fields)
+        except (ValueError, RecursionError):
+            return '400 Bad Request', {}
+        if (type(payload) is not dict or payload.get('application_id') != self._application_id
+                or type(payload.get('type')) is not int):
+            return '400 Bad Request', {}
+        if payload['type'] == 1:
+            return '200 OK', {'type': 1}
+        if self.confirm(body, timestamp=timestamp, signature=signature):
+            return '200 OK', {'type': 4, 'data': {'content': 'Discord installation verified.', 'flags': 64}}
+        return '400 Bad Request', {}
 
     def confirm(self, body, *, timestamp, signature):
         with self._lock:

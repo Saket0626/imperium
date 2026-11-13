@@ -110,9 +110,41 @@ class DiscordInstallationEvidenceTests(unittest.TestCase):
             signed_body = json.dumps(interaction).encode()
             data.write_bytes(timestamp.encode() + signed_body)
             session_signature = run('pkeyutl', '-sign', '-inkey', str(key), '-rawin', '-in', str(data)).hex()
-            self.assertFalse(session.confirm(signed_body, timestamp=timestamp, signature=signature))
-            self.assertTrue(session.confirm(signed_body, timestamp=timestamp, signature=session_signature))
-            self.assertFalse(session.confirm(signed_body, timestamp=timestamp, signature=session_signature))
+            from io import BytesIO
+            from tools.discord_publisher import create_app
+
+            settings = {
+                'IMPERIUM_DISCORD_APPLICATION_ID': app,
+                'IMPERIUM_DISCORD_PUBLISHER_ORIGIN': 'https://publisher.example.test',
+                'IMPERIUM_DISCORD_CALLBACK_PATH': '/discord/callback',
+                'IMPERIUM_DISCORD_CLIENT_SECRET': 'synthetic-secret',
+            }
+            publisher = create_app(settings, interaction_session=session)
+            with self.assertRaises(ValueError):
+                create_app(dict(settings, IMPERIUM_DISCORD_APPLICATION_ID=user),
+                           interaction_session=session)
+
+            def post(raw, sig, **overrides):
+                response = []
+                request = {
+                    'REQUEST_METHOD': 'POST', 'PATH_INFO': '/discord/interactions',
+                    'CONTENT_LENGTH': str(len(raw)), 'wsgi.input': BytesIO(raw),
+                    'HTTP_X_SIGNATURE_TIMESTAMP': timestamp, 'HTTP_X_SIGNATURE_ED25519': sig,
+                }
+                payload = b''.join(publisher(dict(request, **overrides),
+                                             lambda status, _: response.append(status)))
+                return response[0], json.loads(payload)
+
+            ping = json.dumps(dict(application_id=app, type=1)).encode()
+            data.write_bytes(timestamp.encode() + ping)
+            ping_signature = run('pkeyutl', '-sign', '-inkey', str(key), '-rawin', '-in', str(data)).hex()
+            self.assertEqual(post(ping, ping_signature), ('200 OK', {'type': 1}))
+            self.assertEqual(post(signed_body, signature)[0], '401 Unauthorized')
+            self.assertEqual(post(signed_body, session_signature, CONTENT_LENGTH='16385')[0], '400 Bad Request')
+            self.assertEqual(post(signed_body, session_signature), ('200 OK', {
+                'type': 4, 'data': {'content': 'Discord installation verified.', 'flags': 64},
+            }))
+            self.assertEqual(post(signed_body, session_signature)[0], '400 Bad Request')
 
 
         options = dict(timestamp=timestamp, signature=signature, application_id=app,
