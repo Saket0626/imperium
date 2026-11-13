@@ -145,6 +145,31 @@ class GoogleCalendarTests(unittest.TestCase):
         app.close()
         self.assertFalse((root / 'config' / 'connection.json').exists())
 
+    def test_workspace_disconnect_closes_pending_loopback_without_exchange(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization
+
+        auth = GoogleWorkspaceAuthorization(CLIENT, purposes=('calendar-read',), connect=self.connect)
+        owner, child = socket.socketpair()
+        service = CanvasAuthControlService(owner, 'b' * 32, None, workspace_authorization=auth)
+        self.addCleanup(service.close)
+        client = CanvasAuthControlClient(child, 'b' * 32, None, gmail_only=True)
+        self.addCleanup(client.close)
+
+        pending = client.request('workspace-begin', generation=0, human_confirmed=True)
+        query = parse_qs(urlsplit(pending['authorization_url']).query)
+        redirect = urlsplit(query['redirect_uri'][0])
+        target = redirect.path + '?' + urlencode(dict(state=query['state'][0], code='synthetic-canceled'))
+        canceled = client.request('workspace-disconnect', generation=pending['generation'], human_confirmed=True)
+        self.assertEqual(canceled['phase'], 'disconnected')
+        with closing(HTTPConnection(redirect.hostname, redirect.port, timeout=3)) as connection:
+            with self.assertRaises(ConnectionRefusedError):
+                connection.request('GET', target)
+        self.assertEqual(self.google.calls, [])
+        self.assertEqual(self.calls, [])
+        replacement = client.request('workspace-begin', generation=canceled['generation'], human_confirmed=True)
+        self.assertEqual(replacement['phase'], 'awaiting-consent')
+        self.assertGreater(replacement['generation'], canceled['generation'])
+
     def test_workspace_calendar_read_uses_only_the_granted_current_purpose(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
         from imperium.google_calendar import GoogleCalendarFault
