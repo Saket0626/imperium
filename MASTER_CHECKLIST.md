@@ -183,6 +183,8 @@ When the native Discord cancellation reply is lost, setup now reports that cance
 
 Discord cancellation now rechecks the owned runtime generation after the publisher request. A synthetic loopback TLS case reproduced an old cancellation reporting success after restart. The old request now refuses and the replacement starts disconnected. Both Python runtimes passed 87 guarded Discord, owned-runtime and chat routing tests on 487 stable inputs.
 
+The refreshed native package inventory for the Discord cancellation fix changes one of 121 inputs relative to the previous candidate. The runtime digest matches private snapshot c8a9d9ee5dc67d771deafc7298d48382b00db5fb. Both Python runtimes passed 34 native builder and source release tests using the refreshed candidate hashes. Independent approval and live acceptance remain open.
+
 The guarded full regression after the setup change passed 2,520 tests on each of Python 3.14.7 and 3.9.6, with zero failures, errors or skips and 487 stable source fingerprints. Native package tests used disposable in-memory hashes. The retained independent-review pin record still differs on 22 inputs. All 22 current input hashes matched private snapshot fd10930e78cf09f1b86496585861cb712e290ff8. Signed GUI and live iMessage acceptance remain open.
 
 The November 13 native package candidate inventory binds all 121 inputs to the retained baseline and private source snapshot ed8f0fb9d0fef55d3247f7049d2e12cd09a917bc. Each of the 22 changed inputs matched that snapshot byte for byte. Both Python runtimes passed 34 native builder and source release cases with the exact candidate hashes. Independent approval of those hashes, signed GUI and live iMessage remain open.
