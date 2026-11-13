@@ -83,6 +83,40 @@ class MessagesEvent:
 
 
 @dataclass(frozen=True)
+class MessagesIngressProof:
+    """Metadata resolved by a trusted transport before it reads the text."""
+
+    route: MessagesRoute
+    identifier: str
+    direction: str
+    transport: str
+    one_to_one: bool
+    grant: str
+    read_text: Callable[[], str]
+
+
+def messages_ingress_verifier(route, resolve):
+    """Adapt authenticated transport metadata to the conversation worker."""
+    if type(route) is not MessagesRoute or not callable(resolve):
+        raise ValueError("invalid Messages ingress verifier")
+
+    def verify(ingress):
+        proof = resolve(ingress)
+        if (type(proof) is not MessagesIngressProof or type(proof.route) is not MessagesRoute
+                or proof.route != route or type(proof.identifier) is not str
+                or not _ID.fullmatch(proof.identifier)
+                or type(proof.direction) is not str or proof.direction != "incoming"
+                or type(proof.transport) is not str or proof.transport != "iMessage"
+                or proof.one_to_one is not True
+                or type(proof.grant) is not str or not _ID.fullmatch(proof.grant)
+                or not callable(proof.read_text)):
+            return None
+        return MessagesEvent(route, proof.identifier, proof.read_text(), proof.grant)
+
+    return verify
+
+
+@dataclass(frozen=True)
 class MessagesIngressResult:
     disposition: str
     retry_later: bool

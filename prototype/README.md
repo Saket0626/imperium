@@ -114,6 +114,12 @@ standalone and carrier SMS profiles. Source and send permissions still require
 separate approval. The packaged native bootstrap does not supply a Messages
 transport factory.
 
+The pilot ingress verifier accepts metadata from a trusted transport resolver.
+It checks the exact conversation, incoming direction, iMessage transport,
+one-to-one status, stable event identity, and grant identifier before invoking
+the text reader. The resolver must establish those facts from the transport.
+An unverified trigger payload cannot supply them by assertion.
+
 Before connecting the pilot to the product, use an explicitly authorized test
 device and conversation to check that the candidate transport can:
 

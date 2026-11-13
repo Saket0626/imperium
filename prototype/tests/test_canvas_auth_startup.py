@@ -589,7 +589,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, {str(ROOT)!r})
-from imperium.messages_conversation import MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute
+from imperium.messages_conversation import MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute, MessagesIngressProof, messages_ingress_verifier
 from imperium.native_web import main
 from imperium.canvas_connection_setup import CanvasPublicClient
 from imperium.canvas_read_process import CanvasTokenProcessTransport
@@ -600,7 +600,30 @@ stale_proof = object()
 stale = MessagesEvent(route, 'retired-request', 'Email my professor.', grant='retired-grant')
 queued_proof = object()
 queued = MessagesEvent(route, 'queued-request', 'Hello', grant='synthetic-grant')
-verified_events = {{proof: inbound, stale_proof: stale, queued_proof: queued}}
+verified_events = {{
+    key: MessagesIngressProof(event.route, event.identifier, 'incoming', 'iMessage', True,
+                              event.grant, lambda event=event: event.text)
+    for key, event in ((proof, inbound), (stale_proof, stale), (queued_proof, queued))
+}}
+unexpected_reads = []
+def refused_body():
+    unexpected_reads.append(True)
+    return 'STOP'
+
+rejected = {{}}
+for identifier, candidate, direction, transport, one_to_one in (
+    ('outgoing', route, 'outgoing', 'iMessage', True),
+    ('sms', route, 'incoming', 'SMS', True),
+    ('group', route, 'incoming', 'iMessage', False),
+    ('unknown', route, 'incoming', None, True),
+    ('truthy', route, 'incoming', 'iMessage', 1),
+    ('wrong', MessagesRoute(route.assistant, 'other-thread', route.participant), 'incoming', 'iMessage', True),
+):
+    key = object()
+    rejected[key] = MessagesIngressProof(candidate, identifier, direction, transport, one_to_one,
+                                         'synthetic-grant', refused_body)
+verified_events.update(rejected)
+
 database = None
 
 def factory(state, runtime):
@@ -616,12 +639,17 @@ def factory(state, runtime):
         return True
 
     worker = MessagesConversation(database, route, runtime,
-                                  verify=verified_events.get,
+                                  verify=messages_ingress_verifier(route, verified_events.get),
                                   authorized=lambda _: 'synthetic-grant', submit=submit,
                                   verify_delivery=receipts.get)
     return worker
 
 def attach(worker):
+    for key in rejected:
+        assert worker.receive_from_transport(key).disposition == 'refused'
+    assert not unexpected_reads
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute('SELECT COUNT(*) FROM messages_receipts').fetchone() == (0,)
     if options:
         assert worker.receive(inbound) == 'refused'
         refused = worker.receive_from_transport(stale_proof)
