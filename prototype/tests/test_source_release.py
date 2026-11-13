@@ -172,6 +172,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(configured['gmail_inbox'], 'configured')
         self.assertEqual(configured['calendar'], 'configured')
         self.assertEqual(configured['gmail_send'], 'missing-sender-configuration')
+        self.assertFalse(configured['native_package_verified'])
         self.assertFalse(configured['live_authorization_verified'])
 
         def preflight(root, pin, *options):
@@ -218,6 +219,13 @@ class ReleaseTests(unittest.TestCase):
                          'missing-course-read-scope')
         self.assertEqual(preflight(restricted_release, restricted_pin, '--require-provider', 'canvas',
                                    '--canvas-institution', 'example-school'), (2, ['canvas']))
+        install_only = self.root / 'discord-install-only'
+        source_release.build_source_release(install_only, self.config, ORIGIN, self.key,
+                                            discord_application_id=app)
+        install_pin = hashlib.sha256((install_only / 'release.json').read_bytes()).hexdigest()
+        self.assertEqual(inspect_release(install_only, install_pin)['discord'], 'missing-oauth-publisher')
+        self.assertEqual(preflight(install_only, install_pin, '--require-provider', 'discord'),
+                         (2, ['discord']))
         self.assertNotIn(app, repr(configured))
         self.assertFalse(self.config.exists())
         with self.assertRaises((RuntimeFault, ValueError)):
