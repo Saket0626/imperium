@@ -4805,7 +4805,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 ![query[@"prompt"] isEqual:@"consent"] ||
                 ![[query[@"scope"] stringByReplacingOccurrencesOfString:@"+" withString:@" "] isEqual:@"identify applications.commands"] ||
                 ![callback.scheme isEqual:@"https"] || !callback.host.length || callback.user ||
-                callback.password || callback.query || callback.fragment || !callback.path.length ||
+                callback.password || callback.query || callback.fragment ||
+                !canvasPattern(callback.percentEncodedPath, @"\\A/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\z", 4096) ||
+                [@[@"/discord/setup/begin", @"/discord/setup/receipt", @"/discord/setup/cancel"]
+                    containsObject:callback.percentEncodedPath ?: @""] ||
                 ![self openGmailAuthorization:parts.URL]) {
                 [self canvasSettled:@"Discord sign-in could not be opened."];return;
             }
