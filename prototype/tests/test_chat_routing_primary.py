@@ -498,6 +498,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const answer=deferred();
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
+   if(request.workspace_action==="status") return {phase:"disconnected"};
    return calls.length === 1 ? response : answer.promise;
  }}}},"google-workspace");
  const preview=p.get("setup-workspace-preview-inbox");
@@ -511,10 +512,10 @@ class RoutingBoundaryTests(unittest.TestCase):
  await pending;
  process.stdout.write(JSON.stringify({calls,rendered,after:feedback.textContent}));
 """)
-        self.assertEqual(result['calls'], [{'workspace_action': 'preview-inbox'}] * 2)
+        self.assertEqual(result['calls'], [{'workspace_action': action} for action in ('preview-inbox', 'preview-inbox', 'status')])
         self.assertIn('Synthetic subject', result['rendered'])
         self.assertIn('Partial Gmail inbox preview', result['rendered'])
-        self.assertEqual(result['after'], '')
+        self.assertEqual(result['after'], 'Google Workspace is disconnected.')
 
     def test_workspace_calendar_preview_requires_click_and_renders_events(self):
         result = self.run_script(r"""

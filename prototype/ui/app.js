@@ -1229,7 +1229,7 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
   };
 }
 let refreshWorkspaceOnFocus = null;
-let refreshWorkspaceButtons = null;
+let refreshWorkspaceOnOpen = null;
 if (canSetUpWorkspace) {
   const actions = ["status", "connect", "disconnect", "preview-inbox", "read-calendar"];
   const buttons = actions.map(action => document.querySelector("#setup-workspace-" + action));
@@ -1240,12 +1240,17 @@ if (canSetUpWorkspace) {
   let reviewedGrants = null;
   const readPurposes = new Map([["preview-inbox", "gmail-inbox"], ["read-calendar", "calendar-read"]]);
   let workspaceBusy = false;
-  refreshWorkspaceButtons = () => {
+  let pendingSetupRefresh = null;
+  function refreshWorkspaceButtons() {
     buttons.forEach((control, index) => {
       const purpose = readPurposes.get(actions[index]);
       control.disabled = workspaceBusy || Boolean(purpose && reviewedGrants?.generation === accountSetupGeneration &&
         !reviewedGrants.purposes.includes(purpose));
     });
+  }
+  refreshWorkspaceOnOpen = () => {
+    if (workspaceBusy) pendingSetupRefresh = accountSetupGeneration;
+    else return runWorkspaceAction(0);
   };
   refreshWorkspaceOnFocus = async () => {
     if (awaitingReturn === accountSetupGeneration && !accountSetup.hidden && !buttons[0].disabled)
@@ -1344,6 +1349,9 @@ if (canSetUpWorkspace) {
     } finally {
       workspaceBusy = false;
       refreshWorkspaceButtons();
+      const refresh = pendingSetupRefresh === accountSetupGeneration && !accountSetup.hidden;
+      pendingSetupRefresh = null;
+      if (refresh) await runWorkspaceAction(0);
     }
   }
   buttons.forEach((button, index) => button.addEventListener("click", () => runWorkspaceAction(index)));
@@ -1637,7 +1645,6 @@ openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 function showAccountSetup() {
   accountSetupGeneration++;
-  refreshWorkspaceButtons?.();
   clearSetupCalendarComparison();
   clearSetupInboxHandoff();
   retireClosedGoogleReaderReturns();
@@ -1647,6 +1654,7 @@ function showAccountSetup() {
   workspaceTools.open = false;
   historyDrawer.open = false;
   document.querySelector("#account-setup-heading").focus?.();
+  return refreshWorkspaceOnOpen?.();
 }
 openAccountSetup.addEventListener("click", showAccountSetup);
 
