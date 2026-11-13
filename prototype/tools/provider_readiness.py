@@ -16,7 +16,7 @@ from .owned_runtime import (
 )
 
 
-def inspect_release(release, record_sha):
+def inspect_release(release, record_sha, *, canvas_institution=None):
     verified_launcher(release, record_sha)
     canvas_client = _release_canvas_client(release, record_sha)
     canvas_catalog = _release_canvas_catalog(release, record_sha)
@@ -29,10 +29,16 @@ def inspect_release(release, record_sha):
     if canvas_client and canvas_catalog:
         raise ValueError('Conflicting Canvas publisher configuration')
     discord = _release_discord_oauth_publisher(release, record_sha)
+    canvas = 'school-selection-required' if canvas_catalog else (
+        'configured' if canvas_client else 'missing-institution-configuration')
+    if canvas_institution is not None:
+        if canvas_catalog and any(choice['key'] == canvas_institution for choice in canvas_catalog.choices()):
+            canvas = 'school-selection-required'
+        else:
+            canvas = 'missing-requested-institution'
     return {
         'profile': 'provider-release-configuration-v1',
-        'canvas': 'school-selection-required' if canvas_catalog else (
-            'configured' if canvas_client else 'missing-institution-configuration'),
+        'canvas': canvas,
         'gmail_inbox': 'configured' if ('gmail-inbox' in purposes or
             google_clients['inbox']) else 'missing-inbox-configuration',
         'gmail_send': 'configured' if ('gmail-send' in purposes or
@@ -65,9 +71,14 @@ def main():
                            help='Require configuration for a selected connector. Repeat to select multiple.')
     selection.add_argument('--require-pilot', action='store_true',
                         help='Require Canvas, Gmail inbox and Discord OAuth configuration')
+    parser.add_argument('--canvas-institution',
+                        help='Require a specific institution key in the reviewed Canvas catalog')
     args = parser.parse_args()
+    if args.canvas_institution is not None and not (
+            args.require_pilot or 'canvas' in (args.require_provider or ())):
+        parser.error('--canvas-institution requires a Canvas preflight')
     try:
-        report = inspect_release(args.release, args.record_sha)
+        report = inspect_release(args.release, args.record_sha, canvas_institution=args.canvas_institution)
     except (OSError, ValueError, RuntimeFault):
         parser.exit(1, 'Provider configuration inspection refused.\n')
 

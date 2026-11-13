@@ -194,6 +194,21 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(preflight(gmail_only, gmail_pin, '--require-provider', 'gmail_inbox',
                                    '--require-provider', 'canvas'), (2, ['canvas']))
         self.assertEqual(preflight(gmail_only, gmail_pin), (2, ['canvas', 'discord']))
+        catalog_release = self.root / 'canvas-catalog'
+        catalog = json.dumps(dict(profile='canvas-institution-catalog-v1', institutions=[
+            dict(key='example-school', label='Example School', publisher=dict(
+                origin=canvas.origin, client_id=canvas.client_id, callback=canvas.callback,
+                scopes=list(canvas.scopes))),
+        ])).encode()
+        source_release.build_source_release(catalog_release, self.config, ORIGIN, self.key,
+                                            canvas_catalog=catalog)
+        catalog_pin = hashlib.sha256((catalog_release / 'release.json').read_bytes()).hexdigest()
+        self.assertEqual(preflight(catalog_release, catalog_pin, '--require-provider', 'canvas',
+                                   '--canvas-institution', 'example-school'), (0, []))
+        self.assertEqual(preflight(catalog_release, catalog_pin, '--require-provider', 'canvas',
+                                   '--canvas-institution', 'other-school'), (2, ['canvas']))
+        self.assertEqual(preflight(release, digest, '--require-provider', 'canvas',
+                                   '--canvas-institution', 'example-school'), (2, ['canvas']))
         self.assertNotIn(app, repr(configured))
         self.assertFalse(self.config.exists())
         with self.assertRaises((RuntimeFault, ValueError)):
