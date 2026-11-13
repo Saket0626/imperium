@@ -337,10 +337,10 @@ class DiscordOAuthConnection:
                     query = _unique_fields(pairs)
                     if 'error' in query:
                         self.decline(query)
-                        status, body = '200 OK', b'Discord authorization declined. Return to Imperium.'
+                        status, body = '200 OK', b'Discord authorization declined. Return to VANCE.'
                     else:
                         record_authorization(self.complete(query))
-                        status, body = '200 OK', b'Discord authorization verified. Return to Imperium.'
+                        status, body = '200 OK', b'Discord authorization verified. Return to VANCE.'
                 except ValueError:
                     status, body = '400 Bad Request', b'Discord authorization could not be verified.'
             start_response(status, [

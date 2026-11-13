@@ -271,7 +271,7 @@ The combined Gmail inbox, Canvas, and Discord setup preflight has synthetic rele
 
 ## 4.2 Gmail
 
-Synthetic OAuth verification covers refusal of callbacks containing both a code and an error, malformed percent escapes, or invalid UTF-8, without consuming the pending sign-in.
+Synthetic OAuth verification covers refusal of callbacks containing both a code and an error, malformed percent escapes, or invalid UTF-8, without consuming the pending sign-in. The Workspace loopback test verifies that rejected callbacks cause no provider requests and that a subsequent valid callback completes once with only the granted purpose.
 
 - [ ] Google OAuth works.
 - [~] Required Gmail scopes verified.

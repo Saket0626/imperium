@@ -795,7 +795,7 @@ class _CallbackHandler(BaseHTTPRequestHandler):
 
     def _respond(self, code):
         outcome = 'completed' if code == 200 else 'did not complete'
-        body = f'{self.server.authorization._label} authorization {outcome}. Return to Imperium.'.encode('ascii')
+        body = f'{self.server.authorization._label} authorization {outcome}. Return to VANCE.'.encode('ascii')
         self.send_response(code)
         self.send_header('Content-Type', 'text/plain; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))

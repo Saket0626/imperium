@@ -142,12 +142,20 @@ class GoogleAuthorizationTests(unittest.TestCase):
         redirect = urlsplit(query['redirect_uri'][0])
         self.assertEqual(redirect.path, '/workspace/oauth/callback')
         target = redirect.path + '?' + urlencode(dict(state=query['state'][0], code='synthetic'))
-        for expected in (200, 400):
+        for callback, expected in ((target + '&error=access_denied', 400),
+                                   (target + '&prompt=%FF', 400),
+                                   (target, 200), (target, 400)):
             with closing(HTTPConnection(redirect.hostname, redirect.port, timeout=3)) as connection:
-                connection.request('GET', target)
+                connection.request('GET', callback)
                 with closing(connection.getresponse()) as response:
                     self.assertEqual(response.status, expected)
-                    self.assertNotIn(self.token['access_token'].encode(), response.read())
+                    body = response.read()
+                    self.assertIn(b'Return to VANCE.', body)
+                    self.assertNotIn(self.token['access_token'].encode(), body)
+                    self.assertNotIn(b'synthetic', body)
+            if callback != target:
+                self.assertEqual(self.calls, [])
+                self.assertEqual(auth.status()['phase'], 'awaiting-consent')
         self.assertEqual(auth.status()['granted_purposes'], ('gmail-send',))
         self.assertEqual([call[0] for call in self.calls],
                          ['oauth2.googleapis.com', 'openidconnect.googleapis.com'])

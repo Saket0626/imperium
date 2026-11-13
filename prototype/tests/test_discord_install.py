@@ -261,6 +261,8 @@ class DiscordOAuthTests(unittest.TestCase):
                         response = connection.getresponse()
                         body = response.read()
                         self.assertNotIn(b'fixture-code', body)
+                        if response.status == 200:
+                            self.assertIn(b'Return to VANCE.', body)
                         self.assertNotIn(user.encode(), body)
                         self.assertEqual(response.getheader('Cache-Control'), 'no-store')
                         self.assertEqual(response.getheader('Referrer-Policy'), 'no-referrer')
