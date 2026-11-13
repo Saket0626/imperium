@@ -151,6 +151,40 @@ class GoogleCalendarTests(unittest.TestCase):
         app.close()
         self.assertFalse((root / 'config' / 'connection.json').exists())
 
+    def test_messages_calendar_uses_current_workspace_grant(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization
+        worker, _, submissions, _, _ = self.messages_calendar_fixture(connect_calendar=False)
+        self.server._calendar = None
+        workspace = GoogleWorkspaceAuthorization(CLIENT, purposes=('calendar-read',), connect=self.connect)
+        self.addCleanup(workspace.disconnect)
+        self.server._workspace = workspace
+        self.assertEqual(self.channel.request('calendar-status')['phase'], 'disconnected')
+        begin = self.channel.request('workspace-begin', generation=0, human_confirmed=True)
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        workspace.complete(query['redirect_uri'][0] + '?' + urlencode(
+            dict(state=query['state'][0], code='synthetic')), generation=begin['generation'])
+        status = self.channel.request('calendar-status')
+        self.assertEqual(status['phase'], 'connected')
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        read = dict(generation=status['generation'], start=START, end=END, human_confirmed=True)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-read-primary', **read)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-read-primary', **read,
+                                 messages_calendar_token='f' * 32, messages_calendar_zone='America/Chicago')
+        self.assertEqual(self.calls, [])
+        del self.payload['nextPageToken']
+        result = self.channel.request('calendar-read-primary', **read,
+                                      messages_calendar_token=token, messages_calendar_zone='America/Chicago')
+        self.assertTrue(result['messages_reply_available'])
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        self.channel.request('workspace-disconnect', generation=status['generation'], human_confirmed=True)
+        self.assertEqual(self.channel.request('messages-calendar-confirm', token=draft['token'],
+                                              human_confirmed=True), {'status': 'refused'})
+        self.assertEqual(len(submissions), 1)
+        self.assertEqual(self.channel.request('calendar-status')['phase'], 'disconnected')
+
     def test_workspace_disconnect_closes_pending_loopback_without_exchange(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization
 
@@ -273,7 +307,7 @@ class GoogleCalendarTests(unittest.TestCase):
         rolling(start, timedelta(days=1))
         self.assertEqual(len(self.calls), 2)
 
-    def messages_calendar_fixture(self, receipts=None, authorized=None):
+    def messages_calendar_fixture(self, receipts=None, authorized=None, *, connect_calendar=True):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
@@ -305,7 +339,7 @@ class GoogleCalendarTests(unittest.TestCase):
         self.server._messages_calendar_request = worker.pending_calendar_request
         self.server._messages_calendar_worker = worker
         self.server._messages_route_control = (worker.route_status, worker.resume_after_opt_out, worker.pause_route)
-        generation = self.consent()
+        generation = self.consent() if connect_calendar else None
 
         def read(token):
             return self.channel.request('calendar-read-primary', generation=generation, human_confirmed=True,

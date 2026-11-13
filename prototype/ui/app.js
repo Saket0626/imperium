@@ -3516,7 +3516,7 @@ function resolveGoogleCalendarDay(value) {
 
 async function googleCalendarFromChat(action, status = null, day = null, isOpen = () => true, resumeDay = null, messagesToken = null) {
   const bridge = canvasAssignmentBridge();
-  if (!bridge || !canSetUpGoogleCalendar || chatBusy || !isOpen()) return;
+  if (!bridge || !(canSetUpGoogleCalendar || (messagesToken && canSetUpWorkspace)) || chatBusy || !isOpen()) return;
   clearSetupCalendarComparison();
   const ticket = chatTicket;
   const revision = ++googleCalendarRevision;
@@ -3548,14 +3548,16 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
       if (!status && (action === "read" || dated) &&
           ["disconnected", "consent-declined", "expired"].includes(result.phase)) {
         const entry = addEntry("chat-assistant", "Google Calendar access",
-          dated ? "Connect Google Calendar to review " + day + "." :
+          !canSetUpGoogleCalendar ? "Grant Calendar access in Google Workspace setup, then review this request again." :
+            dated ? "Connect Google Calendar to review " + day + "." :
             "Connect Google Calendar, then ask for the calendar again.", "");
         const connect = document.createElement("button");
         connect.type = "button";
-        connect.textContent = "Connect Google Calendar";
+        connect.textContent = canSetUpGoogleCalendar ? "Connect Google Calendar" : "Open Google Workspace setup";
         connect.addEventListener("click", () => {
           if (chatBusy || ticket !== chatTicket || revision !== googleCalendarRevision || !isOpen()) return;
           connect.disabled = true;
+          if (!canSetUpGoogleCalendar) return showAccountSetup();
           return googleCalendarFromChat("connect", null, null, isOpen, dated ? day : null, messagesToken);
         });
         entry.append(connect);
@@ -8994,7 +8996,7 @@ async function matchesCurrentProfessorOrigin(origin, current) {
 }
 
 async function reviewMessagesCalendarRequest() {
-  if (chatBusy || messagesCalendarButton.disabled || !canSetUpGoogleCalendar) return;
+  if (chatBusy || messagesCalendarButton.disabled || !(canSetUpGoogleCalendar || canSetUpWorkspace)) return;
   const bridge = canvasAssignmentBridge();
   if (!bridge) return;
   const ticket = chatTicket, revision = composerRevision;

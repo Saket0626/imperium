@@ -157,7 +157,9 @@ class PairedApplication:
                     messages_conversation.route_status, messages_conversation.resume_after_opt_out,
                     messages_conversation.pause_route,
                 )
-                if calendar_client_id is not None:
+                if calendar_client_id is not None or (
+                        workspace_authorization is not None
+                        and 'calendar-read' in workspace_authorization.requested_purposes):
                     messages_calendar_request = messages_conversation.pending_calendar_request
                 if canvas_client is not None and (gmail_client_id is not None or (
                         workspace_authorization is not None and 'gmail-send' in workspace_authorization.requested_purposes)):
@@ -3437,6 +3439,13 @@ class CanvasAuthControlService:
                         granted_purposes=list(status['granted_purposes']),
                         requested_purposes=list(authorization.requested_purposes))
 
+    def _messages_workspace_calendar(self):
+        workspace = self._workspace
+        if (self._messages_calendar_worker is not None and workspace is not None
+                and 'calendar-read' in workspace.requested_purposes):
+            return workspace
+        return None
+
     def _reader_operation(self, request, purpose):
         op = request['op']
         authorization = self._calendar if purpose == 'calendar' else self._inbox
@@ -3444,6 +3453,13 @@ class CanvasAuthControlService:
             if self._closed_once or self._auth_quiesced:
                 raise ValueError()
             if authorization is None:
+                workspace = self._messages_workspace_calendar() if purpose == 'calendar' else None
+                if op == 'calendar-status' and workspace is not None:
+                    status = workspace.status()
+                    granted = 'calendar-read' in status['granted_purposes']
+                    return dict(profile='calendar-desktop-control-v1',
+                                phase='connected' if granted else 'disconnected',
+                                generation=status['generation'], email=status['email'] if granted else None)
                 if op != purpose + '-status':
                     raise ValueError()
                 return dict(profile=purpose+'-desktop-control-v1', generation=0, phase='unconfigured', email=None)
@@ -3626,7 +3642,7 @@ class CanvasAuthControlService:
         except Exception:
             return False
 
-    def _record_messages_calendar_candidate(self, request, status, result, intervals):
+    def _record_messages_calendar_candidate(self, request, status, result, intervals, authorization):
         token = request.get('messages_calendar_token')
         if (token is None or self._messages_calendar_worker is None or not result['usable_complete']
                 or self._calendar_plan_request != request['id']):
@@ -3654,7 +3670,7 @@ class CanvasAuthControlService:
         binding = status['generation'], status['subject']
 
         def current():
-            live = self._calendar.status()
+            live = authorization.status()
             return (not self._stop.is_set() and not self._auth_quiesced and time.monotonic() < expires
                     and self._calendar_plan_request == request['id'] and live.get('phase') == 'connected'
                     and (live.get('generation'), live.get('subject')) == binding)
@@ -3717,16 +3733,22 @@ class CanvasAuthControlService:
     def _calendar_read(self, request, planning_guard):
         messages_token = request.get('messages_calendar_token')
         result = None
+        authorization = self._calendar
+        read_primary = authorization.read_primary if authorization is not None else None
+        if authorization is None and messages_token is not None:
+            authorization = self._messages_workspace_calendar()
+            if authorization is not None:
+                read_primary = authorization.read_calendar
         try:
-            if self._calendar is not None:
-                status = self._calendar.status()
+            if read_primary is not None:
+                status = authorization.status()
                 start, end = request['start'], request['end']
                 def admitted(generation, subject, first, last):
                     return (not self._stop.is_set() and not self._auth_quiesced
                             and generation == request['generation'] and subject == status['subject']
                             and (first, last) == (start, end) and self._messages_calendar_current(messages_token, request))
                 options = {'busy_only': True} if request.get('busy_only') else {}
-                projected = self._calendar.read_primary(start, end, generation=request['generation'],
+                projected = read_primary(start, end, generation=request['generation'],
                                                         subject=status['subject'], admitted=admitted, **options)
                 result = dict(profile='calendar-primary-window-v1', generation=request['generation'],
                               start=start, end=end, **projected)
@@ -3743,7 +3765,7 @@ class CanvasAuthControlService:
             with self._close_lock:
                 if self._stop.is_set() or self._auth_quiesced:
                     return
-                status = self._calendar.status() if self._calendar is not None else {}
+                status = authorization.status() if authorization is not None else {}
                 if (result is None or status.get('generation') != request['generation']
                         or status.get('phase') != 'connected' or not self._messages_calendar_current(messages_token, request)):
                     self._reply(request, reason='operation-refused')
@@ -3763,7 +3785,7 @@ class CanvasAuthControlService:
                                 receipt, time.monotonic()+120, binding, intervals, planning_guard,
                                 (start, end), messages_token)
                             result['calendar_receipt'] = receipt
-                    self._record_messages_calendar_candidate(request, status, result, intervals)
+                    self._record_messages_calendar_candidate(request, status, result, intervals, authorization)
                     self._reply(request, result)
         except Exception:
             self.close()
@@ -3772,7 +3794,7 @@ class CanvasAuthControlService:
         try:
             while not self._stop.is_set():
                 request = _control_request(_control_receive(self._socket,self._stop), self._epoch,
-                                           calendar_available=self._calendar is not None)
+                                           calendar_available=(self._calendar is not None or self._messages_workspace_calendar() is not None))
                 if request['id'] <= self._last: raise ValueError()
                 self._last = request['id']
                 op = request['op']
@@ -3988,13 +4010,16 @@ class CanvasAuthControlService:
                         self._reply(request, reason='busy' if busy else 'operation-refused')
                     continue
                 if op == 'calendar-read-primary':
-                    if self._calendar is None:
+                    if self._calendar is None and (
+                            not request.get('messages_calendar_token') or self._messages_workspace_calendar() is None):
                         self._reply(request, reason='operation-refused')
                         continue
                     with self._lock:
                         if self._stop.is_set(): break
                         if not busy:
-                            guard = self._planning_agent.planning_guard() if self._planning_agent is not None else None
+                            guard = None
+                            if self._calendar is not None and self._planning_agent is not None:
+                                guard = self._planning_agent.planning_guard()
                             self._worker = threading.Thread(target=self._calendar_read, args=(request, guard), daemon=True)
                             self._worker.start()
                     if busy:

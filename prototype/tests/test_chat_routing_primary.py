@@ -1559,14 +1559,14 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_messages_calendar_handoff_needs_explicit_read_and_current_request(self):
         result = self.run_script(r"""
  const rows=[];
- for(const revoked of [false,true]) {
+ for(const [revoked, configuration] of [[false,"google-calendar"],[true,"google-calendar"],[false,"google-workspace workspace-calendar-read"]]) {
    const calls=[];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      calls.push(request);
      if(request.messages_route==="calendar-review") return revoked && calls.length===2 ?
        {status:"unavailable"} : {status:"review-available",day:null,token:"a".repeat(32)};
      return {profile:"calendar-connection-status-v1",phase:"disconnected",message:"Calendar disconnected"};
-   }}}},"google-calendar messages-calendar");
+   }}}},configuration+" messages-calendar");
    const action=p.get("chat-messages-calendar");
    await action.listeners.click();
    const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
@@ -1577,12 +1577,14 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        active, revoked = result
+        active, revoked, workspace = result
         lookup = {'messages_route': 'calendar-review'}
         self.assertFalse(active['hidden'])
         self.assertEqual(active['before'], [lookup])
         self.assertEqual(active['calls'], [lookup, lookup,
                                           {'calendar_action': 'read', 'messages_calendar_token': 'a' * 32}])
+        self.assertEqual(workspace['calls'], active['calls'])
+        self.assertIn('Open Google Workspace setup', workspace['text'])
         self.assertEqual(revoked['calls'], [lookup, lookup])
         self.assertIn('request changed', revoked['text'])
 

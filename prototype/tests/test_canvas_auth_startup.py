@@ -816,6 +816,30 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         self.assertFalse(workers[0].bound_to(route, state))
         self.assertFalse((config / 'connection.json').exists())
 
+    def test_workspace_startup_advertises_messages_calendar_only_for_configured_purpose(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization
+        from imperium.messages_conversation import MessagesConversation, MessagesRoute
+
+        route = MessagesRoute('assistant', 'thread', 'participant')
+
+        def factory(workspace, runtime):
+            return MessagesConversation(
+                workspace / 'messages.sqlite', route, runtime,
+                verify=lambda _: None, authorized=lambda _: 'grant', submit=lambda *_: False)
+
+        for purpose in ('calendar-read', 'gmail-inbox'):
+            with self.subTest(purpose=purpose):
+                a, b = self.pair()
+                auth = GoogleWorkspaceAuthorization('test-workspace.apps.googleusercontent.com',
+                                                     purposes=(purpose,))
+                app = PairedApplication(str(self.root / purpose), 0, 'b' * 32,
+                                        str(self.root / (purpose + '-config')),
+                                        auth_socket=a, auth_epoch=EPOCH, workspace_authorization=auth,
+                                        messages_factory=factory, messages_route=route)
+                self.addCleanup(app.close)
+                self.assertEqual('messages-calendar' in app.server.native_setup_accounts,
+                                 purpose == 'calendar-read')
+
     def test_owned_messages_calendar_request_exposes_only_window(self):
         from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
 
