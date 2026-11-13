@@ -95,9 +95,9 @@ class MessagesIngressProof:
     read_text: Callable[[], str]
 
 
-def messages_ingress_verifier(route, resolve):
+def messages_ingress_verifier(route, resolve, *, authorized):
     """Adapt authenticated transport metadata to the conversation worker."""
-    if type(route) is not MessagesRoute or not callable(resolve):
+    if type(route) is not MessagesRoute or not callable(resolve) or not callable(authorized):
         raise ValueError("invalid Messages ingress verifier")
 
     def verify(ingress):
@@ -110,6 +110,8 @@ def messages_ingress_verifier(route, resolve):
                 or proof.one_to_one is not True
                 or type(proof.grant) is not str or not _ID.fullmatch(proof.grant)
                 or not callable(proof.read_text)):
+            return None
+        if authorized(route) != proof.grant:
             return None
         return MessagesEvent(route, proof.identifier, proof.read_text(), proof.grant)
 

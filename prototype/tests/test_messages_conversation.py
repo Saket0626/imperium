@@ -53,6 +53,16 @@ class MessagesConversationTests(unittest.TestCase):
             raise OSError("synthetic authorization unavailable")
         return self.grant if self.allowed and route == self.route else None
 
+    def test_transport_does_not_read_body_for_retired_grant(self):
+        from unittest.mock import Mock
+        from imperium.messages_conversation import MessagesIngressProof, messages_ingress_verifier
+
+        read = Mock(return_value="STOP")
+        proof = MessagesIngressProof(self.route, "same-route", "incoming", "iMessage", True, "retired", read)
+        verify = messages_ingress_verifier(self.route, lambda _: proof, authorized=self.authorized)
+        self.assertIsNone(verify(object()))
+        read.assert_not_called()
+
     def test_refused_inbound_turn_retires_pending_calendar_reply(self):
         event = MessagesEvent(self.route, "calendar", "Show my Google Calendar tomorrow")
         self.assertEqual(self.worker.receive(event), "accepted")

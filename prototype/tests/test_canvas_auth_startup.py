@@ -652,7 +652,7 @@ def factory(state, runtime):
         return True
 
     worker = MessagesConversation(database, route, runtime,
-                                  verify=messages_ingress_verifier(route, verified_events.get),
+                                  verify=messages_ingress_verifier(route, verified_events.get, authorized=lambda _: 'synthetic-grant'),
                                   authorized=lambda _: 'synthetic-grant',
                                   submit=messages_outbound_submitter(route, prepare),
                                   verify_delivery=receipts.get)

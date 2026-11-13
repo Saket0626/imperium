@@ -78,7 +78,7 @@ def probe(assets, manifest, root):
         nonlocal worker
         worker = MessagesConversation(
             workspace / "messages.sqlite", route, runtime,
-            verify=messages_ingress_verifier(route, resolve), authorized=lambda _: current_grant, submit=messages_outbound_submitter(route, prepare),
+            verify=messages_ingress_verifier(route, resolve, authorized=lambda _: current_grant), authorized=lambda _: current_grant, submit=messages_outbound_submitter(route, prepare),
             verify_delivery=receipts.get,
         )
         return worker
