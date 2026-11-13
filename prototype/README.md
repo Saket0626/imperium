@@ -140,11 +140,10 @@ one-to-one test, stop before forwarding the body to VANCE. With a separate
 test case for unavailable iMessage, verify refusal before submission. A
 successful submission with no delivery signal remains unconfirmed.
 
-Apple's Messages extension API is another surface for app-specific content.
-Its extension lifecycle and message callbacks do not establish background
-ingestion of ordinary text in a personal conversation. Keep that route
-separate from the personal Shortcuts pilot.
-[Apple Messages framework](https://developer.apple.com/documentation/messages)
+Apple's Messages extension receive callback applies while the extension is
+active and only to messages sent using that extension. This callback cannot
+supply background ingress for ordinary personal texts.
+[Apple Messages extension receive callback](https://developer.apple.com/documentation/messages/msmessagesappviewcontroller/didreceive%28_%3Aconversation%3A%29)
 
 - [Apple Shortcuts communication triggers](https://support.apple.com/en-bh/guide/shortcuts/apdd711f9dff/ios)
 - [Apple Shortcuts automation behavior](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/ios)
