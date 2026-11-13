@@ -589,7 +589,10 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, {str(ROOT)!r})
-from imperium.messages_conversation import MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute, MessagesIngressProof, messages_ingress_verifier
+from imperium.messages_conversation import (
+    MessagesConversation, MessagesDelivery, MessagesEvent, MessagesRoute,
+    MessagesIngressProof, MessagesOutboundRoute, messages_ingress_verifier, messages_outbound_submitter,
+)
 from imperium.native_web import main
 from imperium.canvas_connection_setup import CanvasPublicClient
 from imperium.canvas_read_process import CanvasTokenProcessTransport
@@ -625,31 +628,50 @@ for identifier, candidate, direction, transport, one_to_one in (
 verified_events.update(rejected)
 
 database = None
+outbound_transport = 'iMessage'
+outbound_calls = []
+carrier_proof = object()
+verified_events[carrier_proof] = MessagesIngressProof(
+    route, 'carrier-outbound', 'incoming', 'iMessage', True,
+    'synthetic-grant', lambda: 'Show my Google Calendar tomorrow')
 
 def factory(state, runtime):
     global database
     database = state / 'messages.sqlite'
     receipts = {{}}
 
-    def submit(destination, grant, dispatch, text, authorize):
+    def prepare(destination, grant):
         assert destination == route and grant == 'synthetic-grant'
-        assert 'professor email review' in text and authorize()
-        receipts[dispatch] = MessagesDelivery(destination, dispatch, 'delivered', transport="iMessage")
+        return MessagesOutboundRoute(destination, outbound_transport, True, False, send)
+
+    def send(dispatch, text):
+        outbound_calls.append(dispatch)
+        assert 'professor email review' in text
+        receipts[dispatch] = MessagesDelivery(route, dispatch, 'delivered', transport='iMessage')
         assert worker.reconcile_delivery(dispatch) == 'delivered'
         return True
 
     worker = MessagesConversation(database, route, runtime,
                                   verify=messages_ingress_verifier(route, verified_events.get),
-                                  authorized=lambda _: 'synthetic-grant', submit=submit,
+                                  authorized=lambda _: 'synthetic-grant',
+                                  submit=messages_outbound_submitter(route, prepare),
                                   verify_delivery=receipts.get)
     return worker
 
 def attach(worker):
+    global outbound_transport
     for key in rejected:
         assert worker.receive_from_transport(key).disposition == 'refused'
     assert not unexpected_reads
     with closing(sqlite3.connect(database)) as db:
         assert db.execute('SELECT COUNT(*) FROM messages_receipts').fetchone() == (0,)
+    outbound_transport = 'SMS'
+    result = worker.receive_from_transport(carrier_proof)
+    assert result.disposition == 'refused' and not result.retry_later
+    assert not outbound_calls
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute('SELECT COUNT(*) FROM messages_delivery').fetchone() == (0,)
+    outbound_transport = 'iMessage'
     if options:
         assert worker.receive(inbound) == 'refused'
         refused = worker.receive_from_transport(stale_proof)
