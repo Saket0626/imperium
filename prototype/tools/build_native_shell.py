@@ -19,15 +19,15 @@ PDF_OWNER_FILES=('PDFTextTransfer.h','PDFTextTransfer.m','PDFTextPackage.h','PDF
 
 
 
-def _source(path):
+def _source(path, *, max_bytes=1048576):
     """Bounded no-final-symlink/nonblocking read of one owned, stable regular file."""
     _canonical_directory(path.parent)
     fd=os.open(str(path),os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
     with os.fdopen(fd,'rb') as stream:
         before=os.fstat(stream.fileno())
         if (not stat.S_ISREG(before.st_mode) or before.st_nlink!=1 or before.st_uid!=os.getuid()
-                or stat.S_IMODE(before.st_mode)&0o022 or not 0<=before.st_size<=1048576):raise ValueError()
-        raw=stream.read(1048577);after=os.fstat(stream.fileno())
+                or stat.S_IMODE(before.st_mode)&0o022 or not 0<=before.st_size<=max_bytes):raise ValueError()
+        raw=stream.read(max_bytes+1);after=os.fstat(stream.fileno())
         fields=('st_dev','st_ino','st_size','st_mtime_ns','st_ctime_ns','st_mode','st_uid','st_nlink')
         if len(raw)!=before.st_size or any(getattr(before,k)!=getattr(after,k) for k in fields):raise ValueError()
         return raw
@@ -127,7 +127,13 @@ def build(destination,release,record_sha,state,source_pins, *, canvas_signing=No
     (mac/'ImperiumShell').chmod(0o700)
     info=dict(CFBundleExecutable='ImperiumShell',CFBundleIdentifier=bundle_identifier,CFBundleName='Imperium Lifecycle Preview',CFBundlePackageType='APPL',CFBundleVersion='0.0.1',NSHighResolutionCapable=True)
     _write(destination/'Contents/Info.plist',plistlib.dumps(info))
-    result={str(p.relative_to(destination)):hashlib.sha256(_source(p)).hexdigest() for p in destination.rglob('*') if p.is_file()}
+    executable = mac / 'ImperiumShell'
+    result = {}
+    for path in destination.rglob('*'):
+        if path.is_file():
+            # Compiled shells can exceed the individual source file limit.
+            raw = _source(path, max_bytes=16 * 1048576) if path == executable else _source(path)
+            result[str(path.relative_to(destination))] = hashlib.sha256(raw).hexdigest()
     # Last write: partial output is preserved for inspection but cannot pass the launch gates.
     _write(resources/'complete.json',complete);result['Contents/Resources/complete.json']=complete_sha
     return dict(status='UNINSTALLED development shell',review_sha256=review_sha,completion_sha256=complete_sha,files_sha256=result,installation_performed=False,login_registration=False,effects=[])
