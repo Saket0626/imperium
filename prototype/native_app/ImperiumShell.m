@@ -3486,11 +3486,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [self canvasSettled:@"Canvas discovery is unavailable."];return;
     }
     if (![status[@"requested_scopes"] containsObject:scope]) {
-        PageReply *pending = clue ? self.canvasPageReply : nil;
+        BOOL instructor = [self.canvasAssignment[@"instructor_only"] boolValue] ||
+                          [self.canvasAssignment[@"refresh_instructor"] boolValue];
+        PageReply *pending = (clue || instructor) ? self.canvasPageReply : nil;
         if (pending) self.canvasPageReply = nil;
         [self canvasSettled:clue ? @"This Canvas connection does not include permission to list courses." :
                                    @"The Canvas connection does not include the requested access."];
-        [pending resolve:@{@"status":@"canvas-course-scope-missing"}];
+        [pending resolve:@{@"status":clue ? @"canvas-course-scope-missing" : @"canvas-instructor-scope-missing"}];
         return;
     }
     NSDictionary *binding = @{@"owner":self.canvasOwner, @"generation":self.canvasGeneration,
