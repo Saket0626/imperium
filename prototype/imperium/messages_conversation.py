@@ -268,6 +268,12 @@ class MessagesConversation:
 
     def _reserve(self, event, grant):
         with closing(sqlite3.connect(self._database)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if self._configured_grant() != grant or self._unrecorded_opt_out.is_set():
+                return "refused"
+            if db.execute("SELECT 1 FROM messages_opt_out WHERE route = ?",
+                          (self._route_key,)).fetchone():
+                return "refused"
             existing = self._reserve_receipt(db, event, "outcome-unknown")
             if existing is None:
                 db.execute(

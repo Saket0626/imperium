@@ -707,6 +707,42 @@ class MessagesConversationTests(unittest.TestCase):
         with closing(connect(self.db)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM messages_receipts").fetchone(), (0,))
 
+    def test_grant_change_at_admission_preserves_newer_deferred_request(self):
+        old_grant = self.grant
+        newer = MessagesEvent(self.route, "newer", "Newer request", grant="fresh-grant")
+        stale = MessagesEvent(self.route, "stale", "Old request", grant=old_grant)
+        peer = self.make_worker()
+        self.addCleanup(peer.close)
+        connect = sqlite3.connect
+
+        def defer():
+            raise RuntimeFault("model-busy")
+
+        observed = []
+
+        def connect_at_admission(*args, **kwargs):
+            db = connect(*args, **kwargs)
+
+            def before_write(sql):
+                if not observed and (sql == "BEGIN IMMEDIATE" or sql.startswith("INSERT OR IGNORE")):
+                    observed.append(True)
+                    self.grant = "fresh-grant"
+                    self.complete_hook = defer
+                    observed.append(peer.receive(newer))
+
+            db.set_trace_callback(before_write)
+            return db
+
+        with patch.object(sqlite3, "connect", side_effect=connect_at_admission):
+            self.assertEqual(self.worker.receive(stale), "refused")
+        self.assertEqual(observed, [True, "model-retry"])
+        with closing(connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT event, disposition FROM messages_receipts").fetchall(),
+                             [("newer", "model-retry")])
+        self.complete_hook = lambda: None
+        self.assertEqual(peer.receive(newer), "accepted")
+        self.assertEqual(len(self.submissions), 1)
+
     def test_stop_blocks_redelivery_of_unreserved_request_after_restart(self):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TRIGGER fail_ordinary BEFORE INSERT ON messages_receipts "
