@@ -958,6 +958,22 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.receive(earlier), "duplicate-refused")
         self.assertEqual(len(self.submissions), 1)
 
+    def test_transport_distinguishes_identical_messages_from_redelivery_after_restart(self):
+        first = MessagesEvent(self.route, "first-identical", "Hello")
+        second = MessagesEvent(self.route, "second-identical", "Hello")
+        self.assertEqual(self.worker.receive_from_transport(first).disposition, "accepted")
+        self.worker.close()
+
+        restarted = self.make_worker()
+        self.addCleanup(restarted.close)
+        self.assertEqual(restarted.receive_from_transport(first).disposition, "duplicate-accepted")
+        self.assertEqual(restarted.receive_from_transport(second).disposition, "accepted")
+        self.assertEqual(restarted.receive_from_transport(second).disposition, "duplicate-accepted")
+        self.assertEqual(len(self.prompts), 2)
+        self.assertEqual(len(self.submissions), 2)
+        self.assertEqual({route for route, _, _ in self.submissions}, {self.route})
+        self.assertEqual(len({identifier for _, identifier, _ in self.submissions}), 2)
+
     def test_transport_retries_deferral_but_never_ambiguous_submission(self):
         def busy():
             raise RuntimeFault("model-busy")
