@@ -112,6 +112,12 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(status['granted_purposes'], ['calendar-read'])
         self.assertEqual(self.calls, [])
         read = dict(generation=status['generation'], start=START, end=END)
+        with self.assertRaises(CanvasControlFault):
+            client.request('workspace-calendar-read', human_confirmed=False, **read)
+        with self.assertRaises(CanvasControlFault):
+            client.request('workspace-inbox-read-headers', generation=status['generation'], human_confirmed=True)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(client.request('workspace-status'), status)
         self.assertEqual(client.request('workspace-calendar-read', human_confirmed=True,
                                         **read)['candidates'][0]['title'], 'Office hours')
         with self.assertRaises(CanvasControlFault):
