@@ -151,6 +151,7 @@ class ReleaseTests(unittest.TestCase):
         absent_digest = digest
         absent = inspect_release(self.release, digest)
         self.assertEqual(absent['canvas'], 'missing-institution-configuration')
+        self.assertFalse(absent['canvas_https_callback_requires_app_association'])
         self.assertEqual(absent['gmail_inbox'], 'missing-inbox-configuration')
         self.assertEqual(absent['discord'], 'missing-application-configuration')
         self.assertFalse(absent['live_authorization_verified'])
@@ -168,6 +169,7 @@ class ReleaseTests(unittest.TestCase):
         digest = hashlib.sha256((release/'release.json').read_bytes()).hexdigest()
         configured = inspect_release(release, digest)
         self.assertEqual(configured['canvas'], 'configured')
+        self.assertTrue(configured['canvas_https_callback_requires_app_association'])
         self.assertEqual(configured['discord'], 'configured')
         self.assertEqual(configured['gmail_inbox'], 'configured')
         self.assertEqual(configured['calendar'], 'configured')

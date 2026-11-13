@@ -89,8 +89,8 @@ class InstitutionLaunchTests(unittest.TestCase):
                     response = connection.getresponse()
                     self.assertEqual(response.status, 200)
                     page = response.read()
-                accounts = b'canvas google-workspace' if school else b'google-workspace'
-                self.assertIn(b'name="imperium-setup-accounts" content="' + accounts + b'"', page)
+                accounts = (b'canvas ' if school else b'') + b'google-workspace workspace-gmail-inbox'
+                self.assertTrue(b'name="imperium-setup-accounts" content="' + accounts + b'"' in page)
                 self.assertIn(b'name="imperium-discord-oauth" content="available"', page)
                 self.assertEqual(runtime.canvas_auth_request('workspace-status')['requested_purposes'],
                                  ['gmail-inbox'])

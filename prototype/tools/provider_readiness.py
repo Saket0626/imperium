@@ -44,6 +44,7 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
     return {
         'profile': 'provider-release-configuration-v1',
         'canvas': canvas,
+        'canvas_https_callback_requires_app_association': bool(canvas_client or canvas_catalog),
         'gmail_inbox': 'configured' if ('gmail-inbox' in purposes or
             google_clients['inbox']) else 'missing-inbox-configuration',
         'gmail_send': 'configured' if ('gmail-send' in purposes or
