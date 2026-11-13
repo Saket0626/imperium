@@ -2518,6 +2518,17 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         alert.informativeText = [alert.informativeText stringByAppendingString:
             @"\n\nThis school's configuration does not include permission to list courses."];
     }
+    if (!disconnect) {
+        NSSet *scopes = [NSSet setWithArray:self.canvasPublisher[@"scopes"]];
+        NSSet *instructorScopes = [NSSet setWithArray:@[
+            @"url:GET|/api/v1/courses", @"url:GET|/api/v1/courses/:id",
+            @"url:GET|/api/v1/courses/:course_id/enrollments",
+            @"url:GET|/api/v1/courses/:course_id/users"]];
+        if (![instructorScopes isSubsetOfSet:scopes]) {
+            alert.informativeText = [alert.informativeText stringByAppendingString:
+                @"\n\nThis school's configuration does not include all permissions needed to find instructors."];
+        }
+    }
     [alert addButtonWithTitle:disconnect?@"Disconnect locally":@"Continue to Canvas"];
     [alert addButtonWithTitle:@"Cancel"];
 #ifdef CANVAS_SIGNED_STORAGE
