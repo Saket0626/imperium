@@ -93,6 +93,33 @@ class OwnedReviewTests(unittest.TestCase):
             self.channel.request('discover-courses', **dict(course, ticket='e'*32), messages_origin=token)
         self.assertEqual(len(provider_paths), 1)
 
+    def test_messages_pause_during_canvas_course_read_discards_response(self):
+        route = MessagesRoute('assistant', 'thread', 'person')
+        worker = MessagesConversation(
+            self.broker.root / 'messages.sqlite', route, None,
+            verify=lambda event: event, authorized=lambda _: 'active',
+            submit=lambda _route, _grant, _event, _text, authorize: authorize())
+        self.addCleanup(worker.close)
+        event = MessagesEvent(route, 'course-read', 'Email my ACCT professor.')
+        self.assertEqual(worker.receive(event), 'accepted')
+        self.service._messages_professor_claim = worker.claim_pending_professor_review
+        self.service._messages_origin_current = worker.professor_origin_current
+        review = self.channel.request('messages-professor-claim', human_confirmed=True)
+        fields = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id', 'ticket')}
+        calls = []
+
+        def transport(_origin, path, _token, _timeout):
+            calls.append(path)
+            self.assertEqual(worker.receive(MessagesEvent(route, 'stop-during-read', 'STOP')), 'opted-out')
+            return 200, 'application/json', None, b'[{"id":82,"name":"Accounting","course_code":"ACCT"}]'
+
+        with self.client(transport), self.assertRaises(CanvasControlFault):
+            self.channel.request('discover-courses', **fields, course_clue='ACCT',
+                                 confirm_instructor_discovery=True, messages_origin=review['messages_origin'])
+        self.assertEqual(calls, ['/api/v1/courses?enrollment_type=student&per_page=100'])
+        self.assertEqual(self.channel.request('messages-professor-check',
+                         messages_origin=review['messages_origin']), {'current': False})
+
     def test_messages_route_resume_requires_fresh_confirmation_for_exact_stop(self):
         route = MessagesRoute('assistant', 'thread', 'person')
         grant = 'grant-1'
