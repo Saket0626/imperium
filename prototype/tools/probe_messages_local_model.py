@@ -51,6 +51,9 @@ def probe(assets, manifest, root):
     def send(identifier, reply):
         assert identifier not in receipts
         submissions.append(reply)
+        receipts[identifier] = MessagesDelivery(route, identifier, "delivered", transport="SMS")
+        assert worker.reconcile_delivery(identifier) == "refused"
+        assert worker.route_status()["latest_reply"]["delivery"] == "unconfirmed"
         receipts[identifier] = MessagesDelivery(route, identifier, "delivered", transport="iMessage")
         assert worker.reconcile_delivery(identifier) == "delivered"
         return True
