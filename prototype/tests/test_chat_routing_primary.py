@@ -486,6 +486,28 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['retired'])
         self.assertEqual(result['status'], 'Discord account authorization verified.')
 
+    def test_discord_bridge_failure_keeps_pending_check_retryable(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   if(calls.length===2) return Promise.reject(new Error("bridge unavailable"));
+   return {phase:calls.length===1 ? "awaiting-consent" : "authorized"};
+ }}}},"discord-test");
+ const check=p.get("setup-discord-check"), cancel=p.get("setup-discord-cancel");
+ const status=p.get("setup-discord-status");
+ await p.get("setup-discord-connect").listeners.click();
+ await check.listeners.click();
+ const retryMessage=status.textContent;
+ const canRetry=!check.hidden && !check.disabled && !cancel.hidden && !cancel.disabled;
+ await check.listeners.click();
+ process.stdout.write(JSON.stringify({calls,retryMessage,canRetry,retired:check.hidden && cancel.hidden}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'check', 'check'])
+        self.assertIn('Choose Check Discord authorization to retry', result['retryMessage'])
+        self.assertTrue(result['canRetry'])
+        self.assertTrue(result['retired'])
+
     def test_workspace_return_retries_after_unavailable_status(self):
         result = self.run_script(r"""
  const calls=[];

@@ -1198,6 +1198,7 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
   let pendingGeneration = null;
   let activeRequest = null;
   let unseenAuthorization = false;
+  const retryCheckMessage = "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
   function discordSetup(action) {
     if (button.disabled || accountSetup.hidden ||
         (action !== "begin" && pendingGeneration !== accountSetupGeneration)) return;
@@ -1221,7 +1222,7 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
         return;
       }
       check.hidden = cancel.hidden = pendingGeneration === null;
-      if (result?.phase === "check-unavailable") feedback.textContent = "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
+      if (result?.phase === "check-unavailable") feedback.textContent = retryCheckMessage;
       else if (pendingGeneration !== null) feedback.textContent = action === "begin" ?
         "Finish Discord authorization in your browser." :
         "Discord authorization is still pending. Finish in your browser, then check again.";
@@ -1235,7 +1236,7 @@ if (hasNativeAccountSetup && document.querySelector('meta[name="imperium-discord
       else feedback.textContent = result?.message || "Discord setup is unavailable.";
     } catch {
       if (request.generation === accountSetupGeneration && !accountSetup.hidden)
-        feedback.textContent = "Discord setup is unavailable.";
+        feedback.textContent = action === "check" ? retryCheckMessage : "Discord setup is unavailable.";
     } finally {
       activeRequest = null;
       button.disabled = check.disabled = cancel.disabled = false;
