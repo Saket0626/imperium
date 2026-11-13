@@ -1783,7 +1783,7 @@ static NSDictionary *foregroundApplications(void) {
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     self.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1080,820) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
-    self.window.minSize=NSMakeSize(900,650);self.window.title=@"Imperium — local lifecycle preview";self.window.delegate=self;[self.window center];
+    self.window.minSize=NSMakeSize(900,650);self.window.title=@"VANCE — local lifecycle preview";self.window.delegate=self;[self.window center];
     NSTextField *intro=[NSTextField wrappingLabelWithString:@"Start opens one reviewed local runtime. Browser context stays separate; no automatic sign-in, capture, AI start or login item. Stop preserves saved data. Inspect saved state to see the available reopen options. Review recovery separately to disable retained permissions; recovery stays required."];
     intro.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;intro.frame=NSMakeRect(20,755,1040,52);[self.window.contentView addSubview:intro];
     self.startButton=[self button:@"Start local service" action:@selector(start:) x:20];
@@ -1803,7 +1803,7 @@ static NSDictionary *foregroundApplications(void) {
     self.statusLabel=[NSTextField wrappingLabelWithString:@"Controller starting. Local service has not been started."];
     self.statusLabel.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;self.statusLabel.frame=NSMakeRect(20,570,1040,100);[self.window.contentView addSubview:self.statusLabel];
     self.buffer=[NSMutableData data];[self.window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
-    NSMenu *menu=[NSMenu new];NSMenuItem *item=[NSMenuItem new];NSMenu *app=[NSMenu new];NSMenuItem *quit=[app addItemWithTitle:@"Quit Imperium" action:@selector(quit:) keyEquivalent:@"q"];quit.target=self;item.submenu=app;[menu addItem:item];NSApp.mainMenu=menu;
+    NSMenu *menu=[NSMenu new];NSMenuItem *item=[NSMenuItem new];NSMenu *app=[NSMenu new];NSMenuItem *quit=[app addItemWithTitle:@"Quit VANCE" action:@selector(quit:) keyEquivalent:@"q"];quit.target=self;item.submenu=app;[menu addItem:item];NSApp.mainMenu=menu;
     NSString *root=NSBundle.mainBundle.resourcePath;
     if(!completeBuild(root)){[self unavailable];return;}
     NSData *review=boundedFile([root stringByAppendingPathComponent:@"review.json"]);
@@ -1992,7 +1992,7 @@ static NSDictionary *foregroundApplications(void) {
     }
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"Choose your Canvas school";
-    alert.informativeText = @"This selects which school Imperium offers in chat. Sign-in and course access are separate. To change schools later, stop the local service first.";
+    alert.informativeText = @"This selects which school VANCE offers in chat. Sign-in and course access are separate. To change schools later, stop the local service first.";
     NSPopUpButton *schools = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,420,26) pullsDown:NO];
     [schools addItemWithTitle:@"Select a school"];
     for (NSDictionary *row in rows)
@@ -2117,7 +2117,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     alert.messageText = retain ? @"Save this Canvas connection on this Mac?" :
         (resume ? @"Resume this Canvas connection?" : @"Forget this saved Canvas connection?");
     alert.informativeText = [NSString stringWithFormat:
-        @"%@ · Canvas account %@\n\nStore its sign-in renewal and list this account in Saved accounts after restarting. Saving does not give Imperium permission to read courses, learn from them, or take actions.",
+        @"%@ · Canvas account %@\n\nStore its sign-in renewal and list this account in Saved accounts after restarting. Saving does not give VANCE permission to read courses, learn from them, or take actions.",
         publisher[@"origin"], user];
     if (!retain) {
         NSString *details = resume ? @"Use the saved sign-in for this account. Course access requires separate approval." :
@@ -2307,7 +2307,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"Saved Gmail sign-ins on this Mac";
-    alert.informativeText = @"Choose an account saved on this Mac. Imperium verifies the email address again before using a resumed sender.";
+    alert.informativeText = @"Choose an account saved on this Mac. VANCE verifies the email address again before using a resumed sender.";
     NSPopUpButton *picker = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,380,28) pullsDown:NO];
     [picker addItemWithTitle:@"Choose a saved sign-in"];
     NSMutableSet<NSString *> *labels = [NSMutableSet set];
@@ -2513,7 +2513,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSAlert *alert=[NSAlert new];
     alert.messageText=disconnect?@"Disconnect Canvas locally?":@"Sign in to Canvas?";
     alert.informativeText=disconnect?@"This clears this running connection. It does not revoke access at Canvas or delete previously retained data.":
-        [NSString stringWithFormat:@"%@\n\nRequested access:\n%@\n\nSign-in keeps credentials in memory for this running session. It does not authorize Imperium to read course data, learn from it, or act on your behalf.",self.canvasPublisher[@"origin"],[self.canvasPublisher[@"scopes"] componentsJoinedByString:@"\n"]];
+        [NSString stringWithFormat:@"%@\n\nRequested access:\n%@\n\nSign-in keeps credentials in memory for this running session. It does not authorize VANCE to read course data, learn from it, or act on your behalf.",self.canvasPublisher[@"origin"],[self.canvasPublisher[@"scopes"] componentsJoinedByString:@"\n"]];
     if (!disconnect && ![self.canvasPublisher[@"scopes"] containsObject:@"url:GET|/api/v1/courses"]) {
         alert.informativeText = [alert.informativeText stringByAppendingString:
             @"\n\nThis school's configuration does not include permission to list courses."];
@@ -2771,7 +2771,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSAlert *alert=[NSAlert new];
     alert.messageText=[NSString stringWithFormat:@"Observe when %@ is in front?",configuration[0]];
     NSString *window=explicitDuration ? [NSString stringWithFormat:@"%ld minute%@",(long)minutes,minutes==1 ? @"" : @"s"] : @"ten minutes";
-    alert.informativeText=[NSString stringWithFormat:@"For up to %@, Imperium can keep a local count of foreground minutes for this app. It stays in this session. You can pause or clear it from chat.",window];
+    alert.informativeText=[NSString stringWithFormat:@"For up to %@, VANCE can keep a local count of foreground minutes for this app. It stays in this session. You can pause or clear it from chat.",window];
     [alert addButtonWithTitle:@"Observe app activity"];
     [alert addButtonWithTitle:@"Cancel"];
     self.foregroundSheet=alert.window;
@@ -3853,7 +3853,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     NSAlert *alert=[NSAlert new];
     alert.messageText=@"Resume this Apple Messages conversation?";
-    alert.informativeText=@"This resumes Imperium replies in the configured Messages conversation.";
+    alert.informativeText=@"This resumes VANCE replies in the configured Messages conversation.";
     [alert addButtonWithTitle:@"Cancel"];
     [alert addButtonWithTitle:@"Resume replies"];
     self.canvasSheet=alert.window;
@@ -3881,16 +3881,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             result[@"sender"], result[@"destination"], result[@"message"]];
     } else if ([op isEqual:@"sms-link-status"] && [status isEqual:@"texting-link-proved"]) {
         alert.messageText = @"Enable texting for this phone?";
-        alert.informativeText = [NSString stringWithFormat:@"Verified phone: %@\nImperium number: %@\n\nImperium can retain incoming texts locally. Every outbound reply requires approval. Check carrier delivery separately for each reply.",
+        alert.informativeText = [NSString stringWithFormat:@"Verified phone: %@\nVANCE number: %@\n\nVANCE can retain incoming texts locally. Every outbound reply requires approval. Check carrier delivery separately for each reply.",
             result[@"sender"], result[@"destination"]];
         action = @"sms-link-enable"; button = @"Enable SMS";
     } else if ([op isEqual:@"sms-link-status"] && [status isEqual:@"texting-enabled"]) {
         alert.messageText = @"Turn off texting?";
-        alert.informativeText = @"This clears stored incoming message text. Imperium keeps receipt IDs and reply status records to prevent duplicates. These records have no automatic expiry. To enable texting again, verify the phone.";
+        alert.informativeText = @"This clears stored incoming message text. VANCE keeps receipt IDs and reply status records to prevent duplicates. These records have no automatic expiry. To enable texting again, verify the phone.";
         action = @"sms-link-disable"; button = @"Turn off SMS";
     } else if ([op isEqual:@"sms-link-status"] && [@[@"texting-link-unavailable", @"texting-link-pending", @"texting-link-expired"] containsObject:status]) {
         alert.messageText = @"Start phone verification?";
-        alert.informativeText = @"Imperium will show a code for you to text from the configured phone.";
+        alert.informativeText = @"VANCE will show a code for you to text from the configured phone.";
         action = @"sms-link-begin"; button = @"Show code";
     } else {
         [self settleSMSReply:status];return;
@@ -4091,7 +4091,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSAlert *alert=[NSAlert new];
     alert.messageText=@"Save this Canvas assignment on this Mac?";
     alert.informativeText=[NSString stringWithFormat:
-        @"Imperium will check the assignment in Canvas again. If it is unchanged, it will keep the title, reported deadline, and source reference on this Mac. Adding it to your plan is a separate choice.\n\n%@\nCanvas user %@ · Course %@ · Assignment %@\nCanvas title: %@",
+        @"VANCE will check the assignment in Canvas again. If it is unchanged, it will keep the title, reported deadline, and source reference on this Mac. Adding it to your plan is a separate choice.\n\n%@\nCanvas user %@ · Course %@ · Assignment %@\nCanvas title: %@",
         binding[@"origin"],binding[@"user"],offer[@"course_id"],offer[@"assignment_id"],offer[@"title"]];
     [alert addButtonWithTitle:@"Save assignment"];
     [alert addButtonWithTitle:@"Cancel"];
@@ -4209,7 +4209,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                     exclusion[@"start"],exclusion[@"end"]];
         }
     } else detail=withdraw?@"The planning input will be excluded. The saved Canvas assignment will remain.":
-        @"Imperium will stop using the saved assignment and its planning input on this Mac. This does not change Canvas or erase old copies.";
+        @"VANCE will stop using the saved assignment and its planning input on this Mac. This does not change Canvas or erase old copies.";
     alert.informativeText=[NSString stringWithFormat:@"%@\n\n%@\nCanvas account %@ · Course %@ · Assignment %@\n%@",
         detail,status[@"origin"],status[@"user_id"],item[@"course_id"],item[@"assignment_id"],item[@"title"]];
     [alert addButtonWithTitle:reminder?(saveReminder?@"Save reminder":@"Remove reminder"):plan?@"Approve for planning":withdraw?@"Remove planning input":day?@"Propose my day":@"Forget assignment"];
@@ -4326,9 +4326,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     alert.messageText=planningMetadata?@"Read this Canvas assignment for a planning preview?":
         localModel?@"Read and explain this Canvas assignment?":@"Read this Canvas assignment?";
     alert.informativeText=[NSString stringWithFormat:
-        @"%@\nCanvas user %@ · Course %@ · Assignment %@\n\nImperium will make one read and show the available instructions in this chat. The account, assignment identifiers and attempt record will be saved locally. %@",
+        @"%@\nCanvas user %@ · Course %@ · Assignment %@\n\nVANCE will make one read and show the available instructions in this chat. The account, assignment identifiers and attempt record will be saved locally. %@",
         status[@"origin"],status[@"user_id"],self.canvasAssignment[@"course_id"],self.canvasAssignment[@"assignment_id"],
-        planningMetadata?@"Imperium will also show the title and due date reported by Canvas. They stay in this chat session. No AI processing, submission or schedule change is authorized.":localModel?@"This also permits one explanation by the local AI on this Mac. The chat keeps the result for this session. The local AI can hold temporary context until stopped. No learning or submission is authorized.":@"The assignment text stays in this chat session. No AI processing or submission is authorized."];
+        planningMetadata?@"VANCE will also show the title and due date reported by Canvas. They stay in this chat session. No AI processing, submission or schedule change is authorized.":localModel?@"This also permits one explanation by the local AI on this Mac. The chat keeps the result for this session. The local AI can hold temporary context until stopped. No learning or submission is authorized.":@"The assignment text stays in this chat session. No AI processing or submission is authorized."];
     if (focus) {
         alert.messageText=[NSString stringWithFormat:@"Explain %@ on this Mac?",focus];
         alert.informativeText=[NSString stringWithFormat:
@@ -4397,8 +4397,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     NSAlert *alert = [NSAlert new];
     alert.messageText = disconnect ? @"Disconnect Gmail locally?" : @"Connect Gmail for sending?";
-    alert.informativeText = disconnect ? @"Imperium will clear its current Gmail session on this Mac." :
-        @"Google sign-in opens in your browser. Imperium asks to identify the account and send messages you approve. The session stays in memory and can renew when you start a new email review.";
+    alert.informativeText = disconnect ? @"VANCE will clear its current Gmail session on this Mac." :
+        @"Google sign-in opens in your browser. VANCE asks to identify the account and send messages you approve. The session stays in memory and can renew when you start a new email review.";
     [alert addButtonWithTitle:disconnect ? @"Disconnect Gmail" : @"Open Google sign-in"];
     [alert addButtonWithTitle:@"Cancel"];
     self.canvasSheet = alert.window;
@@ -4451,7 +4451,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSString *first=[local stringFromDate:canvasLocalMinuteDate(interval[@"start"])];
     NSString *last=[local stringFromDate:canvasLocalMinuteDate(interval[@"end"])];
     alert.informativeText=[NSString stringWithFormat:
-        @"%@ · Primary calendar\n%@ · %@\n%@ to %@\n%@ to %@\nImperium will keep flexible work outside these times for one proposal. Fixed commitments stay in place.",
+        @"%@ · Primary calendar\n%@ · %@\n%@ to %@\n%@ to %@\nVANCE will keep flexible work outside these times for one proposal. Fixed commitments stay in place.",
         review[@"account"],review[@"day"],review[@"zone"],first,last,interval[@"start"],interval[@"end"]];
     [alert addButtonWithTitle:@"Preview plan"];
     [alert addButtonWithTitle:@"Cancel"];
@@ -4660,11 +4660,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     alert.messageText = label ? @"List your Gmail labels?" : read ? @"Preview up to five Gmail inbox messages?" :
         (disconnect ? @"Disconnect Gmail inbox locally?" : @"Connect Gmail for inbox previews?");
     alert.informativeText = label ? [NSString stringWithFormat:
-        @"%@\nRead label names so you can choose one. Imperium will not list messages until you approve a label.",email] :
+        @"%@\nRead label names so you can choose one. VANCE will not list messages until you approve a label.",email] :
         read ? [NSString stringWithFormat:
         @"%@\nShow sender, subject and receipt time in this chat. The inbox sample can include financial senders or subjects. Message bodies stay in Gmail.", email] :
         (disconnect ? @"Clear this inbox session on this Mac. To remove Google's grant, use your Google Account settings." :
-        @"Google asks to identify this account and allow access to mailbox metadata. Imperium reads up to five inbox headers only after your separate approval. The connection is kept for this session.");
+        @"Google asks to identify this account and allow access to mailbox metadata. VANCE reads up to five inbox headers only after your separate approval. The connection is kept for this session.");
     [alert addButtonWithTitle:label ? @"List labels" : read ? @"Preview headers" : (disconnect ? @"Disconnect" : @"Open Google sign-in")];
     [alert addButtonWithTitle:@"Cancel"];
     NSString *operation = label ? @"inbox-list-labels" : read ? @"inbox-read-headers" : (disconnect ? @"inbox-disconnect" : @"inbox-begin");
@@ -4924,7 +4924,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         }
         NSAlert *alert = [NSAlert new];
         alert.messageText = disconnect ? @"Disconnect Google Workspace?" : @"Connect Google Workspace?";
-        alert.informativeText = disconnect ? @"This ends this local Workspace session. Manage or revoke Imperium’s access in your Google Account." :
+        alert.informativeText = disconnect ? @"This ends this local Workspace session. Manage or revoke VANCE’s access in your Google Account." :
             [NSString stringWithFormat:@"Google will ask for consent for %@. %@",
              [names componentsJoinedByString:@", "], [reviewNotes componentsJoinedByString:@" "]];
         [alert addButtonWithTitle:disconnect ? @"Disconnect" : @"Continue to Google"];
@@ -5168,7 +5168,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 [self sendCanvas:@"inbox-disconnect" fields:@{@"generation":result[@"generation"], @"human_confirmed":@YES}];
                 return;
             }
-            [self settleGmailInboxPhase:@"awaiting-consent" message:@"Finish Gmail inbox sign-in in your browser, then return to Imperium."];
+            [self settleGmailInboxPhase:@"awaiting-consent" message:@"Finish Gmail inbox sign-in in your browser, then return to VANCE."];
         } else [self settleGmailInboxPhase:@"disconnected" message:@"Gmail inbox disconnected locally."];
         return;
     }
@@ -5244,7 +5244,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 return;
             }
             [self settleGoogleCalendarPhase:@"awaiting-consent"
-                message:@"Finish Google Calendar sign-in in your browser, then return to Imperium."];
+                message:@"Finish Google Calendar sign-in in your browser, then return to VANCE."];
         } else [self settleGoogleCalendarPhase:@"disconnected" message:@"Google Calendar disconnected locally."];
         return;
     }
@@ -5741,7 +5741,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if(self.failed || self.quitting || self.awaiting || self.hasStateOwner || self.window.attachedSheet || self.lastMaintenanceInspection!=value || self.maintenanceRequest!=self.latest)return;
     NSInteger ticket=self.maintenanceRequest;
     NSAlert *alert=[NSAlert new];alert.messageText=@"Disable retained permissions for this saved state?";
-    alert.informativeText=@"This disables retained grants and pending task intent. Notes, receipts, sources, permit history and provider files are preserved. Recovery remains required. It does not reconcile history, renew consent or start a service. A previously started local Imperium process may still run: this action does not stop it or prove it stopped. Confirm only the exact state below.";
+    alert.informativeText=@"This disables retained grants and pending task intent. Notes, receipts, sources, permit history and provider files are preserved. Recovery remains required. It does not reconcile history, renew consent or start a service. A previously started local VANCE process may still run: this action does not stop it or prove it stopped. Confirm only the exact state below.";
     alert.accessoryView=readOnlyDetails(inspectionDescription(value));[alert addButtonWithTitle:@"Disable retained permissions"];[alert addButtonWithTitle:@"Cancel"];self.inspectionSheet=alert.window;
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
         BOOL current=self.inspectionSheet==alert.window;if(current)self.inspectionSheet=nil;
@@ -5805,7 +5805,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSInteger request=self.latest;
     NSAlert *alert=[NSAlert new];
     alert.messageText=@"Reopen saved reviewed planning?";
-    alert.informativeText=@"Imperium rechecks this exact profile before starting local planning. Previously selected sources and saved reviews stay available locally. Account and texting channels stay disconnected.";
+    alert.informativeText=@"VANCE rechecks this exact profile before starting local planning. Previously selected sources and saved reviews stay available locally. Account and texting channels stay disconnected.";
     alert.accessoryView=readOnlyDetails(inspectionDescription(value));
     [alert addButtonWithTitle:@"Reopen reviewed planning"];
     [alert addButtonWithTitle:@"Cancel"];

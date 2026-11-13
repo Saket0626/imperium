@@ -125,7 +125,7 @@ def build(destination,release,record_sha,state,source_pins, *, canvas_signing=No
         *(str(resources/name) for name in pdf_files if name.endswith('.m')),
         str(native),'-o',str(mac/'ImperiumShell')],check=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=60,env={'PATH':'/usr/bin:/bin'})
     (mac/'ImperiumShell').chmod(0o700)
-    info=dict(CFBundleExecutable='ImperiumShell',CFBundleIdentifier=bundle_identifier,CFBundleName='Imperium Lifecycle Preview',CFBundlePackageType='APPL',CFBundleVersion='0.0.1',NSHighResolutionCapable=True)
+    info=dict(CFBundleExecutable='ImperiumShell',CFBundleIdentifier=bundle_identifier,CFBundleName='VANCE Lifecycle Preview',CFBundlePackageType='APPL',CFBundleVersion='0.0.1',NSHighResolutionCapable=True)
     _write(destination/'Contents/Info.plist',plistlib.dumps(info))
     executable = mac / 'ImperiumShell'
     result = {}
