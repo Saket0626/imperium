@@ -422,6 +422,25 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['retired'])
         self.assertEqual(result['status'], 'Discord account authorization verified.')
 
+    def test_workspace_return_retries_after_unavailable_status(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(calls.length===1) return {phase:"awaiting-consent"};
+   if(calls.length===2) return {profile:"canvas-connection-message-v1",
+     message:"Google Workspace request is unavailable."};
+   return {phase:"connected",email:"workspace@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace");
+ await p.get("setup-workspace-connect").listeners.click();
+ await p.run("window.onFocus()");
+ await p.run("window.onFocus()");
+ await p.run("window.onFocus()");
+ process.stdout.write(JSON.stringify({calls,status:p.get("setup-workspace-feedback").textContent}));
+""")
+        self.assertEqual(result['calls'], ['connect', 'status', 'status'])
+        self.assertEqual(result['status'], 'Connected as workspace@example.test · Gmail inbox previews')
+
     def test_workspace_setup_reports_only_granted_permissions(self):
         result = self.run_script(r"""
  const calls=[];

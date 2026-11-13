@@ -1250,8 +1250,11 @@ if (canSetUpWorkspace) {
     try {
       const result = await canvasAssignmentBridge().postMessage({workspace_action:actions[index]});
       if (!current()) return;
-      awaitingReturn = ["awaiting-consent", "exchanging"].includes(result?.phase) ? generation : null;
-      if (awaitingReturn !== null) {
+      const consentPending = ["awaiting-consent", "exchanging"].includes(result?.phase);
+      if (consentPending) awaitingReturn = generation;
+      else if (["connected", "disconnected", "expired", "consent-declined"].includes(result?.phase) ||
+               actions[index] === "disconnect") awaitingReturn = null;
+      if (consentPending) {
         feedback.textContent = "Finish Google sign-in and authorization in your browser.";
         return;
       }
