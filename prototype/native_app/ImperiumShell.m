@@ -4884,7 +4884,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         }
         NSAlert *alert = [NSAlert new];
         alert.messageText = disconnect ? @"Disconnect Google Workspace?" : @"Connect Google Workspace?";
-        alert.informativeText = disconnect ? @"This ends this local Workspace session." :
+        alert.informativeText = disconnect ? @"This ends this local Workspace session. Manage or revoke Imperium’s access in your Google Account." :
             [NSString stringWithFormat:@"Google will ask for consent for %@. %@",
              [names componentsJoinedByString:@", "], [reviewNotes componentsJoinedByString:@" "]];
         [alert addButtonWithTitle:disconnect ? @"Disconnect" : @"Continue to Google"];
