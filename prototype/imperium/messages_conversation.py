@@ -739,10 +739,12 @@ class MessagesConversation:
     def receive_from_transport(self, ingress):
         """Report whether the owner should redeliver the exact verified event.
 
-        Only a model deferral is retryable. The adapter owns redelivery timing
-        and event storage. This result carries neither identity nor message text.
+        Model deferrals and failed STOP writes can be retried. The adapter owns
+        redelivery timing and event storage. This result carries no message text.
         """
-        disposition = self.receive(ingress)
+        disposition = self._receive(ingress, report_stop_retry=True)
+        if disposition == "stop-write-retry":
+            return MessagesIngressResult("receipt-unavailable", True)
         return MessagesIngressResult(disposition, disposition == "model-retry")
 
     def _retire_inbound_grant(self):
@@ -753,6 +755,9 @@ class MessagesConversation:
         self._grant = None
 
     def receive(self, ingress):
+        return self._receive(ingress, report_stop_retry=False)
+
+    def _receive(self, ingress, *, report_stop_retry):
         if self._closed.is_set():
             return "refused"
         try:
@@ -771,7 +776,10 @@ class MessagesConversation:
         if self._closed.is_set():
             return "refused"
         if event.text.strip().casefold() == "stop":
-            return self._opt_out(event)
+            disposition = self._opt_out(event)
+            if report_stop_retry and disposition == "receipt-unavailable":
+                return "stop-write-retry"
+            return disposition
         with self._turn:
             grant = self._current_grant()
             if grant is None:

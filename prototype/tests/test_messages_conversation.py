@@ -450,13 +450,17 @@ class MessagesConversationTests(unittest.TestCase):
             db.execute("CREATE TRIGGER fail_stop BEFORE INSERT ON messages_opt_out "
                        "BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END")
         stop = MessagesEvent(self.route, "stop", "STOP")
-        self.assertEqual(self.worker.receive(stop), "receipt-unavailable")
+        deferred = self.worker.receive_from_transport(stop)
+        self.assertEqual((deferred.disposition, deferred.retry_later), ("receipt-unavailable", True))
         self.assertEqual(self.worker.receive(MessagesEvent(self.route, "blocked", "Hello")), "refused")
         self.assertFalse(self.worker.resume_after_opt_out(human_confirmed=True))
         self.assertEqual(self.submissions, [])
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DROP TRIGGER fail_stop")
-        self.assertEqual(self.worker.receive(stop), "opted-out")
+        replacement = self.make_worker()
+        recovered = replacement.receive_from_transport(stop)
+        self.assertEqual((recovered.disposition, recovered.retry_later), ("opted-out", False))
+        self.assertEqual(replacement.receive_from_transport(stop).disposition, "duplicate-opted-out")
         self.assertEqual(self.make_worker().receive(MessagesEvent(self.route, "restart", "Hello")), "refused")
 
     def test_professor_outcome_uses_exact_route_and_never_replays_uncertain_reply(self):
