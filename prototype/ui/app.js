@@ -1316,6 +1316,12 @@ if (canSetUpWorkspace) {
           result.granted_purposes.every(purpose => labels.has(purpose))) {
         feedback.textContent = "Connected as " + result.email + " · " +
           result.granted_purposes.map(purpose => labels.get(purpose)).join(", ");
+        if (Array.isArray(result.requested_purposes) &&
+            result.requested_purposes.every(purpose => labels.has(purpose))) {
+          const missing = result.requested_purposes.filter(purpose => !result.granted_purposes.includes(purpose));
+          if (missing.length) feedback.textContent += " · Access not granted: " +
+            missing.map(purpose => labels.get(purpose)).join(", ");
+        }
       } else if (["disconnected", "expired", "consent-declined"].includes(result?.phase)) {
         feedback.textContent = "Google Workspace is " + result.phase.replace("-", " ") + ".";
       } else feedback.textContent = "Google Workspace status is unavailable.";

@@ -4810,7 +4810,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if ([op isEqual:@"workspace-status"]) {
         NSString *phase = result[@"phase"];
         if ([self.workspaceAction isEqual:@"status"]) {
-            NSMutableDictionary *view = [@{@"phase":phase, @"granted_purposes":result[@"granted_purposes"]} mutableCopy];
+            NSMutableDictionary *view = [@{@"phase":phase, @"granted_purposes":result[@"granted_purposes"],
+                                           @"requested_purposes":result[@"requested_purposes"]} mutableCopy];
             if ([phase isEqual:@"connected"]) view[@"email"] = result[@"email"];
             [self settleIndependentAccountStatus:@"Google Workspace status checked." result:view];
             return;

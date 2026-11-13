@@ -441,13 +441,13 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], ['connect', 'status', 'status'])
         self.assertEqual(result['status'], 'Connected as workspace@example.test · Gmail inbox previews')
 
-    def test_workspace_setup_reports_only_granted_permissions(self):
+    def test_workspace_setup_reports_partial_grants(self):
         result = self.run_script(r"""
  const calls=[];
  const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
    if(request.workspace_action !== "status") return {profile:"canvas-connection-message-v1",message:"Workspace review canceled."};
-   return {phase:"connected",email:"workspace@example.test",granted_purposes:["calendar-read"]};
+   return {phase:"connected",email:"workspace@example.test",granted_purposes:["calendar-read"],requested_purposes:["gmail-inbox","calendar-read"]};
  }}}};
  const absent=await boot(bridge,"google-calendar");
  const p=await boot(bridge,"google-workspace");
@@ -464,7 +464,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], [{'workspace_action': action}
                                           for action in ('status', 'connect', 'disconnect')])
         self.assertEqual(result['feedback'], 'Workspace review canceled.')
-        self.assertEqual(result['status'], 'Connected as workspace@example.test · Calendar reading')
+        self.assertEqual(result['status'], 'Connected as workspace@example.test · Calendar reading · Access not granted: Gmail inbox previews')
 
     def test_workspace_browser_return_checks_connection_automatically(self):
         result = self.run_script(r"""
