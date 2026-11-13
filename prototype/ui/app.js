@@ -1306,10 +1306,10 @@ if (canSetUpWorkspace) {
     feedback.textContent = "";
     try {
       const result = await canvasAssignmentBridge().postMessage({workspace_action:actions[index]});
-      if (!current()) return;
       const returnedFromConsent = awaitingReturn && actions[index] === "status";
       const consentPending = ["awaiting-consent", "exchanging"].includes(result?.phase);
       if (consentPending) awaitingReturn = true;
+      if (!current()) return;
       if (consentPending) {
         feedback.textContent = result.phase === "exchanging" ? "Verifying your Google authorization…" :
           "Finish Google sign-in and authorization in your browser.";
