@@ -55,7 +55,7 @@ class NativeBuildTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '2 native package inputs differ.*' + ', '.join(names)):
                 self.build(dict.fromkeys(names, '0' * 64))
             compiler.assert_not_called()
-        nb.verified_launcher.assert_not_called()
+        nb.verified_launcher.assert_called_once_with(self.root / "release", "0" * 64)
         self.assertFalse(self.app.exists())
         self.assertFalse(self.state.exists())
 
