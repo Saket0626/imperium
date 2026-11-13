@@ -175,6 +175,8 @@ Ordinary requests, replies, and follow-ups take place in an Apple Messages conve
 
 Local setup exposes a separate Apple Messages entry and focuses its status control only for a configured iMessage route. A carrier-only build reports Apple Messages unavailable without opening carrier setup or dispatching anything. This has renderer and neighboring component evidence on both Python runtimes, with live transport still open.
 
+The personal-device acceptance guide now specifies checks for exact conversation and event identity, group and carrier refusal, delivery reporting, and STOP across restart. The device checks remain open. Both local Python runtimes passed 140 guarded Messages, startup, voice and Gmail review cases.
+
 First-launch guidance now includes Discord, and account access can open local setup in Discord-only and Apple Messages-only builds. The synthetic renderer cases reproduced both missing routes, then verified that navigation makes no authorization request. Both Python runtimes passed 119 guarded chat routing, startup, Discord and native web tests on 487 stable inputs.
 
 A native Discord status-check failure without a terminal phase now preserves retry and cancel controls. A synthetic renderer case reproduced the controls disappearing, then verified that the user could cancel the pending setup. Both runtimes passed 120 guarded chat routing, startup, Discord and native web checks on 487 stable inputs.

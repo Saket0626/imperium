@@ -150,15 +150,33 @@ separate from the personal Shortcuts pilot.
 - [Apple Messages for Business policies](https://register.apple.com/resources/messages/messaging-documentation/policies)
 - [Apple Messages transport and fallback behavior](https://support.apple.com/en-ca/118433)
 
-For a future device test, use two explicitly designated test identities and
-synthetic text. First confirm that the sender-filtered trigger exposes the
-received text, a reliable message identity and the information needed to bind
-the one-to-one conversation. Exercise two identical texts as distinct messages,
-then repeat an event to verify deduplication. Check the same thread on both
-devices with the receiver locked and after a restart. If iMessage is
-unavailable, require the attempt to stop before sending through another
-transport. Record whether a delivery signal is available independently of the
-Send Message action completing.
+Run the following checks on the designated devices before attaching a transport
+to the owned runtime. Keep the test record free of addresses, message bodies,
+tokens and device identifiers.
+
+1. Send the same synthetic text twice in the exact one-to-one conversation.
+   Record whether the trigger exposes two distinct stable event IDs and proves
+   the receiving account, sender, conversation, direction and transport. Repeat
+   the test with the receiver locked and after restarting it. Replay one
+   verified event and confirm it produces no second reply.
+2. Use the same sender in a group and exercise an outbound message on the
+   receiving device. Both controls must be refused before any content reaches
+   the worker. Apply the same check to a carrier message if the test setup can
+   generate one without changing account permissions.
+3. Send a synthetic reply and verify its exact one-to-one destination and
+   iMessage transport. Check delivery independently of action completion. Then
+   exercise the unavailable-iMessage case and confirm pre-submission refusal
+   with zero carrier sends. A device setting alone does not prove the
+   automation's behavior.
+4. Submit STOP, restart the receiving worker, and verify that another ordinary
+   request produces no reply. Resume under a fresh grant and verify that
+   replaying the old request produces no reply and a new request can proceed.
+
+Record the OS and adapter versions and an outcome of observed, absent or
+untested for each capability. If the trigger cannot supply route and event
+proof, leave the worker disconnected. If the reply can submit over an
+unverified transport, leave dispatch disabled. A verified iMessage submission
+without a receipt remains unconfirmed for delivery.
 
 ## Canvas, Gmail, Calendar, and Discord configuration check
 
