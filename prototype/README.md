@@ -122,6 +122,10 @@ read. The worker checks authorization again when admitting a request and before
 preparing or dispatching a reply. An opted-out route can
 still accept a verified STOP and retry its receipt write.
 
+A professor request such as “Help me draft an email to my accounting
+professor” opens the local review with the original wording. Canvas
+access and approval of the exact Gmail message remain separate.
+
 To exercise the owned worker with the existing pinned local model and synthetic
 Messages events, run this from the prototype directory with the canonical
 absolute paths to the reviewed assets and manifest:

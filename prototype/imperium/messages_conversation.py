@@ -932,7 +932,7 @@ class MessagesConversation:
             prompt_for_date = False
             pending = self._calendar_request
             if cancel_calendar:
-                if pending is not None and pending[1] == grant:
+                if awaiting_date or (pending is not None and pending[1] == grant):
                     self._calendar_request = self._calendar_reply = None
                     calendar_feedback = "The pending Calendar request was canceled."
                 else:

@@ -499,6 +499,33 @@ class RoutingBoundaryTests(unittest.TestCase):
             "opened": True, "focused": True, "retired": True,
         })
 
+    def test_account_access_offers_setup_after_workspace_expiry(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const phase of ["expired","disconnected","consent-declined","awaiting-consent","exchanging"]) {
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   return {phase,requested_purposes:["calendar-read"],granted_purposes:[]};
+ }}}},"google-workspace workspace-calendar-read");
+ p.get("account-setup").hidden=true;
+ const transcript=p.get("chat-transcript"),walk=node=>[node,...node.children.flatMap(walk)];
+ const find=label=>walk(transcript).find(node=>node.textContent===label && node.listeners.click);
+ p.run("showAccountAccessInChat()");
+ await find("Check Google Calendar status").listeners.click();
+ const recovery=find("Open Workspace setup for Google Calendar");
+ if(recovery) await recovery.listeners.click();
+ rows.push({phase,calls,recovery:!!recovery,opened:!p.get("account-setup").hidden});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(phase=row["phase"]):
+                recoverable = row["phase"] in ("expired", "disconnected", "consent-declined")
+                self.assertEqual(row["calls"], [{"workspace_action": "status"}] * (2 if recoverable else 1))
+                self.assertEqual(row["recovery"], recoverable)
+                self.assertEqual(row["opened"], recoverable)
+
     def test_account_access_discards_workspace_status_after_the_card_is_replaced(self):
         result = self.run_script(r"""
  let resolve;

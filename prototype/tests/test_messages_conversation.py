@@ -291,6 +291,17 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(len(self.submissions), 2)
         self.assertEqual(self.prompts, [])
 
+    def test_cancel_calendar_retires_date_clarification(self):
+        def receive(identifier, text):
+            return self.worker.receive(MessagesEvent(self.route, identifier, text))
+
+        self.assertEqual(receive("invalid-date", "Show my Google Calendar on 2030-02-30"), "accepted")
+        self.assertEqual(receive("cancel-date", "Cancel my Google Calendar request."), "accepted")
+        self.assertEqual(self.submissions[-1][2], "The pending Calendar request was canceled.")
+        self.assertEqual(receive("date", "2030-03-01"), "accepted")
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        self.assertEqual(len(self.prompts), 1)
+
     def test_calendar_date_reply_expires_after_an_unrelated_turn(self):
         invalid = MessagesEvent(self.route, "invalid-first", "Check my Google Calendar for 2030-02-29.")
         self.assertEqual(self.worker.receive(invalid), "accepted")

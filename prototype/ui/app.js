@@ -1911,6 +1911,7 @@ async function checkWorkspacePurpose(purpose, label, feedback) {
     return !granted;
   } else if (["disconnected", "expired", "consent-declined", "awaiting-consent", "exchanging"].includes(result?.phase)) {
     feedback.textContent = "Google Workspace is " + result.phase.replace("-", " ") + ".";
+    return ["disconnected", "expired", "consent-declined"].includes(result.phase);
   } else feedback.textContent = label + " status is unavailable.";
 }
 
