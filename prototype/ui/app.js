@@ -4359,13 +4359,14 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
       const checkConnection = async (show=addNote) => {
         const current=()=>ticket===chatTicket && !review.disabled && pendingProfessorWording===draftView;
         if (!current() || chatBusy) return;
+        if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
         const unconfirmed = outcomeOnly ?
           "Canvas status could not be confirmed. Check Sent for the email outcome." :
           "Canvas status could not be confirmed. Your unsent wording is still shown.";
         chatBusy=true;updateCompanionControls();
         try {
           const result=await bridge.postMessage({canvas_action:"status",draft_ticket:syllabus.draft_ticket});
-          if (!current()) return;
+          if (!current() || lookup?.setupChanged?.()) return;
           if (!localPlanKeys(result,["profile","message","draft_current"]) ||
               result.profile!=="canvas-draft-status-v1" || typeof result.message!=="string" ||
               !result.message.trim() || utf8Size(result.message)===null || utf8Size(result.message)>384 ||
@@ -4381,8 +4382,11 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
               " Find the instructor again before reviewing this message. Your unsent wording is still shown."));
             recover(question,ticket,subjectField.value,field.value,{outcomeOnly,outcomeRecipient:teacher.address});
           } else show(result.message);
-        } catch {if (current()) show(unconfirmed);}
-        finally {if (ticket===chatTicket){chatBusy=false;updateCompanionControls();}}
+        } catch {if (current() && !lookup?.setupChanged?.()) show(unconfirmed);}
+        finally {
+          if (lookup?.setupChanged?.()) await retireStaleDraft();
+          if (ticket===chatTicket){chatBusy=false;updateCompanionControls();}
+        }
       };
       const retireStaleDraft = async () => {
         if (!lookup?.setupChanged?.() || pendingProfessorWording !== draftView) return false;
