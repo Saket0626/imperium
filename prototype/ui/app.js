@@ -1208,9 +1208,11 @@ if (canSetUpDiscord) {
   let installationRequested = false;
   let installation = false;
   let installationCode = null;
-  const retryCheckMessage = () => installationCode
-    ? "Could not check Discord installation. Use this setup code in Discord, then retry the check: " + installationCode
-    : "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
+  const retryCheckMessage = () => {
+    if (installationCode) return "Could not check Discord installation. Use this setup code in Discord, then retry the check: " + installationCode;
+    if (installationRequested) return "Could not start Discord installation verification. Check again to retry, or cancel setup.";
+    return "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
+  };
   const retryCancelMessage = "Could not confirm Discord setup cancellation. Check authorization or try canceling again.";
   function discordSetup(action, verifyInstallation = false) {
     if (button.disabled || accountSetup.hidden ||
@@ -1535,7 +1537,7 @@ setupNeeds.hidden = !hasNativeAccountSetup || !(canSetUpCanvas || canSetUpGoogle
 if (!setupNeeds.hidden) {
   const need = document.querySelector("#setup-need");
   const guidance = document.querySelector("#setup-need-guidance");
-  const workspaceChoice = (purpose, name) => [setupAccounts.includes("workspace-" + purpose), "#setup-workspace-status", name, "Go to Google Workspace setup"];
+  const workspaceChoice = (purpose, name) => [configuredWorkspacePurposes.has(purpose), "#setup-workspace-status", name, "Go to Google Workspace setup"];
   const planningSources = [
     [canSetUpGoogleCalendar || (canSetUpWorkspace && setupAccounts.includes("workspace-calendar-read")),
       "Google Calendar supplies availability from your primary calendar."],
@@ -1544,10 +1546,13 @@ if (!setupNeeds.hidden) {
   const tasks = new Map([
     ["professor", {
       description: (canvasInstructorUnavailable ? canvasInstructorUnavailableMessage + " " :
-        "Canvas helps find your course and instructor. ") +
+        canSetUpCanvas ? "Canvas helps find your course and instructor. " :
+        "Connect Canvas with instructor access before reviewing a professor email. ") +
+        (setupAccounts.includes("workspace-consent-gmail-send") ?
+          "You can approve Gmail sending access in Google Workspace now. " : "") +
         "Gmail sending uses the sender you connect, and you approve the exact email.",
       choices: [
-        [canSetUpCanvas, "#setup-canvas", "Canvas", "Go to Canvas setup"],
+        [canSetUpCanvas && !canvasInstructorUnavailable, "#setup-canvas", "Canvas instructor access", "Go to Canvas setup"],
         canSetUpWorkspace ? workspaceChoice("gmail-send", "Gmail sending") :
           [canSetUpGmail, "#setup-gmail", "Gmail sending", "Go to Gmail sending setup"],
       ],
@@ -1942,13 +1947,18 @@ async function checkWorkspacePurpose(purpose, label, feedback) {
 function showAccountAccessInChat() {
   activeAccountAccess?.remove();
   smsAccountRetentionFeedback = null;
-  const workspaceSend = canSetUpWorkspace && setupAccounts.includes("workspace-gmail-send");
+  const workspaceSend = canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-send");
   const workspaceInbox = canSetUpWorkspace && setupAccounts.includes("workspace-gmail-inbox");
   const workspaceCalendar = canSetUpWorkspace && setupAccounts.includes("workspace-calendar-read");
   const available = [
-    [canSetUpCanvas, "Canvas", "Review course, syllabus, instructor and assignment information. Try “Read Canvas assignment 11 in course 82 for planning” with your course and assignment IDs.",
+    [canSetUpCanvas, "Canvas", (canvasInstructorUnavailable
+      ? "Review course and assignment information. "
+      : "Review course, syllabus, instructor and assignment information. ") +
+      "Try “Read Canvas assignment 11 in course 82 for planning” with your course and assignment IDs.",
       field => checkCanvasStatus(message => {field.textContent = message;})],
-    [canReviewProfessorSend, "Gmail sending", "Review the exact account and message before sending.",
+    [canReviewProfessorSend || workspaceSend, "Gmail sending", canReviewProfessorSend
+      ? "Review the exact account and message before sending."
+      : "Approve sending access in Google Workspace. This setup cannot review or send a professor email.",
       workspaceSend ? field => checkWorkspacePurpose("gmail-send", "Gmail sending", field) :
         field => connectCanvasFromChat(canvasAssignmentBridge(), "status", message => {field.textContent = message;})],
     [canSetUpGmailInbox || workspaceInbox, "Gmail inbox", workspaceInbox ? "Preview a small header sample. Message bodies and attachments are outside this access." :
@@ -2009,7 +2019,7 @@ function showAccountAccessInChat() {
         line.append(recovery);
       }, current);
       line.append(check, status);
-      if (name === "Gmail sending") {
+      if (name === "Gmail sending" && canReviewProfessorSend) {
         const activity = document.createElement("button");
         activity.type = "button";
         activity.textContent = "Show Gmail send activity";
@@ -2132,7 +2142,7 @@ function showChatHelp() {
     ["Plan my day with transition time: 10 minutes", "Leave time after fixed commitments before flexible work in this proposal."],
     ["Draft an email to my professor", "Choose the course and review a local draft."],
   ];
-  if (hasNativeAccountSetup && canSetUpCanvas && canReviewProfessorSend) prompts.push(
+  if (hasNativeAccountSetup && canSetUpCanvas && !canvasInstructorUnavailable && canReviewProfessorSend) prompts.push(
     ["Email my professor", "Review the sender, recipient and exact message before a Gmail send."]);
   if (hasNativeAccountSetup && canSetUpCanvas) prompts.push(
     ["Show saved Canvas assignments", "Review one saved assignment for a day proposal."]);

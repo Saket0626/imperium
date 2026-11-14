@@ -664,6 +664,30 @@ class RoutingBoundaryTests(unittest.TestCase):
             'displayed': True, 'hidden': True, 'final': 'Discord installation verified for this setup.',
         })
 
+    def test_discord_installation_challenge_failure_explains_the_correct_retry(self):
+        result = self.run_script(r"""
+ const calls=[], code="c".repeat(24);
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   const action=request.discord_action; calls.push(action);
+   if(action==="begin") return {phase:"awaiting-consent"};
+   if(action==="install-begin") return calls.length===2 ? {phase:"check-unavailable"} :
+     {phase:"awaiting-installation",setup_code:code};
+   return {phase:"installation-verified"};
+ }}}},"discord-test discord-signed-test");
+ const status=p.get("setup-discord-status"), check=p.get("setup-discord-check");
+ await p.get("setup-discord-install").listeners.click();
+ await check.listeners.click();
+ const failed=status.textContent;
+ await check.listeners.click();
+ const acquired=status.textContent.includes(code);
+ await check.listeners.click();
+ process.stdout.write(JSON.stringify({calls,failed,acquired,verified:status.textContent}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'install-begin', 'install-begin', 'install-check'])
+        self.assertIn('Could not start Discord installation verification', result['failed'])
+        self.assertTrue(result['acquired'])
+        self.assertEqual(result['verified'], 'Discord installation verified for this setup.')
+
     def test_discord_installation_status_failure_preserves_pending_code(self):
         result = self.run_script(r"""
  const calls=[], code="c".repeat(24);
@@ -1292,10 +1316,11 @@ class RoutingBoundaryTests(unittest.TestCase):
  p.run("showAccountAccessInChat()");
  process.stdout.write(JSON.stringify({
    inboxReady:!p.get("setup-workspace-preview-inbox").disabled,
-   hasSendStatus:p.get("chat-transcript").textContent.includes("Check Gmail sending status")
+   hasSendStatus:p.get("chat-transcript").textContent.includes("Check Gmail sending status"),
+   hasSendActivity:p.get("chat-transcript").textContent.includes("Show Gmail send activity")
  }));
 """)
-        self.assertEqual(result, {'inboxReady': True, 'hasSendStatus': False})
+        self.assertEqual(result, {'inboxReady': True, 'hasSendStatus': True, 'hasSendActivity': False})
 
     def test_workspace_inbox_only_build_hides_calendar_read(self):
         result = self.run_script(r"""

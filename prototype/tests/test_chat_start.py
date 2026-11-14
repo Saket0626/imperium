@@ -1639,6 +1639,67 @@ class ChatStartupTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
+    def test_professor_setup_guides_consent_before_canvas_without_promising_a_send(self):
+        script = Path(__file__).resolve().parents[1] / "ui/app.js"
+        driver = _DRIVER.split("(async()=>{")[0].replace(
+            " setAttribute(){}", " focus(){this.focused=true;}\n setAttribute(){}").replace(
+            'setupAccounts="")', 'setupAccounts="", instructor="available")').replace(
+            "if(s.startsWith('meta'))", "if(s.includes('imperium-canvas-instructor'))return {content:instructor};if(s.startsWith('meta'))")
+        driver += r"""
+(async()=>{
+ const assert=require("node:assert/strict"), calls=[];
+ const bridge={messageHandlers:{canvasAssignment:{postMessage:async q=>{
+   calls.push(q);
+   if(q.workspace_action==="status") return {phase:"connected",email:"sender@example.test",
+     requested_purposes:["gmail-send"],granted_purposes:["gmail-send"]};
+ }}}};
+ const p=await boot(bridge,"google-workspace workspace-consent-gmail-send");
+ const need=p.get("setup-need"), guidance=p.get("setup-need-guidance");
+ need.value="professor";
+ need.listeners.change();
+ assert.match(guidance.textContent,/Connect Canvas with instructor access before reviewing a professor email/);
+ assert.match(guidance.textContent,/You can approve Gmail sending access in Google Workspace now/);
+ assert.doesNotMatch(guidance.textContent,/Unavailable in this build:.*Gmail sending/);
+ const buttons=guidance.children.filter(item=>item.listeners.click);
+ assert.deepEqual(buttons.map(item=>item.textContent),["Go to Google Workspace setup"]);
+ buttons[0].listeners.click();
+ assert.equal(p.get("setup-workspace-status").focused,true);
+ p.run("showAccountAccessInChat()");
+ const access=p.get("chat-transcript").textContent;
+ assert.match(access,/Available to connect · Gmail sending · Approve sending access in Google Workspace/);
+ assert.doesNotMatch(access,/Show Gmail send activity/);
+ assert.match(access,/Check Gmail sending status/);
+ const walk=node=>[node,...node.children.flatMap(walk)];
+ const check=walk(p.get("chat-transcript")).find(node=>node.textContent==="Check Gmail sending status");
+ await check.listeners.click();
+ assert.match(p.get("chat-transcript").textContent,/Gmail sending access granted for sender@example.test/);
+ const courses=await boot(bridge,"canvas google-workspace workspace-gmail-send","");
+ const courseNeed=courses.get("setup-need"), courseGuidance=courses.get("setup-need-guidance");
+ courseNeed.value="professor";
+ courseNeed.listeners.change();
+ assert.match(courseGuidance.textContent,/does not include all permissions needed to find instructors/);
+ assert.match(courseGuidance.textContent,/Unavailable in this build: Canvas instructor access/);
+ assert.deepEqual(courseGuidance.children.filter(item=>item.listeners.click).map(item=>item.textContent),
+   ["Go to Google Workspace setup"]);
+ courses.run("showChatHelp()");
+ const sendPrompt=/Review the sender, recipient and exact message before a Gmail send/;
+ assert.doesNotMatch(courses.get("chat-transcript").textContent,sendPrompt);
+ courses.run("showAccountAccessInChat()");
+ assert.match(courses.get("chat-transcript").textContent,/Review course and assignment information/);
+ assert.doesNotMatch(courses.get("chat-transcript").textContent,/Review course, syllabus, instructor and assignment information/);
+ const full=await boot(bridge,"canvas google-workspace workspace-gmail-send","available");
+ full.run("showChatHelp()");
+ assert.match(full.get("chat-transcript").textContent,sendPrompt);
+ courseNeed.value="day";
+ courseNeed.listeners.change();
+ assert.match(courseGuidance.textContent,/Canvas supplies reviewed course deadlines/);
+ assert.ok(courseGuidance.children.some(item=>item.textContent==="Go to Canvas setup"));
+ assert.deepEqual(calls.map(q=>JSON.stringify(q)),['{"workspace_action":"status"}']);
+})().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});
+"""
+        result = subprocess.run(["node", "-e", driver, str(script)], text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_setup_needs_routes_only_to_configured_controls_without_opening_permissions(self):
         script = Path(__file__).resolve().parents[1] / "ui/app.js"
         driver = _DRIVER.split("(async()=>{")[0].replace(
