@@ -189,6 +189,8 @@ class PairedApplication:
                  and 'calendar-read' in workspace_authorization.requested_purposes),
                 ('workspace-gmail-send', canvas_client is not None and workspace_authorization is not None
                  and 'gmail-send' in workspace_authorization.requested_purposes),
+                ('workspace-consent-gmail-send', canvas_client is None and workspace_authorization is not None
+                 and 'gmail-send' in workspace_authorization.requested_purposes),
                 ('sms', texting_channel is not None and texting_channel.supports_phone_link),
                 ('messages-professor', messages_professor_claim is not None),
                 ('messages-route', messages_route_control is not None),

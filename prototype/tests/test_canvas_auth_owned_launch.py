@@ -52,7 +52,7 @@ class OwnedCanvasLaunchTests(unittest.TestCase):
         release = self.root / 'workspace-release'
         publisher = {'profile': 'workspace-desktop-publisher-v1',
                      'client_id': '123-test.apps.googleusercontent.com',
-                     'purposes': ['gmail-inbox', 'calendar-read']}
+                     'purposes': ['gmail-inbox', 'calendar-read', 'gmail-send']}
         record = build_source_release(release, self.root / 'config', CLIENT.origin,
                                       workspace_publisher=publisher)
         self.assertIn('imperium/gmail_inbox.py', record['payload_sha256'])
@@ -66,8 +66,11 @@ class OwnedCanvasLaunchTests(unittest.TestCase):
         connection = HTTPConnection(target.hostname, target.port, timeout=3)
         self.addCleanup(connection.close)
         connection.request('GET', '/')
-        self.assertIn(b'name="imperium-setup-accounts" content="google-workspace workspace-gmail-inbox workspace-calendar-read"',
-                      connection.getresponse().read())
+        page = connection.getresponse().read()
+        self.assertIn(b'name="imperium-setup-accounts" content="google-workspace workspace-gmail-inbox '
+                      b'workspace-calendar-read workspace-consent-gmail-send"', page)
+        with self.assertRaises(RuntimeFault):
+            runtime.canvas_auth_request('gmail-activity')
         status = runtime.canvas_auth_request('workspace-status')
         self.assertEqual(status['phase'], 'disconnected')
         self.assertEqual(status['requested_purposes'], publisher['purposes'])

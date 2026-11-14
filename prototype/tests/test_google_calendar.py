@@ -73,6 +73,7 @@ class GoogleCalendarTests(unittest.TestCase):
                                             connect=self.connect)
         self.google.token['scope'] = ' '.join((*SCOPES[:2], OWNED_EVENT_SCOPE))
         left, right = socket.socketpair()
+        self.addCleanup(right.close)
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from imperium.native_web import PairedApplication
@@ -83,7 +84,8 @@ class GoogleCalendarTests(unittest.TestCase):
         app = PairedApplication(str(root / 'state'), 0, 'b'*32, str(root / 'config'),
                                 auth_socket=left, auth_epoch='a'*32, workspace_authorization=auth)
         self.addCleanup(app.close)
-        self.assertEqual(app.server.native_setup_accounts, ('google-workspace', 'workspace-calendar-read'))
+        self.assertEqual(app.server.native_setup_accounts, ('google-workspace', 'workspace-calendar-read',
+                          'workspace-consent-gmail-send'))
         from imperium.web import service_url
         url = urlsplit(service_url(app.server))
         server = app.server
@@ -93,7 +95,8 @@ class GoogleCalendarTests(unittest.TestCase):
             connection.request('GET', url.path + ('?' + url.query if url.query else ''))
             with closing(connection.getresponse()) as response:
                 self.assertEqual(response.status, 200)
-                self.assertIn(b'name="imperium-setup-accounts" content="google-workspace workspace-calendar-read"', response.read())
+                self.assertIn(b'name="imperium-setup-accounts" content="google-workspace workspace-calendar-read '
+                              b'workspace-consent-gmail-send"', response.read())
         renderer.join(3)
         self.assertFalse(renderer.is_alive())
         client = CanvasAuthControlClient(right, 'a'*32, None, gmail_only=True)

@@ -473,6 +473,26 @@ class RoutingBoundaryTests(unittest.TestCase):
             {"calls": [status], "inbox": True, "calendar": False, "missing": False},
         ])
 
+    def test_account_access_rejects_workspace_grants_for_another_configuration(self):
+        result = self.run_script(r"""
+ let grants=["calendar-read","gmail-inbox"];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(){
+   return {phase:"connected",generation:3,email:"calendar@example.test",
+     requested_purposes:["calendar-read"],granted_purposes:grants};
+ }}}},"google-workspace workspace-calendar-read");
+ const transcript=p.get("chat-transcript"),walk=node=>[node,...node.children.flatMap(walk)];
+ p.run("showAccountAccessInChat()");
+ const check=walk(transcript).find(node=>node.textContent==="Check Google Calendar status" && node.listeners.click);
+ await check.listeners.click();
+ const refused=transcript.textContent;
+ grants=["calendar-read"];
+ await check.listeners.click();
+ process.stdout.write(JSON.stringify({refused,accepted:transcript.textContent}));
+""")
+        self.assertIn('Google Calendar status is unavailable', result['refused'])
+        self.assertNotIn('access granted', result['refused'])
+        self.assertIn('Google Calendar access granted for calendar@example.test', result['accepted'])
+
     def test_workspace_account_access_reports_missing_gmail_send_purpose(self):
         row = self.run_script(r"""
  const calls=[];
@@ -1231,6 +1251,51 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['routes'], ['inbox'])
         self.assertEqual(result['calls'], [])
         self.assertIn('permissions needed to find instructors', result['guidanceMessages'][0])
+
+    def test_workspace_setup_drops_grants_outside_its_configured_purposes(self):
+        result = self.run_script(r"""
+ const calls=[];
+ let grants=["calendar-read","gmail-inbox"];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(request.workspace_action==="status")
+     return {phase:"connected",generation:3,email:"calendar@example.test",granted_purposes:grants};
+   return {profile:"workspace-calendar-preview-v1",account_label:"calendar@example.test",usable_complete:true,rows:[]};
+ }}}},"google-workspace workspace-calendar-read");
+ const check=p.get("setup-workspace-status"), read=p.get("setup-workspace-read-calendar");
+ const field=p.get("setup-workspace-feedback");
+ await check.listeners.click();
+ const refused={disabled:read.disabled,text:field.textContent};
+ await read.listeners.click();
+ grants=["calendar-read","calendar-read"];
+ await check.listeners.click();
+ const duplicateBlocked=read.disabled;
+ await read.listeners.click();
+ grants=["calendar-read"];
+ await check.listeners.click();
+ await read.listeners.click();
+ process.stdout.write(JSON.stringify({refused,duplicateBlocked,calls,final:field.textContent}));
+""")
+        self.assertTrue(result['refused']['disabled'])
+        self.assertNotIn('Connected as', result['refused']['text'])
+        self.assertTrue(result['duplicateBlocked'])
+        self.assertEqual(result['calls'], ['status', 'status', 'status', 'read-calendar'])
+        self.assertIn('calendar@example.test', result['final'])
+
+    def test_workspace_consent_can_include_sender_before_canvas_is_selected(self):
+        result = self.run_script(r"""
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(){
+   return {phase:"connected",generation:3,email:"reader@example.test",
+     requested_purposes:["gmail-inbox","gmail-send"],granted_purposes:["gmail-inbox","gmail-send"]};
+ }}}},"google-workspace workspace-gmail-inbox workspace-consent-gmail-send");
+ await p.get("setup-workspace-status").listeners.click();
+ p.run("showAccountAccessInChat()");
+ process.stdout.write(JSON.stringify({
+   inboxReady:!p.get("setup-workspace-preview-inbox").disabled,
+   hasSendStatus:p.get("chat-transcript").textContent.includes("Check Gmail sending status")
+ }));
+""")
+        self.assertEqual(result, {'inboxReady': True, 'hasSendStatus': False})
 
     def test_workspace_inbox_only_build_hides_calendar_read(self):
         result = self.run_script(r"""

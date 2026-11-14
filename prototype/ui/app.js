@@ -1323,6 +1323,16 @@ function validWorkspaceAccount(email) {
     /^[^@]+@[^@]+$/.test(email);
 }
 
+const configuredWorkspacePurposes = new Set(
+  ["gmail-inbox", "gmail-send", "calendar-read"].filter(purpose => setupAccounts.includes("workspace-" + purpose))
+);
+if (setupAccounts.includes("workspace-consent-gmail-send")) configuredWorkspacePurposes.add("gmail-send");
+
+function validWorkspacePurposes(purposes) {
+  return Array.isArray(purposes) && new Set(purposes).size === purposes.length &&
+    purposes.every(purpose => configuredWorkspacePurposes.has(purpose));
+}
+
 let refreshWorkspaceOnFocus = null;
 let refreshWorkspaceOnOpen = null;
 let refreshWorkspaceControls = null;
@@ -1454,15 +1464,15 @@ if (canSetUpWorkspace) {
         feedback.textContent = "Could not confirm Google Workspace access. Check Google Workspace connection before trying again.";
       } else if (result?.phase === "connected" && validWorkspaceAccount(result.email) &&
           Number.isSafeInteger(result.generation) && result.generation >= 0 &&
-          Array.isArray(result.granted_purposes) && result.granted_purposes.length &&
-          result.granted_purposes.every(purpose => labels.has(purpose))) {
+          validWorkspacePurposes(result.granted_purposes) && result.granted_purposes.length &&
+          (result.requested_purposes === undefined || (validWorkspacePurposes(result.requested_purposes) &&
+            result.granted_purposes.every(grant => result.requested_purposes.includes(grant))))) {
         awaitingReturn = false;
         pendingSetupRefresh = null;
         reviewedGrants = {generation, email: result.email, connectionGeneration: result.generation, purposes: result.granted_purposes};
         feedback.textContent = "Connected as " + result.email + " · " +
           result.granted_purposes.map(purpose => labels.get(purpose)).join(", ");
-        if (Array.isArray(result.requested_purposes) &&
-            result.requested_purposes.every(purpose => labels.has(purpose))) {
+        if (validWorkspacePurposes(result.requested_purposes)) {
           const missing = result.requested_purposes.filter(purpose => !result.granted_purposes.includes(purpose));
           if (missing.length) feedback.textContent += " · Access not granted: " +
             missing.map(purpose => labels.get(purpose)).join(", ");
@@ -1914,8 +1924,9 @@ async function checkWorkspacePurpose(purpose, label, feedback) {
     feedback.textContent = label + " status is unavailable.";
     return;
   }
-  if (result?.phase === "connected" && Array.isArray(result.requested_purposes) &&
-      result.requested_purposes.includes(purpose) && Array.isArray(result.granted_purposes)) {
+  if (result?.phase === "connected" && validWorkspacePurposes(result.requested_purposes) &&
+      result.requested_purposes.includes(purpose) && validWorkspacePurposes(result.granted_purposes) &&
+      result.granted_purposes.every(grant => result.requested_purposes.includes(grant))) {
     const granted = result.granted_purposes.includes(purpose);
     const account = validWorkspaceAccount(result.email) ? " for " + result.email : "";
     feedback.textContent = granted ? label + " access granted" + account + "." :
