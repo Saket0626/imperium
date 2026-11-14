@@ -1734,6 +1734,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSWindow *canvasSheet;
 @property ASWebAuthenticationSession *canvasSession;
 @property BOOL canvasLoginCanceled;
+@property BOOL canvasBrowserStartFailed;
 @property NSDictionary *canvasPublisher;
 @property NSDictionary *canvasFileEvidence;
 @property NSFileHandle *smsBootstrapSender;
@@ -2378,6 +2379,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     ASWebAuthenticationSession *session=self.canvasSession;
     NSWindow *sheet=self.canvasSheet;
     self.canvasSession=nil;self.canvasLoginCanceled=NO;self.canvasSheet=nil;self.canvasRequest=0;self.canvasOperation=nil;
+    self.canvasBrowserStartFailed=NO;
     self.canvasPublisher=nil;self.canvasOwner=nil;self.canvasGeneration=nil;self.pendingInstitutionKey=nil;
     self.institutionMenu=nil;self.institutionStartButton=nil;
     self.canvasCourseNavigationApproved=NO;
@@ -2494,6 +2496,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.canvasLabel.stringValue=@"Completing Canvas sign-in…";
     [self sendCanvas:@"callback" fields:@{@"callback_url":returned}];
 }
+- (BOOL)startCanvasBrowserSession:(ASWebAuthenticationSession *)session {
+    return [session start];
+}
 - (void)presentCanvasURL:(NSURL *)url {
     if(@available(macOS 14.4,*)){
         NSURLComponents *callback=[NSURLComponents componentsWithString:self.canvasPublisher[@"callback"]];
@@ -2508,9 +2513,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         expected=session;self.canvasSession=session;session.presentationContextProvider=self;
         // Avoid relying on an existing browser session for identity or permission.
         session.prefersEphemeralWebBrowserSession=YES;
-        if([session start])return;
+        if([self startCanvasBrowserSession:session])return;
         self.canvasSession=nil;
     }
+    self.canvasBrowserStartFailed=YES;
     [self sendCanvas:@"cancel" fields:@{@"generation":self.canvasGeneration}];
 }
 - (void)confirmCanvas:(NSDictionary *)status {
@@ -5643,6 +5649,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }else if([op isEqual:@"begin"])[self presentCanvasURL:[NSURL URLWithString:result[@"authorization_url"]]];
     else if([op isEqual:@"cancel"] && self.canvasLoginCanceled && [result[@"phase"] isEqual:@"disconnected"])
         [self canvasSettled:@"Canvas sign-in was canceled. Choose Connect Canvas to try again."];
+    else if([op isEqual:@"cancel"] && self.canvasBrowserStartFailed && [result[@"phase"] isEqual:@"disconnected"])
+        [self canvasSettled:@"Could not open Canvas sign-in. Choose Connect Canvas to try again."];
     else if([op isEqual:@"callback"] && [result[@"phase"] isEqual:@"declined"])
         [self canvasSettled:@"Canvas sign-in was declined. Choose Connect Canvas to try again."];
     else if([result[@"phase"] isEqual:@"connected"])

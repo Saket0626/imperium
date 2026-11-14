@@ -1611,3 +1611,7 @@ The compiled native probe confirmed that browser refusal disconnects the exact p
 ### Standalone Google browser-open recovery
 
 Both full runs passed 2,579 tests before adoption on 487 stable inputs, with zero failures, errors or skips. Standalone Gmail inbox, Gmail sending and Calendar now distinguish browser refusal after the exact pending generation is retired. The joined renderer check confirms that the readers offer an explicit chat retry and restore the original label or date for separate review after sign-in. Both runtimes passed 59 compiled scenarios and 191 guarded native, startup and connector cases after adoption, using a disposable in-memory shell pin. Node and whitespace checks passed. Signed app, live consent and iMessage acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Canvas browser-session startup recovery
+
+The compiled native test reproduced generic feedback after the system authentication session refused to start. VANCE now reports the browser failure after the exact attempt is canceled. The joined Setup renderer offers an explicit retry, and the subsequent native attempt uses a fresh state. Neither refusal nor retry dispatches an account or course read. Both runtimes passed 60 compiled connector scenarios and 134 guarded Canvas, startup, routing and source-release tests on 487 stable inputs. Live Canvas consent, signed app and iMessage acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
