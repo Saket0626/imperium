@@ -6667,11 +6667,12 @@ function offerSavedAssignmentCalendarComparison(entry, blocks, chat) {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Compare with a reviewed Google Calendar window";
-  const observed = Date.now();
+  const observed = Date.now(), generation = accountSetupGeneration;
+  const sameView = () => chat === chatTicket && generation === accountSetupGeneration;
   const selection = {retire() { button.disabled = true; }};
   activeSavedCanvasProposal = selection;
   button.addEventListener("click", () => {
-    if (chat !== chatTicket || activeSavedCanvasProposal !== selection || button.disabled || chatBusy) return;
+    if (!sameView() || activeSavedCanvasProposal !== selection || button.disabled || chatBusy) return;
     const age = Date.now() - observed;
     if (age < 0 || age > 120000) {
       selection.retire(); addNote("Open a fresh assignment proposal before comparing."); return;
@@ -6697,7 +6698,7 @@ function offerSavedAssignmentCalendarComparison(entry, blocks, chat) {
       review.type = "button";
       review.textContent = "Reopen assignments to review a busy time";
       review.addEventListener("click", async () => {
-        if (chat !== chatTicket || review.disabled || chatBusy || startBusy || obligationBusy ||
+        if (!sameView() || review.disabled || chatBusy || startBusy || obligationBusy ||
             attachmentBusy || asrBusy || microphone?.active) return;
         if (activeCalendarComparison !== calendar || !calendar.reviewedWindows().length) {
           addNote("Review a current Google Calendar window first."); return;
@@ -6795,12 +6796,13 @@ async function showSavedCanvasAssignments(next = null) {
   if (!bridge) { addNote("Open the native VANCE window to review saved Canvas assignments."); return; }
   if (chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
   retireCanvasAssignmentPlanning();
-  const chat = chatTicket;
+  const chat = chatTicket, generation = accountSetupGeneration;
+  const sameView = () => chat === chatTicket && generation === accountSetupGeneration;
   chatBusy = true;
   updateCompanionControls();
   try {
     const view = await bridge.postMessage(next ? {saved_next_ticket:next} : {canvas_action:"saved-assignments"});
-    if (chat !== chatTicket) return;
+    if (!sameView()) return;
     if (!validSavedCanvasAssignments(view)) {
       addNote("Saved assignments are unavailable. Connect the matching Canvas account and try again."); return;
     }
@@ -6810,7 +6812,7 @@ async function showSavedCanvasAssignments(next = null) {
     const controls = [];
     const selection = {retire() { for (const node of controls) node.disabled = true; }};
     activeSavedCanvasAssignments = selection;
-    const current = () => chat === chatTicket && activeSavedCanvasAssignments === selection;
+    const current = () => sameView() && activeSavedCanvasAssignments === selection;
     const act = async (row, action, fields = {}, savedWindow = null) => {
       if (!current() || chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
       selection.retire();
@@ -6820,7 +6822,7 @@ async function showSavedCanvasAssignments(next = null) {
       try {
         if (savedWindow) {
           const review = await request({cmd:"canvas-work-window-review",...savedWindow});
-          if (chat !== chatTicket) return;
+          if (!sameView()) return;
           if (!localPlanKeys(review, ["status","ticket","work_exclusion"]) ||
               review.status !== "canvas-work-window-ready" || typeof review.ticket !== "string" ||
               !/^[a-f0-9]{32}$/.test(review.ticket) ||
@@ -6834,7 +6836,7 @@ async function showSavedCanvasAssignments(next = null) {
         if (["plan", "withdraw", "forget", "reminder-save", "reminder-remove"].includes(action))
           retireCanvasBriefingReminders();
         const result = await bridge.postMessage({saved_assignment_ticket:row.ticket,saved_action:action,...fields});
-        if (chat !== chatTicket) return;
+        if (!sameView()) return;
         if (action.startsWith("reminder-")) {
           const reminder = result?.reminder;
           const valid = result?.profile === "canvas-saved-assignment-reminder-v1" &&
@@ -6922,7 +6924,7 @@ async function showSavedCanvasAssignments(next = null) {
             revisit.type = "button";
             revisit.textContent = "Review saved Canvas assignments";
             revisit.addEventListener("click", async () => {
-              if (chat !== chatTicket || revisit.disabled || chatBusy || startBusy || obligationBusy ||
+              if (!sameView() || revisit.disabled || chatBusy || startBusy || obligationBusy ||
                   attachmentBusy || asrBusy || microphone?.active) return;
               revisit.disabled = true;
               await showSavedCanvasAssignments();
@@ -6964,7 +6966,7 @@ async function showSavedCanvasAssignments(next = null) {
           result.schedule_eligible ? "Saved your confirmed planning input. No event or message was created." :
             "Saved the planning review. It does not have enough information for a proposed schedule.");
       } catch {
-        if (chat === chatTicket) addNote("The change could not be confirmed. Reopen saved assignments to check the current state.");
+        if (sameView()) addNote("The change could not be confirmed. Reopen saved assignments to check the current state.");
       } finally {
         if (chat === chatTicket) { chatBusy = false; updateCompanionControls(); }
       }
@@ -7185,7 +7187,7 @@ async function showSavedCanvasAssignments(next = null) {
       if (current()) return showSavedCanvasAssignments(view.next_ticket);
     });
   } catch {
-    if (chat === chatTicket) addNote("Saved Canvas assignments could not be read.");
+    if (sameView()) addNote("Saved Canvas assignments could not be read.");
   } finally {
     if (chat === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }

@@ -3552,6 +3552,9 @@ class CanvasAuthControlService:
                 else:
                     authorization.disconnect()
                     self._close_reader(purpose)
+                if purpose == 'calendar':
+                    with self._lock:
+                        self._advance_calendar_review(request['id'])
             status = authorization.status()
             return dict(profile=purpose+'-desktop-control-v1', **result,
                         **{key: status[key] for key in ('generation', 'phase', 'email')})
@@ -3618,6 +3621,12 @@ class CanvasAuthControlService:
                     self._reply(request, result)
         except Exception:
             self.close()
+
+    def _advance_calendar_review(self, request_id):
+        # Call with _lock held, after the operation has been admitted.
+        self._calendar_plan_review = None
+        self._messages_calendar_candidate = self._messages_calendar_reply = None
+        self._calendar_plan_request = request_id
 
     def _claim_calendar_plan_interval(self, receipt, exclusion, *, window=None, generation=None):
         with self._lock:
@@ -3827,9 +3836,6 @@ class CanvasAuthControlService:
                     result['usable_complete'] = False
         except Exception:
             result = None
-        with self._lock:
-            if self._worker is threading.current_thread():
-                self._worker = None
         try:
             with self._close_lock:
                 if self._stop.is_set() or self._auth_quiesced:
@@ -3837,6 +3843,7 @@ class CanvasAuthControlService:
                 status = authorization.status() if authorization is not None else {}
                 if (result is None or status.get('generation') != request['generation']
                         or status.get('phase') != 'connected' or not self._messages_calendar_current(messages_token, request)):
+                    self._release_finished_worker()
                     self._reply(request, reason='operation-refused')
                 else:
                     from .google_calendar import reviewed_busy_intervals
@@ -3860,11 +3867,15 @@ class CanvasAuthControlService:
                         with self._lock:
                             if self._calendar_plan_request == request['id']:
                                 self._calendar_plan_review = self._messages_calendar_candidate = None
+                        self._release_finished_worker()
                         self._reply(request, reason='operation-refused')
                     else:
+                        self._release_finished_worker()
                         self._reply(request, result)
         except Exception:
             self.close()
+        finally:
+            self._release_finished_worker()
 
     def _run(self):
         try:
@@ -3875,10 +3886,8 @@ class CanvasAuthControlService:
                 self._last = request['id']
                 op = request['op']
                 with self._lock:
-                    if op in ('calendar-read-primary', 'calendar-begin', 'calendar-disconnect', 'quiesce'):
-                        self._calendar_plan_review = None
-                        self._messages_calendar_candidate = self._messages_calendar_reply = None
-                        self._calendar_plan_request = request['id']
+                    if op == 'quiesce':
+                        self._advance_calendar_review(request['id'])
                     if op in ('begin','callback','cancel','disconnect','resume-refresh','quiesce'):self._pdf_review=None
                     if op in ('begin','callback','cancel','disconnect','resume-refresh','quiesce'):
                         self._retire_assignment()
@@ -4093,6 +4102,7 @@ class CanvasAuthControlService:
                     with self._lock:
                         if self._stop.is_set(): break
                         if not busy:
+                            self._advance_calendar_review(request['id'])
                             guard = None
                             if self._calendar is not None and self._planning_agent is not None:
                                 guard = self._planning_agent.planning_guard()

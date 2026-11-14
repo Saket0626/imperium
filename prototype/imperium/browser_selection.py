@@ -328,8 +328,8 @@ class BrowserSelectionSession:
                         permitted = self._admission_guard() is True
                     except Exception:
                         pass
-                    if (not permitted or self._closed or generation != self._generation
-                            or self._pending is not pending):
+                    if (not permitted or self._now() >= pending[2] or self._closed
+                            or generation != self._generation or self._pending is not pending):
                         _refuse()
                 result = self.store.admit(identity, pending[1].claims(), human_confirmed, acknowledged)
             except Exception:

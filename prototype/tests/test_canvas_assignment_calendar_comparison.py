@@ -13,7 +13,7 @@ class CanvasAssignmentCalendarComparisonTests(unittest.TestCase):
         driver = _DRIVER.split('(async()=>{')[0] + r"""
 (async()=>{
  const results={};
- for(const mode of ["overlap","partial","outside","stale","clear","switch","no-calendar","microseconds","touching"]){
+ for(const mode of ["overlap","partial","outside","stale","clear","switch","setup","no-calendar","microseconds","touching"]){
   const native=[];
   const start="2030-12-03T12:00:00Z", end="2030-12-03T13:00:00Z";
   const overlap={title:"Synthetic event title",status:"confirmed",blocks_time:true,
@@ -52,6 +52,11 @@ class CanvasAssignmentCalendarComparisonTests(unittest.TestCase):
   await button("Propose assignment work").listeners.click();await flush();
   const compare=button("Compare with a reviewed Google Calendar window");
   if(mode==="switch")await send("Disconnect Google Calendar");
+  if(mode==="setup"){
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+   await send("Read Google Calendar");
+  }
   if(mode==="clear")await p.run("clearChat()");
   const before=native.length;
   await compare.listeners.click();await compare.listeners.click();await flush();

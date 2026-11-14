@@ -1217,6 +1217,80 @@ class GoogleCalendarTests(unittest.TestCase):
         with self.assertRaises(CanvasControlFault):
             self.channel.request('messages-calendar-draft', token=token)
 
+    def test_busy_calendar_read_does_not_retire_admitted_messages_read(self):
+        self.check_busy_calendar_read_does_not_retire_admitted_messages_read(during_projection=False)
+
+    def test_busy_calendar_read_during_projection_leaves_first_review_current(self):
+        self.check_busy_calendar_read_does_not_retire_admitted_messages_read(during_projection=True)
+
+    def check_busy_calendar_read_does_not_retire_admitted_messages_read(self, *, during_projection):
+        from unittest.mock import patch
+        worker, _, _, _, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        entered, release = Event(), Event()
+        original = self.auth._connect
+
+        def hold(host, *, timeout):
+            if host == 'www.googleapis.com':
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError()
+            return original(host, timeout=timeout)
+
+        def project(result):
+            if not entered.is_set():
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError()
+            return reviewed_busy_intervals(result)
+
+        hook = (patch('imperium.google_calendar.reviewed_busy_intervals', side_effect=project)
+                if during_projection else patch.object(self.auth, '_connect', side_effect=hold))
+        with hook, ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(read, token)
+            try:
+                self.assertTrue(entered.wait(3))
+                with self.assertRaisesRegex(CanvasControlFault, 'auth-control-operation-refused'):
+                    read(token)
+                self.assertFalse(pending.done())
+            finally:
+                release.set()
+            result = pending.result(timeout=5)
+
+        self.assertEqual(len(self.calls), 1)
+        self.assertTrue(result['messages_reply_available'])
+        draft = self.channel.request('messages-calendar-draft', token=token)
+        self.assertIn('Confirmed timed busy windows', draft['text'])
+
+    def test_refused_calendar_connection_change_leaves_review_candidate_available(self):
+        worker, _, _, _, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        result = read(token)
+        self.assertTrue(result['messages_reply_available'])
+        for operation in ('calendar-begin', 'calendar-disconnect'):
+            with self.subTest(operation=operation):
+                with self.assertRaises(CanvasControlFault):
+                    self.channel.request(operation, generation=result['generation'] + 1, human_confirmed=True)
+                draft = self.channel.request('messages-calendar-draft', token=token)
+                self.assertIn('Confirmed timed busy windows', draft['text'])
+
+    def test_calendar_disconnect_serialized_after_projection_retires_candidate(self):
+        worker, _, _, _, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        result = read(token)
+        self.assertTrue(result['messages_reply_available'])
+        status = self.channel.request('calendar-disconnect', generation=result['generation'],
+                                      human_confirmed=True)
+        self.assertEqual(status['phase'], 'disconnected')
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('messages-calendar-draft', token=token)
+
     def test_disconnect_during_provider_read_refuses_to_publish(self):
         generation = self.consent()
         entered, release = Event(), Event()

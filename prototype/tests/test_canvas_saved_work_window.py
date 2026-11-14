@@ -101,6 +101,39 @@ class SavedCanvasWindowTests(unittest.TestCase):
         with self.assertRaises(CanvasControlFault):self.claim(ready['ticket'])
         self.assertEqual(self.fixture.day()['day_plan']['remaining_minutes'],0)
 
+    def test_new_review_remains_claimable_when_an_older_review_finishes_after_it(self):
+        from imperium.planning_preferences import PlanningPreferences
+
+        entered, release = threading.Event(), threading.Event()
+        original = PlanningPreferences.review_exclusion
+        responses = []
+
+        def hold_first(preferences, fields):
+            validate = original(preferences, fields)
+            if entered.is_set():
+                return validate
+
+            def held():
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError()
+                return validate()
+
+            return held
+
+        with patch.object(PlanningPreferences, 'review_exclusion', hold_first):
+            thread = threading.Thread(target=lambda: responses.append(self.stage()))
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(3))
+                latest = self.stage()
+            finally:
+                release.set()
+                thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(responses[0]['status'], 'rejected')
+        self.assertEqual(self.claim(latest['ticket'])['work_exclusion'], WINDOW)
+
     def test_withdrawal_during_allocation_discards_the_proposal(self):
         from imperium.day_plan import propose_day_with_exclusion
         original=self.stage()
@@ -150,7 +183,7 @@ class SavedCanvasWindowChatTests(unittest.TestCase):
  const start="2030-12-03T12:30:00Z",end="2030-12-03T16:00:00Z",window={start,end};
  const id="00000000-0000-4000-8000-000000000001";
  const note={id,note_id:id,store_epoch:id,kind:"preference",text:"PRIVATE_NOTE",start,end,selection_proof:"a".repeat(64)};
- for(const mode of ["approve","decline","changed","retired"]){
+ for(const mode of ["approve","decline","changed","retired","setup-during-review","setup-before-review","setup-during-list"]){
   const requests=[],held=deferred();
   const page=await boot({messageHandlers:{canvasAssignment:{postMessage:q=>{
     requests.push(q);
@@ -170,16 +203,31 @@ class SavedCanvasWindowChatTests(unittest.TestCase):
     target_id:null,retention:"At most 64 retained preferences including revoked and old-epoch rows. Revocation excludes retrieval; it does not purge bytes or reclaim capacity."});
   const ready={status:"canvas-work-window-ready",ticket:"c".repeat(32),
     work_exclusion:mode==="changed"?{start,end:"2030-12-03T15:00:00Z"}:window};
-  page.handlers["canvas-work-window-review"]=()=>mode==="retired"?held.promise:ready;
+  page.handlers["canvas-work-window-review"]=()=>["retired","setup-during-review"].includes(mode)?held.promise:ready;
   const transcript=page.get("chat-transcript");
   const walk=n=>[n,...n.children.flatMap(walk)];
   const find=label=>walk(transcript).find(n=>n.listeners.click && n.textContent===label);
   page.get("chat-text").value="Show saved Canvas assignments";
   await page.run("sendChat({preventDefault(){}})");
   const initial=page.calls.map(q=>q.cmd);
+  const visit=async()=>{
+   await page.get("open-account-setup").listeners.click();
+   await page.get("skip-account-setup").listeners.click();
+  };
+  if(mode==="setup-during-list"){
+   const list=page.handlers["planning-preference-list"]();
+   page.handlers["planning-preference-list"]=()=>held.promise;
+   const pendingList=find("Review a saved time to keep free").listeners.click();
+   await flush();await visit();held.resolve(list);await pendingList;
+   out[mode]={initial,requests,calls:page.calls.map(q=>q.cmd),text:transcript.textContent,
+      visible:!!find("Review "+start+" to "+end)};
+   continue;
+  }
   await find("Review a saved time to keep free").listeners.click();
+  if(mode==="setup-before-review")await visit();
   const selected=find("Review "+start+" to "+end);
   await selected.listeners.click();await flush();
+  if(mode==="setup-during-review"){await visit();held.resolve(ready);await flush();}
   if(mode==="retired"){await page.run("clearChat()");held.resolve(ready);await flush();}
   await selected.listeners.click();await flush();
   out[mode]={initial,requests,calls:page.calls.map(q=>q.cmd),text:transcript.textContent};
@@ -193,7 +241,13 @@ class SavedCanvasWindowChatTests(unittest.TestCase):
         for mode,row in json.loads(ran.stdout).items():
             with self.subTest(mode=mode):
                 self.assertEqual(row['initial'],['model-status'])
-                self.assertEqual(row['calls'][:3],['model-status','planning-preference-list','canvas-work-window-review'])
+                commands=['model-status','planning-preference-list']
+                if mode not in ('setup-before-review','setup-during-list'):
+                    commands.append('canvas-work-window-review')
+                if mode=='retired':commands.append('chat-clear')
+                self.assertEqual(row['calls'],commands)
+                if mode=='setup-during-list':
+                    self.assertFalse(row['visible'])
                 requests=[dict(canvas_action='saved-assignments')]
                 if mode in ('approve','decline'):
                     requests.append(dict(saved_assignment_ticket='b'*32,saved_action='day',work_exclusion=WINDOW,window_ticket='c'*32))

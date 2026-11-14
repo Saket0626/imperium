@@ -82,6 +82,16 @@ class BrowserSelectionTests(unittest.TestCase):
   with self.assertRaises(BrowserSelectionFault):box['session'].confirm(p['id'],True,True)
   box['session'].close();p=self.session.prepare(packet());self.broker.quarantine_restore()
   with self.assertRaises(Rejected):self.session.confirm(p['id'],True,True)
+ def test_guard_cannot_approve_preview_that_expires_during_confirmation(self):
+  def guard():
+   self.clock=160
+   return True
+  session=BrowserSelectionSession(self.broker,clock=lambda:self.clock,admission_guard=guard)
+  preview=session.prepare(packet())
+  with self.assertRaises(BrowserSelectionFault):
+   session.confirm(preview['id'],True,True)
+  self.assertIsNone(session.pending())
+  self.assertEqual(self.broker.inspect_state()['sources'],[])
  def test_clock_failure_is_opaque_and_consumes_pending_confirmation(self):
   active=[False]
   def clock():

@@ -90,6 +90,8 @@ class AgentSession:
         self._save_conversation = None
         self._reviewed_save_token = None
         self._canvas_work_window = None
+        self._canvas_window_requested = 0
+        self._canvas_window_published = 0
         self._deadline_comparison_secret = secrets.token_bytes(32)
 
     def clear(self):
@@ -331,12 +333,17 @@ class AgentSession:
         with self._lock:
             generation = self._generation
             self._current(generation)
+            self._canvas_window_requested += 1
+            revision = self._canvas_window_requested
         window = revalidate()
         now = self._now()
         parse_work_exclusion(window, now, now+timedelta(hours=24))
         token = secrets.token_hex(16)
         with self._lock:
             self._current(generation)
+            if revision < self._canvas_window_published:
+                raise RuntimeFault('canvas-work-window-unavailable')
+            self._canvas_window_published = revision
             self._canvas_work_window = (token,generation,time.monotonic()+120,binding,window,revalidate)
         return dict(status='canvas-work-window-ready',ticket=token,work_exclusion=dict(window))
 
