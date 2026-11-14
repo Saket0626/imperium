@@ -9284,9 +9284,9 @@ async function reviewMessagesCalendarRequest() {
   const bridge = canvasAssignmentBridge();
   if (!bridge) return;
   const ticket = chatTicket, revision = composerRevision;
-  const calendarRevision = googleCalendarRevision;
+  const calendarRevision = googleCalendarRevision, setupGeneration = accountSetupGeneration;
   const current = () => ticket === chatTicket && revision === composerRevision &&
-    calendarRevision === googleCalendarRevision && !chatBusy;
+    calendarRevision === googleCalendarRevision && setupGeneration === accountSetupGeneration && !chatBusy;
   messagesCalendarButton.disabled = true;
   try {
     const request = {messages_route: "calendar-review"};

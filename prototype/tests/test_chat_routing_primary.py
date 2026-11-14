@@ -2840,6 +2840,23 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['calls'], row['before'] + [review] + after)
                 self.assertEqual('No eligible events were returned.' in row['text'], state == 'current')
 
+    def test_account_setup_supersedes_pending_messages_calendar_card_open(self):
+        count = self.run_script(r"""
+ const lookup=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   if(request.messages_route==="calendar-review") return lookup.promise;
+ }}}},"google-calendar messages-calendar");
+ await p.get("skip-account-setup").listeners.click();
+ const pending=p.get("chat-messages-calendar").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ lookup.resolve({status:"review-available",day:null,token:"a".repeat(32)});
+ await pending;
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ process.stdout.write(JSON.stringify(walk(p.get("chat-transcript")).filter(n=>n.textContent==="Review Calendar read" && n.listeners.click).length));
+""")
+        self.assertEqual(count, 0)
+
     def test_new_calendar_read_supersedes_pending_messages_card_open(self):
         count = self.run_script(r"""
  const lookup=deferred();
@@ -2855,6 +2872,38 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify(walk(p.get("chat-transcript")).filter(n=>n.textContent==="Review Calendar read" && n.listeners.click).length));
 """)
         self.assertEqual(count, 0)
+
+    def test_latest_messages_calendar_lookup_can_retry_after_bridge_failure(self):
+        row = self.run_script(r"""
+ const reads=[], older=deferred(), newer=deferred();
+ const exact={status:"review-available",day:null,token:"a".repeat(32)};
+ let checks=0;
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   if(request.messages_route==="calendar-review") {
+     const index=checks++;
+     return index===2 ? older.promise : index===3 ? newer.promise : exact;
+   }
+   reads.push(request);
+   return {profile:"calendar-primary-window-v1",calendar_zone:"UTC",candidates:[],usable_complete:true};
+ }}}},"google-calendar messages-calendar");
+ const open=p.get("chat-messages-calendar");
+ await open.listeners.click();
+ await open.listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const cards=walk(p.get("chat-transcript")).filter(n=>n.textContent==="Review Calendar read" && n.listeners.click);
+ const pending=cards.map(card=>card.listeners.click());
+ newer.resolve(Promise.reject(new Error("temporary bridge failure")));
+ await pending[1];
+ older.resolve(exact);
+ await pending[0];
+ const before=reads.slice(), retryEnabled=!cards[1].disabled;
+ await cards[1].listeners.click();
+ process.stdout.write(JSON.stringify({before,retryEnabled,reads,checks}));
+""")
+        self.assertEqual(row, {
+            'before': [], 'retryEnabled': True, 'checks': 5,
+            'reads': [{'calendar_action': 'read', 'messages_calendar_token': 'a' * 32}],
+        })
 
     def test_latest_messages_calendar_card_owns_pending_read(self):
         rows = self.run_script(r"""
