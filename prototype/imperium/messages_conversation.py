@@ -256,6 +256,7 @@ class MessagesConversation:
         self._calendar_reply = None
         self._professor_review = None
         self._professor_token = None
+        self._professor_review_enabled = True
         self._route_key = messages_route_digest(route)
         with closing(sqlite3.connect(database)) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -540,6 +541,12 @@ class MessagesConversation:
                 self._retire_professor_review()
                 self._grant = None
             return removed == 1
+
+    def disable_professor_review(self):
+        """Retire professor reviews when the owner is configured for Calendar only."""
+        with self._turn:
+            self._professor_review_enabled = False
+            self._retire_professor_review()
 
     def _retire_professor_review(self):
         self._professor_review = None
@@ -963,6 +970,9 @@ class MessagesConversation:
                 self._calendar_request = self._calendar_reply = None
             professor = _PROFESSOR_REQUEST.match(text) is not None
             professor_feedback = None
+            if professor and not self._professor_review_enabled:
+                professor = False
+                professor_feedback = "Professor email review is unavailable in this VANCE setup."
             if _PROFESSOR_CANCEL.fullmatch(text):
                 pending_professor = self._professor_review
                 if pending_professor is not None and pending_professor[1] == grant:

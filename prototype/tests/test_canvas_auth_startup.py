@@ -1150,6 +1150,146 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange), patch(
         self.assertFalse(workers[0].bound_to(route, state))
         self.assertFalse((config / 'connection.json').exists())
 
+    def test_owned_messages_workspace_calendar_only_binds_route_epoch_and_purpose(self):
+        from imperium.messages_conversation import MessagesRoute, messages_route_digest
+
+        route = MessagesRoute('synthetic-assistant', 'synthetic-thread', 'synthetic-participant')
+        publisher = dict(profile='workspace-desktop-publisher-v1',
+                         client_id='calendar-test.apps.googleusercontent.com', purposes=['calendar-read'])
+        packet = dict(profile='messages-workspace-calendar-owned-channel-init-v1',
+                      epoch=EPOCH, route_digest=messages_route_digest(route), publisher=publisher)
+        script = f"""
+import sys
+sys.path.insert(0, {str(ROOT)!r})
+from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
+from imperium.native_web import main
+from imperium.gmail_authorization import GoogleWorkspaceAuthorization
+from tests.test_gmail_authorization import GoogleAuthorizationTests, Response
+route = MessagesRoute({route.assistant!r}, {route.conversation!r}, {route.participant!r})
+event = MessagesEvent(route, 'calendar-request', 'Show my Google Calendar on 2030-12-03.')
+proof = object()
+professor = object()
+professor_event = MessagesEvent(route, 'professor-request', 'Email my professor.')
+replies = []
+def submit(destination, grant, identifier, text, authorize):
+    if not authorize():
+        return False
+    replies.append(text)
+    return True
+def factory(state, runtime):
+    return MessagesConversation(state / 'messages.sqlite', route, runtime,
+                                verify={{proof: event, professor: professor_event}}.get,
+                                authorized=lambda _: 'grant', submit=submit)
+def attach(worker):
+    assert worker.receive(proof) == 'accepted'
+    assert worker.receive(professor) == 'accepted'
+    assert replies[-1] == 'Professor email review is unavailable in this VANCE setup.'
+    assert worker.claim_pending_professor_review() is None
+    return lambda: None
+google = GoogleAuthorizationTests()
+google.setUp()
+original_init = GoogleWorkspaceAuthorization.__init__
+def connect(host, *, timeout):
+    if host != 'www.googleapis.com':
+        return google.connect(host, timeout=timeout)
+
+    class CalendarConnection:
+        def request(self, method, path, body=None, headers=None):
+            assert method == 'GET' and '/calendars/primary/events?' in path
+            assert '2030-12-03T00' in path and '2030-12-04T00' in path
+
+        def getresponse(self):
+            return Response(dict(kind='calendar#events', timeZone='UTC', items=[
+                dict(id='synthetic', summary='Local fixture event',
+                     start=dict(dateTime='2030-12-03T10:00:00Z'),
+                     end=dict(dateTime='2030-12-03T11:00:00Z')),
+            ]))
+
+        def close(self):
+            pass
+
+    return CalendarConnection()
+
+def initialize(self, *args, **kwargs):
+    original_init(self, *args, **kwargs, connect=connect)
+    google.token['scope'] = ' '.join(self._scopes)
+GoogleWorkspaceAuthorization.__init__ = initialize
+raise SystemExit(main(messages_factory=factory, messages_route=route, messages_attach=attach,
+                      workspace_publisher={publisher!r}))
+"""
+        for label, request, accepted in (
+            ('matching', packet, True),
+            ('foreign-route', dict(packet, route_digest='0' * 64), False),
+            ('bad-epoch', dict(packet, epoch='f' * 31), False),
+            ('foreign-client', dict(packet, publisher=dict(publisher, client_id='other-test.apps.googleusercontent.com')), False),
+            ('foreign-purpose', dict(packet, publisher=dict(publisher, purposes=['gmail-inbox'])), False),
+            ('unexpected-provider', dict(packet, provider_init=initialization()), False),
+            ('wrong-profile', dict(packet, profile='workspace-owned-channel-init-v1'), False),
+        ):
+            with self.subTest(label=label):
+                owner, child = self.pair()
+                state, config = self.root / (label + '-state'), self.root / (label + '-config')
+                args = [sys.executable, '-I', '-S', '-B', '-c', script,
+                        '--state', str(state), '--config-directory', str(config), '--extension-id', 'b' * 32,
+                        '--owned-readiness', '--owned-auth-fd', str(child.fileno())]
+                process = subprocess.Popen(args, pass_fds=(child.fileno(),), close_fds=True, cwd='/', env={},
+                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.processes.append(process)
+                child.close()
+                _control_send(owner, threading.Event(), request)
+                if not accepted:
+                    output, errors = process.communicate(input=b'L' * 32, timeout=5)
+                    self.assertEqual((process.returncode, output, errors),
+                                     (1, b'', b'Imperium paired startup unavailable.\n'))
+                    self.assertFalse(state.exists())
+                    continue
+                process.stdin.write(b'L' * 32)
+                process.stdin.close()
+                process.stdin = None
+                self.assertTrue(select.select([process.stdout], [], [], 6)[0])
+                self.assertRegex(process.stdout.readline().decode(), r'^http://127\.0\.0\.1:[0-9]+/')
+                control = CanvasAuthControlClient(owner, EPOCH, None, gmail_only=True)
+                self.clients.append(control)
+                workspace_status = control.request('workspace-status')
+                self.assertEqual(workspace_status['requested_purposes'], ['calendar-read'])
+                self.assertEqual(workspace_status['granted_purposes'], [])
+                pending = control.request('messages-calendar-request')
+                self.assertEqual(pending['day'], '2030-12-03')
+                read = dict(human_confirmed=True, messages_calendar_token=pending['token'],
+                            messages_calendar_zone='UTC', start='2030-12-03T00:00:00Z',
+                            end='2030-12-04T00:00:00Z')
+                with self.assertRaises(CanvasControlFault):
+                    control.request('calendar-read-primary', generation=workspace_status['generation'], **read)
+                self.assertEqual(control.request('messages-calendar-request'), pending)
+                started = control.request('workspace-begin', generation=workspace_status['generation'],
+                                          human_confirmed=True)
+                query = parse_qs(urlsplit(started['authorization_url']).query)
+                redirect = urlsplit(query['redirect_uri'][0])
+                target = redirect.path + '?' + urlencode(dict(state=query['state'][0], code='synthetic'))
+                with closing(HTTPConnection('127.0.0.1', redirect.port, timeout=3)) as connection:
+                    connection.request('GET', target)
+                    with closing(connection.getresponse()) as response:
+                        self.assertEqual(response.status, 200)
+                        response.read()
+                connected = control.request('workspace-status')
+                self.assertEqual(connected['granted_purposes'], ['calendar-read'])
+                result = control.request('calendar-read-primary', generation=connected['generation'], **read)
+                self.assertEqual(result['candidates'][0]['title'], 'Local fixture event')
+                draft = control.request('messages-calendar-draft', token=pending['token'])
+                self.assertIn('2030-12-03 10:00 to 2030-12-03 11:00', draft['text'])
+                self.assertNotIn('Local fixture event', draft['text'])
+                control.request('workspace-disconnect', generation=connected['generation'], human_confirmed=True)
+                self.assertEqual(control.request('messages-calendar-confirm', token=draft['token'],
+                                                 human_confirmed=True), {'status': 'refused'})
+                with self.assertRaises(CanvasControlFault):
+                    control.request('messages-professor-claim', human_confirmed=True)
+                process.send_signal(signal.SIGTERM)
+                output, errors = process.communicate(timeout=5)
+                self.assertEqual((process.returncode, output, errors), (0, b'', b''))
+        self.assertEqual(messages_auth_initialization(route, EPOCH, workspace_publisher=publisher), packet)
+        with self.assertRaises(ValueError):
+            messages_auth_initialization(route, EPOCH, workspace_publisher=dict(publisher, purposes=['gmail-send']))
+
     def test_workspace_startup_advertises_messages_calendar_only_for_configured_purpose(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization
         from imperium.messages_conversation import MessagesConversation, MessagesRoute

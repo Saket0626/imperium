@@ -167,6 +167,9 @@ class PairedApplication:
                     messages_professor_claim = messages_conversation.claim_pending_professor_review
                     messages_professor_release = messages_conversation.release_professor_claim
                     messages_professor_outcome = messages_conversation.publish_professor_outcome
+                elif (canvas_client is None and workspace_authorization is not None
+                      and workspace_authorization.requested_purposes == ('calendar-read',)):
+                    messages_conversation.disable_professor_review()
             if discord_application_id is not None:
                 from .discord_install import user_install_url
                 self.server.discord_install_url = user_install_url(discord_application_id)
@@ -351,10 +354,12 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
                     gmail_client_id, calendar_client_id, inbox_client_id,
                     texting_factory)):
                 raise ValueError('Workspace publisher conflicts with another account channel')
-            if messages_digest is not None and (
-                    (type(publisher_client) is not CanvasPublicClient and catalog is None)
-                    or 'gmail-send' not in workspace_publisher['purposes']):
-                raise ValueError('Messages Workspace professor configuration')
+            if messages_digest is not None:
+                calendar_only = publisher_client is None and catalog is None
+                if calendar_only and not _messages_calendar_only_workspace(workspace_publisher):
+                    raise ValueError('Messages Workspace Calendar configuration')
+                if not calendar_only and 'gmail-send' not in workspace_publisher['purposes']:
+                    raise ValueError('Messages Workspace professor configuration')
         if args.owned_auth_fd is not None:
             if (not args.owned_readiness or args.owned_auth_fd < 3
                     or all(value is None for value in (publisher_client, gmail_client_id, calendar_client_id, inbox_client_id, catalog, texting_factory, messages_factory, workspace_publisher))
@@ -2467,6 +2472,10 @@ def serve_sms_pilot_mailbox_once(mailbox, raw_binding, expected_sha256, *, creat
         serve_sms_pilot_transport(relay, raw_binding, expected_sha256, create=create)
 
 
+def _messages_calendar_only_workspace(publisher):
+    return publisher['purposes'] == ['calendar-read']
+
+
 def messages_auth_initialization(route, epoch, *, canvas_client=None, gmail_client_id=None,
                                  workspace_publisher=None, institution_key=None):
     """Build the private owner packet for an explicitly configured Messages route."""
@@ -2489,8 +2498,15 @@ def messages_auth_initialization(route, epoch, *, canvas_client=None, gmail_clie
                         calendar_client_id=None, inbox_client_id=None)
         return dict(packet, profile='messages-workspace-professor-owned-channel-init-v1',
                     publisher=publisher, provider_init=provider)
-    if canvas_client is None and gmail_client_id is None and workspace_publisher is None:
-        return packet
+    if canvas_client is None and gmail_client_id is None:
+        if workspace_publisher is None:
+            return packet
+        from .source_setup import review_workspace_publisher
+        publisher = review_workspace_publisher(workspace_publisher)
+        if not _messages_calendar_only_workspace(publisher):
+            raise ValueError('Messages Workspace Calendar configuration')
+        return dict(packet, profile='messages-workspace-calendar-owned-channel-init-v1',
+                    publisher=publisher)
     if type(canvas_client) is not CanvasPublicClient:
         raise ValueError('Messages professor launch configuration')
     client = dict(origin=canvas_client.origin, client_id=canvas_client.client_id,
@@ -2536,8 +2552,13 @@ def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_clien
             fields = {'profile', 'epoch', 'route_digest'}
             profile = 'messages-owned-channel-init-v1'
             if workspace_publisher is not None:
-                profile = 'messages-workspace-professor-owned-channel-init-v1'
-                fields.update(('publisher', 'provider_init'))
+                calendar_only = catalog is None and _messages_calendar_only_workspace(workspace_publisher)
+                if calendar_only:
+                    profile = 'messages-workspace-calendar-owned-channel-init-v1'
+                    fields.add('publisher')
+                else:
+                    profile = 'messages-workspace-professor-owned-channel-init-v1'
+                    fields.update(('publisher', 'provider_init'))
             elif messages_professor_client_id is not None:
                 profile = 'messages-professor-owned-channel-init-v1'
                 fields.update(('gmail_client_id', 'provider_init'))
@@ -2549,6 +2570,9 @@ def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_clien
             if workspace_publisher is not None:
                 if value['publisher'] != workspace_publisher:
                     raise ValueError()
+                if calendar_only:
+                    _control_socket(sock, epoch, None, gmail_only=True)
+                    return epoch, None
             elif messages_professor_client_id is None:
                 _control_socket(sock, epoch, None, gmail_only=True)
                 return epoch, None
