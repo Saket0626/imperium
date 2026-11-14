@@ -358,14 +358,14 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(receive("professor", "Email my professor."), "accepted")
         review = self.worker.claim_pending_professor_review()
         self.assertTrue(review.source_current())
-        self.assertEqual(receive("cancel-professor", "Cancel my professor email request."), "accepted")
+        self.assertEqual(receive("cancel-professor", "Could you please cancel my professor email request?"), "accepted")
         self.assertIn("was canceled", self.submissions[-1][2])
         self.assertFalse(review.source_current())
         self.assertIsNone(self.worker.claim_pending_professor_review())
         self.assertEqual(self.worker.publish_professor_outcome(review.token, "gmail-accepted"), "refused")
         self.assertEqual(self.worker.pending_calendar_request(), calendar)
         self.assertEqual(self.worker.route_status()["phase"], "enabled")
-        self.assertEqual(receive("cancel-professor", "Cancel my professor email request."), "duplicate-accepted")
+        self.assertEqual(receive("cancel-professor", "Could you please cancel my professor email request?"), "duplicate-accepted")
         self.assertEqual(receive("new-professor", "Email my professor."), "accepted")
         self.assertEqual(self.worker.claim_pending_professor_review().event.identifier, "new-professor")
         self.assertEqual(len(self.submissions), 4)
@@ -680,6 +680,8 @@ class MessagesConversationTests(unittest.TestCase):
             "I need to email my ACCT professor about office hours.",
             "Please let my ACCT professor know that I cannot attend.",
             "Tell my ACCT professor: Could we meet Tuesday?",
+            "Hey VANCE, could you draft an email to my ACCT professor about office hours?",
+            "Can you help me write an email to my ACCT professor about office hours?",
         )
         for index, text in enumerate(requests):
             with self.subTest(text=text):

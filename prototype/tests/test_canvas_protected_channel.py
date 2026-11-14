@@ -3,6 +3,8 @@ from contextlib import contextmanager
 import json
 import socket
 import unittest
+from threading import Event
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from imperium.canvas_connection_setup import CanvasPublicAuthorization, CanvasPublicClient
@@ -12,6 +14,23 @@ from tools.runtime_control import canvas_request
 
 
 class CanvasProtectedChannelTests(unittest.TestCase):
+    def test_completed_canvas_operations_allow_followup_while_reply_returns(self):
+        reply_sent, release = Event(), Event()
+        original_reply = CanvasAuthControlService._reply
+
+        def delayed_return(service, request, result=None, reason=None):
+            original_reply(service, request, result, reason)
+            if request['op'] in ('callback', 'retain-refresh') and result is not None:
+                reply_sent.set()
+                release.wait(3)
+
+        with patch.object(CanvasAuthControlService, '_reply', delayed_return):
+            try:
+                self.test_retain_and_resume_use_one_exact_account_and_no_default_store()
+                self.assertTrue(reply_sent.is_set())
+            finally:
+                release.set()
+
     def test_retain_and_resume_use_one_exact_account_and_no_default_store(self):
         publisher = CanvasPublicClient(ORIGIN, '1234', CALLBACK, SCOPE)
         backend = AtomicFixture()

@@ -36,6 +36,23 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Only one Canvas course page was checked', row['text'])
         self.assertIn('No matching course appeared', row['text'])
 
+    def test_polite_professor_cancel_clears_pending_course_without_provider_read(self):
+        row = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){calls.push(request);}}}}, "canvas");
+ p.get("chat-text").value="Help me draft an email to my professor";
+ await p.run("sendChat({preventDefault(){}})");
+ const pending=await p.run("Boolean(pendingProfessorCourse)");
+ p.get("chat-text").value="Hey VANCE, could you please cancel my professor email request?";
+ await p.run("sendChat({preventDefault(){}})");
+ process.stdout.write(JSON.stringify({calls,pending,after:await p.run("Boolean(pendingProfessorCourse)"),
+   text:p.get("chat-transcript").textContent}));
+""")
+        self.assertTrue(row['pending'])
+        self.assertFalse(row['after'])
+        self.assertEqual(row['calls'], [])
+        self.assertIn('Email request canceled.', row['text'])
+
     def test_canvas_course_preview_does_not_open_chrome_until_selection(self):
         row = self.run_script(r"""
  const calls=[];
@@ -2007,7 +2024,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_configured_messages_review_passes_exact_origin_and_rechecks_revocation(self):
         rows = self.run_script(r"""
  const rows=[];
- const original="Email my ACCT professor that I cannot attend.";
+ const original="Hey VANCE, could you draft an email to my ACCT professor that I cannot attend.";
  const origin="f".repeat(32);
  for(const mode of ["unconfigured","current","revoked","revoked-at-course","declined-course","declined-syllabus"]) {
    const calls=[];
@@ -2046,7 +2063,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         course = {'course_clue': 'ACCT', 'messages_origin': origin}
         self.assertEqual(current['calls'], [claim, check, course, check, check,
                                            {'syllabus_course_id': '82', 'messages_origin': origin}, check])
-        self.assertIn('Email my ACCT professor that I cannot attend.', current['text'])
+        self.assertIn('Hey VANCE, could you draft an email to my ACCT professor that I cannot attend.', current['text'])
         self.assertEqual(revoked['calls'], [claim, check])
         self.assertEqual(revoked_at_course['calls'], [claim, check, course, check, check])
         self.assertEqual(declined_course['calls'], [claim, check, course])

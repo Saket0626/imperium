@@ -5064,6 +5064,11 @@ function professorCourseClue(value) {
   return /^[\x00-\x7f]+$/.test(clue) ? clue.toUpperCase() : clue;
 }
 
+function stripProfessorRequestAddress(text) {
+  return text.trim().replace(/^hey vance(?:,\s*|\s+)/i, "")
+    .replace(/^(?:(?:could|can|would|will) you(?: please)?|please)\s+/i, "");
+}
+
 function professorEmailIntent(text) {
   const course = professorCoursePattern;
   const person = "(?:professor|instructor)";
@@ -5074,7 +5079,7 @@ function professorEmailIntent(text) {
   const followed = new RegExp(
     `^(?:${addressed} my ${person}|(?:send|draft|write) my ${person} (?:an )?email)` +
     ` (?:in|for|from) (?:(${professorCourseCode})|my (${course}) class)` + ending, "iu");
-  let request = text.trim().replace(/^(?:(?:could|can|would|will) you(?: please)?|please)\s+/i, "");
+  let request = stripProfessorRequestAddress(text);
   const assistance=/^help me\s+/i.exec(request);
   const personal=/^i (?:need|want|would like) to\s+/i.exec(request);
   const introduction=assistance || personal;
@@ -7984,7 +7989,7 @@ async function sendChat(event) {
     else addNote("No current unsent professor wording is available to recover in this chat.");
     return;
   }
-  if (/^cancel (?:my |this )?professor email[.!?]?$/i.test(text.trim())) {
+  if (/^cancel (?:my |this )?professor email(?: request)?[.!?]?$/i.test(stripProfessorRequestAddress(text))) {
     chatText.value = "";
     addEntry("chat-user","You",text,"");
     const hadRecovery=pendingProfessorRecovery?.ticket===chatTicket;

@@ -2776,12 +2776,19 @@ class CanvasAuthControlService:
             ok=reason is None,result=result,reason=reason)
         with self._send_lock: _control_send(self._socket,self._stop,packet)
 
+    def _release_finished_worker(self):
+        with self._lock:
+            if self._worker is threading.current_thread():
+                self._worker = None
+
     def _callback(self, request):
         try:
-            try: result = self._auth.complete(request['callback_url'])
+            try:
+                result = self._auth.complete(request['callback_url'])
             except Exception:
-                self._reply(request,reason='operation-refused')
-            else: self._reply(request,result)
+                result = None
+            self._release_finished_worker()
+            self._reply(request, result, reason='operation-refused' if result is None else None)
         except Exception:
             self.close()
 
@@ -2820,6 +2827,7 @@ class CanvasAuthControlService:
             result = None
         finally:
             active = False
+        self._release_finished_worker()
         if result is None:
             self._reply(request, reason='operation-refused')
         else:
