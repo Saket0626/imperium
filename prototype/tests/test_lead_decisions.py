@@ -124,6 +124,45 @@ class LeadDecisionsTests(unittest.TestCase):
         self.assertEqual(worker.confirm(review, human_confirmed=True), "not-dispatched")
         self.assertEqual(self.applied, [])
 
+    def test_pending_review_is_not_displayed_after_source_check_changes_its_authority(self):
+        event = PrioritySourceEvent("crm", replace(self.change, priority="urgent"))
+        during_lookup = False
+
+        def current(_):
+            if during_lookup:
+                self.grant = replace(self.grant, revision="revision-2")
+            return True
+
+        worker = LeadDecisions(self.db, authorized=lambda *_: self.grant, apply=self.apply,
+                               clock=lambda: self.now, source=PrioritySource(
+                                   "business", "crm", lambda _: event, current))
+        review = worker.receive(object())
+        self.assertEqual(worker.pending_review(), review)
+        during_lookup = True
+        self.assertIsNone(worker.pending_review())
+        self.assertEqual(worker.confirm(review, human_confirmed=True), "not-dispatched")
+        self.assertEqual(self.applied, [])
+
+    def test_pending_review_is_not_displayed_if_a_new_record_replaces_it_during_lookup(self):
+        event = PrioritySourceEvent("crm", replace(self.change, priority="urgent"))
+        replace_during_lookup = False
+        replacement = replace(event, change=replace(event.change, version="version-2"))
+
+        def current(candidate):
+            if replace_during_lookup and candidate is event:
+                worker.receive(replacement)
+            return True
+
+        worker = LeadDecisions(self.db, authorized=lambda *_: self.grant, apply=self.apply,
+                               clock=lambda: self.now, source=PrioritySource(
+                                   "business", "crm", lambda value: value, current))
+        prior = worker.receive(event)
+        replace_during_lookup = True
+        self.assertIsNone(worker.pending_review())
+        self.assertEqual(worker.pending_review().change, replacement.change)
+        self.assertEqual(worker.confirm(prior, human_confirmed=True), "refused")
+        self.assertEqual(self.applied, [])
+
     def test_two_businesses_can_share_storage_without_sharing_decisions(self):
         for business in ("business", "other-business"):
             change = replace(self.change, business=business)

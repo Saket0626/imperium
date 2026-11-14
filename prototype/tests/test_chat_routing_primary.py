@@ -177,9 +177,14 @@ class RoutingBoundaryTests(unittest.TestCase):
    await click((purpose==="calendar"?"inbox":"calendar")+"-status");
    const independent=steps().includes(pendingStep);
    await click((purpose==="calendar"?"inbox":"calendar")+"-connect");
+   p.run('let fixtureClock=0;Date=class extends Date {static now(){return fixtureClock;}};');
+   p.run('briefingRefresh={refreshOnReturn:true,awaySince:0};fixtureClock=900000;');
    const focusStart=calls.length;
    await p.run("window.onFocus()");
    const focusCalls=calls.splice(focusStart);
+   await flush();
+   const backgroundBriefing=p.calls.some(q=>q.cmd==="local-day-briefing");
+   p.run('briefingRefresh=null;');
    await click(purpose+"-connect");
    await click("skip-account-setup");
    await click("open-account-setup");
@@ -191,7 +196,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    await click(purpose+"-status");
    const declined=p.get("setup-"+purpose+"-feedback").textContent;
    await click(purpose+"-connect");
-   rows.push({reader,calls,afterRetired,declined,pendingStep,retiredStep,retiredFeedback,independent,focusCalls});
+   rows.push({reader,calls,afterRetired,declined,pendingStep,retiredStep,retiredFeedback,independent,focusCalls,backgroundBriefing});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
@@ -200,12 +205,12 @@ class RoutingBoundaryTests(unittest.TestCase):
                                                 {"calendar_action":"connect"}],
              "afterRetired":4,"retiredFeedback":"","independent":True,"declined":"Consent declined. Reconnect or continue.",
              "pendingStep":"Check Google Calendar status after you finish signing in through your browser.",
-             "retiredStep":False,"focusCalls":[{"calendar_action":"status"},{"inbox_action":"status"}]},
+             "backgroundBriefing":False,"retiredStep":False,"focusCalls":[{"calendar_action":"status"},{"inbox_action":"status"}]},
             {"reader":"Gmail inbox","calls":[{"inbox_action":"connect"},{"calendar_action":"status"},{"calendar_action":"connect"},{"inbox_action":"connect"},{"inbox_action":"status"},
                                              {"inbox_action":"connect"}],
              "afterRetired":4,"retiredFeedback":"","independent":True,"declined":"Consent declined. Reconnect or continue.",
              "pendingStep":"Check Gmail inbox status after you finish signing in through your browser.",
-             "retiredStep":False,"focusCalls":[{"inbox_action":"status"},{"calendar_action":"status"}]},
+             "backgroundBriefing":False,"retiredStep":False,"focusCalls":[{"inbox_action":"status"},{"calendar_action":"status"}]},
         ])
 
     def test_google_reader_status_failures_end_automatic_checks_and_close_retires_visible_steps(self):
@@ -294,22 +299,33 @@ class RoutingBoundaryTests(unittest.TestCase):
 
     def test_lead_review_is_configured_and_only_sends_an_open_request(self):
         result = self.run_script(r"""
- const calls=[];
+ const calls=[], pending=deferred();
  const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
-   return {status:"stale-record"};
+   return calls.length===1 ? {status:"stale-record"} : pending.promise;
  }}}};
  const hidden=(await boot(bridge,"canvas")).get("setup-lead-review").hidden;
  const configured=await boot(bridge,"lead-review");
  const before=calls.length;
  await configured.get("setup-lead-review-open").listeners.click();
- process.stdout.write(JSON.stringify({hidden,before,calls,
-   feedback:configured.get("setup-lead-review-feedback").textContent}));
+ const field=configured.get("setup-lead-review-feedback");
+ const feedback=field.textContent;
+ await configured.get("skip-account-setup").listeners.click();
+ await configured.get("open-account-setup").listeners.click();
+ const reopened=field.textContent;
+ const inFlight=configured.get("setup-lead-review-open").listeners.click();
+ await configured.get("skip-account-setup").listeners.click();
+ await configured.get("open-account-setup").listeners.click();
+ pending.resolve({status:"applied"});
+ await inFlight;
+ process.stdout.write(JSON.stringify({hidden,before,calls,feedback,reopened,late:field.textContent}));
 """)
         self.assertTrue(result['hidden'])
         self.assertEqual(result['before'], 0)
-        self.assertEqual(result['calls'], [{'lead_review': 'open'}])
+        self.assertEqual(result['calls'], [{'lead_review': 'open'}] * 2)
         self.assertIn('The lead changed', result['feedback'])
+        self.assertEqual(result['reopened'], '')
+        self.assertEqual(result['late'], '')
 
     def test_messages_voice_setup_shows_only_configured_actions_and_ignores_late_feedback(self):
         result = self.run_script(r"""
@@ -2519,16 +2535,23 @@ class RoutingBoundaryTests(unittest.TestCase):
  const p=await boot();
  p.run('modelState="error"');
  p.handlers["local-day-briefing"]=()=>({status:"answered",tool:"day.reviewed",
-  authority:"read-only-tools",reply:"No current reviewed inputs",data:{effects:[]}});
+  authority:"read-only-tools",reply:"No current reviewed inputs",effects:[],data:{effects:[]}});
  p.get("chat-text").value="Hey Vance, can you tell me what happened overnight?";
  await p.run("sendChat({preventDefault(){}})");
  const transcript=p.get("chat-transcript");
  const briefing=transcript.children.find(node=>node.className==="chat-assistant");
- process.stdout.write(JSON.stringify({calls:p.calls.map(call=>call.cmd),text:briefing?.textContent}));
+ const walk=node=>[node,...node.children.flatMap(walk)];
+ const update=walk(briefing).find(node=>node.textContent==="Update the briefing when I save or remove reviewed planning inputs");
+ await update.listeners.click();
+ p.run('refreshBriefingAfterReviewChange("saved")');
+ await flush();
+ const refreshed=transcript.children.find(node=>node.textContent.startsWith("Updated daily briefing"));
+ process.stdout.write(JSON.stringify({calls:p.calls.map(call=>call.cmd),text:briefing?.textContent,refreshed:refreshed?.textContent}));
 ''')
-        self.assertEqual(row['calls'], ['model-status', 'local-day-briefing'])
+        self.assertEqual(row['calls'], ['model-status', 'local-day-briefing', 'local-day-briefing'])
         self.assertIn('No current reviewed inputs', row['text'])
         self.assertIn('I haven’t checked overnight news, markets, business records or completed work.', row['text'])
+        self.assertIn('I haven’t checked overnight news, markets, business records or completed work.', row['refreshed'])
 
     def test_daily_briefing_uses_reviewed_plan_and_preserves_open_review(self):
         row = self.run_script(r"""
@@ -3602,7 +3625,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_messages_calendar_outcome_can_be_checked_without_another_provider_read(self):
         rows = self.run_script(r"""
  const rows=[];
- for(const outcome of ["delivered","unavailable","malformed","stale"]){
+ for(const outcome of ["delivered","unavailable","malformed","stale","setup-changed","historical"]){
    const calls=[], pending=deferred();
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      calls.push(request);
@@ -3612,12 +3635,20 @@ class RoutingBoundaryTests(unittest.TestCase):
    await p.get("chat-messages-calendar").listeners.click();
    const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
    const check=walk(transcript).find(n=>n.textContent==="Check this Calendar reply" && n.listeners.click);
+   const changeSetup=async()=>{
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   };
+   if(outcome==="historical") await changeSetup();
    const result=check.listeners.click();
+   if(outcome==="setup-changed") await changeSetup();
    if(outcome==="stale") await p.run("clearChat()");
    pending.resolve({unavailable:{status:"unavailable"}, malformed:{delivery:"delivered"}}[outcome] ||
      {submission:"accepted",delivery:"delivered"});
    await result;
-   rows.push({calls,text:transcript.textContent});
+   const initialText=transcript.textContent;
+   if(outcome==="setup-changed") await check.listeners.click();
+   rows.push({calls,initialText,text:transcript.textContent});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
@@ -3632,6 +3663,13 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('outcome is unavailable', rows[2]['text'])
         self.assertNotIn('Delivery was confirmed', rows[2]['text'])
         self.assertNotIn('Delivery was confirmed', rows[3]['text'])
+        self.assertNotIn('Delivery was confirmed', rows[4]['initialText'])
+        self.assertEqual(rows[4]['calls'][1:], [
+            {'messages_route': 'calendar-outcome', 'messages_calendar_token': 'a' * 32},
+            {'messages_route': 'calendar-outcome', 'messages_calendar_token': 'a' * 32},
+        ])
+        self.assertIn('Delivery was confirmed', rows[4]['text'])
+        self.assertIn('Delivery was confirmed', rows[5]['text'])
 
     def test_messages_calendar_read_retries_only_an_unconfirmed_local_request(self):
         rows = self.run_script(r"""

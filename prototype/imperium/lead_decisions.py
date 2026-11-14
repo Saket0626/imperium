@@ -169,9 +169,11 @@ class LeadDecisions:
     def pending_review(self):
         with self._lock:
             pending = self._pending
-        if pending is None or self._grant(pending[0].change) != pending[1] or not pending[2]():
+        if (pending is None or self._grant(pending[0].change) != pending[1]
+                or not pending[2]() or self._grant(pending[0].change) != pending[1]):
             return None
-        return pending[0]
+        with self._lock:
+            return pending[0] if self._pending is pending else None
 
     def _execute(self, change, grant, source_current):
         def current():

@@ -476,6 +476,33 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(receive("cancel", "Cancel my Calendar request."), "duplicate-accepted")
         self.assertEqual(len(self.submissions), 3)
 
+    def test_historical_calendar_receipt_is_read_only_and_requires_current_route_grant(self):
+        event = MessagesEvent(self.route, "calendar-receipt", "Show my Google Calendar")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        token = self.worker.pending_calendar_request()["token"]
+        review = self.worker.prepare_calendar_reply(token, "Reviewed availability", lambda: True)
+        self.assertEqual(self.worker.confirm_calendar_reply(review, human_confirmed=True), "accepted")
+        self.assertEqual(self.worker.receive(MessagesEvent(self.route, "calendar-new", "Show my Google Calendar")),
+                         "accepted")
+        new_token = self.worker.pending_calendar_request()["token"]
+        receipt = {"submission": "accepted", "delivery": "unconfirmed"}
+        unavailable = {"status": "unavailable"}
+        replacement_worker = self.make_worker()
+        self.assertEqual(replacement_worker.calendar_reply_outcome(token), receipt)
+        self.assertEqual(replacement_worker.calendar_reply_outcome(new_token), unavailable)
+        lookup = replacement_worker._calendar_reply_receipt
+
+        def change_grant_during_lookup(db, grant, requested):
+            result = lookup(db, grant, requested)
+            self.grant = "grant-2"
+            return result
+
+        with patch.object(replacement_worker, "_calendar_reply_receipt", side_effect=change_grant_during_lookup):
+            self.assertEqual(replacement_worker.calendar_reply_outcome(token), unavailable)
+        self.assertEqual(replacement_worker.calendar_reply_outcome(token), unavailable)
+        self.assertEqual(len(self.submissions), 3)
+        self.assertEqual(self.prompts, [])
+
     def test_addressed_calendar_requests_and_cancel_use_the_exact_review(self):
         def receive(identifier, text):
             return self.worker.receive(MessagesEvent(self.route, identifier, text))

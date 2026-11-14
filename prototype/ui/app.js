@@ -2210,6 +2210,8 @@ function showChatHelp() {
 function closeAccountSetup() {
   accountSetupGeneration++;
   accountSetup.hidden = true;
+  const leadFeedback = document.querySelector("#setup-lead-review-feedback");
+  if (leadFeedback) leadFeedback.textContent = "";
   document.querySelector("#setup-messages-feedback").textContent = "";
   document.querySelector("#setup-messages-voice-feedback").textContent = "";
   document.querySelector("#setup-discord-status").textContent = "";
@@ -2922,14 +2924,16 @@ window.addEventListener("focus", async () => {
   await refreshWorkspaceOnFocus?.();
   await refreshDiscordOnFocus?.();
   retireClosedGoogleReaderReturns();
+  let checkedReader = false;
   for (const [reader, pending] of [...pendingGoogleReaderReturns]) {
     if (chatBusy) break;
     if (pendingGoogleReaderReturns.get(reader) === pending &&
         pending.ticket === chatTicket && pending.isOpen()) {
+      checkedReader = true;
       await pending.refresh("status", pending.status);
     }
   }
-  refreshBriefingOnFocus();
+  refreshBriefingOnFocus(checkedReader);
 });
 
 let googleCalendarRevision = 0;
@@ -8894,11 +8898,7 @@ async function sendChat(event) {
         : briefingRequest
           ? renderDailyBriefing(plan, reply, suggestion, null, reminderRevision)
           : addEntry("chat-assistant", "Proposed next 24 hours", reply, scope);
-      if (overnightRequest) {
-        const coverage = document.createElement("p");
-        coverage.textContent = "I haven’t checked overnight news, markets, business records or completed work.";
-        item.append(coverage);
-      }
+      if (overnightRequest) appendOvernightCoverage(item);
       if (!nextReviewedStep && !nextCommitmentRequest && !briefingRequest) appendEvidence(item,plan.data,"Plan inputs & evidence");
       if (!planningGapsRequest && !nextReviewedStep && !nextCommitmentRequest) {
         offerReviewedDatePicker(item, current);
@@ -8909,7 +8909,7 @@ async function sendChat(event) {
       if (briefingRequest) {
         offerBriefingDeadlineWindows(item,current);
         offerPlanningReviewQueue(item,current,ticket);
-        offerBriefingRefresh(item,plan);
+        offerBriefingRefresh(item, plan, overnightRequest);
       }
       if (planningGapsRequest || nextReviewedStep || nextCommitmentRequest || briefingRequest) offerReviewedPlanningInputs(item, current, ticket);
       else if (hasNativeAccountSetup && canSetUpCanvas) {
@@ -9294,12 +9294,15 @@ function validMessagesCalendarReceipt(receipt) {
 function wireMessagesCalendarOutcome(button, feedback, bridge, token, current, ticket) {
   button.addEventListener("click", async () => {
     if (chatBusy || button.hidden || button.disabled || !current()) return;
+    const generation = accountSetupGeneration;
+    // Receipts are historical, but refresh the exact receipt after leaving setup.
+    const sameView = () => current() && generation === accountSetupGeneration;
     button.disabled = true;
     chatBusy = true;
     updateCompanionControls();
     try {
       const receipt = await bridge.postMessage({messages_route: "calendar-outcome", messages_calendar_token: token});
-      if (!current()) return;
+      if (!sameView()) return;
       if (!validMessagesCalendarReceipt(receipt)) {
         feedback.textContent = "This reply’s outcome is unavailable.";
         return;
@@ -9313,7 +9316,7 @@ function wireMessagesCalendarOutcome(button, feedback, bridge, token, current, t
         "Calendar reply outcome is uncertain. " + messagesReplyUncertainNextStep;
       else feedback.textContent = "This reply’s outcome is unavailable.";
     } catch {
-      if (current()) feedback.textContent = "This reply’s outcome is unavailable.";
+      if (sameView()) feedback.textContent = "This reply’s outcome is unavailable.";
     } finally {
       if (ticket === chatTicket) {
         chatBusy = false;
@@ -11434,7 +11437,13 @@ function briefingScheduleConflicts(plan) {
   return conflicts;
 }
 
-function offerBriefingRefresh(item, plan) {
+function appendOvernightCoverage(item) {
+  const coverage = document.createElement("p");
+  coverage.textContent = "I haven’t checked overnight news, markets, business records or completed work.";
+  item.append(coverage);
+}
+
+function offerBriefingRefresh(item, plan, overnightRequest) {
   const previous = briefingRefresh;
   previous?.button.remove();
   previous?.returnButton.remove();
@@ -11448,6 +11457,7 @@ function offerBriefingRefresh(item, plan) {
     returnRevision: 0,
     awaySince: null,
     conflicts: briefingScheduleConflicts(plan),
+    overnightRequest,
     button,
     returnButton,
   };
@@ -11486,12 +11496,12 @@ window.addEventListener("blur", () => {
   const settings = briefingRefresh;
   if (settings?.refreshOnReturn && settings.awaySince === null) settings.awaySince = Date.now();
 });
-function refreshBriefingOnFocus() {
+function refreshBriefingOnFocus(checkedReader) {
   const settings = briefingRefresh;
   if (!settings?.refreshOnReturn || settings.awaySince === null) return;
   const awayFor = Date.now() - settings.awaySince;
   settings.awaySince = null;
-  if (awayFor < 15 * 60 * 1000) return;
+  if (checkedReader || awayFor < 15 * 60 * 1000) return;
   const revision = settings.returnRevision;
   refreshLocalBriefing(settings, () => settings.refreshOnReturn && settings.returnRevision === revision,
     "After you returned to VANCE", "The local briefing could not be refreshed.");
@@ -11556,6 +11566,7 @@ function refreshLocalBriefing(settings, enabled, reason, failure) {
       const item = addEntry("chat-assistant", "Updated daily briefing",
         dailyBriefing(plan.data, reviewedPlanReply(plan), suggestion),
         reason + " · Current reviewed inputs only");
+      if (settings.overnightRequest) appendOvernightCoverage(item);
       appendCanvasBriefingReminders(item, plan.canvas_reminders, reminderRevision);
       appendEvidence(item,plan.data,"Plan inputs & evidence");
       if (suggestion?.review) offerExactPlanningItem(item,suggestion.review,current,ticket);
