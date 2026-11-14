@@ -1473,12 +1473,19 @@ class RoutingBoundaryTests(unittest.TestCase):
    return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  await p.get("setup-workspace-connect").listeners.click();
- await p.get("setup-workspace-disconnect").listeners.click();
+ const disconnect=p.get("setup-workspace-disconnect");
+ const pendingLabel=disconnect.textContent;
+ await disconnect.listeners.click();
+ const continuedLabel=disconnect.textContent;
  await p.run("window.onFocus()");
  await p.run("window.onFocus()");
- process.stdout.write(JSON.stringify({calls,text:p.get("setup-workspace-feedback").textContent}));
+ process.stdout.write(JSON.stringify({calls,pendingLabel,continuedLabel,connectedLabel:disconnect.textContent,
+   text:p.get("setup-workspace-feedback").textContent}));
 """)
         self.assertEqual(result['calls'], ['connect', 'disconnect', 'status'])
+        self.assertEqual(result['pendingLabel'], 'Cancel Google Workspace sign-in')
+        self.assertEqual(result['continuedLabel'], 'Cancel Google Workspace sign-in')
+        self.assertEqual(result['connectedLabel'], 'Disconnect Google Workspace')
         self.assertIn('Connected as reader@example.test', result['text'])
 
     def test_workspace_reopen_preserves_pending_consent_if_status_fails(self):

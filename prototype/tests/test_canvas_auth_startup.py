@@ -1194,8 +1194,10 @@ from imperium.messages_conversation import MessagesConversation, MessagesEvent, 
 from imperium.native_web import main
 from imperium.gmail_authorization import GoogleWorkspaceAuthorization
 from tests.test_gmail_authorization import GoogleAuthorizationTests, Response
+from datetime import date
+from unittest.mock import patch
 route = MessagesRoute({route.assistant!r}, {route.conversation!r}, {route.participant!r})
-event = MessagesEvent(route, 'calendar-request', 'Show my Google Calendar on 2030-12-03.')
+event = MessagesEvent(route, 'calendar-request', 'Show tomorrow on my Google Calendar.')
 proof = object()
 professor = object()
 professor_event = MessagesEvent(route, 'professor-request', 'Email my professor.')
@@ -1210,7 +1212,10 @@ def factory(state, runtime):
                                 verify={{proof: event, professor: professor_event}}.get,
                                 authorized=lambda _: 'grant', submit=submit)
 def attach(worker):
-    assert worker.receive(proof) == 'accepted'
+    with patch('imperium.messages_conversation.date', wraps=date) as local_date:
+        local_date.today.return_value = date(2030, 12, 2)
+        assert worker.receive(proof) == 'accepted'
+    assert '2030-12-03' in replies[-1]
     assert worker.receive(professor) == 'accepted'
     assert replies[-1] == 'Professor email review is unavailable in this VANCE setup.'
     assert worker.claim_pending_professor_review() is None

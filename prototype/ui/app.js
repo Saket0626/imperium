@@ -1351,6 +1351,8 @@ if (canSetUpWorkspace) {
   let workspaceBusy = false;
   let pendingSetupRefresh = null;
   function refreshWorkspaceButtons() {
+    buttons[actions.indexOf("disconnect")].textContent = awaitingReturn
+      ? "Cancel Google Workspace sign-in" : "Disconnect Google Workspace";
     buttons.forEach((control, index) => {
       const purpose = readPurposes.get(actions[index]);
       const grants = reviewedGrants && reviewedGrants.generation === accountSetupGeneration ? reviewedGrants.purposes : null;

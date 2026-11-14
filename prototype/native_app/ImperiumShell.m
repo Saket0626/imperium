@@ -4987,15 +4987,18 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [reviewNotes addObject:reviews[purpose]];
         }
         NSAlert *alert = [NSAlert new];
-        alert.messageText = disconnect ? @"Disconnect Google Workspace?" : @"Connect Google Workspace?";
-        NSString *disconnectNote = @"This ends this local Workspace session. Manage or revoke VANCE’s access in your Google Account.";
+        BOOL pendingConsent = disconnect && [@[@"awaiting-consent", @"exchanging"] containsObject:phase];
+        alert.messageText = pendingConsent ? @"Cancel Google Workspace sign-in?" :
+            disconnect ? @"Disconnect Google Workspace?" : @"Connect Google Workspace?";
+        NSString *disconnectNote = pendingConsent ? @"This ends the current sign-in attempt in VANCE." :
+            @"This ends this local Workspace session. Manage or revoke VANCE’s access in your Google Account.";
         if (disconnect && [result[@"email"] isKindOfClass:NSString.class])
             disconnectNote = [NSString stringWithFormat:@"Account: %@\n%@", result[@"email"], disconnectNote];
         alert.informativeText = disconnect ? disconnectNote :
             [NSString stringWithFormat:@"Google will ask for consent for %@. %@",
              [names componentsJoinedByString:@", "], [reviewNotes componentsJoinedByString:@" "]];
-        [alert addButtonWithTitle:disconnect ? @"Disconnect" : @"Continue to Google"];
-        [alert addButtonWithTitle:@"Cancel"];
+        [alert addButtonWithTitle:pendingConsent ? @"Cancel sign-in" : disconnect ? @"Disconnect" : @"Continue to Google"];
+        [alert addButtonWithTitle:pendingConsent ? @"Keep signing in" : @"Cancel"];
         self.canvasSheet = alert.window;
         __weak Shell *weak = self;
         [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {

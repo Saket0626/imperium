@@ -31,6 +31,9 @@ _CALENDAR_REQUEST = re.compile(
     re.IGNORECASE,
 )
 
+_CALENDAR_DAY_FIRST = re.compile(
+    r"show (?P<day>today|tomorrow) on (?:my )?google calendar[.!?]?", re.IGNORECASE,
+)
 _CALENDAR_DATE_REPLY = re.compile(r"(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})[.!?]?")
 _CALENDAR_CANCEL = re.compile(r"cancel my (?:google )?calendar request[.!?]?", re.IGNORECASE)
 _CALENDAR_CORRECTION = re.compile(
@@ -938,7 +941,7 @@ class MessagesConversation:
             text = event.text.strip()
             cancel_calendar = _CALENDAR_CANCEL.fullmatch(text)
             correction = _CALENDAR_CORRECTION.fullmatch(text)
-            calendar = _CALENDAR_REQUEST.fullmatch(text)
+            calendar = _CALENDAR_REQUEST.fullmatch(text) or _CALENDAR_DAY_FIRST.fullmatch(text)
             date_reply = _CALENDAR_DATE_REPLY.fullmatch(text) if awaiting_date else None
             calendar = calendar or date_reply
             calendar_feedback = None

@@ -476,6 +476,17 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(receive("cancel", "Cancel my Calendar request."), "duplicate-accepted")
         self.assertEqual(len(self.submissions), 3)
 
+    def test_calendar_accepts_day_first_requests_without_inference(self):
+        for word, expected in (("today", "2030-12-31"), ("tomorrow", "2031-01-01")):
+            with self.subTest(day=word):
+                event = MessagesEvent(self.route, f"day-first-{word}", f"Show {word} on my Google Calendar.")
+                with patch("imperium.messages_conversation.date", wraps=date) as local_date:
+                    local_date.today.return_value = date(2030, 12, 31)
+                    self.assertEqual(self.worker.receive(event), "accepted")
+                self.assertEqual(self.worker.pending_calendar_request().get("day"), expected)
+                self.assertIn(expected, self.submissions[-1][2])
+        self.assertEqual(self.prompts, [])
+
     def test_relative_calendar_request_resolves_to_a_fixed_local_date(self):
         first = MessagesEvent(self.route, "tomorrow", "What’s on my Google Calendar tomorrow?")
         second = MessagesEvent(self.route, "today", "Check my Google Calendar today.")
