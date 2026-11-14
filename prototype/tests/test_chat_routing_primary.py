@@ -3476,6 +3476,39 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertTrue(row['fresh'])
                 self.assertFalse(row['busy'])
 
+    def test_canvas_deadline_handoff_requires_current_setup(self):
+        row = self.run_script(r"""
+ const calls=[], entered=deferred(), held=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);return null;}}}},"canvas");
+ await p.get("skip-account-setup").listeners.click();
+ const change=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ };
+ const say=async()=>{p.get("chat-text").value="What is due tomorrow in UTC?";await p.run("sendChat({preventDefault(){}})");};
+ const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const forms=()=>walk(transcript).filter(n=>n.listeners.submit&&n.textContent.includes("Find Canvas course"));
+ const pick=async()=>{const form=forms().at(-1);form.children[0].children[0].value="ACCT";
+   await form.listeners.submit({preventDefault(){}});};
+ p.handlers["reviewed-deadlines-on-date"]=()=>{entered.resolve();return held.promise;};
+ const work=say();
+ await entered.promise;
+ await change();
+ held.resolve({});
+ await work;
+ const lateForms=forms().length;
+ p.handlers["reviewed-deadlines-on-date"]=()=>({});
+ await say();
+ await change();
+ await pick();
+ const staleCalls=calls.length;
+ await say();
+ await pick();
+ process.stdout.write(JSON.stringify({lateForms,staleCalls,calls,busy:p.run("chatBusy")}));
+""")
+        self.assertEqual(row, {'lateForms': 0, 'staleCalls': 0, 'calls': [{'course_clue': 'ACCT'}],
+                               'busy': False})
+
     def test_deadline_window_retires_pending_result_on_setup_change(self):
         result = self.run_script(r"""
  const p=await boot();

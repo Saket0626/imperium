@@ -5690,7 +5690,7 @@ function validCanvasAgendaWindow({start_day,end_day,zone}) {
   return Number.isInteger(days) && days >= 1 && days <= 7;
 }
 
-function offerCanvasDeadlineLookup({day, zone}, ticket) {
+function offerCanvasDeadlineLookup({day, zone}, current) {
   const card = addEntry("chat-assistant", "Check a Canvas course",
     "Choose a course to review its Canvas deadlines for " + day + " in " + zone + ".", "Canvas");
   const form = document.createElement("form");
@@ -5709,7 +5709,12 @@ function offerCanvasDeadlineLookup({day, zone}, ticket) {
   card.append(form);
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (ticket !== chatTicket || chatBusy || submit.disabled) return;
+    if (chatBusy || submit.disabled) return;
+    if (!current()) {
+      submit.disabled = input.disabled = true;
+      status.textContent = "Ask for the deadlines again after changing account setup.";
+      return;
+    }
     const clue = professorCourseClue(input.value);
     if (clue === null) {
       status.textContent = "Enter a supported course name or catalog code.";
@@ -9007,10 +9012,11 @@ async function sendChat(event) {
     const zone=match[2] || Intl.DateTimeFormat().resolvedOptions().timeZone;
     const day=reviewedDeadlineDay(match[1].toLowerCase(),zone);
     if (!day) {addNote("Choose a date and a valid named time zone.");return;}
-    const ticket = chatTicket;
-    await previewReviewedDeadlineDate({day,zone},()=>true);
-    if (ticket === chatTicket && currentDeadlineIntent(text) && canSetUpCanvas && canvasAssignmentBridge()) {
-      offerCanvasDeadlineLookup({day,zone}, ticket);
+    const ticket = chatTicket, setupGeneration = accountSetupGeneration;
+    const current = () => ticket === chatTicket && setupGeneration === accountSetupGeneration;
+    await previewReviewedDeadlineDate({day,zone},current);
+    if (current() && currentDeadlineIntent(text) && canSetUpCanvas && canvasAssignmentBridge()) {
+      offerCanvasDeadlineLookup({day,zone}, current);
     }
     return;
   }
@@ -15507,6 +15513,7 @@ async function contactChat(text,body,binding) {
   if (!selected || !["text","message"].includes(selected.kind)) {addNote("Select a supplied text or email snapshot first. No account was opened.");return;}
   if (body!==null && (!binding || binding.id!==selected.id || binding.kind!==selected.kind || binding.source.source_id!==selected.source_id || binding.source.sha256!==selected.sha256)) {addNote("Choose an address from the selected source first: say ‘show contact addresses’. A newer question or source selection clears the choice.");return;}
   const ticket=++chatTicket,generation=contactViewGeneration,modelGeneration=modelTicket;
+  const setupGeneration=accountSetupGeneration;
   const current=()=>ticket===chatTicket && generation===contactViewGeneration && modelGeneration===modelTicket && activeAttachment?.id===selected.id && activeAttachment?.sha256===selected.sha256;
   chatBusy=true;updateCompanionControls();
   if (text !== null) {
@@ -15525,7 +15532,9 @@ async function contactChat(text,body,binding) {
       const item=addEntry("chat-model","VANCE","To (unverified source claim): "+p.to_claim+"\n\n"+p.body,"LOCAL DRAFT PREVIEW · Your exact text · Instructor identity unverified · Not saved to Gmail/Outlook or sent");
       appendEvidence(item,p,"Draft source & limits");contactBinding=binding;
       if (typeof p.gmail_sender==="string" && /^[^\s@]+@[^\s@]+$/.test(p.gmail_sender)) {
-        addEmailSendButton(item,selected,binding,body,current,ticket,p.gmail_sender);
+        if (setupGeneration === accountSetupGeneration)
+          addEmailSendButton(item,selected,binding,body,current,ticket,p.gmail_sender,setupGeneration);
+        else addNote("Review a fresh email draft after changing account setup.");
       } else {
         addEmailSendButton(item,selected,binding,body,current,ticket,null);
       }
@@ -15570,7 +15579,7 @@ async function contactChat(text,body,binding) {
 }
 
 
-function addEmailSendButton(item,selected,binding,body,current,ticket,gmailSender) {
+function addEmailSendButton(item,selected,binding,body,current,ticket,gmailSender,setupGeneration) {
   const real=gmailSender!==null;
   const command=real ? "gmail" : "simulated-email";
   const checkLabel=real ? "Check Gmail receipt" : "Check simulated receipt";
@@ -15582,6 +15591,12 @@ function addEmailSendButton(item,selected,binding,body,current,ticket,gmailSende
   let pending=false,finished=false,attempted=false;
   button.addEventListener("click",async()=>{
     if (!current() || chatBusy || pending || finished) return;
+    if (real && !attempted && setupGeneration !== accountSetupGeneration) {
+      finished=true;
+      button.disabled=true;
+      addNote("Review a fresh email draft after changing account setup.");
+      return;
+    }
     pending=true;button.disabled=true;chatBusy=true;updateCompanionControls();
     try {
       const action=attempted ? {cmd:command+"-check"} : {cmd:command+"-send",authorized:true};

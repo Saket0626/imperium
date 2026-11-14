@@ -55,6 +55,59 @@ class SimulatedEmailHTTPTests(unittest.TestCase):
 
 
 class SimulatedEmailDOMTests(unittest.TestCase):
+    def test_gmail_send_and_receipt_check_across_setup(self):
+        script = drafts.SCRIPT.split(" const good=")[0].replace(
+            "body_origin:'exact user-supplied text; no model or tutor context'",
+            "gmail_sender:'sender@example.test',body_origin:'exact user-supplied text; no model or tutor context'",
+        ).replace(
+            "await p.run('sendChat({preventDefault(){}})');\n", """
+ const changeSetup=async()=>{
+   await p.get('open-account-setup').listeners.click();
+   await p.get('skip-account-setup').listeners.click();
+ };
+ if(process.argv[2]==='late-draft'){
+   const original=p.handlers['local-draft'],entered=deferred(),held=deferred();
+   p.handlers['local-draft']=async q=>{entered.resolve();await held.promise;return original(q);};
+   const draft=p.run('sendChat({preventDefault(){}})');
+   await entered.promise;
+   await changeSetup();
+   held.resolve();
+   await draft;
+ }else await p.run('sendChat({preventDefault(){}})');
+ """, 1,
+        ) + r"""
+ const transcript=p.get('chat-transcript');
+ const button=walk(transcript).find(n=>n.textContent==='Send real email via sender@example.test');
+ const mode=process.argv[2];
+ if(!button&&mode!=='late-draft')throw new Error('missing send button');
+ const attempted=mode==='attempted';
+ p.handlers['gmail-send']=()=>({status:'outcome-unknown',receipt:null});
+ p.handlers['gmail-check']=()=>({status:'gmail-accepted',receipt:'synthetic-result'});
+ if(attempted)await button.listeners.click();
+ if(mode==='unsent'||mode==='attempted')await changeSetup();
+ await button?.listeners.click();
+ await button?.listeners.click();
+ process.stdout.write(JSON.stringify({offered:Boolean(button),calls:p.calls.map(q=>q.cmd).filter(cmd=>cmd.startsWith('gmail-')),
+   guidance:transcript.textContent.includes('Review a fresh email draft after changing account setup.'),
+   accepted:transcript.textContent.includes('Gmail accepted the email'),
+   busy:p.run('chatBusy')}));
+})().catch(e=>{process.stderr.write(e.stack);process.exitCode=1;});
+"""
+        app = Path(__file__).resolve().parents[1] / "ui/app.js"
+        for mode, expected in (
+            ("unsent", {"offered": True, "calls": [], "guidance": True, "accepted": False, "busy": False}),
+            ("late-draft", {"offered": False, "calls": [], "guidance": True, "accepted": False, "busy": False}),
+            ("attempted", {"offered": True, "calls": ["gmail-send", "gmail-check"],
+                           "guidance": False, "accepted": True, "busy": False}),
+            ("current", {"offered": True, "calls": ["gmail-send", "gmail-check"],
+                         "guidance": False, "accepted": True, "busy": False}),
+        ):
+            with self.subTest(mode=mode):
+                run = subprocess.run(["node", "-e", script, str(app), mode],
+                                     capture_output=True, text=True, timeout=20)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(json.loads(run.stdout), expected)
+
     def test_existing_draft_card_sends_then_checks_and_shows_receipt(self):
         script = drafts.SCRIPT.split(" const good=")[0] + r"""
  const transcript=p.get('chat-transcript');
