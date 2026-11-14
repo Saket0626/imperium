@@ -121,6 +121,17 @@ from the transport. The worker checks authorization again when admitting a
 request and before preparing or dispatching a reply. An opted-out route can
 still accept a verified STOP and retry its receipt write.
 
+To exercise the owned worker with the existing pinned local model and synthetic
+Messages events, run this from the prototype directory with the canonical
+absolute paths to the reviewed assets and manifest:
+
+```sh
+python3 -B -m tools.probe_messages_local_model "$REVIEWED_ASSET_ROOT" "$REVIEWED_RUNTIME_MANIFEST"
+```
+
+The probe uses disposable state and checks follow-up context, exact event
+redelivery, supersession, receipt reconciliation and pause across restart.
+
 The outbound adapter requires a prepared endpoint for the exact
 conversation. It refuses carrier, unknown, group, foreign-route and
 fallback-capable endpoints before releasing reply text. A verified
