@@ -3537,7 +3537,7 @@ function assignmentOverlapWithCalendar(snapshot, blocks) {
     day:snapshot.requested_day || null};
 }
 
-function offerCalendarComparison(item, result, agenda, coverage, ticket, revision, observed) {
+function offerCalendarComparison(item, result, agenda, coverage, ticket, revision, observed, setupGeneration) {
   const compare = document.createElement("button");
   compare.type = "button";
   compare.textContent = "Compare with my reviewed plan";
@@ -3545,7 +3545,7 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
   let compared = false;
   const current = () => {
     const age = Date.now() - observed;
-    return ticket === chatTicket && revision === googleCalendarRevision && age >= 0 && age <= 5 * 60 * 1000;
+    return ticket === chatTicket && setupGeneration === accountSetupGeneration && revision === googleCalendarRevision && age >= 0 && age <= 5 * 60 * 1000;
   };
   const compareCurrent = async () => {
     if (ticket !== chatTicket || chatBusy || startBusy || attachmentBusy ||
@@ -3862,7 +3862,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         entry.append(review, outcome, feedback);
       }
       const observed = Date.now();
-      const comparison = offerCalendarComparison(entry, result, agenda, coverage, ticket, revision, observed);
+      const comparison = offerCalendarComparison(entry, result, agenda, coverage, ticket, revision, observed, setupGeneration);
       if (status === setupFeedback.calendar) {
         setupCalendarComparison = comparison;
         setupCalendarPlan.hidden = false;
@@ -3874,7 +3874,8 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         suggest.addEventListener("click", () => {
           if (chatBusy || ticket !== chatTicket) return;
           const age = Date.now() - observed;
-          if (revision !== googleCalendarRevision || age < 0 || age > 5 * 60 * 1000) {
+          if (setupGeneration !== accountSetupGeneration || revision !== googleCalendarRevision ||
+              age < 0 || age > 5 * 60 * 1000) {
             addNote("Read Google Calendar again for a current suggestion.");
             return;
           }

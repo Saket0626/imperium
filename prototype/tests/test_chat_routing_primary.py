@@ -2862,6 +2862,32 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertFalse(any(call.get('messages_route') == 'calendar-reply' for call in calls))
 
+    def test_account_setup_retires_calendar_planning_controls(self):
+        row = self.run_script(r"""
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   if(request.messages_route==="calendar-review")
+     return {status:"review-available",day:null,token:"a".repeat(32)};
+   return {profile:"calendar-primary-window-v1",calendar_zone:"UTC",usable_complete:true,
+     candidates:[]};
+ }}}},"google-calendar messages-calendar");
+ await p.get("skip-account-setup").listeners.click();
+ await p.get("chat-messages-calendar").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const transcript=p.get("chat-transcript");
+ const button=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click);
+ await button("Review Calendar read").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ await button("Suggest a 30-minute window").listeners.click();
+ await button("Compare with my reviewed plan").listeners.click();
+ await button("Show beside my daily briefing").listeners.click();
+ process.stdout.write(JSON.stringify(transcript.textContent));
+""")
+        self.assertIn("Read Google Calendar again for a current suggestion.", row)
+        self.assertIn("Read Google Calendar again for a current comparison.", row)
+        self.assertIn("Read Google Calendar again before using its window in a briefing.", row)
+        self.assertNotIn("Calendar planning suggestion", row)
+
     def test_account_setup_discards_messages_calendar_read_result(self):
         transcript = self.run_script(r"""
  const provider=deferred(), entered=deferred();
