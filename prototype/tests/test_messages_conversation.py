@@ -276,6 +276,19 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.pending_calendar_request()["day"], "9999-12-30")
         self.assertEqual(self.prompts, [])
 
+    def test_relative_calendar_date_requires_a_representable_end(self):
+        for wording, local_day in (("tomorrow", date(9999, 12, 30)),
+                                   ("today", date(9999, 12, 31)),
+                                   ("tomorrow", date(9999, 12, 31))):
+            with self.subTest(wording=wording, local_day=local_day):
+                with patch("imperium.messages_conversation.date", wraps=date) as local_date:
+                    local_date.today.return_value = local_day
+                    request = MessagesEvent(self.route, f"{wording}-{local_day}",
+                                            f"Show my Google Calendar {wording}.")
+                    self.assertEqual(self.worker.receive(request), "accepted")
+                    self.assertIn("That date is invalid", self.submissions[-1][2])
+                    self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+
     def test_calendar_can_recover_from_invalid_first_date_without_a_model(self):
         def unavailable():
             raise RuntimeFault("model-not-ready")

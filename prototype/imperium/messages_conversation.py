@@ -959,14 +959,16 @@ class MessagesConversation:
                 else:
                     calendar = correction
             day = calendar["day"] if calendar else None
-            relative_day = day is not None and day.casefold() in ("today", "tomorrow")
-            if relative_day:
-                offset = timedelta(days=1 if day.casefold() == "tomorrow" else 0)
-                day = (date.today() + offset).isoformat()
-            elif day is not None:
+            if day is not None:
                 try:
+                    normalized = day.casefold()
+                    if normalized in ("today", "tomorrow"):
+                        resolved = date.today() + timedelta(days=int(normalized == "tomorrow"))
+                    else:
+                        resolved = date.fromisoformat(day)
                     # The reviewed civil-day window also needs the following midnight.
-                    date.fromisoformat(day) + timedelta(days=1)
+                    resolved + timedelta(days=1)
+                    day = resolved.isoformat()
                 except (ValueError, OverflowError):
                     calendar = None
                     prompt_for_date = pending is None

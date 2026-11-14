@@ -513,20 +513,34 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn("Gmail sending access was not granted", row["status"])
         self.assertIn("reader@example.test", row["status"])
 
-    def test_workspace_status_does_not_display_an_invalid_account_label(self):
+    def test_workspace_account_access_requires_bound_connection_status(self):
         row = self.run_script(r"""
+ const replies=[
+   {email:"bad\nlabel@example.test"},
+   {generation:-1},
+   {generation:undefined},
+   {granted_purposes:[]},
+   {},
+ ];
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(){
-   return {phase:"connected",generation:3,email:"bad\nlabel@example.test",
-     requested_purposes:["gmail-send"],granted_purposes:["gmail-send"]};
+   return {phase:"connected",generation:3,email:"synthetic@example.test",
+     requested_purposes:["gmail-send"],granted_purposes:["gmail-send"],...replies.shift()};
  }}}},"google-workspace workspace-gmail-send");
  const transcript=p.get("chat-transcript"),walk=node=>[node,...node.children.flatMap(walk)];
  p.run("showAccountAccessInChat()");
  const check=walk(transcript).find(node=>node.textContent==="Check Gmail sending status" && node.listeners.click);
- await check.listeners.click();
- process.stdout.write(JSON.stringify(transcript.textContent));
+ const results=[];
+ while(replies.length){
+   await check.listeners.click();
+   results.push(transcript.textContent);
+ }
+ process.stdout.write(JSON.stringify(results));
 """)
-        self.assertIn("Gmail sending access granted.", row)
-        self.assertNotIn("label@example.test", row)
+        for invalid in row[:-1]:
+            self.assertIn("Gmail sending status is unavailable.", invalid)
+            self.assertNotIn("access granted", invalid)
+            self.assertNotIn("@example.test", invalid)
+        self.assertIn("Gmail sending access granted for synthetic@example.test.", row[-1])
 
     def test_missing_workspace_grant_opens_setup_without_requesting_consent(self):
         result = self.run_script(r"""

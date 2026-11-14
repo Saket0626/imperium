@@ -40,16 +40,25 @@ python3 -m tools.provider_readiness "$RELEASE_DIR" "$REVIEWED_RELEASE_SHA256" --
 
 Use `--require-provider canvas` or `--require-provider discord` for those pilots. For professor email, require both `canvas_instructor` and `gmail_send`. Canvas instructor preflight requires course listing, course details, teacher enrollments and teacher users for the same school. Use `--require-provider calendar` or `--require-provider gmail_send` to inspect those Google purposes individually. For Canvas, an exit 0 with `canvas_callback_entitlement_check: export-not-supplied` verifies configuration only. A `matched-export` result verifies the entries in the supplied export. Add `--require-canvas-entitlements` to make a missing or unmatched export fail the preflight. A passing Gmail send preflight establishes configuration only. Sending still requires the connected sender and approval of the exact message. Canvas catalog releases also accept `--canvas-institution` with the reviewed school key. Exit 0 verifies the selected release configuration. Exit 2 identifies missing configuration. Exit 1 indicates the release could not be verified.
 
-For a combined Gmail inbox, Canvas course-list, and Discord installation pilot, check all three against the same release:
+For the combined Canvas, Gmail inbox, Calendar, and Discord pilot, check the same reviewed release and entitlement export:
 
 ```sh
 python3 -m tools.provider_readiness "$RELEASE_DIR" "$REVIEWED_RELEASE_SHA256" \
-  --require-provider gmail_inbox --require-provider canvas --require-provider discord \
+  --require-connector-pilot \
   --canvas-institution "$CANVAS_SCHOOL_KEY" --require-canvas-entitlements \
   --canvas-entitlements "$ENTITLEMENTS_PLIST"
 ```
 
-After preflight, use the signed app's Connect buttons and approve each provider's consent screen. Verify the displayed account and one explicitly approved inbox header preview and course-list preview. To exercise Canvas with only the course-list scope, ask “Open Canvas course” followed by a known course code. Approve the course lookup and verify the one-page results. Stop before choosing a result to open in Chrome. For Discord, confirm the OAuth result for the intended test user. Record a signed user-install interaction separately when the installation verification route is configured. Record the three outcomes separately without copying provider data into the test log. For the complete four-connector pilot, replace the three `--require-provider` selections with `--require-connector-pilot`. If signed Discord installation verification is part of the pilot, add `--require-discord-installation`. After authorizing Calendar separately, verify the selected account in setup and approve a read for one bounded window. If the provider grants Gmail only, the Calendar preview should stay disabled. Disconnect and reconnect with the intended account before testing a replacement, and check that any review opened under the previous account cannot submit.
+Add `--require-discord-installation` when the pilot includes signed Discord
+installation verification. After preflight, use the signed app’s Connect buttons
+to approve each provider’s consent. Verify the Canvas school and account before
+approving one course-list preview. Verify the Google account and each granted
+purpose before approving an inbox header preview or one bounded Calendar read.
+A Gmail-only grant leaves the Calendar preview disabled. Confirm the Discord
+OAuth result for the intended test user and record any signed installation
+receipt separately. Disconnect before testing a replacement account and verify
+that any review opened under the previous account cannot submit. Record one
+outcome per connector without copying provider data into the test log.
 
 For Canvas, verify that the registered HTTPS callback host is associated with the signed app. The preflight reports this requirement from the release configuration. The disposable builder does not establish the association. For a static comparison, add `--canvas-entitlements /absolute/path/to/exported.plist` to Canvas preflight. It reports missing exact host entries. Verify the export provenance and server-side association separately. [Apple HTTPS authentication callbacks](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/callback/https(host:path:))
 

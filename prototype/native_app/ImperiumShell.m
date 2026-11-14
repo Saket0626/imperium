@@ -4988,7 +4988,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         }
         NSAlert *alert = [NSAlert new];
         alert.messageText = disconnect ? @"Disconnect Google Workspace?" : @"Connect Google Workspace?";
-        alert.informativeText = disconnect ? @"This ends this local Workspace session. Manage or revoke VANCE’s access in your Google Account." :
+        NSString *disconnectNote = @"This ends this local Workspace session. Manage or revoke VANCE’s access in your Google Account.";
+        if (disconnect && [result[@"email"] isKindOfClass:NSString.class])
+            disconnectNote = [NSString stringWithFormat:@"Account: %@\n%@", result[@"email"], disconnectNote];
+        alert.informativeText = disconnect ? disconnectNote :
             [NSString stringWithFormat:@"Google will ask for consent for %@. %@",
              [names componentsJoinedByString:@", "], [reviewNotes componentsJoinedByString:@" "]];
         [alert addButtonWithTitle:disconnect ? @"Disconnect" : @"Continue to Google"];

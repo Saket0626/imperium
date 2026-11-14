@@ -733,6 +733,26 @@ class WorkspaceOwnedReviewTests(unittest.TestCase):
             self.channel.request('gmail-review', **dict(binding, user_id='999'), draft=draft)
         self.assertEqual(self.google.calls, [])
 
+    def test_workspace_calendar_only_grant_keeps_exact_gmail_review_unavailable(self):
+        from imperium.gmail_authorization import SEND_SCOPE
+
+        self.google.token['scope'] = ' '.join(
+            scope for scope in self.workspace_authorization._scopes if scope != SEND_SCOPE)
+        start = self.channel.request('workspace-begin', generation=0, human_confirmed=True)
+        query = parse_qs(urlsplit(start['authorization_url']).query)
+        self.workspace_authorization.complete(query['redirect_uri'][0] + '?' + urlencode(
+            dict(state=query['state'][0], code='synthetic')), generation=start['generation'])
+        status = self.channel.request('workspace-status')
+        self.assertEqual(status['phase'], 'connected')
+        self.assertEqual(status['granted_purposes'], ['calendar-read'])
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        draft = dict(recipient='teacher@example.test', subject='Homework', body='Could I ask about the deadline?')
+        self.assertEqual(self.channel.request('gmail-review', **binding, draft=draft),
+                         {'status': 'workspace-send-unavailable'})
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-activity')
+        self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
+
     def test_workspace_sender_requires_current_canvas_recipient_and_exact_approval(self):
         route = MessagesRoute('assistant', 'thread', 'person')
         worker = MessagesConversation(

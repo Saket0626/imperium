@@ -1650,7 +1650,7 @@ class ChatStartupTests(unittest.TestCase):
  const assert=require("node:assert/strict"), calls=[];
  const bridge={messageHandlers:{canvasAssignment:{postMessage:async q=>{
    calls.push(q);
-   if(q.workspace_action==="status") return {phase:"connected",email:"sender@example.test",
+   if(q.workspace_action==="status") return {phase:"connected",generation:3,email:"sender@example.test",
      requested_purposes:["gmail-send"],granted_purposes:["gmail-send"]};
  }}}};
  const p=await boot(bridge,"google-workspace workspace-consent-gmail-send");

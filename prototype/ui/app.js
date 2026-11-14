@@ -1930,11 +1930,13 @@ async function checkWorkspacePurpose(purpose, label, feedback) {
     feedback.textContent = label + " status is unavailable.";
     return;
   }
-  if (result?.phase === "connected" && validWorkspacePurposes(result.requested_purposes) &&
-      result.requested_purposes.includes(purpose) && validWorkspacePurposes(result.granted_purposes) &&
+  if (result?.phase === "connected" && validWorkspaceAccount(result.email) &&
+      Number.isSafeInteger(result.generation) && result.generation >= 0 &&
+      validWorkspacePurposes(result.requested_purposes) && result.requested_purposes.includes(purpose) &&
+      validWorkspacePurposes(result.granted_purposes) && result.granted_purposes.length &&
       result.granted_purposes.every(grant => result.requested_purposes.includes(grant))) {
     const granted = result.granted_purposes.includes(purpose);
-    const account = validWorkspaceAccount(result.email) ? " for " + result.email : "";
+    const account = " for " + result.email;
     feedback.textContent = granted ? label + " access granted" + account + "." :
       label + " access was not granted" + account +
       ". Disconnect and reconnect Google Workspace to review consent again.";
