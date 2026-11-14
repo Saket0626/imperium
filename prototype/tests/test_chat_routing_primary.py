@@ -2918,6 +2918,50 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertTrue(all(command == "model-status" for command in row["other"]))
                 self.assertFalse(row["busy"])
 
+    def test_workspace_examples_are_editable_and_require_the_matching_capability(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["both","inbox","calendar","sender","standalone","web"]){
+   const calls=[];
+   const accounts=mode==="sender"?"google-workspace workspace-gmail-send":
+      "google-workspace"+(mode!=="calendar"?" workspace-gmail-inbox":"")+
+      (mode!=="inbox"?" workspace-calendar-read":"")+(mode==="standalone"?" gmail-inbox google-calendar":"");
+   const bridge={messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);}}}};
+   const p=await boot(mode==="web"?null:bridge,accounts);
+   if(mode!=="web") await p.get("skip-account-setup").listeners.click();
+   const field=p.get("chat-text"), chat=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   field.value="What can you do?";
+   await p.run("sendChat({preventDefault(){}})");
+   const examples=[];
+   for(const [label,expected] of [["Insert Gmail inbox preview example","Preview my Gmail inbox"],
+     ["Insert Calendar preview example","Show my Google Calendar tomorrow"]]){
+     const control=walk(chat).find(n=>n._text===label && n.listeners.click);
+     if(!control)continue;
+     field.value="Keep this unfinished request";
+     await control.listeners.click();
+     if(field.value!=="Keep this unfinished request")throw Error("existing wording was replaced");
+     field.value="";
+     await control.listeners.click();
+     if(field.value!==expected)throw Error("example did not match the supported route");
+     examples.push(label);
+   }
+   rows.push({mode,examples,calls,localCalls:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 6)
+        for row in rows:
+            mode = row["mode"]
+            with self.subTest(mode=mode):
+                expected = []
+                if mode in ("both", "inbox"):
+                    expected.append("Insert Gmail inbox preview example")
+                if mode in ("both", "calendar"):
+                    expected.append("Insert Calendar preview example")
+                self.assertEqual(row["examples"], expected)
+                self.assertEqual(row["calls"], [])
+                self.assertTrue(all(cmd == "model-status" for cmd in row["localCalls"]))
+
     def test_workspace_dated_calendar_preview_preserves_explicit_day(self):
         rows = self.run_script(r"""
  const rows=[], day="2030-03-10";

@@ -2327,8 +2327,12 @@ function showChatHelp() {
     ["Email my professor", "Review the sender, recipient and exact message before a Gmail send."]);
   if (hasNativeAccountSetup && canSetUpCanvas) prompts.push(
     ["Show saved Canvas assignments", "Review one saved assignment for a day proposal."]);
-  if (hasNativeAccountSetup && canSetUpGoogleCalendar) prompts.push(
-    ["Read Google Calendar", "Review a window on your primary calendar." ]);
+  const workspaceCalendar = canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read");
+  const workspaceInbox = canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-inbox");
+  if (hasNativeAccountSetup && (canSetUpGoogleCalendar || workspaceCalendar)) prompts.push(
+    ["Read Google Calendar", "Review a window on your primary calendar."]);
+  if (workspaceInbox && !canSetUpGmailInbox) prompts.push(
+    ["Preview my Gmail inbox", "Review up to five recent inbox headers."]);
   if (hasNativeAccountSetup) prompts.push(
     ["Watch Chrome activity", "Review foreground timing for one app for up to ten minutes. Say “Watch Chrome activity for two minutes” to request a shorter window."]);
   if (canSetUpBrowserText) prompts.push(
@@ -2346,6 +2350,8 @@ function showChatHelp() {
       "Draft an email to my professor with subject “Office hours” and message “Could we meet to discuss class?”"],
     [canSetUpGmailInbox, "Insert Gmail label search example", "Find in my Gmail label “Course work”: exam"],
     [canSetUpGoogleCalendar, "Insert Calendar briefing example", "Show my daily briefing with Google Calendar tomorrow"],
+    [workspaceInbox && !canSetUpGmailInbox, "Insert Gmail inbox preview example", "Preview my Gmail inbox"],
+    [workspaceCalendar && !canSetUpGoogleCalendar, "Insert Calendar preview example", "Show my Google Calendar tomorrow"],
   ];
   if (hasNativeAccountSetup && examples.some(([available]) => available)) {
     const exampleHint = document.createElement("p");
