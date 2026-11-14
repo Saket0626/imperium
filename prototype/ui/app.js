@@ -4302,8 +4302,16 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
     const recipientEvidence = professorRecipientEvidence(syllabus, teacher);
     const pick = async () => {
       if (ticket !== chatTicket || chatBusy || choose.disabled) return;
-      if (smsOrigin && !await confirmProfessorSMSContinuation(smsOrigin, currentLookup, ticket)) return;
-      if (smsOrigin && !currentLookup()) return;
+      if (lookup?.setupChanged?.()) {
+        await lookup.releaseStaleLookup();
+        return;
+      }
+      const currentRecipient = () => currentLookup() && !lookup?.setupChanged?.();
+      if (smsOrigin && !await confirmProfessorSMSContinuation(smsOrigin, currentRecipient, ticket)) {
+        await lookup?.releaseStaleLookup?.();
+        return;
+      }
+      if (smsOrigin && !currentRecipient()) return;
       for (const button of buttons) button.disabled = true;
       const seed=draftSeed;
       draftSeed=null;
@@ -5861,6 +5869,8 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin, null, outcomeOnly);
     }
   };
+  lookup.releaseStaleLookup = releaseStaleLookup;
+  lookup.setupChanged = setupChanged;
   chatBusy = true;
   updateCompanionControls();
   try {

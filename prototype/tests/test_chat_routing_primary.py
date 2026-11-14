@@ -2645,6 +2645,37 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertNotIn('Email my professor.', result['text'])
 
 
+    def test_messages_professor_requires_fresh_recipient_after_setup_changes(self):
+        row = self.run_script(r"""
+ const calls=[], token="a".repeat(32), school="https://school.example.test";
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_professor==="claim")
+     return {profile:"messages-professor-review-v1",messages_origin:token,text:"Email my ACCT professor."};
+   if(request.messages_professor==="check")return {current:true};
+   if(request.messages_professor==="release")return {released:true};
+   if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin:school,
+     coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}]};
+   if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin:school,
+     course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+     teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+ }}}},"canvas messages-professor");
+ await p.get("chat-messages-professor").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const transcript=p.get("chat-transcript");
+ const click=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click).listeners.click();
+ await click("ACCT 2301 · Accounting");
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ const before=calls.length;
+ await click("Draft to Instructor <teacher@example.test> · Section 3");
+ process.stdout.write(JSON.stringify({calls:calls.slice(before),text:transcript.textContent}));
+""")
+        self.assertEqual(row['calls'], [
+            {'messages_professor': 'release', 'messages_origin': 'a' * 32},
+        ])
+        self.assertNotIn('Email draft', row['text'])
+
     def test_messages_professor_releases_claim_after_setup_changes_during_canvas_read(self):
         rows = self.run_script(r"""
  const rows=[];
