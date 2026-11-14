@@ -3797,6 +3797,36 @@ class RoutingBoundaryTests(unittest.TestCase):
             'cards': 2, 'reads': 15,
         })
 
+    def test_planning_discovery_buttons_retire_across_setup(self):
+        row = self.run_script(r"""
+ const p=await boot(), chat=p.get("chat-transcript");
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const button=label=>walk(chat).findLast(n=>n._text===label && n.listeners.click);
+ const offer=()=>p.run(`{
+   const entry=addEntry("chat-assistant","Fixture","Saved review","");
+   offerSavedPlanningWindows(entry,()=>true);
+   offerPlanningReviewQueue(entry,()=>true,chatTicket);
+   offerExactPlanningItem(entry,{id:"fixture",title:"Saved task",role:"assignment-due",citation:{}},()=>true,chatTicket);
+ }`);
+ const clickBoth=async()=>{
+   await button("Review saved work windows").listeners.click();
+   await button("Inspect this planning item").listeners.click();
+   await button("Open current planning review queue").listeners.click();
+   await button("Check current planning source coverage").listeners.click();
+ };
+ offer();
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ await clickBoth();
+ const stale=p.calls.map(q=>q.cmd);
+ offer();
+ await clickBoth();
+ process.stdout.write(JSON.stringify({stale,fresh:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertEqual(row, {"stale": ["model-status"],
+                               "fresh": ["model-status", "planning-preference-list", "review-read",
+                                         "reviewed-day-plan", "reviewed-day-plan"]})
+
     def test_admitted_placement_controls_retire_after_account_setup(self):
         row = self.run_script(r"""
  const p=await boot(), transcript=p.get("chat-transcript");

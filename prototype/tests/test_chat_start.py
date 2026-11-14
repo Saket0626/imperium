@@ -452,6 +452,51 @@ class ChatStartupTests(unittest.TestCase):
         result = subprocess.run(["node", "-e", driver, str(script)], capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_professor_course_discovery_can_retry_after_native_cancellation(self):
+        driver = _DRIVER.split("(async()=>{")[0] + r"""
+(async()=>{
+ const assert=require("node:assert/strict"), origin="https://school.example.test";
+ for(const mode of ["cancel","throw","missing-scope","stale"]){
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage:async q=>{
+   calls.push(q);
+   if(calls.length===1){
+     if(mode==="throw")throw Error("Synthetic Canvas bridge failure");
+     if(mode==="missing-scope")return {status:"canvas-course-scope-missing"};
+     return null;
+   }
+   return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,coverage_complete:false,
+     matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
+ }}}},"canvas");
+ p.get("chat-text").value="Email my ACCT professor that I missed class";
+ await p.run("sendChat({preventDefault(){}})");
+ const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const retry=walk(chat).find(n=>n._text==="Find Canvas courses again" && n.listeners.click);
+ if(mode==="missing-scope"){
+   assert.equal(retry,undefined);
+   assert.match(chat.textContent,/does not include permission to list courses/);
+   continue;
+ }
+ assert.ok(retry);
+ assert.equal(calls.length,1);
+ if(mode==="stale"){
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+   await retry.listeners.click();
+   assert.equal(calls.length,1);
+   continue;
+ }
+ await Promise.all([retry.listeners.click(),retry.listeners.click()]);
+ assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{course_clue:"ACCT"},{course_clue:"ACCT"}]);
+ assert.match(chat.textContent,/ACCT · Accounting/);
+ assert.equal(p.run("chatBusy"),false);
+ }
+})().catch(error=>{process.stderr.write(error.stack);process.exitCode=1;});
+"""
+        script = Path(__file__).resolve().parents[1] / "ui/app.js"
+        result = subprocess.run(["node", "-e", driver, str(script)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_professor_syllabus_failure_allows_an_explicit_fresh_read(self):
         driver = _DRIVER.split("(async()=>{")[0] + r"""
 (async()=>{

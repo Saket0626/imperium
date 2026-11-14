@@ -6133,6 +6133,21 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       }
     }
   };
+  const canRetryProfessorRead = !smsOrigin && !outcomeOnly && !navigationOnly && !assignmentLookup && !instructorOnly;
+  const reportProfessorReadFailure = message => {
+    if (!canRetryProfessorRead) return reportSourceGap(message);
+    const failure = addEntry("chat-note", "Status", message, "");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Find Canvas courses again";
+    localSourceAction(retry, async () => {
+      if (setupChanged()) { await releaseStaleLookup(); return; }
+      retireProfessorLookup();
+      await findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, showRequest:false});
+    }, () => ticket === chatTicket && pendingProfessorLookup === lookup && !chatBusy);
+    rememberProfessorControl(ticket, retry);
+    failure.append(retry);
+  };
   lookup.releaseStaleLookup = releaseStaleLookup;
   lookup.setupChanged = setupChanged;
   chatBusy = true;
@@ -6153,6 +6168,10 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
     if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
     if (result?.status === "canvas-course-scope-missing") {
       reportSourceGap("This Canvas connection does not include permission to list courses. Ask your school administrator whether course-list access is available for this connection.");
+      return;
+    }
+    if (result == null && canRetryProfessorRead) {
+      reportProfessorReadFailure("Canvas course discovery was unavailable or canceled.");
       return;
     }
     if (result?.profile !== "canvas-discover-courses-v1" || result.course_clue !== clue ||
@@ -6214,21 +6233,6 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
           return;
         }
         for (const choice of choices) choice.disabled = true;
-        const canRetrySyllabus = !smsOrigin && !outcomeOnly && !navigationOnly && !assignmentLookup && !instructorOnly;
-        const reportReadFailure = message => {
-          if (!canRetrySyllabus) return reportSourceGap(message);
-          const failure = addEntry("chat-note", "Status", message, "");
-          const retry = document.createElement("button");
-          retry.type = "button";
-          retry.textContent = "Find Canvas courses again";
-          localSourceAction(retry, async () => {
-            if (setupChanged()) { await releaseStaleLookup(); return; }
-            retireProfessorLookup();
-            await findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, showRequest:false});
-          }, () => ticket === chatTicket && pendingProfessorLookup === lookup && !chatBusy);
-          rememberProfessorControl(ticket, retry);
-          failure.append(retry);
-        };
         lookup.busy = true;
         chatBusy = true;
         updateCompanionControls();
@@ -6322,12 +6326,12 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
           if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
           if (syllabus?.profile !== "canvas-discover-syllabus-v1" || syllabus.origin !== result.origin ||
               syllabus.course_id !== row.course_id || !Array.isArray(syllabus.contacts)) {
-            reportReadFailure("The syllabus read was unavailable or canceled.");
+            reportProfessorReadFailure("The syllabus read was unavailable or canceled.");
             return;
           }
           showProfessorSyllabus(syllabus, bridge, ticket, {wording,draftOnly,topic});
         } catch {
-          if (current()) reportReadFailure(navigationOnly ? "The course opening could not be confirmed." :
+          if (current()) reportProfessorReadFailure(navigationOnly ? "The course opening could not be confirmed." :
             assignmentLookup ? "The assignment list was unavailable." : "The syllabus read was unavailable.");
         } finally {
           await releaseStaleLookup();
@@ -6340,7 +6344,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       addProfessorChoice(courseList,button,pick,"course",ticket,{courseId:row.course_id});
     }
   } catch {
-    if (current()) reportSourceGap("Canvas course discovery was unavailable.");
+    if (current()) reportProfessorReadFailure("Canvas course discovery was unavailable.");
   } finally {
     await releaseStaleLookup();
     lookup.busy = false;
@@ -11961,14 +11965,16 @@ function showPendingChatReviews() {
 }
 
 function offerPlanningReviewQueue(item, current, ticket) {
+  const generation = accountSetupGeneration;
+  const currentView = () => generation === accountSetupGeneration && current();
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Open current planning review queue";
-  localSourceAction(button, () => readPlanningReviewQueue(current,ticket),current);
+  localSourceAction(button, () => readPlanningReviewQueue(currentView,ticket),currentView);
   const coverage=document.createElement("button");
   coverage.type="button";
   coverage.textContent="Check current planning source coverage";
-  localSourceAction(coverage,()=>readReviewedPlanningCoverage(current,ticket),current);
+  localSourceAction(coverage,()=>readReviewedPlanningCoverage(currentView,ticket),currentView);
   item.append(button,coverage);
 }
 
@@ -13556,28 +13562,32 @@ async function readReviewedPlanning(current) {
 }
 
 function offerSavedPlanningWindows(item, current) {
+  const generation = accountSetupGeneration;
+  const currentView = () => generation === accountSetupGeneration && current();
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Review saved work windows";
   button.addEventListener("click", async () => {
-    if (!current() || button.disabled || chatBusy || startBusy || attachmentBusy || obligationBusy ||
+    if (!currentView() || button.disabled || chatBusy || startBusy || attachmentBusy || obligationBusy ||
         asrBusy || microphone?.active) return;
     button.disabled = true;
     try {
       await planningPreferenceAction("list");
     } finally {
-      if (current()) button.disabled = false;
+      if (currentView()) button.disabled = false;
     }
   });
   item.append(button);
 }
 
 function offerExactPlanningItem(item, expected, current, ticket) {
+  const generation = accountSetupGeneration;
+  const currentView = () => generation === accountSetupGeneration && current();
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Inspect this planning item";
   button.setAttribute("aria-label","Inspect "+expected.title);
-  localSourceAction(button,()=>inspectExactPlanningItem(expected,current,ticket),current);
+  localSourceAction(button,()=>inspectExactPlanningItem(expected,currentView,ticket),currentView);
   item.append(button);
 }
 
