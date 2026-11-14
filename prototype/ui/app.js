@@ -2880,7 +2880,7 @@ function cancelCanvasAssignment() {
   const bridge = canvasAssignmentBridge();
   if (!bridge) return;
   try {
-    void Promise.resolve(bridge.postMessage({cancel: true})).catch(() => {});
+    return Promise.resolve(bridge.postMessage({cancel: true})).catch(() => {});
   } catch {
     // Local Stop/New chat still retire their pending reply.
   }
@@ -3979,8 +3979,9 @@ function retireProfessorWording({keepDraftText=false}={}) {
   if (ownsDraft) pending.retire();
   retireProfessorLookup();
   chatTicket++;
-  cancelCanvasAssignment();
+  const canceled = cancelCanvasAssignment();
   if (ownsDraft && keepDraftText) pending.offerWordingRecovery(chatTicket);
+  return canceled;
 }
 
 function professorChoiceList(item, type) {
@@ -4914,10 +4915,12 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           addNote("Choose the new course and instructor. I’ll carry your subject and message. Recheck any class date for the new course.");
           askProfessorCourse(body,draftMode,subject,smsOrigin);
         },
-        discard() {
+        async discard() {
           subjectField.value = field.value = "";
-          retireProfessorWording();
-          addNote(outcomeOnly ? "Outcome check closed. No new message was sent." : "Draft canceled. Nothing was sent.");
+          const canceled = retireProfessorWording();
+          if (!outcomeOnly && smsOrigin?.messagesOrigin)
+            await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin, canceled);
+          else addNote(outcomeOnly ? "Outcome check closed. No new message was sent." : "Draft canceled. Nothing was sent.");
         },
         retire(clearStatus = true) {
           review.disabled = checkDate.disabled = subjectField.disabled = field.disabled = day.disabled =
@@ -4944,7 +4947,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
       if (pendingReviewPanel.open) renderPendingChatReviewPanel();
       discard.addEventListener("click", () => {
         if (ticket !== chatTicket || chatBusy || pendingProfessorWording !== draftView) return;
-        draftView.discard();
+        return draftView.discard();
       });
       draftView.chooseAnother = (carry=false) => {
         if (ticket !== chatTicket || chatBusy || pendingProfessorWording !== draftView) return;
@@ -7994,32 +7997,22 @@ async function sendChat(event) {
     addEntry("chat-user","You",text,"");
     const hadRecovery=pendingProfessorRecovery?.ticket===chatTicket;
     retireProfessorDraftRecovery();
-    if (pendingProfessorWording?.ticket === chatTicket) pendingProfessorWording.discard();
+    if (pendingProfessorWording?.ticket === chatTicket) await pendingProfessorWording.discard();
     else if (pendingProfessorLookup?.ticket === chatTicket && !pendingProfessorLookup.assignmentLookup &&
         !pendingProfessorLookup.instructorOnly && !pendingProfessorLookup.navigationOnly) {
+      const origin = pendingProfessorLookup.smsOrigin?.messagesOrigin;
       retireProfessorLookup();
       chatTicket++;
-      cancelCanvasAssignment();
-      addNote("Professor lookup canceled. Previously reviewed results remain in chat. Nothing was sent.");
+      const cancel = cancelCanvasAssignment();
+      if (origin) await releaseCanceledMessagesProfessorReview(origin, cancel);
+      else addNote("Professor lookup canceled. Previously reviewed results remain in chat. Nothing was sent.");
     } else {
       const pending = pendingProfessorCourse?.ticket === chatTicket && !pendingProfessorCourse.instructorOnly
         ? pendingProfessorCourse : null;
       if (pending) pendingProfessorCourse = null;
       const origin = pending?.smsOrigin?.messagesOrigin;
       if (origin) {
-        const ticket = chatTicket;
-        const bridge = canvasAssignmentBridge();
-        messagesProfessorButton.disabled = true;
-        try {
-          const result = await bridge.postMessage({messages_professor: "release", messages_origin: origin});
-          if (ticket === chatTicket) addNote(result?.released === true ?
-            "Local review canceled. You can reopen the Messages request. Nothing was sent." :
-            "Local review canceled. If the Messages request is unavailable, send a new request there.");
-        } catch {
-          if (ticket === chatTicket) addNote("Local review canceled. The Messages claim could not be released.");
-        } finally {
-          messagesProfessorButton.disabled = false;
-        }
+        await releaseCanceledMessagesProfessorReview(origin);
         return;
       }
       if (!pending && !hadRecovery && setAsideProfessorWording) {
@@ -9296,6 +9289,23 @@ async function reviewMessagesCalendarRequest() {
     if (current()) addNote("The Messages Calendar request could not be checked.");
   } finally {
     messagesCalendarButton.disabled = false;
+  }
+}
+
+async function releaseCanceledMessagesProfessorReview(origin, canceled) {
+  const ticket = chatTicket;
+  const bridge = canvasAssignmentBridge();
+  messagesProfessorButton.disabled = true;
+  try {
+    await canceled;
+    const result = await bridge.postMessage({messages_professor: "release", messages_origin: origin});
+    if (ticket === chatTicket) addNote(result?.released === true ?
+      "Local review canceled. You can reopen the Messages request. Nothing was sent." :
+      "Local review canceled. If the Messages request is unavailable, send a new request there.");
+  } catch {
+    if (ticket === chatTicket) addNote("Local review canceled. The Messages claim could not be released.");
+  } finally {
+    messagesProfessorButton.disabled = false;
   }
 }
 
