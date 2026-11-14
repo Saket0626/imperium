@@ -4269,11 +4269,12 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
   const smsOrigin = lookup?.ticket === ticket ? lookup.smsOrigin : null;
   const currentLookup = () => ticket === chatTicket && pendingProfessorLookup === lookup;
   const confirmSMS = async () => {
+    const current = () => currentLookup() && !lookup?.setupChanged?.();
     chatBusy = true;
     updateCompanionControls();
     try {
-      const matched = await matchesCurrentProfessorOrigin(smsOrigin, currentLookup);
-      if (!currentLookup()) return false;
+      const matched = await matchesCurrentProfessorOrigin(smsOrigin, current);
+      if (!current()) return false;
       if (!matched) {
         retireBoundProfessorDraft();
         retireProfessorLookup();
@@ -4281,7 +4282,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
       }
       return matched;
     } catch {
-      if (currentLookup()) addNote(smsOrigin?.messagesOrigin ? "The Apple Messages request could not be checked. Try again." : "The SMS could not be checked. Try again.");
+      if (current()) addNote(smsOrigin?.messagesOrigin ? "The Apple Messages request could not be checked. Try again." : "The SMS could not be checked. Try again.");
       return false;
     } finally {
       if (ticket === chatTicket) {
@@ -4404,9 +4405,12 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           addNote("Enter a subject and message within the draft limits.");
           return;
         }
-        if (smsOrigin && (!await confirmSMS() || !currentLookup() ||
-            pendingProfessorWording !== draftView || subjectField.value.trim() !== subject ||
-            field.value.trim() !== body)) return;
+        if (smsOrigin) {
+          const confirmed = await confirmSMS();
+          if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
+          if (!confirmed || !currentLookup() || pendingProfessorWording !== draftView ||
+              subjectField.value.trim() !== subject || field.value.trim() !== body) return;
+        }
         if (signoff?.appliesTo(field.value)) {
           const original = field.value;
           chatBusy = true;

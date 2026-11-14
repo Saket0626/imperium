@@ -2708,6 +2708,55 @@ class RoutingBoundaryTests(unittest.TestCase):
         ])
         self.assertIn('Email draft', row['text'])
 
+    def test_messages_draft_releases_claim_when_setup_changes_during_origin_check(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const result of ["current","stale","unavailable"]) {
+ const calls=[], token="a".repeat(32), school="https://school.example.test";
+ const held=deferred(), entered=deferred();
+ let reviewing=false;
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_professor==="claim")
+     return {profile:"messages-professor-review-v1",messages_origin:token,text:"Email my ACCT professor that I missed class."};
+   if(request.messages_professor==="check"){
+     if(reviewing){entered.resolve();return held.promise;}
+     return {current:true};
+   }
+   if(request.messages_professor==="release")return {released:true};
+   if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin:school,
+     coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}]};
+   if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin:school,
+     course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+     teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+ }}}},"canvas messages-professor");
+ await p.get("chat-messages-professor").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const transcript=p.get("chat-transcript");
+ const click=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click).listeners.click();
+ await click("ACCT 2301 · Accounting");
+ await click("Draft to Instructor <teacher@example.test> · Section 3");
+ reviewing=true;
+ const before=calls.length;
+ const pending=click("Review local draft");
+ await entered.promise;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ if(result==="unavailable") held.resolve(Promise.reject(new Error("bridge unavailable")));
+ else held.resolve({current:result==="current"});
+ await pending;
+ rows.push({calls:calls.slice(before),text:transcript.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            self.assertEqual(row['calls'], [
+                {'messages_professor': 'check', 'messages_origin': 'a' * 32},
+                {'messages_professor': 'release', 'messages_origin': 'a' * 32},
+            ])
+            self.assertIn('Email draft', row['text'])
+
     def test_messages_professor_releases_claim_after_setup_changes_during_canvas_read(self):
         rows = self.run_script(r"""
  const rows=[];
