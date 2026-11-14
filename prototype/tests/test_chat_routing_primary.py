@@ -3838,6 +3838,36 @@ class RoutingBoundaryTests(unittest.TestCase):
             'cards': 2, 'reads': 15,
         })
 
+    def test_work_estimate_form_refuses_an_old_setup(self):
+        row = self.run_script(r"""
+ const p=await boot(), chat=p.get("chat-transcript");
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const offer=()=>p.run(`{
+   const item=addEntry("chat-assistant","Fixture","Plan","");
+   offerPlanningEstimate(item,{id:"00000000-0000-4000-8000-000000000004",
+     human:{title:"Synthetic task"},standing:"human-admitted-planning",
+     normalized:{schedule_eligible:true,state:"open",role:"assignment-due",minutes:30},
+     citation:{sha256:"a".repeat(64),grant_generation:1}},()=>true);
+ }`);
+ const fill=async()=>{
+   await walk(chat).findLast(n=>n._text==="Try a different work estimate").listeners.click();
+   const form=walk(chat).findLast(n=>n.listeners.submit);
+   walk(form).find(n=>n.type==="number").value="45";
+   return ()=>form.listeners.submit({preventDefault(){}});
+ };
+ offer();
+ const submit=await fill();
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ await submit();
+ const stale=p.calls.map(q=>q.cmd);
+ offer();
+ await (await fill())();
+ process.stdout.write(JSON.stringify({stale,fresh:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertEqual(row, {"stale": ["model-status"],
+                              "fresh": ["model-status", "reviewed-day-work-estimate"]})
+
     def test_planning_followup_forms_refuse_dispatch_after_setup_changes(self):
         row = self.run_script(r"""
  const p=await boot(), chat=p.get("chat-transcript");

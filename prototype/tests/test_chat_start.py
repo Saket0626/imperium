@@ -468,9 +468,13 @@ class ChatStartupTests(unittest.TestCase):
    return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,coverage_complete:false,
      matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
  }}}},"canvas");
+ const panel=p.get("chat-pending-reviews"), list=p.get("chat-pending-review-list");
+ panel.open=true;
+ panel.listeners.toggle();
  p.get("chat-text").value="Email my ACCT professor that I missed class";
  await p.run("sendChat({preventDefault(){}})");
  const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const reviewSteps=()=>p.run("pendingChatReviewSteps()");
  const retry=walk(chat).find(n=>n._text==="Find Canvas courses again" && n.listeners.click);
  if(mode==="missing-scope"){
    assert.equal(retry,undefined);
@@ -478,17 +482,27 @@ class ChatStartupTests(unittest.TestCase):
    continue;
  }
  assert.ok(retry);
+ assert.equal(reviewSteps().find(step=>step.label==="Go to Canvas retry")?.control,retry);
+ const jump=walk(list).find(n=>n._text==="Go to Canvas retry" && n.listeners.click);
+ assert.ok(jump);
+ retry.isConnected=true;
+ let focused=false;
+ retry.focus=()=>{focused=true;};
+ await jump.listeners.click();
+ assert.equal(focused,true);
  assert.equal(calls.length,1);
  if(mode==="stale"){
    await p.get("open-account-setup").listeners.click();
    await p.get("skip-account-setup").listeners.click();
    await retry.listeners.click();
    assert.equal(calls.length,1);
+   assert.ok(!reviewSteps().some(step=>step.label==="Go to Canvas retry"));
    continue;
  }
  await Promise.all([retry.listeners.click(),retry.listeners.click()]);
  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{course_clue:"ACCT"},{course_clue:"ACCT"}]);
  assert.match(chat.textContent,/ACCT · Accounting/);
+ assert.ok(!reviewSteps().some(step=>step.label==="Go to Canvas retry"));
  assert.equal(p.run("chatBusy"),false);
  }
 })().catch(error=>{process.stderr.write(error.stack);process.exitCode=1;});

@@ -6150,6 +6150,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       await findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, showRequest:false});
     }, () => ticket === chatTicket && pendingProfessorLookup === lookup && !chatBusy);
     rememberProfessorControl(ticket, retry);
+    lookup.retryCourse = retry;
     failure.append(retry);
   };
   lookup.releaseStaleLookup = releaseStaleLookup;
@@ -11894,6 +11895,8 @@ function pendingChatReviewSteps() {
   }
   const lookup = currentProfessorLookup();
   if (lookup) {
+    if (lookup.retryCourse && !lookup.retryCourse.disabled)
+      add("Retry the Canvas course lookup for the professor email.", lookup.retryCourse, "Go to Canvas retry");
     for (const [kind, label] of [["course", "Go to course choices"], ["instructor", "Go to instructor choices"],
                                  ["assignment", "Go to assignment choices"]]) {
       const target = lookup[kind]?.find(option => !option.control.disabled)?.control;
@@ -14432,13 +14435,15 @@ function offerDatedWorkEstimates(item,data,current,selectedDate) {
 
 function offerPlanningEstimate(item,row,current,selectedDate=null) {
   if (!validEstimateRow(row)) return;
+  const generation = accountSetupGeneration;
+  const currentView = () => generation === accountSetupGeneration && current();
   const normalized=row.normalized, citation=row.citation;
   const open=document.createElement("button");
   open.type="button";
   open.textContent="Try a different work estimate";
   open.setAttribute("aria-label","Try a different work estimate for "+row.human.title);
   open.addEventListener("click",()=>{
-    if (!current() || open.disabled || chatBusy || startBusy || obligationBusy ||
+    if (!currentView() || open.disabled || chatBusy || startBusy || obligationBusy ||
         attachmentBusy || asrBusy || microphone?.active) return;
     open.disabled=true;
     let closed=false;
@@ -14451,10 +14456,10 @@ function offerPlanningEstimate(item,row,current,selectedDate=null) {
     preview.type="submit"; preview.textContent="Preview estimate";
     cancel.type="button"; cancel.textContent="Close estimate";
     status.setAttribute("role","status");
-    const active=()=>!closed && current();
+    const active=()=>!closed && currentView();
     cancel.addEventListener("click",()=>{
       closed=true; form.remove();
-      if (current()) { open.disabled=false; open.focus?.(); }
+      if (currentView()) { open.disabled=false; open.focus?.(); }
     });
     form.addEventListener("submit",async event=>{
       event.preventDefault();
