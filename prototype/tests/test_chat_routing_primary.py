@@ -2775,6 +2775,104 @@ class RoutingBoundaryTests(unittest.TestCase):
                     {'requested_label': 'School'} if field == 'inbox_action' else {'day': '2030-03-10'}
                 )})
 
+    def test_workspace_inbox_preview_in_chat_requires_exact_explicit_review(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["current","foreign","stale","late","canceled","missing-grant"]) {
+   const calls=[], entered=deferred(), held=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:9,
+       requested_purposes:["gmail-inbox","gmail-send"],
+       granted_purposes:[mode==="missing-grant"?"gmail-send":"gmail-inbox"]};
+     if(q.workspace_action==="preview-inbox"){
+       const result={profile:"gmail-inbox-header-preview-v1",
+       account_label:mode==="foreign"?"other@example.test":"reader@example.test",usable_complete:true,
+       rows:[{internal_date:"2030-03-10T10:00:00Z",from_header:"Synthetic sender",subject_header:"Current header"}]};
+       if(mode==="late"){entered.resolve(result);return held.promise;}
+       return mode==="canceled"?{phase:"preview-canceled"}:result;
+     }
+   }}}},"google-workspace workspace-gmail-inbox workspace-gmail-send");
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value="Preview my Gmail inbox";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const read=walk(chat).find(n=>n._text==="Review Gmail inbox headers" && n.listeners.click);
+   const before=calls.slice();
+   if(mode==="stale"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   const pending=read?.listeners.click();
+   if(mode==="late"){
+     const result=await entered.promise;
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+     held.resolve(result);
+   }
+   await pending;
+   await read?.listeners.click();
+   rows.push({mode,before,calls,shown:chat.textContent.includes("Current header"),offered:Boolean(read),canceled:chat.textContent.includes("Gmail preview canceled")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 6)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertEqual(row["before"], [{"workspace_action": "status"}])
+                self.assertEqual(row["offered"], mode != "missing-grant")
+                reads = [call for call in row["calls"] if call["workspace_action"] != "status"]
+                self.assertEqual(reads, [{"workspace_action": "preview-inbox",
+                                          "workspace_account": "reader@example.test",
+                                          "workspace_generation": 9}] if mode in ("current", "foreign", "late", "canceled") else [])
+                self.assertEqual(row["shown"], mode == "current")
+                self.assertEqual(row["canceled"], mode == "canceled")
+
+    def test_typed_workspace_reader_status_uses_exact_configured_purpose(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const [purpose,caption] of [["gmail-inbox","Gmail inbox"],["calendar-read","Google Calendar"]])
+ for(const mode of ["granted","partial","stale","unconfigured"]) {
+   const calls=[], held=deferred();
+   const granted=mode==="partial"?["gmail-send"]:[purpose];
+   const packet={phase:"connected",email:"reader@example.test",generation:9,
+     requested_purposes:[purpose,"gmail-send"],granted_purposes:granted};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(mode==="stale" && calls.length===1)return held.promise;
+     return packet;
+   }}}},"google-workspace workspace-gmail-send"+(mode==="unconfigured"?"":" workspace-"+purpose));
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value="Check "+caption+" status";
+   const pending=p.run("sendChat({preventDefault(){}})");
+   if(mode==="stale"){
+     await flush();
+     const setup=p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+     held.resolve(packet);
+     await setup;
+   }
+   await pending;
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const setup=walk(chat).find(n=>n._text==="Open Google Workspace setup" && n.listeners.click);
+   const before=calls.length;
+   await setup?.listeners.click();
+   rows.push({caption,mode,calls,before,text:chat.textContent,setup:Boolean(setup),busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(purpose=row["caption"], mode=row["mode"]):
+                mode, label = row["mode"], row["caption"]
+                self.assertTrue(all(q == {"workspace_action": "status"} for q in row["calls"]))
+                self.assertEqual(row["before"], 0 if mode == "unconfigured" else 2 if mode == "stale" else 1)
+                self.assertEqual(len(row["calls"]), row["before"] + (mode == "partial"))
+                self.assertEqual(row["setup"], mode == "partial")
+                self.assertEqual(label + " access granted" in row["text"], mode == "granted")
+                self.assertEqual(label + " access was not granted" in row["text"], mode == "partial")
+                self.assertFalse(row["busy"])
+
     def test_pending_reader_consent_keeps_the_requested_read_until_browser_return(self):
         rows = self.run_script(r"""
  const rows=[];

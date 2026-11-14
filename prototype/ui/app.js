@@ -1346,6 +1346,32 @@ function validWorkspacePurposes(purposes) {
     purposes.every(purpose => configuredWorkspacePurposes.has(purpose));
 }
 
+function renderWorkspaceInboxPreview(target, result, account) {
+  if (result?.profile !== "gmail-inbox-header-preview-v1" || result.account_label !== account ||
+      typeof result.usable_complete !== "boolean" || !Array.isArray(result.rows) || result.rows.length > 5 ||
+      !result.rows.every(row => row && typeof row.internal_date === "string" &&
+        [row.from_header, row.subject_header].every(value => value === null || typeof value === "string"))) return false;
+  const summary = document.createElement("p");
+  summary.textContent = result.account_label + (result.usable_complete ?
+    " · Gmail inbox headers" : " · Partial Gmail inbox preview");
+  target.append(summary);
+  const list = document.createElement("ul");
+  for (const row of result.rows) {
+    const item = document.createElement("li");
+    const received = new Date(row.internal_date);
+    item.textContent = received.toLocaleString() + " · " +
+      (row.from_header || "Sender unavailable") + " · " + (row.subject_header || "Subject unavailable");
+    list.append(item);
+  }
+  if (result.rows.length) target.append(list);
+  else {
+    const empty = document.createElement("p");
+    empty.textContent = "No headers were returned.";
+    target.append(empty);
+  }
+  return true;
+}
+
 let refreshWorkspaceOnFocus = null;
 let refreshWorkspaceOnOpen = null;
 let refreshWorkspaceControls = null;
@@ -1424,29 +1450,8 @@ if (canSetUpWorkspace) {
         feedback.textContent = actions[index] === "read-calendar" ? "Calendar review canceled." : "Gmail preview canceled.";
       } else if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
         feedback.textContent = returnedFromConsent ? statusUnavailable : result.message;
-      } else if (actions[index] === "preview-inbox" && result?.profile === "gmail-inbox-header-preview-v1" &&
-          typeof result.account_label === "string" && typeof result.usable_complete === "boolean" &&
-          Array.isArray(result.rows) && result.rows.length <= 5 &&
-          result.rows.every(row => row && typeof row.internal_date === "string" &&
-            [row.from_header, row.subject_header].every(value => value === null || typeof value === "string"))) {
-        const summary = document.createElement("p");
-        summary.textContent = result.account_label + (result.usable_complete ?
-          " · Gmail inbox headers" : " · Partial Gmail inbox preview");
-        feedback.append(summary);
-        const list = document.createElement("ul");
-        for (const row of result.rows) {
-          const item = document.createElement("li");
-          const received = new Date(row.internal_date);
-          item.textContent = received.toLocaleString() + " · " +
-            (row.from_header || "Sender unavailable") + " · " + (row.subject_header || "Subject unavailable");
-          list.append(item);
-        }
-        if (result.rows.length) feedback.append(list);
-        else {
-          const empty = document.createElement("p");
-          empty.textContent = "No headers were returned.";
-          feedback.append(empty);
-        }
+      } else if (actions[index] === "preview-inbox" && renderWorkspaceInboxPreview(feedback, result, reviewedAccount)) {
+        return;
       } else if (actions[index] === "read-calendar" && result?.profile === "workspace-calendar-preview-v1" &&
           typeof result.account_label === "string" && typeof result.usable_complete === "boolean" &&
           Array.isArray(result.rows) && result.rows.length <= 50 &&
@@ -1955,7 +1960,7 @@ let activeAccountAccess = null;
 let clearAccountAccessStatus = null;
 let smsAccountRetentionFeedback = null;
 
-async function checkWorkspacePurpose(purpose, label, feedback) {
+async function checkWorkspacePurpose(purpose, label, feedback, onGranted) {
   let result;
   try {
     result = await canvasAssignmentBridge().postMessage({workspace_action: "status"});
@@ -1969,6 +1974,7 @@ async function checkWorkspacePurpose(purpose, label, feedback) {
       validWorkspacePurposes(result.granted_purposes) && result.granted_purposes.length &&
       result.granted_purposes.every(grant => result.requested_purposes.includes(grant))) {
     const granted = result.granted_purposes.includes(purpose);
+    if (granted) onGranted?.(result.email, result.generation);
     const account = " for " + result.email;
     feedback.textContent = granted ? label + " access granted" + account + "." :
       label + " access was not granted" + account +
@@ -1978,6 +1984,56 @@ async function checkWorkspacePurpose(purpose, label, feedback) {
     feedback.textContent = "Google Workspace is " + result.phase.replace("-", " ") + ".";
     return ["disconnected", "expired", "consent-declined"].includes(result.phase);
   } else feedback.textContent = label + " status is unavailable.";
+}
+
+async function checkWorkspaceReaderInChat(purpose, label, requestInboxPreview = false) {
+  const ticket = chatTicket, generation = accountSetupGeneration;
+  const current = () => ticket === chatTicket && generation === accountSetupGeneration;
+  chatBusy = true;
+  updateCompanionControls();
+  try {
+    let message = "", inboxBinding;
+    const needsConsent = await checkWorkspacePurpose(purpose, label, {
+      set textContent(value) { message = value; },
+    }, (account, generation) => {
+      if (requestInboxPreview) inboxBinding = {workspace_account: account, workspace_generation: generation};
+    });
+    if (!current()) return;
+    const entry = addEntry("chat-note", "Status", message, "");
+    if (needsConsent) {
+      const setup = document.createElement("button");
+      setup.type = "button";
+      setup.textContent = "Open Google Workspace setup";
+      localSourceAction(setup, showAccountSetup, current);
+      entry.append(setup);
+    } else if (inboxBinding) {
+      const preview = document.createElement("button");
+      preview.type = "button";
+      preview.textContent = "Review Gmail inbox headers";
+      preview.addEventListener("click", async () => {
+        if (!current() || chatBusy || preview.disabled) return;
+        preview.disabled = true;
+        chatBusy = true;
+        updateCompanionControls();
+        try {
+          const result = await canvasAssignmentBridge().postMessage({workspace_action:"preview-inbox", ...inboxBinding});
+          if (!current()) return;
+          if (result?.phase === "preview-canceled") {
+            addNote("Gmail preview canceled.");
+          } else if (!renderWorkspaceInboxPreview(entry, result, inboxBinding.workspace_account)) {
+            addNote("The Gmail inbox preview could not be confirmed. Check the current Workspace connection.");
+          }
+        } catch {
+          if (current()) addNote("The Gmail inbox preview was unavailable. Check the current Workspace connection.");
+        } finally {
+          if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
+        }
+      });
+      entry.append(preview);
+    }
+  } finally {
+    if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
+  }
 }
 
 function showAccountAccessInChat() {
@@ -8188,6 +8244,10 @@ async function sendChat(event) {
     if (source === "gmail inbox" && bridge && canSetUpGmailInbox) await checkGoogleReaderStatus("Gmail inbox", gmailInboxFromChat);
     else if (source === "gmail" && bridge && canSetUpGmail) await connectCanvasFromChat(bridge,"status");
     else if (source === "google calendar" && bridge && canSetUpGoogleCalendar) await checkGoogleReaderStatus("Google Calendar", googleCalendarFromChat);
+    else if (source === "gmail inbox" && bridge && canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-inbox"))
+      await checkWorkspaceReaderInChat("gmail-inbox", "Gmail inbox");
+    else if (source === "google calendar" && bridge && canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read"))
+      await checkWorkspaceReaderInChat("calendar-read", "Google Calendar");
     else addNote(source === "gmail inbox" ? "Gmail inbox previews are unavailable in this build." :
       source === "google calendar" ? "Google Calendar is unavailable in this build." :
         "Gmail connection options are unavailable in this window.");
@@ -8678,7 +8738,10 @@ async function sendChat(event) {
   if (typeof gmailInboxAction === "string") {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
-    if (!canSetUpGmailInbox || !canvasAssignmentBridge()) addNote("Gmail inbox previews are unavailable in this build.");
+    if (!canSetUpGmailInbox && gmailInboxAction === "read" && canvasAssignmentBridge() &&
+        canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-inbox"))
+      await checkWorkspaceReaderInChat("gmail-inbox", "Gmail inbox", true);
+    else if (!canSetUpGmailInbox || !canvasAssignmentBridge()) addNote("Gmail inbox previews are unavailable in this build.");
     else await gmailInboxFromChat(gmailInboxAction);
     return;
   }
