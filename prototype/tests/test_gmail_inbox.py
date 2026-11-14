@@ -116,6 +116,77 @@ class InboxControlTests(unittest.TestCase):
         self.channel.request('inbox-disconnect', generation=generation, human_confirmed=True)
         self.assertEqual(self.channel.request('inbox-status')['phase'], 'disconnected')
 
+    def test_workspace_named_label_control_keeps_discovery_selection_and_cancel_scoped(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
+
+        for mode in ('selected', 'cancel', 'wrong-ticket', 'label-drift', 'account-replaced', 'send-only'):
+            with self.subTest(mode=mode):
+                self.calls.clear()
+                self.queries.clear()
+                self.label_name = 'Course work'
+                authorization = GoogleWorkspaceAuthorization('workspace-test.apps.googleusercontent.com',
+                    purposes=('gmail-send', 'gmail-inbox'), connect=self.connect)
+                self.google.token['scope'] = ' '.join((*SCOPES[:2], SEND_SCOPE if mode == 'send-only' else METADATA_SCOPE))
+                owner, child = socket.socketpair()
+                service = CanvasAuthControlService(owner, 'b' * 32, None, workspace_authorization=authorization)
+                client = CanvasAuthControlClient(child, 'b' * 32, None, gmail_only=True)
+                try:
+                    def connect_workspace(generation):
+                        begin = client.request('workspace-begin', generation=generation, human_confirmed=True)
+                        query = parse_qs(urlsplit(begin['authorization_url']).query)
+                        authorization.complete(query['redirect_uri'][0] + '?' + urlencode(
+                            dict(state=query['state'][0], code='synthetic')), generation=begin['generation'])
+                        return begin['generation']
+
+                    generation = connect_workspace(0)
+                    review = 'a' * 32
+                    binding = dict(generation=generation, review=review)
+                    discover = 'workspace-inbox-list-labels'
+                    read = 'workspace-inbox-read-label'
+                    with self.assertRaises(CanvasControlFault):
+                        client.request(discover, human_confirmed=False, **binding)
+                    self.assertEqual(self.calls, [])
+                    if mode == 'send-only':
+                        with self.assertRaises(CanvasControlFault):
+                            client.request(discover, human_confirmed=True, **binding)
+                        self.assertEqual(self.calls, [])
+                        continue
+                    choices = client.request(discover, human_confirmed=True, **binding)
+                    self.assertEqual(choices['names'], ['Course work'])
+                    self.assertEqual(self.calls, [('GET', LABELS, None)])
+                    request = dict(binding, ticket=choices['ticket'], index=0, human_confirmed=True)
+                    if mode == 'selected':
+                        result = client.request(read, **request)
+                        self.assertEqual(result['label_name'], 'Course work')
+                        self.assertEqual(result['rows'][0]['subject_header'], 'Fixture subject')
+                        self.assertEqual(self.queries[2]['labelIds'], [self.label_id])
+                        self.assertNotIn('OMIT', repr(result))
+                    elif mode == 'cancel':
+                        client.request('workspace-inbox-cancel-label', **binding)
+                    elif mode == 'wrong-ticket':
+                        request['ticket'] = 'b' * 32
+                    elif mode == 'label-drift':
+                        self.label_name = 'Replacement'
+                    elif mode == 'account-replaced':
+                        disconnected = client.request('workspace-disconnect', generation=generation, human_confirmed=True)
+                        identity = self.google.identity.copy()
+                        self.google.identity.update(email='replacement@example.test', sub='replacement-subject')
+                        try:
+                            connect_workspace(disconnected['generation'])
+                        finally:
+                            self.google.identity = identity
+                    before = list(self.calls)
+                    with self.assertRaises(CanvasControlFault):
+                        client.request(read, **request)
+                    if mode == 'label-drift':
+                        self.assertEqual(self.calls, before + [('GET', LABELS + '/' + self.label_id, None)])
+                    else:
+                        self.assertEqual(self.calls, before)
+                    self.assertEqual(sum(path == MESSAGES for _, path, _ in self.calls), int(mode == 'selected'))
+                finally:
+                    client.close()
+                    service.close()
+
     def test_workspace_inbox_reads_only_with_granted_metadata_scope(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
 

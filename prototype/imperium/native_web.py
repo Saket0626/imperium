@@ -911,6 +911,7 @@ INBOX_CONNECTION_OPERATIONS = frozenset(('inbox-status', 'inbox-begin', 'inbox-d
 INBOX_READ_OPERATIONS = frozenset(('inbox-read-headers', 'inbox-list-labels', 'inbox-read-label'))
 INBOX_LABEL_OPERATIONS = frozenset(('inbox-list-labels', 'inbox-read-label', 'inbox-cancel-label'))
 INBOX_OPERATIONS = INBOX_CONNECTION_OPERATIONS | INBOX_READ_OPERATIONS | INBOX_LABEL_OPERATIONS
+WORKSPACE_LABEL_OPERATIONS = frozenset('workspace-' + op for op in INBOX_LABEL_OPERATIONS)
 GMAIL_CONNECTION_OPERATIONS = frozenset(('gmail-status', 'gmail-begin', 'gmail-disconnect', 'gmail-activity'))
 GMAIL_PROTECTED_OPERATIONS = frozenset(('gmail-retain-sender', 'gmail-resume-sender', 'gmail-forget-sender'))
 GMAIL_STORAGE_STATUS = 'gmail-storage-status'
@@ -1526,16 +1527,17 @@ def _control_request(value, epoch, *, calendar_available=True):
                 or not re.fullmatch('[a-f0-9]{32}', value['calendar_receipt'])):
             raise ValueError()
         _calendar_date_selection(value)
-    elif op in INBOX_LABEL_OPERATIONS:
+    elif op in INBOX_LABEL_OPERATIONS | WORKSPACE_LABEL_OPERATIONS:
+        inbox_op = op.removeprefix('workspace-')
         fields.update(('generation', 'review'))
         if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
                 or type(value.get('review')) is not str or not re.fullmatch('[a-f0-9]{32}', value['review'])):
             raise ValueError()
-        if op != 'inbox-cancel-label':
+        if inbox_op != 'inbox-cancel-label':
             fields.add('human_confirmed')
             if value.get('human_confirmed') is not True:
                 raise ValueError()
-        if op == 'inbox-read-label':
+        if inbox_op == 'inbox-read-label':
             fields.update(('ticket', 'index'))
             if (type(value.get('ticket')) is not str or not re.fullmatch('[a-f0-9]{32}', value['ticket'])
                     or type(value.get('index')) is not int or not 0 <= value['index'] < 20):
@@ -2094,19 +2096,20 @@ def _control_result(value, op, client):
         return value
     if op in INBOX_CONNECTION_OPERATIONS:
         return _google_control_result(value, op, purpose='inbox')
-    if op in INBOX_READ_OPERATIONS | {'inbox-cancel-label', WORKSPACE_INBOX_READ}:
+    if op in INBOX_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | {'inbox-cancel-label', WORKSPACE_INBOX_READ}:
+        inbox_op = op.removeprefix('workspace-')
         from .gmail_inbox import LABEL_PREVIEW, check_label_choices, check_inbox_preview
         if type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63:
             raise ValueError()
         packet = {key: item for key, item in value.items() if key != 'generation'}
-        if op == 'inbox-cancel-label':
+        if inbox_op == 'inbox-cancel-label':
             if packet != {'profile':'gmail-label-review-canceled-v1'}:
                 raise ValueError()
-        elif op == 'inbox-list-labels':
+        elif inbox_op == 'inbox-list-labels':
             check_label_choices(packet)
         else:
             check_inbox_preview(packet)
-            if (packet['profile'] == LABEL_PREVIEW) != (op == 'inbox-read-label'):
+            if (packet['profile'] == LABEL_PREVIEW) != (inbox_op == 'inbox-read-label'):
                 raise ValueError()
         return value
     if op in CALENDAR_CONNECTION_OPERATIONS:
@@ -2729,8 +2732,7 @@ class CanvasAuthControlService:
             from .gmail_inbox import GmailInboxMetadataAuthorization
             self._inbox = (_inbox_factory or GmailInboxMetadataAuthorization)(inbox_client_id)
         self._inbox_listener = None
-        self._inbox_canceled_generation = None
-        self._inbox_canceled = set()
+        self._inbox_canceled = {}
         self._calendar_listener = None
         self._gmail_client_id = gmail_client_id
         self._gmail_protected_lease = gmail_protected_lease
@@ -3559,43 +3561,50 @@ class CanvasAuthControlService:
             return dict(profile=purpose+'-desktop-control-v1', **result,
                         **{key: status[key] for key in ('generation', 'phase', 'email')})
 
-    def _inbox_review_current(self, generation, review):
+    def _inbox_review_current(self, workspace, generation, review):
         with self._lock:
-            return (review is None or self._inbox_canceled_generation != generation
-                    or (len(self._inbox_canceled) < 128 and review not in self._inbox_canceled))
+            saved_generation, canceled = self._inbox_canceled.get(workspace, (None, ()))
+            return (review is None or saved_generation != generation
+                    or (len(canceled) < 128 and review not in canceled))
 
     def _inbox_cancel_label(self, request):
-        if self._inbox is None or self._inbox.status()['generation'] != request['generation']:
-            raise ValueError()
+        workspace = request['op'] in WORKSPACE_LABEL_OPERATIONS
+        authorization = self._workspace if workspace else self._inbox
         generation, review = request['generation'], request['review']
+        if authorization is None or authorization.status()['generation'] != generation:
+            raise ValueError()
         with self._lock:
-            if self._inbox_canceled_generation != generation:
-                self._inbox_canceled_generation = generation
-                self._inbox_canceled.clear()
-            if len(self._inbox_canceled) < 128:
-                self._inbox_canceled.add(review)
-        self._inbox.retire_label_choice(review)
+            saved_generation, canceled = self._inbox_canceled.get(workspace, (None, None))
+            if saved_generation != generation:
+                canceled = set()
+                self._inbox_canceled[workspace] = (generation, canceled)
+            if len(canceled) < 128:
+                canceled.add(review)
+        authorization.retire_label_choice(review)
         return dict(profile='gmail-label-review-canceled-v1', generation=generation)
 
     def _inbox_read(self, request):
         result = None
         generation, review, op = request['generation'], request.get('review'), request['op']
+        workspace = op in WORKSPACE_LABEL_OPERATIONS
+        authorization = self._workspace if workspace else self._inbox
+        op = op.removeprefix('workspace-')
         try:
-            status = self._inbox.status()
+            status = authorization.status()
             purpose = {'inbox-read-headers':'inbox-header-preview', 'inbox-list-labels':'label-discovery',
                        'inbox-read-label':'selected-label-header-preview'}[op]
             def admitted(actual, subject, scope):
                 return (not self._stop.is_set() and not self._auth_quiesced
                         and actual == generation and subject == status['subject'] and scope == purpose
-                        and self._inbox_review_current(generation, review))
+                        and self._inbox_review_current(workspace, generation, review))
             context = dict(generation=generation, subject=status['subject'], admitted=admitted)
             if op == 'inbox-list-labels':
-                payload = self._inbox.list_label_choices(review=review, **context)
+                payload = authorization.list_label_choices(review=review, **context)
             elif op == 'inbox-read-label':
-                payload = self._inbox.read_label_sample(review=review, ticket=request['ticket'],
+                payload = authorization.read_label_sample(review=review, ticket=request['ticket'],
                                                         index=request['index'], **context)
             else:
-                payload = self._inbox.read_inbox_sample(**context)
+                payload = authorization.read_inbox_sample(**context)
             result = dict(generation=generation, **payload)
             while len(json.dumps(result, ensure_ascii=True)) > 7300 and result.get('rows'):
                 result['rows'].pop()
@@ -3610,12 +3619,12 @@ class CanvasAuthControlService:
             with self._close_lock:
                 if self._stop.is_set() or self._auth_quiesced:
                     return
-                status = self._inbox.status()
-                current = self._inbox_review_current(generation, review)
+                status = authorization.status()
+                current = self._inbox_review_current(workspace, generation, review)
                 if (result is None or status['generation'] != generation or status['phase'] != 'connected'
                         or not current):
                     if review is not None and not current:
-                        self._inbox.retire_label_choice(review)
+                        authorization.retire_label_choice(review)
                     self._reply(request, reason='operation-refused')
                 else:
                     self._reply(request, result)
@@ -3893,7 +3902,7 @@ class CanvasAuthControlService:
                         self._retire_assignment()
                         self._assignment_continuation = None
                     busy = self._worker is not None and self._worker.is_alive()
-                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
+                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
                     self._reply(request, reason='operation-refused')
                     continue
                 transport = self._auth.cleanup_status()['transport'] if self._auth is not None else None
@@ -4053,15 +4062,16 @@ class CanvasAuthControlService:
                     except Exception: self._reply(request, reason='operation-refused')
                     else: self._reply(request, result)
                     continue
-                if op == 'inbox-cancel-label':
+                if op in ('inbox-cancel-label', 'workspace-inbox-cancel-label'):
                     try:
                         with self._close_lock:
                             result = self._inbox_cancel_label(request)
                     except Exception: self._reply(request, reason='operation-refused')
                     else: self._reply(request, result)
                     continue
-                if op in INBOX_READ_OPERATIONS:
-                    if self._inbox is None:
+                if op in INBOX_READ_OPERATIONS or op in WORKSPACE_LABEL_OPERATIONS:
+                    authorization = self._workspace if op in WORKSPACE_LABEL_OPERATIONS else self._inbox
+                    if authorization is None:
                         self._reply(request, reason='operation-refused')
                         continue
                     with self._lock:
@@ -4365,7 +4375,7 @@ class CanvasAuthControlClient:
                             else:
                                 self._inbox_generation = result['generation']
                                 pending['result'] = result
-                        elif pending['op'] in WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS:
+                        elif pending['op'] in WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS:
                             if (result['generation'] < self._workspace_generation
                                     or ('generation' in pending and result['generation'] != pending['generation'])
                                     or (pending['op'] == WORKSPACE_CALENDAR_READ
@@ -4514,7 +4524,7 @@ class CanvasAuthControlClient:
                     pending = dict(event=threading.Event(),op=op,result=None,fault=None)
                     if op in INBOX_OPERATIONS and op != 'inbox-status':
                         pending['generation'] = fields['generation'] + (op in {'inbox-begin', 'inbox-disconnect'})
-                    if op == WORKSPACE_INBOX_READ:
+                    if op == WORKSPACE_INBOX_READ or op in WORKSPACE_LABEL_OPERATIONS:
                         pending['generation'] = fields['generation']
                     if op in ('workspace-begin', 'workspace-disconnect'):
                         pending['generation'] = fields['generation'] + 1

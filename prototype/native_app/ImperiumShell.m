@@ -727,8 +727,17 @@ static BOOL googleCalendarOperation(NSString *operation) {
         containsObject:operation ?: @""];
 }
 
+static BOOL workspaceLabelOperation(NSString *operation) {
+    return [@[@"workspace-inbox-list-labels", @"workspace-inbox-read-label", @"workspace-inbox-cancel-label"]
+        containsObject:operation ?: @""];
+}
+
+static NSString *gmailLabelOperation(NSString *operation, NSString *workspaceAction) {
+    return [workspaceAction isEqual:@"preview-inbox-label"] ? [@"workspace-" stringByAppendingString:operation] : operation;
+}
+
 static BOOL gmailInboxOperation(NSString *operation) {
-    return [@[@"inbox-status", @"inbox-begin", @"inbox-disconnect", @"inbox-read-headers",
+    return workspaceLabelOperation(operation) || [@[@"inbox-status", @"inbox-begin", @"inbox-disconnect", @"inbox-read-headers",
               @"inbox-list-labels", @"inbox-read-label", @"inbox-cancel-label"]
         containsObject:operation ?: @""];
 }
@@ -1445,6 +1454,7 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
     if (googleCalendarOperation(op)) return [op isEqual:@"calendar-read-primary"] ?
         googleCalendarReadResult(result) : googleResult(result, op, @"calendar", nil);
     if (gmailInboxOperation(op)) {
+        if (workspaceLabelOperation(op)) op = [op substringFromIndex:10];
         if ([op isEqual:@"inbox-list-labels"]) return gmailLabelChoices(result);
         if ([op isEqual:@"inbox-cancel-label"])
             return keys(result,@[@"profile",@"generation"]) && canvasGeneration(result[@"generation"]) &&
@@ -2909,10 +2919,14 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (keys(body,@[@"calendar_date_receipt",@"work_exclusion"])) {
         [self reviewCalendarDateExclusion:body reply:replyHandler];return;
     }
+    BOOL workspaceLabel = [body[@"workspace_action"] isEqual:@"preview-inbox-label"] &&
+        (keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation"]) ||
+         (keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation", @"requested_label"]) &&
+          canvasDraftText(body[@"requested_label"],120,NO)));
     BOOL workspaceDay = keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation", @"day"]) &&
         [@[@"read-calendar-day", @"read-calendar-day-for-plan"] containsObject:body[@"workspace_action"]] &&
         canvasPattern(body[@"day"], @"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z", 10);
-    BOOL workspacePreview = (workspaceDay ||
+    BOOL workspacePreview = (workspaceDay || workspaceLabel ||
         (keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation"]) &&
          [@[@"preview-inbox", @"read-calendar", @"read-calendar-for-plan"] containsObject:body[@"workspace_action"]])) &&
         canvasGeneration(body[@"workspace_generation"]) &&
@@ -2928,6 +2942,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         self.workspaceExpectedAccount = body[@"workspace_account"];
         self.workspaceExpectedGeneration = body[@"workspace_generation"];
         self.workspaceCalendarDay = workspaceDay ? body[@"day"] : nil;
+        if (workspaceLabel) self.gmailRequestedLabel = body[@"requested_label"];
         [self sendCanvas:@"context" fields:@{}];
         return;
     }
@@ -4624,9 +4639,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (!self.gmailLabelReview || !self.gmailInboxGeneration || !self.runtimeURL || self.failed || self.quitting) {
         [self canvasSettled:@"Gmail label review closed."];return;
     }
-    if ([self.canvasOperation isEqual:@"inbox-cancel-label"]) return;
+    NSString *operation = gmailLabelOperation(@"inbox-cancel-label", self.workspaceAction);
+    if ([self.canvasOperation isEqual:operation]) return;
     self.canvasRequest=0;
-    [self sendCanvas:@"inbox-cancel-label" fields:@{@"generation":self.gmailInboxGeneration,
+    [self sendCanvas:operation fields:@{@"generation":self.gmailInboxGeneration,
         @"review":self.gmailLabelReview}];
 }
 - (NSPopUpButton *)gmailLabelPicker:(NSArray<NSString *> *)names {
@@ -4661,6 +4677,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     [alert addButtonWithTitle:@"Cancel"];
     self.canvasSheet=alert.window;
     NSString *review=self.gmailLabelReview;
+    NSNumber *reviewedOwner=self.canvasOwner;
     __weak Shell *weak=self;
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
         Shell *owner=weak;
@@ -4668,11 +4685,14 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             ![owner.gmailLabelReview isEqual:review])return;
         owner.canvasSheet=nil;
         NSInteger index=choices.indexOfSelectedItem-1;
+        if (![reviewedOwner isEqual:owner.canvasOwner]) {
+            [owner settleIndependentAccountStatus:@"" result:@{@"phase":@"account-changed"}];return;
+        }
         if(response!=NSAlertFirstButtonReturn || index<0 || (NSUInteger)index>=names.count) {
             [owner cancelGmailLabelReview];return;
         }
         owner.gmailLabelName=names[(NSUInteger)index];
-        [owner sendCanvas:@"inbox-read-label" fields:@{@"generation":owner.gmailInboxGeneration,
+        [owner sendCanvas:gmailLabelOperation(@"inbox-read-label", owner.workspaceAction) fields:@{@"generation":owner.gmailInboxGeneration,
             @"review":review,@"ticket":result[@"ticket"],@"index":@(index),@"human_confirmed":@YES}];
     }];
 }
@@ -4706,15 +4726,22 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         @"Google asks to identify this account and allow access to mailbox metadata. VANCE reads up to five inbox headers only after your separate approval. The connection is kept for this session.");
     [alert addButtonWithTitle:label ? @"List labels" : read ? @"Preview headers" : (disconnect ? @"Disconnect" : @"Open Google sign-in")];
     [alert addButtonWithTitle:@"Cancel"];
-    NSString *operation = label ? @"inbox-list-labels" : read ? @"inbox-read-headers" : (disconnect ? @"inbox-disconnect" : @"inbox-begin");
+    NSString *operation = label ? gmailLabelOperation(@"inbox-list-labels", self.workspaceAction) : read ? @"inbox-read-headers" : (disconnect ? @"inbox-disconnect" : @"inbox-begin");
+    NSNumber *reviewedOwner = self.canvasOwner;
     self.canvasSheet = alert.window;
     __weak Shell *weak = self;
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
         Shell *owner = weak;
         if (!owner || owner.canvasSheet != alert.window || !owner.canvasConnectReply) return;
         owner.canvasSheet = nil;
+        if (label && ![reviewedOwner isEqual:owner.canvasOwner]) {
+            [owner settleIndependentAccountStatus:@"" result:@{@"phase":@"account-changed"}];return;
+        }
         if (response != NSAlertFirstButtonReturn) {
-            [owner canvasSettled:@"Gmail inbox review canceled."];return;
+            if ([owner.workspaceAction isEqual:@"preview-inbox-label"])
+                [owner settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-canceled"}];
+            else [owner canvasSettled:@"Gmail inbox review canceled."];
+            return;
         }
         owner.gmailInboxGeneration = result[@"generation"];
         owner.gmailInboxEmail = (read || label) ? email : nil;
@@ -4816,7 +4843,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 @"Saved Gmail sign-in outcome is unconfirmed. Check Saved Gmail before retrying."];return;
         }
         if (gmailInboxOperation(op)) {
-            NSString *message = [op isEqual:@"inbox-read-label"] ?
+            NSString *message = [@[@"inbox-read-label", @"workspace-inbox-read-label"] containsObject:op] ?
                 @"Gmail could not complete this label preview. Check the inbox account and choose the label again." :
                 @"Gmail inbox request unavailable.";
             [self canvasSettled:message];return;
@@ -4922,7 +4949,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         BOOL datedCalendar = [@[@"read-calendar-day", @"read-calendar-day-for-plan"] containsObject:self.workspaceAction];
         BOOL planCalendar = [@[@"read-calendar-for-plan", @"read-calendar-day-for-plan"] containsObject:self.workspaceAction];
         BOOL readCalendar = datedCalendar || planCalendar || [self.workspaceAction isEqual:@"read-calendar"];
-        if (readCalendar || [self.workspaceAction isEqual:@"preview-inbox"]) {
+        BOOL readLabel = [self.workspaceAction isEqual:@"preview-inbox-label"];
+        if (readCalendar || readLabel || [self.workspaceAction isEqual:@"preview-inbox"]) {
             NSString *purpose = readCalendar ? @"calendar-read" : @"gmail-inbox";
             if (![result[@"requested_purposes"] containsObject:purpose]) {
                 [self canvasSettled:readCalendar ? @"This Workspace build does not include Calendar access." :
@@ -4936,6 +4964,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             if (![self.workspaceExpectedAccount isEqual:result[@"email"]] ||
                 ![self.workspaceExpectedGeneration isEqual:result[@"generation"]]) {
                 [self settleIndependentAccountStatus:@"" result:@{@"phase":@"account-changed"}];
+                return;
+            }
+            if (readLabel) {
+                self.gmailInboxAction = @"read-label";
+                [self receiveGmailInboxStatus:result];
                 return;
             }
             NSDictionary *window = nil;
@@ -5244,6 +5277,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [self settleGmailDraft:status message:message receipt:result[@"receipt"]];return;
     }
     if (gmailInboxOperation(op)) {
+        BOOL workspaceLabel = workspaceLabelOperation(op);
+        if (workspaceLabel) op = [op substringFromIndex:10];
         if ([op isEqual:@"inbox-status"]) { [self receiveGmailInboxStatus:result];return; }
         BOOL label=[op isEqual:@"inbox-read-label"], list=[op isEqual:@"inbox-list-labels"];
         BOOL canceled=[op isEqual:@"inbox-cancel-label"];
@@ -5254,7 +5289,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [result[@"generation"] longLongValue] != previous + (advances ? 1 : 0)) {
             [self unavailable];return;
         }
-        if (canceled) { [self canvasSettled:@"Gmail label review closed."];return; }
+        if (canceled) {
+            if (workspaceLabel) [self settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-canceled"}];
+            else [self canvasSettled:@"Gmail label review closed."];
+            return;
+        }
         if (list) { [self chooseGmailLabel:result];return; }
         if (read) {
             if (label && (![result[@"label_name"] isEqual:self.gmailLabelName] || !self.gmailLabelReview)) {

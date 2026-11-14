@@ -414,7 +414,78 @@ class _GmailSending:
 
         return GmailProvider(account.email, account.access_token, connect=self._connect, current=current)
 
-class GoogleWorkspaceAuthorization(_GmailSending, _GoogleDesktopAuthorization):
+class _GmailLabelReviews:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._read_slot = Lock()
+        self._label_choice = None
+
+    def retire_label_choice(self, review=None):
+        with self._lock:
+            if review is None or (self._label_choice and self._label_choice[5] == review):
+                self._label_choice = None
+
+    def disconnect(self):
+        super().disconnect()
+        self.retire_label_choice()
+
+    def _mail_read(self, generation, subject, admitted, purpose):
+        from .gmail_inbox import _mail_read
+
+        return _mail_read(self, generation, subject, admitted, purpose,
+                          clear_label_choice=True)
+
+    def list_label_choices(self, *, generation, subject, admitted, review):
+        from .gmail_inbox import LABELS, LABEL_CHOICES, _user_labels, check_label_choices
+
+        with self._mail_read(generation, subject, admitted, 'label-discovery') as (get, require_current, account):
+            self.retire_label_choice()
+            labels, limited = _user_labels(get(LABELS + "?fields=labels(id,name,type)"))
+            require_current()
+            ticket = secrets.token_hex(16)
+            view = dict(profile=LABEL_CHOICES, ticket=ticket, names=[name for _, name in labels], limited=limited)
+            while len(json.dumps(view, ensure_ascii=True)) > 7000:
+                view['names'].pop()
+                view['limited'] = True
+            labels = labels[:len(view['names'])]
+            with self._lock:
+                if account is not self._account or generation != self._generation:
+                    raise ValueError('stale label choice')
+                self._label_choice = (subject, generation, ticket, self._clock() + 180, labels, review)
+            return check_label_choices(view)
+
+    def read_inbox_sample(self, *, generation, subject, admitted):
+        from .gmail_inbox import _sample
+
+        with self._mail_read(generation, subject, admitted, 'inbox-header-preview') as (get, require_current, _):
+            self.retire_label_choice()
+            return _sample(get, require_current, 'INBOX')
+
+    def read_label_sample(self, *, generation, subject, admitted, review, ticket, index):
+        from .gmail_inbox import LABELS, _sample
+
+        with self._mail_read(generation, subject, admitted, 'selected-label-header-preview') as (get, require_current, _):
+            with self._lock:
+                choice = self._label_choice
+                if (choice is None or choice[0] != subject or choice[1] != generation
+                        or choice[2] != ticket or choice[5] != review or self._clock() >= choice[3]):
+                    raise ValueError('stale label choice')
+                self._label_choice = None
+                if type(index) is not int or not 0 <= index < len(choice[4]):
+                    raise ValueError('label choice index')
+                label, name = choice[4][index]
+            def verify_label():
+                detail = get(f'{LABELS}/{label}?fields=id,name,type')
+                if detail != {'id':label, 'name':name, 'type':'user'}:
+                    raise ValueError('label changed')
+            verify_label()
+            result = _sample(get, require_current, label, name)
+            verify_label()
+            require_current()
+            return result
+
+
+class GoogleWorkspaceAuthorization(_GmailSending, _GmailLabelReviews, _GoogleDesktopAuthorization):
     """A single consent session for explicitly selected, independently granted purposes."""
 
     _label = 'Google Workspace'
@@ -439,7 +510,6 @@ class GoogleWorkspaceAuthorization(_GmailSending, _GoogleDesktopAuthorization):
             raise GmailAuthorizationFault('google-workspace-configuration')
         self._purpose_scopes = {purpose: supported[purpose] for purpose in purposes}
         self._scopes = ('openid', EMAIL_SCOPE, *self._purpose_scopes.values())
-        self._read_slot = Lock()
         self._expected_subject = expected_subject
         super().__init__(client_id, **options)
 
@@ -452,12 +522,6 @@ class GoogleWorkspaceAuthorization(_GmailSending, _GoogleDesktopAuthorization):
 
         return _read_primary(self, start, end, generation=generation, subject=subject,
                              admitted=admitted, busy_only=busy_only)
-
-    def read_inbox_sample(self, *, generation, subject, admitted):
-        from .gmail_inbox import GmailInboxMetadataAuthorization, _mail_read
-
-        with _mail_read(self, generation, subject, admitted, 'inbox-header-preview') as (get, current, _):
-            return GmailInboxMetadataAuthorization._sample(get, current, 'INBOX')
 
     def _accept_scopes(self, granted):
         return ({'openid', EMAIL_SCOPE} < granted <= frozenset(self._scopes))

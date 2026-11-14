@@ -2972,6 +2972,66 @@ class RoutingBoundaryTests(unittest.TestCase):
                     "workspace_account": "new@example.test" if setup else "old@example.test",
                     "workspace_generation": 5 if setup else 4}])
 
+    def test_workspace_gmail_label_preview_requires_current_explicit_selection(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["exact","other","generic","named","foreign","fallback","canceled","stale","replaced","late","missing-grant"]){
+   const calls=[], entered=deferred(), held=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:9,
+       requested_purposes:["gmail-inbox","gmail-send"],granted_purposes:[mode==="missing-grant"?"gmail-send":"gmail-inbox"]};
+     if(mode==="canceled")return {phase:"preview-canceled"};
+     const result={profile:mode==="fallback"?"gmail-inbox-header-preview-v1":"gmail-label-header-preview-v1",
+       account_label:mode==="foreign"?"other@example.test":"reader@example.test",
+       usable_complete:true,label_name:mode==="other"?"Another label":"Coursework",
+       rows:[{internal_date:"2030-03-10T10:00:00Z",from_header:"Synthetic sender",subject_header:"Exam review"}]};
+     if(mode==="late"){entered.resolve();return held.promise.then(()=>result);}
+     return result;
+   }}}},"google-workspace workspace-gmail-inbox workspace-gmail-send");
+   await p.get("skip-account-setup").listeners.click();
+   const talk=async value=>{p.get("chat-text").value=value;await p.run("sendChat({preventDefault(){}})");};
+   await talk(mode==="generic"?"Choose a Gmail label":mode==="named"?"Preview Gmail label: Coursework":
+     "Find in my Gmail label “Coursework”: Exam");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const review=walk(chat).find(n=>n._text==="Review Gmail label selection" && n.listeners.click);
+   const before=calls.slice();
+   if(mode==="stale"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }else if(mode==="replaced")await talk("Choose a Gmail label");
+   const pending=review?.listeners.click();
+   if(mode==="late" && review){
+     await entered.promise;
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+     held.resolve();
+   }
+   await pending;
+   await review?.listeners.click();
+   rows.push({mode,before,calls,review:Boolean(review),show:chat.textContent.includes("Exam review"),
+     filtered:chat.textContent.includes("Matching Gmail headers"),
+     other:chat.textContent.includes("without applying this filter"),busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 11)
+        for row in rows:
+            mode = row["mode"]
+            with self.subTest(mode=mode):
+                self.assertEqual(row["before"], [{"workspace_action": "status"}])
+                self.assertEqual(row["review"], mode != "missing-grant")
+                request = {"workspace_action": "preview-inbox-label", "workspace_account": "reader@example.test",
+                           "workspace_generation": 9}
+                if mode != "generic":
+                    request["requested_label"] = "Coursework"
+                self.assertEqual([q for q in row["calls"] if q["workspace_action"] != "status"],
+                                 [] if mode in ("stale", "replaced", "missing-grant") else [request])
+                self.assertEqual(row["show"], mode in ("exact", "other", "generic", "named"))
+                self.assertEqual(row["filtered"], mode == "exact")
+                self.assertEqual(row["other"], mode == "other")
+                self.assertFalse(row["busy"])
+
     def test_workspace_examples_are_editable_and_require_the_matching_capability(self):
         rows = self.run_script(r"""
  const rows=[];

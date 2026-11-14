@@ -4,13 +4,11 @@ from datetime import datetime, timedelta, timezone
 from email.header import decode_header
 import json
 import re
-import secrets
-from threading import Lock
 import unicodedata
 from urllib.parse import urlencode
 
 from .gmail_authorization import (EMAIL_SCOPE, _GoogleDesktopAuthorization, _GoogleHttpUnauthorized,
-                                  _GoogleLoopback, _json_request)
+                                  _GoogleLoopback, _GmailLabelReviews, _json_request)
 
 METADATA_SCOPE = 'https://www.googleapis.com/auth/gmail.metadata'
 HOST = 'gmail.googleapis.com'
@@ -229,93 +227,31 @@ def _mail_read(self, generation, subject, admitted, purpose, *, clear_label_choi
         self._read_slot.release()
 
 
-class GmailInboxMetadataAuthorization(_GoogleDesktopAuthorization):
+def _sample(get, require_current, label, name=None):
+    identities, page_complete = inbox_page_ids(get(inbox_page_route(label)))
+    headers = []
+    for identity in identities:
+        require_current()
+        try:
+            headers.append(inbox_header(get(inbox_header_route(identity)), identity, label))
+        except (ValueError, OSError):
+            require_current()
+    require_current()
+    headers.sort(key=lambda row: datetime.fromisoformat(row['internal_date']), reverse=True)
+    result = dict(profile=LABEL_PREVIEW if name is not None else 'gmail-inbox-header-preview-v1',
+                  rows=headers, listed_count=len(identities), omitted_count=len(identities)-len(headers),
+                  page_complete=page_complete, usable_complete=page_complete and len(identities)==len(headers),
+                  scope='selected-label-header-preview' if name is not None else 'inbox-header-preview')
+    if name is not None:
+        result['label_name'] = name
+    return check_inbox_preview(result)
+
+
+class GmailInboxMetadataAuthorization(_GmailLabelReviews, _GoogleDesktopAuthorization):
     _scopes = ('openid', EMAIL_SCOPE, METADATA_SCOPE)
     _callback_path = '/gmail-metadata/oauth/callback'
     _allow_expired_reconnect = True
     _label = 'Gmail inbox metadata'
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._read_slot = Lock()
-        self._label_choice = None
-
-    def retire_label_choice(self, review=None):
-        with self._lock:
-            if review is None or (self._label_choice and self._label_choice[5] == review):
-                self._label_choice = None
-
-    def disconnect(self):
-        super().disconnect()
-        self.retire_label_choice()
-
-    def _mail_read(self, generation, subject, admitted, purpose):
-        return _mail_read(self, generation, subject, admitted, purpose,
-                          clear_label_choice=True)
-
-    def list_label_choices(self, *, generation, subject, admitted, review):
-        with self._mail_read(generation, subject, admitted, 'label-discovery') as (get, require_current, account):
-            self.retire_label_choice()
-            labels, limited = _user_labels(get(LABELS + "?fields=labels(id,name,type)"))
-            require_current()
-            ticket = secrets.token_hex(16)
-            view = dict(profile=LABEL_CHOICES, ticket=ticket, names=[name for _, name in labels], limited=limited)
-            while len(json.dumps(view, ensure_ascii=True)) > 7000:
-                view['names'].pop()
-                view['limited'] = True
-            labels = labels[:len(view['names'])]
-            with self._lock:
-                if account is not self._account or generation != self._generation:
-                    raise ValueError('stale label choice')
-                self._label_choice = (subject, generation, ticket, self._clock() + 180, labels, review)
-            return check_label_choices(view)
-
-    def read_inbox_sample(self, *, generation, subject, admitted):
-        with self._mail_read(generation, subject, admitted, 'inbox-header-preview') as (get, require_current, _):
-            self.retire_label_choice()
-            return self._sample(get, require_current, 'INBOX')
-
-    def read_label_sample(self, *, generation, subject, admitted, review, ticket, index):
-        with self._mail_read(generation, subject, admitted, 'selected-label-header-preview') as (get, require_current, _):
-            with self._lock:
-                choice = self._label_choice
-                if (choice is None or choice[0] != subject or choice[1] != generation
-                        or choice[2] != ticket or choice[5] != review or self._clock() >= choice[3]):
-                    raise ValueError('stale label choice')
-                self._label_choice = None
-                if type(index) is not int or not 0 <= index < len(choice[4]):
-                    raise ValueError('label choice index')
-                label, name = choice[4][index]
-            def verify_label():
-                detail = get(f'{LABELS}/{label}?fields=id,name,type')
-                if detail != {'id':label, 'name':name, 'type':'user'}:
-                    raise ValueError('label changed')
-            verify_label()
-            result = self._sample(get, require_current, label, name)
-            verify_label()
-            require_current()
-            return result
-
-    @staticmethod
-    def _sample(get, require_current, label, name=None):
-        identities, page_complete = inbox_page_ids(get(inbox_page_route(label)))
-        headers = []
-        for identity in identities:
-            require_current()
-            try:
-                headers.append(inbox_header(get(inbox_header_route(identity)), identity, label))
-            except (ValueError, OSError):
-                require_current()
-        require_current()
-        headers.sort(key=lambda row: datetime.fromisoformat(row['internal_date']), reverse=True)
-        result = dict(profile=LABEL_PREVIEW if name is not None else 'gmail-inbox-header-preview-v1',
-                      rows=headers, listed_count=len(identities), omitted_count=len(identities)-len(headers),
-                      page_complete=page_complete, usable_complete=page_complete and len(identities)==len(headers),
-                      scope='selected-label-header-preview' if name is not None else 'inbox-header-preview')
-        if name is not None:
-            result['label_name'] = name
-        return check_inbox_preview(result)
-
 
 class GmailInboxMetadataLoopback(_GoogleLoopback):
     _authorization_type = GmailInboxMetadataAuthorization
