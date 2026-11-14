@@ -491,6 +491,22 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row["calls"], [{"workspace_action": "status"}])
         self.assertTrue(row["recovery"])
         self.assertIn("Gmail sending access was not granted", row["status"])
+        self.assertIn("reader@example.test", row["status"])
+
+    def test_workspace_status_does_not_display_an_invalid_account_label(self):
+        row = self.run_script(r"""
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(){
+   return {phase:"connected",generation:3,email:"bad\nlabel@example.test",
+     requested_purposes:["gmail-send"],granted_purposes:["gmail-send"]};
+ }}}},"google-workspace workspace-gmail-send");
+ const transcript=p.get("chat-transcript"),walk=node=>[node,...node.children.flatMap(walk)];
+ p.run("showAccountAccessInChat()");
+ const check=walk(transcript).find(node=>node.textContent==="Check Gmail sending status" && node.listeners.click);
+ await check.listeners.click();
+ process.stdout.write(JSON.stringify(transcript.textContent));
+""")
+        self.assertIn("Gmail sending access granted.", row)
+        self.assertNotIn("label@example.test", row)
 
     def test_missing_workspace_grant_opens_setup_without_requesting_consent(self):
         result = self.run_script(r"""

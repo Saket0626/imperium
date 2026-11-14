@@ -1906,8 +1906,11 @@ async function checkWorkspacePurpose(purpose, label, feedback) {
   if (result?.phase === "connected" && Array.isArray(result.requested_purposes) &&
       result.requested_purposes.includes(purpose) && Array.isArray(result.granted_purposes)) {
     const granted = result.granted_purposes.includes(purpose);
-    feedback.textContent = granted ? label + " access granted." :
-      label + " access was not granted. Disconnect and reconnect Google Workspace to review consent again.";
+    const account = typeof result.email === "string" && result.email.length <= 254 && !/[^!-~]/.test(result.email) &&
+      /^[^@]+@[^@]+$/.test(result.email) ? " for " + result.email : "";
+    feedback.textContent = granted ? label + " access granted" + account + "." :
+      label + " access was not granted" + account +
+      ". Disconnect and reconnect Google Workspace to review consent again.";
     return !granted;
   } else if (["disconnected", "expired", "consent-declined", "awaiting-consent", "exchanging"].includes(result?.phase)) {
     feedback.textContent = "Google Workspace is " + result.phase.replace("-", " ") + ".";

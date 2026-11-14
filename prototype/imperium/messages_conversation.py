@@ -1013,6 +1013,9 @@ class MessagesConversation:
                 return result
             disposition = self._finish(event, "accepted")
             if disposition == "accepted":
+                if self._current_grant() != grant:
+                    self._retire_inbound_grant()
+                    return disposition
                 if prompt_for_date:
                     self._calendar_date_prompt_grant = grant
                 if calendar:

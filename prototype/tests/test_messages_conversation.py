@@ -571,6 +571,39 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.make_worker().receive(event), "duplicate-accepted")
         self.assertEqual(len(self.submissions), 1)
 
+    def test_professor_acknowledgment_does_not_restore_review_after_grant_change(self):
+        event = MessagesEvent(self.route, "grant-replaced", "Email my ACCT professor.")
+        finish = self.worker._finish
+
+        def finish_during_grant_change(*args, **kwargs):
+            disposition = finish(*args, **kwargs)
+            self.grant = "grant-2"
+            return disposition
+
+        with patch.object(self.worker, "_finish", side_effect=finish_during_grant_change):
+            self.assertEqual(self.worker.receive(event), "accepted")
+        self.assertIsNone(self.worker._professor_review)
+        self.assertIsNone(self.worker.claim_pending_professor_review())
+        self.assertEqual(self.make_worker().receive(event), "duplicate-accepted")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_calendar_acknowledgment_does_not_restore_review_after_stop(self):
+        event = MessagesEvent(self.route, "calendar-stopped", "Show my Google Calendar tomorrow")
+        finish = self.worker._finish
+        observer = self.make_worker()
+        self.addCleanup(observer.close)
+
+        def finish_during_stop(*args, **kwargs):
+            disposition = finish(*args, **kwargs)
+            self.assertTrue(observer.pause_route(human_confirmed=True))
+            return disposition
+
+        with patch.object(self.worker, "_finish", side_effect=finish_during_stop):
+            self.assertEqual(self.worker.receive(event), "accepted")
+        self.assertIsNone(self.worker._calendar_request)
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        self.assertEqual(len(self.submissions), 1)
+
     def test_professor_request_preserves_exact_wording_for_one_local_claim(self):
         event = MessagesEvent(self.route, "professor", "Could you email my ACCT professor that I cannot attend?")
         self.assertEqual(self.worker.receive(event), "accepted")
