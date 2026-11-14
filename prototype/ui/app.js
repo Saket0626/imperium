@@ -3676,8 +3676,9 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
 }
 
 function googleCalendarDayIntent(text) {
-  const match = /^(?:(?:show|read|check) (?:my )?google calendar|what(?:['’]s| is) on my google calendar) (?:(?:on|for) )?([0-9]{4}-[0-9]{2}-[0-9]{2}|today|tomorrow)[.!?]?$/i.exec(text.trim()) ||
-    /^show (today|tomorrow) on (?:my )?google calendar[.!?]?$/i.exec(text.trim());
+  const request = text.trim().replace(/^(?:please|(?:can|could|would|will) you(?: please)?)\s+/i, "");
+  const match = /^(?:(?:show|read|check) (?:my )?google calendar|what(?:['’]s| is) on my google calendar) (?:(?:on|for) )?([0-9]{4}-[0-9]{2}-[0-9]{2}|today|tomorrow)[.!?]?$/i.exec(request) ||
+    /^show (today|tomorrow) on (?:my )?google calendar[.!?]?$/i.exec(request);
   return match?.[1] ?? null;
 }
 

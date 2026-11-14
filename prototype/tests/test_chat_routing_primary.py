@@ -2411,7 +2411,7 @@ class RoutingBoundaryTests(unittest.TestCase):
      return {...message,phase:"disconnected"};
    }}}},"google-calendar");
    const day=p.run('resolveGoogleCalendarDay("tomorrow")');
-   p.get("chat-text").value="Show my Google Calendar tomorrow";
+   p.get("chat-text").value="Could you please show my Google Calendar tomorrow?";
    await p.run("sendChat({preventDefault(){}})");
    const transcript=p.get("chat-transcript");
    const walk=n=>[n,...n.children.flatMap(walk)];
