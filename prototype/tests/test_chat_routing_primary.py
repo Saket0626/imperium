@@ -15,6 +15,10 @@ class RoutingBoundaryTests(unittest.TestCase):
             "if(s.includes('imperium-setup-accounts'))",
             "if(s.includes('imperium-canvas-instructor'))return {content:setupAccounts.includes('canvas-instructor-test')?'available':''};if(s.includes('imperium-discord-signed-installation'))return {content:setupAccounts.includes('discord-signed-test')?'available':''};if(s.includes('imperium-discord-oauth'))return {content:setupAccounts.includes('discord-test')?'available':''};if(s.includes('imperium-browser-text') && setupAccounts.includes('browser-test'))return {content:'available'};if(s.includes('imperium-setup-accounts'))",
         )
+        prefix = prefix.replace(
+            'setTimeout(f){timers.push(f);}',
+            'setTimeout(f){timers.push(f);return f;},clearTimeout(f){const i=timers.indexOf(f);if(i>=0)timers.splice(i,1);}',
+        )
         script=prefix+'\n(async()=>{'+scenario+"\n})().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});"
         result=subprocess.run(['node','-e',script,str(Path(__file__).resolve().parents[1]/'ui/app.js')],capture_output=True,text=True,timeout=10)
         self.assertEqual(result.returncode,0,result.stderr);self.assertTrue(result.stdout)
@@ -35,6 +39,91 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row['calls'], [{'course_clue': 'ACCT'}])
         self.assertIn('Only one Canvas course page was checked', row['text'])
         self.assertIn('No matching course appeared', row['text'])
+
+    def test_canvas_connection_options_expire_after_account_setup_changes(self):
+        row = self.run_script(r"""
+ const p=await boot();
+ const pending=deferred(), started=deferred();
+ const options={status:"canvas-connection-options",profile:"native-canvas-connection-options-v1",
+   canvas_origin:"https://school.example.test",browser_reader:"configured",api_connection:"publisher-configured"};
+ const say=()=>{
+   p.get("chat-text").value="Connect Canvas";
+   return p.run("sendChat({preventDefault(){}})");
+ };
+ const change=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ };
+ const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+ const count=()=>transcript.children.filter(n=>n.textContent.includes("Configured Canvas site:")).length;
+ const button=()=>walk(transcript).findLast(n=>n._text==="Review selected-page permissions" && n.listeners.click);
+ p.handlers["canvas-connection-options"]=()=>options;
+ await say();
+ const old=button();
+ await change();
+ await old.listeners.click();
+ const before=p.calls.filter(q=>q.cmd==="browser-read-status").length;
+ p.handlers["canvas-connection-options"]=()=>{started.resolve();return pending.promise;};
+ const opening=say();
+ await started.promise;
+ await change();
+ pending.resolve(options);
+ await opening;
+ const late=count();
+ p.handlers["canvas-connection-options"]=()=>options;
+ await say();
+ await button().listeners.click();
+ process.stdout.write(JSON.stringify({late,fresh:count(),before,
+   statusReads:p.calls.filter(q=>q.cmd==="browser-read-status").length}));
+""")
+        self.assertEqual(row, {'late': 1, 'fresh': 2, 'before': 0, 'statusReads': 1})
+
+    def test_canvas_permission_review_cannot_issue_from_previous_setup(self):
+        row = self.run_script(r"""
+ const p=await boot();
+ const origin="https://school.example.test";
+ const options={status:"canvas-connection-options",profile:"native-canvas-connection-options-v1",
+   canvas_origin:origin,browser_reader:"configured",api_connection:"publisher-configured"};
+ const status={status:"browser-read-consent",origin,scope:"selected-browser-text",phase:"disabled",
+   generation:3,remaining_seconds:0,authority:"local-consent-only"};
+ const pending=deferred(), started=deferred();
+ const walk=n=>[n,...n.children.flatMap(walk)], transcript=p.get("chat-transcript");
+ const button=label=>walk(transcript).findLast(n=>n._text===label && n.listeners.click);
+ const change=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ };
+ const openOptions=()=>{
+   p.get("chat-text").value="Connect Canvas";
+   return p.run("sendChat({preventDefault(){}})");
+ };
+ p.handlers["canvas-connection-options"]=()=>options;
+ p.handlers["browser-read-issue"]=()=>({...status,phase:"active",generation:4,remaining_seconds:300});
+ p.handlers["browser-read-status"]=()=>status;
+ await openOptions();
+ await button("Review selected-page permissions").listeners.click();
+ const old=button("Enable for 5 minutes");
+ await change();
+ await old.listeners.click();
+ const writes=()=>p.calls.filter(q=>q.cmd==="browser-read-issue").length;
+ const staleWrites=writes();
+ const displayed=()=>transcript.children.filter(n=>n.textContent.includes("Configured site: "+origin)).length;
+ const initial=displayed();
+ p.handlers["browser-read-status"]=()=>{started.resolve();return pending.promise;};
+ await openOptions();
+ const check=button("Review selected-page permissions").listeners.click();
+ await started.promise;
+ await change();
+ pending.resolve(status);
+ await check;
+ const late=displayed();
+ p.handlers["browser-read-status"]=()=>status;
+ await openOptions();
+ await button("Review selected-page permissions").listeners.click();
+ await button("Enable for 5 minutes").listeners.click();
+ process.stdout.write(JSON.stringify({staleWrites,initial,late,finalWrites:writes(),busy:p.run("chatBusy")}));
+""")
+        self.assertEqual(row, {'staleWrites': 0, 'initial': 1, 'late': 1, 'finalWrites': 1, 'busy': False})
 
     def test_polite_professor_cancel_clears_pending_course_without_provider_read(self):
         row = self.run_script(r"""
@@ -2814,6 +2903,31 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row['after'], 1)
         self.assertFalse(row['busy'])
         self.assertEqual(row['calls'], ['model-status'] + ['local-day-briefing'] * 4)
+
+    def test_planning_source_coverage_retires_pending_result_on_setup_change(self):
+        row = self.run_script(r"""
+ const p=await boot();
+ const pending=deferred(), started=deferred();
+ const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Empty plan",effects:[],
+   data:{coverage:"no reviewed rows selected",effects:[]}};
+ p.handlers["reviewed-day-plan"]=()=>{started.resolve();return pending.promise;};
+ const say=()=>{p.get("chat-text").value="Show reviewed planning coverage";return p.run("sendChat({preventDefault(){}})");};
+ const count=()=>p.get("chat-transcript").children.filter(n=>n.textContent.startsWith("Reviewed planning coverage")).length;
+ const opening=say();
+ await started.promise;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ pending.resolve(plan);
+ await opening;
+ const stale=count();
+ p.handlers["reviewed-day-plan"]=()=>plan;
+ await say();
+ process.stdout.write(JSON.stringify({stale,fresh:count(),busy:p.run("chatBusy"),calls:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertEqual(row, {
+            'stale': 0, 'fresh': 1, 'busy': False,
+            'calls': ['model-status', 'reviewed-day-plan', 'reviewed-day-plan'],
+        })
 
     def test_planning_search_and_queue_expire_on_account_setup_change(self):
         rows = self.run_script(r"""

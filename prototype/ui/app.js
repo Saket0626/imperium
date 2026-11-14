@@ -1850,6 +1850,7 @@ if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 function showAccountSetup() {
   accountSetupGeneration++;
   clearAccountAccessStatus?.();
+  if (browserConsentView?.canvasConnectionOptions) clearBrowserConsentView();
   retireCanvasBriefingReminders();
   for (const purpose of ["canvas", "gmail"]) {
     const field = document.querySelector("#setup-" + purpose + "-feedback");
@@ -2229,6 +2230,7 @@ function showChatHelp() {
 function closeAccountSetup() {
   accountSetupGeneration++;
   clearAccountAccessStatus?.();
+  if (browserConsentView?.canvasConnectionOptions) clearBrowserConsentView();
   retireCanvasBriefingReminders();
   accountSetup.hidden = true;
   const leadFeedback = document.querySelector("#setup-lead-review-feedback");
@@ -11844,11 +11846,13 @@ function offerPlanningReviewQueue(item, current, ticket) {
 
 async function readReviewedPlanningCoverage(current,ticket,date=null) {
   const generation=modelTicket;
+  const setupGeneration = accountSetupGeneration;
+  const currentView = () => current() && setupGeneration === accountSetupGeneration;
   chatBusy=true;
   updateCompanionControls();
   try {
     const response=await request(date ? {cmd:"reviewed-plan-on-date",...date} : {cmd:"reviewed-day-plan"});
-    if (!current()) return;
+    if (!currentView()) return;
     const reviewed=currentReviewedPlanningList(response,date);
     if (!reviewed || (date && !standardReviewedDateScope(reviewed.data,date))) {
       addNote("Reviewed planning source coverage is unavailable for this window.");
@@ -11872,7 +11876,7 @@ async function readReviewedPlanningCoverage(current,ticket,date=null) {
     scope.textContent="Counts reflect current reviewed local inputs for this window. They don’t indicate account connection or inbox coverage.";
     card.append(list,scope);
   } catch {
-    if (current()) addNote("Reviewed planning source coverage could not be checked.");
+    if (currentView()) addNote("Reviewed planning source coverage could not be checked.");
   } finally {
     if (ticket===chatTicket && generation===modelTicket) {
       chatBusy=false;
@@ -15131,9 +15135,13 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
   clearBrowserConsentView();
   clearBrowserSelectionView();
   const ticket = ++chatTicket; chatBusy = true; updateCompanionControls();
+  const setupGeneration = accountSetupGeneration;
+  const canvasConnectionOptions = expectedOrigin !== null;
+  const current = () => ticket === chatTicket &&
+    (!canvasConnectionOptions || setupGeneration === accountSetupGeneration);
   try {
     const value = await request({cmd:revoke ? "browser-read-revoke" : "browser-read-status"});
-    if (ticket !== chatTicket) return;
+    if (!current()) return;
     if (!validBrowserConsent(value) || (expectedOrigin !== null && value.origin !== expectedOrigin)) { addNote("Browser text permission is unavailable for the requested site. No permission was enabled by this request."); return; }
     if (revoke) { addNote("Browser text preview permission revoked. Pending text was discarded; sources you already saved remain available until you forget them."); return; }
     const item = addEntry("chat-model", "VANCE", "Selected browser text",
@@ -15192,7 +15200,7 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
       }
       readinessTimer = setTimeout(() => checkReadiness(version, observed), 3000);
     };
-    const view = {retire() {
+    const view = {canvasConnectionOptions, retire() {
       stopReadiness();
       if (expiry !== null) clearTimeout(expiry);
       expiry = null;
@@ -15278,7 +15286,7 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
     });
     item.append(source,scope,state,use,cancel,readiness,review);
   } catch (_) {
-    if (ticket === chatTicket) addNote("Browser text permission could not be read. No automatic retry was made.");
+    if (current()) addNote("Browser text permission could not be read. No automatic retry was made.");
   } finally {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }
@@ -15686,7 +15694,9 @@ function validCanvasConnectionOptions(v) {
 async function showCanvasConnectionOptions() {
   clearBrowserSelectionView();
   const ticket=++chatTicket,modelGeneration=modelTicket,files=attachmentTicket,view=contactViewGeneration;
-  const current=()=>ticket===chatTicket && modelGeneration===modelTicket && files===attachmentTicket && view===contactViewGeneration;
+  const setupGeneration = accountSetupGeneration;
+  const current=()=>ticket===chatTicket && modelGeneration===modelTicket && files===attachmentTicket &&
+    view===contactViewGeneration && setupGeneration===accountSetupGeneration;
   chatBusy=true;updateCompanionControls();
   try {
     const v=await request({cmd:"canvas-connection-options"});
