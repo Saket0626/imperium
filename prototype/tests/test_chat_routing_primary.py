@@ -2840,6 +2840,29 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['calls'], row['before'] + [review] + after)
                 self.assertEqual('No eligible events were returned.' in row['text'], state == 'current')
 
+    def test_account_setup_supersedes_pending_messages_calendar_read_lookup(self):
+        reads = self.run_script(r"""
+ const lookup=deferred(), reads=[];
+ const exact={status:"review-available",day:null,token:"a".repeat(32)};
+ let checks=0;
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   if(request.messages_route==="calendar-review") return checks++ ? lookup.promise : exact;
+   reads.push(request);
+   return {profile:"calendar-primary-window-v1",calendar_zone:"UTC",candidates:[],usable_complete:true};
+ }}}},"google-calendar messages-calendar");
+ await p.get("skip-account-setup").listeners.click();
+ await p.get("chat-messages-calendar").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const read=walk(p.get("chat-transcript")).find(n=>n.textContent==="Review Calendar read" && n.listeners.click);
+ const pending=read.listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ lookup.resolve(exact);
+ await pending;
+ process.stdout.write(JSON.stringify(reads));
+""")
+        self.assertEqual(reads, [])
+
     def test_account_setup_supersedes_pending_messages_calendar_card_open(self):
         count = self.run_script(r"""
  const lookup=deferred();

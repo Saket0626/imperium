@@ -9254,7 +9254,7 @@ let messagesCalendarReadRevision = 0;
 function wireMessagesCalendarRead(button, bridge, token, day, current, isOpen = current) {
   button.addEventListener("click", async () => {
     if (chatBusy || button.disabled || !current()) return;
-    const calendarRevision = googleCalendarRevision;
+    const calendarRevision = googleCalendarRevision, setupGeneration = accountSetupGeneration;
     const lookupRevision = ++messagesCalendarReadRevision;
     button.disabled = true;
     let pending;
@@ -9264,7 +9264,7 @@ function wireMessagesCalendarRead(button, bridge, token, day, current, isOpen = 
       // A temporary bridge failure leaves the same review available for retry.
     }
     if (!current() || calendarRevision !== googleCalendarRevision ||
-        lookupRevision !== messagesCalendarReadRevision) return;
+        lookupRevision !== messagesCalendarReadRevision || setupGeneration !== accountSetupGeneration) return;
     const available = validMessagesCalendarRequest(pending);
     if (pending?.status === "unavailable" || (available && (pending.token !== token || pending.day !== day))) {
       addNote("The Messages Calendar request changed. Review the current request again.");
