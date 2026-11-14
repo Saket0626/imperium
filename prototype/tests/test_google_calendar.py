@@ -1194,6 +1194,29 @@ class GoogleCalendarTests(unittest.TestCase):
                          ('disconnected', generation+1, None))
         self.assertEqual(self.channel.request('gmail-status')['phase'], 'unconfigured')
 
+    def test_calendar_read_refuses_if_messages_request_changes_during_projection(self):
+        worker, _, _, _, read = self.messages_calendar_fixture()
+        del self.payload['nextPageToken']
+        self.assertEqual(worker.receive('start'), 'accepted')
+        token = worker.pending_calendar_request()['token']
+        from unittest.mock import patch
+        from imperium.google_calendar import reviewed_busy_intervals
+
+        corrections = []
+
+        def change_request(result):
+            if not corrections:
+                corrections.append(worker.receive('correct'))
+            return reviewed_busy_intervals(result)
+
+        with patch('imperium.google_calendar.reviewed_busy_intervals', side_effect=change_request):
+            with self.assertRaises(CanvasControlFault):
+                read(token)
+        self.assertEqual(corrections, ['accepted'])
+        self.assertEqual(worker.pending_calendar_request()['day'], '2030-03-11')
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('messages-calendar-draft', token=token)
+
     def test_disconnect_during_provider_read_refuses_to_publish(self):
         generation = self.consent()
         entered, release = Event(), Event()

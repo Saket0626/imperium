@@ -3855,7 +3855,14 @@ class CanvasAuthControlService:
                                 (start, end), messages_token)
                             result['calendar_receipt'] = receipt
                     self._record_messages_calendar_candidate(request, status, result, intervals, authorization)
-                    self._reply(request, result)
+                    if (not self._messages_calendar_current(messages_token, request)
+                            or authorization.status() != status):
+                        with self._lock:
+                            if self._calendar_plan_request == request['id']:
+                                self._calendar_plan_review = self._messages_calendar_candidate = None
+                        self._reply(request, reason='operation-refused')
+                    else:
+                        self._reply(request, result)
         except Exception:
             self.close()
 
