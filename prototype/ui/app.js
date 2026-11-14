@@ -9365,10 +9365,13 @@ async function reviewMessagesProfessorRequest() {
   }
   const ticket = chatTicket;
   const revision = composerRevision;
+  const setupGeneration = accountSetupGeneration;
+  const current = () => ticket === chatTicket && revision === composerRevision &&
+    setupGeneration === accountSetupGeneration && !chatBusy;
   messagesProfessorButton.disabled = true;
   try {
     const result = await canvasAssignmentBridge().postMessage({messages_professor: "claim"});
-    if (ticket !== chatTicket || revision !== composerRevision || chatBusy) {
+    if (!current()) {
       if (result?.profile === "messages-professor-review-v1" && /^[a-f0-9]{32}$/.test(result.messages_origin)) {
         await canvasAssignmentBridge().postMessage({
           messages_professor: "release", messages_origin: result.messages_origin,
@@ -9390,7 +9393,7 @@ async function reviewMessagesProfessorRequest() {
       await canvasAssignmentBridge().postMessage({
         messages_professor: "release", messages_origin: result.messages_origin,
       });
-      if (ticket === chatTicket && revision === composerRevision) {
+      if (current()) {
         const wording = intent?.invalidWording ?
           ' Try “Email my accounting professor with subject "Office hours" and message "Could we meet Tuesday?"”. ' +
           "Keep the subject within 120 UTF-8 bytes and the message within 512 UTF-8 bytes." : "";
@@ -9401,7 +9404,7 @@ async function reviewMessagesProfessorRequest() {
     addEntry("chat-user", "Apple Messages", result.text, "");
     await startProfessorEmailRequest(result.text, intent, {messagesOrigin: result.messages_origin});
   } catch {
-    if (ticket === chatTicket) addNote("The Apple Messages request could not be reviewed.");
+    if (current()) addNote("The Apple Messages request could not be reviewed.");
   } finally {
     messagesProfessorButton.disabled = false;
   }

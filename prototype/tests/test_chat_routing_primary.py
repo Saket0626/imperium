@@ -2601,6 +2601,27 @@ class RoutingBoundaryTests(unittest.TestCase):
                 if row["interrupted"]:
                     self.assertEqual(row["value"], "Keep my new draft")
 
+    def test_messages_claim_is_released_when_setup_changes_during_handoff(self):
+        result = self.run_script(r"""
+ const calls=[], claim=deferred(), token="a".repeat(32);
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   return request.messages_professor==="claim" ? claim.promise : {released:true};
+ }}}},"canvas messages-professor");
+ const pending=p.get("chat-messages-professor").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ claim.resolve({profile:"messages-professor-review-v1",messages_origin:token,text:"Email my professor."});
+ await pending;
+ process.stdout.write(JSON.stringify({calls,text:p.get("chat-transcript").textContent}));
+""")
+        self.assertEqual(result['calls'], [
+            {'messages_professor': 'claim'},
+            {'messages_professor': 'release', 'messages_origin': 'a' * 32},
+        ])
+        self.assertNotIn('Email my professor.', result['text'])
+
+
     def test_messages_claim_is_released_when_composer_changes_during_handoff(self):
         result = self.run_script(r"""
  const calls=[], claim=deferred(), token="a".repeat(32);
