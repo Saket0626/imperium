@@ -1211,6 +1211,25 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertEqual(result, {'calls': ['status', 'disconnect', 'connect', 'status'], 'pending': True, 'restored': True})
 
+    def test_workspace_canceled_account_review_does_not_restore_stale_preview(self):
+        row = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.workspace_action);
+   if(request.workspace_action==="disconnect")
+     return {profile:"canvas-connection-message-v1",message:"Workspace review canceled."};
+   return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace workspace-gmail-inbox");
+ const preview=p.get("setup-workspace-preview-inbox");
+ await p.get("setup-workspace-status").listeners.click();
+ await p.get("setup-workspace-disconnect").listeners.click();
+ const blocked=preview.disabled;
+ await preview.listeners.click();
+ await p.get("setup-workspace-status").listeners.click();
+ process.stdout.write(JSON.stringify({calls,blocked,restored:!preview.disabled}));
+""")
+        self.assertEqual(row, {"calls": ["status", "disconnect", "status"], "blocked": True, "restored": True})
+
     def test_workspace_canceled_disconnect_keeps_pending_browser_return(self):
         result = self.run_script(r"""
  const calls=[];
@@ -1663,6 +1682,27 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['reopened'], '')
         self.assertEqual(result['callsBeforeCheck'], 1)
         self.assertEqual(result['latest'], 'Messages status is unavailable.')
+
+    def test_uncertain_messages_submission_guides_recovery_without_dispatch(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const delivery of ["unconfirmed","delivered","undelivered"]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     return {phase:"enabled",latest_reply:{submission:"outcome-unknown",delivery}};
+   }}}},"messages-route");
+   await p.get("setup-messages-status").listeners.click();
+   rows.push({calls,delivery,status:p.get("setup-messages-feedback").textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(delivery=row["delivery"]):
+                self.assertEqual(row["calls"], [{"messages_route": "status"}])
+                self.assertIn("Submission of the latest reply is uncertain.", row["status"])
+                self.assertEqual("Check the Messages conversation before retrying." in row["status"],
+                                 row["delivery"] == "unconfirmed")
 
     def test_messages_permissions_are_configured_and_use_separate_native_actions(self):
         result = self.run_script(r"""

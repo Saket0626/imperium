@@ -1359,7 +1359,7 @@ if (canSetUpWorkspace) {
     const purpose = readPurposes.get(actions[index]);
     const reviewedAccount = purpose ? reviewedGrants?.email : null;
     const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
-    if (actions[index] === "status") reviewedGrants = {generation, purposes: []};
+    if (!purpose) reviewedGrants = {generation, purposes: []};
     workspaceBusy = true;
     refreshWorkspaceButtons();
     feedback.textContent = "";
@@ -1736,6 +1736,8 @@ if (messagesRouteSetup) {
             unconfirmed: " Delivery is unconfirmed.",
           };
           feedback.textContent += deliveryText[delivery] || "";
+          if (submission === "outcome-unknown" && delivery === "unconfirmed")
+            feedback.textContent += " " + messagesReplyUncertainNextStep;
         }
         if (result?.phase === "enabled" && result?.latest_calendar_reply) {
           const {submission, delivery} = result.latest_calendar_reply;
@@ -1743,7 +1745,7 @@ if (messagesRouteSetup) {
           else if (delivery === "undelivered") feedback.textContent += " Delivery failed for the latest Calendar reply.";
           else if (submission === "accepted") feedback.textContent += " The latest Calendar reply was accepted. Delivery is unconfirmed.";
           else if (submission === "refused") feedback.textContent += " The latest Calendar reply was not submitted. " + calendarReplyRefusedNextStep;
-          else if (submission === "outcome-unknown") feedback.textContent += " Submission of the latest Calendar reply is uncertain. " + calendarReplyUncertainNextStep;
+          else if (submission === "outcome-unknown") feedback.textContent += " Submission of the latest Calendar reply is uncertain. " + messagesReplyUncertainNextStep;
         }
       } catch {
         if (current()) feedback.textContent = "Messages status is unavailable.";
@@ -3643,7 +3645,7 @@ function resolveGoogleCalendarDay(value) {
 }
 
 const calendarReplyRefusedNextStep = "Check your iMessage connection, then request a new Calendar review in Apple Messages.";
-const calendarReplyUncertainNextStep = "Check the Messages conversation before retrying.";
+const messagesReplyUncertainNextStep = "Check the Messages conversation before retrying.";
 
 async function googleCalendarFromChat(action, status = null, day = null, isOpen = () => true, resumeDay = null, messagesToken = null) {
   const bridge = canvasAssignmentBridge();
@@ -3742,7 +3744,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         review.textContent = "Review reply in Apple Messages";
         const current = () => ticket === chatTicket && revision === googleCalendarRevision && isOpen();
         const messagesCalendarRefused = "This Calendar reply was not submitted. " + calendarReplyRefusedNextStep;
-        const messagesCalendarOutcomeUnknown = "Calendar reply outcome is uncertain. " + calendarReplyUncertainNextStep;
+        const messagesCalendarOutcomeUnknown = "Calendar reply outcome is uncertain. " + messagesReplyUncertainNextStep;
         const outcome = document.createElement("button");
         outcome.type = "button";
         outcome.textContent = "Check this Calendar reply";
