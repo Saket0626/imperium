@@ -394,8 +394,10 @@ const goalActions = {
   cancelled: [],
 };
 let goalRequestPending = false;
+let goalViewGeneration = 0;
 
 function clearTrackedGoals() {
+  goalViewGeneration += 1;
   trackedGoals.open = false;
   trackedGoalRows.replaceChildren();
   trackedGoalTitle.value = trackedGoalCriteria.value = trackedGoalDate.value = "";
@@ -549,13 +551,15 @@ function goalNextAction(goal, outstanding) {
 async function loadTrackedGoals(command = {cmd: "tracked-goals-list"}) {
   if (goalRequestPending || !trackedGoals.open || !workspaceTools.open) return;
   goalRequestPending = true;
+  const generation = ++goalViewGeneration;
+  const isCurrentView = () => generation === goalViewGeneration && trackedGoals.open && workspaceTools.open;
   const editing = command.cmd !== "tracked-goals-list";
   trackedGoalAdd.disabled = trackedGoalRefresh.disabled = trackedGoalTitle.disabled = trackedGoalCriteria.disabled = trackedGoalDate.disabled = true;
   trackedGoalRows.replaceChildren();
   trackedGoalStatus.textContent = editing ? "Saving goal." : "Loading goals.";
   try {
     const result = await request(command);
-    if (!trackedGoals.open || !workspaceTools.open) return;
+    if (!isCurrentView()) return;
     if (result?.status !== "tracked-goals" || typeof result.epoch !== "string" ||
         !Array.isArray(result.goals) || result.goals.length > 50) {
       if (result?.reason === "tracked-goal-dependency-invalid") {
@@ -613,6 +617,7 @@ async function loadTrackedGoals(command = {cmd: "tracked-goals-list"}) {
         save.textContent = "Save goal details";
         save.setAttribute("aria-label", "Save goal details: " + goal.title);
         save.addEventListener("click", () => {
+          if (!isCurrentView()) return;
           const criteria = criteriaInput.value.trim();
           if (!validGoalCriteria(criteria) || !dateInput.reportValidity()) return;
           return loadTrackedGoals({cmd: "tracked-goal-details", ...selection, criteria, target_date: dateInput.value});
@@ -624,6 +629,7 @@ async function loadTrackedGoals(command = {cmd: "tracked-goals-list"}) {
         item.append(criteria);
       }
       const detailsSaved = () => {
+        if (!isCurrentView()) return false;
         if (criteriaInput.value === savedCriteria && dateInput.value === savedDate && dateInput.reportValidity()) return true;
         trackedGoalStatus.textContent = "Save or revert the goal details before changing its status.";
         return false;
@@ -655,13 +661,17 @@ async function loadTrackedGoals(command = {cmd: "tracked-goals-list"}) {
       ? (editing ? "Goal saved." : "")
       : "No tracked goals.";
   } catch {
-    trackedGoalRows.replaceChildren();
-    if (trackedGoals.open && workspaceTools.open) {
+    if (isCurrentView()) {
+      trackedGoalRows.replaceChildren();
       trackedGoalStatus.textContent = "Goals could not be confirmed. Refresh to check the current state.";
     }
   } finally {
     goalRequestPending = false;
     trackedGoalAdd.disabled = trackedGoalRefresh.disabled = trackedGoalTitle.disabled = trackedGoalCriteria.disabled = trackedGoalDate.disabled = false;
+    if (generation !== goalViewGeneration && trackedGoals.open && workspaceTools.open) {
+      // A write may have committed while the view was closed. Read the current state.
+      await loadTrackedGoals();
+    }
   }
 }
 
@@ -6200,6 +6210,21 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
           return;
         }
         for (const choice of choices) choice.disabled = true;
+        const canRetrySyllabus = !smsOrigin && !outcomeOnly && !navigationOnly && !assignmentLookup && !instructorOnly;
+        const reportReadFailure = message => {
+          if (!canRetrySyllabus) return reportSourceGap(message);
+          const failure = addEntry("chat-note", "Status", message, "");
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.textContent = "Find Canvas courses again";
+          localSourceAction(retry, async () => {
+            if (setupChanged()) { await releaseStaleLookup(); return; }
+            retireProfessorLookup();
+            await findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, showRequest:false});
+          }, () => ticket === chatTicket && pendingProfessorLookup === lookup && !chatBusy);
+          rememberProfessorControl(ticket, retry);
+          failure.append(retry);
+        };
         lookup.busy = true;
         chatBusy = true;
         updateCompanionControls();
@@ -6293,12 +6318,12 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
           if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
           if (syllabus?.profile !== "canvas-discover-syllabus-v1" || syllabus.origin !== result.origin ||
               syllabus.course_id !== row.course_id || !Array.isArray(syllabus.contacts)) {
-            reportSourceGap("The syllabus read was unavailable or canceled.");
+            reportReadFailure("The syllabus read was unavailable or canceled.");
             return;
           }
           showProfessorSyllabus(syllabus, bridge, ticket, {wording,draftOnly,topic});
         } catch {
-          if (current()) reportSourceGap(navigationOnly ? "The course opening could not be confirmed." :
+          if (current()) reportReadFailure(navigationOnly ? "The course opening could not be confirmed." :
             assignmentLookup ? "The assignment list was unavailable." : "The syllabus read was unavailable.");
         } finally {
           await releaseStaleLookup();

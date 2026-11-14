@@ -132,6 +132,50 @@ class ChatStartupTests(unittest.TestCase):
         result = subprocess.run(["node", "-e", driver, str(script)], capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_reopened_goals_refresh_after_retired_read_and_write(self):
+        driver = _DRIVER.split("(async()=>{")[0] + r"""
+(async()=>{
+ const assert=require("node:assert/strict");
+ for (const cmd of ["tracked-goals-list", "tracked-goal-create"]) {
+   const p=await boot(), tools=p.get("workspace-tools"), goals=p.get("tracked-goals");
+   const rows=p.get("tracked-goal-rows"), old=deferred(), current=deferred();
+   const listing="tracked-goals-list";
+   const result=title=>({status:"tracked-goals",epoch:"local",
+     goals:[{id:"one",title,state:"active",revision:1}]});
+   p.handlers[cmd]=()=>old.promise;
+   tools.open=goals.open=true;
+   const retiring=p.run(`loadTrackedGoals({cmd:"${cmd}"})`);
+   await flush();
+   tools.open=false;
+   await tools.listeners.toggle();
+   p.handlers[listing]=()=>current.promise;
+   tools.open=true;
+   await tools.listeners.toggle();
+   goals.open=true;
+   await goals.listeners.toggle();
+   assert.equal(p.calls.filter(q=>q.cmd===cmd).length,1);
+   old.resolve(result("Retired response"));
+   await flush();
+   assert.equal(rows.textContent,"");
+   assert.equal(p.calls.filter(q=>q.cmd===listing).length,cmd===listing?2:1);
+   assert.equal(p.get("tracked-goal-refresh").disabled,true);
+   current.resolve(result("Current response"));
+   await retiring;
+   await flush();
+   assert.match(rows.textContent,/Current response/);
+   const walk=node=>[node,...node.children.flatMap(walk)];
+   const oldPause=walk(rows).find(node=>node.textContent==="Pause" && node.listeners.click);
+   await p.get("tracked-goal-refresh").listeners.click();
+   await oldPause.listeners.click();
+   assert.equal(p.calls.filter(q=>q.cmd==="tracked-goal-transition").length,0);
+   assert.equal(p.get("tracked-goal-refresh").disabled,false);
+ }
+})().catch(error=>{process.stderr.write(error.stack);process.exitCode=1;});
+"""
+        script = Path(__file__).resolve().parents[1] / "ui/app.js"
+        result = subprocess.run(["node", "-e", driver, str(script)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_goal_next_action_tracks_current_prerequisites_and_milestones(self):
         driver = _DRIVER.split("(async()=>{")[0] + r"""
 (async()=>{
@@ -402,6 +446,67 @@ class ChatStartupTests(unittest.TestCase):
  assert.deepEqual(JSON.parse(JSON.stringify(drafts)),[{draft_ticket:"c".repeat(32),teacher_index:0,
    message_subject:"Attendance follow-up",message_body:"Please let me know what I missed."}]);
  assert.ok(p.calls.every(q=>q.cmd==="model-status"));
+})().catch(error=>{process.stderr.write(error.stack);process.exitCode=1;});
+"""
+        script = Path(__file__).resolve().parents[1] / "ui/app.js"
+        result = subprocess.run(["node", "-e", driver, str(script)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_professor_syllabus_failure_allows_an_explicit_fresh_read(self):
+        driver = _DRIVER.split("(async()=>{")[0] + r"""
+(async()=>{
+ const assert=require("node:assert/strict"), origin="https://school.example.test";
+ for (const mode of ["canceled","failed","setup"]) {
+   const requests=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage:async request=>{
+     requests.push(request);
+     if(request.course_clue)return {profile:"canvas-discover-courses-v1",origin,
+       course_clue:request.course_clue,coverage_complete:false,
+       matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
+     if(request.syllabus_course_id) {
+       const discoveries=requests.filter(q=>q.course_clue).length;
+       const reads=requests.filter(q=>q.syllabus_course_id).length;
+       assert.equal(discoveries,reads,"Native syllabus read needs a fresh course choice");
+       if(reads===1) {
+         if(mode==="failed")throw Error("Synthetic reader unavailable");
+         return null;
+       }
+       return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[],
+         resource_sha256:"a".repeat(64),draft_ticket:"b".repeat(32),
+         teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+     }
+     return null;
+   }}}},"canvas");
+   const chat=p.get("chat-transcript"), walk=node=>[node,...node.children.flatMap(walk)];
+   const course=()=>walk(chat).find(node=>node.textContent==="ACCT · Accounting" && node.listeners.click);
+   const read=()=>requests.filter(q=>q.syllabus_course_id).length;
+   p.get("chat-text").value="Email my ACCT professor that I missed class";
+   await p.run("sendChat({preventDefault(){}})");
+   await course().listeners.click();
+   const retry=walk(chat).find(node=>node.textContent==="Find Canvas courses again" && node.listeners.click);
+   assert.ok(retry);
+   assert.equal(course().disabled,true);
+   assert.equal(read(),1);
+   if(mode==="setup") {
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+     await retry.listeners.click();
+     assert.equal(read(),1);
+     assert.equal(requests.filter(q=>q.course_clue).length,1);
+     assert.match(chat.textContent,/Start a fresh Canvas lookup/);
+     continue;
+   }
+   await Promise.all([retry.listeners.click(),retry.listeners.click()]);
+   assert.equal(read(),1);
+   assert.equal(requests.filter(q=>q.course_clue).length,2);
+   assert.equal(retry.disabled,true);
+   await walk(chat).findLast(node=>node.textContent==="ACCT · Accounting" && node.listeners.click).listeners.click();
+   const teacher=walk(chat).find(node=>node.textContent==="Draft to Instructor <teacher@example.test> · Section 3");
+   await teacher.listeners.click();
+   assert.equal(read(),2);
+   assert.ok(walk(chat).some(node=>node.value==="I missed class"));
+   assert.ok(requests.every(q=>!q.send && !q.approve && !q.draft_ticket));
+ }
 })().catch(error=>{process.stderr.write(error.stack);process.exitCode=1;});
 """
         script = Path(__file__).resolve().parents[1] / "ui/app.js"
