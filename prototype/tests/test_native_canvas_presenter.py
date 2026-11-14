@@ -230,11 +230,13 @@ int main(int argc,const char **argv){@autoreleasepool{
         reply.reply = ^(id result){published = result;};
         p.canvasConnectReply = reply;
         BOOL workspace = [v[@"workspaceCalendar"] boolValue];
+        BOOL workspacePlan = [v[@"workspacePlan"] boolValue];
         p.canvasOperation = workspace ? @"workspace-calendar-read" : @"calendar-read-primary";
         NSMutableDictionary *window=[@{@"start":@"2030-03-10T06:00:00Z", @"end":@"2030-03-11T06:00:00Z"} mutableCopy];
         if ([v[@"datedCalendar"] boolValue]) [window addEntriesFromDictionary:
             @{@"requested_day":@"2030-03-10",@"day_zone":@"America/Chicago"}];
         if (workspace) {
+            p.workspaceAction = workspacePlan ? @"read-calendar-day-for-plan" : @"read-calendar-day";
             p.workspaceCalendarWindow = window;
             p.workspaceGeneration = @3;
             p.workspaceReadEmail = @"calendar@example.test";
@@ -245,8 +247,13 @@ int main(int argc,const char **argv){@autoreleasepool{
         }
         [p receiveCanvas:v[@"googleCalendarRead"]];
         if (p.failed) return 2;
-        if (workspace && [published[@"rows"] count] &&
-            !keys([published[@"rows"] firstObject], @[@"title", @"timing", @"status"])) return 1;
+        if (workspace && [published[@"rows"] count]) {
+            NSArray *rowKeys = workspacePlan ? @[@"title", @"timing", @"status", @"blocks_time"] :
+                @[@"title", @"timing", @"status"];
+            if (!keys([published[@"rows"] firstObject], rowKeys)) return 1;
+            if (workspacePlan ? ![published[@"start"] isEqual:window[@"start"]] ||
+                ![published[@"end"] isEqual:window[@"end"]] : published[@"start"] || published[@"end"]) return 1;
+        }
         NSString *profile = workspace ? @"workspace-calendar-preview-v1" : @"calendar-primary-window-v1";
         return [published[@"profile"] isEqual:profile] &&
             [published[@"account_label"] isEqual:@"calendar@example.test"] &&
@@ -548,6 +555,8 @@ int main(int argc,const char **argv){@autoreleasepool{
         workspace = dict(packet, op='workspace-calendar-read', result=dict(value, candidates=[candidate]))
         self.assertEqual(self.probe(googleCalendarRead=workspace, workspaceCalendar=True), 0)
         self.assertEqual(self.probe(googleCalendarRead=workspace, workspaceCalendar=True, datedCalendar=True), 0)
+        self.assertEqual(self.probe(googleCalendarRead=workspace, workspaceCalendar=True,
+                                    workspacePlan=True, datedCalendar=True), 0)
         for override in (dict(generation=2), dict(end='2030-03-12T06:00:00Z'), dict(calendar_receipt=receipt)):
             self.assertEqual(self.probe(googleCalendarRead=dict(workspace, result=dict(workspace['result'], **override)),
                                         workspaceCalendar=True, datedCalendar=True), 2)

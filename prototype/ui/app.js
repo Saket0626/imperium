@@ -1372,7 +1372,7 @@ function renderWorkspaceInboxPreview(target, result, account) {
   return true;
 }
 
-function renderWorkspaceCalendarPreview(target, result, account, day = null) {
+function renderWorkspaceCalendarPreview(target, result, account, day = null, agenda = null) {
   if (result?.profile !== "workspace-calendar-preview-v1" || result.account_label !== account ||
       typeof result.usable_complete !== "boolean" || !Array.isArray(result.rows) || result.rows.length > 50) return false;
   if (day ? result.requested_day !== day || typeof result.day_zone !== "string" ||
@@ -1402,6 +1402,7 @@ function renderWorkspaceCalendarPreview(target, result, account, day = null) {
       formatInstant(timing.start) + " to " + formatInstant(timing.end);
     item.textContent = (title || "Untitled event") + " · " + times +
       (status === "tentative" ? " · Tentative" : "");
+    agenda?.push(item.textContent);
     list.append(item);
   }
   if (result.rows.length) target.append(list);
@@ -2027,7 +2028,7 @@ function showWorkspaceConnectionReview(purpose, label, operation) {
   }
 }
 
-async function checkWorkspacePurposeInChat(purpose, label, requestPreview = false, day = null) {
+async function checkWorkspacePurposeInChat(purpose, label, requestPreview = false, day = null, planMode = null) {
   const calendar = purpose === "calendar-read";
   const previewLabel = calendar ? "Calendar" : "Gmail inbox";
   const ticket = chatTicket, generation = accountSetupGeneration;
@@ -2055,10 +2056,13 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
         preview.disabled = true;
         chatBusy = true;
         updateCompanionControls();
+        let followUp;
+        if (calendar) activeCalendarComparison = null;
+        const revision = calendar ? ++googleCalendarRevision : null;
         try {
-          const action = calendar ? "read-calendar" : "preview-inbox";
-          const request = day ? {...binding, workspace_action: "read-calendar-day", day} :
-            {...binding, workspace_action: action};
+          const action = calendar ? (day ? "read-calendar-day" : "read-calendar") : "preview-inbox";
+          const request = {...binding, workspace_action: planMode ? action + "-for-plan" : action};
+          if (day) request.day = day;
           const result = await canvasAssignmentBridge().postMessage(request);
           if (!current()) return;
           if (result?.phase === "preview-canceled") {
@@ -2067,9 +2071,28 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
             addNote("Choose a Calendar date from today through the next six days on this Mac.");
           } else {
             const render = calendar ? renderWorkspaceCalendarPreview : renderWorkspaceInboxPreview;
-            if (!render(entry, result, binding.workspace_account, day))
+            const agenda = planMode ? [] : null;
+            if (!render(entry, result, binding.workspace_account, day, agenda)) {
               addNote("The " + previewLabel +
                 " preview could not be confirmed. Check the current Workspace connection.");
+            } else if (planMode && revision === googleCalendarRevision) {
+              const start = calendarInstantMicros(result.start), end = calendarInstantMicros(result.end);
+              if (start === null || end === null || start >= end ||
+                  (day ? end - start > 26n * 3600000000n : end - start !== 24n * 3600000000n) ||
+                  result.rows.some(row => typeof row.blocks_time !== "boolean")) {
+                addNote("The reviewed Calendar window could not be matched to the local plan.");
+              } else {
+                const snapshot = {
+                  start: result.start, end: result.end, requested_day: result.requested_day, day_zone: result.day_zone,
+                  candidates: result.rows, calendar_zone: result.day_zone || "UTC",
+                  usable_complete: result.usable_complete, account_label: binding.workspace_account,
+                };
+                offerCalendarComparison(entry, snapshot, agenda,
+                  (result.usable_complete ? "Returned events from the primary calendar. " : "Partial primary calendar coverage. ") +
+                  "Account " + binding.workspace_account + ".", ticket, revision, Date.now(), generation, {readOnly:true});
+                followUp = activeCalendarComparison[planMode];
+              }
+            }
           }
         } catch {
           if (current()) addNote("The " + previewLabel +
@@ -2077,6 +2100,7 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
         } finally {
           if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
         }
+        await followUp?.();
       });
       entry.append(preview);
     }
@@ -3422,7 +3446,7 @@ function calendarDayPlanRequest(snapshot, rollingCommand) {
     {cmd:rollingCommand};
 }
 
-function compareCalendarPlan(snapshot, plan) {
+function compareCalendarPlan(snapshot, plan, {readOnly = false} = {}) {
   if (plan?.status !== "answered" || plan.tool !== "day.reviewed" || plan.authority !== "read-only-tools" ||
       plan.history_scope !== "explicit host plan; no model or history mutation" ||
       !Array.isArray(plan.effects) || plan.effects.length) return null;
@@ -3474,7 +3498,7 @@ function compareCalendarPlan(snapshot, plan) {
       total++;
       if (block.kind === "work") workOverlap = true;
       let option = "";
-      if (lines.length < 10 && block.kind === "work" && entry.exact) {
+      if (!readOnly && lines.length < 10 && block.kind === "work" && entry.exact) {
         const stamp = time => new Date(Number(time/1000n)).toISOString().replace(".000Z","Z");
         const window = {start:stamp(entry.start),end:stamp(entry.end)};
         const key = window.start + "/" + window.end;
@@ -3770,7 +3794,7 @@ function assignmentOverlapWithCalendar(snapshot, blocks) {
     day:snapshot.requested_day || null};
 }
 
-function offerCalendarComparison(item, result, agenda, coverage, ticket, revision, observed, setupGeneration) {
+function offerCalendarComparison(item, result, agenda, coverage, ticket, revision, observed, setupGeneration, {readOnly = false} = {}) {
   const compare = document.createElement("button");
   compare.type = "button";
   compare.textContent = "Compare with my reviewed plan";
@@ -3794,7 +3818,7 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
     try {
       const plan = await request(calendarDayPlanRequest(result,"reviewed-calendar-comparison"));
       if (!current()) return;
-      const view = compareCalendarPlan(result, plan);
+      const view = compareCalendarPlan(result, plan, {readOnly});
       if (!view) { addNote("A current reviewed plan could not be compared. Nothing was changed."); return; }
       const body = view.lines.length ? view.lines.join("\n\n") +
         (view.total > view.lines.length ? "\n\nAdditional overlaps were omitted." : "") :
@@ -3806,16 +3830,18 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
         "This compares only this primary calendar snapshot and current reviewed blocks. " +
         "The same commitment may appear in both. Nothing was changed or scheduled.");
       compared = true;
-      if (result.requested_day) offerDatedCalendarExclusion(comparison,view.windows,result,current,ticket,observed);
-      else offerCalendarExclusion(comparison,view.windows,current,ticket,result.calendar_zone);
-      if (view.workOverlap && !view.windows.length) {
-        const limit = document.createElement("p");
-        limit.textContent = result.requested_day ?
-          (result.usable_complete !== true ?
-            "Busy time from a partial Calendar read can be compared, but it is unavailable for a new proposal." :
-            "To use busy time in a proposal, the reviewed Calendar event must be confirmed and have exact whole-minute times inside the selected planning window.") :
-          "None of the shown work overlaps can use an exact whole-minute interval inside both reviewed windows.";
-        comparison.append(limit);
+      if (!readOnly) {
+        if (result.requested_day) offerDatedCalendarExclusion(comparison,view.windows,result,current,ticket,observed);
+        else offerCalendarExclusion(comparison,view.windows,current,ticket,result.calendar_zone);
+        if (view.workOverlap && !view.windows.length) {
+          const limit = document.createElement("p");
+          limit.textContent = result.requested_day ?
+            (result.usable_complete !== true ?
+              "Busy time from a partial Calendar read can be compared, but it is unavailable for a new proposal." :
+              "To use busy time in a proposal, the reviewed Calendar event must be confirmed and have exact whole-minute times inside the selected planning window.") :
+            "None of the shown work overlaps can use an exact whole-minute interval inside both reviewed windows.";
+          comparison.append(limit);
+        }
       }
     } catch {
       if (current()) addNote("The plan comparison was unavailable. Nothing was changed.");
@@ -3876,14 +3902,14 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
           comparisonControls.push(overlaps);
           entry.append(overlaps);
         }
-      } else offerSavedPlanningWindows(entry, current);
+      } else if (!readOnly) offerSavedPlanningWindows(entry, current);
     } catch {
       if (current()) addNote("A current reviewed briefing was not available.");
     } finally {
       if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
     }
   };
-  let availableForAssignment = true;
+  let availableForAssignment = !readOnly;
   const reviewedWindows = () => {
     const age = Date.now() - observed;
     if (!availableForAssignment || !current() || age >= 120000 ||
@@ -3905,7 +3931,7 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
   activeCalendarComparison = {ticket, compare:compareCurrent, briefing:showBriefing,
     reviewedWindows, receipt:result.calendar_receipt,
     retireAssignmentReview() { availableForAssignment = false; },
-    assignmentOverlap:blocks => current() ? assignmentOverlapWithCalendar(result, blocks) : null};
+    assignmentOverlap:blocks => !readOnly && current() ? assignmentOverlapWithCalendar(result, blocks) : null};
   briefing.addEventListener("click", showBriefing);
   compare.addEventListener("click", compareCurrent);
   item.append(compare, briefing);
@@ -8811,13 +8837,19 @@ async function sendChat(event) {
   if (datedCalendarPlan) {
     chatText.value="";
     addEntry("chat-user","You",text,"");
-    if (!canSetUpGoogleCalendar || !canvasAssignmentBridge()) {
+    const workspaceCalendar = canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read");
+    if ((!canSetUpGoogleCalendar && !workspaceCalendar) || !canvasAssignmentBridge()) {
       addNote("Google Calendar is unavailable in this build.");
       return;
     }
     const day=resolveGoogleCalendarDay(datedCalendarPlan[1]);
     if (!day) {
       addNote("Choose a valid date for Google Calendar.");
+      return;
+    }
+    if (!canSetUpGoogleCalendar) {
+      await checkWorkspacePurposeInChat("calendar-read", "Google Calendar", true, day,
+        datedCalendarComparison ? "compare" : "briefing");
       return;
     }
     const ticket=chatTicket;
@@ -8832,6 +8864,9 @@ async function sendChat(event) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     if (activeCalendarComparison?.ticket === chatTicket) await activeCalendarComparison.briefing();
+    else if (!canSetUpGoogleCalendar && canvasAssignmentBridge() && canSetUpWorkspace &&
+        configuredWorkspacePurposes.has("calendar-read"))
+      await checkWorkspacePurposeInChat("calendar-read", "Google Calendar", true, null, "briefing");
     else addNote("Read a Google Calendar window first to show it beside your daily briefing.");
     return;
   }
@@ -8839,8 +8874,11 @@ async function sendChat(event) {
        "compare calendar and reviewed plan"].includes(text.trim().toLowerCase().replace(/[.!?]+$/, ""))) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
-    if (!canSetUpGoogleCalendar || !canvasAssignmentBridge()) addNote("Google Calendar is unavailable in this build.");
-    else if (activeCalendarComparison?.ticket === chatTicket) await activeCalendarComparison.compare();
+    if (activeCalendarComparison?.ticket === chatTicket) await activeCalendarComparison.compare();
+    else if (!canSetUpGoogleCalendar && canvasAssignmentBridge() && canSetUpWorkspace &&
+        configuredWorkspacePurposes.has("calendar-read"))
+      await checkWorkspacePurposeInChat("calendar-read", "Google Calendar", true, null, "compare");
+    else if (!canSetUpGoogleCalendar || !canvasAssignmentBridge()) addNote("Google Calendar is unavailable in this build.");
     else addNote("Read a Google Calendar window first. I can compare it with your reviewed plan here.");
     return;
   }

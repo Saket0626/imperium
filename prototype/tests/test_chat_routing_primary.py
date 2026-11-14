@@ -2838,6 +2838,86 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["allDay"], mode == "current" and row["action"] == "read-calendar")
                 self.assertEqual(row["canceled"], mode == "canceled")
 
+    def test_workspace_calendar_plan_uses_reviewed_window_without_actions(self):
+        rows = self.run_script(r"""
+ const results=[];
+ const day="2030-03-10", zone="America/Chicago", start="2030-03-10T06:00:00Z", end="2030-03-11T05:00:00Z";
+ for(const mode of ["dated","briefing","rolling","rolling-briefing","wrong-bound","missing-flags","canceled","late"]){
+   const calls=[], entered=deferred(), resume=deferred();
+   const rolling=mode.startsWith("rolling");
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:9,
+       requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
+     if(mode==="canceled")return {phase:"preview-canceled"};
+     return {profile:"workspace-calendar-preview-v1",account_label:"reader@example.test",usable_complete:false,
+       start,end:rolling?"2030-03-11T06:00:00Z":mode==="wrong-bound"?"2030-03-11T04:00:00Z":end,
+       ...(!rolling?{requested_day:day,day_zone:zone}:{}),
+       rows:[{title:"Synthetic busy event",status:"confirmed",...(mode==="missing-flags"?{}:{blocks_time:true}),
+         timing:{kind:"instant",start:"2030-03-10T16:00:00Z",end:"2030-03-10T17:00:00Z"}},
+         {title:"Transparent event",status:"confirmed",blocks_time:false,
+         timing:{kind:"instant",start:"2030-03-10T16:00:00Z",end:"2030-03-10T17:00:00Z"}}]};
+   }}}},"google-workspace workspace-calendar-read");
+   await p.get("skip-account-setup").listeners.click();
+   const provide=async ()=>{
+     if(mode==="late"){entered.resolve();await resume.promise;}
+     return {status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Synthetic briefing",
+       history_scope:"explicit host plan; no model or history mutation",effects:[],
+       data:{effects:[],planning_window:{start,end:"2030-03-11T06:00:00Z"},selected_day:{day,zone,day_start:start,start,end,today_remaining:false},
+         proposal:{authority:"proposal-only",blocks:[{kind:"work",title:"Synthetic work",
+            start:"2030-03-10T16:30:00Z",end:"2030-03-10T17:30:00Z"}]}}};
+   };
+   p.handlers["reviewed-plan-on-date"]=provide;
+   p.handlers["reviewed-calendar-comparison"]=provide;
+   p.handlers["reviewed-day-plan"]=provide;
+   const command=mode.includes("briefing")?"Show my daily briefing with Google Calendar":"Compare my Google Calendar with my reviewed plan";
+   p.get("chat-text").value=command+(rolling?"":" on "+day);
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const control=walk(chat).find(n=>n._text===(rolling?"Review the next 24 hours":"Review Calendar for "+day) && n.listeners.click);
+   const before={calls:calls.slice(),plans:p.calls.filter(q=>q.cmd.startsWith("reviewed-"))};
+   const pending=control?.listeners.click();
+   if(mode==="late" && control){
+     await entered.promise;
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+     resume.resolve();
+   }
+   await pending;
+   const comparison=walk(chat).find(n=>n._text==="Calendar and reviewed plan · possible overlaps");
+   results.push({mode,before,calls,plans:p.calls.filter(q=>q.cmd.startsWith("reviewed-")),comparison:Boolean(comparison),
+     overlap:comparison?.parent?.textContent?.includes("Synthetic busy event") ?? false,
+     transparent:comparison?.parent?.textContent?.includes("Transparent event") ?? false,
+     briefing:chat.textContent.includes(rolling?"Daily briefing with Google Calendar":"Briefing with Google Calendar · "+day),
+     option:chat.textContent.includes("Review option"), other:p.calls.filter(q=>!q.cmd.startsWith("reviewed-")).map(q=>q.cmd),
+     busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(results));
+""")
+        self.assertEqual(len(rows), 8)
+        for row in rows:
+            mode = row["mode"]
+            with self.subTest(mode=mode):
+                self.assertEqual(row["before"], {"calls": [{"workspace_action": "status"}], "plans": []})
+                reads = [call for call in row["calls"] if call["workspace_action"] != "status"]
+                expected = {"workspace_account": "reader@example.test", "workspace_generation": 9,
+                            "workspace_action": "read-calendar-for-plan" if mode.startswith("rolling") else "read-calendar-day-for-plan"}
+                if not mode.startswith("rolling"):
+                    expected["day"] = "2030-03-10"
+                self.assertEqual(reads, [expected])
+                if mode.startswith("rolling"):
+                    plans = [{"cmd": "reviewed-day-plan" if mode.endswith("briefing") else "reviewed-calendar-comparison"}]
+                else:
+                    plans = [{"cmd": "reviewed-plan-on-date", "day": "2030-03-10", "zone": "America/Chicago"}]
+                self.assertEqual(row["plans"], [] if mode in ("missing-flags", "canceled") else plans)
+                self.assertEqual(row["comparison"], mode in ("dated", "rolling"))
+                self.assertEqual(row["overlap"], row["comparison"])
+                self.assertFalse(row["transparent"])
+                self.assertEqual(row["briefing"], mode.endswith("briefing"))
+                self.assertFalse(row["option"])
+                self.assertTrue(all(command == "model-status" for command in row["other"]))
+                self.assertFalse(row["busy"])
+
     def test_workspace_dated_calendar_preview_preserves_explicit_day(self):
         rows = self.run_script(r"""
  const rows=[], day="2030-03-10";

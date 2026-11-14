@@ -2910,11 +2910,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [self reviewCalendarDateExclusion:body reply:replyHandler];return;
     }
     BOOL workspaceDay = keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation", @"day"]) &&
-        [body[@"workspace_action"] isEqual:@"read-calendar-day"] &&
+        [@[@"read-calendar-day", @"read-calendar-day-for-plan"] containsObject:body[@"workspace_action"]] &&
         canvasPattern(body[@"day"], @"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z", 10);
     BOOL workspacePreview = (workspaceDay ||
         (keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation"]) &&
-         [@[@"preview-inbox", @"read-calendar"] containsObject:body[@"workspace_action"]])) &&
+         [@[@"preview-inbox", @"read-calendar", @"read-calendar-for-plan"] containsObject:body[@"workspace_action"]])) &&
         canvasGeneration(body[@"workspace_generation"]) &&
         canvasPattern(body[@"workspace_account"], @"\\A[!-~]+@[!-~]+\\z", 254);
     if (workspacePreview || (keys(body, @[@"workspace_action"]) &&
@@ -4919,8 +4919,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             return;
         }
         NSNumber *reviewedOwner = self.canvasOwner;
-        BOOL datedCalendar = [self.workspaceAction isEqual:@"read-calendar-day"];
-        BOOL readCalendar = datedCalendar || [self.workspaceAction isEqual:@"read-calendar"];
+        BOOL datedCalendar = [@[@"read-calendar-day", @"read-calendar-day-for-plan"] containsObject:self.workspaceAction];
+        BOOL planCalendar = [@[@"read-calendar-for-plan", @"read-calendar-day-for-plan"] containsObject:self.workspaceAction];
+        BOOL readCalendar = datedCalendar || planCalendar || [self.workspaceAction isEqual:@"read-calendar"];
         if (readCalendar || [self.workspaceAction isEqual:@"preview-inbox"]) {
             NSString *purpose = readCalendar ? @"calendar-read" : @"gmail-inbox";
             if (![result[@"requested_purposes"] containsObject:purpose]) {
@@ -4959,8 +4960,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 NSString *scope = datedCalendar ? [NSString stringWithFormat:@"\n%@ in this Mac’s time zone (%@).",
                     window[@"requested_day"], window[@"day_zone"]] : @"";
                 alert.informativeText = [NSString stringWithFormat:
-                    @"%@ · Primary calendar%@\n%@ to %@ (UTC)\nRead one page of event titles and times.",
-                    email, scope, window[@"start"], window[@"end"]];
+                    @"%@ · Primary calendar%@\n%@ to %@ (UTC)\n%@",
+                    email, scope, window[@"start"], window[@"end"], planCalendar ?
+                    @"Read one page of event titles, times and busy flags for a local plan review." :
+                    @"Read one page of event titles and times."];
             } else {
                 alert.messageText = @"Preview Gmail inbox headers?";
                 alert.informativeText = [NSString stringWithFormat:
@@ -5047,11 +5050,20 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             ![result[@"end"] isEqual:self.workspaceCalendarWindow[@"end"]]) {
             [self unavailable];return;
         }
+        BOOL planCalendar = [@[@"read-calendar-for-plan", @"read-calendar-day-for-plan"] containsObject:self.workspaceAction];
         NSMutableArray *rows = [NSMutableArray array];
-        for (NSDictionary *row in result[@"candidates"])
-            [rows addObject:@{@"title":row[@"title"], @"timing":row[@"timing"], @"status":row[@"status"]}];
+        for (NSDictionary *row in result[@"candidates"]) {
+            NSMutableDictionary *viewRow = [@{@"title":row[@"title"], @"timing":row[@"timing"],
+                @"status":row[@"status"]} mutableCopy];
+            if (planCalendar) viewRow[@"blocks_time"] = row[@"blocks_time"];
+            [rows addObject:viewRow];
+        }
         NSMutableDictionary *view = [@{@"profile":@"workspace-calendar-preview-v1", @"rows":rows,
             @"account_label":self.workspaceReadEmail, @"usable_complete":result[@"usable_complete"]} mutableCopy];
+        if (planCalendar) {
+            view[@"start"] = self.workspaceCalendarWindow[@"start"];
+            view[@"end"] = self.workspaceCalendarWindow[@"end"];
+        }
         if (self.workspaceCalendarWindow[@"requested_day"]) {
             view[@"requested_day"] = self.workspaceCalendarWindow[@"requested_day"];
             view[@"day_zone"] = self.workspaceCalendarWindow[@"day_zone"];
