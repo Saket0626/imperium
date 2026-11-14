@@ -329,6 +329,27 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['reviewing'])
         self.assertEqual(result['stale'], '')
 
+    def test_messages_voice_setup_reopen_requires_current_status(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.messages_route);
+   return calls.length===1 ? {phase:"enabled",expires:1893456000} : {phase:"review-required"};
+ }}}},"messages-route messages-voice");
+ const status=p.get("setup-messages-voice-status"), feedback=p.get("setup-messages-voice-feedback");
+ await status.listeners.click();
+ const first=feedback.textContent;
+ p.get("skip-account-setup").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ const reopened=feedback.textContent;
+ await status.listeners.click();
+ process.stdout.write(JSON.stringify({first,reopened,latest:feedback.textContent,calls}));
+""")
+        self.assertIn('Voice handoff is enabled', result['first'])
+        self.assertEqual(result['reopened'], '')
+        self.assertIn('Authorization changed', result['latest'])
+        self.assertEqual(result['calls'], ['voice-status', 'voice-status'])
+
     def test_discord_only_setup_advertises_its_connection(self):
         result = self.run_script(r"""
  const bridge={messageHandlers:{canvasAssignment:{postMessage(){throw new Error("Unexpected dispatch");}}}};

@@ -1591,3 +1591,7 @@ A synthetic call began delivering a generic pending professor-email summary whil
 ### Reviewed planning break and assignment pagination
 
 Both Python runtimes passed the existing loopback and renderer probe for six one-time planning-break scenarios, including closing a pending form and revoking source access during allocation. Both also passed nine private-controller assignment pagination scenarios, covering the five-page cap, cycles, cancellation, expiry, forged cursors and exact account, course and search binding. These are synthetic local checks.
+
+### Current voice authorization in Setup
+
+Reopening Setup now clears the earlier Messages voice status. An explicit status check reads the current authorization and can report that access changed. The renderer regression failed on the stale enabled label before the fix, and both runtimes passed 83 staged renderer cases and 237 guarded cases each after adoption on 487 stable inputs. Both full runs passed 2,576 tests before the Setup change with zero failures, errors or skips. The existing 121-input test-only package candidate matched exactly. Both runtimes also passed the pinned local-model synthetic Messages probe, 54 compiled connector cases and five compiled Messages Workspace professor cases. Signed app, live iMessage, provider consent and voice acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.

@@ -2153,6 +2153,7 @@ function closeAccountSetup() {
   accountSetupGeneration++;
   accountSetup.hidden = true;
   document.querySelector("#setup-messages-feedback").textContent = "";
+  document.querySelector("#setup-messages-voice-feedback").textContent = "";
   document.querySelector("#setup-discord-status").textContent = "";
   document.querySelector("#setup-discord-check").hidden = true;
   document.querySelector("#setup-discord-cancel").hidden = true;
