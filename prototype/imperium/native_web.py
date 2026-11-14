@@ -315,11 +315,13 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
             if (not callable(messages_factory) or args.owned_auth_fd is None
                     or (messages_attach is not None and not callable(messages_attach))
                     or any(value is not None for value in (
-                        calendar_client_id, inbox_client_id, catalog,
+                        calendar_client_id, inbox_client_id,
                         texting_factory, sms_pilot_sha256, args.owned_sms_fd,
                         args.owned_storage_fd, args.owned_pdf_fd,
                     ))):
                 raise ValueError('Messages pilot configuration')
+            if catalog is not None and (workspace_publisher is None or publisher_client is not None):
+                raise ValueError('Messages catalog professor configuration')
             if workspace_publisher is None and (publisher_client is None) != (gmail_client_id is None):
                 raise ValueError('Messages professor pilot configuration')
             messages_digest = messages_route_digest(messages_route)
@@ -349,8 +351,9 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
                     gmail_client_id, calendar_client_id, inbox_client_id,
                     texting_factory)):
                 raise ValueError('Workspace publisher conflicts with another account channel')
-            if messages_digest is not None and (type(publisher_client) is not CanvasPublicClient
-                                                or 'gmail-send' not in workspace_publisher['purposes']):
+            if messages_digest is not None and (
+                    (type(publisher_client) is not CanvasPublicClient and catalog is None)
+                    or 'gmail-send' not in workspace_publisher['purposes']):
                 raise ValueError('Messages Workspace professor configuration')
         if args.owned_auth_fd is not None:
             if (not args.owned_readiness or args.owned_auth_fd < 3
@@ -2460,7 +2463,8 @@ def serve_sms_pilot_mailbox_once(mailbox, raw_binding, expected_sha256, *, creat
         serve_sms_pilot_transport(relay, raw_binding, expected_sha256, create=create)
 
 
-def messages_auth_initialization(route, epoch, *, canvas_client=None, gmail_client_id=None, workspace_publisher=None):
+def messages_auth_initialization(route, epoch, *, canvas_client=None, gmail_client_id=None,
+                                 workspace_publisher=None, institution_key=None):
     """Build the private owner packet for an explicitly configured Messages route."""
     from .messages_conversation import messages_route_digest
 
@@ -2468,6 +2472,19 @@ def messages_auth_initialization(route, epoch, *, canvas_client=None, gmail_clie
         raise ValueError('Messages launch epoch')
     packet = dict(profile='messages-owned-channel-init-v1', epoch=epoch,
                   route_digest=messages_route_digest(route))
+    if institution_key is not None:
+        from .source_setup import review_workspace_publisher
+        if (type(institution_key) is not str or not re.fullmatch(r'[a-z][a-z0-9-]{0,39}', institution_key)
+                or canvas_client is not None or gmail_client_id is not None):
+            raise ValueError('Messages catalog professor configuration')
+        publisher = review_workspace_publisher(workspace_publisher)
+        if 'gmail-send' not in publisher['purposes']:
+            raise ValueError('Messages Workspace professor configuration')
+        provider = dict(profile='canvas-catalog-channel-init-v1', epoch=epoch,
+                        institution_key=institution_key, gmail_client_id=None,
+                        calendar_client_id=None, inbox_client_id=None)
+        return dict(packet, profile='messages-workspace-professor-owned-channel-init-v1',
+                    publisher=publisher, provider_init=provider)
     if canvas_client is None and gmail_client_id is None and workspace_publisher is None:
         return packet
     if type(canvas_client) is not CanvasPublicClient:
@@ -2561,6 +2578,8 @@ def _read_auth_initialization(sock, *, gmail_only_client_id=None, calendar_clien
                     or value['inbox_client_id'] != inbox_client_id):
                 raise ValueError()
             key = value['institution_key']
+            if messages_digest is not None and key is None:
+                raise ValueError()
             client = None if key is None else catalog.select(key, confirmed=True).client
             _control_socket(sock, value['epoch'], client, gmail_only=sms_enabled or workspace_publisher is not None or any(
                 identifier is not None for identifier in (gmail_only_client_id, calendar_client_id, inbox_client_id)))

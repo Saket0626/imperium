@@ -703,6 +703,15 @@ class StartupTests(unittest.TestCase):
         gmail = "synthetic-gmail.apps.googleusercontent.com"
         workspace = dict(profile='workspace-desktop-publisher-v1',
                          client_id='workspace-test.apps.googleusercontent.com', purposes=['gmail-send'])
+        import hashlib
+        catalog_file = self.root / 'canvas-catalog.json'
+        catalog_bytes = json.dumps(dict(profile='canvas-institution-catalog-v1', institutions=[
+            dict(key='chosen-school', label='Chosen School', publisher=initialization()['client']),
+            dict(key='second-school', label='Second School', publisher=dict(
+                initialization()['client'], origin='https://second.example.test')),
+        ])).encode()
+        catalog_file.write_bytes(catalog_bytes)
+        catalog_config = str(catalog_file), hashlib.sha256(catalog_bytes).hexdigest()
         script = f"""
 import sys
 import json
@@ -823,6 +832,8 @@ if sys.argv[1] in ("combined", "workspace"):
 if sys.argv[1] == "workspace":
     del options['gmail_client_id']
     options['workspace_publisher'] = {workspace!r}
+if sys.argv[1] == "catalog":
+    options = dict(canvas_catalog={catalog_config!r}, workspace_publisher={workspace!r})
 detached = Path(sys.argv[2])
 del sys.argv[1:3]
 def exchange(transport, origin, fields, *, cancel, timeout):
@@ -839,6 +850,11 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
         combined = messages_auth_initialization(route, EPOCH, canvas_client=CLIENT, gmail_client_id=gmail)
         workspace_packet = messages_auth_initialization(
             route, EPOCH, canvas_client=CLIENT, workspace_publisher=workspace)
+        catalog_packet = messages_auth_initialization(
+            route, EPOCH, workspace_publisher=workspace, institution_key='chosen-school')
+        with self.assertRaises(ValueError):
+            messages_auth_initialization(route, EPOCH, workspace_publisher=workspace,
+                                         institution_key='invalid school')
         self.assertEqual(standalone['route_digest'], messages_route_digest(route))
         self.assertEqual(combined['provider_init'], initialization())
         self.assertNotIn(route.participant, json.dumps(combined))
@@ -851,6 +867,14 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                 ('matching', standalone, False, True),
                 ('combined', combined, True, True),
                 ('workspace', workspace_packet, 'workspace', True),
+                ('workspace-catalog', catalog_packet, 'catalog', True),
+                ('workspace-catalog-unknown-school', dict(catalog_packet, provider_init=dict(
+                    catalog_packet['provider_init'], institution_key='unknown-school')), 'catalog', False),
+                ('workspace-catalog-foreign-provider', workspace_packet, 'catalog', False),
+                ('workspace-catalog-unselected', dict(catalog_packet, provider_init=dict(
+                    catalog_packet['provider_init'], institution_key=None)), 'catalog', False),
+                ('workspace-catalog-wrong-epoch', dict(catalog_packet, provider_init=dict(
+                    catalog_packet['provider_init'], epoch='b' * 32)), 'catalog', False),
                 ('workspace-wrong-publisher', dict(workspace_packet, publisher=dict(workspace,
                     client_id='other-test.apps.googleusercontent.com')), 'workspace', False),
                 ('workspace-wrong-route', dict(workspace_packet, route_digest='0' * 64), 'workspace', False),
@@ -868,7 +892,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
             with self.subTest(label=label):
                 owner, child = self.pair()
                 state, config = self.root / (label + '-state'), self.root / (label + '-config')
-                args = [sys.executable, '-I', '-S', '-B', '-c', script, 'workspace' if providers == 'workspace' else 'combined' if providers else 'standalone',
+                args = [sys.executable, '-I', '-S', '-B', '-c', script, providers if type(providers) is str else 'combined' if providers else 'standalone',
                         str(self.root / (label + '-detached')),
                         '--state', str(state), '--config-directory', str(config), '--extension-id', 'b' * 32,
                         '--owned-readiness', '--owned-auth-fd', str(child.fileno())]
@@ -913,7 +937,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                     self.assertEqual(control.request('messages-professor-check',
                                                      messages_origin=claim['messages_origin']), {'current': True})
                     self.assertEqual(control.request('gmail-status')['phase'], 'disconnected')
-                    if providers == 'workspace':
+                    if providers in ('workspace', 'catalog'):
                         self.assertEqual(control.request('workspace-status')['requested_purposes'], ['gmail-send'])
                         draft = dict(recipient='instructor@example.test', subject='Office hours', body='May we meet?')
                         self.assertEqual(control.request('gmail-review', generation=connected['generation'],
