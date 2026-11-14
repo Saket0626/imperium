@@ -2708,6 +2708,54 @@ class RoutingBoundaryTests(unittest.TestCase):
         ])
         self.assertIn('Email draft', row['text'])
 
+    def test_open_messages_professor_draft_refuses_calendar_read_after_setup_changes(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const during of [false,true]) {
+ const calls=[], token="a".repeat(32), school="https://school.example.test";
+ const entered=deferred(), held=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_professor==="claim")
+     return {profile:"messages-professor-review-v1",messages_origin:token,text:"Email my ACCT professor that I missed class."};
+   if(request.messages_professor==="check")return {current:true};
+   if(request.messages_professor==="release")return {released:true};
+   if(request.calendar_day){entered.resolve();return held.promise;}
+   if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin:school,
+     coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}]};
+   if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin:school,
+     course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+     teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+ }}}},"canvas messages-professor");
+ await p.get("chat-messages-professor").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const transcript=p.get("chat-transcript");
+ const click=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click).listeners.click();
+ await click("ACCT 2301 · Accounting");
+ await click("Draft to Instructor <teacher@example.test> · Section 3");
+ const before=calls.length;
+ const day=walk(transcript).find(n=>n.type==="date");
+ day.value="2030-03-10";
+ let pending;
+ if(during){pending=click("Check course calendar");await entered.promise;}
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ if(during){held.resolve({status:"stale-result"});await pending;}
+ else await click("Check course calendar");
+ rows.push({calls:calls.slice(before),text:transcript.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        release = {'messages_professor': 'release', 'messages_origin': 'a' * 32}
+        self.assertEqual(rows[0]['calls'], [release])
+        self.assertEqual(rows[1]['calls'], [
+            {'messages_professor': 'check', 'messages_origin': 'a' * 32},
+            {'draft_ticket': 'c' * 32, 'calendar_day': '2030-03-10', 'teacher_index': 0},
+            release,
+        ])
+        for row in rows:
+            self.assertIn('This draft is no longer active.', row['text'])
+
     def test_messages_draft_releases_claim_when_setup_changes_during_origin_check(self):
         rows = self.run_script(r"""
  const rows=[];

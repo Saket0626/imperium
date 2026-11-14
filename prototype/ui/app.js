@@ -4384,16 +4384,16 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         } catch {if (current()) show(unconfirmed);}
         finally {if (ticket===chatTicket){chatBusy=false;updateCompanionControls();}}
       };
+      const retireStaleDraft = async () => {
+        if (!lookup?.setupChanged?.() || pendingProfessorWording !== draftView) return false;
+        draftView.retire();
+        pendingProfessorWording = null;
+        retireProfessorLookup();
+        await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin, null, outcomeOnly);
+        return true;
+      };
       const reviewDraft = async () => {
         if (ticket !== chatTicket || chatBusy || review.disabled || pendingProfessorWording !== draftView) return;
-        const retireStaleDraft = async () => {
-          if (!lookup?.setupChanged?.() || pendingProfessorWording !== draftView) return false;
-          draftView.retire();
-          pendingProfessorWording = null;
-          retireProfessorLookup();
-          await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin, null, outcomeOnly);
-          return true;
-        };
         if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
         const subject = subjectField.value.trim();
         const body = field.value.trim();
@@ -4606,6 +4606,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
       useDate.addEventListener("click", applyDate);
       const reviewDate = async () => {
         if (ticket !== chatTicket || chatBusy || review.disabled) return;
+        if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
         const requestedDay = day.value, requestedText = field.value;
         retireDateRevision();
         const version = dateCheckVersion;
@@ -4616,7 +4617,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         chatBusy = true;
         updateCompanionControls();
         dateResult.textContent = "Waiting for Canvas calendar review…";
-        const currentDate = () => currentLookup() && pendingProfessorWording === draftView && !review.disabled;
+        const currentDate = () => currentLookup() && !lookup?.setupChanged?.() && pendingProfessorWording === draftView && !review.disabled;
         try {
           if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, currentDate) || !currentDate() ||
               version !== dateCheckVersion || day.value !== requestedDay || field.value !== requestedText)) return;
@@ -4715,9 +4716,10 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
             }
           }
         } catch {
-          if (ticket === chatTicket && version===dateCheckVersion)
+          if (currentDate() && version===dateCheckVersion)
             dateResult.textContent = "Course calendar evidence was unavailable. Confirm the class date yourself.";
         } finally {
+          if (lookup?.setupChanged?.()) await retireStaleDraft();
           if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
         }
       };
