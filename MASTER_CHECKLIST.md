@@ -267,7 +267,7 @@ Closing the Messages worker during a delivery receipt lookup now leaves that rec
 
 The professor-email release preflight now checks Canvas instructor discovery and Gmail sending together. Synthetic CLI cases covered a selected school with the exact callback entitlement, a school lacking instructor scopes, and a release missing Gmail sending configuration. Both runtimes passed 46 guarded source release, Canvas catalog and Gmail authorization tests on 487 stable inputs. No live account, signed app or send was exercised.
 
-Professor pilot preflight now requires an explicit school selection for a catalog-backed release. A synthetic CLI check previously succeeded with an entitlement export but without selecting a school. It now reports missing-selected-institution and exits 2. The exact-school success and missing-scope checks still pass. Both runtimes passed 46 guarded source release, Canvas catalog and Gmail authorization checks on 487 stable inputs.
+Professor pilot preflight now requires an explicit school selection for a catalog-backed release. A synthetic CLI check previously succeeded with an entitlement export but without selecting a school. It now reports missing-selected-institution and exits 2. The exact-school success and missing-scope checks still pass. Both runtimes passed 46 guarded source release, Canvas catalog and Gmail authorization checks on 487 stable inputs. The current preflight also requires an exact `webcredentials:<callback-host>` entry. Dual guarded synthetic checks verify that a matching `applinks` entry alone leaves the pilot blocked.
 
 The prototype guide now documents the professor preflight command, exact school selection and exit codes. The documented CLI arguments were checked against --help. The synthetic readiness case passed, including the required entitlement export and exact-school checks.
 
@@ -987,6 +987,7 @@ Synthetic OAuth verification covers refusal of callbacks containing both a code 
 - [~] Scheduling conflict notifications.
 - [ ] Important reply detection.
 - [~] Follow-up reminders.
+  Local checks cover durable reminders and suppress alerts or actions from a previous setup visit. The guarded renderer and disposable loopback checks passed on both supported runtimes.
 - [ ] Project blocker detection.
 - [ ] Goal progress reminders.
 - [ ] Pending approval notifications.
