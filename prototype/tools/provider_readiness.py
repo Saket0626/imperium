@@ -139,6 +139,8 @@ def main():
                         help='Require Canvas, Gmail inbox, Calendar and Discord configuration')
     selection.add_argument('--require-professor-pilot', action='store_true',
                         help='Require Canvas instructor discovery and Gmail sending configuration')
+    parser.add_argument('--require-discord-installation', action='store_true',
+                        help='Also require reviewed Discord installation verification configuration')
     parser.add_argument('--canvas-institution',
                         help='Require a specific institution key in the reviewed Canvas catalog')
     parser.add_argument('--canvas-entitlements', type=Path,
@@ -153,6 +155,10 @@ def main():
         required = _CONNECTOR_PILOT_PROVIDERS
     elif args.require_professor_pilot:
         required = ('canvas_instructor', 'gmail_send')
+    if args.require_discord_installation:
+        if 'discord' not in required:
+            parser.error('--require-discord-installation requires a Discord preflight')
+        required = (*required, 'discord_signed_installation')
     canvas_checks = tuple(provider for provider in required if provider in ('canvas', 'canvas_instructor'))
     if not canvas_checks:
         if args.canvas_institution is not None:

@@ -232,8 +232,8 @@ python3 -m tools.provider_readiness /ABSOLUTE/RELEASE REVIEWED_RELEASE_SHA256 \
 For a catalog-backed release, pass the exact school key. For a release with
 one directly configured institution, omit that option. Gmail inbox and Calendar
 are checked separately. Exit 0 confirms configuration and matching entitlement
-entries. For a Discord pilot that uses the signed command, run a separate preflight with
-`--require-provider discord_signed_installation`. That check verifies the
+entries. If the pilot includes the signed Discord verification command, add
+`--require-discord-installation` to the same preflight. This requires the
 reviewed release setting. Live authorization still requires the provider flow.
 If preflight reports `missing-selected-institution`, run it again with the
 exact school key from the reviewed catalog. The callback entitlement check

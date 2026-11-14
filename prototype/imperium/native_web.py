@@ -2514,6 +2514,8 @@ def messages_auth_initialization(route, epoch, *, canvas_client=None, gmail_clie
                     publisher=publisher)
     if type(canvas_client) is not CanvasPublicClient:
         raise ValueError('Messages professor launch configuration')
+    if not INSTRUCTOR_DISCOVERY_SCOPES.issubset(canvas_client.scopes):
+        raise ValueError('Messages professor instructor scopes')
     client = dict(origin=canvas_client.origin, client_id=canvas_client.client_id,
                   callback=canvas_client.callback, scopes=list(canvas_client.scopes))
     provider = dict(profile='canvas-auth-channel-init-v1', epoch=epoch, client=client)
@@ -2524,8 +2526,10 @@ def messages_auth_initialization(route, epoch, *, canvas_client=None, gmail_clie
             raise ValueError('Messages Workspace professor configuration')
         return dict(packet, profile='messages-workspace-professor-owned-channel-init-v1',
                     publisher=publisher, provider_init=provider)
-    if type(gmail_client_id) is not str or not gmail_client_id:
-        raise ValueError('Messages professor launch configuration')
+    from .gmail_authorization import _CLIENT_ID
+
+    if type(gmail_client_id) is not str or not _CLIENT_ID.fullmatch(gmail_client_id):
+        raise ValueError('Messages professor Gmail client')
     return dict(packet, profile='messages-professor-owned-channel-init-v1',
                 gmail_client_id=gmail_client_id, provider_init=provider)
 

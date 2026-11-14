@@ -904,6 +904,12 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange), patch(
         self.assertNotIn(route.participant, json.dumps(combined))
         with self.assertRaises(ValueError):
             messages_auth_initialization(route, EPOCH, canvas_client=CLIENT)
+        with self.assertRaisesRegex(ValueError, 'Gmail client'):
+            messages_auth_initialization(route, EPOCH, canvas_client=INSTRUCTOR_CLIENT,
+                                         gmail_client_id='not-a-desktop-client')
+        for sender in (dict(gmail_client_id=gmail), dict(workspace_publisher=workspace)):
+            with self.assertRaisesRegex(ValueError, 'instructor scopes'):
+                messages_auth_initialization(route, EPOCH, canvas_client=CLIENT, **sender)
         for label, packet, providers, accepted in (
                 ('missing-route', dict(profile=profile, epoch=EPOCH), False, False),
                 ('wrong', dict(standalone, route_digest='0' * 64), False, False),

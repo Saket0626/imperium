@@ -593,9 +593,10 @@ class ReleaseTests(unittest.TestCase):
         entitlements.write_bytes(plistlib.dumps({
             'com.apple.developer.associated-domains': ['applinks:pilot-school.example.test'],
         }))
-        for configured, calendar in ((False, False), (True, False), (True, True)):
-            with self.subTest(discord_publisher=configured, calendar=calendar):
-                release = self.root / f'combined-{configured}-{calendar}'
+        for configured, calendar, signed in ((False, False, False), (True, False, False),
+                                               (True, True, False), (True, True, True)):
+            with self.subTest(discord_publisher=configured, calendar=calendar, signed_installation=signed):
+                release = self.root / f'combined-{configured}-{calendar}-{signed}'
                 source_release.build_source_release(
                     release, self.config, ORIGIN, self.key, canvas_catalog=catalog,
                     workspace_publisher={'profile': 'workspace-desktop-publisher-v1',
@@ -605,6 +606,7 @@ class ReleaseTests(unittest.TestCase):
                     discord_oauth_publisher={
                         'origin': 'https://publisher.example.test',
                         'callback_path': '/discord/callback',
+                        **({'signed_installation': True} if signed else {}),
                     } if configured else None,
                 )
                 pin = hashlib.sha256((release / 'release.json').read_bytes()).hexdigest()
@@ -661,6 +663,15 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual(pilot_report['canvas_callback_entitlement_check'], 'matched-export')
                     self.assertFalse(pilot_report['live_authorization_verified'])
                     self.assertFalse(pilot_report['native_package_verified'])
+                    signed_pilot = subprocess.run(
+                        [sys.executable, '-m', 'tools.provider_readiness', str(release), pin,
+                         '--require-connector-pilot', '--require-discord-installation',
+                         '--canvas-institution', 'pilot-school',
+                         '--canvas-entitlements', str(entitlements), '--require-canvas-entitlements'],
+                        cwd=BASE, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(signed_pilot.returncode, 0 if signed else 2, signed_pilot.stderr)
+                    self.assertEqual(json.loads(signed_pilot.stdout)['pilot_missing'],
+                                     [*missing, *([] if signed else ['discord_signed_installation'])])
                 if configured:
                     no_school = subprocess.run(
                         [sys.executable, '-m', 'tools.provider_readiness', str(release), pin,
