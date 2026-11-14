@@ -13,7 +13,7 @@ from unittest.mock import patch
 from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
 from imperium.speech_output import SpeechClip
 from imperium.speech_session import SpeechSession
-from imperium.voice_calls import MessagesVoiceHandoff, RenderedVoiceDelivery, VoiceCalls, VoiceEvent, VoiceGrant, VoiceMedia, VoiceRoute
+from imperium.voice_calls import MessagesVoiceHandoff, RenderedVoiceDelivery, VoiceCalls, VoiceEvent, VoiceGrant, VoiceMedia, VoiceRoute, _MessagesVoiceConsent
 
 
 class VoiceCallTests(unittest.TestCase):
@@ -421,6 +421,46 @@ class VoiceCallTests(unittest.TestCase):
         self.assertEqual(self.send(self.business, "turn", 3, "Resume my Messages Calendar request"), "handled")
         self.assertEqual(self.turns[-1][3], "Messages task handoff is unavailable.")
 
+    def test_voice_consent_rechecks_messages_grant_after_provider_lookup(self):
+        source = MessagesRoute("assistant", "thread", "participant")
+        source_revision = "messages-original"
+        replace_during_lookup = False
+
+        def provider_revision(*_):
+            nonlocal source_revision
+            if replace_during_lookup:
+                source_revision = "messages-replacement"
+            return "provider-current"
+
+        consent = _MessagesVoiceConsent(self.database, source, self.business,
+                                        lambda: source_revision, provider_revision, lambda: self.now)
+        self.addCleanup(consent.close)
+        expiry = self.now + timedelta(minutes=2)
+        review = consent.review(expiry)
+        self.assertTrue(consent.approve(review, human_confirmed=True))
+        self.assertEqual(consent.authorized(source, self.business), review.token)
+        replace_during_lookup = True
+        self.assertIsNone(consent.authorized(source, self.business))
+
+    def test_voice_consent_approval_refuses_source_changed_in_provider_lookup(self):
+        source = MessagesRoute("assistant", "thread", "participant")
+        source_revision = "messages-original"
+        replace_during_lookup = False
+
+        def provider_revision(*_):
+            nonlocal source_revision
+            if replace_during_lookup:
+                source_revision = "messages-replacement"
+            return "provider-current"
+
+        consent = _MessagesVoiceConsent(self.database, source, self.business,
+                                        lambda: source_revision, provider_revision, lambda: self.now)
+        self.addCleanup(consent.close)
+        review = consent.review(self.now + timedelta(minutes=2))
+        replace_during_lookup = True
+        self.assertFalse(consent.approve(review, human_confirmed=True))
+        self.assertEqual(consent.status(), {"phase": "disabled"})
+
     def test_handoff_refuses_cross_profile_source_and_wrong_voice_registration(self):
         messages, handoff, _ = self.messages_handoff(source_scope=("personal", None))
         self.assertEqual(messages.receive("calendar"), "accepted")
@@ -461,6 +501,55 @@ class VoiceCallTests(unittest.TestCase):
             self.assertEqual(self.send(self.business, "turn", sequence, "Resume my Messages Calendar request"),
                              "refused")
         self.assertEqual(submitted, [])
+
+    def test_voice_handoff_rechecks_the_task_after_consent_lookup_replaces_it(self):
+        messages, handoff, _ = self.messages_handoff()
+        self.assertEqual(messages.receive("calendar"), "accepted")
+        submission_in_progress = False
+
+        def authorize(*_):
+            if submission_in_progress:
+                self.assertEqual(messages.receive("replacement"), "accepted")
+            return "handoff-grant"
+
+        def deliver(route, call, sequence, reply, current):
+            nonlocal submission_in_progress
+            submission_in_progress = True
+            if not current():
+                return False
+            self.turns.append(reply)
+            return True
+
+        handoff._authorized = authorize
+        self.worker(handoff, deliver=deliver)
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "Resume my Messages Calendar request"), "refused")
+        self.assertEqual(self.turns, [])
+        self.assertEqual(messages.pending_calendar_request()["day"], "2030-12-04")
+
+    def test_voice_handoff_rechecks_the_call_after_consent_lookup_hangs_up(self):
+        messages, handoff, _ = self.messages_handoff()
+        self.assertEqual(messages.receive("calendar"), "accepted")
+        submission_in_progress = False
+
+        def authorize(*_):
+            if submission_in_progress:
+                self.assertIn(self.send(self.business, "hangup", 2), ("closed", "refused"))
+            return "handoff-grant"
+
+        def deliver(route, call, sequence, reply, current):
+            nonlocal submission_in_progress
+            submission_in_progress = True
+            if not current():
+                return False
+            self.turns.append(reply)
+            return True
+
+        handoff._authorized = authorize
+        self.worker(handoff, deliver=deliver)
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "Resume my Messages Calendar request"), "refused")
+        self.assertEqual(self.turns, [])
 
     def test_professor_handoff_refuses_delivery_after_messages_cancellation(self):
         messages, handoff, _ = self.messages_handoff()

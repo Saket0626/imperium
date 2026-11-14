@@ -729,6 +729,8 @@ class GmailReviewedSend:
         else:
             result = EmailSend(self._journal_path, provider)._submit_message(
                 fingerprint, message, report_previous_acceptance=True, sender_scope=self._activity_scope(account))
+            if result.status == 'gmail-not-submitted':
+                raise GmailReviewPreDispatchFault('gmail-review-no-longer-current')
             if on_outcome is not None:
                 try:
                     on_outcome(result.status)

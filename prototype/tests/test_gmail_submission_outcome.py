@@ -50,6 +50,47 @@ class GmailSubmissionOutcomeTests(unittest.TestCase):
         return EmailSend(path, provider)._submit_message(fingerprint,
             ("recipient@example.test", "Synthetic subject", "Synthetic wording"))
 
+    def test_retired_approval_at_request_boundary_does_not_reserve_the_draft(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "send.sqlite"
+            response = SyntheticGmailReply(200, b'{"id":"accepted-after-new-review"}')
+            message = ("recipient@example.test", "Synthetic subject", "Synthetic wording")
+            fingerprint, scope = "a" * 64, "b" * 64
+            provider = GmailProvider("sender@example.test", "synthetic-token",
+                                    connect=response.connect, current=lambda: False)
+            journal = EmailSend(path, provider)
+            self.assertEqual(journal._submit_message(fingerprint, message, sender_scope=scope).status,
+                             "gmail-not-submitted")
+            self.assertEqual(response.requests, 0)
+            self.assertEqual(journal.recorded_outcome(fingerprint).status, "gmail-journal-missing")
+            self.assertEqual(journal.sender_activity(scope), {"accepted": 0, "refused": 0, "unconfirmed": 0})
+            self.assertEqual(self.submit(path, response, fingerprint).status, "gmail-accepted")
+            self.assertEqual(response.requests, 1)
+
+    def test_retired_approval_keeps_uncertain_receipt_if_journal_cannot_release_it(self):
+        for action in ("RAISE(ABORT, 'synthetic journal failure')", "RAISE(IGNORE)"):
+            with self.subTest(sql=action), TemporaryDirectory() as directory:
+                path = Path(directory) / "send.sqlite"
+                response = SyntheticGmailReply(200, b'{"id":"must-not-send"}')
+                message = ("recipient@example.test", "Synthetic subject", "Synthetic wording")
+                fingerprint, scope = "a" * 64, "b" * 64
+
+                def block_delete(host, *, timeout):
+                    with closing(sqlite3.connect(path)) as db, db:
+                        db.execute("CREATE TRIGGER refuse_release BEFORE DELETE ON simulated_sends "
+                                   f"BEGIN SELECT {action}; END")
+                    return response.connect(host, timeout=timeout)
+
+                provider = GmailProvider("sender@example.test", "synthetic-token",
+                                        connect=block_delete, current=lambda: False)
+                journal = EmailSend(path, provider)
+                self.assertEqual(journal._submit_message(fingerprint, message, sender_scope=scope).status,
+                                 "outcome-unknown")
+                self.assertEqual(journal.recorded_outcome(fingerprint).status, "outcome-unknown")
+                self.assertEqual(journal.sender_activity(scope)["unconfirmed"], 1)
+                self.assertEqual(self.submit(path, response, fingerprint).status, "outcome-unknown")
+                self.assertEqual(response.requests, 0)
+
     def test_activity_counts_scope_and_exclude_legacy_rows(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "send.sqlite"

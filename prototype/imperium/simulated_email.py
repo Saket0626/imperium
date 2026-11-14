@@ -22,6 +22,10 @@ _GMAIL_REFUSED = "!gmail-refused"
 _GMAIL_REFUSAL_REASONS = {400: "badRequest", 401: "authError", 403: "domainPolicy"}
 
 
+class _GmailDispatchNotStarted(ValueError):
+    """The exact approval failed its final check before any Gmail request."""
+
+
 class GmailSubmissionRefused(Exception):
     """Gmail supplied a recognized request, credential or policy refusal."""
 
@@ -113,7 +117,7 @@ class GmailProvider:
         raw = base64.urlsafe_b64encode(mail.as_bytes()).decode("ascii")
         with closing(self._connect("gmail.googleapis.com", timeout=10)) as connection:
             if self._current is not None and self._current() is not True:
-                raise ValueError("Gmail sender is no longer connected")
+                raise _GmailDispatchNotStarted()
             connection.request(
                 "POST", "/gmail/v1/users/me/messages/send", json.dumps({"raw": raw}),
                 {"Authorization": "Bearer " + self._token, "Content-Type": "application/json"},
@@ -201,6 +205,19 @@ class EmailSend:
             return previous
         try:
             receipt = self._provider.submit(fingerprint, message)
+        except _GmailDispatchNotStarted:
+            try:
+                with closing(self._connect()) as db, db:
+                    if sender_scope is not None and db.execute(
+                            "DELETE FROM gmail_activity_scope WHERE fingerprint = ?",
+                            (fingerprint,)).rowcount != 1:
+                        raise sqlite3.DatabaseError("unused Gmail activity scope was not released")
+                    if db.execute("DELETE FROM simulated_sends WHERE fingerprint = ? AND message_id IS NULL",
+                                  (fingerprint,)).rowcount != 1:
+                        raise sqlite3.DatabaseError("unused Gmail attempt was not released")
+            except sqlite3.Error:
+                return SendResult("outcome-unknown", fingerprint)
+            return SendResult("gmail-not-submitted", fingerprint)
         except GmailSubmissionRefused:
             with closing(self._connect()) as db, db:
                 db.execute("UPDATE simulated_sends SET message_id = ? "

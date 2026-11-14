@@ -360,6 +360,41 @@ class OwnedReviewTests(unittest.TestCase):
             self.channel.request("gmail-send", review=review, human_confirmed=True)
         self.assertEqual(sum(call[0] == "gmail.googleapis.com" for call in self.google.calls), 0)
 
+    def test_messages_stop_at_gmail_request_boundary_leaves_no_send_attempt(self):
+        self.connect_gmail()
+        route = MessagesRoute('assistant', 'thread', 'person')
+        worker = MessagesConversation(
+            self.broker.root / 'messages-before-request.sqlite', route, None,
+            verify=lambda event: event, authorized=lambda _: 'active',
+            submit=lambda _route, _grant, _event, _text, authorize: authorize(),
+        )
+        self.addCleanup(worker.close)
+        self.service._messages_professor_claim = worker.claim_pending_professor_review
+        self.service._messages_origin_current = worker.professor_origin_current
+        self.service._messages_professor_outcome = worker.publish_professor_outcome
+        self.assertEqual(worker.receive(MessagesEvent(route, 'professor', 'Email my professor.')), 'accepted')
+        origin = self.channel.request('messages-professor-claim', human_confirmed=True)['messages_origin']
+        binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        draft = dict(recipient='teacher@example.test', subject='Office hours', body='Can we meet?')
+        review = self.channel.request('gmail-review', **binding, draft=draft, messages_origin=origin)
+        original_connect = self.google.auth._connect
+
+        def retire_while_opening(host, *, timeout):
+            connection = original_connect(host, timeout=timeout)
+            if host == 'gmail.googleapis.com':
+                self.assertEqual(worker.receive(MessagesEvent(route, 'stop', 'STOP')), 'opted-out')
+            return connection
+
+        with patch.object(self.google.auth, '_connect', side_effect=retire_while_opening):
+            self.assertEqual(self.channel.request('gmail-send', review=review, human_confirmed=True),
+                             {'status': 'gmail-not-submitted'})
+        self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
+        self.assertEqual(self.channel.request('gmail-recorded-outcome', **binding, draft=draft),
+                         {'status': 'gmail-journal-missing'})
+        fresh = self.channel.request('gmail-review', **binding, draft=draft)
+        self.assertEqual(self.channel.request('gmail-send', review=fresh, human_confirmed=True)['status'],
+                         'gmail-accepted')
+
     def test_messages_reports_unknown_gmail_outcome_once_without_resending(self):
         self.check_unknown_gmail_outcome(pause_after_dispatch=False)
 

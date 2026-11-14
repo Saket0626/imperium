@@ -77,8 +77,14 @@ class MessagesVoiceHandoff:
         if task is None:
             return "Messages task handoff is unavailable."
         summary, source_current = task
-        return _ScopedReply(summary, lambda: source_current() and
-                            self._authorized(self._messages_route, self.voice_route) == revision)
+
+        def handoff_current():
+            if source_current() is not True:
+                return False
+            live = self._authorized(self._messages_route, self.voice_route)
+            return type(live) is str and live == revision and source_current() is True
+
+        return _ScopedReply(summary, handoff_current)
 
 
 @dataclass(frozen=True)
@@ -107,10 +113,16 @@ class _MessagesVoiceConsent:
             )""")
 
     def _binding(self):
-        source, provider = self._source_revision(), self._provider_revision(self._source, self._destination)
-        if type(source) is str and source and type(provider) is str and provider:
-            return hashlib.sha256(json.dumps([source, provider]).encode()).hexdigest()
-        return None
+        source = self._source_revision()
+        if type(source) is not str or not source:
+            return None
+        provider = self._provider_revision(self._source, self._destination)
+        if type(provider) is not str or not provider:
+            return None
+        current_source = self._source_revision()
+        if type(current_source) is not str or current_source != source:
+            return None
+        return hashlib.sha256(json.dumps([source, provider]).encode()).hexdigest()
 
     def _revision(self, db):
         row = db.execute("SELECT revision FROM messages_voice_consent WHERE scope = ?", (self._scope,)).fetchone()
@@ -500,7 +512,7 @@ class VoiceCalls:
 
                 def current():
                     try:
-                        return call_current() and scoped.current() is True
+                        return call_current() and scoped.current() is True and call_current()
                     except Exception:
                         return False
 
