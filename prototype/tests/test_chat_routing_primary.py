@@ -2840,6 +2840,33 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['calls'], row['before'] + [review] + after)
                 self.assertEqual('No eligible events were returned.' in row['text'], state == 'current')
 
+    def test_new_calendar_read_supersedes_pending_messages_review_lookup(self):
+        calls = self.run_script(r"""
+ const calls=[], lookup=deferred(), token="a".repeat(32);
+ let lookups=0;
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_route==="calendar-review"){
+     if(++lookups>1) return lookup.promise;
+     return {status:"review-available",day:null,token};
+   }
+   return {profile:"calendar-primary-window-v1",calendar_zone:"UTC",candidates:[],usable_complete:true};
+ }}}},"google-calendar messages-calendar");
+ await p.get("chat-messages-calendar").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const read=walk(p.get("chat-transcript")).find(n=>n.textContent==="Review Calendar read" && n.listeners.click);
+ const pending=read.listeners.click();
+ await p.run('googleCalendarFromChat("read")');
+ lookup.resolve({status:"review-available",day:null,token});
+ await pending;
+ process.stdout.write(JSON.stringify(calls));
+""")
+        self.assertEqual(calls, [
+            {'messages_route': 'calendar-review'},
+            {'messages_route': 'calendar-review'},
+            {'calendar_action': 'read'},
+        ])
+
     def test_messages_calendar_can_return_from_workspace_setup_without_automatic_read(self):
         rows = self.run_script(r"""
  const rows=[];
