@@ -1631,3 +1631,7 @@ The pinned local-model diagnostic verified that a replacement worker preserves t
 ### Local iMessage permission status
 
 Setup now describes the worker’s enabled state as local reply permission and explicitly identifies live iMessage connectivity as unverified by that status. Verified submission and delivery feedback remains available. A renderer assertion reproduced the misleading copy before the change. Both runtimes passed 188 guarded cases on 487 stable inputs. Python 3.14 passed five compiled synthetic Messages Workspace professor scenarios. No live delivery or signed app acceptance. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Setup guidance for unavailable iMessage transport
+
+The setup chooser now explains that a build without a Messages route needs a verified iMessage transport. For configured routes it directs users to the local reply permission check. The synthetic renderer test confirms the unavailable path offers no carrier fallback. Both runtimes passed 188 guarded cases on 487 stable inputs. Live iMessage and signed app acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.

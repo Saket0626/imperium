@@ -1548,7 +1548,9 @@ if (!setupNeeds.hidden) {
       choices: [[canSetUpDiscord, "#setup-discord-connect", "Discord", "Go to Discord setup"]],
     }],
     ["messages", {
-      description: "Use the configured iMessage conversation for requests and replies. Review its status here.",
+      description: canSetUpMessages
+        ? "Check local reply permission for the configured iMessage conversation."
+        : "This build needs a verified iMessage transport before it can receive requests or send replies.",
       choices: [[canSetUpMessages, "#setup-messages-status", "Apple Messages", "Go to Apple Messages setup"]],
     }],
     ["sms", {

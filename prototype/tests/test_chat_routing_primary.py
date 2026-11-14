@@ -1079,6 +1079,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['rows'][0]['shown'])
         self.assertIn('configured iMessage conversation', result['rows'][0]['note'])
         self.assertIn('Unavailable in this build: Apple Messages', result['rows'][1]['note'])
+        self.assertIn('needs a verified iMessage transport', result['rows'][1]['note'])
 
     def test_workspace_guidance_links_to_combined_setup_without_connecting(self):
         result = self.run_script(r"""
