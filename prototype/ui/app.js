@@ -2298,9 +2298,8 @@ setupCanvasInstructor.addEventListener("click", () => {
   }
   const course = pendingProfessorCourse;
   const lookup = pendingProfessorLookup;
-  const canReplaceCourse = course?.instructorOnly && !course.smsOrigin &&
-    course.setupGeneration !== accountSetupGeneration;
-  const canReplaceLookup = lookup?.instructorOnly && !lookup.smsOrigin && lookup.setupChanged?.();
+  const canReplaceCourse = staleLocalInstructorPrompt(course);
+  const canReplaceLookup = staleLocalInstructorLookup(lookup);
   if ((course?.ticket === chatTicket && !canReplaceCourse) ||
       (lookup?.ticket === chatTicket && !canReplaceLookup) ||
       pendingProfessorWording?.ticket === chatTicket) {
@@ -4041,6 +4040,15 @@ function rememberProfessorControl(ticket, control) {
   if (pendingProfessorLookup?.ticket === ticket) pendingProfessorLookup.controls.add(control);
 }
 
+function staleLocalInstructorPrompt(course) {
+  return course?.ticket === chatTicket && course.instructorOnly && !course.smsOrigin &&
+    course.setupGeneration !== accountSetupGeneration;
+}
+
+function staleLocalInstructorLookup(lookup) {
+  return lookup?.ticket === chatTicket && lookup.instructorOnly && !lookup.smsOrigin && lookup.setupChanged?.();
+}
+
 function currentProfessorLookup() {
   const lookup = pendingProfessorLookup;
   return lookup?.ticket === chatTicket && !lookup.setupChanged?.() ? lookup : null;
@@ -5414,9 +5422,14 @@ function offerSetAsideProfessorWording(wording,smsOrigin=null) {
   setAsideProfessorWording=slot;
   async function run(action) {
     if (setAsideProfessorWording!==slot) return;
-    if (action==="resume" && (pendingProfessorWording?.ticket===chatTicket || pendingProfessorCourse?.ticket===chatTicket ||
-        (pendingProfessorLookup?.ticket===chatTicket && !pendingProfessorLookup.assignmentLookup &&
-          !pendingProfessorLookup.navigationOnly))) {
+    const course = pendingProfessorCourse;
+    const lookup = pendingProfessorLookup;
+    const expiredPrompt = staleLocalInstructorPrompt(course);
+    const expiredLookup = staleLocalInstructorLookup(lookup);
+    if (action==="resume" && (pendingProfessorWording?.ticket===chatTicket ||
+        (course?.ticket === chatTicket && !expiredPrompt) ||
+        (lookup?.ticket === chatTicket && !expiredLookup && !lookup.assignmentLookup &&
+          !lookup.navigationOnly))) {
       addNote("Finish or cancel the current professor draft before resuming set-aside wording.");
       return;
     }
@@ -5447,8 +5460,10 @@ function offerSetAsideProfessorWording(wording,smsOrigin=null) {
       }
     }
     retireSetAsideProfessorWording();
-    if (action==="resume") askProfessorCourse(wording.body,true,wording.subject,smsOrigin);
-    else if (smsOrigin?.messagesOrigin) await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin);
+    if (action==="resume") {
+      if (expiredPrompt || expiredLookup) retireProfessorWording();
+      askProfessorCourse(wording.body,true,wording.subject,smsOrigin);
+    } else if (smsOrigin?.messagesOrigin) await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin);
     else addNote("Set-aside professor wording discarded.");
   }
   localSourceAction(resume,()=>run("resume"),()=>setAsideProfessorWording===slot);
@@ -7668,11 +7683,16 @@ const workflowDemoSteps = Object.freeze([
 const workflowDemoLimit = 6;
 const workflowDemoDuration = 5 * 60 * 1000;
 
+function currentWorkflowDemoView(session) {
+  return session.ticket === chatTicket && session.generation === modelTicket &&
+    session.setupGeneration === accountSetupGeneration;
+}
+
 function currentWorkflowDemo() {
   const session = workflowDemo;
   if (!session) return null;
   const age = Date.now() - session.started;
-  if (session.ticket!==chatTicket || session.generation!==modelTicket || age<0 || age>=workflowDemoDuration) {
+  if (!currentWorkflowDemoView(session) || age<0 || age>=workflowDemoDuration) {
     workflowDemo = null;
     return null;
   }
@@ -7691,7 +7711,7 @@ function appendWorkflowDemoDate(row, number, session, invalidate) {
   const validate=document.createElement("button"), result=document.createElement("p");
   validate.type="button";validate.textContent="Check date fields";
   result.setAttribute("role","status");
-  const current=()=>session.ticket===chatTicket && session.generation===modelTicket;
+  const current=()=>workflowDemoPreview === session && currentWorkflowDemoView(session);
   for (const [,input] of fields) input.addEventListener("input",()=>{result.textContent="";invalidate();});
   validate.addEventListener("click",()=>{
     if (!current()) return;
@@ -7709,7 +7729,7 @@ function offerWorkflowInputCheck(item, session, steps, result, revision) {
   button.type = "button";
   button.textContent = "Check current reviewed inputs";
   const current = () => workflowDemoPreview === session &&
-    session.ticket === chatTicket && session.generation === modelTicket;
+    currentWorkflowDemoView(session);
   button.addEventListener("click", async () => {
     if (!current() || chatBusy || startBusy || obligationBusy || attachmentBusy ||
         asrBusy || microphone?.active) return;
@@ -7746,6 +7766,8 @@ function offerWorkflowInputCheck(item, session, steps, result, revision) {
       if (fresh()) result.textContent = "The current reviewed inputs could not be checked.";
     } finally {
       if (current()) button.disabled = false;
+      else if (workflowDemoPreview === session && session.setupGeneration !== accountSetupGeneration)
+        result.textContent = "Account setup changed. Start a fresh workflow demonstration.";
       if (session.ticket === chatTicket && session.generation === modelTicket) {
         chatBusy = false;
         updateCompanionControls();
@@ -7772,7 +7794,8 @@ function workflowDemoCommand(raw) {
     if (current) addNote("A workflow demonstration is already open. Finish or discard it before starting another.");
     else {
       workflowDemoPreview=null;
-      workflowDemo={ticket:chatTicket,generation:modelTicket,started:Date.now(),steps:[],unsupported:0};
+      workflowDemo={ticket:chatTicket,generation:modelTicket,setupGeneration:accountSetupGeneration,
+        started:Date.now(),steps:[],unsupported:0};
       addNote("Workflow demonstration started for this chat. Try ‘Demonstrate daily briefing’ or ‘Demonstrate planning review queue’. You can add ‘on’ with an exact date and named time zone to the queue step. Only these explicit local reads can be recorded, for up to five minutes and six steps. No account actions, source contents, or background activity are recorded. Say ‘Finish workflow demonstration’ to preview or ‘Discard workflow demonstration’ to cancel.");
     }
   } else if (action==="discard" || action==="cancel") {
@@ -15841,12 +15864,14 @@ function showLocalMemoryPlan(payload,row,date=null) {
 }
 
 async function localMemoryPlanOnDate(row,epoch,date,current,ticket) {
+  const setupGeneration=accountSetupGeneration;
+  const currentView=()=>current() && setupGeneration===accountSetupGeneration;
   const expected={id:row.id,store_epoch:epoch,kind:row.kind,text:row.text,selection_proof:row.selection_proof};
   const unavailable=()=>addNote("This date or the selected statement could not be confirmed. Choose a current statement and check the date and time zone.");
   chatBusy=true;updateCompanionControls();
   try {
     const payload=await request({cmd:"local-memory-plan-on-date",...expected,...date});
-    if (!current()) return;
+    if (!currentView()) return;
     if (!validLocalPlan(payload,expected)) {unavailable();return;}
     const data=payload.plan.data;
     const noRows=data.coverage==="no reviewed rows selected" &&
@@ -15856,7 +15881,7 @@ async function localMemoryPlanOnDate(row,epoch,date,current,ticket) {
           (!matchedReviewedPlanningDateScope(data,date) || data.authority!=="proposal-only" ||
             data.proposal?.authority!=="proposal-only"))) {unavailable();return;}
     showLocalMemoryPlan(payload,row,date);
-  } catch {if(current())unavailable();}
+  } catch {if(currentView())unavailable();}
   finally {if(ticket===chatTicket){chatBusy=false;updateCompanionControls();}}
 }
 
@@ -15864,7 +15889,8 @@ async function localMemoryPlan(row, epoch) {
   localMemoryEdit=null;localMemoryView+=1;tutorContext=null;
   for (const item of localMemoryButtons) item.button.disabled=true;
   localMemoryButtons.clear();
-  const ticket=chatTicket,view=localMemoryView,current=()=>ticket===chatTicket && view===localMemoryView;
+  const ticket=chatTicket,view=localMemoryView,setupGeneration=accountSetupGeneration;
+  const current=()=>ticket===chatTicket && view===localMemoryView && setupGeneration===accountSetupGeneration;
   const expected={id:row.id,store_epoch:epoch,kind:row.kind,text:row.text,selection_proof:row.selection_proof};
   chatBusy=true;updateCompanionControls();
   addEntry("chat-user","You","Show the reviewed plan beside this selected local statement.","");
@@ -15897,7 +15923,8 @@ async function localMemoryWindowPlan(row, epoch, start, end) {
   localMemoryEdit=null;localMemoryView+=1;tutorContext=null;
   for (const item of localMemoryButtons) item.button.disabled=true;
   localMemoryButtons.clear();
-  const ticket=chatTicket,view=localMemoryView,current=()=>ticket===chatTicket && view===localMemoryView;
+  const ticket=chatTicket,view=localMemoryView,setupGeneration=accountSetupGeneration;
+  const current=()=>ticket===chatTicket && view===localMemoryView && setupGeneration===accountSetupGeneration;
   if (!localWindowTime(start) || !localWindowTime(end) || Date.parse(start)>=Date.parse(end)) {addNote("Use two exact UTC minute instants, YYYY-MM-DDTHH:MM:00Z, with end after start. Nothing was applied; open a fresh review to try again.");return;}
   const expected={id:row.id,store_epoch:epoch,kind:row.kind,text:row.text,start,end,selection_proof:row.selection_proof};
   chatBusy=true;updateCompanionControls();

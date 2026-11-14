@@ -121,6 +121,139 @@ class RoutingBoundaryTests(unittest.TestCase):
             {'boundary': 'pending-plan', 'reviews': 1, 'plans': 1, 'staleNote': False, 'busy': False, 'retired': True},
         ])
 
+    def test_expired_instructor_prompt_does_not_block_set_aside_wording(self):
+        row = self.run_script(r"""
+ const calls=[], origin="https://school.example.test";
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+     coverage_complete:false,matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
+   if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",
+     draft_ticket:"d".repeat(32),resource_sha256:"a".repeat(64),omitted_contacts:0,contacts:[],
+     student_sections:["3"],teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}]};
+   return null;
+ }}}},"canvas gmail");
+ await p.get("skip-account-setup").listeners.click();
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const click=label=>walk(transcript).find(n=>n._text.startsWith(label)&&n.listeners.click).listeners.click();
+ await say("Draft an email to my ACCT professor: I missed class.");
+ await click("ACCT · Accounting");
+ await click("Draft to Instructor");
+ await say("Set this professor draft aside.");
+ await say("Who teaches my class?");
+ await say("Resume set-aside professor wording.");
+ const blocked=Boolean(p.run("setAsideProfessorWording"));
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ const before=calls.length;
+ await say("Resume set-aside professor wording.");
+ const retired=!p.run("setAsideProfessorWording"), prompt=p.run("pendingProfessorCourse");
+ process.stdout.write(JSON.stringify({blocked,retired,operations:calls.slice(before),
+   draftOnly:prompt?.draftOnly,wording:prompt?.wording}));
+""")
+        self.assertEqual(row, {'blocked': True, 'retired': True, 'operations': [],
+                               'draftOnly': True, 'wording': 'I missed class.'})
+
+    def test_workflow_demonstration_restarts_after_account_setup_change(self):
+        row = self.run_script(r"""
+ const p=await boot(), entered=deferred(), held=deferred();
+ const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Synthetic demo plan",
+   effects:[],data:{effects:[],coverage:"no reviewed rows selected"}};
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ const change=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ };
+ p.handlers["reviewed-day-briefing"]=()=>{entered.resolve();return held.promise;};
+ await say("Start workflow demonstration");
+ const work=say("Demonstrate daily briefing");
+ await entered.promise;
+ await change();
+ held.resolve(plan);
+ await work;
+ const current=()=>p.run("currentWorkflowDemo()?.steps.length ?? null");
+ const retired=current();
+ const transcript=p.get("chat-transcript");
+ const stale=transcript.textContent.includes("Daily briefing");
+ p.handlers["reviewed-day-briefing"]=()=>plan;
+ await say("Start workflow demonstration");
+ await say("Demonstrate daily briefing");
+ const recorded=current();
+ await say("Finish workflow demonstration");
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const check=walk(transcript).find(n=>n._text==="Check current reviewed inputs");
+ const checking=deferred(), result=deferred();
+ p.handlers["reviewed-day-briefing"]=()=>{checking.resolve();return result.promise;};
+ const preview=check.listeners.click();
+ await checking.promise;
+ await change();
+ result.resolve(plan);
+ await preview;
+ const clearedStatus=transcript.textContent.includes("Account setup changed. Start a fresh workflow demonstration.");
+ const checksCleared=!transcript.textContent.includes("Checking current reviewed inputs…");
+ const reads=p.calls.filter(q=>q.cmd==="reviewed-day-briefing").length;
+ await check.listeners.click();
+ process.stdout.write(JSON.stringify({retired,stale,recorded,clearedStatus,checksCleared,oldPreviewReads:
+   p.calls.filter(q=>q.cmd==="reviewed-day-briefing").length-reads,busy:p.run("chatBusy")}));
+""")
+        self.assertEqual(row, {'retired': None, 'stale': False, 'recorded': 1,
+                               'clearedStatus': True, 'checksCleared': True,
+                               'oldPreviewReads': 0, 'busy': False})
+
+    def test_selected_statement_plan_discards_a_late_response_from_old_setup(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const command of ["local-memory-plan","local-memory-plan-on-date","local-memory-window-plan"]){
+   const p=await boot(), entered=deferred(), held=deferred();
+   const id="00000000-0000-4000-8000-000000000004", epoch="00000000-0000-4000-8000-000000000003";
+   const list={status:"local-memory-list",profile:"local-user-statements-launch-v2",store_epoch:epoch,
+     scope:"this-local-Imperium-state",authority:"caller-authored-context-only",world_truth:"not-verified",
+     completion:"not-tracked",local_change:"none",target_id:null,retention:p.run("localMemoryRetention"),
+     model_use:false,external_effects:[],records:[{id,kind:"goal",text:"Synthetic morning goal",selection_proof:"a".repeat(64)}]};
+   p.handlers["local-memory-list"]=()=>list;
+   p.handlers[command]=()=>{entered.resolve();return held.promise;};
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(transcript).findLast(n=>n._text===label && n.listeners.click);
+   const compare=async()=>{
+     if(command==="local-memory-plan")return button("Show reviewed plan with this statement").listeners.click();
+     const dated=command==="local-memory-plan-on-date";
+     await button(dated?"Show a date beside this statement":"Review one-time work exclusion").listeners.click();
+     if(dated){
+       const form=walk(transcript).findLast(n=>n.listeners.submit);
+       walk(form).find(n=>n.type==="date").value="2030-12-03";
+       walk(form).find(n=>n.type==="text").value="UTC";
+       return form.listeners.submit({preventDefault(){}});
+     }
+     const clocks=walk(transcript).filter(n=>n.placeholder==="YYYY-MM-DDTHH:MM:00Z");
+     clocks.at(-2).value="2030-12-03T09:00:00Z";
+     clocks.at(-1).value="2030-12-03T10:00:00Z";
+     return button("Apply window for this proposal").listeners.click();
+   };
+   const unusable=()=>/selected statement or reviewed plan could not be confirmed|date or the selected statement could not be confirmed|explicit window or current plan could not be confirmed/.test(transcript.textContent);
+   await say("Show local memory.");
+   const work=compare();
+   await entered.promise;
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+   held.resolve({});
+   await work;
+   const stale=unusable();
+   p.handlers[command]=()=>({});
+   await say("Show local memory.");
+   await compare();
+   rows.push({command,stale,fresh:unusable(),busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            with self.subTest(command=row['command']):
+                self.assertFalse(row['stale'])
+                self.assertTrue(row['fresh'])
+                self.assertFalse(row['busy'])
+
     def test_foreground_planning_comparison_retires_on_setup_change(self):
         row = self.run_script(r"""
  const calls=[], pending=deferred(), started=deferred();
