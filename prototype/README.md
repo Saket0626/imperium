@@ -257,8 +257,8 @@ export from the reviewed app for that school. An export for another school
 cannot satisfy this check.
 
 For Canvas sign-in, use macOS 14.4 or later and verify the signed app and the
-callback site's association for that app's exact identifier. Apple requires the HTTPS
-authentication callback host to belong to a domain associated with the app.
+callback site's association for that app's exact identifier. The HTTPS authentication callback requires an exact
+`webcredentials:<callback-host>` entry in the app’s associated domains.
 Check the matching association published by the callback host over HTTPS, then
 exercise the exact host and path through the signed app's browser return.
 The local entitlement export only confirms the app-side entries.

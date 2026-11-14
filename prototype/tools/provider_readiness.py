@@ -116,14 +116,14 @@ def pilot_missing(report, providers=None):
 
 
 def canvas_callback_hosts_missing(hosts, entitlements):
-    """Compare exact host entries in exported entitlements without trusting their provenance."""
+    """Compare exact web credentials hosts in an entitlement export."""
     if not isinstance(entitlements, dict):
         raise ValueError('Invalid entitlements')
     domains = entitlements.get('com.apple.developer.associated-domains', [])
     if not isinstance(domains, list) or any(not isinstance(entry, str) for entry in domains):
         raise ValueError('Invalid associated domains')
     return [host for host in hosts
-            if f'applinks:{host}' not in domains and f'webcredentials:{host}' not in domains]
+            if f'webcredentials:{host}' not in domains]
 
 
 def main():

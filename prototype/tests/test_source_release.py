@@ -302,6 +302,9 @@ class ReleaseTests(unittest.TestCase):
         hosts = ['publisher.example.test']
         self.assertEqual(canvas_callback_hosts_missing(hosts, {}), hosts)
         self.assertEqual(canvas_callback_hosts_missing(hosts, {
+            'com.apple.developer.associated-domains': ['applinks:publisher.example.test'],
+        }), hosts)
+        self.assertEqual(canvas_callback_hosts_missing(hosts, {
             'com.apple.developer.associated-domains': ['applinks:*.example.test'],
         }), hosts)
         self.assertEqual(canvas_callback_hosts_missing(hosts, {
@@ -339,7 +342,11 @@ class ReleaseTests(unittest.TestCase):
         entitlements = self.root / 'exported.plist'
         command = [sys.executable, '-m', 'tools.provider_readiness', str(release), digest,
                    '--require-provider', 'canvas', '--canvas-entitlements', str(entitlements)]
-        for entries, code, missing in (([], 2, hosts), (['applinks:publisher.example.test'], 0, [])):
+        for entries, code, missing in (
+            ([], 2, hosts),
+            (['applinks:publisher.example.test'], 2, hosts),
+            (['webcredentials:publisher.example.test'], 0, []),
+        ):
             with self.subTest(entries=entries):
                 entitlements.write_bytes(plistlib.dumps({'com.apple.developer.associated-domains': entries}))
                 run = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=10)
@@ -367,7 +374,7 @@ class ReleaseTests(unittest.TestCase):
         entitlements.unlink()
         real_export = self.root / 'valid-export.plist'
         real_export.write_bytes(plistlib.dumps({
-            'com.apple.developer.associated-domains': ['applinks:publisher.example.test'],
+            'com.apple.developer.associated-domains': ['webcredentials:publisher.example.test'],
         }))
         entitlements.symlink_to(real_export)
         run = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=3)
@@ -406,7 +413,7 @@ class ReleaseTests(unittest.TestCase):
                          ['callback.example.test'])
         entitlements.unlink()
         entitlements.write_bytes(plistlib.dumps({
-            'com.apple.developer.associated-domains': ['applinks:callback.example.test'],
+            'com.apple.developer.associated-domains': ['webcredentials:callback.example.test'],
         }))
         result = subprocess.run(
             [sys.executable, '-m', 'tools.provider_readiness', str(catalog_release), catalog_pin,
@@ -528,6 +535,21 @@ class ReleaseTests(unittest.TestCase):
                                    '--require-canvas-entitlements'), (2, ['canvas_instructor']))
         self.assertEqual(preflight(professor_release, professor_pin, '--require-professor-pilot',
                                    '--canvas-institution', 'example-school'), (2, ['canvas_instructor']))
+        entitlements.write_bytes(plistlib.dumps({
+            'com.apple.developer.associated-domains': ['applinks:callback.example.test'],
+        }))
+        wrong_service = subprocess.run(
+            [sys.executable, '-m', 'tools.provider_readiness', str(professor_release), professor_pin,
+             '--require-professor-pilot', '--canvas-institution', 'second-school',
+             '--canvas-entitlements', str(entitlements), '--require-canvas-entitlements'],
+            cwd=BASE, capture_output=True, text=True, timeout=10)
+        self.assertEqual(wrong_service.returncode, 2, wrong_service.stderr)
+        report = json.loads(wrong_service.stdout)
+        self.assertEqual(report['pilot_missing'], [])
+        self.assertEqual(report['canvas_callback_entitlement_check'], 'missing-entries')
+        self.assertEqual(report['canvas_callback_hosts_missing_exact_entitlement_entries'],
+                         ['callback.example.test'])
+
 
         install_only = self.root / 'discord-install-only'
         source_release.build_source_release(install_only, self.config, ORIGIN, self.key,
@@ -591,7 +613,7 @@ class ReleaseTests(unittest.TestCase):
         }).encode()
         entitlements = self.root / 'entitlements.plist'
         entitlements.write_bytes(plistlib.dumps({
-            'com.apple.developer.associated-domains': ['applinks:pilot-school.example.test'],
+            'com.apple.developer.associated-domains': ['webcredentials:pilot-school.example.test'],
         }))
         for configured, calendar, signed in ((False, False, False), (True, False, False),
                                                (True, True, False), (True, True, True)):
@@ -686,7 +708,7 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual(json.loads(combined_no_school.stdout)['pilot_missing'],
                                      ['canvas'] if calendar else ['canvas', 'calendar'])
                     entitlements.write_bytes(plistlib.dumps({
-                        'com.apple.developer.associated-domains': ['applinks:other-school.example.test'],
+                        'com.apple.developer.associated-domains': ['webcredentials:other-school.example.test'],
                     }))
                     result = subprocess.run(command, cwd=BASE, capture_output=True, text=True, timeout=10)
                     self.assertEqual(result.returncode, 2, result.stderr)
@@ -714,7 +736,7 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual(json.loads(required.stdout)['canvas_callback_entitlement_check'],
                                      'export-not-supplied')
                     entitlements.write_bytes(plistlib.dumps({
-                        'com.apple.developer.associated-domains': ['applinks:pilot-school.example.test'],
+                        'com.apple.developer.associated-domains': ['webcredentials:pilot-school.example.test'],
                     }))
                     matched = subprocess.run(
                         [*command, '--require-canvas-entitlements'],
