@@ -1042,7 +1042,7 @@ class ChatStartupTests(unittest.TestCase):
         driver = _DRIVER.split('(async()=>{')[0] + r"""
 (async()=>{
  const outcomes={};
- for(const mode of ["typed","button","missing","expired","retired","status"]){
+ for(const mode of ["typed","button","missing","expired","retired","status","unverified"]){
   const native=[], held=deferred();
   const bridge={messageHandlers:{canvasAssignment:{postMessage:q=>{
    native.push(q);
@@ -1059,7 +1059,7 @@ class ChatStartupTests(unittest.TestCase):
   if(mode==="expired")p.run("Date=class extends Date{static now(){return new this().getTime()+360000;}}");
   if(mode==="status")await submit("Google Calendar status");
   const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"REVIEWED_LOCAL_PLAN",
-    data:{effects:[]}};
+    effects:mode==="unverified"?["unexpected"]:[],data:{effects:[]}};
   p.handlers["reviewed-day-plan"]=()=>mode==="retired"?held.promise:plan;
   const pick=walk(transcript).find(n=>n.textContent==="Show beside my daily briefing" && n.listeners.click);
   const run=mode==="button"?pick.listeners.click():submit("Show my daily briefing with this Calendar");
@@ -1081,7 +1081,7 @@ class ChatStartupTests(unittest.TestCase):
                 if mode == 'status':
                     expected.append(dict(calendar_action='status'))
                 self.assertEqual(row['native'],expected)
-                self.assertEqual(row['plans'],[dict(cmd='reviewed-day-plan')] if mode in ('typed','button','retired') else [])
+                self.assertEqual(row['plans'],[dict(cmd='reviewed-day-plan')] if mode in ('typed','button','retired','unverified') else [])
                 if mode in ('typed','button'):
                     self.assertIn('REVIEWED_LOCAL_PLAN',row['briefing'])
                     self.assertIn('CALENDAR_FIXTURE',row['briefing'])

@@ -3628,7 +3628,7 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
       const plan = await request(calendarDayPlanRequest(result,"reviewed-day-plan"));
       if (!current()) return;
       const dated = Boolean(result.requested_day);
-      if (!validReviewedDayPlan(plan) || (dated && !matchedCalendarDate(result,plan))) {
+      if (!readOnlyBriefing(plan) || (dated && !matchedCalendarDate(result,plan))) {
         addNote("A current reviewed briefing was not available for this Calendar window.");
         return;
       }
@@ -4347,7 +4347,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         return;
       }
       const currentRecipient = () => currentLookup() && !lookup?.setupChanged?.();
-      if (smsOrigin && !await confirmProfessorSMSContinuation(smsOrigin, currentRecipient, ticket)) {
+      if (smsOrigin && !await confirmProfessorOriginContinuation(smsOrigin, currentRecipient, ticket)) {
         await lookup?.releaseStaleLookup?.();
         return;
       }
@@ -4938,26 +4938,45 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         },
         async refreshInstructor() {
           if (ticket!==chatTicket || chatBusy || pendingProfessorWording!==draftView) return;
+          if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
           if (outcomeOnly) {
             addNote("This saved Gmail outcome check uses the original recipient.");
             return;
           }
-          if (smsOrigin && (!await confirmSMS() || pendingProfessorWording !== draftView)) return;
+          if (smsOrigin) {
+            const confirmed = await confirmSMS();
+            if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
+            if (!confirmed || pendingProfessorWording !== draftView) return;
+          }
           const subject=subjectField.value, body=field.value;
           draftView.retire();
           pendingProfessorWording=null;
           retireProfessorLookup();
           const nextTicket=++chatTicket;
-          const refreshedLookup={ticket:nextTicket,controls:new Set(),course:[],instructor:[],assignment:[],smsOrigin};
+          const refreshedLookup={ticket:nextTicket,controls:new Set(),course:[],instructor:[],assignment:[],smsOrigin,
+            setupChanged:lookup?.setupChanged};
           pendingProfessorLookup=refreshedLookup;
           const currentRefresh=()=>nextTicket===chatTicket && pendingProfessorLookup===refreshedLookup;
+          const staleRefresh = () => currentRefresh() && refreshedLookup.setupChanged?.();
+          const retireStaleRefresh = async () => {
+            if (!staleRefresh()) return false;
+            retireProfessorLookup();
+            await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin);
+            return true;
+          };
+          refreshedLookup.releaseStaleLookup = retireStaleRefresh;
           chatBusy=true;
           updateCompanionControls();
           let missingScope = false;
           try {
             const refreshed=await bridge.postMessage({refresh_professor_ticket:syllabus.draft_ticket});
             if (!currentRefresh()) return;
-            if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, currentRefresh) || !currentRefresh())) return;
+            if (staleRefresh()) { await retireStaleRefresh(); return; }
+            if (smsOrigin) {
+              const confirmed = await confirmProfessorSMSOrigin(smsOrigin, () => currentRefresh() && !staleRefresh());
+              if (staleRefresh()) { await retireStaleRefresh(); return; }
+              if (!confirmed || !currentRefresh()) return;
+            }
             missingScope = refreshed?.status === "canvas-instructor-scope-missing";
             if (refreshed?.profile==="canvas-discover-syllabus-v1" && refreshed.origin===syllabus.origin &&
                 refreshed.course_id===syllabus.course_id && Array.isArray(refreshed.contacts) &&
@@ -4973,6 +4992,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
             }
           } catch {
             if (!currentRefresh()) return;
+            if (staleRefresh()) { await retireStaleRefresh(); return; }
           } finally {
             if (nextTicket===chatTicket) {chatBusy=false;updateCompanionControls();}
           }
@@ -5205,7 +5225,7 @@ function offerProfessorBrowserFallback(item, ticket) {
   const current = () => !item.hidden && ticket === chatTicket &&
     (!smsOrigin || pendingProfessorLookup === lookup);
   localSourceAction(choose, async () => {
-    if (smsOrigin && !await confirmProfessorSMSContinuation(smsOrigin, current, ticket)) return;
+    if (smsOrigin && !await confirmProfessorOriginContinuation(smsOrigin, current, ticket)) return;
     if (!current()) return;
     choose.disabled = true;
     if (pendingProfessorWording?.ticket === ticket) {
@@ -5234,7 +5254,7 @@ function offerProfessorCourseRetry(item, ticket, wording, draftOnly, topic) {
   const current = () => ticket === chatTicket && pendingProfessorLookup === lookup;
   localSourceAction(retry, async () => {
     const {smsOrigin, instructorOnly} = lookup;
-    if (smsOrigin && !await confirmProfessorSMSContinuation(smsOrigin, current, ticket)) return;
+    if (smsOrigin && !await confirmProfessorOriginContinuation(smsOrigin, current, ticket)) return;
     if (!current()) return;
     retireProfessorWording();
     if (instructorOnly) return startCanvasInstructorLookup(null, {needsCourse:true}, smsOrigin);
@@ -5341,7 +5361,7 @@ function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,
       addNote("Finish or cancel the current professor draft before reusing older wording.");
       return;
     }
-    if (smsOrigin && !await confirmProfessorSMSContinuation(smsOrigin, current, ticket)) return;
+    if (smsOrigin && !await confirmProfessorOriginContinuation(smsOrigin, current, ticket)) return;
     if (!current()) return;
     retireProfessorDraftRecovery();
     addNote(outcomeOnly
@@ -5364,7 +5384,7 @@ function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,
     setup.textContent = "Open Gmail sending setup";
     recovery.buttons.push(setup);
     localSourceAction(setup, async () => {
-      if (smsOrigin && !await confirmProfessorSMSContinuation(smsOrigin, current, ticket)) return;
+      if (smsOrigin && !await confirmProfessorOriginContinuation(smsOrigin, current, ticket)) return;
       if (current() && !chatBusy) await connectCanvasFromChat(gmailSetupBridge, "connect", addNote, smsOrigin);
     }, current);
     item.append(setup);
@@ -5406,6 +5426,8 @@ function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, to
       " · /syllabus_body · SHA-256 " + syllabus.resource_sha256);
   }
   const currentFiles = () => ticket === chatTicket && pendingProfessorLookup === lookup;
+  const staleFiles = () => currentFiles() && lookup?.setupChanged?.();
+  const freshFiles = () => currentFiles() && !staleFiles();
   let reviewedPDF = null;
   if (draftOnly?.type !== "outcome" && /^[a-f0-9]{32}$/.test(syllabus.file_ticket || "") &&
       Array.isArray(syllabus.file_references) && syllabus.file_references.length <= 8) {
@@ -5419,17 +5441,27 @@ function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, to
       fileButton.type = "button";
       fileButton.textContent = "Review file " + identity;
       fileButton.addEventListener("click", async () => {
-        if (ticket !== chatTicket || chatBusy || fileButton.disabled) return;
+        if (!currentFiles() || chatBusy || fileButton.disabled) return;
+        if (staleFiles()) { await lookup.releaseStaleLookup(); return; }
         chatBusy = true;
         updateCompanionControls();
         try {
-          if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, currentFiles) || !currentFiles())) return;
+          if (smsOrigin) {
+            const confirmed = await confirmProfessorSMSOrigin(smsOrigin, freshFiles);
+            if (staleFiles()) { await lookup.releaseStaleLookup(); return; }
+            if (!confirmed || !freshFiles()) return;
+          }
           for (const choice of fileButtons) choice.disabled = true;
           reviewedPDF = null;
           if (pendingProfessorWording?.ticket === ticket) pendingProfessorWording.refreshRecipientEvidence();
           const details = await bridge.postMessage({file_ticket:syllabus.file_ticket, file_id:identity});
-          if (ticket !== chatTicket) return;
-          if (smsOrigin && (!currentFiles() || !await confirmProfessorSMSOrigin(smsOrigin, currentFiles) || !currentFiles())) return;
+          if (!currentFiles()) return;
+          if (staleFiles()) { await lookup.releaseStaleLookup(); return; }
+          if (smsOrigin) {
+            const confirmed = await confirmProfessorSMSOrigin(smsOrigin, freshFiles);
+            if (staleFiles()) { await lookup.releaseStaleLookup(); return; }
+            if (!confirmed || !freshFiles()) return;
+          }
           if (syllabus.pdf_review_available === true && details?.profile === "canvas-pdf-contact-candidates-v1" &&
               details.origin === syllabus.origin &&
               details.course_id === syllabus.course_id && details.file_id === identity &&
@@ -5476,7 +5508,8 @@ function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, to
             syllabus.pdf_review_available === true ? "Metadata from Canvas · No PDF content was admitted." :
               "Metadata from Canvas · Reading file contents is not available in this build.");
         } catch {
-          if (ticket === chatTicket) addNote("File details were unavailable.");
+          if (staleFiles()) await lookup.releaseStaleLookup();
+          else if (currentFiles()) addNote("File details were unavailable.");
         } finally {
           if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
         }
@@ -5643,7 +5676,7 @@ function offerCanvasAgendaBriefing(item, lookup, course, origin, ticket, bridge,
       }
       const plan = await request({cmd:"reviewed-day-plan"});
       if (!current()) return;
-      if (!validReviewedDayPlan(plan)) { addNote("A current reviewed briefing was not available."); return; }
+      if (!readOnlyBriefing(plan)) { addNote("A current reviewed briefing was not available."); return; }
       if (!await recheck()) {
         if (current()) addNote("Review Canvas deadlines again before using them in a briefing.");
         return;
@@ -5852,21 +5885,29 @@ async function startCanvasInstructorLookup(text, {clue,needsCourse}, smsOrigin=n
   addNote("Which course? Reply with ‘Course:’ and its name or code. No account read has been requested. After you name a course, VANCE asks before reading Canvas.");
 }
 
-async function confirmProfessorSMSContinuation(origin, current, ticket) {
+async function confirmProfessorOriginContinuation(origin, current, ticket) {
+  const source = origin.messagesOrigin ? "Apple Messages" : "SMS";
+  const generation = accountSetupGeneration;
+  const sameView = () => current() && (!origin.messagesOrigin || generation === accountSetupGeneration);
   if (chatText.value) {
-    addNote("Finish or clear the current chat draft before retrying the SMS request.");
+    addNote("Finish or clear the current chat draft before retrying the " + source + " request.");
     return false;
   }
   const revision = composerRevision;
   chatBusy = true;
   updateCompanionControls();
   try {
-    if (!await confirmProfessorSMSOrigin(origin, current)) return false;
+    const matched = await confirmProfessorSMSOrigin(origin, sameView);
+    if (!sameView()) {
+      if (current()) addNote("Check the Apple Messages request again after changing account setup.");
+      return false;
+    }
+    if (!matched) return false;
     if (revision === composerRevision) return true;
-    addNote("Your chat draft was kept. Finish or clear it before retrying the SMS request.");
+    addNote("Your chat draft was kept. Finish or clear it before retrying the " + source + " request.");
     return false;
   } catch {
-    if (current()) addNote("The SMS could not be checked. Try again.");
+    if (sameView()) addNote("The " + source + " request could not be checked. Try again.");
     return false;
   } finally {
     if (ticket === chatTicket) {
