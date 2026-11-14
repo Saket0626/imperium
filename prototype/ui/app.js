@@ -8002,8 +8002,26 @@ async function sendChat(event) {
       cancelCanvasAssignment();
       addNote("Professor lookup canceled. Previously reviewed results remain in chat. Nothing was sent.");
     } else {
-      const pending = pendingProfessorCourse?.ticket === chatTicket && !pendingProfessorCourse.instructorOnly;
+      const pending = pendingProfessorCourse?.ticket === chatTicket && !pendingProfessorCourse.instructorOnly
+        ? pendingProfessorCourse : null;
       if (pending) pendingProfessorCourse = null;
+      const origin = pending?.smsOrigin?.messagesOrigin;
+      if (origin) {
+        const ticket = chatTicket;
+        const bridge = canvasAssignmentBridge();
+        messagesProfessorButton.disabled = true;
+        try {
+          const result = await bridge.postMessage({messages_professor: "release", messages_origin: origin});
+          if (ticket === chatTicket) addNote(result?.released === true ?
+            "Local review canceled. You can reopen the Messages request. Nothing was sent." :
+            "Local review canceled. If the Messages request is unavailable, send a new request there.");
+        } catch {
+          if (ticket === chatTicket) addNote("Local review canceled. The Messages claim could not be released.");
+        } finally {
+          messagesProfessorButton.disabled = false;
+        }
+        return;
+      }
       if (!pending && !hadRecovery && setAsideProfessorWording) {
         setAsideProfessorWording.run("discard");
         return;

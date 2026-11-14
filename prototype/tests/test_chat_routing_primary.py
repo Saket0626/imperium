@@ -2021,6 +2021,38 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertNotIn('request a new Calendar review', result['uncertain'])
         self.assertNotIn('latest Calendar reply', result['invalid'])
 
+    def test_local_professor_cancel_releases_the_exact_messages_course_claim(self):
+        row = self.run_script(r"""
+ const origin="a".repeat(32), calls=[];
+ let claimed=false;
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_professor==="claim" && !claimed) {
+     claimed=true;
+     return {profile:"messages-professor-review-v1",messages_origin:origin,text:"Draft an email to my professor."};
+   }
+   if(request.messages_professor==="release" && request.messages_origin===origin) {
+     claimed=false;
+     return {released:true};
+   }
+ }}}},"canvas messages-professor");
+ await p.get("chat-messages-professor").listeners.click();
+ const pending=await p.run("Boolean(pendingProfessorCourse)");
+ p.get("chat-text").value="Cancel my professor email";
+ await p.run("sendChat({preventDefault(){}})");
+ const after=await p.run("Boolean(pendingProfessorCourse)");
+ await p.get("chat-messages-professor").listeners.click();
+ process.stdout.write(JSON.stringify({calls,pending,after,reopened:await p.run("Boolean(pendingProfessorCourse)")}));
+""")
+        self.assertTrue(row['pending'])
+        self.assertFalse(row['after'])
+        self.assertTrue(row['reopened'])
+        self.assertEqual(row['calls'], [
+            {'messages_professor': 'claim'},
+            {'messages_professor': 'release', 'messages_origin': 'a' * 32},
+            {'messages_professor': 'claim'},
+        ])
+
     def test_configured_messages_review_passes_exact_origin_and_rechecks_revocation(self):
         rows = self.run_script(r"""
  const rows=[];
