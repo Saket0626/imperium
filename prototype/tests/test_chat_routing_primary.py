@@ -121,6 +121,80 @@ class RoutingBoundaryTests(unittest.TestCase):
             {'boundary': 'pending-plan', 'reviews': 1, 'plans': 1, 'staleNote': False, 'busy': False, 'retired': True},
         ])
 
+    def test_foreground_planning_comparison_retires_on_setup_change(self):
+        row = self.run_script(r"""
+ const calls=[], pending=deferred(), started=deferred();
+ const activity={profile:"foreground-context-v1",phase:"active",app:"Google Chrome",
+   session_id:"11111111-1111-4111-8111-111111111111",sample:"foreground",reason:null,
+   foreground_minutes:1,observed_minutes:1,remaining_seconds:50};
+ const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Synthetic local plan",
+   effects:[],data:{effects:[]}};
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);return activity;}}}},"canvas");
+ await p.get("skip-account-setup").listeners.click();
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const change=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ };
+ const setupCard=()=>say("Watch Chrome activity for three minutes.");
+ const comparison=()=>say("Show my app activity beside my plan.");
+ await setupCard();
+ const button=walk(transcript).find(n=>n._text==="Show activity beside my reviewed plan");
+ await change();
+ await button.listeners.click();
+ const oldControl=calls.length;
+ await setupCard();
+ p.handlers["reviewed-day-plan"]=()=>{started.resolve();return pending.promise;};
+ const work=comparison();
+ await started.promise;
+ await change();
+ pending.resolve(plan);
+ await work;
+ const stale=transcript.textContent.includes("Synthetic local plan");
+ const lateCalls=calls.length;
+ await setupCard();
+ p.handlers["reviewed-day-plan"]=()=>plan;
+ await comparison();
+ process.stdout.write(JSON.stringify({oldControl,lateCalls,stale,
+   fresh:transcript.textContent.includes("Synthetic local plan"),busy:p.run("chatBusy")}));
+""")
+        self.assertEqual(row, {'oldControl': 1, 'lateCalls': 3, 'stale': False, 'fresh': True, 'busy': False})
+
+    def test_pending_review_panel_retires_local_canvas_steps_on_setup_change(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const [command,label] of [
+    ["Who teaches my class?","Choose a course for the instructor lookup"],
+    ["Help me draft an email to my professor","Choose a course for the professor email"],
+    ["Who teaches my ACCT class?","Go to course choices"]]){
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     return {profile:"canvas-discover-courses-v1",origin:"https://school.example.test",
+       course_clue:q.course_clue,coverage_complete:false,matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const list=p.get("chat-pending-review-list");
+   p.get("chat-pending-reviews").open=true;
+   const say=async()=>{p.get("chat-text").value=command;await p.run("sendChat({preventDefault(){}})");};
+   await say();
+   const shown=()=>list.textContent.includes(label);
+   const before=shown();
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+   const stale=shown();
+   const activity=p.get("chat-activity").textContent;
+   await say();
+   rows.push({command,before,stale,activity,fresh:shown()});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(command=row['command']):
+                self.assertTrue(row['before'])
+                self.assertFalse(row['stale'])
+                self.assertEqual(row['activity'], '')
+                self.assertTrue(row['fresh'])
+
     def test_typed_course_followup_requires_current_setup(self):
         rows = self.run_script(r"""
  const rows=[];
@@ -2853,6 +2927,35 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], [])
         self.assertFalse(result['hidden'])
         self.assertIn('permissions needed to find instructors', result['message'])
+
+    def test_first_launch_instructor_can_restart_after_setup_change(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const command of ["Who teaches my class?","Who teaches my ACCT class?"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return {profile:"canvas-discover-courses-v1",origin:"https://school.example.test",
+       course_clue:q.course_clue,coverage_complete:false,matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
+   }}}},"canvas canvas-instructor-test");
+   const click=id=>p.get(id).listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await click("skip-account-setup");
+   await say(command);
+   await click("open-account-setup");
+   await click("setup-canvas-instructor");
+   const closed=p.get("account-setup").hidden;
+   const previous=calls.length;
+   await say("Course: HISTORY");
+   rows.push({closed,initial:calls.slice(0,previous),followup:calls.slice(previous)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(rows, [
+            {'closed': True, 'initial': [], 'followup': [{'course_clue': 'HISTORY'}]},
+            {'closed': True, 'initial': [{'course_clue': 'ACCT'}, {'cancel': True}],
+             'followup': [{'course_clue': 'HISTORY'}]},
+        ])
 
     def test_first_launch_instructor_handoff_requires_a_course_before_native_lookup(self):
         result = self.run_script("""

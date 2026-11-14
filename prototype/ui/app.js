@@ -1852,6 +1852,7 @@ function showAccountSetup() {
   if (pendingProfessorLookup?.assignmentLookup) retireProfessorLookup();
   clearAccountAccessStatus?.();
   if (browserConsentView?.canvasConnectionOptions) clearBrowserConsentView();
+  if (browserSelectionView?.setupBound) clearBrowserSelectionView();
   retireCanvasBriefingReminders();
   clearSetupConnectorFeedback();
   refreshWorkspaceControls?.();
@@ -1861,6 +1862,7 @@ function showAccountSetup() {
   document.querySelector("#setup-sms-retention-feedback").textContent = "";
   hideSMSSetupHandoff();
   accountSetup.hidden = false;
+  updateCompanionControls();
   workspaceTools.open = false;
   historyDrawer.open = false;
   document.querySelector("#account-setup-heading").focus?.();
@@ -2238,6 +2240,7 @@ function closeAccountSetup() {
   clearSetupConnectorFeedback();
   clearAccountAccessStatus?.();
   if (browserConsentView?.canvasConnectionOptions) clearBrowserConsentView();
+  if (browserSelectionView?.setupBound) clearBrowserSelectionView();
   retireCanvasBriefingReminders();
   accountSetup.hidden = true;
   const leadFeedback = document.querySelector("#setup-lead-review-feedback");
@@ -2252,6 +2255,7 @@ function closeAccountSetup() {
   clearSetupInboxHandoff();
   retireClosedGoogleReaderReturns();
   hideSMSSetupHandoff();
+  updateCompanionControls();
 }
 
 function continueFromAccountSetup() {
@@ -2292,11 +2296,18 @@ setupCanvasInstructor.addEventListener("click", () => {
     setupFeedback.canvas.textContent = canvasInstructorUnavailableMessage;
     return;
   }
-  if ([pendingProfessorCourse, pendingProfessorLookup, pendingProfessorWording].some(
-      pending => pending?.ticket === chatTicket)) {
+  const course = pendingProfessorCourse;
+  const lookup = pendingProfessorLookup;
+  const canReplaceCourse = course?.instructorOnly && !course.smsOrigin &&
+    course.setupGeneration !== accountSetupGeneration;
+  const canReplaceLookup = lookup?.instructorOnly && !lookup.smsOrigin && lookup.setupChanged?.();
+  if ((course?.ticket === chatTicket && !canReplaceCourse) ||
+      (lookup?.ticket === chatTicket && !canReplaceLookup) ||
+      pendingProfessorWording?.ticket === chatTicket) {
     addNote("Finish or cancel the current Canvas review before starting another instructor lookup.");
     return;
   }
+  if (course?.ticket === chatTicket || lookup?.ticket === chatTicket) retireProfessorWording();
   continueFromAccountSetup();
   return startCanvasInstructorLookup(null, {needsCourse:true});
 });
@@ -2530,7 +2541,7 @@ function updateCompanionControls() {
   modelStop.disabled = false;
   chatClear.disabled = false;
   chatForm.setAttribute("aria-busy", chatBusy ? "true" : "false");
-  const lookup = pendingProfessorLookup?.ticket === chatTicket ? pendingProfessorLookup : null;
+  const lookup = currentProfessorLookup();
   const courseChoicePending = lookup?.course?.some(option => !option.control.disabled);
   const instructorChoicePending = lookup?.instructor?.some(option => !option.control.disabled);
   const activity = asrBusy ? "Transcribing audio locally…" :
@@ -2758,12 +2769,17 @@ function validForegroundStatus(result,{action=null,app=null,minutes=null}={}) {
 
 function foregroundPlanReview(entry,activityAtOpen,card) {
   const app=activityAtOpen.app;
-  const current=()=>foregroundContextCard===card;
+  const setupGeneration=accountSetupGeneration;
+  const current=()=>foregroundContextCard===card && setupGeneration===accountSetupGeneration;
   let comparison=null;
   const showComparison=async(date=null,isOpen=current)=>{
     const ticket=chatTicket;
     const open=()=>ticket===chatTicket && current() && isOpen();
-    if (!open()) return;
+    if (!open()) {
+      if (foregroundContextCard === card && setupGeneration !== accountSetupGeneration)
+        addNote("Check app activity again after changing account setup.");
+      return;
+    }
     comparison?.remove();
     comparison=null;
     const bridge=canvasAssignmentBridge();
@@ -4023,6 +4039,11 @@ async function connectCanvasFromChat(bridge, gmailAction = null, show = addNote,
 
 function rememberProfessorControl(ticket, control) {
   if (pendingProfessorLookup?.ticket === ticket) pendingProfessorLookup.controls.add(control);
+}
+
+function currentProfessorLookup() {
+  const lookup = pendingProfessorLookup;
+  return lookup?.ticket === chatTicket && !lookup.setupChanged?.() ? lookup : null;
 }
 
 function retireProfessorLookup() {
@@ -11783,13 +11804,15 @@ function pendingChatReviewSteps() {
   const steps = [];
   const add = (text, control = null, label = null) => steps.push({text, control, label});
   if (currentWorkflowDemo()) add("Finish or discard the local workflow demonstration in this chat.");
-  if (pendingProfessorCourse?.ticket === chatTicket) {
-    add(pendingProfessorCourse.instructorOnly ?
+  const course = pendingProfessorCourse;
+  if (course?.ticket === chatTicket && (isCarrierProfessorOrigin(course.smsOrigin) ||
+      course.setupGeneration === accountSetupGeneration)) {
+    add(course.instructorOnly ?
       "Choose a course for the instructor lookup. Reply with ‘Course:’ and its name or code." :
       "Choose a course for the professor email. Reply with ‘Course:’ and its name or code.");
   }
-  if (pendingProfessorLookup?.ticket === chatTicket) {
-    const lookup = pendingProfessorLookup;
+  const lookup = currentProfessorLookup();
+  if (lookup) {
     for (const [kind, label] of [["course", "Go to course choices"], ["instructor", "Go to instructor choices"],
                                  ["assignment", "Go to assignment choices"]]) {
       const target = lookup[kind]?.find(option => !option.control.disabled)?.control;
@@ -15335,10 +15358,13 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
 async function reviewBrowserSelection({forProfessor = false, consent = null} = {}) {
   clearBrowserSelectionView();
   const ticket = ++chatTicket;
+  const setupGeneration = accountSetupGeneration;
+  const setupBound = forProfessor || consent !== null;
+  const current = () => ticket === chatTicket && (!setupBound || setupGeneration === accountSetupGeneration);
   chatBusy = true; updateCompanionControls();
   try {
     const value = await request(consent ? {cmd:"browser-selection-pending-current",...consent} : {cmd:"browser-selection-pending"});
-    if (ticket !== chatTicket) return;
+    if (!current()) return;
     if (!value || value.status !== "browser-selection-preview") {
       addNote(value && value.status === "browser-selection-none" ? "No browser selection is waiting." : "The browser text reader is not connected or its read permission is unavailable."); return;
     }
@@ -15354,18 +15380,18 @@ async function reviewBrowserSelection({forProfessor = false, consent = null} = {
     const use = document.createElement("button"); use.type = "button"; use.textContent = "Use selected text";
     const cancel = document.createElement("button"); cancel.type = "button"; cancel.textContent = "Cancel";
     let used = false;
-    browserSelectionView = {use,cancel};
+    browserSelectionView = {use,cancel,setupBound};
     const disable = () => {used = true; use.disabled = true; cancel.disabled = true; if (browserSelectionView && browserSelectionView.use === use) browserSelectionView = null;};
     use.addEventListener("click", async () => {
-      if (used || ticket !== chatTicket || chatBusy || attachmentBusy) return;
+      if (used || !current() || chatBusy || attachmentBusy || browserSelectionView?.use !== use) return;
       disable(); const operation = ++attachmentTicket; attachmentBusy = true; updateCompanionControls();
       try {
         const bytes = new TextEncoder().encode(p.text);
         const digest = await crypto.subtle.digest("SHA-256", bytes);
-        if (ticket !== chatTicket) return;
+        if (!current()) return;
         const expected = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
         const saved = await request({cmd:"browser-selection-confirm",id:value.id,human_confirmed:true,acknowledged:true});
-        if (ticket !== chatTicket) return;
+        if (!current()) return;
         if (!saved || saved.status !== "attachment-stored" || saved.id !== value.id || saved.source_id !== "selected:"+value.id ||
             saved.grant_id !== "upload:"+value.id || saved.filename !== "browser-selection.txt" || saved.sha256 !== expected || saved.eligible !== true || saved.kind !== "text") throw new Error("browser-receipt");
         selectAttachment(saved,true);
@@ -15383,21 +15409,21 @@ async function reviewBrowserSelection({forProfessor = false, consent = null} = {
           admitted.append(contacts);
         }
       } catch (_) {
-        if (ticket === chatTicket) addNote("No usable source receipt was received. Text may already have committed; use ‘show saved texts’ to inspect before trying again. No automatic retry was made.");
+        if (current()) addNote("No usable source receipt was received. Text may already have committed; use ‘show saved texts’ to inspect before trying again. No automatic retry was made.");
       } finally {
         // selectAttachment advances chatTicket; it also needs the busy flag reset.
         if (operation === attachmentTicket) { attachmentBusy = false; updateCompanionControls(); }
       }
     });
     cancel.addEventListener("click", async () => {
-      if (used || ticket !== chatTicket || chatBusy || attachmentBusy) return;
+      if (used || !current() || chatBusy || attachmentBusy || browserSelectionView?.use !== use) return;
       disable();
       try { await request({cmd:"browser-selection-cancel",id:value.id}); } catch (_) {}
-      if (ticket === chatTicket) addNote("This preview was closed. A newer selection, if any, can still be reviewed.");
+      if (current()) addNote("This preview was closed. A newer selection, if any, can still be reviewed.");
     });
     item.append(source,quote,scope,use,cancel);
   } catch (_) {
-    if (ticket === chatTicket) addNote("The browser selection could not be read safely. Nothing was selected for this chat.");
+    if (current()) addNote("The browser selection could not be read safely. Nothing was selected for this chat.");
   } finally {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }

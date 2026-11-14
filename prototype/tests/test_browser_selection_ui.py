@@ -33,6 +33,54 @@ function button(page,label){const visit=e=>{if(e.textContent===label&&e.listener
  stale.run('attachmentTicket++;attachmentBusy=true');reply.resolve(r);await old;assert.equal(stale.run('attachmentBusy'),true);
  const stopped=await boot();stopped.handlers['browser-selection-pending']=()=>p;await stopped.run('reviewBrowserSelection()');
  const staleUse=button(stopped,'Use selected text');await stopped.run('stopModel()');assert.equal(staleUse.disabled,true);await staleUse.listeners.click();assert.ok(!stopped.calls.some(c=>c.cmd==='browser-selection-confirm'));
+ for (const mode of ["pending","shown","committed"]){
+  const page=await boot(), entered=deferred(), held=deferred();
+  const change=async()=>{
+   await page.get("open-account-setup").listeners.click();
+   await page.get("skip-account-setup").listeners.click();
+  };
+  page.handlers["browser-selection-pending"]=()=>{
+   if(mode==="pending"){entered.resolve();return held.promise;}
+   return p;
+  };
+  page.handlers["browser-selection-confirm"]=()=>{
+   entered.resolve();return held.promise;
+  };
+  const work=page.run("reviewBrowserSelection({forProfessor:true})");
+  if(mode==="pending"){
+   await entered.promise;
+   await change();
+   held.resolve(p);
+   await work;
+   assert.doesNotMatch(page.get("chat-transcript").textContent,/UNTRUSTED_PAGE_CANARY/);
+  }else{
+   await work;
+   const use=button(page,"Use selected text");
+   assert.ok(use);
+   if(mode==="shown"){
+    await change();
+    await use.listeners.click();
+    assert.ok(!page.calls.some(q=>q.cmd==="browser-selection-confirm"));
+   }else{
+    const commit=use.listeners.click();
+    await entered.promise;
+    await change();
+    held.resolve(r);
+    await commit;
+    assert.equal(page.run("activeAttachment"),null);
+   }
+   assert.equal(use.disabled,true);
+  }
+  assert.equal(page.run("attachmentBusy"),false);
+  assert.equal(page.run("chatBusy"),false);
+  page.handlers["browser-selection-pending"]=()=>p;
+  page.handlers["browser-selection-confirm"]=()=>r;
+  await page.run("reviewBrowserSelection({forProfessor:true})");
+  const cards=page.get("chat-transcript").children;
+  const currentUse=cards[cards.length-1].children.find(n=>n.textContent==="Use selected text");
+  await currentUse.listeners.click();
+  assert.equal(page.run("activeAttachment.id"),id);
+ }
  for(const mode of ["web","empty","stale"]){
   const native=[];
   const bridge={messageHandlers:{canvasAssignment:{postMessage:async q=>{native.push(q);return {
@@ -62,11 +110,11 @@ function button(page,label){const visit=e=>{if(e.textContent===label&&e.listener
   assert.ok(!page.calls.some(c=>/send|grant|contact|agent-chat|model-start/.test(c.cmd)));
   assert.deepEqual(JSON.parse(JSON.stringify(native)),mode==="web"?[]:[{course_clue:"ACCT"},{cancel:true}]);
  }
- process.stdout.write(JSON.stringify({scenarios:11,confirmCalls:normal.calls.filter(c=>c.cmd==='browser-selection-confirm').length,noModel:true}));
+ process.stdout.write(JSON.stringify({scenarios:14,confirmCalls:normal.calls.filter(c=>c.cmd==='browser-selection-confirm').length,noModel:true}));
 })().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});
 '''
 class BrowserSelectionUITests(unittest.TestCase):
  def test_preview_confirm_cancel_late_clear_and_source_witness(self):
   path=Path(__file__).resolve().parents[1]/'ui/app.js'
   result=subprocess.run(['node','-e',SCRIPT,str(path)],capture_output=True,text=True,timeout=10)
-  self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(json.loads(result.stdout)['scenarios'],11)
+  self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(json.loads(result.stdout)['scenarios'],14)
