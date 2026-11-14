@@ -1587,3 +1587,7 @@ Synthetic transport reproduced a body read for an invalid string-like grant. The
 ### Messages cancellation during a voice handoff
 
 A synthetic call began delivering a generic pending professor-email summary while the Messages review was claimed. Canceling the request in Messages before delivery invalidated the voice handoff and retired the claim. Both guarded runtimes passed 32 voice and speech cases on 487 stable inputs. Live voice and iMessage remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Reviewed planning break and assignment pagination
+
+Both Python runtimes passed the existing loopback and renderer probe for six one-time planning-break scenarios, including closing a pending form and revoking source access during allocation. Both also passed nine private-controller assignment pagination scenarios, covering the five-page cap, cycles, cancellation, expiry, forged cursors and exact account, course and search binding. These are synthetic local checks.
