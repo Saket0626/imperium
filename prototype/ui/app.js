@@ -1849,13 +1849,11 @@ openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 function showAccountSetup() {
   accountSetupGeneration++;
+  if (pendingProfessorLookup?.assignmentLookup) retireProfessorLookup();
   clearAccountAccessStatus?.();
   if (browserConsentView?.canvasConnectionOptions) clearBrowserConsentView();
   retireCanvasBriefingReminders();
-  for (const purpose of ["canvas", "gmail"]) {
-    const field = document.querySelector("#setup-" + purpose + "-feedback");
-    setupFeedback[purpose].clearIfCurrent(field.textContent);
-  }
+  clearSetupConnectorFeedback();
   refreshWorkspaceControls?.();
   clearSetupCalendarComparison();
   clearSetupInboxHandoff();
@@ -2227,8 +2225,17 @@ function showChatHelp() {
   item.append(button);
 }
 
+function clearSetupConnectorFeedback() {
+  for (const purpose of ["canvas", "gmail", "inbox", "calendar"]) {
+    const field = document.querySelector("#setup-" + purpose + "-feedback");
+    setupFeedback[purpose].clearIfCurrent(field.textContent);
+  }
+}
+
 function closeAccountSetup() {
   accountSetupGeneration++;
+  if (pendingProfessorLookup?.assignmentLookup) retireProfessorLookup();
+  clearSetupConnectorFeedback();
   clearAccountAccessStatus?.();
   if (browserConsentView?.canvasConnectionOptions) clearBrowserConsentView();
   retireCanvasBriefingReminders();
@@ -5837,8 +5844,9 @@ function showCanvasAssignmentChoices(result, course, origin, ticket, bridge, ass
   if (lookup?.ticket !== ticket) return;
   lookup.assignment = [];
   lookup.nextAssignmentPage = null;
+  const current = () => ticket === chatTicket && pendingProfessorLookup === lookup;
   const reviewPage = async (window, fromList = false) => {
-    if (ticket !== chatTicket || pendingProfessorLookup !== lookup || chatBusy) return;
+    if (!current() || chatBusy) return;
     lookup.nextAssignmentPage = null;
     for (const control of lookup.controls) control.disabled = true;
     chatBusy = true;
@@ -5847,10 +5855,10 @@ function showCanvasAssignmentChoices(result, course, origin, ticket, bridge, ass
       const request = {assignment_list_ticket:result.assignment_list_ticket};
       if (fromList) request.deadline_window = window;
       const page = await bridge.postMessage(request);
-      if (ticket === chatTicket) showCanvasAssignmentChoices(page, course, origin, ticket, bridge,
+      if (current()) showCanvasAssignmentChoices(page, course, origin, ticket, bridge,
         fromList ? null : assignmentSearch, window);
     } catch {
-      if (ticket === chatTicket) addNote("The Canvas review was unavailable. Search again to restart.");
+      if (current()) addNote("The Canvas review was unavailable. Search again to restart.");
     } finally {
       if (ticket === chatTicket) {
         chatBusy = false;
@@ -5890,7 +5898,7 @@ function showCanvasAssignmentChoices(result, course, origin, ticket, bridge, ass
     const status = document.createElement("p");
     status.setAttribute("role","status");
     review.addEventListener("click", () => {
-      if (review.disabled) return;
+      if (!current() || review.disabled) return;
       const [start_day,end_day,zone] = fields.map(input => input.value.trim());
       const window = {start_day,end_day,zone};
       if (!validCanvasAgendaWindow(window)) {
@@ -5926,7 +5934,7 @@ function showCanvasAssignmentChoices(result, course, origin, ticket, bridge, ass
     } else if (agenda) deadline = labels[row.due_state];
     button.textContent = row.title + (deadline ? " · " + deadline : "") + " · Canvas assignment " + row.assignment_id;
     const pick = async (planning = false) => {
-      if (ticket !== chatTicket || pendingProfessorLookup !== lookup || chatBusy || button.disabled) return;
+      if (!current() || chatBusy || button.disabled) return;
       retireProfessorLookup();
       const command = planning ? "Review Canvas assignment " + row.assignment_id + " for planning" :
         "Read Canvas assignment " + row.assignment_id;

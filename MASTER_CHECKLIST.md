@@ -1658,3 +1658,7 @@ The compiled review now exercises the actual owned controller socket. Declining 
 ### Native pause and STOP survive worker restart
 
 The compiled Setup pause reaches the private controller and remains in effect after the paired application and worker reopen. The joined test then checks separate resumption approval, followed by a synthetic incoming STOP and another restart. Setup still reports a paused route that requires a new grant, and a later ordinary event produces no outbound submission. Both runtimes passed 206 guarded cases on 487 stable inputs. Python 3.14 also passed the pinned local-model probe with synthetic transport. Live device and signed acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### 2026-11-14 · Setup feedback and Canvas assignment review
+
+The Account Setup renderer clears completed connector feedback when setup opens or closes. Canvas assignment choices, pagination, deadline conversion, and attached briefings expire across the same boundary. Tests reproduce old provider actions and late results and confirm that a current Canvas page still works. Both Python runtimes passed 291 guarded focused tests against 504 stable inputs. Both passed 47 compiled synthetic Canvas and Calendar work-fit cases, four Canvas briefing loopback cases, 21 briefing-return cases and 20 professor status cases. The preceding publication passed 2,708 full tests per runtime. Signed and live provider acceptance remain open. Checklist totals stay at 3 verified, 161 partial and 826 open.

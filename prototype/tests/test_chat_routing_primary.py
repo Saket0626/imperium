@@ -24,6 +24,103 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr);self.assertTrue(result.stdout)
         return json.loads(result.stdout)
 
+    def test_canvas_assignment_page_retires_on_account_setup_change(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test";
+ for(const boundary of ["choice","page","pending-page","current-page"]){
+   const calls=[], pending=deferred(), started=deferred();
+   const listing=(title,next)=>({profile:"canvas-discover-assignments-v1",origin,course_id:"82",
+     coverage_complete:false,matches:[{assignment_id:"6",title}],
+     assignment_list_ticket:"a".repeat(32),...(next?{next_page_available:true}:{})});
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+       coverage_complete:false,matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
+     if(q.assignment_course_id)return listing("First page",true);
+     started.resolve();
+     return boundary==="pending-page" ? pending.promise : listing("Second page",false);
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(transcript).find(n=>n._text===label && n.listeners.click);
+   const click=label=>button(label).listeners.click();
+   const change=async()=>{
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   };
+   p.get("chat-text").value="List Canvas assignments in ACCT";
+   await p.run("sendChat({preventDefault(){}})");
+   await click("ACCT · Accounting");
+   if(boundary==="pending-page"){
+     const work=click("Review next Canvas assignment page");
+     await started.promise;
+     await change();
+     pending.resolve(listing("Second page",false));
+     await work;
+   }else{
+     if(boundary!=="current-page")await change();
+     await click(boundary==="choice"?"First page · Canvas assignment 6":"Review next Canvas assignment page");
+   }
+   rows.push({boundary,calls:calls.length,second:transcript.textContent.includes("Second page"),
+      busy:p.run("chatBusy"),retired:button("First page · Canvas assignment 6").disabled});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(rows, [
+            {'boundary': 'choice', 'calls': 2, 'second': False, 'busy': False, 'retired': True},
+            {'boundary': 'page', 'calls': 2, 'second': False, 'busy': False, 'retired': True},
+            {'boundary': 'pending-page', 'calls': 3, 'second': False, 'busy': False, 'retired': True},
+            {'boundary': 'current-page', 'calls': 3, 'second': True, 'busy': False, 'retired': True},
+        ])
+
+    def test_canvas_deadline_briefing_retires_on_account_setup_change(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test";
+ const window={start_day:"2030-12-03",end_day:"2030-12-04",zone:"America/Chicago"};
+ for(const boundary of ["old-button","pending-plan"]){
+   const pending=deferred(), started=deferred();
+   let reviews=0;
+   const receipt={origin,course_id:"82",deadline_window:window};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+       matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+     if(q.assignment_course_id)return {...receipt,profile:"canvas-discover-assignment-deadlines-v1",
+       coverage_complete:false,assignment_list_ticket:"a".repeat(32),
+       in_window:[{assignment_id:"6",title:"Synthetic assignment",due_state:"value",due_at:"2030-12-03T15:00:00Z"}],
+       unresolved:[],outside_window_count:0};
+     reviews++;
+     return {...receipt,profile:"canvas-deadline-briefing-review-v1"};
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const change=async()=>{
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   };
+   p.handlers["reviewed-day-plan"]=()=>{started.resolve();return boundary==="pending-plan"?pending.promise:{};};
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Review Canvas deadlines in ACCT from 2030-12-03 to 2030-12-04 in America/Chicago.");
+   await say("Choose Canvas course one.");
+   const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=walk(transcript).find(n=>n._text==="Show this page beside my daily briefing");
+   if(boundary==="old-button")await change();
+   const work=button.listeners.click();
+   if(boundary==="pending-plan"){
+     await started.promise;
+     await change();
+     pending.resolve({});
+   }
+   await work;
+   rows.push({boundary,reviews,plans:p.calls.filter(q=>q.cmd==="reviewed-day-plan").length,
+     staleNote:transcript.textContent.includes("A current reviewed briefing was not available"),
+     busy:p.run("chatBusy"),retired:button.disabled});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(rows, [
+            {'boundary': 'old-button', 'reviews': 0, 'plans': 0, 'staleNote': False, 'busy': False, 'retired': True},
+            {'boundary': 'pending-plan', 'reviews': 1, 'plans': 1, 'staleNote': False, 'busy': False, 'retired': True},
+        ])
+
     def test_typed_professor_lookup_discards_course_or_syllabus_from_old_setup(self):
         rows = self.run_script(r"""
  const rows=[];
@@ -311,10 +408,44 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify(rows));''')
         self.assertEqual(rows, [
             [True, True, [], "", 1],
-            [False, True, [{"connect": True}], "Review closed", 1],
+            [False, True, [{"connect": True}], "", 1],
             [True, False, [{"gmail_action": "connect"}, {"gmail_action": "status"},
-                           {"gmail_action": "disconnect"}], "Review closed", 1],
+                           {"gmail_action": "disconnect"}], "", 1],
         ])
+
+    def test_setup_clears_completed_standalone_google_status_before_next_visit(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const [purpose,action,profile] of [
+   ["inbox","inbox_action","inbox-connection-status-v1"],
+   ["calendar","calendar_action","calendar-connection-status-v1"]]){
+   const calls=[];
+   let account="Previous synthetic account";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return {profile,phase:"connected",message:account};
+   }}}},"gmail-inbox google-calendar");
+   const status=p.get("setup-account-status"), field=p.get("setup-"+purpose+"-feedback");
+   const check=p.get(purpose+"-status");
+   await check.listeners.click();
+   const prior=status.textContent;
+   await p.get("skip-account-setup").listeners.click();
+   const closed=[status.textContent,field.textContent];
+   await p.get("open-account-setup").listeners.click();
+   const opened=[status.textContent,field.textContent];
+   account="Current synthetic account";
+   await check.listeners.click();
+   rows.push({purpose,action,prior,closed,opened,current:status.textContent,calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(purpose=row['purpose']):
+                self.assertIn('Previous synthetic account', row['prior'])
+                self.assertEqual(row['closed'], ['', ''])
+                self.assertEqual(row['opened'], ['', ''])
+                self.assertIn('Current synthetic account', row['current'])
+                self.assertEqual(row['calls'], [{row['action']: 'status'}] * 2)
 
     def test_connected_google_setup_requires_explicit_first_read(self):
         result = self.run_script("""
@@ -442,7 +573,10 @@ class RoutingBoundaryTests(unittest.TestCase):
      assert.deepEqual(calls,[{calendar_action:"connect"},{inbox_action:"connect"},{calendar_action:"status"}]);
      assert.equal(p.get("setup-calendar-feedback").textContent,"");
      assert.doesNotMatch(list.textContent,/finish signing in/);
-   }else if(mode==="matching-feedback")await click("inbox-status");
+   }else if(mode==="matching-feedback"){
+     await click("inbox-status");
+     assert.equal(p.get("setup-account-status").textContent,"Calendar review in browser");
+   }
    else if(mode==="browser"||mode==="foreground"){
      p.run('var sourceReview=[]; showBrowserTextConsent=async()=>sourceReview.push("browser"); reviewForegroundContext=async (...args)=>sourceReview.push(args.join(":"));');
      p.get("setup-foreground-app").value="chrome";
@@ -470,7 +604,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    assert.equal(calls.length,afterClose);
    if(mode==="matching-feedback"){
      assert.equal(p.get("setup-calendar-feedback").textContent,"");
-     assert.equal(p.get("setup-account-status").textContent,"Calendar review in browser");
+     assert.equal(p.get("setup-account-status").textContent,"");
    }else assert.equal(p.get(mode==="inbox-refusal"?"setup-calendar-feedback":"setup-inbox-feedback").textContent,"");
    modes.push(mode);
  }
@@ -2793,8 +2927,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['reopened'])
         self.assertEqual(result['modelCalls'],['model-status'])
         self.assertEqual(result['cleared'],['']*4)
-        self.assertEqual(result['feedback'],['','',
-            'Inbox connected as inbox@example.test','Calendar connected as schedule@example.test'])
+        self.assertEqual(result['feedback'],['']*4)
         self.assertEqual(result['hidden'],[
             [True,True,True,True,True], [False,True,True,True,True],
             [True,False,True,False,True], [True,False,True,True,False], [True,False,False,True,True],
