@@ -3713,9 +3713,10 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
     report("Choose a date first. Nothing was read.");
     return;
   }
-  const readFromMessages = messagesToken && (action === "read" || dated);
+  const reading = action === "read" || dated;
+  const readFromMessages = messagesToken && reading;
   const current = () => ticket === chatTicket && isOpen() &&
-    (!readFromMessages || setupGeneration === accountSetupGeneration);
+    (!reading || setupGeneration === accountSetupGeneration);
   chatBusy = true;
   updateCompanionControls();
   try {

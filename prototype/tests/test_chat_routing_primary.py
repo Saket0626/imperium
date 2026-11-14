@@ -2888,8 +2888,10 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn("Read Google Calendar again before using its window in a briefing.", row)
         self.assertNotIn("Calendar planning suggestion", row)
 
-    def test_account_setup_discards_messages_calendar_read_result(self):
-        transcript = self.run_script(r"""
+    def test_account_setup_discards_pending_calendar_read_results(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const fromMessages of [true,false]) {
  const provider=deferred(), entered=deferred();
  const exact={status:"review-available",day:null,token:"a".repeat(32)};
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
@@ -2898,11 +2900,11 @@ class RoutingBoundaryTests(unittest.TestCase):
    return provider.promise;
  }}}},"google-calendar messages-calendar");
  await p.get("skip-account-setup").listeners.click();
- await p.get("chat-messages-calendar").listeners.click();
+ if(fromMessages) await p.get("chat-messages-calendar").listeners.click();
  const walk=n=>[n,...n.children.flatMap(walk)];
  const transcript=p.get("chat-transcript");
  const read=walk(transcript).find(n=>n.textContent==="Review Calendar read" && n.listeners.click);
- const pending=read.listeners.click();
+ const pending=fromMessages ? read.listeners.click() : p.run('googleCalendarFromChat("read")');
  await entered.promise;
  await p.get("open-account-setup").listeners.click();
  await p.get("skip-account-setup").listeners.click();
@@ -2910,9 +2912,12 @@ class RoutingBoundaryTests(unittest.TestCase):
    candidates:[{title:"Old account event",timing:{kind:"all-day",start:"2030-12-03",
      end_exclusive:"2030-12-04",zone:"UTC"},status:"confirmed",blocks_time:true}]});
  await pending;
- process.stdout.write(JSON.stringify(transcript.textContent));
+ rows.push(transcript.textContent);
+ }
+ process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertNotIn('Old account event', transcript)
+        for row in rows:
+            self.assertNotIn('Old account event', row)
 
     def test_account_setup_supersedes_pending_messages_calendar_read_lookup(self):
         reads = self.run_script(r"""
