@@ -476,6 +476,24 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(receive("cancel", "Cancel my Calendar request."), "duplicate-accepted")
         self.assertEqual(len(self.submissions), 3)
 
+    def test_addressed_calendar_requests_and_cancel_use_the_exact_review(self):
+        def receive(identifier, text):
+            return self.worker.receive(MessagesEvent(self.route, identifier, text))
+
+        self.assertEqual(receive("addressed-calendar",
+                                 "Hey VANCE, could you check my Google Calendar tomorrow?"), "accepted")
+        request = self.worker.pending_calendar_request()
+        self.assertEqual(request["status"], "review-available")
+        reply = self.worker.prepare_calendar_reply(request["token"], "Reviewed availability", lambda: True)
+        self.assertIsNotNone(reply)
+        self.assertEqual(receive("addressed-cancel",
+                                 "Hey VANCE, could you please cancel my Calendar request?"), "accepted")
+        self.assertEqual(self.submissions[-1][2], "The pending Calendar request was canceled.")
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        self.assertEqual(self.worker.confirm_calendar_reply(reply, human_confirmed=True), "refused")
+        self.assertEqual(self.prompts, [])
+        self.assertEqual(len(self.submissions), 2)
+
     def test_polite_calendar_requests_use_deterministic_review(self):
         for sequence, wording in enumerate((
                 "Could you show my Google Calendar tomorrow?",

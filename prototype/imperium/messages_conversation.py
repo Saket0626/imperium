@@ -25,20 +25,24 @@ _PROFESSOR_OUTCOME_TEXT = {
     "gmail-refused": "Gmail refused the approved email.",
     "outcome-unknown": "The Gmail outcome is uncertain. Check Sent before trying again.",
 }
+_VANCE_ADDRESS = r"(?:hey vance(?:,\s*|\s+))?"
 _POLITE_REQUEST_PREFIX = r"(?:(?:please|(?:can|could|would|will) you(?: please)?)\s+)?"
 _CALENDAR_REQUEST = re.compile(
-    _POLITE_REQUEST_PREFIX +
+    _VANCE_ADDRESS + _POLITE_REQUEST_PREFIX +
     r"(?:(?:show|read|check) (?:my )?google calendar|what(?:['’]s| is) on my google calendar)"
     r"(?: (?:(?:on |for )?(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2}|today|tomorrow)|(?:for |in )?the next 24 hours))?[.!?]?",
     re.IGNORECASE,
 )
 
 _CALENDAR_DAY_FIRST = re.compile(
-    _POLITE_REQUEST_PREFIX + r"show (?P<day>today|tomorrow) on (?:my )?google calendar[.!?]?",
+    _VANCE_ADDRESS + _POLITE_REQUEST_PREFIX + r"show (?P<day>today|tomorrow) on (?:my )?google calendar[.!?]?",
     re.IGNORECASE,
 )
 _CALENDAR_DATE_REPLY = re.compile(r"(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})[.!?]?")
-_CALENDAR_CANCEL = re.compile(r"cancel my (?:google )?calendar request[.!?]?", re.IGNORECASE)
+_CALENDAR_CANCEL = re.compile(
+    _VANCE_ADDRESS + _POLITE_REQUEST_PREFIX + r"cancel my (?:google )?calendar request[.!?]?",
+    re.IGNORECASE,
+)
 _CALENDAR_CORRECTION = re.compile(
     r"(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2}|today|tomorrow) instead[.!?]?",
     re.IGNORECASE,
@@ -49,7 +53,6 @@ _OVERNIGHT_BRIEFING = re.compile(
     re.IGNORECASE,
 )
 
-_VANCE_ADDRESS = r"(?:hey vance(?:,\s*|\s+))?"
 _PROFESSOR_CANCEL = re.compile(
     _VANCE_ADDRESS + _POLITE_REQUEST_PREFIX + r"cancel my (?:professor|instructor) email(?: request)?[.!?]?",
     re.IGNORECASE,

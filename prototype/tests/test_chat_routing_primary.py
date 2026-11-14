@@ -2779,6 +2779,49 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(cleared['calls'], before + [{'cancel': True}])
 
 
+    def test_messages_rolling_calendar_can_resume_after_standalone_connection(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const state of ["current", "replaced", "revoked"]) {
+   const calls=[], token="a".repeat(32);
+   let connected=false;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     const status={profile:"calendar-connection-status-v1",message:"Synthetic Calendar status"};
+     if(request.messages_route==="calendar-review"){
+       if(connected && state==="revoked") return {status:"unavailable"};
+       return {status:"review-available",day:null,token:connected && state==="replaced" ? "b".repeat(32) : token};
+     }
+     if(request.calendar_action==="connect") return {...status,phase:"awaiting-consent"};
+     if(request.calendar_action==="status") return {...status,phase:"connected"};
+     return connected ? {profile:"calendar-primary-window-v1",calendar_zone:"UTC",candidates:[],usable_complete:true} :
+       {...status,phase:"disconnected"};
+   }}}},"google-calendar messages-calendar");
+   const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click);
+   await p.get("chat-messages-calendar").listeners.click();
+   await button("Review Calendar read").listeners.click();
+   await button("Connect Google Calendar").listeners.click();
+   connected=true;
+   await p.run("window.onFocus()");
+   const read=button("Review Calendar for the next 24 hours");
+   const before=calls.slice();
+   if(read) await read.listeners.click();
+   rows.push({offered:Boolean(read),before,calls,text:transcript.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        review = {'messages_route': 'calendar-review'}
+        read = {'calendar_action': 'read', 'messages_calendar_token': 'a' * 32}
+        for index, row in enumerate(rows):
+            with self.subTest(index=index):
+                self.assertTrue(row['offered'])
+                self.assertEqual(row['before'], [
+                    review, review, read, {'calendar_action': 'connect'}, {'calendar_action': 'status'},
+                ])
+                self.assertEqual(row['calls'], row['before'] + [review] + ([read] if index == 0 else []))
+                self.assertEqual('No eligible events were returned.' in row['text'], index == 0)
+
     def test_messages_calendar_can_return_from_workspace_setup_without_automatic_read(self):
         rows = self.run_script(r"""
  const rows=[];
