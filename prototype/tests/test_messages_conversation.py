@@ -476,6 +476,21 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(receive("cancel", "Cancel my Calendar request."), "duplicate-accepted")
         self.assertEqual(len(self.submissions), 3)
 
+    def test_polite_calendar_requests_use_deterministic_review(self):
+        for sequence, wording in enumerate((
+                "Could you show my Google Calendar tomorrow?",
+                "Please show tomorrow on my Google Calendar.",
+                "Can you please check my Google Calendar tomorrow?",
+        )):
+            with self.subTest(wording=wording):
+                with patch("imperium.messages_conversation.date", wraps=date) as local_date:
+                    local_date.today.return_value = date(2030, 12, 2)
+                    event = MessagesEvent(self.route, f"polite-{sequence}", wording)
+                    self.assertEqual(self.worker.receive(event), "accepted")
+                self.assertEqual(self.worker.pending_calendar_request().get("day"), "2030-12-03")
+                self.assertIn("2030-12-03", self.submissions[-1][2])
+        self.assertEqual(self.prompts, [])
+
     def test_calendar_accepts_day_first_requests_without_inference(self):
         for word, expected in (("today", "2030-12-31"), ("tomorrow", "2031-01-01")):
             with self.subTest(day=word):

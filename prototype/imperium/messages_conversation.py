@@ -25,14 +25,17 @@ _PROFESSOR_OUTCOME_TEXT = {
     "gmail-refused": "Gmail refused the approved email.",
     "outcome-unknown": "The Gmail outcome is uncertain. Check Sent before trying again.",
 }
+_CALENDAR_REQUEST_PREFIX = r"(?:(?:please|(?:can|could|would|will) you(?: please)?)\s+)?"
 _CALENDAR_REQUEST = re.compile(
+    _CALENDAR_REQUEST_PREFIX +
     r"(?:(?:show|read|check) (?:my )?google calendar|what(?:['’]s| is) on my google calendar)"
     r"(?: (?:(?:on |for )?(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2}|today|tomorrow)|(?:for |in )?the next 24 hours))?[.!?]?",
     re.IGNORECASE,
 )
 
 _CALENDAR_DAY_FIRST = re.compile(
-    r"show (?P<day>today|tomorrow) on (?:my )?google calendar[.!?]?", re.IGNORECASE,
+    _CALENDAR_REQUEST_PREFIX + r"show (?P<day>today|tomorrow) on (?:my )?google calendar[.!?]?",
+    re.IGNORECASE,
 )
 _CALENDAR_DATE_REPLY = re.compile(r"(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})[.!?]?")
 _CALENDAR_CANCEL = re.compile(r"cancel my (?:google )?calendar request[.!?]?", re.IGNORECASE)
