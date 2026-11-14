@@ -2021,6 +2021,60 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertNotIn('request a new Calendar review', result['uncertain'])
         self.assertNotIn('latest Calendar reply', result['invalid'])
 
+    def test_cancel_after_reopening_unknown_outcome_keeps_check_sent_guidance(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const stage of ["course","lookup"]) {
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",
+       origin:"https://school.example.test",matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+   }}}},"canvas");
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await p.run('offerProfessorDraftRecovery(addEntry("chat-assistant","Recovery","",""),chatTicket,'+
+     '"Office hours","Could we meet?",{outcomeOnly:true,outcomeRecipient:"teacher@example.test"})');
+   await say("Recheck saved Gmail outcome");
+   if(stage==="lookup") await say("Course: ACCT");
+   await say("Cancel my professor email");
+   rows.push({stage,text:p.get("chat-transcript").textContent,pending:await p.run("Boolean(pendingProfessorCourse || pendingProfessorLookup)")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(stage=row['stage']):
+                self.assertFalse(row['pending'])
+                self.assertIn('Check Sent for the email outcome', row['text'])
+                self.assertNotIn('Nothing was sent', row['text'])
+                self.assertNotIn('Nothing was read or sent', row['text'])
+
+    def test_professor_cancel_recovery_releases_claim_and_preserves_outcome_uncertainty(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const [outcomeOnly, mode] of [[false,"released"],[true,"released"],[true,"stale"],[true,"error"]]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     if(mode==="error") throw Error("synthetic bridge refusal");
+     return {released:mode==="released"};
+   }}}},"canvas messages-professor");
+   await p.run(`offerProfessorDraftRecovery(addEntry("chat-assistant","Recovery","",""),chatTicket,
+     "Office hours","Could we meet?",{outcomeOnly:${outcomeOnly},outcomeRecipient:"teacher@example.test",
+     smsOrigin:{messagesOrigin:"d".repeat(32)}})`);
+   p.get("chat-text").value="Cancel my professor email";
+   await p.run("sendChat({preventDefault(){}})");
+   rows.push({outcomeOnly,mode,calls,pending:await p.run("Boolean(pendingProfessorRecovery)"),
+     text:p.get("chat-transcript").textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            self.assertFalse(row['pending'])
+            self.assertEqual(row['calls'], [{'messages_professor': 'release', 'messages_origin': 'd' * 32}])
+            if row['outcomeOnly']:
+                self.assertIn('Check Sent', row['text'])
+                self.assertNotIn('Nothing was sent', row['text'])
+                if row['mode'] != 'released':
+                    self.assertIn('released', row['text'])
+
     def test_local_professor_cancel_releases_the_exact_messages_course_claim(self):
         row = self.run_script(r"""
  const origin="a".repeat(32), calls=[];
