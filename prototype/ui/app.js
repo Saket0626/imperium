@@ -9215,8 +9215,12 @@ async function reviewMessagesProfessorRequest() {
       await canvasAssignmentBridge().postMessage({
         messages_professor: "release", messages_origin: result.messages_origin,
       });
-      if (ticket === chatTicket && revision === composerRevision)
-        addNote("Ask in Messages with your course and the wording you want in the email.");
+      if (ticket === chatTicket && revision === composerRevision) {
+        const wording = intent?.invalidWording ?
+          ' Try “Email my accounting professor with subject "Office hours" and message "Could we meet Tuesday?"”. ' +
+          "Keep the subject within 120 UTF-8 bytes and the message within 512 UTF-8 bytes." : "";
+        addNote("Ask in Messages with your course and the wording you want in the email." + wording);
+      }
       return;
     }
     addEntry("chat-user", "Apple Messages", result.text, "");

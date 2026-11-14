@@ -2156,6 +2156,8 @@ class RoutingBoundaryTests(unittest.TestCase):
                     {"messages_professor": "release", "messages_origin": "a" * 32},
                 ])
                 self.assertEqual("Ask in Messages with your course" in row["text"], not row["interrupted"])
+                self.assertEqual("120 UTF-8 bytes" in row["text"], not row["interrupted"])
+                self.assertEqual("512 UTF-8 bytes" in row["text"], not row["interrupted"])
                 if row["interrupted"]:
                     self.assertEqual(row["value"], "Keep my new draft")
 

@@ -291,6 +291,15 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(len(self.submissions), 2)
         self.assertEqual(self.prompts, [])
 
+    def test_calendar_clarification_accepts_a_conversational_correction(self):
+        invalid = MessagesEvent(self.route, "bad-date-for-correction", "Show my Google Calendar on 2030-02-30")
+        corrected = MessagesEvent(self.route, "date-correction", "2030-03-01 instead.")
+        self.assertEqual(self.worker.receive(invalid), "accepted")
+        self.assertEqual(self.worker.receive(corrected), "accepted")
+        self.assertEqual(self.worker.pending_calendar_request().get("day"), "2030-03-01")
+        self.assertIn("2030-03-01", self.submissions[-1][2])
+        self.assertEqual(self.prompts, [])
+
     def test_cancel_calendar_retires_date_clarification(self):
         def receive(identifier, text):
             return self.worker.receive(MessagesEvent(self.route, identifier, text))

@@ -938,7 +938,7 @@ class MessagesConversation:
                 else:
                     calendar_feedback = "There is no pending Calendar request to cancel."
             elif correction:
-                if pending is None or pending[1] != grant:
+                if not awaiting_date and (pending is None or pending[1] != grant):
                     calendar_feedback = "Ask for Google Calendar first, then you can correct its date."
                 else:
                     calendar = correction
