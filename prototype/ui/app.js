@@ -3030,9 +3030,8 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
   if (action !== "status") pendingGoogleReaderReturns.delete("Gmail inbox");
   const report = message => { if (status) status.textContent = message; else addNote(message); };
   const labelRead = action === "read-label";
-  const reading = action === "read" || labelRead;
-  const viewCurrent = () => ticket === chatTicket && isOpen() &&
-    (!reading || setupGeneration === accountSetupGeneration);
+  const viewIsOpen = () => isOpen() && setupGeneration === accountSetupGeneration;
+  const viewCurrent = () => ticket === chatTicket && viewIsOpen();
   chatBusy = true;
   updateCompanionControls();
   try {
@@ -3086,8 +3085,9 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
       }
       if ((action === "connect" || action === "status") && result.profile === "inbox-connection-status-v1" &&
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
-        pendingGoogleReaderReturns.set("Gmail inbox", {ticket, status, isOpen, message: result.message,
-          refresh: (operation, feedback) => gmailInboxFromChat(operation, feedback, null, isOpen, resumeLabel)});
+        pendingGoogleReaderReturns.set("Gmail inbox", {ticket, status, isOpen: viewIsOpen, message: result.message,
+          refresh: (operation, feedback) => viewIsOpen() &&
+            gmailInboxFromChat(operation, feedback, null, isOpen, resumeLabel)});
       }
     } else if ((action === "read" || labelRead) && result?.profile ===
                (labelRead ? "gmail-label-header-preview-v1" : "gmail-inbox-header-preview-v1") &&
@@ -3731,8 +3731,8 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
   }
   const reading = action === "read" || dated;
   const readFromMessages = messagesToken && reading;
-  const current = () => ticket === chatTicket && isOpen() &&
-    (!reading || setupGeneration === accountSetupGeneration);
+  const viewIsOpen = () => isOpen() && setupGeneration === accountSetupGeneration;
+  const current = () => ticket === chatTicket && viewIsOpen();
   chatBusy = true;
   updateCompanionControls();
   try {
@@ -3775,7 +3775,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
               accountSetupGeneration === returnGeneration && isOpen();
             wireMessagesCalendarRead(retry, bridge, messagesToken, dated ? day : null,
               () => sameSetupReturn() && ticket === chatTicket &&
-                revision === googleCalendarRevision, sameSetupReturn);
+                revision === googleCalendarRevision, sameSetupReturn, returnGeneration);
             entry.append(retry);
             return showAccountSetup();
           }
@@ -3793,7 +3793,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         read.textContent = "Review Calendar for " + (resumeDay || "the next 24 hours");
         const current = () => ticket === chatTicket && revision === googleCalendarRevision && isOpen();
         if (messagesToken) {
-          wireMessagesCalendarRead(read, bridge, messagesToken, resumeDay, current, isOpen);
+          wireMessagesCalendarRead(read, bridge, messagesToken, resumeDay, current, isOpen, setupGeneration);
         } else {
           read.addEventListener("click", () => {
             if (chatBusy || !current()) return;
@@ -3811,8 +3811,9 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
 
       if ((action === "connect" || action === "status") &&
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
-        pendingGoogleReaderReturns.set("Google Calendar", {ticket, status, isOpen, message: result.message,
-          refresh: (operation, feedback) => googleCalendarFromChat(operation, feedback, null, isOpen, resumeDay, messagesToken)});
+        pendingGoogleReaderReturns.set("Google Calendar", {ticket, status, isOpen: viewIsOpen, message: result.message,
+          refresh: (operation, feedback) => viewIsOpen() &&
+            googleCalendarFromChat(operation, feedback, null, isOpen, resumeDay, messagesToken)});
       }
     } else if (result?.profile === "canvas-connection-message-v1" &&
                typeof result.message === "string" && utf8Size(result.message) <= 256) {
@@ -9332,10 +9333,16 @@ function validMessagesCalendarRequest(result) {
 
 let messagesCalendarReadRevision = 0;
 
-function wireMessagesCalendarRead(button, bridge, token, day, current, isOpen = current) {
+function wireMessagesCalendarRead(button, bridge, token, day, current, isOpen = current,
+                                  setupGeneration = accountSetupGeneration) {
   button.addEventListener("click", async () => {
     if (chatBusy || button.disabled || !current()) return;
-    const calendarRevision = googleCalendarRevision, setupGeneration = accountSetupGeneration;
+    if (setupGeneration !== accountSetupGeneration) {
+      button.disabled = true;
+      addNote("Request a fresh Calendar review after changing account setup.");
+      return;
+    }
+    const calendarRevision = googleCalendarRevision;
     const lookupRevision = ++messagesCalendarReadRevision;
     button.disabled = true;
     let pending;

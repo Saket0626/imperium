@@ -183,7 +183,9 @@ A successful submission with no delivery signal remains unconfirmed.
 
 Apple's Messages extension receive callback applies while the extension is
 active and only to messages sent using that extension. This callback cannot
-supply background ingress for ordinary personal texts.
+supply background ingress for ordinary personal texts. Direct extension sends
+also require recent user interaction, so they do not establish unattended
+delivery. [Apple Messages send interaction requirement](https://developer.apple.com/documentation/messages/msmessageerrorcode/sendwithoutrecentinteraction)
 [Apple Messages extension receive callback](https://developer.apple.com/documentation/messages/msmessagesappviewcontroller/didreceive%28_%3Aconversation%3A%29)
 
 - [Apple Shortcuts communication triggers](https://support.apple.com/en-bh/guide/shortcuts/apdd711f9dff/ios)

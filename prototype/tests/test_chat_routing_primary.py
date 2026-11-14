@@ -3082,6 +3082,66 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('No headers were returned on this partial page.', partial['text'])
 
 
+    def test_google_reader_browser_return_does_not_offer_old_review_after_setup_changes(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const gmail of [true,false]) {
+ for(const mode of ["before-focus","during-status","during-connect"]) {
+   const calls=[], pending=deferred(), statusStarted=deferred();
+   const action=gmail ? "inbox_action" : "calendar_action";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     const status={profile:gmail ? "inbox-connection-status-v1" : "calendar-connection-status-v1",message:"Synthetic reader status"};
+     if(request[action]==="connect")
+       return mode==="during-connect" ? pending.promise : {...status,phase:"awaiting-consent"};
+     if(request[action]==="status") {
+       statusStarted.resolve();
+       return mode==="during-status" ? pending.promise : {...status,phase:"connected"};
+     }
+     return {...status,phase:"disconnected"};
+   }}}},gmail ? "gmail gmail-inbox" : "google-calendar");
+   const day=p.run('resolveGoogleCalendarDay("tomorrow")');
+   p.get("chat-text").value=gmail ? "Preview Gmail label: Old label" : "Show my Google Calendar tomorrow";
+   await p.run("sendChat({preventDefault(){}})");
+   const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click);
+   const change=async()=>{
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   };
+   const connect=button(gmail ? "Connect Gmail inbox" : "Connect Google Calendar").listeners.click();
+   if(mode==="during-connect") {
+     await change();
+     pending.resolve({profile:gmail ? "inbox-connection-status-v1" : "calendar-connection-status-v1",phase:"awaiting-consent",message:"Old sign-in"});
+   }
+   await connect;
+   if(mode==="before-focus") await change();
+   const focus=p.run("window.onFocus()");
+   if(mode==="during-status") {
+     await statusStarted.promise;
+     await change();
+     pending.resolve({profile:gmail ? "inbox-connection-status-v1" : "calendar-connection-status-v1",phase:"connected",message:"Old account connected"});
+   }
+   await focus;
+   rows.push({mode,gmail,day,calls,hasReview:Boolean(button(gmail ? "Review Gmail label “Old label”" : "Review Calendar for "+day)),text:transcript.textContent});
+ }
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row['mode'], gmail=row['gmail']):
+                action = 'inbox_action' if row['gmail'] else 'calendar_action'
+                read = ({action: 'read-label', 'requested_label': 'Old label'} if row['gmail']
+                        else {action: 'read-day', 'day': row['day']})
+                expected = [read, {action: 'connect'}]
+                if row['mode'] == 'during-status':
+                    expected += [{action: 'status'}]
+                self.assertEqual(row['calls'], expected)
+                self.assertFalse(row['hasReview'])
+                self.assertNotIn('Old sign-in', row['text'])
+                self.assertNotIn('Old account connected', row['text'])
+
+
     def test_named_gmail_label_survives_setup_without_automatic_preview(self):
         result = self.run_script(r"""
  const rows=[];
@@ -3589,7 +3649,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_messages_calendar_handoff_needs_explicit_read_and_current_request(self):
         result = self.run_script(r"""
  const rows=[];
- for(const [revoked, configuration] of [[false,"google-calendar"],[true,"google-calendar"],[false,"google-workspace workspace-calendar-read"]]) {
+ for(const [revoked, configuration, stale] of [[false,"google-calendar",false],[true,"google-calendar",false],[false,"google-workspace workspace-calendar-read",false],[false,"google-calendar",true]]) {
    const calls=[];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      calls.push(request);
@@ -3602,12 +3662,16 @@ class RoutingBoundaryTests(unittest.TestCase):
    const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
    const read=walk(transcript).find(n=>n.textContent==="Review Calendar read" && n.listeners.click);
    const before=calls.slice();
+   if(stale){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
    await read.listeners.click();
    rows.push({before,calls,text:transcript.textContent,hidden:action.hidden});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        active, revoked, workspace = result
+        active, revoked, workspace, stale = result
         lookup = {'messages_route': 'calendar-review'}
         self.assertFalse(active['hidden'])
         self.assertEqual(active['before'], [lookup])
@@ -3617,6 +3681,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Open Google Workspace setup', workspace['text'])
         self.assertEqual(revoked['calls'], [lookup, lookup])
         self.assertIn('request changed', revoked['text'])
+        self.assertEqual(stale['calls'], [lookup])
 
 
 if __name__=='__main__':unittest.main()
