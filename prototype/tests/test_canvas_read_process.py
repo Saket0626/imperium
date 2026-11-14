@@ -66,6 +66,26 @@ raise SystemExit(worker_main(_get=get))
         self.assertEqual(self.children[0].returncode,0)
         self.assert_reaped()
 
+    def test_rate_limited_child_is_retired_and_next_approved_read_can_start(self):
+        def worker(response):
+            return f'''import sys
+sys.path.insert(0, {str(ROOT)!r})
+from imperium.canvas_read_process import worker_main
+raise SystemExit(worker_main(_get=lambda **kw: {response!r}))
+'''
+
+        driver = self.driver(worker((429, 'application/json', None, b'CANARY')))
+        with self.assertRaisesRegex(CanvasWorkerFault, '^canvas-worker-unavailable$'):
+            self.read(driver)
+        self.assertEqual(len(self.children), 1)
+        self.assert_reaped()
+
+        expected = (200, 'application/json', None, b'{}')
+        self.script.write_text(worker(expected))
+        self.assertEqual(self.read(driver), expected)
+        self.assertEqual(len(self.children), 2)
+        self.assert_reaped()
+
     def test_no_response_stall_is_killed_and_reaped(self):
         driver=self.driver('import time; time.sleep(30)')
         start=time.monotonic()

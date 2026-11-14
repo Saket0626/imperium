@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from imperium.canvas_connection_setup import CanvasPublicClient
 from imperium.runtime import RuntimeFault
@@ -66,6 +66,33 @@ class InstitutionLaunchTests(unittest.TestCase):
         runtime.choose_canvas_institution('north', owner_generation=current['owner_generation'])
         runtime.start()
         self.assertEqual(runtime.canvas_auth_context()['publisher']['origin'], self.clients[0].origin)
+
+    def test_stopped_school_callback_cannot_complete_the_replacement_school_attempt(self):
+        runtime = self.runtime(google=True)
+        for school in ('south', 'north'):
+            listing = runtime.canvas_institutions()
+            runtime.choose_canvas_institution(school, owner_generation=listing['owner_generation'])
+            runtime.start()
+            started = runtime.canvas_auth_request('begin', generation=0, human_confirmed=True)
+            query = parse_qs(urlsplit(started['authorization_url']).query)
+            if school == 'south':
+                old_query = query
+                runtime.stop()
+
+        self.assertEqual(query['redirect_uri'], old_query['redirect_uri'])
+        self.assertNotEqual(query['state'], old_query['state'])
+        old_return = query['redirect_uri'][0] + '?' + urlencode(
+            dict(state=old_query['state'][0], error='access_denied'))
+        with self.assertRaises(RuntimeFault):
+            runtime.canvas_auth_request('callback', callback_url=old_return)
+        pending = runtime.canvas_auth_request('status')
+        self.assertEqual(pending['phase'], 'authorizing')
+        self.assertEqual(pending['generation'], started['generation'])
+        current_decline = query['redirect_uri'][0] + '?' + urlencode(
+            dict(state=query['state'][0], error='access_denied'))
+        self.assertEqual(runtime.canvas_auth_request('callback', callback_url=current_decline)['phase'],
+                         'declined')
+        self.assertEqual(runtime.canvas_auth_request('gmail-status')['phase'], 'disconnected')
 
     def test_workspace_and_discord_remain_available_across_school_selection(self):
         from unittest.mock import patch

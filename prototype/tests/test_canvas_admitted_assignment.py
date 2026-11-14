@@ -71,6 +71,23 @@ class AdmittedAssignmentTests(unittest.TestCase):
         self.response_id = 11
         self.assertEqual(self.read()['assignment_id'], '11')
 
+    def test_rate_limited_read_preserves_connection_for_separately_admitted_read(self):
+        def limited(origin, path, token, timeout):
+            self.assertEqual((origin, path, token), (ORIGIN, PATH, 'ACCESS_CANARY'))
+            self.calls.append(path)
+            return 429, 'application/json', None, b'PROVIDER_ERROR_CANARY'
+
+        with self.assertRaisesRegex(CanvasAuthFault, '^canvas-assignment-read-unavailable$') as failure:
+            self.read(limited)
+        self.assertIsNone(failure.exception.__context__)
+        self.assertEqual(self.calls, [PATH])
+        status = self.auth.snapshot()
+        self.assertEqual(status['phase'], 'connected')
+        self.assertEqual(status['connection_id'], self.binding['connection_id'])
+        self.assertFalse(status['processing'])
+        self.assertEqual(self.read()['assignment_id'], '11')
+        self.assertEqual(self.calls, [PATH, PATH])
+
     def test_revocation_or_disconnect_during_transport_discards_content(self):
         def revoke(*args):
             self.permitted = False

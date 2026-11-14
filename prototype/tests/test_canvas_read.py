@@ -5,7 +5,7 @@ import ssl
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from imperium.canvas_read import CanvasReadClient, CanvasReadFault, CanvasReadPage, _assignment_next_page, _assignment_search_text, _https_get
 
@@ -170,6 +170,25 @@ class CanvasReadTests(unittest.TestCase):
             with self.subTest(response=str(response)[:60]),self.assertRaises(CanvasReadFault):self.read()
         self.response=(200,'application/json',None,b' '*65536)
         self.assertEqual(len(self.read().content),65536) # JSON parsing belongs to evidence adapter.
+
+    def test_rate_limit_does_not_read_error_content_or_retry(self):
+        calls = []
+        response = Mock(status=429)
+        response.getheader.return_value = None
+        connection = Mock()
+        connection.getresponse.return_value = response
+
+        def transport(origin, path, token, timeout):
+            calls.append((origin, path))
+            return _https_get(origin, path, token, timeout)
+
+        with patch('imperium.canvas_read.http.client.HTTPSConnection', return_value=connection):
+            with self.assertRaisesRegex(CanvasReadFault, '^canvas-read-unavailable$'):
+                self.read(self.client(_transport=transport))
+        self.assertEqual(calls, [(ORIGIN, '/api/v1/courses/71')])
+        connection.request.assert_called_once()
+        connection.close.assert_called_once()
+        response.read.assert_not_called()
 
     def test_private_callback_credential_and_transport_errors_are_opaque_no_chain(self):
         for stage in ['_current','_credential','_transport','_clock']:
