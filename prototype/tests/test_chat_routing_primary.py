@@ -2838,6 +2838,52 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["allDay"], mode == "current" and row["action"] == "read-calendar")
                 self.assertEqual(row["canceled"], mode == "canceled")
 
+    def test_workspace_dated_calendar_preview_preserves_explicit_day(self):
+        rows = self.run_script(r"""
+ const rows=[], day="2030-03-10";
+ for(const mode of ["current","wrong-day","missing-zone","invalid-day","standalone"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:9,
+       requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
+     if(q.workspace_action==="read-calendar-day")return {profile:"workspace-calendar-preview-v1",
+       account_label:"reader@example.test",usable_complete:true,requested_day:mode==="wrong-day"?"2030-03-11":day,
+       ...(mode==="missing-zone"?{}:{day_zone:"America/Chicago"}),
+       rows:[{title:"Reviewed date event",timing:{kind:"instant",start:day+"T15:00:00Z",end:day+"T16:00:00Z"}}]};
+     if(q.calendar_action)return {profile:"canvas-connection-message-v1",message:"Synthetic standalone response."};
+   }}}},"google-workspace workspace-calendar-read"+(mode==="standalone"?" google-calendar":""));
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value="Show my Google Calendar on "+(mode==="invalid-day"?"2030-02-30":day);
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const review=walk(chat).find(n=>n._text==="Review Calendar for "+day && n.listeners.click);
+   const before=calls.slice();
+   await review?.listeners.click();
+   await review?.listeners.click();
+   rows.push({mode,before,calls,shown:chat.textContent.includes("Reviewed date event"),
+     scope:chat.textContent.includes("Primary calendar · "+day+" in America/Chicago")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 5)
+        day = "2030-03-10"
+        for row in rows:
+            mode = row["mode"]
+            with self.subTest(mode=mode):
+                if mode == "standalone":
+                    self.assertEqual(row["calls"], [{"calendar_action": "read-day", "day": day}])
+                elif mode == "invalid-day":
+                    self.assertEqual(row["calls"], [])
+                else:
+                    self.assertEqual(row["before"], [{"workspace_action": "status"}])
+                    self.assertEqual(row["calls"], row["before"] + [
+                        {"workspace_action": "read-calendar-day", "workspace_account": "reader@example.test",
+                         "workspace_generation": 9, "day": day}
+                    ])
+                self.assertEqual(row["shown"], mode == "current")
+                self.assertEqual(row["scope"], mode == "current")
+
     def test_typed_workspace_connection_commands_open_only_explicit_setup(self):
         rows = self.run_script(r"""
  const rows=[];

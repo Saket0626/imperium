@@ -1693,7 +1693,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSString *googleCalendarAction, *googleCalendarDay;
 @property NSString *workspaceAction;
 @property BOOL discordBrowserOpenFailed;
-@property NSString *workspaceExpectedAccount;
+@property NSString *workspaceExpectedAccount, *workspaceCalendarDay;
 @property NSNumber *workspaceExpectedGeneration;
 @property NSString *workspaceReadEmail;
 @property NSDictionary *workspaceCalendarWindow;
@@ -2389,7 +2389,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.gmailInboxAction=nil;self.gmailInboxGeneration=nil;self.gmailInboxEmail=nil;
     self.gmailLabelReview=nil;self.gmailLabelName=nil;self.gmailRequestedLabel=nil;
     self.calendarDateReview=nil;self.calendarDatePending=nil;
-    self.workspaceAction=nil;self.workspaceExpectedAccount=nil;self.workspaceExpectedGeneration=nil;self.workspaceReadEmail=nil;self.workspaceCalendarWindow=nil;self.workspaceGeneration=nil;self.workspacePurposes=nil;
+    self.workspaceAction=nil;self.workspaceExpectedAccount=nil;self.workspaceExpectedGeneration=nil;self.workspaceReadEmail=nil;self.workspaceCalendarDay=nil;self.workspaceCalendarWindow=nil;self.workspaceGeneration=nil;self.workspacePurposes=nil;
     self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.messagesCalendarToken=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
     self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;self.messagesProfessorReadDeclined=NO;self.messagesProfessorDraftResult=nil;self.messagesProfessorDeclinedSendOrigin=nil;
@@ -2909,9 +2909,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (keys(body,@[@"calendar_date_receipt",@"work_exclusion"])) {
         [self reviewCalendarDateExclusion:body reply:replyHandler];return;
     }
-    BOOL workspacePreview = keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation"]) &&
+    BOOL workspaceDay = keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation", @"day"]) &&
+        [body[@"workspace_action"] isEqual:@"read-calendar-day"] &&
+        canvasPattern(body[@"day"], @"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z", 10);
+    BOOL workspacePreview = (workspaceDay ||
+        (keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation"]) &&
+         [@[@"preview-inbox", @"read-calendar"] containsObject:body[@"workspace_action"]])) &&
         canvasGeneration(body[@"workspace_generation"]) &&
-        [@[@"preview-inbox", @"read-calendar"] containsObject:body[@"workspace_action"]] &&
         canvasPattern(body[@"workspace_account"], @"\\A[!-~]+@[!-~]+\\z", 254);
     if (workspacePreview || (keys(body, @[@"workspace_action"]) &&
         [@[@"status", @"connect", @"disconnect"] containsObject:body[@"workspace_action"]])) {
@@ -2923,6 +2927,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         self.workspaceAction = body[@"workspace_action"];
         self.workspaceExpectedAccount = body[@"workspace_account"];
         self.workspaceExpectedGeneration = body[@"workspace_generation"];
+        self.workspaceCalendarDay = workspaceDay ? body[@"day"] : nil;
         [self sendCanvas:@"context" fields:@{}];
         return;
     }
@@ -4914,7 +4919,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             return;
         }
         NSNumber *reviewedOwner = self.canvasOwner;
-        BOOL readCalendar = [self.workspaceAction isEqual:@"read-calendar"];
+        BOOL datedCalendar = [self.workspaceAction isEqual:@"read-calendar-day"];
+        BOOL readCalendar = datedCalendar || [self.workspaceAction isEqual:@"read-calendar"];
         if (readCalendar || [self.workspaceAction isEqual:@"preview-inbox"]) {
             NSString *purpose = readCalendar ? @"calendar-read" : @"gmail-inbox";
             if (![result[@"requested_purposes"] containsObject:purpose]) {
@@ -4935,15 +4941,26 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             NSAlert *alert = [NSAlert new];
             NSString *email = result[@"email"];
             if (readCalendar) {
-                NSISO8601DateFormatter *formatter = [NSISO8601DateFormatter new];
-                formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
-                NSDate *start = NSDate.date;
-                window = @{@"start":[formatter stringFromDate:start],
-                           @"end":[formatter stringFromDate:[start dateByAddingTimeInterval:86400]]};
-                alert.messageText = @"Read the next 24 hours from Google Calendar?";
+                if (datedCalendar) {
+                    window = googleCalendarCivilDay(self.workspaceCalendarDay, NSTimeZone.systemTimeZone, NSDate.date);
+                    if (!window) {
+                        [self settleIndependentAccountStatus:@"" result:@{@"phase":@"invalid-day"}];
+                        return;
+                    }
+                } else {
+                    NSISO8601DateFormatter *formatter = [NSISO8601DateFormatter new];
+                    formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+                    NSDate *start = NSDate.date;
+                    window = @{@"start":[formatter stringFromDate:start],
+                               @"end":[formatter stringFromDate:[start dateByAddingTimeInterval:86400]]};
+                }
+                alert.messageText = datedCalendar ? @"Read this day from Google Calendar?" :
+                    @"Read the next 24 hours from Google Calendar?";
+                NSString *scope = datedCalendar ? [NSString stringWithFormat:@"\n%@ in this Mac’s time zone (%@).",
+                    window[@"requested_day"], window[@"day_zone"]] : @"";
                 alert.informativeText = [NSString stringWithFormat:
-                    @"%@ · Primary calendar\n%@ to %@ (UTC)\nRead one page of event titles and times.",
-                    email, window[@"start"], window[@"end"]];
+                    @"%@ · Primary calendar%@\n%@ to %@ (UTC)\nRead one page of event titles and times.",
+                    email, scope, window[@"start"], window[@"end"]];
             } else {
                 alert.messageText = @"Preview Gmail inbox headers?";
                 alert.informativeText = [NSString stringWithFormat:
@@ -4968,7 +4985,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 owner.workspaceReadEmail = email;
                 owner.workspaceCalendarWindow = window;
                 NSMutableDictionary *fields = [@{@"generation":owner.workspaceGeneration, @"human_confirmed":@YES} mutableCopy];
-                if (window) [fields addEntriesFromDictionary:window];
+                if (window) {
+                    fields[@"start"] = window[@"start"];
+                    fields[@"end"] = window[@"end"];
+                }
                 [owner sendCanvas:readCalendar ? @"workspace-calendar-read" : @"workspace-inbox-read-headers" fields:fields];
             }];
             return;
@@ -5030,8 +5050,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         NSMutableArray *rows = [NSMutableArray array];
         for (NSDictionary *row in result[@"candidates"])
             [rows addObject:@{@"title":row[@"title"], @"timing":row[@"timing"], @"status":row[@"status"]}];
-        [self settleIndependentAccountStatus:@"" result:@{@"profile":@"workspace-calendar-preview-v1",
-            @"rows":rows, @"account_label":self.workspaceReadEmail, @"usable_complete":result[@"usable_complete"]}];
+        NSMutableDictionary *view = [@{@"profile":@"workspace-calendar-preview-v1", @"rows":rows,
+            @"account_label":self.workspaceReadEmail, @"usable_complete":result[@"usable_complete"]} mutableCopy];
+        if (self.workspaceCalendarWindow[@"requested_day"]) {
+            view[@"requested_day"] = self.workspaceCalendarWindow[@"requested_day"];
+            view[@"day_zone"] = self.workspaceCalendarWindow[@"day_zone"];
+        }
+        [self settleIndependentAccountStatus:@"" result:view];
         return;
     }
     if ([op isEqual:@"workspace-inbox-read-headers"]) {
