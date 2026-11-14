@@ -1950,6 +1950,8 @@ class RoutingBoundaryTests(unittest.TestCase):
  const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
    if (calendarSubmission==="resume-refused") return {phase:"opted-out",can_resume:true,resume_refused:true};
+   if (calendarSubmission==="invalid") return {phase:"enabled",can_resume:false,
+      latest_calendar_reply:{submission:"refused",delivery:"delivered"}};
    if (calendarSubmission!=="accepted") return {phase:"enabled",can_resume:false,
       latest_calendar_reply:{submission:calendarSubmission,delivery:"unconfirmed"}};
    return request.messages_route!=="manage" ? {phase:"opted-out",can_resume:request.messages_route==="status"} :
@@ -1976,14 +1978,17 @@ class RoutingBoundaryTests(unittest.TestCase):
  calendarSubmission="outcome-unknown";
  await configured.get("setup-messages-status").listeners.click();
  const uncertain=configured.get("setup-messages-feedback").textContent;
- process.stdout.write(JSON.stringify({hidden,shown,before,calls,paused,needsGrant,resumeRefused,enabled,refused,uncertain}));
+ calendarSubmission="invalid";
+ await configured.get("setup-messages-status").listeners.click();
+ const invalid=configured.get("setup-messages-feedback").textContent;
+ process.stdout.write(JSON.stringify({hidden,shown,before,calls,paused,needsGrant,resumeRefused,enabled,refused,uncertain,invalid}));
 """)
         self.assertTrue(result['hidden'])
         self.assertTrue(result['shown'])
         self.assertEqual(result['before'], 0)
         self.assertEqual(result['calls'], [
             {'messages_route': 'status'}, {'messages_route': 'pause'}, {'messages_route': 'manage'}, {'messages_route': 'manage'},
-            {'messages_route': 'status'}, {'messages_route': 'status'},
+            {'messages_route': 'status'}, {'messages_route': 'status'}, {'messages_route': 'status'},
         ])
         self.assertIn('Choose Review resumption to review the new local grant', result['paused'])
         self.assertIn('A new local grant for this conversation is required', result['needsGrant'])
@@ -1997,6 +2002,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('request a new Calendar review in Apple Messages', result['refused'])
         self.assertIn('Check the Messages conversation before retrying', result['uncertain'])
         self.assertNotIn('request a new Calendar review', result['uncertain'])
+        self.assertNotIn('latest Calendar reply', result['invalid'])
 
     def test_configured_messages_review_passes_exact_origin_and_rechecks_revocation(self):
         rows = self.run_script(r"""
@@ -2572,6 +2578,61 @@ class RoutingBoundaryTests(unittest.TestCase):
             {'messages_route': 'calendar-review'}, {'messages_route': 'calendar-review'},
             {'calendar_action': 'read-day', 'day': '2030-12-03', 'messages_calendar_token': 'a' * 32},
         ])
+
+    def test_messages_calendar_handoff_refuses_malformed_request_before_read(self):
+        result = self.run_script(r"""
+ const rows=[];
+ for (const packet of [{day:20301203,token:"a".repeat(32)},
+                      {day:"2030-02-30",token:"a".repeat(32)},
+                      {day:null,token:["a".repeat(32)]}]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     return {status:"review-available",...packet};
+   }}}},"google-calendar messages-calendar");
+   await p.get("chat-messages-calendar").listeners.click();
+   rows.push({calls,text:p.get("chat-transcript").textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in result:
+            self.assertEqual(row['calls'], [{'messages_route': 'calendar-review'}])
+            self.assertIn('No current Messages Calendar request is available', row['text'])
+            self.assertNotIn('Review Calendar read', row['text'])
+
+    def test_messages_calendar_outcome_can_be_checked_without_another_provider_read(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const outcome of ["delivered","unavailable","malformed","stale"]){
+   const calls=[], pending=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     if(request.messages_route==="calendar-review") return {status:"review-available",day:null,token:"a".repeat(32)};
+     if(request.messages_route==="calendar-outcome") return pending.promise;
+   }}}},"google-calendar messages-calendar");
+   await p.get("chat-messages-calendar").listeners.click();
+   const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const check=walk(transcript).find(n=>n.textContent==="Check this Calendar reply" && n.listeners.click);
+   const result=check.listeners.click();
+   if(outcome==="stale") await p.run("clearChat()");
+   pending.resolve({unavailable:{status:"unavailable"}, malformed:{delivery:"delivered"}}[outcome] ||
+     {submission:"accepted",delivery:"delivered"});
+   await result;
+   rows.push({calls,text:transcript.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            self.assertEqual(row['calls'][:2], [
+                {'messages_route': 'calendar-review'},
+                {'messages_route': 'calendar-outcome', 'messages_calendar_token': 'a' * 32},
+            ])
+            self.assertFalse(any('calendar_action' in request for request in row['calls']))
+        self.assertIn('Delivery was confirmed', rows[0]['text'])
+        self.assertIn('outcome is unavailable', rows[1]['text'])
+        self.assertIn('outcome is unavailable', rows[2]['text'])
+        self.assertNotIn('Delivery was confirmed', rows[2]['text'])
+        self.assertNotIn('Delivery was confirmed', rows[3]['text'])
 
     def test_messages_calendar_handoff_needs_explicit_read_and_current_request(self):
         result = self.run_script(r"""

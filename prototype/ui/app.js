@@ -1768,7 +1768,7 @@ if (messagesRouteSetup) {
           if (submission === "outcome-unknown" && delivery === "unconfirmed")
             feedback.textContent += " " + messagesReplyUncertainNextStep;
         }
-        if (result?.phase === "enabled" && result?.latest_calendar_reply) {
+        if (result?.phase === "enabled" && validMessagesCalendarReceipt(result.latest_calendar_reply)) {
           const {submission, delivery} = result.latest_calendar_reply;
           if (delivery === "delivered") feedback.textContent += " The latest Calendar reply was delivered.";
           else if (delivery === "undelivered") feedback.textContent += " Delivery failed for the latest Calendar reply.";
@@ -3826,31 +3826,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         outcome.hidden = true;
         const feedback = document.createElement("p");
         feedback.setAttribute("role", "status");
-        outcome.addEventListener("click", async () => {
-          if (chatBusy || outcome.hidden || outcome.disabled || !current()) return;
-          outcome.disabled = true;
-          chatBusy = true;
-          updateCompanionControls();
-          try {
-            const receipt = await bridge.postMessage({messages_route: "calendar-outcome",
-              messages_calendar_token: messagesToken});
-            if (!current()) return;
-            if (receipt?.delivery === "delivered") feedback.textContent = "Delivery was confirmed.";
-            else if (receipt?.delivery === "undelivered") feedback.textContent = "The transport reported that delivery failed.";
-            else if (receipt?.submission === "accepted") feedback.textContent = "The transport accepted this reply. Delivery is unconfirmed.";
-            else if (receipt?.submission === "refused") feedback.textContent = messagesCalendarRefused;
-            else if (receipt?.submission === "outcome-unknown") feedback.textContent = messagesCalendarOutcomeUnknown;
-            else feedback.textContent = "This reply’s outcome is unavailable.";
-          } catch {
-            if (current()) feedback.textContent = "This reply’s outcome is unavailable.";
-          } finally {
-            if (ticket === chatTicket) {
-              chatBusy = false;
-              outcome.disabled = false;
-              updateCompanionControls();
-            }
-          }
-        });
+        wireMessagesCalendarOutcome(outcome, feedback, bridge, messagesToken, current, ticket);
         review.addEventListener("click", async () => {
           if (chatBusy || review.disabled || !current()) return;
           review.disabled = true;
@@ -9205,6 +9181,46 @@ async function matchesCurrentProfessorOrigin(origin, current) {
   return current() && result?.current === true;
 }
 
+function validMessagesCalendarReceipt(receipt) {
+  return localPlanKeys(receipt, ["submission", "delivery"]) &&
+    ["accepted", "refused", "outcome-unknown"].includes(receipt.submission) &&
+    ["unconfirmed", "delivered", "undelivered"].includes(receipt.delivery) &&
+    (receipt.submission !== "refused" || receipt.delivery === "unconfirmed");
+}
+
+function wireMessagesCalendarOutcome(button, feedback, bridge, token, current, ticket) {
+  button.addEventListener("click", async () => {
+    if (chatBusy || button.hidden || button.disabled || !current()) return;
+    button.disabled = true;
+    chatBusy = true;
+    updateCompanionControls();
+    try {
+      const receipt = await bridge.postMessage({messages_route: "calendar-outcome", messages_calendar_token: token});
+      if (!current()) return;
+      if (!validMessagesCalendarReceipt(receipt)) {
+        feedback.textContent = "This reply’s outcome is unavailable.";
+        return;
+      }
+      if (receipt.delivery === "delivered") feedback.textContent = "Delivery was confirmed.";
+      else if (receipt?.delivery === "undelivered") feedback.textContent = "The transport reported that delivery failed.";
+      else if (receipt?.submission === "accepted") feedback.textContent = "The transport accepted this reply. Delivery is unconfirmed.";
+      else if (receipt?.submission === "refused") feedback.textContent =
+        "This Calendar reply was not submitted. " + calendarReplyRefusedNextStep;
+      else if (receipt?.submission === "outcome-unknown") feedback.textContent =
+        "Calendar reply outcome is uncertain. " + messagesReplyUncertainNextStep;
+      else feedback.textContent = "This reply’s outcome is unavailable.";
+    } catch {
+      if (current()) feedback.textContent = "This reply’s outcome is unavailable.";
+    } finally {
+      if (ticket === chatTicket) {
+        chatBusy = false;
+        button.disabled = false;
+        updateCompanionControls();
+      }
+    }
+  });
+}
+
 async function reviewMessagesCalendarRequest() {
   if (chatBusy || messagesCalendarButton.disabled || !(canSetUpGoogleCalendar || canSetUpWorkspace)) return;
   const bridge = canvasAssignmentBridge();
@@ -9216,8 +9232,10 @@ async function reviewMessagesCalendarRequest() {
     const request = {messages_route: "calendar-review"};
     const result = await bridge.postMessage(request);
     if (!current()) return;
-    if (result?.status !== "review-available" || !/^[a-f0-9]{32}$/.test(result.token) ||
-        (result.day !== null && resolveGoogleCalendarDay(result.day) !== result.day)) {
+    if (result?.status !== "review-available" || typeof result.token !== "string" ||
+        !/^[a-f0-9]{32}$/.test(result.token) ||
+        (result.day !== null && (typeof result.day !== "string" ||
+          resolveGoogleCalendarDay(result.day) !== result.day))) {
       addNote("No current Messages Calendar request is available to review.");
       return;
     }
@@ -9243,7 +9261,14 @@ async function reviewMessagesCalendarRequest() {
         if (current()) addNote("The Messages Calendar request could not be checked.");
       }
     });
-    entry.append(read);
+    const outcome = document.createElement("button");
+    outcome.type = "button";
+    outcome.textContent = "Check this Calendar reply";
+    const feedback = document.createElement("p");
+    feedback.setAttribute("role", "status");
+    const sameComposer = () => ticket === chatTicket && revision === composerRevision;
+    wireMessagesCalendarOutcome(outcome, feedback, bridge, result.token, sameComposer, ticket);
+    entry.append(read, outcome, feedback);
   } catch {
     if (current()) addNote("The Messages Calendar request could not be checked.");
   } finally {

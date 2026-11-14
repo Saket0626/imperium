@@ -542,8 +542,10 @@ class GoogleCalendarTests(unittest.TestCase):
                          {'submission': 'accepted', 'delivery': 'unconfirmed'})
         receipts['calendar'] = MessagesDelivery(route, submissions[-1][1], 'delivered', transport="iMessage")
         self.assertEqual(worker.reconcile_delivery('calendar'), 'delivered')
+        calls_before_status = list(self.calls)
         self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
                          {'submission': 'accepted', 'delivery': 'delivered'})
+        self.assertEqual(self.calls, calls_before_status)
         self.assertEqual(self.channel.request('messages-calendar-outcome', token=draft['token']),
                          {'status': 'unavailable'})
         def no_send(*_):
