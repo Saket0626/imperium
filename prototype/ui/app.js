@@ -3098,6 +3098,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
   if (action !== "status") pendingGoogleReaderReturns.delete("Gmail inbox");
   const report = message => { if (status) status.textContent = message; else addNote(message); };
   const labelRead = action === "read-label";
+  const reading = action === "read" || labelRead;
   const viewIsOpen = () => isOpen() && setupGeneration === accountSetupGeneration;
   const viewCurrent = () => ticket === chatTicket && viewIsOpen();
   chatBusy = true;
@@ -3156,11 +3157,13 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
         });
         entry.append(preview);
       }
-      if ((action === "connect" || action === "status") && result.profile === "inbox-connection-status-v1" &&
+      if ((action === "connect" || action === "status" || (reading && !status)) &&
+          result.profile === "inbox-connection-status-v1" &&
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
         pendingGoogleReaderReturns.set("Gmail inbox", {ticket, status, isOpen: viewIsOpen, message: result.message,
           refresh: (operation, feedback) => viewIsOpen() &&
-            gmailInboxFromChat(operation, feedback, null, isOpen, resumeLabel, resumeAction)});
+            gmailInboxFromChat(operation, feedback, null, isOpen,
+              labelRead ? requestedLabel : resumeLabel, reading ? action : resumeAction)});
       }
     } else if ((action === "read" || labelRead) && result?.profile ===
                (labelRead ? "gmail-label-header-preview-v1" : "gmail-inbox-header-preview-v1") &&
@@ -3883,11 +3886,12 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         entry.append(read);
       }
 
-      if ((action === "connect" || action === "status") &&
+      if ((action === "connect" || action === "status" || (reading && !status && !messagesToken)) &&
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
         pendingGoogleReaderReturns.set("Google Calendar", {ticket, status, isOpen: viewIsOpen, message: result.message,
           refresh: (operation, feedback) => viewIsOpen() &&
-            googleCalendarFromChat(operation, feedback, null, isOpen, resumeDay, messagesToken, resumeWindow)});
+            googleCalendarFromChat(operation, feedback, null, isOpen,
+              dated ? day : resumeDay, messagesToken, action === "read" || resumeWindow)});
       }
     } else if (result?.profile === "canvas-connection-message-v1" &&
                typeof result.message === "string" && utf8Size(result.message) <= 256) {
@@ -11078,11 +11082,13 @@ function validReviewedDateChoice(day, zone) {
 function offerReviewedDatePicker(item, current, {
   label="Plan a specific date",preview=null,initialDate=null,dateLabelText="Planning date",
 }={}) {
+  const generation = accountSetupGeneration;
+  const currentView = () => generation === accountSetupGeneration && current();
   const open = document.createElement("button");
   open.type = "button";
   open.textContent = label;
   open.addEventListener("click", () => {
-    if (!current() || chatBusy || open.disabled) return;
+    if (!currentView() || chatBusy || open.disabled) return;
     open.disabled = true;
     const form = document.createElement("form");
     const dateLabel = document.createElement("label");
@@ -11118,13 +11124,13 @@ function offerReviewedDatePicker(item, current, {
     close.addEventListener("click", () => {
       closed = true;
       form.remove();
-      if (current()) { open.disabled = false; open.focus?.(); }
+      if (currentView()) { open.disabled = false; open.focus?.(); }
     });
     const status = document.createElement("p");
     status.setAttribute("role", "status");
     form.addEventListener("submit", async event => {
       event.preventDefault();
-      if (closed || !current() || chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy ||
+      if (closed || !currentView() || chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy ||
           microphone?.active || submit.disabled) return;
       const namedZone = zone.value.trim(), transitionText = preview ? "" : transition.value.trim();
       const minutes = transitionText ? Number(transitionText) : null;
@@ -11138,7 +11144,7 @@ function offerReviewedDatePicker(item, current, {
       }
       submit.disabled = true;
       status.textContent = "";
-      const active=()=>!closed && current();
+      const active=()=>!closed && currentView();
       try {
         if (preview) await preview({day:date.value,zone:namedZone},active);
         else await planOnReviewedDate(date.value,namedZone,{minutes,isOpen:active});
@@ -11420,11 +11426,13 @@ function validTransitionImpact(proposal, minutes) {
 }
 
 function offerFocusBreak(item,current,selectedDate=null) {
+  const generation = accountSetupGeneration;
+  const currentView = () => generation === accountSetupGeneration && current();
   const open = document.createElement("button");
   open.type = "button";
   open.textContent = "Try one break";
   open.addEventListener("click", () => {
-    if (!current() || open.disabled || chatBusy || startBusy || attachmentBusy ||
+    if (!currentView() || open.disabled || chatBusy || startBusy || attachmentBusy ||
         obligationBusy || asrBusy || microphone?.active) return;
     open.disabled = true;
     let closed = false;
@@ -11454,9 +11462,9 @@ function offerFocusBreak(item,current,selectedDate=null) {
     cancel.addEventListener("click", () => {
       closed = true;
       form.remove();
-      if (current()) { open.disabled = false; open.focus?.(); }
+      if (currentView()) { open.disabled = false; open.focus?.(); }
     });
-    const active = () => !closed && current();
+    const active = () => !closed && currentView();
     form.addEventListener("submit", async event => {
       event.preventDefault();
       if (!active() || preview.disabled || chatBusy || startBusy || attachmentBusy ||
@@ -13699,10 +13707,12 @@ function standardReviewedDateScope(data,date) {
 }
 
 function offerTwoDatePreview(item,date,current) {
+  const generation = accountSetupGeneration;
+  const currentView = () => generation === accountSetupGeneration && current();
   const button=document.createElement("button");
   button.type="button";
   button.textContent="Include the following date";
-  localSourceAction(button,()=>previewTwoDates(date,current),current);
+  localSourceAction(button,()=>previewTwoDates(date,currentView),currentView);
   item.append(button);
 }
 
@@ -13796,6 +13806,8 @@ function reviewedDeadlineDay(input,zone) {
 }
 
 function offerBriefingDeadlineWindows(item,current) {
+  const generation = accountSetupGeneration;
+  const currentView = () => generation === accountSetupGeneration && current();
   const options=[
     ["Review upcoming deadlines","today",false],
     ["Review deadlines from the previous seven days","seven-days-ago",true],
@@ -13811,8 +13823,8 @@ function offerBriefingDeadlineWindows(item,current) {
         addNote("Use a named time zone in your deadline request.");
         return;
       }
-      return previewReviewedDeadlineDate({day,zone},current,{week:true,pastWeek});
-    },current);
+      return previewReviewedDeadlineDate({day,zone},currentView,{week:true,pastWeek});
+    },currentView);
     item.append(button);
   }
 }

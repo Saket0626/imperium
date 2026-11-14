@@ -2775,6 +2775,47 @@ class RoutingBoundaryTests(unittest.TestCase):
                     {'requested_label': 'School'} if field == 'inbox_action' else {'day': '2030-03-10'}
                 )})
 
+    def test_pending_reader_consent_keeps_the_requested_read_until_browser_return(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const [field,flag,command,profile,caption] of [
+   ["inbox_action","gmail-inbox","Preview Gmail label: School","inbox-connection-status-v1","Review Gmail label “School”"],
+   ["calendar_action","google-calendar","Read Google Calendar on 2030-03-10","calendar-connection-status-v1","Review Calendar for 2030-03-10"]
+ ])for(const mode of ["connected","declined","stale"]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     const phase=q[field]==="status"?(mode==="declined"?"consent-declined":"connected"):"exchanging";
+     return {profile,phase,message:"Synthetic Google status"};
+   }}}},flag);
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value=command;
+   await p.run("sendChat({preventDefault(){}})");
+   if(mode==="stale"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   await p.run("window.onFocus()");
+   const before=calls.slice(), read=walk(chat).find(n=>n._text===caption && n.listeners.click);
+   await read?.listeners.click();
+   const retry=walk(chat).some(n=>n._text===(field==="inbox_action"?"Connect Gmail inbox":"Connect Google Calendar") && n.listeners.click);
+   rows.push({field,mode,before,calls,offered:Boolean(read),retry});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 6)
+        for row in rows:
+            with self.subTest(field=row['field'], mode=row['mode']):
+                field = row['field']
+                request = ({field: 'read-label', 'requested_label': 'School'} if field == 'inbox_action'
+                           else {field: 'read-day', 'day': '2030-03-10'})
+                expected = [request] if row['mode'] == 'stale' else [request, {field: 'status'}]
+                self.assertEqual(row['before'], expected)
+                self.assertEqual(row['offered'], row['mode'] == 'connected')
+                self.assertEqual(row['retry'], row['mode'] == 'declined')
+                self.assertEqual(row['calls'], expected + ([request] if row['offered'] else []))
+
     def test_google_reader_signin_restores_the_original_unlabelled_read(self):
         rows = self.run_script(r"""
  const rows=[];
@@ -3796,6 +3837,67 @@ class RoutingBoundaryTests(unittest.TestCase):
             'retired': {'cards': 1, 'reads': 8, 'busy': False},
             'cards': 2, 'reads': 15,
         })
+
+    def test_planning_followup_forms_refuse_dispatch_after_setup_changes(self):
+        row = self.run_script(r"""
+ const p=await boot(), chat=p.get("chat-transcript");
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const offer=()=>p.run(`{
+   const item=addEntry("chat-assistant","Fixture","Plan","");
+   offerFocusBreak(item,()=>true);
+   offerReviewedDatePicker(item,()=>true);
+   offerTwoDatePreview(item,{day:"2030-03-10",zone:"UTC"},()=>true);
+ }`);
+ const button=label=>walk(chat).findLast(n=>n._text===label && n.listeners.click);
+ const fill=async()=>{
+   await button("Try one break").listeners.click();
+   const pause=walk(chat).findLast(n=>n.listeners.submit);
+   const numbers=walk(pause).filter(n=>n.type==="number");
+   numbers[0].value="25";
+   numbers[1].value="5";
+   await button("Plan a specific date").listeners.click();
+   const date=walk(chat).findLast(n=>n.listeners.submit);
+   walk(date).find(n=>n.type==="date").value="2030-03-10";
+   walk(date).find(n=>n.type==="text").value="UTC";
+   return async()=>{
+     await pause.listeners.submit({preventDefault(){}});
+     await date.listeners.submit({preventDefault(){}});
+     await button("Include the following date").listeners.click();
+   };
+ };
+ offer();
+ const old=await fill();
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ await old();
+ const stale=p.calls.map(q=>q.cmd);
+ offer();
+ await (await fill())();
+ process.stdout.write(JSON.stringify({stale,fresh:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertEqual(row, {"stale": ["model-status"],
+                              "fresh": ["model-status", "reviewed-day-focus-break",
+                                        "reviewed-plan-on-date", "reviewed-plan-two-dates"]})
+
+    def test_briefing_deadline_buttons_require_the_same_setup(self):
+        row = self.run_script(r"""
+ const p=await boot(), chat=p.get("chat-transcript");
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const offer=()=>p.run('offerBriefingDeadlineWindows(addEntry("chat-assistant","Fixture","Briefing",""),()=>true)');
+ const click=label=>walk(chat).findLast(n=>n._text===label && n.listeners.click).listeners.click();
+ const labels=["Review upcoming deadlines","Review deadlines from the previous seven days"];
+ offer();
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ for(const label of labels)await click(label);
+ const stale=p.calls.map(q=>q.cmd);
+ offer();
+ for(const label of labels)await click(label);
+ process.stdout.write(JSON.stringify({stale,fresh:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertEqual(row, {"stale": ["model-status"],
+                               "fresh": ["model-status", "reviewed-deadlines-next-seven",
+                                         "reviewed-deadlines-previous-seven"]})
 
     def test_planning_discovery_buttons_retire_across_setup(self):
         row = self.run_script(r"""
