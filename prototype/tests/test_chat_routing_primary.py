@@ -2854,6 +2854,7 @@ class RoutingBoundaryTests(unittest.TestCase):
      if(q.calendar_action)return {profile:"canvas-connection-message-v1",message:"Synthetic standalone response."};
    }}}},"google-workspace workspace-calendar-read"+(mode==="standalone"?" google-calendar":""));
    await p.get("skip-account-setup").listeners.click();
+   p.run('Date.prototype.toLocaleString = () => "Renderer local time";');
    p.get("chat-text").value="Show my Google Calendar on "+(mode==="invalid-day"?"2030-02-30":day);
    await p.run("sendChat({preventDefault(){}})");
    const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
@@ -2862,7 +2863,9 @@ class RoutingBoundaryTests(unittest.TestCase):
    await review?.listeners.click();
    await review?.listeners.click();
    rows.push({mode,before,calls,shown:chat.textContent.includes("Reviewed date event"),
-     scope:chat.textContent.includes("Primary calendar · "+day+" in America/Chicago")});
+     scope:chat.textContent.includes("Primary calendar · "+day+" in America/Chicago"),
+     exactZone:chat.textContent.includes(p.run('calendarTimeLabel("2030-03-10T15:00:00Z", "America/Chicago")')),
+     localTime:chat.textContent.includes("Renderer local time")});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
@@ -2883,6 +2886,8 @@ class RoutingBoundaryTests(unittest.TestCase):
                     ])
                 self.assertEqual(row["shown"], mode == "current")
                 self.assertEqual(row["scope"], mode == "current")
+                self.assertEqual(row["exactZone"], mode == "current")
+                self.assertFalse(row["localTime"])
 
     def test_typed_workspace_connection_commands_open_only_explicit_setup(self):
         rows = self.run_script(r"""

@@ -1393,11 +1393,13 @@ function renderWorkspaceCalendarPreview(target, result, account, day = null) {
     (day ? " · " + day + " in " + result.day_zone : "");
   target.append(summary);
   const list = document.createElement("ul");
+  const formatInstant = timestamp => day ? calendarTimeLabel(timestamp, result.day_zone) :
+    new Date(timestamp).toLocaleString();
   for (const {title, timing, status} of result.rows) {
     const item = document.createElement("li");
     const times = timing.kind === "all-day" ?
       timing.start + " until " + timing.end_exclusive + " (all day, end exclusive, " + timing.zone + ")" :
-      new Date(timing.start).toLocaleString() + " to " + new Date(timing.end).toLocaleString();
+      formatInstant(timing.start) + " to " + formatInstant(timing.end);
     item.textContent = (title || "Untitled event") + " · " + times +
       (status === "tentative" ? " · Tentative" : "");
     list.append(item);
