@@ -2983,8 +2983,10 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
       const connectedInSetup = status === setupFeedback.inbox &&
         result.profile === "inbox-connection-status-v1" && result.phase === "connected";
       report(connectedInSetup ? result.message.trimEnd().replace(/\.$/, "") + ". Choose Preview inbox headers or Preview one Gmail label to review a read." : result.message);
-      if (!status && (action === "read" || labelRead) && result.profile === "inbox-connection-status-v1" &&
-          ["disconnected", "consent-declined", "expired"].includes(result.phase)) {
+      const retryConnect = action === "connect" && result.phase === "browser-unavailable";
+      if (!status && result.profile === "inbox-connection-status-v1" &&
+          (retryConnect || ((action === "read" || labelRead) &&
+            ["disconnected", "consent-declined", "expired"].includes(result.phase)))) {
         const entry = addEntry("chat-assistant", "Gmail inbox access",
           labelRead && requestedLabel ? "Connect inbox access to review “" + requestedLabel + "”." :
             "Connect inbox access, then request the preview again.", "");
@@ -2994,7 +2996,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
         connect.addEventListener("click", () => {
           if (chatBusy || ticket !== chatTicket || revision !== gmailInboxRevision || !isOpen()) return;
           connect.disabled = true;
-          return gmailInboxFromChat("connect", null, null, isOpen, labelRead ? requestedLabel : null);
+          return gmailInboxFromChat("connect", null, null, isOpen, labelRead ? requestedLabel : resumeLabel);
         });
         entry.append(connect);
       }
@@ -3667,8 +3669,9 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         result.profile === "calendar-connection-status-v1" && result.phase === "connected";
       report(connectedInSetup ? result.message.trimEnd().replace(/\.$/, "") + ". Choose Read next 24 hours or select a day to review a read." : result.message);
 
-      if (!status && (action === "read" || dated) &&
-          ["disconnected", "consent-declined", "expired"].includes(result.phase)) {
+      const retryConnect = action === "connect" && result.phase === "browser-unavailable";
+      if (!status && (retryConnect || ((action === "read" || dated) &&
+          ["disconnected", "consent-declined", "expired"].includes(result.phase)))) {
         const entry = addEntry("chat-assistant", "Google Calendar access",
           !canSetUpGoogleCalendar ? "Grant Calendar access in Google Workspace setup, then review this request again." :
             dated ? "Connect Google Calendar to review " + day + "." :
@@ -3680,7 +3683,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
           if (chatBusy || ticket !== chatTicket || revision !== googleCalendarRevision || !isOpen()) return;
           connect.disabled = true;
           if (!canSetUpGoogleCalendar) return showAccountSetup();
-          return googleCalendarFromChat("connect", null, null, isOpen, dated ? day : null, messagesToken);
+          return googleCalendarFromChat("connect", null, null, isOpen, dated ? day : resumeDay, messagesToken);
         });
         entry.append(connect);
       }

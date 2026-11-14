@@ -5214,10 +5214,14 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             if (!self.canvasConnectReply ||
                 ![self openGmailAuthorization:[NSURL URLWithString:result[@"authorization_url"]]]) {
                 self.gmailInboxGeneration = result[@"generation"];
+                self.gmailInboxAction = @"browser-open-failed";
                 [self sendCanvas:@"inbox-disconnect" fields:@{@"generation":result[@"generation"], @"human_confirmed":@YES}];
                 return;
             }
             [self settleGmailInboxPhase:@"awaiting-consent" message:@"Finish Gmail inbox sign-in in your browser, then return to VANCE."];
+        } else if ([self.gmailInboxAction isEqual:@"browser-open-failed"]) {
+            [self settleGmailInboxPhase:@"browser-unavailable"
+                message:@"Could not open Google sign-in. Choose Connect Gmail inbox to try again."];
         } else [self settleGmailInboxPhase:@"disconnected" message:@"Gmail inbox disconnected locally."];
         return;
     }
@@ -5289,11 +5293,15 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         } else if ([op isEqual:@"calendar-begin"]) {
             if (![self openGmailAuthorization:[NSURL URLWithString:result[@"authorization_url"]]]) {
                 self.googleCalendarGeneration = result[@"generation"];
+                self.googleCalendarAction = @"browser-open-failed";
                 [self sendCanvas:@"calendar-disconnect" fields:@{@"generation":result[@"generation"], @"human_confirmed":@YES}];
                 return;
             }
             [self settleGoogleCalendarPhase:@"awaiting-consent"
                 message:@"Finish Google Calendar sign-in in your browser, then return to VANCE."];
+        } else if ([self.googleCalendarAction isEqual:@"browser-open-failed"]) {
+            [self settleGoogleCalendarPhase:@"browser-unavailable"
+                message:@"Could not open Google sign-in. Choose Connect Google Calendar to try again."];
         } else [self settleGoogleCalendarPhase:@"disconnected" message:@"Google Calendar disconnected locally."];
         return;
     }
@@ -5330,10 +5338,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if ([op isEqual:@"gmail-begin"]) {
             if (![self openGmailAuthorization:[NSURL URLWithString:result[@"authorization_url"]]]) {
                 self.gmailExpectedGeneration = result[@"generation"];
+                self.gmailAction = @"browser-open-failed";
                 [self sendCanvas:@"gmail-disconnect" fields:@{@"generation":result[@"generation"], @"human_confirmed":@YES}];
                 return;
             }
             [self canvasSettled:@"Finish Gmail sign-in in your browser, then ask for Gmail status."];
+        } else if ([self.gmailAction isEqual:@"browser-open-failed"]) {
+            [self canvasSettled:@"Could not open Google sign-in. Choose Connect Gmail to try again."];
         } else [self canvasSettled:@"Gmail disconnected locally."];
         return;
     }

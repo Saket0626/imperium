@@ -1607,3 +1607,7 @@ The compiled native bridge reproduced an authorization attempt left pending afte
 ### Workspace browser-open recovery
 
 The compiled native probe confirmed that browser refusal disconnects the exact pending generation. Setup previously displayed an ordinary disconnect. It now identifies the failed browser launch and offers Connect again. The joined renderer check confirms that Gmail and Calendar previews stay gated, and the native check confirms the retry uses the retired generation’s successor. Each runtime passed 56 compiled scenarios and 132 guarded connector and renderer tests on 487 stable inputs. Live provider consent and signed app acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Standalone Google browser-open recovery
+
+Both full runs passed 2,579 tests before adoption on 487 stable inputs, with zero failures, errors or skips. Standalone Gmail inbox, Gmail sending and Calendar now distinguish browser refusal after the exact pending generation is retired. The joined renderer check confirms that the readers offer an explicit chat retry and restore the original label or date for separate review after sign-in. Both runtimes passed 59 compiled scenarios and 191 guarded native, startup and connector cases after adoption, using a disposable in-memory shell pin. Node and whitespace checks passed. Signed app, live consent and iMessage acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.

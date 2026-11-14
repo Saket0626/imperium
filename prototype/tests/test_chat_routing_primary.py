@@ -1594,6 +1594,33 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['model'], ['model-status'])
         self.assertIn('Google account setup is unavailable', result['fallback'])
 
+    def test_standalone_reader_chat_offers_retry_after_browser_refusal(self):
+        result = self.run_script(r"""
+ const results=[];
+ for(const [purpose,setup,label,helper,profile] of [
+   ["inbox","gmail-inbox","Connect Gmail inbox","gmailInboxFromChat","inbox-connection-status-v1"],
+   ["calendar","google-calendar","Connect Google Calendar","googleCalendarFromChat","calendar-connection-status-v1"]
+ ]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request[purpose+"_action"]);
+     return {profile,phase:["browser-unavailable","awaiting-consent","connected"][calls.length-1],
+       message:calls.length===1?"Could not open Google sign-in.":"Finish sign-in in your browser."};
+   }}}},setup);
+   const scope=purpose==="inbox"?"Course updates":"2030-03-10";
+   await p.run(helper+'("connect", null, null, () => true, '+JSON.stringify(scope)+')');
+   const walk=node=>[node,...node.children.flatMap(walk)];
+   const transcript=p.get("chat-transcript");
+   const retry=walk(transcript).find(node=>node.textContent===label && node.listeners.click);
+   if(retry)await retry.listeners.click();
+   await p.run("window.onFocus()");
+   const expected=purpose==="inbox"?"Review Gmail label “"+scope+"”":"Review Calendar for "+scope;
+   results.push({calls,offered:Boolean(retry),restored:walk(transcript).some(node=>node.textContent===expected)});
+ }
+ process.stdout.write(JSON.stringify(results));
+""")
+        self.assertEqual(result, [{'calls': ['connect', 'connect', 'status'], 'offered': True, 'restored': True}] * 2)
+
     def test_messages_setup_reopen_clears_delivery_status_from_previous_review(self):
         result = self.run_script(r"""
  const calls=[];
