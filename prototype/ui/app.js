@@ -1977,19 +1977,24 @@ let activeAccountAccess = null;
 let clearAccountAccessStatus = null;
 let smsAccountRetentionFeedback = null;
 
-async function checkWorkspacePurpose(purpose, label, feedback, onGranted) {
+async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurrent = () => true) {
+  const labelReview = workspaceLabelReview;
   let result;
   try {
     result = await canvasAssignmentBridge().postMessage({workspace_action: "status"});
   } catch {
-    feedback.textContent = label + " status is unavailable.";
-    return;
+    result = null;
   }
-  if (result?.phase === "connected" && validWorkspaceAccount(result.email) &&
+  if (!isCurrent()) return;
+  const verified = result?.phase === "connected" && validWorkspaceAccount(result.email) &&
       Number.isSafeInteger(result.generation) && result.generation >= 0 &&
-      validWorkspacePurposes(result.requested_purposes) && result.requested_purposes.includes(purpose) &&
+      validWorkspacePurposes(result.requested_purposes) &&
       validWorkspacePurposes(result.granted_purposes) && result.granted_purposes.length &&
-      result.granted_purposes.every(grant => result.requested_purposes.includes(grant))) {
+      result.granted_purposes.every(grant => result.requested_purposes.includes(grant));
+  if (labelReview && labelReview === workspaceLabelReview &&
+      (!verified || result.email !== labelReview.account || result.generation !== labelReview.generation ||
+       !result.granted_purposes.includes("gmail-inbox"))) retireWorkspaceLabelReview();
+  if (verified && result.requested_purposes.includes(purpose)) {
     const granted = result.granted_purposes.includes(purpose);
     if (granted) onGranted?.(result.email, result.generation);
     const account = " for " + result.email;
@@ -2046,12 +2051,8 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
       set textContent(value) { message = value; },
     }, (account, generation) => {
       access = {workspace_account: account, workspace_generation: generation};
-    });
+    }, current);
     if (!current()) return;
-    if (purpose === "gmail-inbox" && workspaceLabelReview &&
-        (access?.workspace_account !== workspaceLabelReview.account ||
-         access?.workspace_generation !== workspaceLabelReview.generation))
-      retireWorkspaceLabelReview();
     const binding = requestPreview ? access : null;
     const entry = addEntry("chat-note", "Status", message, "");
     if (needsConsent) {
@@ -2167,15 +2168,15 @@ function showAccountAccessInChat() {
     [canReviewProfessorSend || workspaceSend, "Gmail sending", canReviewProfessorSend
       ? "Review the exact account and message before sending."
       : "Approve sending access in Google Workspace. This setup cannot review or send a professor email.",
-      workspaceSend ? field => checkWorkspacePurpose("gmail-send", "Gmail sending", field) :
+      workspaceSend ? (field, current) => checkWorkspacePurpose("gmail-send", "Gmail sending", field, null, current) :
         field => connectCanvasFromChat(canvasAssignmentBridge(), "status", message => {field.textContent = message;})],
-    [canSetUpGmailInbox || workspaceInbox, "Gmail inbox", workspaceInbox ? "Preview a small header sample. Message bodies and attachments are outside this access." :
+    [canSetUpGmailInbox || workspaceInbox, "Gmail inbox",
       "Preview a small header sample from the inbox or one selected label. Message bodies and attachments are outside this access.",
-      workspaceInbox ? field => checkWorkspacePurpose("gmail-inbox", "Gmail inbox", field) :
+      workspaceInbox ? (field, current) => checkWorkspacePurpose("gmail-inbox", "Gmail inbox", field, null, current) :
         field => gmailInboxFromChat("status", field)],
     [canSetUpGoogleCalendar || workspaceCalendar, "Google Calendar", workspaceCalendar ? "Review a time window on the primary calendar." :
       "Read the next 24 hours or a selected day on the primary calendar.",
-      workspaceCalendar ? field => checkWorkspacePurpose("calendar-read", "Google Calendar", field) :
+      workspaceCalendar ? (field, current) => checkWorkspacePurpose("calendar-read", "Google Calendar", field, null, current) :
         field => googleCalendarFromChat("status", field)],
     [canSetUpSMS, "SMS", "Check whether texting is enabled for this phone without opening the inbox.",
       checkSMSStatus],
@@ -2375,7 +2376,8 @@ function showChatHelp() {
   if (hasNativeAccountSetup && (canSetUpGoogleCalendar || workspaceCalendar)) prompts.push(
     ["Read Google Calendar", "Review a window on your primary calendar."]);
   if (workspaceInbox && !canSetUpGmailInbox) prompts.push(
-    ["Preview my Gmail inbox", "Review up to five recent inbox headers."]);
+    ["Preview my Gmail inbox", "Review up to five recent inbox headers."],
+    ["Choose a Gmail label", "Review label names, then choose whether to preview one label."]);
   if (hasNativeAccountSetup) prompts.push(
     ["Watch Chrome activity", "Review foreground timing for one app for up to ten minutes. Say “Watch Chrome activity for two minutes” to request a shorter window."]);
   if (canSetUpBrowserText) prompts.push(
@@ -2391,7 +2393,7 @@ function showChatHelp() {
   const examples = [
     [canSetUpCanvas, "Insert professor draft example",
       "Draft an email to my professor with subject “Office hours” and message “Could we meet to discuss class?”"],
-    [canSetUpGmailInbox, "Insert Gmail label search example", "Find in my Gmail label “Course work”: exam"],
+    [canSetUpGmailInbox || workspaceInbox, "Insert Gmail label search example", "Find in my Gmail label “Course work”: exam"],
     [canSetUpGoogleCalendar, "Insert Calendar briefing example", "Show my daily briefing with Google Calendar tomorrow"],
     [workspaceInbox && !canSetUpGmailInbox, "Insert Gmail inbox preview example", "Preview my Gmail inbox"],
     [workspaceCalendar && !canSetUpGoogleCalendar, "Insert Calendar preview example", "Show my Google Calendar tomorrow"],

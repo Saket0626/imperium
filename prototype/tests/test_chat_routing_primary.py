@@ -3039,7 +3039,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_workspace_gmail_label_results_retire_with_review_lifecycle(self):
         rows = self.run_script(r"""
  const rows=[];
- for(const mode of ["setup","expired","expired-choice","status-change","status-same","status-denied","new-preview"]){
+ for(const mode of ["setup","expired","expired-choice","status-change","status-same","status-denied","access-change","access-same","access-denied","new-preview"]){
    const calls=[];
    let generation=9, granted=true;
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
@@ -3068,27 +3068,32 @@ class RoutingBoundaryTests(unittest.TestCase):
      if(mode==="status-change")generation=10;
      if(mode==="status-denied")granted=false;
      await talk("Check Gmail inbox status");
+   }else if(mode.startsWith("access-")){
+     if(mode==="access-change")generation=10;
+     if(mode==="access-denied")granted=false;
+     await talk("Show account access");
+     await find("Check Gmail sending status").listeners.click();
    }else await talk("Preview my Gmail inbox");
    const shown=chat.textContent.includes("Distinct label header");
    const filtered=chat.textContent.includes("Matching Gmail headers");
    const stillOffered=Boolean(find("Review Gmail label selection"));
    await review.listeners.click();
-   if(mode!=="status-same")await priorPlan?.listeners.click();
+   if(!mode.endsWith("-same"))await priorPlan?.listeners.click();
    rows.push({mode,before,shown,filtered,stillOffered,after:calls.slice(count),
      planned:p.calls.some(q=>q.cmd==="reviewed-day-plan")});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 7)
+        self.assertEqual(len(rows), 10)
         for row in rows:
             with self.subTest(mode=row["mode"]):
                 mode = row["mode"]
                 self.assertEqual(row["before"], mode != "expired-choice")
-                self.assertEqual(row["shown"], mode == "status-same")
-                self.assertEqual(row["filtered"], mode == "status-same")
-                self.assertEqual(row["stillOffered"], mode == "status-same")
+                self.assertEqual(row["shown"], mode.endswith("-same"))
+                self.assertEqual(row["filtered"], mode.endswith("-same"))
+                self.assertEqual(row["stillOffered"], mode.endswith("-same"))
                 self.assertEqual(row["after"], [{"workspace_action": "status"}]
-                                 if mode.startswith("status-") or mode in ("setup", "new-preview") else [])
+                                 if mode.startswith(("status-", "access-")) or mode in ("setup", "new-preview") else [])
                 self.assertFalse(row["planned"])
 
     def test_workspace_examples_are_editable_and_require_the_matching_capability(self):
@@ -3106,7 +3111,8 @@ class RoutingBoundaryTests(unittest.TestCase):
    field.value="What can you do?";
    await p.run("sendChat({preventDefault(){}})");
    const examples=[];
-   for(const [label,expected] of [["Insert Gmail inbox preview example","Preview my Gmail inbox"],
+   for(const [label,expected] of [["Insert Gmail label search example","Find in my Gmail label “Course work”: exam"],
+     ["Insert Gmail inbox preview example","Preview my Gmail inbox"],
      ["Insert Calendar preview example","Show my Google Calendar tomorrow"]]){
      const control=walk(chat).find(n=>n._text===label && n.listeners.click);
      if(!control)continue;
@@ -3126,7 +3132,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         for row in rows:
             mode = row["mode"]
             with self.subTest(mode=mode):
-                expected = []
+                expected = ["Insert Gmail label search example"] if mode in ("both", "inbox", "standalone") else []
                 if mode in ("both", "inbox"):
                     expected.append("Insert Gmail inbox preview example")
                 if mode in ("both", "calendar"):
