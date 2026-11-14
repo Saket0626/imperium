@@ -248,7 +248,10 @@ authorization URLs, callback data, and provider content out of the test log.
    preview does not authorize Gmail sending.
 4. Authorize Discord. Verify the exact setup reports provider approval.
    If the release also enables signed installation verification, check its
-   receipt separately. OAuth approval alone supplies no ongoing Discord feed.
+   receipt separately. Declining sign-in during installation verification
+   should retire that attempt and offer Verify Discord installation again.
+   Use matching publisher and desktop versions for this status. OAuth approval
+   alone supplies no ongoing Discord feed.
 
 Record any blocked step with the missing input or provider response category.
 Keep live acceptance open wherever the signed app or provider behavior was

@@ -582,6 +582,29 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertFalse(self.worker.professor_origin_current(review.token))
         self.assertTrue(self.worker.professor_origin_current(new_review.token))
 
+    def test_conversational_professor_draft_requests_preserve_exact_wording(self):
+        requests = (
+            "Help me draft an email to my ACCT professor that I cannot attend.",
+            "I need to email my ACCT professor about office hours.",
+            "Please let my ACCT professor know that I cannot attend.",
+            "Tell my ACCT professor: Could we meet Tuesday?",
+        )
+        for index, text in enumerate(requests):
+            with self.subTest(text=text):
+                event = MessagesEvent(self.route, f"draft-{index}", text)
+                self.assertEqual(self.worker.receive(event), "accepted")
+                review = self.worker.claim_professor_review(self.route, event.identifier)
+                self.assertIsNotNone(review)
+                self.assertEqual(review.event.text, text)
+        self.assertEqual(self.prompts, [])
+        for index, text in enumerate(("Tell my professor", "Can I email my professor?",
+                                      "Let my professor know")):
+            with self.subTest(text=text):
+                event = MessagesEvent(self.route, f"ordinary-{index}", text)
+                self.assertEqual(self.worker.receive(event), "accepted")
+                self.assertIsNone(self.worker.claim_professor_review(self.route, event.identifier))
+        self.assertEqual(len(self.prompts), 3)
+
     def test_stop_during_inference_blocks_dispatch_and_persists_across_restart(self):
         stop = MessagesEvent(self.route, "stop", " STOP ")
         self.complete_hook = lambda: self.assertEqual(self.worker.receive(stop), "opted-out")

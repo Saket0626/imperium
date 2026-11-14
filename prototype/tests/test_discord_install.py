@@ -561,6 +561,14 @@ class DiscordOAuthTests(unittest.TestCase):
         challenge = begin_installation_challenge('https://publisher.example.test', app,
                                                  first['receipt'], connect=client)
         client.assert_called_once_with('publisher.example.test', 443, timeout=5)
+        declined = json.loads(request('/discord/setup/begin')[1])
+        state = parse_qs(urlsplit(declined['authorization_url']).query)['state'][0]
+        request(path, method='GET', query=urlencode(
+            dict(state=state, iss='https://discord.com', error='access_denied')))
+        self.assertEqual(begin_installation_challenge('https://publisher.example.test', app,
+                                                      declined['receipt'], connect=client),
+                         {'phase': 'declined'})
+        self.assertEqual(request(target, declined['receipt'])[0], 404)
         self.assertEqual((challenge['application_id'], challenge['user_id']), (app, user))
         self.assertNotEqual(challenge['receipt'], first['receipt'])
         self.assertEqual(request(target, first['receipt'])[0], 404)
@@ -927,6 +935,20 @@ class DiscordOAuthTests(unittest.TestCase):
                             self.assertNotIn(b'private fixture', response.read())
                         self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'failed'})
                         self.assertEqual(runtime.discord_setup_request('discord-check'), {'phase': 'disconnected'})
+                        for parameters, expected_status, phase in (
+                                ({'error': 'access_denied'}, 200, 'declined'),
+                                ({'code': 'failed-code'}, 400, 'failed')):
+                            started = runtime.discord_setup_request('discord-begin')
+                            state = parse_qs(urlsplit(started['authorization_url']).query)['state'][0]
+                            query = urlencode(dict(state=state, iss='https://discord.com', **parameters))
+                            with closing(connect('127.0.0.1', server.server_port, timeout=3)) as browser:
+                                browser.request('GET', path + '?' + query)
+                                response = browser.getresponse()
+                                self.assertEqual(response.status, expected_status)
+                                response.read()
+                            self.assertEqual(runtime.discord_setup_request('discord-install-begin'), {'phase': phase})
+                            self.assertEqual(runtime.discord_setup_request('discord-install-begin'),
+                                             {'phase': 'disconnected'})
                         retry = runtime.discord_setup_request('discord-begin')
                         self.assertEqual(retry['phase'], 'awaiting-consent')
                         self.assertNotEqual(parse_qs(urlsplit(retry['authorization_url']).query)['state'][0], state)
@@ -1060,7 +1082,7 @@ class DiscordOAuthTests(unittest.TestCase):
                 finally:
                     runtime.close()
                 exchange = [('POST', '/api/v10/oauth2/token'), ('GET', '/api/v10/oauth2/@me')]
-                self.assertEqual(provider_requests, exchange * 3 + [exchange[0]] + exchange * 3)
+                self.assertEqual(provider_requests, exchange * 3 + [exchange[0]] * 2 + exchange * 3)
             finally:
                 server.shutdown()
                 worker.join(timeout=3)

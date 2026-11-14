@@ -44,11 +44,13 @@ _OVERNIGHT_BRIEFING = re.compile(
 )
 
 _PROFESSOR_CANCEL = re.compile(r"cancel my (?:professor|instructor) email(?: request)?[.!?]?", re.IGNORECASE)
+_PROFESSOR_ADDRESSEE = r"my (?:[^\s\r\n]+ ){0,4}(?:professor|instructor)\b"
 _PROFESSOR_REQUEST = re.compile(
     r"^(?:(?:please|(?:can|could|would|will) you(?: please)?)\s+)?"
-    r"(?:(?:email|send (?:an )?email to|(?:draft|write) (?:an )?email (?:to|for)) "
-    r"my (?:[^\s\r\n]+ ){0,4}(?:professor|instructor)\b|"
-    r"(?:send|draft|write) my (?:[^\s\r\n]+ ){0,4}(?:professor|instructor) (?:an )?email\b)",
+    r"(?:(?:help me|I (?:need|want|would like) to)\s+)?"
+    rf"(?:(?:email|send (?:an )?email to|(?:draft|write) (?:an )?email (?:to|for)) {_PROFESSOR_ADDRESSEE}|"
+    rf"(?:send|draft|write) {_PROFESSOR_ADDRESSEE} (?:an )?email\b|"
+    rf"(?:tell {_PROFESSOR_ADDRESSEE}|let {_PROFESSOR_ADDRESSEE} know)(?:\s*:\s*|\s+that\s+)\S)",
     re.IGNORECASE,
 )
 

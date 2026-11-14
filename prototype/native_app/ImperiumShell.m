@@ -4878,7 +4878,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             }
             BOOL verified = [op isEqual:@"discord-install-check"] && [phase isEqual:@"installation-verified"];
             if (!keys(result,@[@"phase"]) || (!verified &&
-                ![@[@"awaiting-installation",@"awaiting-consent",@"disconnected",@"expired",
+                ![@[@"awaiting-installation",@"awaiting-consent",@"disconnected",@"expired",@"declined",@"failed",
                     @"check-unavailable",@"receipt-unavailable"] containsObject:phase ?: @""])) {
                 [self unavailable];return;
             }

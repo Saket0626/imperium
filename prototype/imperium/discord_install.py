@@ -346,6 +346,9 @@ class DiscordOAuthConnection:
             evidence = entry[2]
             if evidence is None:
                 return {'phase': 'pending'}
+            if evidence in ({'phase': 'declined'}, {'phase': 'failed'}):
+                self._receipt = None
+                return evidence
             user = evidence.get('user_id')
             if not _snowflake(user) or evidence.get('application_id') != self._application_id:
                 return None
@@ -549,10 +552,11 @@ def _publisher_post(publisher_origin, path, *, expected_status, connect, receipt
         if type(result) is not dict:
             raise ValueError()
         alternate_results = {
-                202: {'phase': 'pending'}, 404: {'phase': 'receipt-unavailable'},
+                202: ({'phase': 'pending'},), 404: ({'phase': 'receipt-unavailable'},),
+                409: ({'phase': 'declined'}, {'phase': 'failed'}),
         }
-        if ((status in alternate_statuses and result != alternate_results[status])
-                or (status == expected_status and result in alternate_results.values())):
+        if ((status in alternate_statuses and result not in alternate_results[status])
+                or (status == expected_status and any(result in alternate_results[code] for code in alternate_statuses))):
             raise ValueError()
         return result
     except (OSError, HTTPException, ValueError, RecursionError):
@@ -610,8 +614,8 @@ def begin_installation_challenge(publisher_origin, application_id, receipt, *, c
         raise ValueError('Discord installation challenge configuration')
     result = _publisher_post(publisher_origin, '/discord/install/begin',
                              expected_status=201, connect=connect, receipt=receipt,
-                             alternate_statuses=(202, 404))
-    if result in ({'phase': 'pending'}, {'phase': 'receipt-unavailable'}):
+                             alternate_statuses=(202, 404, 409))
+    if result in ({'phase': 'pending'}, {'phase': 'receipt-unavailable'}, {'phase': 'declined'}, {'phase': 'failed'}):
         return result
     if (set(result) != {'setup_code', 'receipt', 'install_url', 'application_id', 'user_id'}
             or result['application_id'] != application_id or not _snowflake(result['user_id'])
@@ -727,7 +731,7 @@ class DiscordSetupPublisher:
                     elif result == {'phase': 'pending'}:
                         status = '202 Accepted'
                     else:
-                        status = '201 Created'
+                        status = '409 Conflict' if result.get('phase') in ('declined', 'failed') else '201 Created'
                         del self._attempts[receipt]
             elif method == 'POST' and path == '/discord/setup/receipt':
                 header = environ.get('HTTP_AUTHORIZATION', '')

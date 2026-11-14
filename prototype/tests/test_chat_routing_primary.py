@@ -605,7 +605,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_discord_installation_terminal_status_clears_code_across_reopen(self):
         results = self.run_script(r"""
  const rows=[];
- for(const phase of ["canceled","expired","receipt-unavailable"]) {
+ for(const phase of ["canceled","expired","receipt-unavailable","declined","failed"]) {
    const calls=[], code="c".repeat(24);
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      const action=request.discord_action; calls.push(action);

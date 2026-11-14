@@ -1246,8 +1246,8 @@ if (canSetUpDiscord) {
       const restart = installationRequested ? "Verify Discord installation" : "Connect Discord";
       const terminalFeedback = {
         canceled: "Discord setup canceled on this Mac.",
-        failed: "Discord authorization could not be verified. Choose Connect Discord to try again.",
-        declined: "Discord authorization was declined. Choose Connect Discord to try again.",
+        failed: "Discord authorization could not be verified. Choose " + restart + " to try again.",
+        declined: "Discord authorization was declined. Choose " + restart + " to try again.",
         "receipt-unavailable": "The Discord publisher could not recover this setup. Choose " + restart + " to start again.",
         expired: "Discord setup expired. Choose " + restart + " to start again.",
         disconnected: installationRequested ?

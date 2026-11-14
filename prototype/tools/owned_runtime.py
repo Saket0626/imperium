@@ -740,7 +740,7 @@ class OwnedRuntime:
                 return {'phase': 'expired'}
             if result is None or result == {'phase': 'pending'}:
                 return {'phase': 'awaiting-consent' if begin else 'awaiting-installation'}
-            if result == {'phase': 'receipt-unavailable'}:
+            if result in ({'phase': 'receipt-unavailable'}, {'phase': 'declined'}, {'phase': 'failed'}):
                 self._discord_attempt = None
                 return result
             self._discord_attempt = None
