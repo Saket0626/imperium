@@ -119,13 +119,14 @@ class InboxControlTests(unittest.TestCase):
     def test_workspace_named_label_control_keeps_discovery_selection_and_cancel_scoped(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
 
-        for mode in ('selected', 'cancel', 'wrong-ticket', 'label-drift', 'account-replaced', 'send-only'):
+        for mode in ('selected', 'cancel', 'wrong-ticket', 'label-drift', 'account-replaced', 'expired', 'cancel-in-flight', 'send-only'):
             with self.subTest(mode=mode):
                 self.calls.clear()
                 self.queries.clear()
                 self.label_name = 'Course work'
+                now = [100.0]
                 authorization = GoogleWorkspaceAuthorization('workspace-test.apps.googleusercontent.com',
-                    purposes=('gmail-send', 'gmail-inbox'), connect=self.connect)
+                    purposes=('gmail-send', 'gmail-inbox'), connect=self.connect, clock=lambda: now[0])
                 self.google.token['scope'] = ' '.join((*SCOPES[:2], SEND_SCOPE if mode == 'send-only' else METADATA_SCOPE))
                 owner, child = socket.socketpair()
                 service = CanvasAuthControlService(owner, 'b' * 32, None, workspace_authorization=authorization)
@@ -151,6 +152,19 @@ class InboxControlTests(unittest.TestCase):
                             client.request(discover, human_confirmed=True, **binding)
                         self.assertEqual(self.calls, [])
                         continue
+                    if mode == 'cancel-in-flight':
+                        self.continue_label_list = threading.Event()
+                        with ThreadPoolExecutor(max_workers=1) as tasks:
+                            pending = tasks.submit(client.request, discover, human_confirmed=True, **binding)
+                            try:
+                                self.assertTrue(self.label_list_started.wait(2))
+                                client.request('workspace-inbox-cancel-label', **binding)
+                            finally:
+                                self.continue_label_list.set()
+                            with self.assertRaises(CanvasControlFault):
+                                pending.result(timeout=2)
+                        self.assertEqual(self.calls, [('GET', LABELS, None)])
+                        continue
                     choices = client.request(discover, human_confirmed=True, **binding)
                     self.assertEqual(choices['names'], ['Course work'])
                     self.assertEqual(self.calls, [('GET', LABELS, None)])
@@ -167,6 +181,8 @@ class InboxControlTests(unittest.TestCase):
                         request['ticket'] = 'b' * 32
                     elif mode == 'label-drift':
                         self.label_name = 'Replacement'
+                    elif mode == 'expired':
+                        now[0] += 181
                     elif mode == 'account-replaced':
                         disconnected = client.request('workspace-disconnect', generation=generation, human_confirmed=True)
                         identity = self.google.identity.copy()

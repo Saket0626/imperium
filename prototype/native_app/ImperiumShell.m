@@ -2919,6 +2919,18 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (keys(body,@[@"calendar_date_receipt",@"work_exclusion"])) {
         [self reviewCalendarDateExclusion:body reply:replyHandler];return;
     }
+    if (keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation"]) &&
+        [body[@"workspace_action"] isEqual:@"cancel-label-review"]) {
+        if ([self.workspaceAction isEqual:@"preview-inbox-label"] && self.canvasConnectReply &&
+            canvasGeneration(body[@"workspace_generation"]) &&
+            [self.workspaceExpectedAccount isEqual:body[@"workspace_account"]] &&
+            [self.workspaceExpectedGeneration isEqual:body[@"workspace_generation"]]) {
+            if (self.gmailLabelReview) [self cancelGmailLabelReview];
+            else [self settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-canceled"}];
+        }
+        replyHandler(NSNull.null,nil);
+        return;
+    }
     BOOL workspaceLabel = [body[@"workspace_action"] isEqual:@"preview-inbox-label"] &&
         (keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation"]) ||
          (keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation", @"requested_label"]) &&
@@ -4842,8 +4854,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self canvasSettled:[op isEqual:@"gmail-storage-status"] ? @"Saving Gmail sign-ins is unavailable in this release." :
                 @"Saved Gmail sign-in outcome is unconfirmed. Check Saved Gmail before retrying."];return;
         }
+        if (workspaceLabelOperation(op)) {
+            [self settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-unavailable"}];return;
+        }
         if (gmailInboxOperation(op)) {
-            NSString *message = [@[@"inbox-read-label", @"workspace-inbox-read-label"] containsObject:op] ?
+            NSString *message = [op isEqual:@"inbox-read-label"] ?
                 @"Gmail could not complete this label preview. Check the inbox account and choose the label again." :
                 @"Gmail inbox request unavailable.";
             [self canvasSettled:message];return;
@@ -4953,6 +4968,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (readCalendar || readLabel || [self.workspaceAction isEqual:@"preview-inbox"]) {
             NSString *purpose = readCalendar ? @"calendar-read" : @"gmail-inbox";
             if (![result[@"requested_purposes"] containsObject:purpose]) {
+                if (readLabel) {
+                    [self settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-unavailable"}];
+                    return;
+                }
                 [self canvasSettled:readCalendar ? @"This Workspace build does not include Calendar access." :
                                                     @"This Workspace build does not include Gmail inbox access."];
                 return;
@@ -5305,13 +5324,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 [rows addObject:@{@"from_header":row[@"from_header"], @"subject_header":row[@"subject_header"],
                                   @"internal_date":row[@"internal_date"]}];
             }
-            PageReply *reply = self.canvasConnectReply;
-            self.canvasConnectReply = nil;
             NSMutableDictionary *view = [@{@"profile":result[@"profile"], @"rows":rows,
                 @"usable_complete":result[@"usable_complete"], @"account_label":self.gmailInboxEmail} mutableCopy];
             if (label) view[@"label_name"]=result[@"label_name"];
-            [self canvasSettled:@""];
-            [reply resolve:view];
+            if (workspaceLabel) [self settleIndependentAccountStatus:@"" result:view];
+            else {
+                PageReply *reply = self.canvasConnectReply;
+                self.canvasConnectReply = nil;
+                [self canvasSettled:@""];
+                [reply resolve:view];
+            }
         } else if ([op isEqual:@"inbox-begin"]) {
             if (!self.canvasConnectReply ||
                 ![self openGmailAuthorization:[NSURL URLWithString:result[@"authorization_url"]]]) {

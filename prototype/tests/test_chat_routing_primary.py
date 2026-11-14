@@ -2979,6 +2979,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    const calls=[], entered=deferred(), held=deferred();
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
+     if(q.workspace_action==="cancel-label-review")return null;
      if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:9,
        requested_purposes:["gmail-inbox","gmail-send"],granted_purposes:[mode==="missing-grant"?"gmail-send":"gmail-inbox"]};
      if(mode==="canceled")return {phase:"preview-canceled"};
@@ -3025,12 +3026,70 @@ class RoutingBoundaryTests(unittest.TestCase):
                            "workspace_generation": 9}
                 if mode != "generic":
                     request["requested_label"] = "Coursework"
-                self.assertEqual([q for q in row["calls"] if q["workspace_action"] != "status"],
+                self.assertEqual([q for q in row["calls"] if q["workspace_action"] not in ("status", "cancel-label-review")],
                                  [] if mode in ("stale", "replaced", "missing-grant") else [request])
+                self.assertEqual([q for q in row["calls"] if q["workspace_action"] == "cancel-label-review"],
+                                 [{"workspace_action": "cancel-label-review", "workspace_account": "reader@example.test",
+                                   "workspace_generation": 9}] if mode == "late" else [])
                 self.assertEqual(row["show"], mode in ("exact", "other", "generic", "named"))
                 self.assertEqual(row["filtered"], mode == "exact")
                 self.assertEqual(row["other"], mode == "other")
                 self.assertFalse(row["busy"])
+
+    def test_workspace_gmail_label_results_retire_with_review_lifecycle(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["setup","expired","expired-choice","status-change","status-same","status-denied","new-preview"]){
+   const calls=[];
+   let generation=9, granted=true;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation,
+       requested_purposes:["gmail-inbox","gmail-send"],granted_purposes:[granted?"gmail-inbox":"gmail-send"]};
+     return {profile:"gmail-label-header-preview-v1",account_label:"reader@example.test",
+       usable_complete:true,label_name:"Coursework",
+       rows:[{internal_date:"2030-03-10T10:00:00Z",from_header:"Synthetic sender",subject_header:"Distinct label header"}]};
+   }}}},"google-workspace workspace-gmail-inbox workspace-gmail-send");
+   await p.get("skip-account-setup").listeners.click();
+   const talk=async value=>{p.get("chat-text").value=value;await p.run("sendChat({preventDefault(){}})");};
+   await talk("Find in my Gmail label “Coursework”: Distinct");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const find=label=>walk(chat).find(n=>n._text===label && n.listeners.click);
+   const review=find("Review Gmail label selection");
+   if(mode!=="expired-choice")await review.listeners.click();
+   const before=chat.textContent.includes("Distinct label header"), count=calls.length;
+   const priorPlan=find("Show my reviewed plan");
+   if(mode==="setup"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }else if(mode.startsWith("expired")){
+     p.timers.at(-1)();
+   }else if(mode.startsWith("status-")){
+     if(mode==="status-change")generation=10;
+     if(mode==="status-denied")granted=false;
+     await talk("Check Gmail inbox status");
+   }else await talk("Preview my Gmail inbox");
+   const shown=chat.textContent.includes("Distinct label header");
+   const filtered=chat.textContent.includes("Matching Gmail headers");
+   const stillOffered=Boolean(find("Review Gmail label selection"));
+   await review.listeners.click();
+   if(mode!=="status-same")await priorPlan?.listeners.click();
+   rows.push({mode,before,shown,filtered,stillOffered,after:calls.slice(count),
+     planned:p.calls.some(q=>q.cmd==="reviewed-day-plan")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 7)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertEqual(row["before"], mode != "expired-choice")
+                self.assertEqual(row["shown"], mode == "status-same")
+                self.assertEqual(row["filtered"], mode == "status-same")
+                self.assertEqual(row["stillOffered"], mode == "status-same")
+                self.assertEqual(row["after"], [{"workspace_action": "status"}]
+                                 if mode.startswith("status-") or mode in ("setup", "new-preview") else [])
+                self.assertFalse(row["planned"])
 
     def test_workspace_examples_are_editable_and_require_the_matching_capability(self):
         rows = self.run_script(r"""
