@@ -437,10 +437,7 @@ int main(int argc,const char **argv){@autoreleasepool{
         ), 0)
         expired = dict(packet, result=dict(status, phase='refresh-required'))
         self.assertEqual(self.probe(connectedStatus=expired, storageReady=True), 0)
-        self.assertEqual(self.probe(
-            connectedStatus=expired, storageReady=False,
-            expectedFeedback='Canvas access expired. Use Canvas… in the native toolbar to disconnect locally, then choose Connect Canvas to sign in again.',
-        ), 0)
+        self.assertEqual(self.probe(connectedStatus=expired, storageReady=False), 0)
 
     def test_cancelled_account_lookup_cannot_replace_current_selection(self):
         self.assertEqual(self.probe(lookup=True), 0)

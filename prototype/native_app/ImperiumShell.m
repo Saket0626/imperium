@@ -2527,6 +2527,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     alert.messageText=disconnect?@"Disconnect Canvas locally?":@"Sign in to Canvas?";
     alert.informativeText=disconnect?@"This clears this running connection. It does not revoke access at Canvas or delete previously retained data.":
         [NSString stringWithFormat:@"%@\n\nRequested access:\n%@\n\nSign-in keeps credentials in memory for this running session. It does not authorize VANCE to read course data, learn from it, or act on your behalf.",self.canvasPublisher[@"origin"],[self.canvasPublisher[@"scopes"] componentsJoinedByString:@"\n"]];
+    if ([phase isEqual:@"refresh-required"]) {
+        alert.messageText = @"Disconnect expired Canvas access?";
+        alert.informativeText = @"Canvas access expired. Disconnect locally, then choose Connect Canvas to sign in again. Saved connections and Canvas permissions are unchanged.";
+    }
     if (!disconnect && ![self.canvasPublisher[@"scopes"] containsObject:@"url:GET|/api/v1/courses"]) {
         alert.informativeText = [alert.informativeText stringByAppendingString:
             @"\n\nThis school's configuration does not include permission to list courses."];
@@ -5640,17 +5644,19 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             else [self confirmCanvasTutoring:result];
             return;
         }
-        if(self.canvasConnectReply && [@[@"connected",@"refresh-required"] containsObject:result[@"phase"]]){
+        if (self.canvasConnectReply && [result[@"phase"] isEqual:@"refresh-required"]) {
+            [self confirmCanvas:result];
+            return;
+        }
+        if (self.canvasConnectReply && [result[@"phase"] isEqual:@"connected"]) {
 #ifdef CANVAS_SIGNED_STORAGE
             if (self.canvasStorageOwner && self.canvasStorageChannel) {
                 [self confirmCanvas:result];
                 return;
             }
 #endif
-            NSString *message = [result[@"phase"] isEqual:@"refresh-required"]
-                ? @"Canvas access expired. Use Canvas… in the native toolbar to disconnect locally, then choose Connect Canvas to sign in again."
-                : @"Canvas is already connected. Use Canvas… in the native toolbar to disconnect locally.";
-            [self canvasSettled:message];return;
+            [self canvasSettled:@"Canvas is already connected. Use Canvas… in the native toolbar to disconnect locally."];
+            return;
         }
         if([@[@"authorizing",@"exchanging",@"refreshing",@"closed"] containsObject:result[@"phase"]])
             [self canvasSettled:@"Canvas is busy or unavailable."];
