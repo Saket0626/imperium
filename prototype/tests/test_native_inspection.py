@@ -8,7 +8,7 @@ from tools.owned_runtime import OwnedRuntime
 from tools.owned_state import StateLease,inspect_state
 from tools.build_native_shell import build
 from tests import test_owned_runtime as fixtures
-from tests.test_native_build import pins
+from tests import test_native_build
 
 
 class NativeInspectionTests(unittest.TestCase):
@@ -94,7 +94,7 @@ class NativeInspectionTests(unittest.TestCase):
             with self.assertRaises(RuntimeFault):self.runtime.inspect_existing()
     def test_real_verified_bootstrap_explicit_inspect_pipe_and_eof(self):
         app=self.root/'Inspect.app'
-        record=build(app,self.fixture.release,self.digest,self.state,pins())
+        record=build(app,self.fixture.release,self.digest,self.state,test_native_build.pins())
         self.existing();before=self.snapshot()
         resources=app/'Contents/Resources'
         process=subprocess.Popen(['/usr/bin/python3','-I','-S','-B',str(resources/'bootstrap.py'),record['review_sha256'],record['completion_sha256']],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env={},cwd='/')

@@ -463,6 +463,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(missing_school.stderr, '')
         report = json.loads(missing_school.stdout)
         self.assertEqual(report['canvas'], 'missing-requested-institution')
+        self.assertIsNone(report['canvas_selected_institution'])
         self.assertEqual(report['pilot_missing'], ['canvas'])
         self.assertNotIn('canvas_callback_hosts_missing_exact_entitlement_entries', report)
         restricted_release = self.root / 'canvas-without-course-list'
@@ -652,6 +653,11 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual(combined_pilot.returncode, 2 if missing else 0, combined_pilot.stderr)
                     pilot_report = json.loads(combined_pilot.stdout)
                     self.assertEqual(pilot_report['pilot_missing'], missing)
+                    self.assertEqual(pilot_report['canvas'], 'configured')
+                    self.assertEqual(pilot_report['canvas_selected_institution'], {
+                        'key': 'pilot-school', 'label': 'Pilot School', 'domain': 'pilot-school.instructure.example.test',
+                    })
+                    self.assertEqual(pilot_report['canvas_instructor'], 'missing-instructor-read-scopes')
                     self.assertEqual(pilot_report['canvas_callback_entitlement_check'], 'matched-export')
                     self.assertFalse(pilot_report['live_authorization_verified'])
                     self.assertFalse(pilot_report['native_package_verified'])

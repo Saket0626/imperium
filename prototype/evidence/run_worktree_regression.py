@@ -18,16 +18,29 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIRS = ('imperium', 'tools', 'tests', 'ui', 'native_app', 'chrome_extension', 'fixtures')
 SOURCE_SUFFIXES = frozenset(('.py', '.js', '.html', '.css', '.m', '.h', '.json', '.txt', '.ics'))
+# These files support the tests directly. Other evidence is outside the inventory.
+EVIDENCE_INPUTS = (
+    'CanvasAssignmentLifecycleNativeProbe.m', 'CanvasAssignmentSaveNativeProbe.m',
+    'PDFPackageProbe.m', 'PDFTextClientProbe.m', 'PDFTextEntitlementProbe.m',
+    'PDFTextTransferProbe.m', 'PDFWorkerLimitsProbe.m',
+    'canvas-assignment-native-retention-payload-policy.json', 'canvas-auth-v6-payload-policy.json',
+    'canvas-file-worker-package-inputs.json', 'canvas-pdf-parser-synthetic.pdf',
+    'pdf-native-owner-adoption-candidate-inputs.json', 'pdf-xpc-source-inputs.json',
+    'run_gmail_label_native_review.py', 'runtime-files.json',
+    'schema_constructor_matrix.py', 'state-schema-catalog-canvas-auth-v639.json',
+)
+
 
 
 def fingerprints():
     runner = Path(__file__).resolve()
     result = {str(runner.relative_to(ROOT)): hashlib.sha256(runner.read_bytes()).hexdigest()}
-    pin_artifact = ROOT / 'evidence/canvas-file-worker-package-inputs.json'
-    if pin_artifact.is_symlink():
-        raise RuntimeError('Unexpected symlink in native package pin artifact')
-    if pin_artifact.is_file():
-        result[str(pin_artifact.relative_to(ROOT))] = hashlib.sha256(pin_artifact.read_bytes()).hexdigest()
+    for name in EVIDENCE_INPUTS:
+        path = ROOT / 'evidence' / name
+        if path.is_symlink():
+            raise RuntimeError('Unexpected symlink in test evidence input')
+        if path.is_file():
+            result[str(path.relative_to(ROOT))] = hashlib.sha256(path.read_bytes()).hexdigest()
     for directory in SOURCE_DIRS:
         for path in sorted((ROOT / directory).rglob('*')):
             if '__pycache__' in path.parts or path.suffix not in SOURCE_SUFFIXES:
@@ -65,7 +78,11 @@ def main():
     modules = ['tests.' + name for name in sorted(args.module or names)]
     mode = 'focused' if args.module else 'full'
     loader = unittest.TestLoader()
-    suite = loader.loadTestsFromNames(modules)
+    try:
+        suite = loader.loadTestsFromNames(modules)
+    except Exception as error:
+        print(f'{type(error).__name__}: {error}', file=sys.stderr)
+        raise SystemExit('Collection failed. No tests executed.') from None
     if loader.errors:
         for error in loader.errors:
             print(error, file=sys.stderr)

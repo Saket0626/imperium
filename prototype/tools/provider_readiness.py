@@ -36,13 +36,17 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
         raise ValueError('Conflicting Canvas publisher configuration')
     discord = _release_discord_oauth_publisher(release, record_sha)
     course_scope = 'url:GET|/api/v1/courses'
-    if canvas_institution is not None and not (
-            canvas_catalog and any(choice['key'] == canvas_institution for choice in canvas_catalog.choices())):
+    selected_institution = None
+    if canvas_catalog is not None and canvas_institution is not None:
+        selected_institution = next(
+            (choice for choice in canvas_catalog.choices() if choice['key'] == canvas_institution), None)
+    if canvas_institution is not None and selected_institution is None:
         canvas = 'missing-requested-institution'
     elif canvas_catalog:
-        canvas = ('school-selection-required'
-                  if canvas_catalog.supports_scope(course_scope, institution_key=canvas_institution)
-                  else 'missing-course-read-scope')
+        if canvas_catalog.supports_scope(course_scope, institution_key=canvas_institution):
+            canvas = 'school-selection-required' if canvas_institution is None else 'configured'
+        else:
+            canvas = 'missing-course-read-scope'
     elif canvas_client:
         canvas = 'configured' if course_scope in canvas_client.scopes else 'missing-course-read-scope'
     else:
@@ -69,6 +73,7 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
     return {
         'profile': 'provider-release-configuration-v1',
         'canvas': canvas,
+        'canvas_selected_institution': selected_institution,
         'canvas_instructor': instructor,
         'canvas_instructor_https_callback_hosts': instructor_hosts,
         'canvas_https_callback_requires_app_association': bool(callback_hosts),
