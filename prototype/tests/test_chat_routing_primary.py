@@ -2645,6 +2645,56 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertNotIn('Email my professor.', result['text'])
 
 
+    def test_messages_professor_releases_claim_after_setup_changes_during_canvas_read(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const stage of ["course","syllabus"]) {
+ const calls=[], course=deferred(), entered=deferred(), token="a".repeat(32);
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_professor==="claim")
+     return {profile:"messages-professor-review-v1",messages_origin:token,text:"Email my ACCT professor."};
+   if(request.messages_professor==="check")return {current:true};
+   if(request.messages_professor==="release")return {released:true};
+   if(request.course_clue){
+     if(stage==="course"){entered.resolve();return course.promise;}
+     return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin:"https://school.example.test",
+       coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Current account course"}]};
+   }
+   if(request.syllabus_course_id){entered.resolve();return course.promise;}
+ }}}},"canvas messages-professor");
+ let pending=p.get("chat-messages-professor").listeners.click();
+ if(stage==="syllabus"){
+   await pending;
+   const walk=n=>[n,...n.children.flatMap(walk)];
+   const choose=walk(p.get("chat-transcript")).find(n=>n.textContent==="ACCT 2301 · Current account course" && n.listeners.click);
+   pending=choose.listeners.click();
+ }
+ await entered.promise;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ course.resolve(stage==="syllabus" ? {profile:"canvas-discover-syllabus-v1",origin:"https://school.example.test",
+   course_id:"82",contacts:[{address:"previous@example.test"}]} : {profile:"canvas-discover-courses-v1",course_clue:"ACCT",coverage_complete:false,
+   matches:[{course_id:"82",code:"ACCT 2301",name:"Previous account course"}]});
+ await pending;
+ rows.push({calls,text:p.get("chat-transcript").textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(rows[0]['calls'], [
+            {'messages_professor': 'claim'},
+            {'messages_professor': 'check', 'messages_origin': 'a' * 32},
+            {'course_clue': 'ACCT', 'messages_origin': 'a' * 32},
+            {'messages_professor': 'release', 'messages_origin': 'a' * 32},
+        ])
+        self.assertNotIn('Previous account course', rows[0]['text'])
+        check = {'messages_professor': 'check', 'messages_origin': 'a' * 32}
+        self.assertEqual(rows[1]['calls'], rows[0]['calls'][:-1] + [
+            check, check, {'syllabus_course_id': '82', 'messages_origin': 'a' * 32},
+            rows[0]['calls'][-1],
+        ])
+        self.assertNotIn('previous@example.test', rows[1]['text'])
+
     def test_first_calendar_read_distinguishes_setup_empty_and_incomplete(self):
         result = self.run_script(r"""
  const rows=[];

@@ -5850,9 +5850,17 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
   const reportSourceGap = message => addNote(message +
     (outcomeOnly ? " Check Sent for the email outcome." : ""));
   const ticket = ++chatTicket;
+  const setupGeneration = accountSetupGeneration;
   const lookup={ticket,controls:new Set(),course:[],instructor:[],assignment:[],assignmentLookup,navigationOnly,instructorOnly,smsOrigin,outcomeOnly,busy:true};
   pendingProfessorLookup=lookup;
-  const current=()=>ticket===chatTicket && (!smsOrigin || pendingProfessorLookup===lookup);
+  const setupChanged = () => smsOrigin?.messagesOrigin && setupGeneration !== accountSetupGeneration;
+  const current=()=>ticket===chatTicket && (!smsOrigin || pendingProfessorLookup===lookup) && !setupChanged();
+  const releaseStaleLookup = async () => {
+    if (setupChanged() && ticket === chatTicket && pendingProfessorLookup === lookup) {
+      retireProfessorLookup();
+      await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin, null, outcomeOnly);
+    }
+  };
   chatBusy = true;
   updateCompanionControls();
   try {
@@ -5927,6 +5935,10 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       button.textContent = !title ? courseID : repeated ? title+" · "+courseID+dates : title;
       const pick = async () => {
         if (ticket !== chatTicket || chatBusy || button.disabled) return;
+        if (!current()) {
+          await releaseStaleLookup();
+          return;
+        }
         for (const choice of choices) choice.disabled = true;
         lookup.busy = true;
         chatBusy = true;
@@ -6026,9 +6038,10 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
           }
           showProfessorSyllabus(syllabus, bridge, ticket, {wording,draftOnly,topic});
         } catch {
-          if (ticket === chatTicket) reportSourceGap(navigationOnly ? "The course opening could not be confirmed." :
+          if (current()) reportSourceGap(navigationOnly ? "The course opening could not be confirmed." :
             assignmentLookup ? "The assignment list was unavailable." : "The syllabus read was unavailable.");
         } finally {
+          await releaseStaleLookup();
           lookup.busy = false;
           if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
         }
@@ -6038,8 +6051,9 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       addProfessorChoice(courseList,button,pick,"course",ticket,{courseId:row.course_id});
     }
   } catch {
-    if (ticket === chatTicket) reportSourceGap("Canvas course discovery was unavailable.");
+    if (current()) reportSourceGap("Canvas course discovery was unavailable.");
   } finally {
+    await releaseStaleLookup();
     lookup.busy = false;
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }
