@@ -95,11 +95,11 @@ class MessagesIngressProof:
     read_text: Callable[[], str]
 
 
-def _valid_ingress_text(text):
-    if type(text) is not str or len(text) > 1024 or not text.strip():
+def _valid_message_text(text, limit):
+    if type(text) is not str or len(text) > limit or not text.strip():
         return False
     try:
-        return len(text.encode("utf-8")) <= 1024
+        return len(text.encode("utf-8")) <= limit
     except UnicodeError:
         return False
 
@@ -127,7 +127,7 @@ def messages_ingress_verifier(route, resolve, *, authorized):
         grant = authorized(route)
         if type(grant) is not str or grant != proof.grant:
             return None
-        if not _valid_ingress_text(text):
+        if not _valid_message_text(text, 1024):
             return None
         return MessagesEvent(route, proof.identifier, text, proof.grant)
 
@@ -151,7 +151,10 @@ def messages_outbound_submitter(route, prepare):
         raise ValueError("invalid Messages outbound adapter")
 
     def submit(destination, grant, identifier, text, authorize):
-        if type(destination) is not MessagesRoute or destination != route:
+        if (type(destination) is not MessagesRoute or destination != route
+                or type(grant) is not str or not _ID.fullmatch(grant)
+                or type(identifier) is not str or not _ID.fullmatch(identifier)
+                or not _valid_message_text(text, 2048) or not callable(authorize)):
             return False
         endpoint = prepare(route, grant)
         if (type(endpoint) is not MessagesOutboundRoute
@@ -885,7 +888,7 @@ class MessagesConversation:
             return "refused"
         if (type(event) is not MessagesEvent or type(event.route) is not MessagesRoute or event.route != self._route
                 or type(event.identifier) is not str or not _ID.fullmatch(event.identifier)
-                or not _valid_ingress_text(event.text)):
+                or not _valid_message_text(event.text, 1024)):
             return "refused"
         if self._closed.is_set():
             return "refused"

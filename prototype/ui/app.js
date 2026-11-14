@@ -1250,7 +1250,9 @@ if (canSetUpDiscord) {
         declined: "Discord authorization was declined. Choose Connect Discord to try again.",
         "receipt-unavailable": "The Discord publisher could not recover this setup. Choose " + restart + " to start again.",
         expired: "Discord setup expired. Choose " + restart + " to start again.",
-        disconnected: "Start a new Discord connection.",
+        disconnected: installationRequested ?
+          "Discord installation verification ended. Choose " + restart + " to start again." :
+          "Start a new Discord connection.",
       }[result?.phase];
       pendingGeneration = pending ? request.generation : null;
       if (request.generation !== accountSetupGeneration || accountSetup.hidden) {

@@ -638,6 +638,26 @@ class RoutingBoundaryTests(unittest.TestCase):
                 if row['phase'] != 'canceled':
                     self.assertIn('Verify Discord installation', row['terminal'])
 
+    def test_discord_installation_after_owner_restart_points_to_installation_retry(self):
+        row = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.discord_action);
+   return {phase: request.discord_action==="begin" ? "awaiting-consent" : "disconnected"};
+ }}}},"discord-test discord-signed-test");
+ const install=p.get("setup-discord-install"), check=p.get("setup-discord-check");
+ await install.listeners.click();
+ p.get("skip-account-setup").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ await p.run("window.onFocus()");
+ const status=p.get("setup-discord-status").textContent;
+ process.stdout.write(JSON.stringify({status,calls,retryVisible:!install.hidden,checkHidden:check.hidden}));
+""")
+        self.assertIn("Choose Verify Discord installation", row["status"])
+        self.assertTrue(row["retryVisible"])
+        self.assertTrue(row["checkHidden"])
+        self.assertEqual(row["calls"], ["begin", "install-begin"])
+
     def test_discord_installation_expiring_while_closed_suggests_installation_retry(self):
         result = self.run_script(r"""
  const calls=[], receipt=deferred(), code="c".repeat(24);

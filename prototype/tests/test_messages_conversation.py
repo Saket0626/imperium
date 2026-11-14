@@ -1038,13 +1038,51 @@ class MessagesConversationTests(unittest.TestCase):
                 self.assertIs(submit(self.route, self.grant, "id", "reply", authorize), False)
         authorize.assert_not_called()
         send.assert_not_called()
+        prepare.reset_mock()
+        for grant, identifier, reply, check in (
+                ("bad grant", "id", "reply", authorize),
+                (self.grant, "x" * 161, "reply", authorize),
+                (self.grant, "id", " ", authorize),
+                (self.grant, "id", chr(0xD800), authorize),
+                (self.grant, "id", "é" * 1025, authorize),
+                (self.grant, "id", "reply", None)):
+            with self.subTest(grant=grant, identifier=identifier, reply_length=len(reply)):
+                self.assertIs(submit(self.route, grant, identifier, reply, check), False)
+        prepare.assert_not_called()
+        authorize.assert_not_called()
         prepare.return_value = endpoint
         authorize.return_value = False
         self.assertIs(submit(self.route, self.grant, "id", "reply", authorize), False)
         send.assert_not_called()
         authorize.return_value = True
-        self.assertIsNone(submit(self.route, self.grant, "id", "reply", authorize))
-        send.assert_called_once_with("id", "reply")
+        reply = "é" * 1024
+        self.assertIsNone(submit(self.route, self.grant, "id", reply, authorize))
+        send.assert_called_once_with("id", reply)
+
+    def test_outbound_adapter_delivers_exact_reply_boundary_once_through_worker(self):
+        from unittest.mock import Mock
+        from imperium.messages_conversation import MessagesOutboundRoute, messages_outbound_submitter
+
+        reply = "é" * 1024
+        runtime = SimpleNamespace(complete=lambda _: SimpleNamespace(
+            content=json.dumps({"reply": reply}), elapsed_seconds=0.01))
+        send = Mock(return_value=True)
+        endpoint = MessagesOutboundRoute(self.route, "iMessage", True, False, send)
+        prepare = Mock(return_value=endpoint)
+        worker = MessagesConversation(
+            self.db, self.route, runtime, verify=lambda event: event, authorized=self.authorized,
+            submit=messages_outbound_submitter(self.route, prepare),
+        )
+        self.addCleanup(worker.close)
+        event = MessagesEvent(self.route, "reply-boundary", "Hello", self.grant)
+
+        self.assertEqual(worker.receive(event), "accepted")
+        self.assertEqual(worker.receive(event), "duplicate-accepted")
+        prepare.assert_called_once_with(self.route, self.grant)
+        self.assertEqual(send.call_count, 1)
+        dispatch_id, payload = send.call_args.args
+        self.assertTrue(dispatch_id)
+        self.assertEqual(payload, reply)
 
     def test_transport_cannot_claim_acceptance_without_using_dispatch_check(self):
         callbacks = []

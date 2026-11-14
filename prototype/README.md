@@ -133,10 +133,12 @@ python3 -B -m tools.probe_messages_local_model "$REVIEWED_ASSET_ROOT" "$REVIEWED
 The probe uses disposable state and checks follow-up context, exact event
 redelivery, supersession, receipt reconciliation and pause across restart.
 
-The outbound adapter requires a prepared endpoint for the exact
-conversation. It refuses carrier, unknown, group, foreign-route and
-fallback-capable endpoints before releasing reply text. A verified
-submission and a verified delivery receipt are separate observations.
+The outbound adapter validates the grant identifier, dispatch identifier,
+and nonblank reply of up to 2,048 UTF-8 bytes before preparing the transport.
+It requires an endpoint for the exact conversation and refuses carrier,
+unknown, group, foreign-route and fallback-capable endpoints before releasing
+reply text. A verified submission and a verified delivery receipt are
+separate observations.
 
 ### Interpreting the transport test
 
