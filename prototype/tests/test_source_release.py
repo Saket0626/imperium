@@ -415,6 +415,20 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)['canvas_callback_hosts_missing_exact_entitlement_entries'], [])
 
+        instructor_only_export = subprocess.run(
+            [sys.executable, '-m', 'tools.provider_readiness', str(catalog_release), catalog_pin,
+             '--require-provider', 'canvas_instructor',
+             '--canvas-entitlements', str(entitlements), '--require-canvas-entitlements'],
+            cwd=BASE, capture_output=True, text=True, timeout=10)
+        self.assertEqual(instructor_only_export.returncode, 2, instructor_only_export.stderr)
+        report = json.loads(instructor_only_export.stdout)
+        self.assertEqual(report['pilot_missing'], ['canvas_instructor'])
+        self.assertEqual(report['canvas_callback_entitlement_check'], 'no-configured-callback-hosts')
+        self.assertFalse(report['canvas_https_callback_requires_app_association'])
+        self.assertEqual(report['canvas_https_callback_hosts'], [])
+        self.assertEqual(report['canvas_instructor_https_callback_hosts'], [])
+        self.assertNotIn('canvas_callback_hosts_missing_exact_entitlement_entries', report)
+
         combined = subprocess.run(
             [sys.executable, '-m', 'tools.provider_readiness', str(catalog_release), catalog_pin,
              '--require-provider', 'canvas', '--require-provider', 'canvas_instructor',

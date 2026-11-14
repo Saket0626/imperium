@@ -1615,3 +1615,7 @@ Both full runs passed 2,579 tests before adoption on 487 stable inputs, with zer
 ### Canvas browser-session startup recovery
 
 The compiled native test reproduced generic feedback after the system authentication session refused to start. VANCE now reports the browser failure after the exact attempt is canceled. The joined Setup renderer offers an explicit retry, and the subsequent native attempt uses a fresh state. Neither refusal nor retry dispatches an account or course read. Both runtimes passed 60 compiled connector scenarios and 134 guarded Canvas, startup, routing and source-release tests on 487 stable inputs. Live Canvas consent, signed app and iMessage acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Canvas instructor preflight requires a selected school
+
+The strict instructor-only preflight no longer reports callback hosts or app association for unselected catalog schools. The CLI regression reproduced the inconsistent association flag before the fix. Both runtimes passed 37 guarded release, catalog and setup cases after adoption, including an exact-school entitlement check. The preceding native recovery build passed 2,580 full cases on each runtime with zero failures, errors or skips and stable inputs. The independent local Messages, voice and Gmail review check passed 128 on each runtime before adoption. No signed app, live provider consent or iMessage delivery was exercised. Checklist totals remain 3 verified, 161 partial and 826 open.

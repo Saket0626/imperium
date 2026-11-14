@@ -212,7 +212,10 @@ entries. For a Discord pilot that uses the signed command, also pass
 reviewed release setting. Live authorization still requires the provider flow.
 If preflight reports `missing-selected-institution`, run it again with the
 exact school key from the reviewed catalog. The callback entitlement check
-can then identify the host that belongs to that school.
+can then identify the host that belongs to that school. For a strict
+entitlement check, select the school before interpreting an empty host list
+or comparing an entitlement export. This also applies to instructor-only
+preflight.
 Exit 2 reports missing configuration or entitlement coverage, and exit 1
 means the inspection refused its inputs. Live account consent and the first
 approved reads still require separate verification.

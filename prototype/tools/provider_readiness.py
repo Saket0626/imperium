@@ -155,7 +155,7 @@ def main():
         report = inspect_release(args.release, args.record_sha, canvas_institution=args.canvas_institution)
         if args.canvas_institution is None and (
                 args.require_professor_pilot or args.require_pilot or args.require_canvas_entitlements):
-            for provider in canvas_checks:
+            for provider in ('canvas', 'canvas_instructor'):
                 if report[provider] == 'school-selection-required':
                     report[provider] = 'missing-selected-institution'
                     report[f'{provider}_https_callback_hosts'] = []
