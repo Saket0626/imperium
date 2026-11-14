@@ -103,6 +103,9 @@ int main(int argc,const char **argv){@autoreleasepool{
             p.canvasStorageChannel=NSFileHandle.fileHandleWithNullDevice;
         }
         [p receiveCanvas:v[@"connectedStatus"]];
+        if (v[@"expectedFeedback"])
+            return !p.failed && !p.storageMenu && !p.sent &&
+                [p.settledMessage isEqual:v[@"expectedFeedback"]] ? 0 : 1;
         return p.failed ? 2 : (p.storageMenu ? 0 : 1);
     }
     if (v[@"storageFailure"]) {
@@ -428,6 +431,16 @@ int main(int argc,const char **argv){@autoreleasepool{
                       owner_generation=7, ok=True, reason=None, result=status)
         self.assertEqual(self.probe(connectedStatus=packet, storageReady=True), 0)
         self.assertEqual(self.probe(connectedStatus=packet, storageReady=False), 1)
+        self.assertEqual(self.probe(
+            connectedStatus=packet, storageReady=False,
+            expectedFeedback='Canvas is already connected. Use Canvas… in the native toolbar to disconnect locally.',
+        ), 0)
+        expired = dict(packet, result=dict(status, phase='refresh-required'))
+        self.assertEqual(self.probe(connectedStatus=expired, storageReady=True), 0)
+        self.assertEqual(self.probe(
+            connectedStatus=expired, storageReady=False,
+            expectedFeedback='Canvas access expired. Use Canvas… in the native toolbar to disconnect locally, then choose Connect Canvas to sign in again.',
+        ), 0)
 
     def test_cancelled_account_lookup_cannot_replace_current_selection(self):
         self.assertEqual(self.probe(lookup=True), 0)

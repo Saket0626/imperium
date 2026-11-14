@@ -5647,7 +5647,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 return;
             }
 #endif
-            [self canvasSettled:@"Canvas is already connected. Use the Canvas control to disconnect locally."];return;
+            NSString *message = [result[@"phase"] isEqual:@"refresh-required"]
+                ? @"Canvas access expired. Use Canvas… in the native toolbar to disconnect locally, then choose Connect Canvas to sign in again."
+                : @"Canvas is already connected. Use Canvas… in the native toolbar to disconnect locally.";
+            [self canvasSettled:message];return;
         }
         if([@[@"authorizing",@"exchanging",@"refreshing",@"closed"] containsObject:result[@"phase"]])
             [self canvasSettled:@"Canvas is busy or unavailable."];
