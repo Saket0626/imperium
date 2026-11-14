@@ -1680,7 +1680,8 @@ class RoutingBoundaryTests(unittest.TestCase):
             {'messages_route': 'status'}, {'messages_route': 'status'},
         ])
         self.assertIn('Replies are paused', result['paused'])
-        self.assertIn('Replies are enabled', result['enabled'])
+        self.assertIn('Local reply permission is enabled', result['enabled'])
+        self.assertIn('This status does not verify a live iMessage connection', result['enabled'])
         self.assertIn('transport accepted the latest reply', result['enabled'])
         self.assertIn('delivery failed', result['enabled'])
         self.assertIn('latest Calendar reply was delivered', result['enabled'])

@@ -1713,7 +1713,8 @@ if (messagesRouteSetup) {
       try {
         const result = await canvasAssignmentBridge().postMessage({messages_route: action});
         if (!current()) return;
-        if (result?.phase === "enabled") feedback.textContent = "Replies are enabled for the configured conversation.";
+        if (result?.phase === "enabled") feedback.textContent =
+          "Local reply permission is enabled for the configured conversation. This status does not verify a live iMessage connection.";
         else if (result?.phase === "opted-out") feedback.textContent = result.can_resume === true
           ? "Replies are paused. Review resumption to confirm enabling them again."
           : "Replies are paused. A new local grant is needed before they can resume.";

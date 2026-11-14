@@ -1627,3 +1627,7 @@ A synthetic release with all four connector configurations present exited 2 when
 ### Messages receipt reconciliation after restart
 
 The pinned local-model diagnostic verified that a replacement worker preserves the accepted delivery outcome, recognizes a duplicate delivery receipt, and refuses a conflicting terminal receipt for the same dispatch. Reconciliation made no additional submission before the queued request resumed. The diagnostic uses synthetic iMessage transport. Both runtimes passed the diagnostic and 104 guarded Messages and startup tests. Live transport and signed app verification remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Local iMessage permission status
+
+Setup now describes the worker’s enabled state as local reply permission and explicitly identifies live iMessage connectivity as unverified by that status. Verified submission and delivery feedback remains available. A renderer assertion reproduced the misleading copy before the change. Both runtimes passed 188 guarded cases on 487 stable inputs. Python 3.14 passed five compiled synthetic Messages Workspace professor scenarios. No live delivery or signed app acceptance. Checklist totals remain 3 verified, 161 partial and 826 open.
