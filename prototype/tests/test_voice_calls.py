@@ -386,6 +386,7 @@ class VoiceCallTests(unittest.TestCase):
         events = {
             "calendar": MessagesEvent(source, "calendar", "Show my Google Calendar on 2030-12-03"),
             "professor": MessagesEvent(source, "professor", "Could you email my ACCT professor that I cannot attend?"),
+            "cancel-professor": MessagesEvent(source, "cancel-professor", "Cancel my professor email"),
             "replacement": MessagesEvent(source, "replacement", "Show my Google Calendar on 2030-12-04"),
             "stop": MessagesEvent(source, "stop", "STOP"),
         }
@@ -460,6 +461,26 @@ class VoiceCallTests(unittest.TestCase):
             self.assertEqual(self.send(self.business, "turn", sequence, "Resume my Messages Calendar request"),
                              "refused")
         self.assertEqual(submitted, [])
+
+    def test_professor_handoff_refuses_delivery_after_messages_cancellation(self):
+        messages, handoff, _ = self.messages_handoff()
+        self.assertEqual(messages.receive("professor"), "accepted")
+        self.assertIsNotNone(messages.claim_pending_professor_review())
+        attempted = []
+
+        def deliver(route, call, sequence, reply, current):
+            self.assertTrue(current())
+            self.assertIn("pending professor email review", reply)
+            self.assertNotIn("ACCT", reply)
+            self.assertEqual(messages.receive("cancel-professor"), "accepted")
+            attempted.append(current())
+            return attempted[-1]
+
+        self.worker(handoff, deliver=deliver)
+        self.assertEqual(self.send(self.business, "start", 0), "admitted")
+        self.assertEqual(self.send(self.business, "turn", 1, "Resume my Messages professor email"), "refused")
+        self.assertEqual(attempted, [False])
+        self.assertIsNone(messages.claim_pending_professor_review())
 
     def test_transport_timeout_consumes_the_turn_without_retry(self):
         attempts = []

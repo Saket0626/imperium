@@ -1583,3 +1583,7 @@ The attached founder handoff supplies product direction and example journeys. It
 ### Exact grant types and replacement accounts
 
 Synthetic transport reproduced a body read for an invalid string-like grant. The ingress adapter now validates the exact current grant type before reading the body. A foreign participant is refused before its body is read, and a grant replacement during a read is refused before inference or writing a receipt. The disposable packaged controller rejected a stale Workspace disconnect after reconnecting. The Messages-origin professor flow refused the old send approval after Google account replacement, and a reclaimed request could not recover the old account’s saved outcome. Both guarded runtimes passed 152 focused cases on 487 stable inputs, with zero failures, errors or skips. Git whitespace checks passed. Live iMessage, provider consent and signed app acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Messages cancellation during a voice handoff
+
+A synthetic call began delivering a generic pending professor-email summary while the Messages review was claimed. Canceling the request in Messages before delivery invalidated the voice handoff and retired the claim. Both guarded runtimes passed 32 voice and speech cases on 487 stable inputs. Live voice and iMessage remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
