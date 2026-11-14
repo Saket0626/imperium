@@ -1863,8 +1863,17 @@ function showAccountSetup() {
   hideSMSSetupHandoff();
   accountSetup.hidden = false;
   updateCompanionControls();
-  workspaceTools.open = false;
-  historyDrawer.open = false;
+  if (workspaceTools.open) {
+    workspaceTools.open = false;
+    personalMemory.open = false;
+    clearPersonalMemory();
+    clearTrackedGoals();
+  }
+  if (historyDrawer.open) {
+    historyDrawer.open = false;
+    clearConversationHistory();
+    historyQuery.value = "";
+  }
   document.querySelector("#account-setup-heading").focus?.();
   const generation = accountSetupGeneration;
   const refreshWorkspace = () => {
@@ -3092,7 +3101,8 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
       const connectedInSetup = status === setupFeedback.inbox &&
         result.profile === "inbox-connection-status-v1" && result.phase === "connected";
       report(connectedInSetup ? result.message.trimEnd().replace(/\.$/, "") + ". Choose Preview inbox headers or Preview one Gmail label to review a read." : result.message);
-      const retryConnect = action === "connect" && result.phase === "browser-unavailable";
+      const retryConnect = (action === "connect" && result.phase === "browser-unavailable") ||
+        (action === "status" && previousReturn && ["disconnected", "consent-declined", "expired"].includes(result.phase));
       if (!status && result.profile === "inbox-connection-status-v1" &&
           (retryConnect || ((action === "read" || labelRead) &&
             ["disconnected", "consent-declined", "expired"].includes(result.phase)))) {
@@ -3103,7 +3113,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
         connect.type = "button";
         connect.textContent = "Connect Gmail inbox";
         connect.addEventListener("click", () => {
-          if (chatBusy || ticket !== chatTicket || revision !== gmailInboxRevision || !isOpen()) return;
+          if (connect.disabled || chatBusy || ticket !== chatTicket || revision !== gmailInboxRevision || !isOpen()) return;
           if (setupGeneration !== accountSetupGeneration) {
             connect.disabled = true;
             addNote("Request a fresh Gmail preview after changing account setup.");
@@ -3795,7 +3805,8 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         result.profile === "calendar-connection-status-v1" && result.phase === "connected";
       report(connectedInSetup ? result.message.trimEnd().replace(/\.$/, "") + ". Choose Read next 24 hours or select a day to review a read." : result.message);
 
-      const retryConnect = action === "connect" && result.phase === "browser-unavailable";
+      const retryConnect = (action === "connect" && result.phase === "browser-unavailable") ||
+        (action === "status" && previousReturn && ["disconnected", "consent-declined", "expired"].includes(result.phase));
       if (!status && (retryConnect || ((action === "read" || dated) &&
           ["disconnected", "consent-declined", "expired"].includes(result.phase)))) {
         const entry = addEntry("chat-assistant", "Google Calendar access",
@@ -3807,7 +3818,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         connect.type = "button";
         connect.textContent = canSetUpGoogleCalendar ? "Connect Google Calendar" : "Open Google Workspace setup";
         connect.addEventListener("click", () => {
-          if (chatBusy || ticket !== chatTicket || revision !== googleCalendarRevision || !isOpen()) return;
+          if (connect.disabled || chatBusy || ticket !== chatTicket || revision !== googleCalendarRevision || !isOpen()) return;
           if (setupGeneration !== accountSetupGeneration) {
             connect.disabled = true;
             addNote("Request a fresh Calendar review after changing account setup.");
@@ -14435,13 +14446,16 @@ async function previewWorkEstimate(title,choice,current,selectedDate) {
          [impact.work_items_starting_later,100],[impact.work_items_without_a_block,100]].some(
           ([n,max])=>!Number.isInteger(n)||n<0||n>max)) { refuse(); return; }
     let total=0,selected=0;
-    const work=[];
+    const work=[], fixed=[];
     for (const block of proposal.blocks) {
       if (!localWindowTime(block?.start,false) || !localWindowTime(block?.end,false) ||
           !["fixed","work"].includes(block?.kind)) { refuse(); return; }
       const first=Date.parse(block.start), last=Date.parse(block.end);
       if (first>=last) { refuse(); return; }
-      if (block.kind!=="work") continue;
+      if (block.kind==="fixed") {
+        fixed.push({first,last});
+        continue;
+      }
       const duration=(last-first)/60000;
       if (!Number.isInteger(duration) || first<scope.start || last>scope.end) { refuse(); return; }
       work.push({first,last});
@@ -14450,7 +14464,8 @@ async function previewWorkEstimate(title,choice,current,selectedDate) {
     }
     work.sort((a,b)=>a.first-b.first);
     if (total!==impact.buffered_work_minutes || selected!==echo.proposed_placed ||
-        work.some((span,index)=>index>0 && span.first<work[index-1].last)) { refuse(); return; }
+        work.some((span,index)=>(index>0 && span.first<work[index-1].last) ||
+          fixed.some(event=>span.first<event.last && event.first<span.last))) { refuse(); return; }
     const changes = (impact.work_items_starting_later ? " " + impact.work_items_starting_later +
       (impact.work_items_starting_later===1 ? " work item starts later." : " work items start later.") : "") +
       (impact.work_items_without_a_block ? " " + impact.work_items_without_a_block +
@@ -16160,13 +16175,16 @@ async function planningPreferenceAction(action,fields=null) {
   localMemoryEdit=null;localMemoryView+=1;tutorContext=null;
   for (const item of localMemoryButtons) item.button.disabled=true;
   localMemoryButtons.clear();
-  const ticket=chatTicket,view=localMemoryView,current=()=>ticket===chatTicket && view===localMemoryView;
+  const ticket=chatTicket,view=localMemoryView,setupGeneration=accountSetupGeneration;
+  const current=()=>ticket===chatTicket && view===localMemoryView;
+  const currentSetup=()=>setupGeneration===accountSetupGeneration;
   if (action==="save" && (!localWindowTime(fields.start) || !localWindowTime(fields.end) || Date.parse(fields.start)>=Date.parse(fields.end))) {addNote("Enter exact UTC minute instants with end after start; open a fresh review. Nothing was saved.");return;}
   const writesPreference=action==="save" || action==="revoke";
+  const canPublish=()=>current() && (writesPreference || currentSetup());
   chatBusy=true;updateCompanionControls();
   try {
     const p=await request({cmd:"planning-preference-"+action,...(fields||{})});
-    if (!current()) return;
+    if (!canPublish()) return;
     if (p?.status==="rejected") {
       if (writesPreference && ["planning-preference-save-not-applied","planning-preference-revoke-not-applied"].includes(p.reason)) addNote("This preference write was not applied. Check the current note, host next-24-hour window and retained limit; nothing was retried.");
       else addNote(writesPreference ? "The preference write could not be confirmed. A write may already have committed. Use show planning preferences to inspect; nothing was retried." : "The saved preference or proposal was unavailable or changed. This request did not save or revoke a preference; nothing was retried.");
@@ -16191,6 +16209,11 @@ async function planningPreferenceAction(action,fields=null) {
           const button=document.createElement("button");button.type="button";button.textContent=label;localMemoryButtons.add({button,ticket,view});
           button.addEventListener("click",async()=>{
             if (used || !current() || chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || Boolean(microphone && microphone.active)) return;
+            if (mode==="plan" && !currentSetup()) {
+              button.disabled=true;
+              addNote("Open your saved planning preferences again after changing account setup.");
+              return;
+            }
             used=true;await planningPreferenceAction(mode,{...row});
           });section.append(button);
         }
@@ -16198,7 +16221,7 @@ async function planningPreferenceAction(action,fields=null) {
       }
     }
     const transcript=document.querySelector("#chat-transcript");transcript.scrollTop=transcript.scrollHeight;
-  } catch {if(current())addNote(writesPreference ? "Preference write outcome could not be read. A write may have committed; use show planning preferences to inspect. Nothing was retried." : "The saved preference or proposal could not be read. This request did not save or revoke a preference; nothing was retried.");}
+  } catch {if(canPublish())addNote(writesPreference ? "Preference write outcome could not be read. A write may have committed; use show planning preferences to inspect. Nothing was retried." : "The saved preference or proposal could not be read. This request did not save or revoke a preference; nothing was retried.");}
   finally {if(ticket===chatTicket){chatBusy=false;updateCompanionControls();}}
 }
 

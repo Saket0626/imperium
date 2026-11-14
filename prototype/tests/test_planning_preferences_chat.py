@@ -49,6 +49,33 @@ async function prefs(){const p=await ready();p.handlers['planning-preference-lis
  const out={};
  {const p=await prefs();review(p);out.empty=inputs(p).map(x=>x.value);fill(p);const save=btn(p,'Save window for later today');await save.listeners.click();await save.listeners.click();out.saved={calls:p.calls,text:p.get('chat-transcript').textContent,busy:p.run('chatBusy')};const use=btn(p,'Use this saved window for one proposal');await use.listeners.click();await use.listeners.click();out.used={calls:p.calls,text:p.get('chat-transcript').textContent,busy:p.run('chatBusy')};}
  {const p=await prefs();await send(p,'show my planning preferences');const b=btn(p,'Revoke this saved window');await b.listeners.click();await b.listeners.click();out.revoked={calls:p.calls.map(x=>x.cmd),text:p.get('chat-transcript').textContent,busy:p.run('chatBusy')};}
+ out.setup=[];
+ for(const mode of ['old','late','late-list','fresh']){
+   const p=await prefs(),entered=deferred(),held=deferred();
+   const change=async()=>{
+     await p.get('open-account-setup').listeners.click();
+     await p.get('skip-account-setup').listeners.click();
+   };
+   if(mode==='late-list'){
+     p.handlers['planning-preference-list']=()=>{entered.resolve();return held.promise;};
+     const listing=send(p,'show planning preferences');
+     await entered.promise;
+     await change();
+     held.resolve(prefpacket(p));
+     await listing;
+     out.setup.push({listed:Boolean(btn(p,'Use this saved window for one proposal')),busy:p.run('chatBusy')});
+     continue;
+   }
+   await send(p,'show planning preferences');
+   const use=btn(p,'Use this saved window for one proposal');
+   if(mode==='late')p.handlers['planning-preference-plan']=()=>{entered.resolve();return held.promise;};
+   if(mode==='old')await change();
+   const work=use.listeners.click();
+   if(mode==='late'){await entered.promise;await change();held.resolve(composite(p));}
+   await work;
+   out.setup.push({reads:p.calls.filter(q=>q.cmd==='planning-preference-plan').length,
+     shown:p.get('chat-transcript').textContent.includes('APPLIED_WINDOW_CANARY'),busy:p.run('chatBusy')});
+ }
  out.bad=[];
  for(const poison of [v=>({...v,automatic_use:true}),v=>({...v,effects:['sent']}),v=>({...v,extra:true}),v=>({...v,records:[{...prefrow(),start:0}]}),v=>({...v,records:[{...prefrow(),text:'PRIVATE_CANARY'}]}),v=>({...v,records:[{...prefrow(),note_id:prefid}]}),v=>({...v,store_epoch:prefid})]) {const p=await prefs();review(p);fill(p);p.handlers['planning-preference-save']=()=>poison(prefpacket(p,'planning-preference-saved',[prefrow()],'saved'));await btn(p,'Save window for later today').listeners.click();out.bad.push({text:p.get('chat-transcript').textContent,button:!!btn(p,'Use this saved window for one proposal')});}
  out.planBad=[];
@@ -70,6 +97,14 @@ class DOMTests(unittest.TestCase):
         r=subprocess.run(['node','-e',SCRIPT,str(Path(__file__).resolve().parents[1]/'ui/app.js')],capture_output=True,text=True,timeout=20)
         if r.returncode or not r.stdout:raise AssertionError(r.stderr)
         cls.v=json.loads(r.stdout)
+    def test_saved_window_use_requires_current_setup(self):
+        self.assertEqual(self.v['setup'], [
+            {'reads': 0, 'shown': False, 'busy': False},
+            {'reads': 1, 'shown': False, 'busy': False},
+            {'listed': False, 'busy': False},
+            {'reads': 1, 'shown': True, 'busy': False},
+        ])
+
     def test_save_then_explicit_use_exact_once_no_ai(self):
         v=self.v;self.assertEqual(v['empty'],['','']);calls=v['used']['calls']
         self.assertEqual([c['cmd'] for c in calls],['model-status','local-memory-list','planning-preference-save','planning-preference-plan'])

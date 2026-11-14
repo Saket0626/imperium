@@ -155,6 +155,57 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row, {'blocked': True, 'retired': True, 'operations': [],
                                'draftOnly': True, 'wording': 'I missed class.'})
 
+    def test_history_ignores_late_titles_after_setup_closes_drawer(self):
+        row = self.run_script(r"""
+ const p=await boot(),entered=deferred(),held=deferred();
+ const drawer=p.get("chat-history"), status=p.get("conversation-history-status");
+ const query=p.get("conversation-history-query");
+ query.value="Previously entered search";
+ const data={status:"conversation-history",epoch:"synthetic-epoch",entries:[
+   {title:"Synthetic old conversation",source_id:"local:synthetic",digest:"a".repeat(64),selection_proof:"b".repeat(64)}]};
+ p.handlers["conversation-history-list"]=()=>{entered.resolve();return held.promise;};
+ drawer.open=true;
+ const work=drawer.listeners.toggle();
+ await entered.promise;
+ await p.get("open-account-setup").listeners.click();
+ held.resolve(data);
+ await work;
+ const rows=p.get("conversation-history-rows");
+ const stale={open:drawer.open,text:rows.textContent,status:status.textContent,query:query.value};
+ p.handlers["conversation-history-list"]=()=>data;
+ drawer.open=true;
+ await drawer.listeners.toggle();
+ process.stdout.write(JSON.stringify({stale,fresh:rows.textContent.includes("Synthetic old conversation")}));
+""")
+        self.assertEqual(row, {'stale': {'open': False, 'text': '', 'status': '', 'query': ''}, 'fresh': True})
+
+    def test_estimate_preview_rejects_work_overlapping_fixed_commitment(self):
+        row = self.run_script(r"""
+ const p=await boot();
+ const id="00000000-0000-4000-8000-000000000004";
+ const choice={id,expected_minutes:60,minutes:90,source_sha256:"a".repeat(64),generation:1};
+ const first="2030-12-03T14:00:00Z", last="2030-12-03T15:00:00Z";
+ const work={id,kind:"work",start:first,end:last};
+ const plan=(overlap)=>({status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Synthetic estimate",
+   effects:[],data:{effects:[],planning_window:{start:"2030-12-03T12:00:00Z",end:"2030-12-04T12:00:00Z"},
+     rows:[{id,human:{title:"Synthetic work"},normalized:{minutes:60},
+       citation:{sha256:choice.source_sha256,grant_generation:1}}],
+     proposal:{authority:"proposal-only",work_estimate:{...choice,previous_placed:60,proposed_placed:60},
+       work_estimate_impact:{standard_work_minutes:60,buffered_work_minutes:60,
+         work_items_starting_later:0,work_items_without_a_block:0},
+       blocks:[work,{kind:"fixed",start:overlap?first:last,end:"2030-12-03T16:00:00Z"}]}}});
+ const transcript=p.get("chat-transcript");
+ const previews=()=>transcript.children.filter(n=>n.textContent.startsWith("Work estimate preview")).length;
+ p.handlers["reviewed-day-work-estimate"]=()=>plan(true);
+ const preview=()=>p.run('previewWorkEstimate("Synthetic work",'+JSON.stringify(choice)+',()=>true,null)');
+ await preview();
+ const bad=previews(), refused=transcript.textContent.includes("could not be previewed");
+ p.handlers["reviewed-day-work-estimate"]=()=>plan(false);
+ await preview();
+ process.stdout.write(JSON.stringify({bad,refused,adjacent:previews(),busy:p.run("chatBusy")}));
+""")
+        self.assertEqual(row, {'bad': 0, 'refused': True, 'adjacent': 1, 'busy': False})
+
     def test_workflow_demonstration_restarts_after_account_setup_change(self):
         row = self.run_script(r"""
  const p=await boot(), entered=deferred(), held=deferred();
@@ -2596,6 +2647,60 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], [])
         self.assertEqual(result['model'], ['model-status'])
         self.assertIn('Google account setup is unavailable', result['fallback'])
+
+    def test_declined_google_reader_return_preserves_explicit_scoped_retry(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const [field,flag,command,scope,label,profile] of [
+   ["inbox_action","gmail-inbox","Preview Gmail label: School","School","Connect Gmail inbox","inbox-connection-status-v1"],
+   ["calendar_action","google-calendar","Read Google Calendar on 2030-03-10","2030-03-10","Connect Google Calendar","calendar-connection-status-v1"]
+ ])for(const stale of [false,true]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     const phase=q[field]==="connect"?"awaiting-consent":
+       q[field]==="status"?(calls.filter(r=>r[field]==="status").length===1?"consent-declined":"connected"):"disconnected";
+     return {profile,phase,message:"Synthetic Google status"};
+   }}}},flag);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const find=label=>walk(transcript).filter(n=>n._text===label&&n.listeners.click);
+   await p.get("skip-account-setup").listeners.click();
+   await say(command);
+   await find(label)[0].listeners.click();
+   await p.run("window.onFocus()");
+   const retry=find(label)[1];
+   const beforeRetry=calls.length;
+   if(stale){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   await retry?.listeners.click();
+   await retry?.listeners.click();
+   await p.run("window.onFocus()");
+   const scopeButton=field==="inbox_action"?"Review Gmail label “"+scope+"”":"Review Calendar for "+scope;
+   const read=find(scopeButton)[0];
+   const before=calls.length;
+   await read?.listeners.click();
+   rows.push({field,stale,beforeRetry,calls:calls.map(q=>q[field]),before,read:Boolean(read),last:calls.at(-1)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(field=row['field'], stale=row['stale']):
+                field = row['field']
+                read = 'read-label' if field == 'inbox_action' else 'read-day'
+                if row['stale']:
+                    self.assertEqual(row['calls'], [read, 'connect', 'status'])
+                    self.assertFalse(row['read'])
+                    continue
+                self.assertEqual(row['calls'], [read, 'connect', 'status', 'connect', 'status', read])
+                self.assertTrue(row['read'])
+                self.assertEqual(row['beforeRetry'], 3)
+                self.assertEqual(row['before'], 5)
+                self.assertEqual(row['last'], {field: read, **(
+                    {'requested_label': 'School'} if field == 'inbox_action' else {'day': '2030-03-10'}
+                )})
 
     def test_standalone_reader_chat_offers_retry_after_browser_refusal(self):
         result = self.run_script(r"""
