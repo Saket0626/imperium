@@ -2967,6 +2967,57 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(cleared['calls'], cleared['before'] + [{'cancel': True}])
 
 
+    def test_gmail_preview_discards_headers_after_account_setup_changes(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const fromLabel of [false,true]) {
+ const response=deferred(), entered=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(){
+   entered.resolve();
+   return response.promise;
+ }}}},"gmail gmail-inbox");
+ await p.get("skip-account-setup").listeners.click();
+ p.get("chat-text").value=fromLabel ? "Preview Gmail label: School" : "Preview my Gmail inbox";
+ const pending=p.run("sendChat({preventDefault(){}})");
+ await entered.promise;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ response.resolve({profile:fromLabel ? "gmail-label-header-preview-v1" : "gmail-inbox-header-preview-v1",
+   ...(fromLabel ? {label_name:"School"} : {}),account_label:"reader@example.test",
+   rows:[{internal_date:"2030-01-01",from_header:"Previous account sender",subject_header:"Previous account subject"}],
+   usable_complete:true});
+ await pending;
+ rows.push(p.get("chat-transcript").textContent);
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertNotIn('Previous account subject', row)
+
+    def test_gmail_preview_cannot_filter_old_headers_after_setup_changes(self):
+        text = self.run_script(r"""
+ const response=deferred(), entered=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(){
+   entered.resolve();
+   return response.promise;
+ }}}},"gmail gmail-inbox");
+ await p.get("skip-account-setup").listeners.click();
+ p.get("chat-text").value="Preview my Gmail inbox";
+ const pending=p.run("sendChat({preventDefault(){}})");
+ await entered.promise;
+ response.resolve({profile:"gmail-inbox-header-preview-v1",account_label:"reader@example.test",
+   rows:[{internal_date:"2030-01-01",from_header:"Previous account sender",subject_header:"Previous account subject"}],
+   usable_complete:true});
+ await pending;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ p.get("chat-text").value="Find in Gmail preview: Previous account subject";
+ await p.run("sendChat({preventDefault(){}})");
+ process.stdout.write(JSON.stringify(p.get("chat-transcript").textContent));
+""")
+        self.assertIn('Review a Gmail inbox or label preview first.', text)
+
     def test_first_gmail_inbox_preview_distinguishes_setup_empty_and_partial(self):
         result = self.run_script(r"""
  const rows=[];

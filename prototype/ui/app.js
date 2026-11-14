@@ -1664,6 +1664,7 @@ setupInboxPreview.addEventListener("click", () => {
   if (!handoff || accountSetup.hidden || chatSend.disabled ||
       currentGmailHeaderPreview() !== handoff.preview) return;
   continueFromAccountSetup();
+  handoff.preview.setupGeneration = accountSetupGeneration;
   handoff.card.focus();
 });
 
@@ -2988,7 +2989,7 @@ function retireGmailHeaderPreview() {
 
 function currentGmailHeaderPreview() {
   const view = activeGmailHeaderPreview;
-  if (!view || view.ticket !== chatTicket) return null;
+  if (!view || view.ticket !== chatTicket || view.setupGeneration !== accountSetupGeneration) return null;
   const age = Date.now() - view.observed;
   return age >= 0 && age <= 5 * 60 * 1000 ? view : null;
 }
@@ -3023,17 +3024,21 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
   if (!bridge || !canSetUpGmailInbox || chatBusy || !isOpen()) return;
   retireGmailHeaderPreview();
   const ticket = chatTicket;
+  const setupGeneration = accountSetupGeneration;
   const revision = ++gmailInboxRevision;
   const previousReturn = pendingGoogleReaderReturns.get("Gmail inbox");
   if (action !== "status") pendingGoogleReaderReturns.delete("Gmail inbox");
   const report = message => { if (status) status.textContent = message; else addNote(message); };
   const labelRead = action === "read-label";
+  const reading = action === "read" || labelRead;
+  const viewCurrent = () => ticket === chatTicket && isOpen() &&
+    (!reading || setupGeneration === accountSetupGeneration);
   chatBusy = true;
   updateCompanionControls();
   try {
     const result = await bridge.postMessage(labelRead && requestedLabel ?
       {inbox_action:action,requested_label:requestedLabel} : {inbox_action:action});
-    if (ticket !== chatTicket || !isOpen()) return;
+    if (!viewCurrent()) return;
     if (["inbox-connection-status-v1", "canvas-connection-message-v1"].includes(result?.profile) &&
         typeof result.message === "string" && utf8Size(result.message) <= 320) {
       const connectedInSetup = status === setupFeedback.inbox &&
@@ -3094,7 +3099,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
           " · "+(subject || "Subject unavailable")};
       });
       const scope=(labelRead ? "Gmail label: "+result.label_name : "Gmail inbox preview")+" · "+result.account_label;
-      const preview = {ticket, observed:Date.now(), scope, rows:headers,
+      const preview = {ticket, setupGeneration, observed:Date.now(), scope, rows:headers,
         label:labelRead ? result.label_name : null, planningControls:[]};
       activeGmailHeaderPreview=preview;
       const card=addEntry("chat-assistant",scope,headers.map(row=>row.display).join("\n") ||
@@ -3142,7 +3147,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
       return preview;
     } else report("Gmail inbox request did not complete.");
   } catch {
-    if (ticket === chatTicket && isOpen()) report("Gmail inbox request was unavailable.");
+    if (viewCurrent()) report("Gmail inbox request was unavailable.");
   } finally {
     if (ticket === chatTicket) {
       if (action === "status" && pendingGoogleReaderReturns.get("Gmail inbox") === previousReturn) {
