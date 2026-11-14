@@ -252,6 +252,79 @@ class RoutingBoundaryTests(unittest.TestCase):
                                'clearedStatus': True, 'checksCleared': True,
                                'oldPreviewReads': 0, 'busy': False})
 
+    def test_local_memory_proposal_controls_require_current_setup(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["today","date","fresh-date","late-list"]){
+   const p=await boot(), held=deferred(), entered=deferred();
+   const id="00000000-0000-4000-8000-000000000004", epoch="00000000-0000-4000-8000-000000000003";
+   const list={status:"local-memory-list",profile:"local-user-statements-launch-v2",store_epoch:epoch,
+     scope:"this-local-Imperium-state",authority:"caller-authored-context-only",world_truth:"not-verified",
+     completion:"not-tracked",local_change:"none",target_id:null,retention:p.run("localMemoryRetention"),
+     model_use:false,external_effects:[],records:[{id,kind:"goal",text:"Synthetic morning goal",selection_proof:"a".repeat(64)}]};
+   p.handlers["local-memory-list"]=()=>mode==="late-list"?(entered.resolve(),held.promise):list;
+   const change=async()=>{
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   };
+   const say=async()=>{p.get("chat-text").value="Show local memory.";await p.run("sendChat({preventDefault(){}})");};
+   const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(transcript).findLast(n=>n._text===label && n.listeners.click);
+   if(mode==="late-list"){
+     const pending=say();
+     await entered.promise;
+     await change();
+     held.resolve(list);
+     await pending;
+   }else{
+     await say();
+     if(mode==="today"){
+       await change();
+       await button("Show reviewed plan with this statement").listeners.click();
+     }else{
+       await button("Show a date beside this statement").listeners.click();
+       const form=walk(transcript).findLast(n=>n.listeners.submit);
+       walk(form).find(n=>n.type==="date").value="2030-12-03";
+       walk(form).find(n=>n.type==="text").value="UTC";
+       if(mode==="date")await change();
+       await form.listeners.submit({preventDefault(){}});
+     }
+   }
+   rows.push({mode,calls:p.calls.map(q=>q.cmd),show:Boolean(button("Show a date beside this statement"))});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                calls = row["calls"]
+                self.assertNotIn("local-memory-plan", calls)
+                self.assertEqual("local-memory-plan-on-date" in calls, row["mode"] == "fresh-date")
+                self.assertEqual(row["show"], row["mode"] != "late-list")
+
+    def test_local_window_review_refuses_apply_after_setup_but_allows_explicit_save(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const [action,label] of [["apply","Apply window for this proposal"],["save","Save window for later today"]]){
+   const p=await boot();
+   const id="00000000-0000-4000-8000-000000000004", epoch="00000000-0000-4000-8000-000000000003";
+   const row={id,kind:"goal",text:"Synthetic morning goal",selection_proof:"a".repeat(64)};
+   p.run("reviewLocalWindow("+JSON.stringify(row)+","+JSON.stringify(epoch)+")");
+   const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const fields=walk(transcript).filter(n=>n.placeholder==="YYYY-MM-DDTHH:MM:00Z");
+   fields[0].value="2030-12-03T09:00:00Z";
+   fields[1].value="2030-12-03T10:00:00Z";
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+   await walk(transcript).find(n=>n._text===label && n.listeners.click).listeners.click();
+   rows.push({action,calls:p.calls.map(q=>q.cmd),text:transcript.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        apply, save = rows
+        self.assertNotIn("local-memory-window-plan", apply["calls"])
+        self.assertIn("Review a new work exclusion after changing account setup.", apply["text"])
+        self.assertIn("planning-preference-save", save["calls"])
+
     def test_selected_statement_plan_discards_a_late_response_from_old_setup(self):
         rows = self.run_script(r"""
  const rows=[];
@@ -2701,6 +2774,54 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['last'], {field: read, **(
                     {'requested_label': 'School'} if field == 'inbox_action' else {'day': '2030-03-10'}
                 )})
+
+    def test_google_reader_signin_restores_the_original_unlabelled_read(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const [field,flag,command,connection,readLabel,profile] of [
+   ["inbox_action","gmail-inbox","Preview my Gmail inbox","Connect Gmail inbox","Preview inbox headers","inbox-connection-status-v1"],
+   ["inbox_action","gmail-inbox","Preview one Gmail label","Connect Gmail inbox","Choose a Gmail label","inbox-connection-status-v1"],
+   ["calendar_action","google-calendar","Read Google Calendar","Connect Google Calendar","Review Calendar for the next 24 hours","calendar-connection-status-v1"]
+ ])for(const mode of ["retry","already-connected","stale"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     const phase=q[field]==="connect"?(mode==="already-connected"?"connected":"awaiting-consent"):
+       q[field]==="status"?(calls.filter(r=>r[field]==="status").length===1?"consent-declined":"connected"):"disconnected";
+     return {profile,phase,message:"Synthetic Google status"};
+   }}}},flag);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const find=label=>walk(transcript).filter(n=>n._text===label&&n.listeners.click);
+   await p.get("skip-account-setup").listeners.click();
+   await say(command);
+   await find(connection)[0]?.listeners.click();
+   await p.run("window.onFocus()");
+   await find(connection)[1]?.listeners.click();
+   await p.run("window.onFocus()");
+   const before=calls.slice();
+   const read=find(readLabel)[0];
+   if(mode==="stale"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   await read?.listeners.click();
+   await read?.listeners.click();
+   rows.push({field,mode,before,calls,offered:Boolean(read),command});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(command=row['command'], mode=row['mode']):
+                field = row['field']
+                read = 'read-label' if row['command'] == 'Preview one Gmail label' else 'read'
+                actions = (read, 'connect')
+                if row['mode'] != 'already-connected':
+                    actions += ('status', 'connect', 'status')
+                expected = [{field: action} for action in actions]
+                self.assertEqual(row['before'], expected)
+                self.assertTrue(row['offered'])
+                self.assertEqual(row['calls'], expected if row['mode'] == 'stale' else expected + [{field: read}])
 
     def test_standalone_reader_chat_offers_retry_after_browser_refusal(self):
         result = self.run_script(r"""

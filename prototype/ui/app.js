@@ -3087,7 +3087,7 @@ function gmailInboxReadIntent(text) {
 
 let gmailInboxRevision = 0;
 
-async function gmailInboxFromChat(action, status = null, requestedLabel = null, isOpen = () => true, resumeLabel = null) {
+async function gmailInboxFromChat(action, status = null, requestedLabel = null, isOpen = () => true, resumeLabel = null, resumeAction = null) {
   const bridge = canvasAssignmentBridge();
   if (!bridge || !canSetUpGmailInbox || chatBusy || !isOpen()) return;
   retireGmailHeaderPreview();
@@ -3117,8 +3117,8 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
           (retryConnect || ((action === "read" || labelRead) &&
             ["disconnected", "consent-declined", "expired"].includes(result.phase)))) {
         const entry = addEntry("chat-assistant", "Gmail inbox access",
-          labelRead && requestedLabel ? "Connect inbox access to review “" + requestedLabel + "”." :
-            "Connect inbox access, then request the preview again.", "");
+          requestedLabel || resumeLabel ? "Connect inbox access to review “" + (requestedLabel || resumeLabel) + "”." :
+            "Connect inbox access to continue this preview.", "");
         const connect = document.createElement("button");
         connect.type = "button";
         connect.textContent = "Connect Gmail inbox";
@@ -3130,25 +3130,29 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
             return;
           }
           connect.disabled = true;
-          return gmailInboxFromChat("connect", null, null, isOpen, labelRead ? requestedLabel : resumeLabel);
+          return gmailInboxFromChat("connect", null, null, isOpen, labelRead ? requestedLabel : resumeLabel,
+            action === "read" || labelRead ? action : resumeAction);
         });
         entry.append(connect);
       }
-      if (resumeLabel && result.profile === "inbox-connection-status-v1" && result.phase === "connected") {
-        const entry = addEntry("chat-assistant", "Gmail label preview",
-          "Review the requested label in the connected inbox.", "");
+      if ((resumeLabel || resumeAction) && result.profile === "inbox-connection-status-v1" &&
+          result.phase === "connected" && (action === "connect" || action === "status")) {
+        const nextAction = resumeLabel ? "read-label" : resumeAction;
+        const entry = addEntry("chat-assistant", "Gmail inbox preview",
+          "Continue the preview in the connected inbox.", "");
         const preview = document.createElement("button");
         preview.type = "button";
-        preview.textContent = "Review Gmail label “" + resumeLabel + "”";
+        preview.textContent = resumeLabel ? "Review Gmail label “" + resumeLabel + "”" :
+          nextAction === "read-label" ? "Choose a Gmail label" : "Preview inbox headers";
         preview.addEventListener("click", () => {
-          if (chatBusy || ticket !== chatTicket || revision !== gmailInboxRevision || !isOpen()) return;
+          if (preview.disabled || chatBusy || ticket !== chatTicket || revision !== gmailInboxRevision || !isOpen()) return;
           if (setupGeneration !== accountSetupGeneration) {
             preview.disabled = true;
             addNote("Request a fresh Gmail preview after changing account setup.");
             return;
           }
           preview.disabled = true;
-          return gmailInboxFromChat("read-label", null, resumeLabel, isOpen);
+          return gmailInboxFromChat(nextAction, null, resumeLabel, isOpen);
         });
         entry.append(preview);
       }
@@ -3156,7 +3160,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
         pendingGoogleReaderReturns.set("Gmail inbox", {ticket, status, isOpen: viewIsOpen, message: result.message,
           refresh: (operation, feedback) => viewIsOpen() &&
-            gmailInboxFromChat(operation, feedback, null, isOpen, resumeLabel)});
+            gmailInboxFromChat(operation, feedback, null, isOpen, resumeLabel, resumeAction)});
       }
     } else if ((action === "read" || labelRead) && result?.profile ===
                (labelRead ? "gmail-label-header-preview-v1" : "gmail-inbox-header-preview-v1") &&
@@ -3779,7 +3783,7 @@ function resolveGoogleCalendarDay(value) {
 const calendarReplyRefusedNextStep = "Check your iMessage connection, then request a new Calendar review in Apple Messages.";
 const messagesReplyUncertainNextStep = "Check the Messages conversation before retrying.";
 
-async function googleCalendarFromChat(action, status = null, day = null, isOpen = () => true, resumeDay = null, messagesToken = null) {
+async function googleCalendarFromChat(action, status = null, day = null, isOpen = () => true, resumeDay = null, messagesToken = null, resumeWindow = false) {
   const bridge = canvasAssignmentBridge();
   if (!bridge || !(canSetUpGoogleCalendar || (messagesToken && canSetUpWorkspace)) || chatBusy || !isOpen()) return;
   clearSetupCalendarComparison();
@@ -3821,9 +3825,9 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
           ["disconnected", "consent-declined", "expired"].includes(result.phase)))) {
         const entry = addEntry("chat-assistant", "Google Calendar access",
           !canSetUpGoogleCalendar ? "Grant Calendar access in Google Workspace setup, then return to review this request again." :
-            dated ? "Connect Google Calendar to review " + day + "." :
-            messagesToken ? "Connect Google Calendar to review the next 24 hours." :
-            "Connect Google Calendar, then ask for the calendar again.", "");
+            day || resumeDay ? "Connect Google Calendar to review " + (day || resumeDay) + "." :
+            messagesToken || reading || resumeWindow ? "Connect Google Calendar to review the next 24 hours." :
+            "Connect Google Calendar to continue.", "");
         const connect = document.createElement("button");
         connect.type = "button";
         connect.textContent = canSetUpGoogleCalendar ? "Connect Google Calendar" : "Open Google Workspace setup";
@@ -3849,12 +3853,12 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
             entry.append(retry);
             return showAccountSetup();
           }
-          return googleCalendarFromChat("connect", null, null, isOpen, dated ? day : resumeDay, messagesToken);
+          return googleCalendarFromChat("connect", null, null, isOpen, dated ? day : resumeDay, messagesToken, action === "read" || resumeWindow);
         });
         entry.append(connect);
       }
 
-      if ((resumeDay || messagesToken) && result.phase === "connected" &&
+      if ((resumeDay || messagesToken || resumeWindow) && result.phase === "connected" &&
           (action === "connect" || action === "status")) {
         const entry = addEntry("chat-assistant", "Google Calendar read",
           "Review the requested window on the connected primary calendar.", "");
@@ -3866,14 +3870,14 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
           wireMessagesCalendarRead(read, bridge, messagesToken, resumeDay, current, isOpen, setupGeneration);
         } else {
           read.addEventListener("click", () => {
-            if (chatBusy || !current()) return;
+            if (read.disabled || chatBusy || !current()) return;
             if (setupGeneration !== accountSetupGeneration) {
               read.disabled = true;
               addNote("Request a fresh Calendar review after changing account setup.");
               return;
             }
             read.disabled = true;
-            return googleCalendarFromChat("read-day", null, resumeDay, isOpen);
+            return googleCalendarFromChat(resumeDay ? "read-day" : "read", null, resumeDay, isOpen);
           });
         }
         entry.append(read);
@@ -3883,7 +3887,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
         pendingGoogleReaderReturns.set("Google Calendar", {ticket, status, isOpen: viewIsOpen, message: result.message,
           refresh: (operation, feedback) => viewIsOpen() &&
-            googleCalendarFromChat(operation, feedback, null, isOpen, resumeDay, messagesToken)});
+            googleCalendarFromChat(operation, feedback, null, isOpen, resumeDay, messagesToken, resumeWindow)});
       }
     } else if (result?.profile === "canvas-connection-message-v1" &&
                typeof result.message === "string" && utf8Size(result.message) <= 256) {
@@ -16000,6 +16004,7 @@ function reviewLocalWindow(row, epoch) {
   localMemoryEdit=null;localMemoryView+=1;tutorContext=null;
   for (const item of localMemoryButtons) item.button.disabled=true;
   localMemoryButtons.clear();
+  const setupGeneration=accountSetupGeneration;
   const ticket=chatTicket,view=localMemoryView,current=()=>ticket===chatTicket && view===localMemoryView;
   const item=addEntry("chat-model","VANCE","Enter one UTC window to exclude ONLY flexible reviewed work for this proposal. The fields start empty; no time is inferred from your statement. Both endpoints must be within the next 24 hours. Fixed events remain unchanged; impossible work is reported unmet. This is not a calendar event, verified unavailability or a saved routine.","Review explicit fields · Nothing applied yet");
   const context=document.createElement("p");context.textContent="Selected statement: "+row.text;item.append(context);
@@ -16016,7 +16021,12 @@ function reviewLocalWindow(row, epoch) {
   const feedback=document.createElement("p");
   feedback.setAttribute("role","status");
   const submitWindow=async save=>{
-    if (used || !current() || chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
+    if (used || (!save && confirm.disabled) || !current() || chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
+    if (!save && setupGeneration !== accountSetupGeneration) {
+      confirm.disabled=true;
+      feedback.textContent="Review a new work exclusion after changing account setup.";
+      return;
+    }
     const left=start.value,right=end.value;
     if (!localWindowTime(left) || !localWindowTime(right) || Date.parse(left)>=Date.parse(right)) {
       feedback.textContent="Enter two UTC times in YYYY-MM-DDTHH:MM:00Z format. The end must be after the start.";
@@ -16059,13 +16069,16 @@ async function localMemoryChat(text,save,replacement=null,filter=null,active=()=
     addNote(replacement ? "Replacement text must be one line within 512 UTF-8 bytes. Select Replace again before trying different text; nothing was saved." : "Use remember preference:<one-line text> or remember goal:<one-line text>, within 512 UTF-8 bytes. The text after the colon is saved exactly.");return;
   }
   if (replacement && replacement.new_text===replacement.text) {addNote("The replacement text is identical. Nothing was saved; choose Replace again to enter different text.");return;}
+  const setupGeneration=accountSetupGeneration;
   const ticket=chatTicket,view=localMemoryView; const current=()=>ticket===chatTicket && view===localMemoryView && active();
+  const currentSetup=()=>setupGeneration===accountSetupGeneration;
+  const canPublish=()=>current() && (!listing || currentSetup());
   chatBusy=true;updateCompanionControls();
   if (text !== null) { addEntry("chat-user","You",text,""); chatText.value=""; }
   try {
     if (checkOrigin && (!await checkOrigin(current) || !current())) return;
     const payload=await request(save ? {cmd:"local-memory-save",kind:save.kind,text:save.text} : replacement ? {cmd:"local-memory-replace",id:replacement.id,store_epoch:replacement.store_epoch,kind:replacement.kind,text:replacement.text,new_text:replacement.new_text,selection_proof:replacement.selection_proof} : {cmd:signoffs ? "professor-email-signoff-preferences" : "local-memory-list"});
-    if (!current() || (checkOrigin && (!await checkOrigin(current) || !current()))) return;
+    if (!canPublish() || (checkOrigin && (!await checkOrigin(canPublish) || !canPublish()))) return;
     if (payload?.status==="rejected" && payload.reason==="local-memory-retention-limit") {addNote("Local memory has reached its 100 retained-statement limit. Nothing was saved or replaced. Each replacement adds a retained row; excluding statements does not free this limit; physical purge is not implemented.");return;}
     if (payload?.status==="rejected" && payload.reason==="local-memory-busy-not-applied") {addNote("Local memory is busy. This request was not applied; nothing was retried.");return;}
     if (payload?.status==="rejected" && ["local-memory-invalid-not-applied","local-memory-store-not-applied","local-memory-replace-not-applied"].includes(payload.reason)) {addNote("The local memory request was not applied. Check the one-line text and current store state; nothing was retried.");return;}
@@ -16123,6 +16136,11 @@ async function localMemoryChat(text,save,replacement=null,filter=null,active=()=
       localMemoryButtons.add({button:plan,ticket,view});
       plan.addEventListener("click",async()=>{
         if (used || !current() || chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || Boolean(microphone && microphone.active)) return;
+        if (!currentSetup()) {
+          plan.disabled=true;
+          addNote("Show local memory again after changing account setup to review a plan.");
+          return;
+        }
         used=true;forget.disabled=true;replace.disabled=true;plan.disabled=true;
         await localMemoryPlan(row,payload.store_epoch);
       });
@@ -16164,7 +16182,7 @@ async function localMemoryChat(text,save,replacement=null,filter=null,active=()=
         });
         block.append(history,status);
       }
-      offerReviewedDatePicker(block,()=>!used && current(),{
+      offerReviewedDatePicker(block,()=>!used && current() && currentSetup(),{
         label:"Show a date beside this statement",
         preview:(date,active)=>localMemoryPlanOnDate(row,payload.store_epoch,date,active,ticket)
       });
@@ -16172,7 +16190,7 @@ async function localMemoryChat(text,save,replacement=null,filter=null,active=()=
     }
     activeLocalMemoryList=list;
     const transcript=document.querySelector("#chat-transcript");transcript.scrollTop=transcript.scrollHeight;
-  } catch {if(current())addNote("Local memory outcome is unknown. Use show local memory to inspect; nothing was retried.");}
+  } catch {if(canPublish())addNote("Local memory outcome is unknown. Use show local memory to inspect; nothing was retried.");}
   finally {if(ticket===chatTicket){chatBusy=false;updateCompanionControls();}}
 }
 
