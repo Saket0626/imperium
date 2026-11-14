@@ -416,6 +416,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    const bridge={messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
      if(q.gmail_action==="status") return {profile:"canvas-connection-message-v1",message:"Sender status checked."};
+     if(q.workspace_action==="status") return {phase:"connected",requested_purposes:["gmail-send"],granted_purposes:["gmail-send"]};
      return refused ? null : {profile:"gmail-sender-activity-v1",accepted:7,refused:0,unconfirmed:0};
    }}}};
    const p=await boot(bridge,configuration);
@@ -432,10 +433,11 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify(rows));
 """)
         calls = [{"gmail_action": "status"}, {"gmail_action": "activity"}]
+        workspace_calls = [{"workspace_action": "status"}, {"gmail_action": "activity"}]
         self.assertEqual(rows, [
             {"calls": calls, "shown": True, "unavailable": False},
-            {"calls": calls, "shown": True, "unavailable": False},
-            {"calls": calls, "shown": False, "unavailable": True},
+            {"calls": workspace_calls, "shown": True, "unavailable": False},
+            {"calls": workspace_calls, "shown": False, "unavailable": True},
             {"calls": [], "shown": False, "unavailable": False},
         ])
 
@@ -470,6 +472,25 @@ class RoutingBoundaryTests(unittest.TestCase):
             {"calls": [status], "inbox": False, "calendar": True, "missing": False},
             {"calls": [status], "inbox": True, "calendar": False, "missing": False},
         ])
+
+    def test_workspace_account_access_reports_missing_gmail_send_purpose(self):
+        row = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   return {phase:"connected",generation:3,email:"reader@example.test",
+     requested_purposes:["gmail-inbox","gmail-send"],granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace workspace-gmail-inbox workspace-gmail-send");
+ const transcript=p.get("chat-transcript"),walk=node=>[node,...node.children.flatMap(walk)];
+ const find=label=>walk(transcript).find(node=>node.textContent===label && node.listeners.click);
+ p.run("showAccountAccessInChat()");
+ await find("Check Gmail sending status").listeners.click();
+ process.stdout.write(JSON.stringify({calls,status:transcript.textContent,
+   recovery:!!find("Open Workspace setup for Gmail sending")}));
+""")
+        self.assertEqual(row["calls"], [{"workspace_action": "status"}])
+        self.assertTrue(row["recovery"])
+        self.assertIn("Gmail sending access was not granted", row["status"])
 
     def test_missing_workspace_grant_opens_setup_without_requesting_consent(self):
         result = self.run_script(r"""

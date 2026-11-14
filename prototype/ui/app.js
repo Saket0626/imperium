@@ -1918,13 +1918,15 @@ async function checkWorkspacePurpose(purpose, label, feedback) {
 function showAccountAccessInChat() {
   activeAccountAccess?.remove();
   smsAccountRetentionFeedback = null;
+  const workspaceSend = canSetUpWorkspace && setupAccounts.includes("workspace-gmail-send");
   const workspaceInbox = canSetUpWorkspace && setupAccounts.includes("workspace-gmail-inbox");
   const workspaceCalendar = canSetUpWorkspace && setupAccounts.includes("workspace-calendar-read");
   const available = [
     [canSetUpCanvas, "Canvas", "Review course, syllabus, instructor and assignment information. Try “Read Canvas assignment 11 in course 82 for planning” with your course and assignment IDs.",
       field => checkCanvasStatus(message => {field.textContent = message;})],
     [canReviewProfessorSend, "Gmail sending", "Review the exact account and message before sending.",
-      field => connectCanvasFromChat(canvasAssignmentBridge(), "status", message => {field.textContent = message;})],
+      workspaceSend ? field => checkWorkspacePurpose("gmail-send", "Gmail sending", field) :
+        field => connectCanvasFromChat(canvasAssignmentBridge(), "status", message => {field.textContent = message;})],
     [canSetUpGmailInbox || workspaceInbox, "Gmail inbox", workspaceInbox ? "Preview a small header sample. Message bodies and attachments are outside this access." :
       "Preview a small header sample from the inbox or one selected label. Message bodies and attachments are outside this access.",
       workspaceInbox ? field => checkWorkspacePurpose("gmail-inbox", "Gmail inbox", field) :
