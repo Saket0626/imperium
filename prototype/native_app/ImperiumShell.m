@@ -2529,7 +2529,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [NSString stringWithFormat:@"%@\n\nRequested access:\n%@\n\nSign-in keeps credentials in memory for this running session. It does not authorize VANCE to read course data, learn from it, or act on your behalf.",self.canvasPublisher[@"origin"],[self.canvasPublisher[@"scopes"] componentsJoinedByString:@"\n"]];
     if ([phase isEqual:@"refresh-required"]) {
         alert.messageText = @"Disconnect expired Canvas access?";
-        alert.informativeText = @"Canvas access expired. Disconnect locally, then choose Connect Canvas to sign in again. Saved connections and Canvas permissions are unchanged.";
+        alert.informativeText = [NSString stringWithFormat:
+            @"School: %@\nCanvas account ID %@\n\nDisconnect locally, then choose Connect Canvas to sign in again. Saved connections and Canvas permissions are unchanged.",
+            self.canvasPublisher[@"origin"], status[@"user_id"]];
     }
     if (!disconnect && ![self.canvasPublisher[@"scopes"] containsObject:@"url:GET|/api/v1/courses"]) {
         alert.informativeText = [alert.informativeText stringByAppendingString:
