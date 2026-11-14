@@ -5239,6 +5239,7 @@ function offerSetAsideProfessorWording(wording,smsOrigin=null) {
     }
     retireSetAsideProfessorWording();
     if (action==="resume") askProfessorCourse(wording.body,true,wording.subject,smsOrigin);
+    else if (smsOrigin?.messagesOrigin) await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin);
     else addNote("Set-aside professor wording discarded.");
   }
   localSourceAction(resume,()=>run("resume"),()=>setAsideProfessorWording===slot);
@@ -8016,7 +8017,7 @@ async function sendChat(event) {
         return;
       }
       if (!pending && !hadRecovery && setAsideProfessorWording) {
-        setAsideProfessorWording.run("discard");
+        await setAsideProfessorWording.run("discard");
         return;
       }
       addNote(pending || hadRecovery ? "Email request canceled. Nothing was read or sent." :
@@ -9310,6 +9311,7 @@ async function releaseCanceledMessagesProfessorReview(origin, canceled) {
 }
 
 async function reviewMessagesProfessorRequest() {
+  if (messagesProfessorButton.disabled) return;
   if (chatText.value || chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy ||
       microphone?.active || pendingProfessorCourse || pendingProfessorWording || pendingProfessorLookup) {
     addNote("Finish or clear the current draft before reviewing a Messages request.");
@@ -10048,7 +10050,9 @@ async function clearChat() {
   pendingGoogleReaderReturns.clear();
   clearSetupCalendarComparison();
   clearSetupInboxHandoff();
-  cancelCanvasAssignment();
+  const origins = new Set([pendingProfessorCourse, pendingProfessorLookup,
+    pendingProfessorWording, pendingProfessorRecovery, setAsideProfessorWording].map(item => item?.smsOrigin?.messagesOrigin).filter(Boolean));
+  const canceled = cancelCanvasAssignment();
   clearBrowserSelectionView();
   clearASR(false);
   chatText.value = "";
@@ -10059,6 +10063,22 @@ async function clearChat() {
   clearTranscript();
   updateCompanionControls();
   const ticket = chatTicket;
+  if (origins.size) {
+    messagesProfessorButton.disabled = true;
+    try {
+      await canceled;
+      const bridge = canvasAssignmentBridge();
+      for (const origin of origins) {
+        try {
+          await bridge.postMessage({messages_professor: "release", messages_origin: origin});
+        } catch {
+          if (ticket === chatTicket) addNote("A discarded Messages review could not be released.");
+        }
+      }
+    } finally {
+      messagesProfessorButton.disabled = false;
+    }
+  }
   try {
     const payload = await request({cmd: "chat-clear"});
     if (ticket !== chatTicket) {

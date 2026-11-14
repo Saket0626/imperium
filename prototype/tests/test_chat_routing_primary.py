@@ -2056,47 +2056,72 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_local_professor_cancel_releases_messages_lookup_after_native_cancel(self):
         rows = self.run_script(r"""
  const rows=[];
- for(const stage of ["lookup","draft"]) {
+ for(const stage of ["lookup","draft","set-aside","set-aside-command","clear-set-aside","clear-draft","clear-release-error"]) {
  const origin="b".repeat(32), calls=[];
- const school="https://school.example.test";
+ const school="https://school.example.test", canceled=deferred();
+ let cancelCount=0;
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
    if(request.messages_professor==="claim")
-     return {profile:"messages-professor-review-v1",messages_origin:origin,text:"Draft an email to my ACCT professor."};
+     return {profile:"messages-professor-review-v1",messages_origin:origin,text:"Draft an email to my ACCT professor that I missed class."};
    if(request.messages_professor==="check")return {current:true};
    if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",
      origin:school,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}],coverage_complete:false};
    if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin:school,
      course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
      teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
-   if(request.messages_professor==="release")return {released:true};
+   if(request.cancel && ++cancelCount===1 && stage==="clear-draft")return canceled.promise;
+   if(request.messages_professor==="release") {
+     if(stage==="clear-release-error")throw Error("synthetic unavailable bridge");
+     return {released:true};
+   }
  }}}},"canvas messages-professor");
  await p.get("chat-messages-professor").listeners.click();
  const chat=p.get("chat-transcript"), walk=node=>[node,...node.children.flatMap(walk)];
  const click=label=>walk(chat).find(node=>node.textContent===label && node.listeners.click).listeners.click();
- if(stage==="draft") {
+ if(stage!=="lookup") {
    await click("ACCT 2301 · Accounting");
    await click("Draft to Instructor <teacher@example.test> · Section 3");
+   if(stage.includes("set-aside")) await click("Set this professor draft aside");
  }
- const field=stage==="lookup" ? "pendingProfessorLookup" : "pendingProfessorWording";
+ const field=stage==="lookup" ? "pendingProfessorLookup" : stage==="draft" || stage==="clear-draft" || stage==="clear-release-error" ? "pendingProfessorWording" : "setAsideProfessorWording";
  const pending=await p.run("Boolean("+field+")");
- if(stage==="draft") await click("Cancel this email draft");
+ let releasedBeforeCancel=false;
+ if(stage.startsWith("clear-")) {
+   const clear=p.get("chat-clear").listeners.click();
+   if(stage==="clear-draft") {
+     await Promise.resolve();
+     releasedBeforeCancel=calls.some(request=>request.messages_professor==="release");
+     await p.get("chat-messages-professor").listeners.click();
+     canceled.resolve(null);
+   }
+   await clear;
+ }
+ else if(stage==="draft") await click("Cancel this email draft");
+ else if(stage==="set-aside") await click("Discard set-aside professor wording");
  else {
    p.get("chat-text").value="Cancel my professor email";
    await p.run("sendChat({preventDefault(){}})");
  }
- rows.push({stage,calls,pending,after:await p.run("Boolean("+field+")"),text:chat.textContent});
+ rows.push({stage,calls,pending,after:await p.run("Boolean("+field+")"),text:chat.textContent,releasedBeforeCancel,cleared:p.calls.some(call=>call.cmd==="chat-clear")});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
         for row in rows:
             self.assertTrue(row['pending'], row['stage'])
             self.assertFalse(row['after'], row['stage'])
+            self.assertFalse(row['releasedBeforeCancel'], row['stage'])
+            self.assertEqual(sum(call.get('messages_professor') == 'claim' for call in row['calls']), 1)
             self.assertEqual(row['calls'][-2:], [
                 {'cancel': True},
                 {'messages_professor': 'release', 'messages_origin': 'b' * 32},
             ])
-            self.assertIn('You can reopen the Messages request', row['text'])
+            if row['stage'].startswith('clear-'):
+                self.assertTrue(row['cleared'], row['stage'])
+            if row['stage'] == 'clear-release-error':
+                self.assertIn('could not be released', row['text'])
+            if not row['stage'].startswith('clear-'):
+                self.assertIn('You can reopen the Messages request', row['text'])
 
     def test_configured_messages_review_passes_exact_origin_and_rechecks_revocation(self):
         rows = self.run_script(r"""

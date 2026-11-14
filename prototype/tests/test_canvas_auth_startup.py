@@ -695,7 +695,19 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(claim['text'], event.text)
         origin = claim['messages_origin']
         self.assertTrue(worker.professor_origin_current(origin))
+        self.assertEqual(channel.request('messages-professor-release', messages_origin='f' * 32),
+                         {'released': False})
+        self.assertTrue(worker.professor_origin_current(origin))
+        self.assertEqual(channel.request('messages-professor-release', messages_origin=origin),
+                         {'released': True})
+        self.assertFalse(worker.professor_origin_current(origin))
+        with patch.object(app.auth_control._auth, 'snapshot', return_value={'phase': 'connected'}):
+            reopened = channel.request('messages-professor-claim', human_confirmed=True)
+        self.assertEqual(reopened['text'], event.text)
+        self.assertNotEqual(reopened['messages_origin'], origin)
+        self.assertTrue(worker.professor_origin_current(reopened['messages_origin']))
         app.close()
+        self.assertFalse(worker.professor_origin_current(reopened['messages_origin']))
         self.assertFalse(worker.professor_origin_current(origin))
         self.assertEqual(worker.publish_professor_outcome(origin, 'gmail-accepted'), 'refused')
 
