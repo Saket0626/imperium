@@ -182,8 +182,11 @@ tokens and device identifiers.
    with zero carrier sends. A device setting alone does not prove the
    automation's behavior.
 4. Submit STOP, restart the receiving worker, and verify that another ordinary
-   request produces no reply. Resume under a fresh grant and verify that
-   replaying the old request produces no reply and a new request can proceed.
+   request produces no reply. Check local status before configuring a fresh
+   grant. Setup should report the pause and the need for a new grant for that
+   conversation. With a fresh grant, explicitly approve resumption and verify
+   that replaying the old request produces no reply and a new request can
+   proceed.
 
 Record the OS and adapter versions and an outcome of observed, absent or
 untested for each capability. If the trigger cannot supply route and event

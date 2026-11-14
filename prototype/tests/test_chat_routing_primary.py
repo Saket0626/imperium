@@ -1652,7 +1652,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    calls.push(request);
    if (calendarSubmission!=="accepted") return {phase:"enabled",can_resume:false,
       latest_calendar_reply:{submission:calendarSubmission,delivery:"unconfirmed"}};
-   return request.messages_route!=="manage" ? {phase:"opted-out",can_resume:true} :
+   return request.messages_route!=="manage" ? {phase:"opted-out",can_resume:request.messages_route==="status"} :
      {phase:"enabled",can_resume:false,latest_reply:{submission:"accepted",delivery:"undelivered"},
       latest_calendar_reply:{submission:"accepted",delivery:"delivered"}};
  }}}};
@@ -1663,6 +1663,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  await configured.get("setup-messages-status").listeners.click();
  const paused=configured.get("setup-messages-feedback").textContent;
  await configured.get("setup-messages-pause").listeners.click();
+ const needsGrant=configured.get("setup-messages-feedback").textContent;
  await configured.get("setup-messages-manage").listeners.click();
  const enabled=configured.get("setup-messages-feedback").textContent;
  calendarSubmission="refused";
@@ -1671,7 +1672,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  calendarSubmission="outcome-unknown";
  await configured.get("setup-messages-status").listeners.click();
  const uncertain=configured.get("setup-messages-feedback").textContent;
- process.stdout.write(JSON.stringify({hidden,shown,before,calls,paused,enabled,refused,uncertain}));
+ process.stdout.write(JSON.stringify({hidden,shown,before,calls,paused,needsGrant,enabled,refused,uncertain}));
 """)
         self.assertTrue(result['hidden'])
         self.assertTrue(result['shown'])
@@ -1680,7 +1681,8 @@ class RoutingBoundaryTests(unittest.TestCase):
             {'messages_route': 'status'}, {'messages_route': 'pause'}, {'messages_route': 'manage'},
             {'messages_route': 'status'}, {'messages_route': 'status'},
         ])
-        self.assertIn('Replies are paused', result['paused'])
+        self.assertIn('Choose Review resumption to review the new local grant', result['paused'])
+        self.assertIn('A new local grant for this conversation is required', result['needsGrant'])
         self.assertIn('Local reply permission is enabled', result['enabled'])
         self.assertIn('This status does not verify a live iMessage connection', result['enabled'])
         self.assertIn('transport accepted the latest reply', result['enabled'])

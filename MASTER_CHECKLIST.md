@@ -1635,3 +1635,7 @@ Setup now describes the worker’s enabled state as local reply permission and e
 ### Setup guidance for unavailable iMessage transport
 
 The setup chooser now explains that a build without a Messages route needs a verified iMessage transport. For configured routes it directs users to the local reply permission check. The synthetic renderer test confirms the unavailable path offers no carrier fallback. Both runtimes passed 188 guarded cases on 487 stable inputs. Live iMessage and signed app acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Paused iMessage route recovery
+
+Setup now tells the user whether the paused conversation needs a new local grant or is ready for explicit resumption review. The pilot guide records the status check before a fresh grant and the separate approval afterward. Both runtimes passed 205 guarded renderer, Messages, startup and packaged source-release cases on 487 stable inputs with no failures, errors or skips. Node and whitespace checks passed. Live iMessage and signed acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.

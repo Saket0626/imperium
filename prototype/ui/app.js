@@ -1718,8 +1718,8 @@ if (messagesRouteSetup) {
         if (result?.phase === "enabled") feedback.textContent =
           "Local reply permission is enabled for the configured conversation. This status does not verify a live iMessage connection.";
         else if (result?.phase === "opted-out") feedback.textContent = result.can_resume === true
-          ? "Replies are paused. Review resumption to confirm enabling them again."
-          : "Replies are paused. A new local grant is needed before they can resume.";
+          ? "Replies are paused. Choose Review resumption to review the new local grant."
+          : "Replies are paused. A new local grant for this conversation is required before you can review resumption.";
         else feedback.textContent = "Messages status is unavailable.";
         if (result?.latest_reply) {
           const {submission, delivery} = result.latest_reply;
