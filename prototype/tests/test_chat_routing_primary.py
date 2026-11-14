@@ -2021,6 +2021,75 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertNotIn('request a new Calendar review', result['uncertain'])
         self.assertNotIn('latest Calendar reply', result['invalid'])
 
+    def test_canvas_status_after_unknown_gmail_outcome_keeps_wording_and_uncertainty(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const mode of ["drift","unavailable","error"]) {
+ const origin="https://school.example.test", calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin,
+     matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+   if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,
+     course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+     teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+   if(request.canvas_action==="status") {
+     if(mode==="error") throw Error("synthetic Canvas error");
+     return mode==="drift" ? {profile:"canvas-draft-status-v1",
+       message:"Canvas account changed.",draft_current:false} : {};
+   }
+ }}}},"canvas");
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ const chat=p.get("chat-transcript"),walk=node=>[node,...node.children.flatMap(walk)];
+ const click=label=>walk(chat).find(node=>node.textContent===label && node.listeners.click).listeners.click();
+ await p.run('offerProfessorDraftRecovery(addEntry("chat-assistant","Recovery","",""),chatTicket,'+
+   '"Office hours","Could we meet?",{outcomeOnly:true,outcomeRecipient:"teacher@example.test"})');
+ await say("Recheck saved Gmail outcome");
+ await say("Course: ACCT");
+ await click("ACCT · Accounting");
+ await click("Check outcome for Instructor <teacher@example.test> · Section 3");
+ await say("Check Canvas status");
+ rows.push({mode,calls,text:chat.textContent,outcomeOnly:await p.run("Boolean(pendingProfessorRecovery?.outcomeOnly)")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""".replace("", ""))
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertEqual(row['outcomeOnly'], row['mode'] == 'drift')
+                self.assertIn('Check Sent', row['text'])
+                self.assertNotIn('unsent wording', row['text'])
+                self.assertEqual(row['calls'][-1], {'canvas_action': 'status', 'draft_ticket': 'c' * 32})
+
+    def test_unavailable_canvas_sources_leave_gmail_outcome_unknown(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const stage of ["courses","syllabus","missing-scope"]) {
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     if(request.course_clue) {
+       if(stage==="courses") return null;
+       if(stage==="missing-scope") return {status:"canvas-course-scope-missing"};
+       return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",
+         origin:"https://school.example.test",matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],
+         coverage_complete:false};
+     }
+     if(request.syllabus_course_id) throw Error("synthetic unavailable");
+   }}}},"canvas");
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await p.run('offerProfessorDraftRecovery(addEntry("chat-assistant","Recovery","",""),chatTicket,'+
+     '"Office hours","Could we meet?",{outcomeOnly:true,outcomeRecipient:"teacher@example.test"})');
+   await say("Recheck saved Gmail outcome");
+   await say("Course: ACCT");
+   const chat=p.get("chat-transcript"),walk=node=>[node,...node.children.flatMap(walk)];
+   if(stage==="syllabus") await walk(chat).find(node=>node.textContent==="ACCT · Accounting" && node.listeners.click).listeners.click();
+   rows.push({stage,text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(stage=row['stage']):
+                self.assertIn('Check Sent for the email outcome', row['text'])
+                self.assertNotIn('Nothing was sent', row['text'])
+
     def test_cancel_after_reopening_unknown_outcome_keeps_check_sent_guidance(self):
         rows = self.run_script(r"""
  const rows=[];

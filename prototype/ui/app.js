@@ -4346,6 +4346,9 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
       const checkConnection = async (show=addNote) => {
         const current=()=>ticket===chatTicket && !review.disabled && pendingProfessorWording===draftView;
         if (!current() || chatBusy) return;
+        const unconfirmed = outcomeOnly ?
+          "Canvas status could not be confirmed. Check Sent for the email outcome." :
+          "Canvas status could not be confirmed. Your unsent wording is still shown.";
         chatBusy=true;updateCompanionControls();
         try {
           const result=await bridge.postMessage({canvas_action:"status",draft_ticket:syllabus.draft_ticket});
@@ -4354,16 +4357,18 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
               result.profile!=="canvas-draft-status-v1" || typeof result.message!=="string" ||
               !result.message.trim() || utf8Size(result.message)===null || utf8Size(result.message)>384 ||
               typeof result.draft_current!=="boolean") {
-            show("Canvas status could not be confirmed. Your unsent wording is still shown.");return;
+            show(unconfirmed);return;
           }
           if (!result.draft_current) {
             draftView.retire();
             pendingProfessorWording=null;
             retireProfessorLookup();
-            show(result.message+" Find the instructor again before reviewing this message. Your unsent wording is still shown.");
+            show(result.message + (outcomeOnly ?
+              " Check Sent for the email outcome. To check the local record again, reselect the original recipient." :
+              " Find the instructor again before reviewing this message. Your unsent wording is still shown."));
             recover(question,ticket,subjectField.value,field.value,{outcomeOnly,outcomeRecipient:teacher.address});
           } else show(result.message);
-        } catch {if (current()) show("Canvas status could not be confirmed. Your unsent wording is still shown.");}
+        } catch {if (current()) show(unconfirmed);}
         finally {if (ticket===chatTicket){chatBusy=false;updateCompanionControls();}}
       };
       const reviewDraft = async () => {
@@ -5837,8 +5842,11 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
     addNote("Connect Canvas for your school before looking up a course to open.");
     return;
   }
+  const outcomeOnly = draftOnly?.type === "outcome";
+  const reportSourceGap = message => addNote(message +
+    (outcomeOnly ? " Check Sent for the email outcome." : ""));
   const ticket = ++chatTicket;
-  const lookup={ticket,controls:new Set(),course:[],instructor:[],assignment:[],assignmentLookup,navigationOnly,instructorOnly,smsOrigin,outcomeOnly:draftOnly?.type === "outcome",busy:true};
+  const lookup={ticket,controls:new Set(),course:[],instructor:[],assignment:[],assignmentLookup,navigationOnly,instructorOnly,smsOrigin,outcomeOnly,busy:true};
   pendingProfessorLookup=lookup;
   const current=()=>ticket===chatTicket && (!smsOrigin || pendingProfessorLookup===lookup);
   chatBusy = true;
@@ -5851,14 +5859,14 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       () => bridge.postMessage(request));
     if (!current()) return;
     if (smsOrigin?.messagesOrigin && result?.status === "canvas-read-declined") {
-      addNote(result.request_available === true
+      reportSourceGap(result.request_available === true
         ? "Canvas course review canceled. You can review the Messages request again."
         : "Canvas course review canceled.");
       return;
     }
     if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
     if (result?.status === "canvas-course-scope-missing") {
-      addNote("This Canvas connection does not include permission to list courses. Ask your school administrator whether course-list access is available for this connection.");
+      reportSourceGap("This Canvas connection does not include permission to list courses. Ask your school administrator whether course-list access is available for this connection.");
       return;
     }
     if (result?.profile !== "canvas-discover-courses-v1" || result.course_clue !== clue ||
@@ -5869,7 +5877,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
             !localWindowTime(row.course_dates.start,false) || !localWindowTime(row.course_dates.end,false) ||
             Date.parse(row.course_dates.start)>=Date.parse(row.course_dates.end)))) ||
         new Set(result.matches.map(row => row.course_id)).size !== result.matches.length) {
-      addNote("Canvas course discovery was unavailable or canceled.");
+      reportSourceGap("Canvas course discovery was unavailable or canceled.");
       return;
     }
     if (navigationOnly && result.matches.length) {
@@ -6001,7 +6009,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
           if (!current()) return;
           if (smsOrigin?.messagesOrigin && syllabus?.status === "canvas-read-declined") {
             retireProfessorLookup();
-            addNote(syllabus.request_available === true
+            reportSourceGap(syllabus.request_available === true
               ? "Canvas syllabus review canceled. You can review the Messages request again."
               : "Canvas syllabus review canceled.");
             return;
@@ -6009,12 +6017,12 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
           if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
           if (syllabus?.profile !== "canvas-discover-syllabus-v1" || syllabus.origin !== result.origin ||
               syllabus.course_id !== row.course_id || !Array.isArray(syllabus.contacts)) {
-            addNote("The syllabus read was unavailable or canceled.");
+            reportSourceGap("The syllabus read was unavailable or canceled.");
             return;
           }
           showProfessorSyllabus(syllabus, bridge, ticket, {wording,draftOnly,topic});
         } catch {
-          if (ticket === chatTicket) addNote(navigationOnly ? "The course opening could not be confirmed." :
+          if (ticket === chatTicket) reportSourceGap(navigationOnly ? "The course opening could not be confirmed." :
             assignmentLookup ? "The assignment list was unavailable." : "The syllabus read was unavailable.");
         } finally {
           lookup.busy = false;
@@ -6026,7 +6034,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       addProfessorChoice(courseList,button,pick,"course",ticket,{courseId:row.course_id});
     }
   } catch {
-    if (ticket === chatTicket) addNote("Canvas course discovery was unavailable.");
+    if (ticket === chatTicket) reportSourceGap("Canvas course discovery was unavailable.");
   } finally {
     lookup.busy = false;
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }

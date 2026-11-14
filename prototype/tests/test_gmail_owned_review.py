@@ -383,6 +383,7 @@ class OwnedReviewTests(unittest.TestCase):
         self.addCleanup(worker.close)
         self.service._messages_professor_claim = worker.claim_pending_professor_review
         self.service._messages_origin_current = worker.professor_origin_current
+        self.service._messages_professor_release = worker.release_professor_claim
         self.service._messages_professor_outcome = worker.publish_professor_outcome
         event = MessagesEvent(route, 'professor', 'Email my ACCT professor.')
         self.assertEqual(worker.receive(event), 'accepted')
@@ -411,6 +412,14 @@ class OwnedReviewTests(unittest.TestCase):
                 self.assertEqual(self.channel.request('messages-professor-check',
                                  messages_origin=claim['messages_origin']), {'current': False})
             else:
+                self.assertEqual(self.channel.request('messages-professor-release',
+                    messages_origin=claim['messages_origin']), {'released': True})
+                with self.assertRaises(CanvasControlFault):
+                    self.channel.request('gmail-recorded-outcome', **fields)
+                reopened = self.channel.request('messages-professor-claim', human_confirmed=True)
+                self.assertEqual(reopened['text'], claim['text'])
+                self.assertNotEqual(reopened['messages_origin'], claim['messages_origin'])
+                fields['messages_origin'] = reopened['messages_origin']
                 self.assertEqual(self.channel.request('gmail-recorded-outcome', **fields),
                                  {'status': 'outcome-unknown'})
         self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)
