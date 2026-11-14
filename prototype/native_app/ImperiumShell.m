@@ -3861,11 +3861,17 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.canvasPageReply=nil;
     [self settleIndependentAccountStatus:@"" result:nil];
     NSMutableDictionary *status=[@{@"phase":result[@"phase"], @"can_resume":@(result[@"resume_ticket"]!=nil)} mutableCopy];
+    if (result[@"resume_refused"]) status[@"resume_refused"]=result[@"resume_refused"];
     if (result[@"latest_reply"]) status[@"latest_reply"]=result[@"latest_reply"];
     if (result[@"latest_calendar_reply"]) status[@"latest_calendar_reply"]=result[@"latest_calendar_reply"];
     [pending resolve:status];
 }
 - (void)presentMessagesRoute:(NSDictionary *)result operation:(NSString *)op {
+    if ([op isEqual:@"messages-route-resume"] && [result[@"phase"] isEqual:@"opted-out"]) {
+        NSMutableDictionary *paused=[result mutableCopy];
+        paused[@"resume_refused"]=@YES;
+        [self settleMessagesRoute:paused];return;
+    }
     NSString *ticket=result[@"resume_ticket"];
     if (![op isEqual:@"messages-route-status"] || ![self.messagesRouteAction isEqual:@"manage"] ||
         !ticket || !self.canvasPageReply || !self.window || self.window.attachedSheet) {

@@ -1650,6 +1650,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  let calendarSubmission="accepted";
  const bridge={messageHandlers:{canvasAssignment:{postMessage(request){
    calls.push(request);
+   if (calendarSubmission==="resume-refused") return {phase:"opted-out",can_resume:true,resume_refused:true};
    if (calendarSubmission!=="accepted") return {phase:"enabled",can_resume:false,
       latest_calendar_reply:{submission:calendarSubmission,delivery:"unconfirmed"}};
    return request.messages_route!=="manage" ? {phase:"opted-out",can_resume:request.messages_route==="status"} :
@@ -1664,6 +1665,10 @@ class RoutingBoundaryTests(unittest.TestCase):
  const paused=configured.get("setup-messages-feedback").textContent;
  await configured.get("setup-messages-pause").listeners.click();
  const needsGrant=configured.get("setup-messages-feedback").textContent;
+ calendarSubmission="resume-refused";
+ await configured.get("setup-messages-manage").listeners.click();
+ const resumeRefused=configured.get("setup-messages-feedback").textContent;
+ calendarSubmission="accepted";
  await configured.get("setup-messages-manage").listeners.click();
  const enabled=configured.get("setup-messages-feedback").textContent;
  calendarSubmission="refused";
@@ -1672,17 +1677,18 @@ class RoutingBoundaryTests(unittest.TestCase):
  calendarSubmission="outcome-unknown";
  await configured.get("setup-messages-status").listeners.click();
  const uncertain=configured.get("setup-messages-feedback").textContent;
- process.stdout.write(JSON.stringify({hidden,shown,before,calls,paused,needsGrant,enabled,refused,uncertain}));
+ process.stdout.write(JSON.stringify({hidden,shown,before,calls,paused,needsGrant,resumeRefused,enabled,refused,uncertain}));
 """)
         self.assertTrue(result['hidden'])
         self.assertTrue(result['shown'])
         self.assertEqual(result['before'], 0)
         self.assertEqual(result['calls'], [
-            {'messages_route': 'status'}, {'messages_route': 'pause'}, {'messages_route': 'manage'},
+            {'messages_route': 'status'}, {'messages_route': 'pause'}, {'messages_route': 'manage'}, {'messages_route': 'manage'},
             {'messages_route': 'status'}, {'messages_route': 'status'},
         ])
         self.assertIn('Choose Review resumption to review the new local grant', result['paused'])
         self.assertIn('A new local grant for this conversation is required', result['needsGrant'])
+        self.assertIn('Resumption was refused. Replies are paused.', result['resumeRefused'])
         self.assertIn('Local reply permission is enabled', result['enabled'])
         self.assertIn('This status does not verify a live iMessage connection', result['enabled'])
         self.assertIn('transport accepted the latest reply', result['enabled'])

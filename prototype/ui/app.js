@@ -1721,6 +1721,8 @@ if (messagesRouteSetup) {
           ? "Replies are paused. Choose Review resumption to review the new local grant."
           : "Replies are paused. A new local grant for this conversation is required before you can review resumption.";
         else feedback.textContent = "Messages status is unavailable.";
+        if (action === "manage" && result?.phase === "opted-out" && result.resume_refused === true)
+          feedback.textContent = "Resumption was refused. " + feedback.textContent;
         if (result?.latest_reply) {
           const {submission, delivery} = result.latest_reply;
           feedback.textContent += submission === "accepted"

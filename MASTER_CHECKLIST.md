@@ -1639,3 +1639,7 @@ The setup chooser now explains that a build without a Messages route needs a ver
 ### Paused iMessage route recovery
 
 Setup now tells the user whether the paused conversation needs a new local grant or is ready for explicit resumption review. The pilot guide records the status check before a fresh grant and the separate approval afterward. Both runtimes passed 205 guarded renderer, Messages, startup and packaged source-release cases on 487 stable inputs with no failures, errors or skips. Node and whitespace checks passed. Live iMessage and signed acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Refused iMessage resumption review
+
+When a native resumption review returns a paused route, Setup now explicitly reports that resumption was refused. The compiled probe verified that the native sheet sends only the reviewed ticket, that the returned paused state does not begin another review, and that the replacement ticket stays out of the renderer. Both Python runtimes passed 61 compiled scenarios and 188 guarded cases. Live iMessage and signed app acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
