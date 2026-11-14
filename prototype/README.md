@@ -128,8 +128,12 @@ Direct Canvas publishers also require all instructor-discovery scopes. The worke
 creates a local review only when its native owner supports that workflow.
 Messages-only launches report professor and Calendar reviews as unavailable.
 These pilots reject unrelated launch profiles, including carrier SMS. Source
-reads and sends still require separate approval. A Messages transport factory
-is required for a packaged native pilot.
+reads and sends still require separate approval. The current signed connector
+pilot can verify Canvas, Google and Discord independently. The default package
+excludes the development Messages worker. The owned Python pilot can exercise
+the worker with synthetic transport. Before an iMessage pilot can use a native
+package, verify the device route and review the packaged transport factory and
+its exact inputs.
 
 The pilot ingress verifier checks the conversation, direction, iMessage
 transport, one-to-one status, stable event ID and current configured grant

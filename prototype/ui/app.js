@@ -1754,8 +1754,12 @@ if (messagesRouteSetup) {
         else feedback.textContent = "Messages status is unavailable.";
         if (action === "manage" && result?.phase === "opted-out" && result.resume_refused === true)
           feedback.textContent = "Resumption was refused. " + feedback.textContent;
-        if (result?.latest_reply) {
-          const {submission, delivery} = result.latest_reply;
+        const latestReply = result?.latest_reply;
+        if (["enabled", "opted-out"].includes(result?.phase) &&
+            localPlanKeys(latestReply, ["submission", "delivery"]) &&
+            ["accepted", "outcome-unknown"].includes(latestReply.submission) &&
+            ["unconfirmed", "delivered", "undelivered"].includes(latestReply.delivery)) {
+          const {submission, delivery} = latestReply;
           feedback.textContent += submission === "accepted"
             ? " The transport accepted the latest reply."
             : " Submission of the latest reply is uncertain.";
@@ -3746,12 +3750,13 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
               try {
                 const pending = await bridge.postMessage({messages_route: "calendar-review"});
                 if (!current()) return;
-                if (pending?.status === "unavailable" || (pending?.status === "review-available" &&
+                const available = validMessagesCalendarRequest(pending);
+                if (pending?.status === "unavailable" || (available &&
                     (pending.token !== messagesToken || pending.day !== (dated ? day : null)))) {
                   addNote("The Messages Calendar request changed. Review the current request again.");
                   return;
                 }
-                if (pending?.status !== "review-available") {
+                if (!available) {
                   retry.disabled = false;
                   addNote("The Messages Calendar request could not be checked. Try the review again.");
                   return;
@@ -9250,6 +9255,13 @@ function wireMessagesCalendarOutcome(button, feedback, bridge, token, current, t
   });
 }
 
+function validMessagesCalendarRequest(result) {
+  return localPlanKeys(result, ["status", "day", "token"]) &&
+    result.status === "review-available" && typeof result.token === "string" &&
+    /^[a-f0-9]{32}$/.test(result.token) && (result.day === null ||
+      (typeof result.day === "string" && resolveGoogleCalendarDay(result.day) === result.day));
+}
+
 async function reviewMessagesCalendarRequest() {
   if (chatBusy || messagesCalendarButton.disabled || !(canSetUpGoogleCalendar || canSetUpWorkspace)) return;
   const bridge = canvasAssignmentBridge();
@@ -9261,10 +9273,7 @@ async function reviewMessagesCalendarRequest() {
     const request = {messages_route: "calendar-review"};
     const result = await bridge.postMessage(request);
     if (!current()) return;
-    if (result?.status !== "review-available" || typeof result.token !== "string" ||
-        !/^[a-f0-9]{32}$/.test(result.token) ||
-        (result.day !== null && (typeof result.day !== "string" ||
-          resolveGoogleCalendarDay(result.day) !== result.day))) {
+    if (!validMessagesCalendarRequest(result)) {
       addNote("No current Messages Calendar request is available to review.");
       return;
     }
@@ -9280,14 +9289,24 @@ async function reviewMessagesCalendarRequest() {
       try {
         const latest = await bridge.postMessage(request);
         if (!current()) return;
-        if (latest?.status !== "review-available" || latest.day !== result.day || latest.token !== result.token) {
+        const available = validMessagesCalendarRequest(latest);
+        if (latest?.status === "unavailable" || (available &&
+            (latest.day !== result.day || latest.token !== result.token))) {
           addNote("The Messages Calendar request changed. Review the current request again.");
+          return;
+        }
+        if (!available) {
+          read.disabled = false;
+          addNote("The Messages Calendar request could not be checked. Try the review again.");
           return;
         }
         await googleCalendarFromChat(result.day === null ? "read" : "read-day", null, result.day,
           () => ticket === chatTicket && revision === composerRevision, null, result.token);
       } catch {
-        if (current()) addNote("The Messages Calendar request could not be checked.");
+        if (current()) {
+          read.disabled = false;
+          addNote("The Messages Calendar request could not be checked. Try the review again.");
+        }
       }
     });
     const outcome = document.createElement("button");

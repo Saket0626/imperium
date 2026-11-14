@@ -1960,6 +1960,23 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual("Check the Messages conversation before retrying." in row["status"],
                                  row["delivery"] == "unconfirmed")
 
+    def test_messages_setup_never_claims_delivery_from_an_invalid_reply_receipt(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const [phase,latest_reply] of [["enabled",{delivery:"delivered"}],
+   ["enabled",{submission:"refused",delivery:"delivered"}],
+   ["unavailable",{submission:"accepted",delivery:"delivered"}]]) {
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(){return {phase,latest_reply};}}}},
+     "messages-route");
+   await p.get("setup-messages-status").listeners.click();
+   rows.push(p.get("setup-messages-feedback").textContent);
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for text in rows:
+            self.assertNotIn('Delivery was confirmed', text)
+            self.assertNotIn('latest reply', text)
+
     def test_messages_permissions_are_configured_and_use_separate_native_actions(self):
         result = self.run_script(r"""
  const calls=[];
@@ -2773,7 +2790,8 @@ class RoutingBoundaryTests(unittest.TestCase):
      calls.push(request);
      if(request.messages_route==="calendar-review") {
        if(connected && state==="unavailable") return {status:"unavailable"};
-       if(connected && state==="retry" && ++checkedAfterSetup===1) return null;
+       if(connected && state==="retry" && ++checkedAfterSetup===1)
+         return {status:"review-available",day,token:null};
        return {status:"review-available",day,token};
      }
      if(request.workspace_action==="status") return connected ?
@@ -2875,6 +2893,54 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('outcome is unavailable', rows[2]['text'])
         self.assertNotIn('Delivery was confirmed', rows[2]['text'])
         self.assertNotIn('Delivery was confirmed', rows[3]['text'])
+
+    def test_messages_calendar_read_retries_only_an_unconfirmed_local_request(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["unconfirmed","malformed","error","changed","revoked","cleared"]) {
+   const calls=[], check=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     if(request.messages_route==="calendar-review") {
+       if(calls.length===2) {
+         if(mode==="cleared")return check.promise;
+         if(mode==="unconfirmed")return null;
+         if(mode==="malformed")return {status:"review-available",day:null,token:null};
+         if(mode==="error")throw Error("synthetic local bridge error");
+         if(mode==="revoked")return {status:"unavailable"};
+         return {status:"review-available",day:null,token:"b".repeat(32)};
+       }
+       return {status:"review-available",day:null,token:"a".repeat(32)};
+     }
+     return {profile:"calendar-connection-status-v1",phase:"disconnected",message:"Calendar disconnected"};
+   }}}},"google-calendar messages-calendar");
+   await p.get("chat-messages-calendar").listeners.click();
+   const chat=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const button=walk(chat).find(n=>n.textContent==="Review Calendar read" && n.listeners.click);
+   const pending=button.listeners.click();
+   if(mode==="cleared") {
+     await p.get("chat-clear").listeners.click();
+     check.resolve({status:"review-available",day:null,token:"a".repeat(32)});
+   }
+   await pending;
+   const disabled=button.disabled;
+   await button.listeners.click();
+   rows.push({mode,disabled,calls,text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                retry = row['mode'] in {'unconfirmed', 'malformed', 'error'}
+                self.assertEqual(row['disabled'], not retry)
+                if row['mode'] == 'cleared':
+                    self.assertEqual(row['calls'][-1], {'cancel': True})
+                lookups = [call for call in row['calls'] if 'cancel' not in call]
+                self.assertEqual(len(lookups), 4 if retry else 2)
+                if retry:
+                    self.assertEqual(row['calls'][-1], {'calendar_action': 'read', 'messages_calendar_token': 'a' * 32})
+                elif row['mode'] != 'cleared':
+                    self.assertIn('request changed', row['text'])
 
     def test_messages_calendar_handoff_needs_explicit_read_and_current_request(self):
         result = self.run_script(r"""
