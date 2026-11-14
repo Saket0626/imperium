@@ -89,6 +89,7 @@ def inspect_release(release, record_sha, *, canvas_institution=None):
 
 
 _PILOT_PROVIDERS = ('canvas', 'gmail_inbox', 'discord')
+_CONNECTOR_PILOT_PROVIDERS = (*_PILOT_PROVIDERS, 'calendar')
 _PROVIDER_STATUS = {
     'canvas': {'configured', 'school-selection-required'},
     'canvas_instructor': {'configured', 'school-selection-required'},
@@ -129,6 +130,8 @@ def main():
                            help='Require configuration for a selected connector. Repeat to select multiple.')
     selection.add_argument('--require-pilot', action='store_true',
                         help='Require Canvas, Gmail inbox and Discord OAuth configuration')
+    selection.add_argument('--require-connector-pilot', action='store_true',
+                        help='Require Canvas, Gmail inbox, Calendar and Discord configuration')
     selection.add_argument('--require-professor-pilot', action='store_true',
                         help='Require Canvas instructor discovery and Gmail sending configuration')
     parser.add_argument('--canvas-institution',
@@ -141,6 +144,8 @@ def main():
     required = args.require_provider or ()
     if args.require_pilot:
         required = _PILOT_PROVIDERS
+    elif args.require_connector_pilot:
+        required = _CONNECTOR_PILOT_PROVIDERS
     elif args.require_professor_pilot:
         required = ('canvas_instructor', 'gmail_send')
     canvas_checks = tuple(provider for provider in required if provider in ('canvas', 'canvas_instructor'))
@@ -154,7 +159,8 @@ def main():
     try:
         report = inspect_release(args.release, args.record_sha, canvas_institution=args.canvas_institution)
         if args.canvas_institution is None and (
-                args.require_professor_pilot or args.require_pilot or args.require_canvas_entitlements):
+                args.require_professor_pilot or args.require_pilot or args.require_connector_pilot
+                or args.require_canvas_entitlements):
             for provider in ('canvas', 'canvas_instructor'):
                 if report[provider] == 'school-selection-required':
                     report[provider] = 'missing-selected-institution'

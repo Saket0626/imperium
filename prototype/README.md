@@ -204,16 +204,14 @@ against the reviewed release and the signed app’s entitlement export.
 
 ```sh
 python3 -m tools.provider_readiness /ABSOLUTE/RELEASE REVIEWED_RELEASE_SHA256 \
-  --require-provider canvas --require-provider gmail_inbox \
-  --require-provider calendar --require-provider discord \
-  --canvas-institution SCHOOL_KEY \
+  --require-connector-pilot --canvas-institution SCHOOL_KEY \
   --canvas-entitlements /ABSOLUTE/ENTITLEMENTS.plist --require-canvas-entitlements
 ```
 
 For a catalog-backed release, pass the exact school key. For a release with
 one directly configured institution, omit that option. Gmail inbox and Calendar
 are checked separately. Exit 0 confirms configuration and matching entitlement
-entries. For a Discord pilot that uses the signed command, also pass
+entries. For a Discord pilot that uses the signed command, run a separate preflight with
 `--require-provider discord_signed_installation`. That check verifies the
 reviewed release setting. Live authorization still requires the provider flow.
 If preflight reports `missing-selected-institution`, run it again with the

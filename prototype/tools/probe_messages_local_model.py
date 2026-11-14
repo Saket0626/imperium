@@ -181,20 +181,24 @@ def probe(assets, manifest, root):
                 events["fresh-proof"] = MessagesEvent(route, "fresh", "Reply with MAPLE only.", grant=current_grant)
                 assert worker.receive_from_transport("fresh-proof").disposition == "accepted"
                 assert len(submissions) == 5
+                events["identity-proof"] = MessagesEvent(
+                    route, "identity", "What is your name? Reply with your name only.", grant=current_grant)
+                assert worker.receive("identity-proof") == "accepted"
+                assert submissions[-1].strip().rstrip(".").casefold() == "vance"
                 last_delivery = next(reversed(receipts.values()))
                 transport = "SMS"
                 events["carrier-outbound"] = MessagesEvent(
                     route, "carrier-outbound", "Show my Google Calendar tomorrow", grant=current_grant)
                 refused = worker.receive_from_transport("carrier-outbound")
                 assert refused.disposition == "refused" and not refused.retry_later
-                assert len(submissions) == 5
+                assert len(submissions) == 6
                 transport = "iMessage"
                 allows_fallback = True
                 events["fallback-outbound"] = MessagesEvent(
                     route, "fallback-outbound", "Show my Google Calendar tomorrow", grant=current_grant)
                 refused = worker.receive_from_transport("fallback-outbound")
                 assert refused.disposition == "refused" and not refused.retry_later
-                assert len(submissions) == 5
+                assert len(submissions) == 6
                 allows_fallback = False
                 events["restart-proof"] = MessagesEvent(
                     route, "restart", "Reply with MAPLE only.", grant=current_grant)
@@ -228,12 +232,12 @@ def probe(assets, manifest, root):
             assert worker.reconcile_delivery(dispatch) == "delivery-conflict"
             receipts[dispatch] = last_delivery
             assert worker.route_status()["latest_reply"]["delivery"] == "delivered"
-            assert len(submissions) == 5
+            assert len(submissions) == 6
             start_runtime(replacement.server.runtime)
             recovered = worker.receive_from_transport("restart-proof")
             assert recovered.disposition == "accepted" and not recovered.retry_later
             assert worker.receive_from_transport("restart-proof").disposition == "duplicate-accepted"
-            assert len(submissions) == 6 and submissions[-1].strip().upper() == "MAPLE"
+            assert len(submissions) == 7 and submissions[-1].strip().upper() == "MAPLE"
         finally:
             replacement.close()
 

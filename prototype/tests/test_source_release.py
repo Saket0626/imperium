@@ -643,11 +643,31 @@ class ReleaseTests(unittest.TestCase):
                     self.assertFalse(report['canvas_https_callback_requires_app_association'])
                     self.assertEqual(report['canvas_callback_entitlement_check'], 'no-configured-callback-hosts')
                 if configured:
+                    combined_pilot = subprocess.run(
+                        [sys.executable, '-m', 'tools.provider_readiness', str(release), pin,
+                         '--require-connector-pilot', '--canvas-institution', 'pilot-school',
+                         '--canvas-entitlements', str(entitlements), '--require-canvas-entitlements'],
+                        cwd=BASE, capture_output=True, text=True, timeout=10)
+                    missing = [] if calendar else ['calendar']
+                    self.assertEqual(combined_pilot.returncode, 2 if missing else 0, combined_pilot.stderr)
+                    pilot_report = json.loads(combined_pilot.stdout)
+                    self.assertEqual(pilot_report['pilot_missing'], missing)
+                    self.assertEqual(pilot_report['canvas_callback_entitlement_check'], 'matched-export')
+                    self.assertFalse(pilot_report['live_authorization_verified'])
+                    self.assertFalse(pilot_report['native_package_verified'])
+                if configured:
                     no_school = subprocess.run(
                         [sys.executable, '-m', 'tools.provider_readiness', str(release), pin,
                          '--require-pilot'], cwd=BASE, capture_output=True, text=True, timeout=10)
                     self.assertEqual(no_school.returncode, 2, no_school.stderr)
                     self.assertEqual(json.loads(no_school.stdout)['pilot_missing'], ['canvas'])
+                    combined_no_school = subprocess.run(
+                        [sys.executable, '-m', 'tools.provider_readiness', str(release), pin,
+                         '--require-connector-pilot'],
+                        cwd=BASE, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(combined_no_school.returncode, 2, combined_no_school.stderr)
+                    self.assertEqual(json.loads(combined_no_school.stdout)['pilot_missing'],
+                                     ['canvas'] if calendar else ['canvas', 'calendar'])
                     entitlements.write_bytes(plistlib.dumps({
                         'com.apple.developer.associated-domains': ['applinks:other-school.example.test'],
                     }))

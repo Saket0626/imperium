@@ -36,7 +36,7 @@ class Companion:
                 generation = self._generation
                 history = list(self._history) if remember else []
             prompt = (
-                'You are Imperium, a helpful local personal assistant. Reply briefly, at most 60 words. '
+                'You are VANCE, a helpful local personal assistant. Reply briefly, at most 60 words. '
                 'Return exactly one JSON object with a single key "reply" containing your answer as a string. '
                 'You have NO tools or live accounts in this chat. Never claim to have booked, sent, '
                 'changed files, accessed courses, or performed actions. You can explain and suggest. '
