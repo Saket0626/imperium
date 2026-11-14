@@ -1643,3 +1643,7 @@ Setup now tells the user whether the paused conversation needs a new local grant
 ### Refused iMessage resumption review
 
 When a native resumption review returns a paused route, Setup now explicitly reports that resumption was refused. The compiled probe verified that the native sheet sends only the reviewed ticket, that the returned paused state does not begin another review, and that the replacement ticket stays out of the renderer. Both Python runtimes passed 61 compiled scenarios and 188 guarded cases. Live iMessage and signed app acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### iMessage grant replacement during resumption
+
+The owned controller startup test verifies that replacing a grant after a resumption ticket is issued leaves the route paused when that ticket is approved. The replacement gets a distinct ticket and resumes only after a fresh explicit approval. Both runtimes passed 122 guarded startup, Messages and packaged source-release cases on 487 stable inputs. No live transport, provider consent or signed app acceptance ran. Checklist totals remain 3 verified, 161 partial and 826 open.

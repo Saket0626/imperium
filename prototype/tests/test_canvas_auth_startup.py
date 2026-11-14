@@ -305,6 +305,37 @@ class StartupTests(unittest.TestCase):
                 app.close()
                 self.assertFalse((config / 'connection.json').exists())
 
+    def test_owned_messages_resume_requires_a_fresh_review_after_grant_replacement(self):
+        from imperium.messages_conversation import MessagesConversation, MessagesRoute
+
+        owner, child = self.pair()
+        route = MessagesRoute('assistant', 'thread', 'participant')
+        grant = 'original'
+
+        def factory(workspace, runtime):
+            return MessagesConversation(
+                workspace / 'messages.sqlite', route, runtime, verify=lambda _: None,
+                authorized=lambda _: grant, submit=lambda *_: False,
+            )
+
+        app = PairedApplication(
+            str(self.root / 'state'), 0, 'b' * 32, str(self.root / 'config'),
+            auth_socket=child, auth_epoch=EPOCH, messages_factory=factory, messages_route=route,
+        )
+        self.addCleanup(app.close)
+        channel = CanvasAuthControlClient(owner, EPOCH, None, gmail_only=True)
+        self.addCleanup(channel.close)
+        self.assertEqual(channel.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
+        grant = 'reviewed'
+        ticket = channel.request('messages-route-status')['resume_ticket']
+        grant = 'replacement'
+        paused = channel.request('messages-route-resume', human_confirmed=True, resume_ticket=ticket)
+        self.assertEqual(paused['phase'], 'opted-out')
+        self.assertNotEqual(paused['resume_ticket'], ticket)
+        self.assertEqual(channel.request('messages-route-status'), paused)
+        self.assertEqual(channel.request('messages-route-resume', human_confirmed=True,
+                                         resume_ticket=paused['resume_ticket']), {'phase': 'enabled'})
+
     def test_owned_messages_voice_handoff_renders_only_current_scoped_task(self):
         from dataclasses import replace
         from datetime import datetime, timedelta, timezone
