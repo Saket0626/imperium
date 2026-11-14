@@ -1849,6 +1849,7 @@ openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 function showAccountSetup() {
   accountSetupGeneration++;
+  clearAccountAccessStatus?.();
   retireCanvasBriefingReminders();
   for (const purpose of ["canvas", "gmail"]) {
     const field = document.querySelector("#setup-" + purpose + "-feedback");
@@ -1930,6 +1931,7 @@ function wireSMSRetention(button, feedback, view) {
 }
 
 let activeAccountAccess = null;
+let clearAccountAccessStatus = null;
 let smsAccountRetentionFeedback = null;
 
 async function checkWorkspacePurpose(purpose, label, feedback) {
@@ -1993,6 +1995,10 @@ function showAccountAccessInChat() {
   const ticket = chatTicket;
   activeAccountAccess = item;
   const current = () => ticket === chatTicket && activeAccountAccess === item;
+  const clearStatuses = [];
+  clearAccountAccessStatus = () => {
+    for (const clear of clearStatuses) clear();
+  };
   for (const [configured, name, description, checkStatus] of available) {
     const line = document.createElement("li");
     line.textContent = (hasNativeAccountSetup && configured ? "Available to connect · " : "Unavailable here · ") +
@@ -2004,9 +2010,14 @@ function showAccountAccessInChat() {
       const status = document.createElement("p");
       status.setAttribute("role", "status");
       let setup;
-      localSourceAction(check, async () => {
+      const clearStatus = () => {
+        status.textContent = "";
         setup?.remove();
         setup = null;
+      };
+      clearStatuses.push(clearStatus);
+      localSourceAction(check, async () => {
+        clearStatus();
         const generation = accountSetupGeneration;
         const fresh = () => current() && generation === accountSetupGeneration;
         status.textContent = "Checking…";
@@ -2217,6 +2228,7 @@ function showChatHelp() {
 
 function closeAccountSetup() {
   accountSetupGeneration++;
+  clearAccountAccessStatus?.();
   retireCanvasBriefingReminders();
   accountSetup.hidden = true;
   const leadFeedback = document.querySelector("#setup-lead-review-feedback");
@@ -10380,6 +10392,7 @@ function clearTranscript() {
   conversationFile.value = "";
   clearConversationPreview();
   activeAccountAccess = null;
+  clearAccountAccessStatus = null;
   smsAccountRetentionFeedback = null;
   activeSMSAnswer = null;
   smsInboxSetup = null;

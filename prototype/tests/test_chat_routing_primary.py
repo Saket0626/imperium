@@ -526,6 +526,47 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertNotIn('access granted', result['refused'])
         self.assertIn('Google Calendar access granted for calendar@example.test', result['accepted'])
 
+    def test_account_access_retires_completed_statuses_and_recovery_links_on_setup_change(self):
+        row = self.run_script(r"""
+ let email="original@example.test", delay=false;
+ const calls=[], pending=deferred(), started=deferred();
+ const status=()=>({phase:"connected",generation:3,email,
+   requested_purposes:["gmail-inbox","calendar-read"],granted_purposes:["gmail-inbox"]});
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   if(delay){delay=false;started.resolve();return pending.promise;}
+   return status();
+ }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
+ const transcript=p.get("chat-transcript"), walk=node=>[node,...node.children.flatMap(walk)];
+ const find=label=>walk(transcript).find(node=>node.textContent===label && node.listeners.click);
+ await p.get("skip-account-setup").listeners.click();
+ p.run("showAccountAccessInChat()");
+ await find("Check Gmail inbox status").listeners.click();
+ await find("Check Google Calendar status").listeners.click();
+ const before=transcript.textContent;
+ const recovery=find("Open Workspace setup for Google Calendar"), oldStatus=status();
+ delay=true;
+ const inFlight=find("Check Gmail inbox status").listeners.click();
+ await started.promise;
+ email="replacement@example.test";
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ await recovery.listeners.click();
+ pending.resolve(oldStatus);
+ await inFlight;
+ const after=transcript.textContent;
+ await find("Check Gmail inbox status").listeners.click();
+ process.stdout.write(JSON.stringify({before,after,fresh:transcript.textContent,
+   calls:calls.length,closed:p.get("account-setup").hidden}));
+""")
+        self.assertIn('Gmail inbox access granted for original@example.test', row['before'])
+        self.assertIn('Open Workspace setup for Google Calendar', row['before'])
+        self.assertNotIn('original@example.test', row['after'])
+        self.assertNotIn('Open Workspace setup for Google Calendar', row['after'])
+        self.assertIn('Gmail inbox access granted for replacement@example.test', row['fresh'])
+        self.assertTrue(row['closed'])
+        self.assertEqual(row['calls'], 5)
+
     def test_workspace_account_access_reports_missing_gmail_send_purpose(self):
         row = self.run_script(r"""
  const calls=[];
