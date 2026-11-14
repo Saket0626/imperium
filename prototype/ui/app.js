@@ -3699,6 +3699,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
   if (!bridge || !(canSetUpGoogleCalendar || (messagesToken && canSetUpWorkspace)) || chatBusy || !isOpen()) return;
   clearSetupCalendarComparison();
   const ticket = chatTicket;
+  const setupGeneration = accountSetupGeneration;
   const revision = ++googleCalendarRevision;
   activeCalendarComparison = null;
   activeCalendarExclusion?.dismiss();
@@ -3712,13 +3713,16 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
     report("Choose a date first. Nothing was read.");
     return;
   }
+  const readFromMessages = messagesToken && (action === "read" || dated);
+  const current = () => ticket === chatTicket && isOpen() &&
+    (!readFromMessages || setupGeneration === accountSetupGeneration);
   chatBusy = true;
   updateCompanionControls();
   try {
     const request = dated ? {calendar_action: action, day} : {calendar_action: action};
-    if (messagesToken && (action === "read" || dated)) request.messages_calendar_token = messagesToken;
+    if (readFromMessages) request.messages_calendar_token = messagesToken;
     const result = await bridge.postMessage(request);
-    if (ticket !== chatTicket || !isOpen()) return;
+    if (!current()) return;
     if (result?.profile === "calendar-connection-status-v1" &&
         typeof result.message === "string" && utf8Size(result.message) <= 320) {
       const connectedInSetup = status === setupFeedback.calendar &&
@@ -3821,6 +3825,11 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         wireMessagesCalendarOutcome(outcome, feedback, bridge, messagesToken, current, ticket);
         review.addEventListener("click", async () => {
           if (chatBusy || review.disabled || !current()) return;
+          if (setupGeneration !== accountSetupGeneration) {
+            review.disabled = true;
+            feedback.textContent = "Read Google Calendar again before reviewing a reply.";
+            return;
+          }
           review.disabled = true;
           chatBusy = true;
           updateCompanionControls();
@@ -3879,7 +3888,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
       if (status) report(coverage);
     } else report("Google Calendar request did not complete.");
   } catch {
-    if (ticket === chatTicket && isOpen()) report("Google Calendar request was unavailable.");
+    if (current()) report("Google Calendar request was unavailable.");
   } finally {
     if (ticket === chatTicket) {
       if (action === "status" && pendingGoogleReaderReturns.get("Google Calendar") === previousReturn) {

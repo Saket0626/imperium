@@ -2840,6 +2840,54 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['calls'], row['before'] + [review] + after)
                 self.assertEqual('No eligible events were returned.' in row['text'], state == 'current')
 
+    def test_account_setup_retires_calendar_reply_review_from_previous_view(self):
+        calls = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_route==="calendar-review")
+     return {status:"review-available",day:null,token:"a".repeat(32)};
+   return {profile:"calendar-primary-window-v1",calendar_zone:"UTC",usable_complete:true,
+     candidates:[],messages_reply_available:true};
+ }}}},"google-calendar messages-calendar");
+ await p.get("skip-account-setup").listeners.click();
+ await p.get("chat-messages-calendar").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const button=label=>walk(p.get("chat-transcript")).find(n=>n.textContent===label && n.listeners.click);
+ await button("Review Calendar read").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ await button("Review reply in Apple Messages").listeners.click();
+ process.stdout.write(JSON.stringify(calls));
+""")
+        self.assertFalse(any(call.get('messages_route') == 'calendar-reply' for call in calls))
+
+    def test_account_setup_discards_messages_calendar_read_result(self):
+        transcript = self.run_script(r"""
+ const provider=deferred(), entered=deferred();
+ const exact={status:"review-available",day:null,token:"a".repeat(32)};
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   if(request.messages_route==="calendar-review") return exact;
+   entered.resolve();
+   return provider.promise;
+ }}}},"google-calendar messages-calendar");
+ await p.get("skip-account-setup").listeners.click();
+ await p.get("chat-messages-calendar").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const transcript=p.get("chat-transcript");
+ const read=walk(transcript).find(n=>n.textContent==="Review Calendar read" && n.listeners.click);
+ const pending=read.listeners.click();
+ await entered.promise;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ provider.resolve({profile:"calendar-primary-window-v1",calendar_zone:"UTC",usable_complete:true,
+   candidates:[{title:"Old account event",timing:{kind:"all-day",start:"2030-12-03",
+     end_exclusive:"2030-12-04",zone:"UTC"},status:"confirmed",blocks_time:true}]});
+ await pending;
+ process.stdout.write(JSON.stringify(transcript.textContent));
+""")
+        self.assertNotIn('Old account event', transcript)
+
     def test_account_setup_supersedes_pending_messages_calendar_read_lookup(self):
         reads = self.run_script(r"""
  const lookup=deferred(), reads=[];
