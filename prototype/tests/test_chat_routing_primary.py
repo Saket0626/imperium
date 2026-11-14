@@ -121,6 +121,38 @@ class RoutingBoundaryTests(unittest.TestCase):
             {'boundary': 'pending-plan', 'reviews': 1, 'plans': 1, 'staleNote': False, 'busy': False, 'retired': True},
         ])
 
+    def test_typed_course_followup_requires_current_setup(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const request of ["Help me draft an email to my professor","Who teaches my class?"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return {profile:"canvas-discover-courses-v1",origin:"https://school.example.test",course_clue:q.course_clue,
+       coverage_complete:false,matches:[]};
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say(request);
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+   await say("Course: ACCT");
+   const staleCalls=calls.length;
+   const stopped=p.get("chat-transcript").textContent.includes("Account setup changed. Start a fresh");
+   await say(request);
+   await say("Course: ACCT");
+   rows.push({request,staleCalls,stopped,calls,busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            with self.subTest(request=row['request']):
+                self.assertEqual(row['staleCalls'], 0)
+                self.assertTrue(row['stopped'])
+                self.assertEqual(row['calls'], [{'course_clue': 'ACCT'}])
+                self.assertFalse(row['busy'])
+
     def test_typed_professor_lookup_discards_course_or_syllabus_from_old_setup(self):
         rows = self.run_script(r"""
  const rows=[];
@@ -3164,6 +3196,49 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertIn('There are no current reviewed items', row['fresh'])
                 self.assertFalse(row['busy'])
                 self.assertEqual(row['reads'], 2)
+
+    def test_local_planning_proposals_drop_results_from_earlier_setup(self):
+        rows = self.run_script(r"""
+ const pairs=[
+   ["Plan my day with a break: 10 minutes after 45 minutes of work.","reviewed-day-focus-break"],
+   ["Plan my day with a break: 10 minutes after 45 minutes of work on 2030-12-03 in UTC.","reviewed-plan-on-date-focus-break"],
+   ["Plan my day with transition time: 10 minutes.","reviewed-day-fixed-buffer"],
+   ["Plan reviewed inputs","reviewed-day-plan"]
+ ];
+ const rows=[];
+ for(const [message,command] of pairs)for(const rejects of [false,true]){
+   const p=await boot(), pending=deferred(), started=deferred();
+   const answer={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Empty plan",
+     effects:[],data:{effects:[],coverage:"no reviewed rows selected"}};
+   const say=()=>{p.get("chat-text").value=message;return p.run("sendChat({preventDefault(){}})");};
+   const transcript=p.get("chat-transcript");
+   const output=()=>transcript.textContent.includes("There are no current reviewed items");
+   const staleOutput=()=>output() || /proposal was unavailable|response could not be read/.test(transcript.textContent);
+   p.handlers[command]=async()=>{
+     started.resolve();
+     const result=await pending.promise;
+     if(rejects)throw new Error("synthetic read failure");
+     return result;
+   };
+   const work=say();
+   await started.promise;
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+   pending.resolve(answer);
+   await work;
+   const stale=staleOutput();
+   p.handlers[command]=()=>answer;
+   await say();
+   rows.push({command,rejects,stale,fresh:output(),busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 8)
+        for row in rows:
+            with self.subTest(command=row['command'], rejects=row['rejects']):
+                self.assertFalse(row['stale'])
+                self.assertTrue(row['fresh'])
+                self.assertFalse(row['busy'])
 
     def test_deadline_window_retires_pending_result_on_setup_change(self):
         result = self.run_script(r"""

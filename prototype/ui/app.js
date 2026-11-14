@@ -8401,6 +8401,14 @@ async function sendChat(event) {
       addNote("Enter a course name or code after ‘Course:’. Nothing was read.");
       return;
     }
+    if (!pending.smsOrigin && pending.setupGeneration !== accountSetupGeneration) {
+      pendingProfessorCourse = null;
+      chatText.value = "";
+      addNote(pending.instructorOnly ?
+        "Account setup changed. Start a fresh instructor request." :
+        "Account setup changed. Start a fresh professor email request.");
+      return;
+    }
     if (pending.smsOrigin) {
       const messagesOrigin = Boolean(pending.smsOrigin.messagesOrigin);
       const active = () => pending.ticket === chatTicket && pendingProfessorCourse === pending;
@@ -9013,7 +9021,9 @@ async function sendChat(event) {
   const modelGeneration = modelTicket;
   const selected = activeAttachment ? {...activeAttachment} : null;
   if (selected && !planningDraft && !browserRequest && !listRequest && size > 512) { addNote("Questions about the selected text are limited to 512 UTF-8 bytes."); return; }
-  const current = () => ticket === chatTicket && modelGeneration === modelTicket;
+  const setupGeneration = accountSetupGeneration;
+  const ownsTurn = () => ticket === chatTicket && modelGeneration === modelTicket;
+  const current = () => ownsTurn() && (!reviewPlanRequest || setupGeneration === accountSetupGeneration);
   chatBusy = true;
   updateCompanionControls();
   addEntry("chat-user", "You", text, "");
@@ -9052,10 +9062,9 @@ async function sendChat(event) {
       return;
     }
     if (reviewPlanRequest) {
-      const setupGeneration = accountSetupGeneration;
       const reminderRevision = briefingRequest ? retireCanvasBriefingReminders() : null;
       const plan = await request({cmd:briefingRequest ? "local-day-briefing" : nextReviewedStep || nextCommitmentRequest ? "reviewed-day-briefing" : "reviewed-day-plan"});
-      if (!current() || (briefingRequest && setupGeneration !== accountSetupGeneration)) return;
+      if (!current()) return;
       if (!validReviewedDayPlan(plan) || (briefingRequest && !readOnlyBriefing(plan)) ||
           (nextCommitmentRequest && (!Array.isArray(plan.effects) || plan.effects.length))) {
         addNote("A current reviewed plan was not available. Nothing was scheduled or executed.");
@@ -9098,15 +9107,10 @@ async function sendChat(event) {
         const choose = document.createElement("button");
         choose.type = "button";
         choose.textContent = "Choose a saved Canvas assignment";
-        const setupGeneration = accountSetupGeneration;
         choose.addEventListener("click", async () => {
           if (!current() || chatBusy || choose.disabled || startBusy || obligationBusy || attachmentBusy ||
               asrBusy || microphone?.active) return;
           choose.disabled = true;
-          if (setupGeneration !== accountSetupGeneration) {
-            addNote("Ask for a fresh day plan before choosing a saved Canvas assignment.");
-            return;
-          }
           await showSavedCanvasAssignments();
         });
         item.append(choose);
@@ -9277,7 +9281,7 @@ async function sendChat(event) {
   } catch (_) {
     if (current()) addNote(planningDraft ? "The review receipt could not be read. It may already have saved; say ‘show reviewed planning’ to inspect before retrying. No automatic retry was made." : "The response could not be read. No substitute answer was written.");
   } finally {
-    if (current()) { chatBusy = false; updateCompanionControls(); }
+    if (ownsTurn()) { chatBusy = false; updateCompanionControls(); }
   }
 }
 
@@ -11400,7 +11404,8 @@ function matchedReviewedPlanningDateScope(data,selectedDate) {
 }
 
 async function planWithFocusBreak(after,minutes,selectedDate=null,isOpen=()=>true,transition=null) {
-  const ticket = chatTicket;
+  const ticket = chatTicket, setupGeneration = accountSetupGeneration;
+  const current = () => ticket === chatTicket && setupGeneration === accountSetupGeneration;
   chatBusy = true;
   updateCompanionControls();
   try {
@@ -11408,7 +11413,7 @@ async function planWithFocusBreak(after,minutes,selectedDate=null,isOpen=()=>tru
     const command={cmd:route,...(selectedDate || {}),after,minutes};
     if (transition!==null) { command.cmd+="-with-transition"; command.transition=transition; }
     const plan = await request(command);
-    if (ticket !== chatTicket || !isOpen()) return;
+    if (!current() || !isOpen()) return;
     const data = plan?.data, proposal = data?.proposal;
     const refuse = () => addNote("The one-time break proposal could not be confirmed.");
     if (!validReviewedDayPlan(plan) || !Array.isArray(plan.effects) || plan.effects.length ||
@@ -11533,19 +11538,20 @@ async function planWithFocusBreak(after,minutes,selectedDate=null,isOpen=()=>tru
     }
     appendEvidence(item,data,"Plan inputs & evidence");
   } catch {
-    if (ticket === chatTicket && isOpen()) addNote("The one-time break proposal was unavailable.");
+    if (current() && isOpen()) addNote("The one-time break proposal was unavailable.");
   } finally {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }
 }
 
 async function planWithFixedTransition(minutes) {
-  const ticket = chatTicket;
+  const ticket = chatTicket, setupGeneration = accountSetupGeneration;
+  const current = () => ticket === chatTicket && setupGeneration === accountSetupGeneration;
   chatBusy = true;
   updateCompanionControls();
   try {
     const plan = await request({cmd:"reviewed-day-fixed-buffer",minutes});
-    if (ticket !== chatTicket) return;
+    if (!current()) return;
     const data = plan?.data;
     if (validReviewedDayPlan(plan) && data?.coverage === "no reviewed rows selected") {
       addNote(reviewedPlanReply(plan));
@@ -11562,7 +11568,7 @@ async function planWithFixedTransition(minutes) {
       "For this proposal only. No preference was saved and no calendar event was changed.");
     appendEvidence(item,data,"Plan inputs & evidence");
   } catch {
-    if (ticket === chatTicket) addNote("The transition-time proposal was unavailable.");
+    if (current()) addNote("The transition-time proposal was unavailable.");
   } finally {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }
