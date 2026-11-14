@@ -540,6 +540,39 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises((RuntimeFault, ValueError)):
             inspect_release(release, '0' * 64)
 
+    def test_canvas_catalog_changes_only_its_own_payload_module(self):
+        from imperium.canvas_connection_setup import CanvasPublicClient
+
+        client = CanvasPublicClient(
+            ORIGIN, '1234', 'https://publisher.example.test/canvas',
+            ('url:GET|/api/v1/courses',))
+        catalog = json.dumps({
+            'profile': 'canvas-institution-catalog-v1',
+            'institutions': [{
+                'key': 'pilot-school', 'label': 'Pilot School',
+                'publisher': {'origin': client.origin, 'client_id': client.client_id,
+                              'callback': client.callback, 'scopes': list(client.scopes)},
+            }],
+        }).encode()
+
+        default = self.build()
+        direct = source_release.build_source_release(
+            self.root / 'direct', self.config, ORIGIN, self.key, canvas_client=client)
+        selected = source_release.build_source_release(
+            self.root / 'catalog', self.config, ORIGIN, self.key, canvas_catalog=catalog)
+
+        module = 'imperium/canvas_institution_catalog.py'
+        catalog_file = 'bundle/canvas-institution-catalog.json'
+        self.assertEqual(default['payload_sha256'], direct['payload_sha256'])
+        self.assertNotIn(module, default['payload_sha256'])
+        self.assertNotIn(catalog_file, default['files_sha256'])
+        self.assertNotIn(catalog_file, direct['files_sha256'])
+        self.assertEqual(selected['files_sha256'][catalog_file], hashlib.sha256(catalog).hexdigest())
+        self.assertNotIn('bundle/canvas-public-client.json', selected['files_sha256'])
+        expected = dict(default['payload_sha256'])
+        expected[module] = hashlib.sha256((BASE / module).read_bytes()).hexdigest()
+        self.assertEqual(selected['payload_sha256'], expected)
+
     def test_combined_pilot_preflight_binds_canvas_school_and_reports_discord_configuration(self):
         import plistlib
         import sys
