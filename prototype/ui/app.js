@@ -9289,51 +9289,68 @@ async function sendChat(event) {
       return;
     }
     if (browserRequest) {
-      const prepared = await request({cmd: "browser-prepare", text});
-      if (!current()) return;
-      if (prepared.status === "extension-limit") {
-        addNote("This session reached its browser-request limit. Restart VANCE to continue; no request was sent.");
+      let launchAttempted = false;
+      try {
+        const prepared = await request({cmd: "browser-prepare", text});
+        if (!current()) return;
+        if (prepared?.status === "extension-limit") {
+          addNote("This session reached its browser-request limit. Restart VANCE to continue; no request was sent.");
+          return;
+        }
+        if (prepared?.status !== "prepared" || prepared.intent !== "browser.doordash-home" ||
+            prepared.application !== "Google Chrome" || prepared.url !== "https://www.doordash.com/" || !contactUUID(prepared.id)) {
+          addNote("Browser request was not prepared. No launch was confirmed.");
+          return;
+        }
+        const matchesOperation = result => result?.id === prepared.id &&
+          result.intent === prepared.intent && result.application === prepared.application && result.url === prepared.url;
+        launchAttempted = true;
+        let result = await request({cmd: "browser-launch", id: prepared.id});
+        if (!current()) return;
+        for (let poll=0; poll<20 && matchesOperation(result) &&
+            ["extension-queued","extension-dispatched"].includes(result.status); poll++) {
+          await new Promise(resolve=>setTimeout(resolve,250));
+          if (!current()) return;
+          result = await request({cmd:"browser-operation",id:prepared.id});
+          if (!current()) return;
+        }
+        if (matchesOperation(result) && ["extension-queued","extension-dispatched"].includes(result.status)) {
+          result = await request({cmd:"browser-cancel",id:prepared.id});
+          if (!current()) return;
+        }
+        if (!matchesOperation(result) || typeof result.status !== "string") {
+          addNote("The browser outcome could not be confirmed. Check Chrome before trying again.");
+          return;
+        }
+        const states = {
+          "extension-reported-opened": "The Chrome extension reports that it opened a tab for DoorDash. The loaded page and sign-in have not been independently verified.",
+          "extension-reported-failed": "The Chrome extension reported a tab-opening error. I have not retried.",
+          "extension-unavailable": "The paired Chrome extension is unavailable. No command was queued and I have not used a different launcher.",
+          "extension-limit": "This session reached its browser-request limit. Restart VANCE to continue; no request was sent.",
+          "extension-queued": "The request is still queued for the paired Chrome extension. A tab opening has not been confirmed.",
+          "extension-dispatched": "The request was sent to the Chrome extension; its tab result is still pending. I have not retried.",
+          "extension-unknown": "The browser outcome is unknown. A tab may have opened; I have not retried.",
+          "launch-requested": "I requested Google Chrome to open DoorDash’s public homepage. I have not verified the loaded page or inspected your sign-in.",
+          "launch-unavailable": "The Chrome launch was unavailable or reported an error. The page outcome is unverified; I have not retried.",
+          "launch-uncertain": "The Chrome launch outcome is uncertain. It may already have opened the page; I have not retried.",
+          "launch-pending": "This browser operation is already in progress. It has not been sent a second time.",
+          "not-sent": "The browser request was not sent and will not dispatch later."
+        };
+        const item = addEntry("chat-model", "VANCE", Object.hasOwn(states, result.status) ? states[result.status] :
+          "The browser outcome could not be confirmed. Check Chrome before trying again.", "Public navigation · No account read, order or payment");
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "Operation evidence";
+        const evidence = document.createElement("pre");
+        evidence.textContent = JSON.stringify(result, null, 2);
+        details.append(summary, evidence);
+        item.append(details);
         return;
+      } catch {
+        if (current()) addNote(launchAttempted
+          ? "The browser outcome could not be confirmed. Check Chrome before trying again."
+          : "The browser request could not be prepared. No Chrome launch was requested.");
       }
-      if (prepared.status !== "prepared" || prepared.intent !== "browser.doordash-home" ||
-          prepared.application !== "Google Chrome" || prepared.url !== "https://www.doordash.com/" || typeof prepared.id !== "string") {
-        addNote("Browser request was not prepared. No launch was confirmed.");
-        return;
-      }
-      let result = await request({cmd: "browser-launch", id: prepared.id});
-      if (!current()) return;
-      for (let poll=0; poll<20 && ["extension-queued","extension-dispatched"].includes(result.status); poll++) {
-        await new Promise(resolve=>setTimeout(resolve,250));
-        if (!current()) return;
-        result = await request({cmd:"browser-operation",id:prepared.id});
-        if (!current()) return;
-      }
-      if (["extension-queued","extension-dispatched"].includes(result.status)) {
-        result = await request({cmd:"browser-cancel",id:prepared.id});
-        if (!current()) return;
-      }
-      const states = {
-        "extension-reported-opened": "The Chrome extension reports that it opened a tab for DoorDash. The loaded page and sign-in have not been independently verified.",
-        "extension-reported-failed": "The Chrome extension reported a tab-opening error. I have not retried.",
-        "extension-unavailable": "The paired Chrome extension is unavailable. No command was queued and I have not used a different launcher.",
-        "extension-limit": "This session reached its browser-request limit. Restart VANCE to continue; no request was sent.",
-        "extension-queued": "The request is still queued for the paired Chrome extension. A tab opening has not been confirmed.",
-        "extension-dispatched": "The request was sent to the Chrome extension; its tab result is still pending. I have not retried.",
-        "extension-unknown": "The browser outcome is unknown. A tab may have opened; I have not retried.",
-        "launch-requested": "I requested Google Chrome to open DoorDash’s public homepage. I have not verified the loaded page or inspected your sign-in.",
-        "launch-unavailable": "The Chrome launch was unavailable or reported an error. The page outcome is unverified; I have not retried.",
-        "launch-uncertain": "The Chrome launch outcome is uncertain. It may already have opened the page; I have not retried.",
-        "launch-pending": "This browser operation is already in progress. It has not been sent a second time.",
-        "not-sent": "The browser request was not sent and will not dispatch later."
-      };
-      const item = addEntry("chat-model", "VANCE", states[result.status] || "Browser outcome unavailable. No automatic retry was made.", "Public navigation · No account read, order or payment");
-      const details = document.createElement("details");
-      const summary = document.createElement("summary");
-      summary.textContent = "Operation evidence";
-      const evidence = document.createElement("pre");
-      evidence.textContent = JSON.stringify(result, null, 2);
-      details.append(summary, evidence);
-      item.append(details);
       return;
     }
     if (planningDraft && !sittingRequest) {
