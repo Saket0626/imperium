@@ -5028,10 +5028,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if ([op isEqual:@"workspace-begin"]) {
             if (![self openGmailAuthorization:[NSURL URLWithString:result[@"authorization_url"]]]) {
                 self.workspaceGeneration = result[@"generation"];
+                self.workspaceAction = @"browser-open-failed";
                 [self sendCanvas:@"workspace-disconnect" fields:@{@"generation":self.workspaceGeneration, @"human_confirmed":@YES}];
                 return;
             }
             [self settleIndependentAccountStatus:@"" result:@{@"phase":@"awaiting-consent"}];
+        } else if ([self.workspaceAction isEqual:@"browser-open-failed"]) {
+            [self settleIndependentAccountStatus:@"" result:@{@"phase":@"browser-unavailable"}];
         } else [self settleIndependentAccountStatus:@"Google Workspace disconnected locally."
                                               result:@{@"phase":@"disconnected"}];
         return;

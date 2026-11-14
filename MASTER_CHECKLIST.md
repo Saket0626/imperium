@@ -1603,3 +1603,7 @@ Both Python runtimes passed 2,577 full tests on 487 stable inputs before the thr
 ### Discord browser-open recovery
 
 The compiled native bridge reproduced an authorization attempt left pending after macOS refused to open Discord sign-in. It now asks the controller to cancel that attempt before reporting the failure. The compiled probe verifies that a fresh attempt can open afterward. Each runtime passed 55 compiled connector scenarios, 119 guarded connector and renderer cases, and 56 guarded native build and startup cases. The native checks used a disposable test-only candidate with the updated shell hash. Live Discord consent and signed app acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Workspace browser-open recovery
+
+The compiled native probe confirmed that browser refusal disconnects the exact pending generation. Setup previously displayed an ordinary disconnect. It now identifies the failed browser launch and offers Connect again. The joined renderer check confirms that Gmail and Calendar previews stay gated, and the native check confirms the retry uses the retired generation’s successor. Each runtime passed 56 compiled scenarios and 132 guarded connector and renderer tests on 487 stable inputs. Live provider consent and signed app acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.

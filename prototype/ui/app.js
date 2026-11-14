@@ -1460,11 +1460,12 @@ if (canSetUpWorkspace) {
           if (missing.length) feedback.textContent += " · Access not granted: " +
             missing.map(purpose => labels.get(purpose)).join(", ");
         }
-      } else if (["disconnected", "expired", "consent-declined"].includes(result?.phase)) {
+      } else if (["disconnected", "expired", "consent-declined", "browser-unavailable"].includes(result?.phase)) {
         awaitingReturn = false;
         pendingSetupRefresh = null;
         reviewedGrants = {generation, purposes: []};
         const recovery = {
+          "browser-unavailable": "Could not open Google sign-in. Choose Connect Google Workspace to try again.",
           disconnected: returnedFromConsent ?
             "Google sign-in did not complete. Choose Connect Google Workspace to try again." :
             "Google Workspace is disconnected.",
