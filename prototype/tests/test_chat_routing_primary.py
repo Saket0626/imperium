@@ -24,6 +24,99 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr);self.assertTrue(result.stdout)
         return json.loads(result.stdout)
 
+    def test_typed_professor_lookup_discards_course_or_syllabus_from_old_setup(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ const origin="https://school.example.test";
+ for (const boundary of ["courses","choice","syllabus","recipient","draft","draft-result","refresh"]) {
+   const calls=[], pending=deferred(), started=deferred();
+   const syllabus={profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[],
+     draft_ticket:"d".repeat(32),resource_sha256:"a".repeat(64),omitted_contacts:0,student_sections:["3"],
+     teachers:[{name:"Synthetic instructor",section_id:"3",address:"teacher@example.test"}]};
+   let defer=boundary==="courses";
+   const course=q=>({profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+     coverage_complete:false,matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]});
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(defer && (q.course_clue || q.syllabus_course_id || q.message_body || q.refresh_professor_ticket)) {defer=false;started.resolve(q);return pending.promise;}
+     return q.course_clue ? course(q) : syllabus;
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const choose=()=>walk(transcript).findLast(n=>n._text==="ACCT · Accounting" && n.listeners.click);
+   const say=()=>{p.get("chat-text").value="Draft an email to my ACCT professor about Office hours.";
+     return p.run("sendChat({preventDefault(){}})");};
+   const change=async()=>{
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   };
+   let work=say();
+   if(boundary!=="courses"){
+     await work;
+     if(boundary==="choice"){
+       await change();
+       await choose().listeners.click();
+     }else if(boundary==="syllabus"){
+       defer=true;
+       work=choose().listeners.click();
+     }else{
+       await choose().listeners.click();
+       const button=prefix=>walk(transcript).findLast(n=>n._text.startsWith(prefix) && n.listeners.click);
+       const recipient=button("Draft to Synthetic instructor");
+       if(boundary==="recipient"){
+         await change();
+         await recipient.listeners.click();
+       }else{
+         await recipient.listeners.click();
+         const field=walk(transcript).find(n=>n.maxLength===512);
+         field.value="Please meet Thursday.";
+         if(boundary==="draft"){
+           await change();
+           await button("Review local draft").listeners.click();
+         }else{
+           defer=true;
+           if(boundary==="refresh"){
+             p.get("chat-text").value="Refresh Canvas instructor records";
+             work=p.run("sendChat({preventDefault(){}})");
+           }else work=button("Review local draft").listeners.click();
+         }
+       }
+     }
+   }
+   if(["courses","syllabus","draft-result","refresh"].includes(boundary)){
+     const q=await started.promise;
+     await change();
+     pending.resolve(q.message_body ? {profile:"canvas-local-professor-draft-v1",to:"teacher@example.test",
+       course_id:"82",body:q.message_body,subject:q.message_subject} :
+       q.refresh_professor_ticket ? {...syllabus,draft_ticket:"e".repeat(32)} :
+       q.course_clue ? course(q) : syllabus);
+     await work;
+   }
+   const stale=transcript.textContent;
+   const requests=calls.filter(q=>q.syllabus_course_id).length;
+   await say();
+   await choose().listeners.click();
+   rows.push({boundary,stale,requests,fresh:transcript.textContent,busy:p.run("chatBusy"),
+     writes:calls.filter(q=>q.message_body).length});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(boundary=row['boundary']):
+                if row['boundary'] in ('courses', 'choice', 'syllabus'):
+                    self.assertNotIn('Synthetic instructor', row['stale'])
+                if row['boundary'] == 'courses':
+                    self.assertNotIn('ACCT · Accounting', row['stale'])
+                if row['boundary'] == 'recipient':
+                    self.assertNotIn('Email draft', row['stale'])
+                if row['boundary'] in ('draft', 'draft-result', 'refresh'):
+                    self.assertIn('Reuse wording in a new local draft', row['stale'])
+                    self.assertNotIn('Local email draft', row['stale'])
+                self.assertEqual(row['requests'], int(row['boundary'] in ('syllabus', 'recipient', 'draft', 'draft-result', 'refresh')))
+                self.assertEqual(row['writes'], int(row['boundary'] == 'draft-result'))
+                self.assertIn('Synthetic instructor', row['fresh'])
+                self.assertFalse(row['busy'])
+
     def test_canvas_course_discovery_explains_one_page_coverage(self):
         row = self.run_script(r"""
  const calls=[];
@@ -2903,6 +2996,103 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row['after'], 1)
         self.assertFalse(row['busy'])
         self.assertEqual(row['calls'], ['model-status'] + ['local-day-briefing'] * 4)
+
+    def test_dated_plan_and_two_day_preview_discard_old_setup_results(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const two of [false,true]){
+   const p=await boot(), pending=deferred(), started=deferred();
+   const day="2030-12-03", zone="UTC";
+   const stamp=(d)=>d+"T00:00:00Z";
+   const scope=(d,end)=>({day:d,zone,day_start:stamp(d),start:stamp(d),end:stamp(end),today_remaining:false});
+   const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"No plan",
+     effects:[],data:{effects:[],coverage:"no reviewed rows selected",selected_day:scope(day,"2030-12-04")}};
+   if(two) plan.data.following_day=scope("2030-12-04","2030-12-05");
+   const cmd=two?"reviewed-plan-two-dates":"reviewed-plan-on-date";
+   p.handlers[cmd]=()=>{started.resolve();return pending.promise;};
+   const run=()=>p.run(two ? 'previewTwoDates({day:"2030-12-03",zone:"UTC"},()=>true)' :
+     'planOnReviewedDate("2030-12-03","UTC")');
+   const work=run();
+   await started.promise;
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+   pending.resolve(plan);
+   await work;
+   const transcript=p.get("chat-transcript"), stale=transcript.textContent;
+   p.handlers[cmd]=()=>plan;
+   await run();
+   rows.push({two,stale,fresh:transcript.textContent,busy:p.run("chatBusy"),reads:p.calls.filter(q=>q.cmd===cmd).length});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(two_dates=row['two']):
+                self.assertEqual(row['stale'], '')
+                self.assertIn('There are no current reviewed items', row['fresh'])
+                self.assertFalse(row['busy'])
+                self.assertEqual(row['reads'], 2)
+
+    def test_deadline_window_retires_pending_result_on_setup_change(self):
+        result = self.run_script(r"""
+ const p=await boot();
+ const pending=deferred(), started=deferred();
+ const answer={status:"rejected",reason:"agent-context-too-large"};
+ const say=()=>{p.get("chat-text").value="Show reviewed deadlines for the next seven days in UTC.";
+   return p.run("sendChat({preventDefault(){}})");};
+ const text=()=>p.get("chat-transcript").textContent;
+ p.handlers["reviewed-deadlines-next-seven"]=()=>{started.resolve();return pending.promise;};
+ const work=say();
+ await started.promise;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ pending.resolve(answer);
+ await work;
+ const stale=text();
+ p.handlers["reviewed-deadlines-next-seven"]=()=>answer;
+ await say();
+ process.stdout.write(JSON.stringify({stale,fresh:text(),busy:p.run("chatBusy"),
+   reads:p.calls.filter(q=>q.cmd==="reviewed-deadlines-next-seven").length}));
+""")
+        self.assertNotIn('exceeds this view’s size limit', result['stale'])
+        self.assertIn('exceeds this view’s size limit', result['fresh'])
+        self.assertFalse(result['busy'])
+        self.assertEqual(result['reads'], 2)
+
+    def test_reviewed_week_retires_pending_reads_and_old_controls_after_setup(self):
+        result = self.run_script(r"""
+ const p=await boot();
+ const pending=deferred(), started=deferred();
+ const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+ const cards=()=>transcript.children.filter(n=>n.textContent.startsWith("Reviewed week"));
+ const reads=()=>p.calls.filter(q=>q.cmd==="reviewed-plan-on-date").length;
+ const say=()=>{p.get("chat-text").value="Show my reviewed week in UTC";return p.run("sendChat({preventDefault(){}})");};
+ const change=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ };
+ p.handlers["reviewed-plan-on-date"]=()=>({});
+ await say();
+ const actions=walk(cards()[0]).filter(n=>n.listeners.click);
+ await change();
+ for(const button of actions)await button.listeners.click();
+ const oldReads=reads();
+ const oldCalls=p.calls.length;
+ p.handlers["reviewed-plan-on-date"]=()=>{started.resolve();return pending.promise;};
+ const fetching=say();
+ await started.promise;
+ await change();
+ pending.resolve({});
+ await fetching;
+ const retired={cards:cards().length,reads:reads(),busy:p.run("chatBusy")};
+ p.handlers["reviewed-plan-on-date"]=()=>({});
+ await say();
+ process.stdout.write(JSON.stringify({oldReads,oldCalls,retired,cards:cards().length,reads:reads()}));
+""")
+        self.assertEqual(result, {
+            'oldReads': 7, 'oldCalls': 8,
+            'retired': {'cards': 1, 'reads': 8, 'busy': False},
+            'cards': 2, 'reads': 15,
+        })
 
     def test_planning_source_coverage_retires_pending_result_on_setup_change(self):
         row = self.run_script(r"""

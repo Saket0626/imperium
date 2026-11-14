@@ -4456,7 +4456,14 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         draftView.retire();
         pendingProfessorWording = null;
         retireProfessorLookup();
-        await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin, null, outcomeOnly);
+        if (smsOrigin?.messagesOrigin) {
+          await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin, null, outcomeOnly);
+        } else {
+          addNote(outcomeOnly ? "Account setup changed. Check Sent or reselect the original recipient." :
+            "Account setup changed. Choose the course and instructor again before reviewing your wording.");
+          recover(question,ticket,subjectField.value,field.value,
+            {outcomeOnly,outcomeRecipient:teacher.address,partial:!outcomeOnly});
+        }
         return true;
       };
       const reviewDraft = async () => {
@@ -4495,7 +4502,12 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           (!isCarrierProfessorOrigin(smsOrigin) || consentRevision === smsConsentRevision);
         const retireLateLocalDraft = async (claimReleased = false) => {
           if (!reviewCurrent()) return;
-          if (!claimReleased) await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin);
+          if (smsOrigin?.messagesOrigin) {
+            if (!claimReleased) await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin);
+          } else {
+            addNote("Account setup changed. Choose the course and instructor again before reviewing your wording.");
+            recover(question,ticket,subject,body);
+          }
         };
         const staleLocalDraft = () => draftOnly && lookup?.setupChanged?.();
         const canRecover = async () => {
@@ -4998,7 +5010,12 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           const retireStaleRefresh = async () => {
             if (!staleRefresh()) return false;
             retireProfessorLookup();
-            await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin);
+            if (smsOrigin?.messagesOrigin) {
+              await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin);
+            } else {
+              addNote("Account setup changed. Choose the course and instructor again before reviewing your wording.");
+              recover(question,nextTicket,subject,body,{partial:true});
+            }
             return true;
           };
           refreshedLookup.releaseStaleLookup = retireStaleRefresh;
@@ -5161,8 +5178,9 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         useDeadline.type = "button";
         useDeadline.textContent = "Add reviewed assignment deadline";
         const currentDeadline = () => currentLookup() && pendingProfessorWording === draftView && !review.disabled;
-        draftView.addAssignmentDeadline = () => {
+        draftView.addAssignmentDeadline = async () => {
           if (!currentDeadline() || chatBusy) return;
+          if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
           const age = Date.now() - deadline.observed;
           if (age < 0 || age > 5 * 60 * 1000) {
             addNote("Read the assignment planning details again before adding the deadline.");
@@ -6028,12 +6046,17 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
   const setupGeneration = accountSetupGeneration;
   const lookup={ticket,controls:new Set(),course:[],instructor:[],assignment:[],assignmentLookup,navigationOnly,instructorOnly,smsOrigin,outcomeOnly,busy:true};
   pendingProfessorLookup=lookup;
-  const setupChanged = () => smsOrigin?.messagesOrigin && setupGeneration !== accountSetupGeneration;
+  const setupChanged = () => (!smsOrigin || smsOrigin.messagesOrigin) &&
+    setupGeneration !== accountSetupGeneration;
   const current=()=>ticket===chatTicket && (!smsOrigin || pendingProfessorLookup===lookup) && !setupChanged();
   const releaseStaleLookup = async () => {
     if (setupChanged() && ticket === chatTicket && pendingProfessorLookup === lookup) {
       retireProfessorLookup();
-      await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin, null, outcomeOnly);
+      if (smsOrigin?.messagesOrigin) {
+        await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin, null, outcomeOnly);
+      } else {
+        reportSourceGap("Account setup changed. Start a fresh Canvas lookup.");
+      }
     }
   };
   lookup.releaseStaleLookup = releaseStaleLookup;
@@ -6123,7 +6146,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
         try {
           if (navigationOnly) {
             const receipt = await bridge.postMessage({course_navigation_ticket:result.course_navigation_ticket,course_id:row.course_id});
-            if (ticket !== chatTicket) return;
+            if (!current()) return;
             const url = result.origin + "/courses/" + row.course_id;
             if (receipt?.profile === "canvas-course-navigation-v1" && receipt.origin === result.origin &&
                 receipt.course_id === row.course_id && receipt.url === url && receipt.status === "launch-requested") {
@@ -6136,7 +6159,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
             if (assignmentSearch) request.assignment_search = assignmentSearch;
             if (agenda) request.deadline_window = agenda;
             const listing = await bridge.postMessage(request);
-            if (ticket === chatTicket) showCanvasAssignmentChoices(listing, row.course_id, result.origin,
+            if (current()) showCanvasAssignmentChoices(listing, row.course_id, result.origin,
               ticket, bridge, assignmentSearch, agenda);
             return;
           }
@@ -8335,7 +8358,7 @@ async function sendChat(event) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     const draft = pendingProfessorWording;
-    if (draft?.ticket === chatTicket && draft.addAssignmentDeadline) draft.addAssignmentDeadline();
+    if (draft?.ticket === chatTicket && draft.addAssignmentDeadline) await draft.addAssignmentDeadline();
     else addNote("Open a professor draft from the assignment after reviewing its planning details.");
     return;
   }
@@ -11029,12 +11052,12 @@ function validFreeTimeChoice(start, end) {
   return clock.test(start) && (clock.test(end) || end === "24:00") && start < end;
 }
 
-function offerDayFreeTime(item, day, zone, ticket) {
+function offerDayFreeTime(item, day, zone, current) {
   const open = document.createElement("button");
   open.type = "button";
   open.textContent = "Keep time free in this preview";
   open.addEventListener("click", () => {
-    if (ticket !== chatTicket || chatBusy || open.disabled) return;
+    if (!current() || chatBusy || open.disabled) return;
     open.disabled = true;
     const form = document.createElement("form");
     const fields = ["From","Until"].map(title => {
@@ -11058,13 +11081,13 @@ function offerDayFreeTime(item, day, zone, ticket) {
     close.addEventListener("click", () => {
       closed = true;
       form.remove();
-      if (ticket === chatTicket) { open.disabled = false; open.focus?.(); }
+      if (current()) { open.disabled = false; open.focus?.(); }
     });
     const status = document.createElement("p");
     status.setAttribute("role","status");
     form.addEventListener("submit",async event => {
       event.preventDefault();
-      if (closed || ticket !== chatTicket || chatBusy || startBusy || obligationBusy ||
+      if (closed || !current() || chatBusy || startBusy || obligationBusy ||
           attachmentBusy || asrBusy || microphone?.active || submit.disabled) return;
       const [start_local,end_local] = fields.map(input => input.value);
       if (!validFreeTimeChoice(start_local,end_local)) {
@@ -11073,8 +11096,8 @@ function offerDayFreeTime(item, day, zone, ticket) {
       }
       submit.disabled = true;
       status.textContent = "";
-      try { await planOnReviewedDate(day,zone,{freeTime:{start_local,end_local},isOpen:() => !closed}); }
-      finally { if (!closed && ticket === chatTicket) submit.disabled = false; }
+      try { await planOnReviewedDate(day,zone,{freeTime:{start_local,end_local},isOpen:() => !closed && current()}); }
+      finally { if (!closed && current()) submit.disabled = false; }
     });
     form.append(submit,close,status);
     item.append(form);
@@ -11147,7 +11170,8 @@ function transitionCarry(proposal,start,end,minutes) {
 }
 
 async function planOnReviewedDate(day, zone, {minutes = null, freeTime = null, onlyGaps = false, isOpen = () => true} = {}) {
-  const ticket = chatTicket;
+  const ticket = chatTicket, setupGeneration = accountSetupGeneration;
+  const current = () => ticket === chatTicket && setupGeneration === accountSetupGeneration && isOpen();
   if (minutes===null && !freeTime && !onlyGaps) activeDatedPlanComparison=null;
   chatBusy = true;
   updateCompanionControls();
@@ -11159,7 +11183,7 @@ async function planOnReviewedDate(day, zone, {minutes = null, freeTime = null, o
     if (minutes !== null) requestBody = {...requestBody,cmd:"reviewed-plan-on-date-buffer",minutes};
     if (freeTime) requestBody = {...requestBody,cmd:"reviewed-plan-on-date-free",...freeTime};
     const plan = await request(requestBody);
-    if (ticket !== chatTicket || !isOpen()) return;
+    if (!current()) return;
     const data = plan?.data;
     const window = data?.selected_day;
     const from = Date.parse(window?.start), until = Date.parse(window?.end), midnight = Date.parse(window?.day_start);
@@ -11198,7 +11222,6 @@ async function planOnReviewedDate(day, zone, {minutes = null, freeTime = null, o
       const review = addEntry("chat-assistant", "Planning gaps · " + day,
         body + (gaps.length > 8 ? "\n\n" + (gaps.length-8) + " more in the planning evidence." : ""), scope);
       appendEvidence(review,data,"Plan inputs & evidence");
-      const current=()=>ticket===chatTicket && isOpen();
       offerReviewedPlanningInputs(review,current,ticket);
       offerNextDateAlternatives(review,data,{day,zone},current);
       offerTwoDatePreview(review,{day,zone},current);
@@ -11222,8 +11245,7 @@ async function planOnReviewedDate(day, zone, {minutes = null, freeTime = null, o
           (conflicts.length === 1 ? " fixed commitment still overlaps." : " fixed commitments still overlap.") : "");
       item.append(status);
     } else if (minutes === null) {
-      offerDayFreeTime(item,day,zone,ticket);
-      const current = () => ticket === chatTicket && isOpen();
+      offerDayFreeTime(item,day,zone,current);
       offerFocusBreak(item,current,{day,zone});
       offerDatedWorkEstimates(item,data,current,{day,zone});
       offerDatedPlanComparison(item,plan,{day,zone},current);
@@ -11244,7 +11266,7 @@ async function planOnReviewedDate(day, zone, {minutes = null, freeTime = null, o
       const standard = document.createElement("button");
       standard.type = "button";
       standard.textContent = "Preview without transition time";
-      localSourceAction(standard, () => planOnReviewedDate(day,zone), () => ticket === chatTicket);
+      localSourceAction(standard, () => planOnReviewedDate(day,zone,{isOpen:current}), current);
       if (carry) {
         const prior = document.createElement("p");
         prior.textContent = "Transition time from an earlier reviewed commitment continues until " +
@@ -11266,13 +11288,13 @@ async function planOnReviewedDate(day, zone, {minutes = null, freeTime = null, o
       const gaps = document.createElement("button");
       gaps.type = "button";
       gaps.textContent = "Explain planning gaps for this date";
-      localSourceAction(gaps, () => planOnReviewedDate(day,zone,{minutes,freeTime,onlyGaps:true}),
-        () => ticket === chatTicket);
+      localSourceAction(gaps, () => planOnReviewedDate(day,zone,{minutes,freeTime,onlyGaps:true,isOpen:current}),
+        current);
       item.append(notice,gaps);
     }
     appendEvidence(item,data,"Plan inputs & evidence");
   } catch {
-    if (ticket === chatTicket && isOpen()) refuse();
+    if (current()) refuse();
   } finally {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }
@@ -11991,7 +12013,9 @@ function reviewedWeekIntent(text) {
 
 async function showReviewedWeek(first, previous=null, briefing=false, smsOrigin=null) {
   const ticket=chatTicket,generation=modelTicket;
-  const current=()=>ticket===chatTicket && generation===modelTicket && (!smsOrigin || smsOrigin.current());
+  const setupGeneration = accountSetupGeneration;
+  const current=()=>ticket===chatTicket && generation===modelTicket &&
+    setupGeneration===accountSetupGeneration && (!smsOrigin || smsOrigin.current());
   const start=Date.parse(first.day+"T00:00:00Z");
   const dates=Array.from({length:7},(_,index)=>({
     day:new Date(start+index*86400000).toISOString().slice(0,10),zone:first.zone
@@ -13746,7 +13770,9 @@ function showReviewedDeadlineConflicts(item,claims,current,ticket) {
 }
 
 async function previewReviewedDeadlineDate(date,current,{week=false,pastWeek=false,previous=null,expanded=false,smsOrigin=null}={}) {
-  const ticket=chatTicket, active=()=>ticket===chatTicket && current();
+  const ticket=chatTicket, setupGeneration=accountSetupGeneration;
+  const sameView=()=>ticket===chatTicket && setupGeneration===accountSetupGeneration;
+  const active=()=>sameView() && current();
   const refuse=()=>addNote(week ?
     "I couldn’t confirm this seven-day deadline window. Start a new seven-day view if the local date changed." :
     "I couldn’t confirm the reviewed deadlines for that date. Choose a date within seven days of today.");
@@ -13766,7 +13792,7 @@ async function previewReviewedDeadlineDate(date,current,{week=false,pastWeek=fal
       const card=addEntry("chat-assistant","Reviewed deadlines",
         "The complete list exceeds this view’s size limit. "+(week ? "Check one date at a time." : "Choose another date."),
         date.zone+" · Local review");
-      offerReviewedDatePicker(card,()=>ticket===chatTicket,{label:"Check a different deadline date",
+      offerReviewedDatePicker(card,sameView,{label:"Check a different deadline date",
         initialDate:date,dateLabelText:"Deadline date",preview:(chosen,stillOpen)=>previewReviewedDeadlineDate(chosen,stillOpen)});
       return;
     }
@@ -13810,7 +13836,7 @@ async function previewReviewedDeadlineDate(date,current,{week=false,pastWeek=fal
       coverage+(pastWeek ? " This covers the seven dates before today." : historical ? " This is a past date." : "")+
         (historical ? " Open and blocked reviews are included." : "")+" This view does not check other sources.",date.zone+
         (scope.todayRemaining ? (week ? " · Starts with the rest of today" : " · Rest of the selected date") : "")+" · Local review");
-    const published=()=>ticket===chatTicket && (!smsOrigin || (active() && item.isConnected));
+    const published=()=>sameView() && (!smsOrigin || (active() && item.isConnected));
     if (smsOrigin) {
       trackSMSReceiptEntry(item, smsOrigin);
       if (smsOrigin.reply) {
@@ -13873,7 +13899,8 @@ function reviewedTwoDateScopes(data,date) {
 }
 
 async function previewTwoDates(date,current) {
-  const ticket=chatTicket, active=()=>ticket===chatTicket && current();
+  const ticket=chatTicket, setupGeneration=accountSetupGeneration;
+  const active=()=>ticket===chatTicket && setupGeneration===accountSetupGeneration && current();
   const unavailable=()=>addNote("Couldn’t preview both dates. Choose today or one of the next six dates as the start and check the time zone.");
   chatBusy=true; updateCompanionControls();
   try {
