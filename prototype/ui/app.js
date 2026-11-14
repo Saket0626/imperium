@@ -2007,29 +2007,35 @@ function showAccountAccessInChat() {
       localSourceAction(check, async () => {
         setup?.remove();
         setup = null;
+        const generation = accountSetupGeneration;
+        const fresh = () => current() && generation === accountSetupGeneration;
         status.textContent = "Checking…";
-        if (name==="Canvas" && pendingProfessorWording?.ticket===chatTicket) {
-          await pendingProfessorWording.checkConnection(message=>{
-            if (current()) status.textContent="Checked at "+new Date().toLocaleTimeString()+" · "+message;
-          });
-          return;
+        try {
+          if (name==="Canvas" && pendingProfessorWording?.ticket===chatTicket) {
+            await pendingProfessorWording.checkConnection(message=>{
+              if (fresh()) status.textContent="Checked at "+new Date().toLocaleTimeString()+" · "+message;
+            });
+            return;
+          }
+          const needsConsent = await checkStatus({
+            set textContent(message) {
+              if (fresh()) status.textContent = "Checked at " + new Date().toLocaleTimeString() + " · " + message;
+            },
+          }, fresh);
+          if (needsConsent !== true || !fresh()) return;
+          const recovery = document.createElement("button");
+          recovery.type = "button";
+          recovery.textContent = "Open Workspace setup for " + name;
+          setup = recovery;
+          localSourceAction(recovery, () => {
+            const opened = showAccountSetup();
+            document.querySelector("#setup-workspace-status").focus?.();
+            return opened;
+          }, () => fresh() && setup === recovery);
+          line.append(recovery);
+        } finally {
+          if (current() && !fresh()) status.textContent = "";
         }
-        const needsConsent = await checkStatus({
-          set textContent(message) {
-            if (current()) status.textContent = "Checked at " + new Date().toLocaleTimeString() + " · " + message;
-          },
-        }, current);
-        if (needsConsent !== true || !current()) return;
-        const recovery = document.createElement("button");
-        recovery.type = "button";
-        recovery.textContent = "Open Workspace setup for " + name;
-        setup = recovery;
-        localSourceAction(recovery, () => {
-          const opened = showAccountSetup();
-          document.querySelector("#setup-workspace-status").focus?.();
-          return opened;
-        }, () => current() && setup === recovery);
-        line.append(recovery);
       }, current);
       line.append(check, status);
       if (name === "Gmail sending" && canReviewProfessorSend) {
@@ -3970,18 +3976,21 @@ async function connectCanvasFromChat(bridge, gmailAction = null, show = addNote,
   }
   if (gmailAction !== "status") retireProfessorWording({keepDraftText:true});
   const ticket = chatTicket;
+  const generation = accountSetupGeneration;
+  const current = () => ticket === chatTicket &&
+    (gmailAction !== "status" || generation === accountSetupGeneration);
   chatBusy = true;
   updateCompanionControls();
   try {
     const fields = gmailAction ? {gmail_action: gmailAction} : {connect: true};
     if (smsOrigin && gmailAction === "connect") Object.assign(fields, professorOriginFields(smsOrigin));
     const result = await bridge.postMessage(fields);
-    if (ticket !== chatTicket) return;
+    if (!current()) return;
     if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string" &&
         utf8Size(result.message) <= 256) await show(result.message);
     else await show(gmailAction ? "Gmail account action did not complete." : "Canvas sign-in did not complete.");
   } catch {
-    if (ticket === chatTicket) await show(gmailAction ? "Gmail account action was unavailable." : "Canvas sign-in was unavailable.");
+    if (current()) await show(gmailAction ? "Gmail account action was unavailable." : "Canvas sign-in was unavailable.");
   } finally {
     if (ticket === chatTicket) {
       chatBusy = false;
@@ -4469,15 +4478,20 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         const consentRevision = smsConsentRevision;
         const reviewCurrent = () => ticket === chatTicket &&
           (!isCarrierProfessorOrigin(smsOrigin) || consentRevision === smsConsentRevision);
+        const retireLateLocalDraft = async (claimReleased = false) => {
+          if (!reviewCurrent()) return;
+          if (!claimReleased) await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin);
+        };
+        const staleLocalDraft = () => draftOnly && lookup?.setupChanged?.();
         const canRecover = async () => {
+          const current = () => reviewCurrent() && !staleLocalDraft();
           if (!smsOrigin) return ticket === chatTicket;
           try {
-            if (reviewCurrent() && await matchesCurrentProfessorOrigin(smsOrigin, reviewCurrent) &&
-                reviewCurrent()) return true;
+            if (current() && await matchesCurrentProfessorOrigin(smsOrigin, current)) return true;
           } catch {
-            if (ticket === chatTicket) addNote(smsOrigin?.messagesOrigin ? "The Apple Messages request could not be verified after review." : "The SMS could not be verified after review.");
+            if (current()) addNote(smsOrigin?.messagesOrigin ? "The Apple Messages request could not be verified after review." : "The SMS could not be verified after review.");
           }
-          if (ticket === chatTicket) {
+          if (ticket === chatTicket && !staleLocalDraft()) {
             question.remove();
             addNote(draftOnly ? "The SMS wording was not recovered." :
               "The SMS wording was not recovered. Check Sent for the email outcome.");
@@ -4502,6 +4516,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
             (draft.profile === "canvas-local-professor-draft-v1" ||
               (draft.status === "review-cleared" && ["canvas-gmail-send-result-v1",
                 "canvas-local-professor-draft-result-v1"].includes(draft.profile)));
+          if (staleLocalDraft()) { await retireLateLocalDraft(released); return; }
           if (released) {
             const {messages_claim_released: _, ...result} = draft;
             draft = result;
@@ -4514,7 +4529,11 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
             (draft.status === "gmail-already-accepted" || (!outcomeOnly && draft.status === "gmail-accepted")) &&
             localPlanKeys(draft,["profile","status","receipt"]) &&
             typeof draft.receipt === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(draft.receipt);
-          if (!accepted && !released && !await canRecover()) return;
+          if (!accepted && !released) {
+            const recoverable = await canRecover();
+            if (staleLocalDraft()) { await retireLateLocalDraft(); return; }
+            if (!recoverable) return;
+          }
           if (draft?.profile === "canvas-local-professor-draft-result-v1" &&
               draft.status === "review-cleared" && localPlanKeys(draft,["profile","status"])) {
             addNote(outcomeOnly ? "Outcome check canceled. No new message was sent." : "Draft review canceled. Nothing was sent.");
@@ -4594,7 +4613,10 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           }
           recover(kept,ticket,draft.subject,draft.body,{keptInChat:true});
         } catch {
-          if (ticket === chatTicket && await canRecover()) {
+          if (staleLocalDraft()) { await retireLateLocalDraft(); return; }
+          const recoverable = ticket === chatTicket && await canRecover();
+          if (staleLocalDraft()) { await retireLateLocalDraft(); return; }
+          if (recoverable) {
             if (draftOnly) {
               addNote("The draft review was unavailable.");
               recover(question,ticket,subject,body);
@@ -5093,12 +5115,19 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         const current = () => ticket === chatTicket && pendingProfessorWording === draftView && !review.disabled;
         localSourceAction(checkSender, async () => {
           senderStatus.textContent = "";
-          if (smsOrigin && !await confirmSMS()) return;
+          if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
+          if (smsOrigin) {
+            const confirmed = await confirmSMS();
+            if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
+            if (!confirmed) return;
+          }
           if (!current()) return;
+          const fresh = () => current() && !lookup?.setupChanged?.();
           await connectCanvasFromChat(bridge, "status", async message => {
-            if (!current() || (smsOrigin && !await confirmProfessorSMSOrigin(smsOrigin, current))) return;
+            if (!fresh() || (smsOrigin && !await confirmProfessorSMSOrigin(smsOrigin, fresh)) || !fresh()) return;
             senderStatus.textContent = message + " The exact email review will show the sending address again.";
           });
+          if (lookup?.setupChanged?.()) await retireStaleDraft();
         }, current);
         question.append(checkSender,senderStatus);
       }
@@ -5225,7 +5254,12 @@ function offerProfessorBrowserFallback(item, ticket) {
   const current = () => !item.hidden && ticket === chatTicket &&
     (!smsOrigin || pendingProfessorLookup === lookup);
   localSourceAction(choose, async () => {
-    if (smsOrigin && !await confirmProfessorOriginContinuation(smsOrigin, current, ticket)) return;
+    if (lookup?.setupChanged?.()) { await lookup.releaseStaleLookup(); return; }
+    if (smsOrigin) {
+      const confirmed = await confirmProfessorOriginContinuation(smsOrigin, current, ticket);
+      if (lookup?.setupChanged?.()) { await lookup.releaseStaleLookup(); return; }
+      if (!confirmed) return;
+    }
     if (!current()) return;
     choose.disabled = true;
     if (pendingProfessorWording?.ticket === ticket) {
@@ -5254,7 +5288,12 @@ function offerProfessorCourseRetry(item, ticket, wording, draftOnly, topic) {
   const current = () => ticket === chatTicket && pendingProfessorLookup === lookup;
   localSourceAction(retry, async () => {
     const {smsOrigin, instructorOnly} = lookup;
-    if (smsOrigin && !await confirmProfessorOriginContinuation(smsOrigin, current, ticket)) return;
+    if (lookup?.setupChanged?.()) { await lookup.releaseStaleLookup(); return; }
+    if (smsOrigin) {
+      const confirmed = await confirmProfessorOriginContinuation(smsOrigin, current, ticket);
+      if (lookup?.setupChanged?.()) { await lookup.releaseStaleLookup(); return; }
+      if (!confirmed) return;
+    }
     if (!current()) return;
     retireProfessorWording();
     if (instructorOnly) return startCanvasInstructorLookup(null, {needsCourse:true}, smsOrigin);

@@ -647,6 +647,61 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertFalse(result)
 
+    def test_typed_gmail_status_suppresses_a_result_from_prior_setup(self):
+        row = self.run_script(r"""
+ const held=deferred(), started=deferred(), calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);started.resolve();
+   return calls.length===1 ? held.promise :
+     {profile:"canvas-connection-message-v1",message:"Current sender status"};
+ }}}},"gmail");
+ await p.get("skip-account-setup").listeners.click();
+ const status=()=>{p.get("chat-text").value="Gmail status";return p.run("sendChat({preventDefault(){}})");};
+ const pending=status();
+ await started.promise;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ held.resolve({profile:"canvas-connection-message-v1",message:"Previous sender status"});
+ await pending;
+ await status();
+ process.stdout.write(JSON.stringify({calls,text:p.get("chat-transcript").textContent}));
+""")
+        self.assertEqual(row['calls'], [{'gmail_action': 'status'}] * 2)
+        self.assertNotIn('Previous sender status', row['text'])
+        self.assertIn('Current sender status', row['text'])
+
+    def test_account_access_requires_fresh_status_after_setup_changes(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const changed of [false,true]) {
+   const held=deferred(), calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return calls.length===1 ? held.promise : {phase:"disconnected"};
+   }}}},"google-workspace workspace-calendar-read");
+   await p.get("skip-account-setup").listeners.click();
+   p.run("showAccountAccessInChat()");
+   const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const button=walk(transcript).find(n=>n.textContent==="Check Google Calendar status");
+   const pending=button.listeners.click();
+   if(changed){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   held.resolve({phase:"connected",email:"reader@example.test",generation:3,
+     requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]});
+   await pending;
+   const before=transcript.textContent;
+   if(changed)await button.listeners.click();
+   rows.push({changed,before,after:transcript.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertIn('Google Calendar access granted for reader@example.test', rows[0]['before'])
+        self.assertNotIn('reader@example.test', rows[1]['before'])
+        self.assertNotIn('Checking…', rows[1]['before'])
+        self.assertIn('Google Workspace is disconnected', rows[1]['after'])
+
     def test_account_access_discards_activity_after_the_card_is_replaced(self):
         result = self.run_script(r"""
  let resolve;
@@ -2821,6 +2876,43 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row['calls'], [review, review])
         self.assertEqual(row['course'], 'Could we meet?')
 
+    def test_messages_professor_old_lookup_cannot_open_a_fallback_after_setup(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const label of ["Try another course","Review selected browser text instead"]) {
+ for (const during of [false,true]) {
+   const calls=[], started=deferred(), held=deferred(), token="a".repeat(32);
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);if(during && q.messages_professor==="check"){started.resolve();return held.promise;}return {current:true,released:true};}}}},"canvas gmail");
+   await p.get("skip-account-setup").listeners.click();
+   p.run(`const generation=accountSetupGeneration;
+     pendingProfessorLookup={ticket:chatTicket,controls:new Set(),smsOrigin:{messagesOrigin:"${token}"},
+       setupChanged:()=>generation!==accountSetupGeneration,
+       releaseStaleLookup:async()=>{retireProfessorLookup();await releaseCanceledMessagesProfessorReview("${token}");}};
+     const fixtureCard=addEntry("chat-assistant","Instructor choices","","");
+     offerProfessorBrowserFallback(fixtureCard,chatTicket);
+     offerProfessorCourseRetry(fixtureCard,chatTicket,"Draft wording",true,"Subject");`);
+   const walk=n=>[n,...n.children.flatMap(walk)];
+   const button=walk(p.get("chat-transcript")).find(n=>n.textContent===label);
+   const change=async()=>{
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   };
+   if(!during) await change();
+   const pending=button.listeners.click();
+   if(during){await started.promise;await change();held.resolve({current:true});}
+   await pending;
+   rows.push({label,during,calls,course:p.run("Boolean(pendingProfessorCourse)"),commands:p.calls.map(q=>q.cmd)});
+ }
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(label=row['label'], during=row['during']):
+                release = {'messages_professor': 'release', 'messages_origin': 'a' * 32}
+                self.assertEqual(row['calls'], ([dict(release, messages_professor='check')] if row['during'] else []) + [release])
+                self.assertFalse(row['course'])
+                self.assertEqual(row['commands'], ['model-status'])
+
     def test_messages_professor_requires_fresh_recipient_after_setup_changes(self):
         row = self.run_script(r"""
  const calls=[], token="a".repeat(32), school="https://school.example.test";
@@ -3013,6 +3105,68 @@ class RoutingBoundaryTests(unittest.TestCase):
         ])
         self.assertIn('Email draft', row['text'])
 
+    def test_messages_professor_sender_status_requires_current_setup(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["current","before-status","during-status","during-origin","during-final-origin"]) {
+ const entered=deferred(), held=deferred();
+ let checking=false, statusRequested=false;
+ const calls=[], token="a".repeat(32), school="https://school.example.test";
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_professor==="claim")
+     return {profile:"messages-professor-review-v1",messages_origin:token,text:"Send an email to my ACCT professor that I missed class."};
+   if(request.messages_professor==="check"){
+     if(checking && (mode==="during-origin" || (mode==="during-final-origin" && statusRequested))){checking=false;entered.resolve();return held.promise;}
+     return {current:true};
+   }
+   if(request.gmail_action==="status"){
+     statusRequested=true;
+     if(mode==="during-status"){entered.resolve();return held.promise;}
+     return {profile:"canvas-connection-message-v1",message:"Synthetic sender status"};
+   }
+   if(request.messages_professor==="release")return {released:true};
+   if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin:school,
+     coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}]};
+   if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin:school,
+     course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+     teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+ }}}},"canvas gmail messages-professor");
+ await p.get("chat-messages-professor").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const transcript=p.get("chat-transcript");
+ const click=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click).listeners.click();
+ await click("ACCT 2301 · Accounting");
+ await click("Draft to Instructor <teacher@example.test> · Section 3");
+ const change=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ };
+ if(mode==="before-status") await change();
+ const before=calls.length;
+ checking=true;
+ const pending=click("Check Gmail sending address");
+ if(mode.startsWith("during")){
+   await entered.promise;
+   await change();
+   held.resolve(mode!=="during-status"?{current:true}:{profile:"canvas-connection-message-v1",message:"Synthetic sender status"});
+ }
+ await pending;
+ rows.push({mode,calls:calls.slice(before),text:transcript.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        check = {'messages_professor': 'check', 'messages_origin': 'a' * 32}
+        release = dict(check, messages_professor='release')
+        status = {'gmail_action': 'status'}
+        expected = {'current': [check, status, check], 'before-status': [release],
+                    'during-status': [check, status, release], 'during-origin': [check, release],
+                    'during-final-origin': [check, status, check, release]}
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertEqual(row['calls'], expected[row['mode']])
+                self.assertEqual('Synthetic sender status' in row['text'], row['mode'] == 'current')
+
     def test_open_messages_professor_draft_refuses_calendar_read_after_setup_changes(self):
         rows = self.run_script(r"""
  const rows=[];
@@ -3109,6 +3263,67 @@ class RoutingBoundaryTests(unittest.TestCase):
                 {'messages_professor': 'release', 'messages_origin': 'a' * 32},
             ])
             self.assertIn('Email draft', row['text'])
+
+    def test_late_messages_local_draft_releases_claim_without_exposing_old_recipient(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const result of ["current","setup","released","during-final-check","bridge-error"]) {
+ const calls=[], token="a".repeat(32), school="https://school.example.test";
+ const held=deferred(), entered=deferred();
+ let draftRequest, returned=false;
+ const finalStarted=deferred(), finalResult=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_professor==="claim")
+     return {profile:"messages-professor-review-v1",messages_origin:token,text:"Draft an email to my ACCT professor that I missed class."};
+   if(request.messages_professor==="check"){
+     if(returned && result==="during-final-check"){finalStarted.resolve();return finalResult.promise;}
+     return {current:true};
+   }
+   if(request.draft_ticket){if(!request.draft_local_only)throw Error("expected local draft"); draftRequest=request;entered.resolve();return held.promise;}
+   if(request.messages_professor==="release")return {released:true};
+   if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin:school,
+     coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}]};
+   if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin:school,
+     course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+     teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+ }}}},"canvas messages-professor");
+ await p.get("chat-messages-professor").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const transcript=p.get("chat-transcript");
+ const click=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click).listeners.click();
+ await click("ACCT 2301 · Accounting");
+ await click("Draft to Instructor <teacher@example.test> · Section 3");
+ const before=calls.length;
+ const pending=click("Review local draft");
+ await entered.promise;
+ const change=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ };
+ if(["setup","released","bridge-error"].includes(result))await change();
+ returned=true;
+ if(result==="bridge-error")held.resolve(Promise.reject(Error("bridge unavailable")));
+ else held.resolve({profile:"canvas-local-professor-draft-v1",to:"teacher@example.test",
+   subject:draftRequest.message_subject,body:draftRequest.message_body,course_id:"82",
+   ...(result==="released"?{messages_claim_released:true}:{})});
+ if(result==="during-final-check"){
+   await finalStarted.promise;
+   await change();
+   finalResult.resolve({current:true});
+ }
+ await pending;
+ rows.push({result,calls:calls.slice(before),text:transcript.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(result=row['result']):
+                self.assertEqual('Local email draft' in row['text'], row['result'] == 'current')
+                releases = [request for request in row['calls'] if request.get('messages_professor') == 'release']
+                self.assertEqual(releases, [] if row['result'] in ('current', 'released') else [
+                    {'messages_professor': 'release', 'messages_origin': 'a' * 32},
+                ])
 
     def test_messages_professor_releases_claim_after_setup_changes_during_canvas_read(self):
         rows = self.run_script(r"""
