@@ -2779,22 +2779,26 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(cleared['calls'], before + [{'cancel': True}])
 
 
-    def test_messages_rolling_calendar_can_resume_after_standalone_connection(self):
+    def test_messages_calendar_can_resume_after_standalone_connection(self):
         rows = self.run_script(r"""
  const rows=[];
- for (const state of ["current", "replaced", "revoked"]) {
+ for (const day of [null, "2030-12-03"]) {
+ for (const state of ["current", "replaced", "revoked", "cleared"]) {
    const calls=[], token="a".repeat(32);
    let connected=false;
+   const lookup=deferred();
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      calls.push(request);
      const status={profile:"calendar-connection-status-v1",message:"Synthetic Calendar status"};
      if(request.messages_route==="calendar-review"){
+       if(connected && state==="cleared") return lookup.promise;
        if(connected && state==="revoked") return {status:"unavailable"};
-       return {status:"review-available",day:null,token:connected && state==="replaced" ? "b".repeat(32) : token};
+       return {status:"review-available",day,token:connected && state==="replaced" ? "b".repeat(32) : token};
      }
      if(request.calendar_action==="connect") return {...status,phase:"awaiting-consent"};
      if(request.calendar_action==="status") return {...status,phase:"connected"};
-     return connected ? {profile:"calendar-primary-window-v1",calendar_zone:"UTC",candidates:[],usable_complete:true} :
+     return connected ? {profile:"calendar-primary-window-v1",calendar_zone:"UTC",candidates:[],usable_complete:true,
+       ...(day ? {requested_day:day,day_zone:"UTC"} : {})} :
        {...status,phase:"disconnected"};
    }}}},"google-calendar messages-calendar");
    const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
@@ -2804,34 +2808,49 @@ class RoutingBoundaryTests(unittest.TestCase):
    await button("Connect Google Calendar").listeners.click();
    connected=true;
    await p.run("window.onFocus()");
-   const read=button("Review Calendar for the next 24 hours");
+   const read=button("Review Calendar for "+(day || "the next 24 hours"));
    const before=calls.slice();
-   if(read) await read.listeners.click();
-   rows.push({offered:Boolean(read),before,calls,text:transcript.textContent});
+   if(read) {
+     const pending=read.listeners.click();
+     if(state==="cleared") {
+       await p.run("clearChat()");
+       lookup.resolve({status:"review-available",day,token});
+     }
+     await pending;
+   }
+   rows.push({state,day,offered:Boolean(read),before,calls,text:transcript.textContent});
+ }
+
  }
  process.stdout.write(JSON.stringify(rows));
 """)
         review = {'messages_route': 'calendar-review'}
-        read = {'calendar_action': 'read', 'messages_calendar_token': 'a' * 32}
-        for index, row in enumerate(rows):
-            with self.subTest(index=index):
+        self.assertEqual(len(rows), 8)
+        for row in rows:
+            day, state = row['day'], row['state']
+            read = {'calendar_action': 'read-day' if day else 'read', 'messages_calendar_token': 'a' * 32}
+            if day:
+                read['day'] = day
+            with self.subTest(day=day, state=state):
                 self.assertTrue(row['offered'])
                 self.assertEqual(row['before'], [
                     review, review, read, {'calendar_action': 'connect'}, {'calendar_action': 'status'},
                 ])
-                self.assertEqual(row['calls'], row['before'] + [review] + ([read] if index == 0 else []))
-                self.assertEqual('No eligible events were returned.' in row['text'], index == 0)
+                after = {'current': [read], 'cleared': [{'cancel': True}]}.get(state, [])
+                self.assertEqual(row['calls'], row['before'] + [review] + after)
+                self.assertEqual('No eligible events were returned.' in row['text'], state == 'current')
 
     def test_messages_calendar_can_return_from_workspace_setup_without_automatic_read(self):
         rows = self.run_script(r"""
  const rows=[];
- for(const state of ["current","replaced","cleared","unavailable","retry"]) {
-   const calls=[];
+ for(const state of ["current","replaced","cleared","unavailable","retry","setup-reopened"]) {
+   const calls=[], lookup=deferred();
    let connected=false, token="a".repeat(32), checkedAfterSetup=0;
    const day="2030-12-03";
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      calls.push(request);
      if(request.messages_route==="calendar-review") {
+       if(connected && state==="setup-reopened") return lookup.promise;
        if(connected && state==="unavailable") return {status:"unavailable"};
        if(connected && state==="retry" && ++checkedAfterSetup===1)
          return {status:"review-available",day,token:null};
@@ -2855,7 +2874,15 @@ class RoutingBoundaryTests(unittest.TestCase):
    if(state==="cleared") await p.run("clearChat()");
    const before=calls.slice();
    const retry=walk(transcript).find(n=>n.textContent==="Review Calendar request again" && n.listeners.click);
-   if(retry) await retry.listeners.click();
+   if(retry) {
+     const pending=retry.listeners.click();
+     if(state==="setup-reopened") {
+       await p.get("open-account-setup").listeners.click();
+       await p.get("skip-account-setup").listeners.click();
+       lookup.resolve({status:"review-available",day,token});
+     }
+     await pending;
+   }
    if(state==="retry") await retry.listeners.click();
    rows.push({before,calls,text:transcript.textContent,offered:!!retry});
  }
@@ -2880,6 +2907,9 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(rows[4]['calls'], rows[4]['before'] + [
             {'messages_route': 'calendar-review'}, {'messages_route': 'calendar-review'},
             {'calendar_action': 'read-day', 'day': '2030-12-03', 'messages_calendar_token': 'a' * 32},
+        ])
+        self.assertEqual(rows[5]['calls'], rows[5]['before'] + [
+            {'messages_route': 'calendar-review'}, {'workspace_action': 'status'},
         ])
 
     def test_messages_calendar_handoff_refuses_malformed_request_before_read(self):

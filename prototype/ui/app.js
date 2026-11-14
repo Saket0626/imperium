@@ -3743,9 +3743,13 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
             const retry = document.createElement("button");
             retry.type = "button";
             retry.textContent = "Review Calendar request again";
+            // Opening setup and returning to chat each advance the generation once.
+            const returnGeneration = accountSetupGeneration + 2;
+            const sameSetupReturn = () => accountSetup.hidden &&
+              accountSetupGeneration === returnGeneration && isOpen();
             wireMessagesCalendarRead(retry, bridge, messagesToken, dated ? day : null,
-              () => accountSetup.hidden && ticket === chatTicket &&
-                revision === googleCalendarRevision && isOpen(), isOpen);
+              () => sameSetupReturn() && ticket === chatTicket &&
+                revision === googleCalendarRevision, sameSetupReturn);
             entry.append(retry);
             return showAccountSetup();
           }
