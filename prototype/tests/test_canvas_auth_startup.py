@@ -414,7 +414,7 @@ class StartupTests(unittest.TestCase):
             for framework in ('Cocoa', 'WebKit', 'AuthenticationServices', 'Security', 'LocalAuthentication'):
                 flags += ['-framework', framework]
             subprocess.run([*flags, str(native_source), '-o', str(binary)], timeout=25, check=True)
-            for mode in ('canceled', 'revoked', 'approved'):
+            for mode in ('canceled', 'revoked', 'provider-changed', 'approved'):
                 with self.subTest(native_response=mode), subprocess.Popen(
                         [str(binary), 'exchange'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE) as child:
@@ -458,8 +458,10 @@ class StartupTests(unittest.TestCase):
                         if mode == 'revoked':
                             self.assertEqual(channel.request('messages-voice-revoke', human_confirmed=True),
                                              {'phase': 'disabled'})
+                        if mode == 'provider-changed':
+                            consent[0] = 'replacement-provider-revision'
                         rows = step(response=2)
-                        if mode == 'revoked':
+                        if mode in ('revoked', 'provider-changed'):
                             with self.assertRaises(CanvasControlFault):
                                 apply_control(rows, fixture, 'messages-voice-approve')
                             request, = event(rows, 'control')
@@ -467,6 +469,11 @@ class StartupTests(unittest.TestCase):
                             refused.update(ok=False, reason='auth-unavailable')
                             self.assertEqual(event(step(packet=refused), 'page')[0]['result'],
                                              {'phase': 'unavailable'})
+                            if mode == 'provider-changed':
+                                consent[0] = 'handoff'
+                                with self.assertRaises(CanvasControlFault):
+                                    channel.request('messages-voice-approve', token=wire['result']['token'],
+                                                    human_confirmed=True)
                         else:
                             reply = apply_control(rows, fixture, 'messages-voice-approve')
                             self.assertEqual(event(step(packet=reply), 'page')[0]['result'],

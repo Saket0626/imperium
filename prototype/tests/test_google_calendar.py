@@ -254,6 +254,57 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(replacement['phase'], 'awaiting-consent')
         self.assertGreater(replacement['generation'], canceled['generation'])
 
+    def test_workspace_disconnect_during_exchange_cannot_publish_old_account(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization
+
+        exchanging, release = Event(), Event()
+        self.google.token['scope'] = ' '.join(self.auth._scopes)
+
+        def connect(host, *, timeout):
+            if host == 'oauth2.googleapis.com' and not release.is_set():
+                exchanging.set()
+                if not release.wait(4):
+                    raise TimeoutError()
+            return self.connect(host, timeout=timeout)
+
+        workspace = GoogleWorkspaceAuthorization(CLIENT, purposes=('calendar-read',), connect=connect)
+        self.server._workspace = workspace
+
+        def callback(attempt):
+            query = parse_qs(urlsplit(attempt['authorization_url']).query)
+            redirect = urlsplit(query['redirect_uri'][0])
+            query_string = urlencode(dict(state=query['state'][0], code='synthetic-exchange'))
+            with closing(HTTPConnection(redirect.hostname, redirect.port, timeout=4)) as browser:
+                browser.request('GET', redirect.path + '?' + query_string)
+                response = browser.getresponse()
+                response.read()
+                return response.status
+
+        first = self.channel.request('workspace-begin', generation=0, human_confirmed=True)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            stale = executor.submit(callback, first)
+            try:
+                self.assertTrue(exchanging.wait(2))
+                self.assertEqual(self.channel.request('workspace-status')['phase'], 'exchanging')
+                canceled = self.channel.request('workspace-disconnect', generation=first['generation'],
+                                                human_confirmed=True)
+                replacement = self.channel.request('workspace-begin', generation=canceled['generation'],
+                                                   human_confirmed=True)
+                self.assertEqual(replacement['phase'], 'awaiting-consent')
+            finally:
+                release.set()
+            self.assertEqual(stale.result(timeout=4), 400)
+
+        self.assertFalse(any(host == 'openidconnect.googleapis.com' for host, *_ in self.google.calls))
+        self.assertEqual(self.channel.request('workspace-status')['generation'], replacement['generation'])
+        self.assertEqual(self.channel.request('workspace-status')['phase'], 'awaiting-consent')
+        self.google.identity.update(email='replacement@example.test', sub='replacement-account')
+        self.assertEqual(callback(replacement), 200)
+        current = self.channel.request('workspace-status')
+        self.assertEqual((current['phase'], current['email']), ('connected', 'replacement@example.test'))
+        self.assertEqual(current['granted_purposes'], ['calendar-read'])
+        self.assertEqual(self.calls, [])
+
     def test_workspace_calendar_read_uses_only_the_granted_current_purpose(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
         from imperium.google_calendar import GoogleCalendarFault

@@ -80,6 +80,22 @@ class LeadCallsTests(unittest.TestCase):
         self.assertEqual(self.worker(dispatch=prepare).receive("verified"), "not-dispatched")
         self.assertEqual(self.calls, [])
 
+    def test_call_window_ending_during_preparation_prevents_submission(self):
+        self.now = datetime(2030, 1, 1, 22, 59, 59, tzinfo=timezone.utc)
+
+        def prepare(*args):
+            self.now += timedelta(seconds=1)
+            return self.dispatch(*args)
+
+        worker = self.worker(dispatch=prepare)
+        self.assertEqual(worker.receive("verified"), "not-dispatched")
+        self.assertEqual(self.calls, [])
+        self.now += timedelta(hours=16)
+        self.assertEqual(worker.receive("verified"), "duplicate-not-dispatched")
+        self.event = replace(self.event, identifier="next-morning")
+        self.assertEqual(self.worker().receive("verified"), "accepted")
+        self.assertEqual(len(self.calls), 1)
+
     def test_concurrent_duplicate_cannot_dial_twice(self):
         entered, release = Event(), Event()
 

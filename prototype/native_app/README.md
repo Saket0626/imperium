@@ -20,6 +20,14 @@ Use the public configuration from the provider registration. For Gmail inbox pre
 
 Gather these inputs from the people who manage each provider before staging the pilot.
 
+A single-provider pilot can proceed as soon as its registration and reviewed
+build are available. For Gmail and Calendar, enable the corresponding Google
+API and list each intended purpose in the reviewed Workspace configuration.
+Ask the pilot user to verify the account on Google's consent screen and again
+in VANCE after returning. For a replacement test, disconnect the local session
+first, reconnect with the second account, and verify the first account's
+pending preview or send approval cannot proceed.
+
 - **Gmail inbox.** Use a Google Cloud project with the Gmail API enabled, a Desktop OAuth client, and an eligible pilot account. For an external app in testing, add that account to the test-user list. The inbox pilot requests Google identity and Gmail metadata for the header preview. [Google OAuth testing requirements](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview) · [Gmail API scopes](https://developers.google.com/workspace/gmail/api/auth/scopes)
 - **Canvas courses.** Ask the Canvas administrator for the institution origin, enabled OAuth registration, registered HTTPS callback and course-list scope `url:GET|/api/v1/courses`. Verify the callback association with the signed app on macOS 14.4 or later. [Canvas developer keys](https://developerdocs.instructure.com/services/canvas/oauth2/file.developer_keys)
 - **Discord.** Register the HTTPS publisher callback on the Discord application and enable user installation. Deploy the existing publisher factory with the Discord client secret held on the server. The desktop pilot verifies the OAuth receipt for the intended application, user and scopes. For signed installation verification, configure the publisher factory with an application-bound interaction session, register its HTTPS interaction endpoint and user-install verification command, and set `signed_installation: true` in the reviewed Discord publisher metadata. In the native setup, choose Verify Discord installation, approve the intended account, run the configured command with the displayed setup code, then check the result. A verified command establishes installation for that attempt. Discord messages and server data need a separate integration and acceptance check. [Discord user-installed commands](https://docs.discord.com/developers/docs/interactions/slash-commands)
