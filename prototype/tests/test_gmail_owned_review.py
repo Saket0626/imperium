@@ -734,11 +734,24 @@ class WorkspaceOwnedReviewTests(unittest.TestCase):
         self.assertEqual(self.google.calls, [])
 
     def test_workspace_sender_requires_current_canvas_recipient_and_exact_approval(self):
+        route = MessagesRoute('assistant', 'thread', 'person')
+        worker = MessagesConversation(
+            self.broker.root / 'workspace-messages.sqlite', route, None,
+            verify=lambda event: event, authorized=lambda _: 'grant',
+            submit=lambda _route, _grant, _event, _text, authorize: authorize(),
+        )
+        self.addCleanup(worker.close)
+        self.service._messages_professor_claim = worker.claim_pending_professor_review
+        self.service._messages_origin_current = worker.professor_origin_current
+        self.service._messages_professor_release = worker.release_professor_claim
+        self.assertEqual(worker.receive(MessagesEvent(route, 'professor', 'Email my professor.')), 'accepted')
+        origin = self.channel.request('messages-professor-claim', human_confirmed=True)['messages_origin']
         start = self.channel.request('workspace-begin', generation=0, human_confirmed=True)
         query = parse_qs(urlsplit(start['authorization_url']).query)
         self.workspace_authorization.complete(query['redirect_uri'][0] + '?' + urlencode(
             dict(state=query['state'][0], code='synthetic')), generation=start['generation'])
         binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}
+        binding['messages_origin'] = origin
         draft = dict(recipient='teacher@example.test', subject='Homework', body='Could I ask about the deadline?')
         with self.assertRaises(CanvasControlFault):
             self.channel.request('gmail-review', **dict(binding, user_id='999'), draft=draft)
@@ -758,6 +771,13 @@ class WorkspaceOwnedReviewTests(unittest.TestCase):
             dict(state=query['state'][0], code='replacement')), generation=replacement['generation'])
         self.assertEqual(self.channel.request('gmail-send', review=pending, human_confirmed=True)['status'],
                          'gmail-not-submitted')
+        self.assertEqual(self.channel.request('messages-professor-release', messages_origin=origin),
+                         {'released': True})
+        binding['messages_origin'] = self.channel.request(
+            'messages-professor-claim', human_confirmed=True)['messages_origin']
+        self.assertNotEqual(binding['messages_origin'], origin)
+        self.assertEqual(self.channel.request('gmail-recorded-outcome', **binding, draft=draft),
+                         {'status': 'gmail-journal-missing'})
         self.assertEqual(sum(call[0] == 'gmail.googleapis.com' for call in self.google.calls), 1)
         fresh = self.channel.request('gmail-review', **binding, draft=dict(draft, body='A second message.'))
         self.assertEqual(fresh['sender'], 'replacement@example.test')

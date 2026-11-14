@@ -63,6 +63,59 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertIsNone(verify(object()))
         read.assert_not_called()
 
+    def test_transport_does_not_read_body_for_a_non_string_authorization(self):
+        from unittest.mock import Mock
+        from imperium.messages_conversation import MessagesIngressProof, messages_ingress_verifier
+
+        class InvalidGrant(str):
+            pass
+
+        read = Mock(return_value="STOP")
+        proof = MessagesIngressProof(self.route, "same-route", "incoming", "iMessage", True, self.grant, read)
+        verify = messages_ingress_verifier(
+            self.route, lambda _: proof, authorized=lambda _: InvalidGrant(self.grant),
+        )
+        self.assertIsNone(verify(object()))
+        read.assert_not_called()
+
+    def test_transport_refuses_foreign_routes_before_reading_and_rechecks_grant_after_reading(self):
+        from unittest.mock import Mock
+        from imperium.messages_conversation import MessagesIngressProof, messages_ingress_verifier
+
+        def read_after_replacement():
+            self.grant = "grant-2"
+            return "What happened overnight?"
+
+        foreign_read = Mock(return_value="STOP")
+        proofs = {
+            "foreign": MessagesIngressProof(
+                MessagesRoute(self.route.assistant, self.route.conversation, "person-b"),
+                "foreign", "incoming", "iMessage", True, self.grant, foreign_read,
+            ),
+            "replacement": MessagesIngressProof(
+                self.route, "replacement", "incoming", "iMessage", True, self.grant,
+                read_after_replacement,
+            ),
+        }
+        worker = MessagesConversation(
+            self.db, self.route, self.runtime,
+            verify=messages_ingress_verifier(self.route, proofs.get, authorized=self.authorized),
+            authorized=self.authorized, submit=self.submit,
+        )
+        self.addCleanup(worker.close)
+
+        for ingress in proofs:
+            with self.subTest(ingress=ingress):
+                result = worker.receive_from_transport(ingress)
+                self.assertEqual(result.disposition, "refused")
+                self.assertFalse(result.retry_later)
+        foreign_read.assert_not_called()
+        self.assertEqual(self.grant, "grant-2")
+        self.assertEqual(self.prompts, [])
+        self.assertEqual(self.submissions, [])
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM messages_receipts").fetchone(), (0,))
+
     def test_refused_inbound_turn_retires_pending_calendar_reply(self):
         event = MessagesEvent(self.route, "calendar", "Show my Google Calendar tomorrow")
         self.assertEqual(self.worker.receive(event), "accepted")

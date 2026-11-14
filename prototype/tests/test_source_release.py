@@ -1009,7 +1009,11 @@ class ReleaseTests(unittest.TestCase):
                                          **window)['ok'])
                     self.assertTrue(auth(49, 'workspace-inbox-read-headers', generation=restored['generation'],
                                          human_confirmed=True)['ok'])
-                    next_id = 50
+                    stale_disconnect = auth(50, 'workspace-disconnect',
+                                            generation=current['generation'], human_confirmed=True)
+                    self.assertFalse(stale_disconnect['ok'], stale_disconnect)
+                    self.assertEqual(auth(51, 'workspace-status')['result'], restored)
+                    next_id = 52
                 verification = send({'id': next_id, 'command': 'canvas-auth', 'op': 'discord-install-check',
                                      'profile': 'owned-canvas-auth-request-v1'}, b'@cvauth ')
                 self.assertEqual(verification['ok'], signed_installation)
