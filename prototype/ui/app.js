@@ -4385,6 +4385,15 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
       };
       const reviewDraft = async () => {
         if (ticket !== chatTicket || chatBusy || review.disabled || pendingProfessorWording !== draftView) return;
+        const retireStaleDraft = async () => {
+          if (!lookup?.setupChanged?.() || pendingProfessorWording !== draftView) return false;
+          draftView.retire();
+          pendingProfessorWording = null;
+          retireProfessorLookup();
+          await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin, null, outcomeOnly);
+          return true;
+        };
+        if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
         const subject = subjectField.value.trim();
         const body = field.value.trim();
         if (outcomeWording && (subject !== outcomeWording.subject || body !== outcomeWording.body)) {
@@ -4409,6 +4418,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           if (!fresh || pendingProfessorWording !== draftView || field.value !== original ||
               subjectField.value.trim() !== subject) return;
         }
+        if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
         const consentRevision = smsConsentRevision;
         const reviewCurrent = () => ticket === chatTicket &&
           (!isCarrierProfessorOrigin(smsOrigin) || consentRevision === smsConsentRevision);
