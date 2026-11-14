@@ -445,6 +445,30 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.confirm_calendar_reply(review, human_confirmed=True), "refused")
         self.assertEqual(len(self.submissions), 1)
 
+    def test_calendar_dispatch_rechecks_request_after_source_check(self):
+        event = MessagesEvent(self.route, "calendar", "Show my Google Calendar")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        token = self.worker.pending_calendar_request()["token"]
+        dispatching = False
+
+        def at_dispatch():
+            nonlocal dispatching
+            dispatching = True
+            self.dispatch_hook = lambda: None
+
+        def source_current():
+            if dispatching:
+                correction = MessagesEvent(self.route, "calendar-correction", "Show my Google Calendar for tomorrow")
+                self.assertEqual(self.worker.receive(correction), "accepted")
+            return True
+
+        review = self.worker.prepare_calendar_reply(token, "Old Calendar preview", source_current)
+        self.assertIsNotNone(review)
+        self.dispatch_hook = at_dispatch
+        self.assertEqual(self.worker.confirm_calendar_reply(review, human_confirmed=True), "refused")
+        self.assertEqual(len(self.submissions), 2)
+        self.assertNotEqual(self.worker.pending_calendar_request()["token"], token)
+
     def test_calendar_review_refuses_if_route_is_paused_during_source_check(self):
         event = MessagesEvent(self.route, "calendar", "Show my Google Calendar")
         self.assertEqual(self.worker.receive(event), "accepted")

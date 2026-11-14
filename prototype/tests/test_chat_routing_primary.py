@@ -2913,6 +2913,39 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertFalse(row['course'])
                 self.assertEqual(row['commands'], ['model-status'])
 
+    def test_messages_professor_course_prompt_does_not_cross_setup_change(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const mode of ["current","stale","in-flight"]) {
+   const calls=[], held=deferred(), started=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.messages_professor==="check" && mode==="in-flight" && calls.length===1){started.resolve();return held.promise;}
+     if(q.messages_professor==="check")return {current:true};
+     return {released:true};
+   }}}},"canvas gmail");
+   await p.get("skip-account-setup").listeners.click();
+   p.run('askProfessorCourse("Synthetic wording",true,"Subject",{messagesOrigin:"'+"a".repeat(32)+'"})');
+   const change=async()=>{
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   };
+   if(mode==="stale") await change();
+   p.get("chat-text").value="Course: ACCT";
+   const pending=p.run("sendChat({preventDefault(){}})");
+   if(mode==="in-flight"){await started.promise;await change();held.resolve({current:true});}
+   await pending;
+   rows.push({mode,calls,coursePending:p.run("Boolean(pendingProfessorCourse)")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertTrue(any('course_clue' in request for request in rows[0]['calls']))
+        check = {'messages_professor': 'check', 'messages_origin': 'a' * 32}
+        release = dict(check, messages_professor='release')
+        self.assertEqual(rows[1]['calls'], [release])
+        self.assertEqual(rows[2]['calls'], [check, release])
+        self.assertFalse(any(row['coursePending'] for row in rows))
+
     def test_messages_professor_requires_fresh_recipient_after_setup_changes(self):
         row = self.run_script(r"""
  const calls=[], token="a".repeat(32), school="https://school.example.test";
@@ -2975,6 +3008,99 @@ class RoutingBoundaryTests(unittest.TestCase):
             {'messages_professor': 'release', 'messages_origin': 'a' * 32},
         ])
         self.assertIn('Email draft', row['text'])
+
+    def test_messages_professor_draft_signoff_refuses_old_setup(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["current","stale","in-flight"]) {
+ const held=deferred(), entered=deferred();
+ const calls=[], token="a".repeat(32), school="https://school.example.test";
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_professor==="claim")
+     return {profile:"messages-professor-review-v1",messages_origin:token,text:"Email my ACCT professor that I missed class."};
+   if(request.messages_professor==="check")return {current:true};
+   if(request.messages_professor==="release")return {released:true};
+   if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin:school,
+     coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}]};
+   if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin:school,
+     course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+     teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+ }}}},"canvas messages-professor");
+ await p.get("chat-messages-professor").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const transcript=p.get("chat-transcript");
+ const click=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click).listeners.click();
+ await click("ACCT 2301 · Accounting");
+ await click("Draft to Instructor <teacher@example.test> · Section 3");
+ const change=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ };
+ const record={status:"professor-signoff",id:"f97658ea-a69f-461e-8b27-490f68db42a5",
+   store_epoch:"58da4d77-4ee0-424a-b1f3-67703d523be9",text:"Best, Synthetic"};
+ p.handlers["professor-email-signoff"]=()=>{
+   if(mode==="in-flight"){entered.resolve();return held.promise;}
+   return record;
+ };
+ if(mode==="stale") await change();
+ const before=calls.length;
+ const pending=click("Review saved professor email sign-off");
+ if(mode==="in-flight"){await entered.promise;await change();held.resolve(record);}
+ await pending;
+ rows.push({mode,calls:calls.slice(before),commands:p.calls.map(q=>q.cmd),text:transcript.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        check = {'messages_professor': 'check', 'messages_origin': 'a' * 32}
+        release = dict(check, messages_professor='release')
+        for row in rows:
+            mode = row['mode']
+            self.assertEqual(row['calls'], {'current': [check, check], 'stale': [release],
+                                           'in-flight': [check, release]}[mode])
+            self.assertEqual('professor-email-signoff' in row['commands'], mode != 'stale')
+            self.assertEqual('Saved sign-off · Best, Synthetic' in row['text'], mode == 'current')
+
+    def test_stale_messages_professor_draft_cannot_change_course(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["current","typed-stale","button-stale"]) {
+ const calls=[], token="a".repeat(32), school="https://school.example.test";
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_professor==="claim")
+     return {profile:"messages-professor-review-v1",messages_origin:token,text:"Email my ACCT professor that I missed class."};
+   if(request.messages_professor==="check")return {current:true};
+   if(request.messages_professor==="release")return {released:true};
+   if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin:school,
+     coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}]};
+   if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin:school,
+     course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+     teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+ }}}},"canvas messages-professor");
+ await p.get("chat-messages-professor").listeners.click();
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const transcript=p.get("chat-transcript");
+ const click=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click).listeners.click();
+ await click("ACCT 2301 · Accounting");
+ await click("Draft to Instructor <teacher@example.test> · Section 3");
+ if(mode!=="current"){
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ }
+ const before=calls.length;
+ if(mode==="typed-stale"){
+   p.get("chat-text").value="Choose another course and keep wording";
+   await p.run("sendChat({preventDefault(){}})");
+ } else await click("Choose another course and keep wording");
+ rows.push({mode,calls:calls.slice(before),course:p.run("pendingProfessorCourse?.wording || null")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(rows[0]['course'], 'I missed class.')
+        for row in rows[1:]:
+            self.assertIsNone(row['course'])
+            self.assertEqual(row['calls'], [{'messages_professor': 'release', 'messages_origin': 'a' * 32}])
 
     def test_messages_professor_refuses_stale_syllabus_file_details(self):
         row = self.run_script(r"""

@@ -4106,7 +4106,7 @@ function professorRelativeCourseDates(match,zone) {
   });
 }
 
-function offerProfessorSignoff(container, field, current, updateBody, smsOrigin=null) {
+function offerProfessorSignoff(container, field, current, updateBody, smsOrigin=null, guard = action => action) {
   const inspect = document.createElement("button");
   inspect.type = "button";
   inspect.textContent = "Review saved professor email sign-off";
@@ -4146,7 +4146,7 @@ function offerProfessorSignoff(container, field, current, updateBody, smsOrigin=
       await localMemoryChat(null, null, null, "professor-signoff", current, checkOrigin);
     } finally { busy = false; }
   };
-  resolve.addEventListener("click", reviewCompeting);
+  resolve.addEventListener("click", guard(reviewCompeting));
   container.append(inspect, preview, apply, resolve);
   let selected = null, applied = null, busy = false;
 
@@ -4276,14 +4276,14 @@ function offerProfessorSignoff(container, field, current, updateBody, smsOrigin=
       if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
     }
   };
-  inspect.addEventListener("click", reviewSaved);
-  apply.addEventListener("click", addReviewed);
+  inspect.addEventListener("click", guard(reviewSaved));
+  apply.addEventListener("click", guard(addReviewed));
 
   return {
-    reviewSaved,
-    reviewCompeting,
-    addReviewed,
-    correctReviewed,
+    reviewSaved: guard(reviewSaved),
+    reviewCompeting: guard(reviewCompeting),
+    addReviewed: guard(addReviewed),
+    correctReviewed: guard(correctReviewed),
     appliesTo(body) { return Boolean(applied && body.trimEnd().endsWith(applied.suffix)); },
     async checkBeforeReview(body) {
       const used = applied;
@@ -5024,8 +5024,9 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
             "A fresh Canvas recipient was unavailable. Your unsent wording is still shown.");
           recover(question,nextTicket,subject,body,{partial:true,smsOrigin});
         },
-        chooseCourse() {
+        async chooseCourse() {
           if (ticket!==chatTicket || chatBusy || pendingProfessorWording!==draftView) return;
+          if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
           const subject=subjectField.value, body=field.value;
           retireProfessorWording();
           subjectField.value=field.value="";
@@ -5055,20 +5056,26 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           if (clearStatus) dateResult.textContent = "This draft is no longer active.";
         },
       };
+      const onCurrentDraft = action => async (...args) => {
+        if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
+        try { return await action(...args); }
+        finally { if (lookup?.setupChanged?.()) await retireStaleDraft(); }
+      };
       const signoff = outcomeOnly ? null : offerProfessorSignoff(question, field,
-        () => ticket === chatTicket && pendingProfessorWording === draftView && !review.disabled,
+        () => ticket === chatTicket && pendingProfessorWording === draftView && !review.disabled && !lookup?.setupChanged?.(),
         value => {
           if (appliedDate?.body === field.value) appliedDate = {...appliedDate, body:value};
           field.value = value;
-        }, smsOrigin);
+        }, smsOrigin, onCurrentDraft);
       pendingProfessorWording = draftView;
       if (pendingReviewPanel.open) renderPendingChatReviewPanel();
       discard.addEventListener("click", () => {
         if (ticket !== chatTicket || chatBusy || pendingProfessorWording !== draftView) return;
         return draftView.discard();
       });
-      draftView.chooseAnother = (carry=false) => {
+      draftView.chooseAnother = async (carry=false) => {
         if (ticket !== chatTicket || chatBusy || pendingProfessorWording !== draftView) return;
+        if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
         if (buttons.length < 2) { addNote("Canvas returned one instructor with an address for this course."); return; }
         pendingProfessorWording = null;
         draftSeed=carry || outcomeOnly ? {subject:subjectField.value,body:field.value} : null;
@@ -5304,7 +5311,7 @@ function offerProfessorCourseRetry(item, ticket, wording, draftOnly, topic) {
 }
 
 function askProfessorCourse(wording,draftOnly,topic,smsOrigin=null) {
-  pendingProfessorCourse = {ticket:chatTicket,wording,draftOnly,topic,smsOrigin};
+  pendingProfessorCourse = {ticket:chatTicket,wording,draftOnly,topic,smsOrigin,setupGeneration:accountSetupGeneration};
   addNote("Which course? Reply with ‘Course:’ and its name or code." +
     (topic && wording ? " I’ll keep your subject and message." : topic ? " I’ll keep your subject." :
       wording ? " I’ll keep your wording." : "") +
@@ -5926,7 +5933,7 @@ async function startCanvasInstructorLookup(text, {clue,needsCourse}, smsOrigin=n
     addNote("This window has no configured Canvas school. No account read was requested.");
     return;
   }
-  pendingProfessorCourse={ticket:chatTicket,instructorOnly:true,smsOrigin};
+  pendingProfessorCourse={ticket:chatTicket,instructorOnly:true,smsOrigin,setupGeneration:accountSetupGeneration};
   addNote("Which course? Reply with ‘Course:’ and its name or code. No account read has been requested. After you name a course, VANCE asks before reading Canvas.");
 }
 
@@ -8257,8 +8264,8 @@ async function sendChat(event) {
     else if (/^review/i.test(professorDraftCommand[1])) await draft.review();
     else if (/^refresh/i.test(professorDraftCommand[1])) await draft.refreshInstructor();
     else if (/^set/i.test(professorDraftCommand[1])) draft.setAside();
-    else if (/^choose another (?:canvas )?course/i.test(professorDraftCommand[1])) draft.chooseCourse();
-    else draft.chooseAnother(professorDraftCommand[1].toLowerCase().endsWith(" and keep wording"));
+    else if (/^choose another (?:canvas )?course/i.test(professorDraftCommand[1])) await draft.chooseCourse();
+    else await draft.chooseAnother(professorDraftCommand[1].toLowerCase().endsWith(" and keep wording"));
     return;
   }
   if (/^(canvas status|check canvas status)[.!?]?$/i.test(text.trim()) &&
@@ -8327,20 +8334,30 @@ async function sendChat(event) {
     }
     if (pending.smsOrigin) {
       const messagesOrigin = Boolean(pending.smsOrigin.messagesOrigin);
+      const active = () => pending.ticket === chatTicket && pendingProfessorCourse === pending;
+      const stale = () => active() && messagesOrigin && pending.setupGeneration !== accountSetupGeneration;
+      const retirePrompt = async () => {
+        pendingProfessorCourse = null;
+        await releaseCanceledMessagesProfessorReview(pending.smsOrigin.messagesOrigin, null,
+          pending.draftOnly?.type === "outcome");
+      };
+      if (stale()) { await retirePrompt(); return; }
       const revision=composerRevision;
       chatBusy=true;
       updateCompanionControls();
       let matched;
       try {
         matched=await matchesCurrentProfessorOrigin(pending.smsOrigin, () =>
-          pending.ticket===chatTicket && pendingProfessorCourse===pending);
+          active() && !stale());
       } catch {
-        if (pendingProfessorCourse===pending) addNote(messagesOrigin ? "The Apple Messages request could not be checked. Try again." : "The SMS could not be checked. Try again.");
+        if (stale()) { await retirePrompt(); return; }
+        if (active()) addNote(messagesOrigin ? "The Apple Messages request could not be checked. Try again." : "The SMS could not be checked. Try again.");
         return;
       } finally {
         if (pending.ticket===chatTicket) {chatBusy=false;updateCompanionControls();}
       }
-      if (pending.ticket!==chatTicket || pendingProfessorCourse!==pending || revision!==composerRevision) return;
+      if (stale()) { await retirePrompt(); return; }
+      if (!active() || revision!==composerRevision) return;
       if (!matched) {
         pendingProfessorCourse=null;
         addNote(messagesOrigin ? "This Apple Messages request is no longer available for the Canvas lookup." : "This SMS is no longer available for the Canvas lookup.");

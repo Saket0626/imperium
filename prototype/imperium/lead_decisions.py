@@ -144,7 +144,7 @@ class LeadDecisions:
                     change.business, change.role, change.destination, change.lead, change.version))):
             return "refused"
         grant = self._grant(change)
-        if grant is None or not source_current():
+        if grant is None or not source_current() or self._grant(change) != grant:
             return "refused"
         if change.priority in grant.automatic_priorities:
             return self._execute(change, grant, source_current)
@@ -169,15 +169,18 @@ class LeadDecisions:
     def pending_review(self):
         with self._lock:
             pending = self._pending
-        if (pending is None or self._grant(pending[0].change) != pending[1]
-                or not pending[2]() or self._grant(pending[0].change) != pending[1]):
+        if pending is None or not self._is_current(pending[0].change, pending[1], pending[2]):
             return None
         with self._lock:
             return pending[0] if self._pending is pending else None
 
+    def _is_current(self, change, grant, source_current):
+        # A provider freshness check can run while the local grant is changing.
+        return self._grant(change) == grant and source_current() and self._grant(change) == grant
+
     def _execute(self, change, grant, source_current):
         def current():
-            return self._grant(change) == grant and source_current()
+            return self._is_current(change, grant, source_current)
 
         if not current():
             return "not-dispatched"

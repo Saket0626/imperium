@@ -163,6 +163,42 @@ class LeadDecisionsTests(unittest.TestCase):
         self.assertEqual(worker.confirm(prior, human_confirmed=True), "refused")
         self.assertEqual(self.applied, [])
 
+    def test_source_check_cannot_publish_review_from_a_replaced_grant(self):
+        event = PrioritySourceEvent("crm", replace(self.change, priority="urgent"))
+
+        def source_current(_):
+            self.grant = replace(self.grant, revision="revision-2")
+            return True
+
+        worker = LeadDecisions(self.db, authorized=lambda *_: self.grant, apply=self.apply,
+                               clock=lambda: self.now, source=PrioritySource(
+                                   "business", "crm", lambda _: event, source_current))
+        self.assertEqual(worker.receive(object()), "refused")
+        self.assertIsNone(worker.pending_review())
+        self.assertEqual(self.applied, [])
+
+    def test_source_check_cannot_replace_grant_inside_adapter_write_fence(self):
+        event = PrioritySourceEvent("crm", self.change)
+        inside_adapter = False
+        original = self.grant
+
+        def source_current(_):
+            if inside_adapter:
+                self.grant = replace(original, revision="revision-2")
+            return True
+
+        def apply(change, key, current):
+            nonlocal inside_adapter
+            inside_adapter = True
+            return self.apply(change, key, current)
+
+        worker = LeadDecisions(self.db, authorized=lambda *_: self.grant, apply=apply,
+                               clock=lambda: self.now, source=PrioritySource(
+                                   "business", "crm", lambda _: event, source_current))
+        self.assertEqual(worker.receive(object()), "not-dispatched")
+        self.assertEqual(self.applied, [])
+        self.assertEqual(self.grant.revision, "revision-2")
+
     def test_two_businesses_can_share_storage_without_sharing_decisions(self):
         for business in ("business", "other-business"):
             change = replace(self.change, business=business)

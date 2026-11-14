@@ -813,7 +813,8 @@ class MessagesConversation:
             _, grant, _, event_id = request
 
             def current():
-                return self._calendar_request is request and source_current() is True
+                return (self._calendar_request is request and source_current() is True
+                        and self._calendar_request is request)
 
             if self._current_grant() != grant:
                 self._retire_inbound_grant()
