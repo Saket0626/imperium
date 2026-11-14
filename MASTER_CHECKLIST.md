@@ -1619,3 +1619,7 @@ The compiled native test reproduced generic feedback after the system authentica
 ### Canvas instructor preflight requires a selected school
 
 The strict instructor-only preflight no longer reports callback hosts or app association for unselected catalog schools. The CLI regression reproduced the inconsistent association flag before the fix. Both runtimes passed 37 guarded release, catalog and setup cases after adoption, including an exact-school entitlement check. The preceding native recovery build passed 2,580 full cases on each runtime with zero failures, errors or skips and stable inputs. The independent local Messages, voice and Gmail review check passed 128 on each runtime before adoption. No signed app, live provider consent or iMessage delivery was exercised. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Wrong-school entitlement export in the combined pilot
+
+A synthetic release with all four connector configurations present exited 2 when the entitlement export contained a different school. The combined strict preflight reported the selected school’s exact missing host separately from provider configuration. Both runtimes passed 42 guarded release, Canvas catalog and Discord cases on 487 stable inputs. The guide now explains how to read this result. Signed app, live provider consent and iMessage delivery remain open. Checklist totals remain 3 verified, 161 partial and 826 open.

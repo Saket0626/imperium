@@ -622,6 +622,16 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 2, result.stderr)
                     report = json.loads(result.stdout)
                     self.assertEqual(report['canvas_callback_entitlement_check'], 'missing-entries')
+                    if calendar:
+                        strict = subprocess.run(
+                            [*command, '--require-provider', 'calendar', '--require-canvas-entitlements'],
+                            cwd=BASE, capture_output=True, text=True, timeout=10)
+                        self.assertEqual(strict.returncode, 2, strict.stderr)
+                        strict_report = json.loads(strict.stdout)
+                        self.assertEqual(strict_report['pilot_missing'], [])
+                        self.assertEqual(strict_report['canvas_callback_entitlement_check'], 'missing-entries')
+                        self.assertEqual(strict_report['canvas_callback_hosts_missing_exact_entitlement_entries'],
+                                         ['pilot-school.example.test'])
                     unchecked = subprocess.run(command[:-2], cwd=BASE, capture_output=True,
                                                text=True, timeout=10)
                     self.assertEqual(unchecked.returncode, 0, unchecked.stderr)

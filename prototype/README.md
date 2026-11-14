@@ -220,6 +220,11 @@ Exit 2 reports missing configuration or entitlement coverage, and exit 1
 means the inspection refused its inputs. Live account consent and the first
 approved reads still require separate verification.
 
+If all providers are configured but the entitlement check reports
+`missing-entries`, compare the listed callback host with the entitlement
+export from the reviewed app for that school. An export for another school
+cannot satisfy this check.
+
 ### Connector pilot acceptance
 
 Use the independently reviewed release and the corresponding signed app.
