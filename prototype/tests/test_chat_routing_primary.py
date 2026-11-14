@@ -2638,6 +2638,34 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('I haven’t checked overnight news, markets, business records or completed work.', row['text'])
         self.assertIn('I haven’t checked overnight news, markets, business records or completed work.', row['refreshed'])
 
+    def test_manual_briefing_discards_response_after_account_setup_changes(self):
+        row = self.run_script(r"""
+ const p=await boot();
+ const pending=deferred(), started=deferred();
+ const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",
+   reply:"Synthetic briefing result",effects:[],data:{effects:[]}};
+ p.handlers["local-day-briefing"]=()=>{started.resolve();return pending.promise;};
+ const request=()=>{
+   p.get("chat-text").value="Show my daily briefing";
+   return p.run("sendChat({preventDefault(){}})");
+ };
+ const opening=request();
+ await started.promise;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ pending.resolve(plan);
+ await opening;
+ const late=p.get("chat-transcript").textContent;
+ p.handlers["local-day-briefing"]=()=>plan;
+ await request();
+ process.stdout.write(JSON.stringify({late,fresh:p.get("chat-transcript").textContent,
+   busy:p.run("chatBusy"),calls:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertNotIn('Synthetic briefing result', row['late'])
+        self.assertIn('Synthetic briefing result', row['fresh'])
+        self.assertFalse(row['busy'])
+        self.assertEqual(row['calls'], ['model-status', 'local-day-briefing', 'local-day-briefing'])
+
     def test_manual_briefing_rejects_missing_or_nonempty_effects(self):
         rows = self.run_script(r"""
  const rows=[];
@@ -2662,6 +2690,191 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual('Synthetic briefing content' in row['text'], row['mode'] == 'current')
                 if row['mode'] != 'current':
                     self.assertIn('A current reviewed plan was not available.', row['text'])
+
+    def test_reviewed_followup_actions_expire_on_account_setup_change(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const action of ["set","remove","resolve"]) {
+   const p=await boot();
+   const id="11111111-1111-4111-8111-111111111111";
+   const row={id,standing:"human-admitted-planning",quote:"Reply expected",
+     human:{title:"Synthetic follow-up",role:"response-awaited",state:"open",applicability:"applicable"},
+     normalized:{schedule_eligible:false,ineligible_reasons:[]},
+     citation:{sha256:"a".repeat(64),grant_generation:9},
+     response_store_epoch:"22222222-2222-4222-8222-222222222222",
+     followup_reminder:{day:"2000-01-01",zone:"America/Chicago"}};
+   p.handlers["review-inspect"]=()=>({items:[{id,forgotten:0}]});
+   p.handlers["review-read"]=()=>({authority:"proposal-only",rows:[row],omitted:[]});
+   const commands={set:"review-followup-set",remove:"review-followup-remove",resolve:"review-response-resolve"};
+   const labels={set:"Set follow-up reminder",remove:"Remove follow-up reminder",resolve:"Confirm resolved"};
+   const walk=n=>[n,...n.children.flatMap(walk)];
+   const say=async()=>{
+     p.get("chat-text").value="Show reviewed planning";
+     await p.run("sendChat({preventDefault(){}})");
+   };
+   const button=label=>walk(p.get("chat-transcript")).findLast(n=>n._text===label && n.listeners.click);
+   await say();
+   if(action==="resolve")await button("Mark response resolved").listeners.click();
+   const old=button(labels[action]);
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+   await old.listeners.click();
+   const before=p.calls.filter(q=>q.cmd===commands[action]).length;
+   await say();
+   if(action==="resolve")await button("Mark response resolved").listeners.click();
+   await button(labels[action]).listeners.click();
+   rows.push({action,before,writes:p.calls.filter(q=>q.cmd===commands[action])});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(action=row['action']):
+                self.assertEqual(row['before'], 0)
+                self.assertEqual(len(row['writes']), 1)
+                self.assertEqual(row['writes'][0]['generation'], 9)
+                self.assertIs(row['writes'][0]['human_confirmed'], True)
+
+    def test_briefing_refresh_drops_followup_alert_from_previous_setup(self):
+        row = self.run_script(r"""
+ const p=await boot();
+ const pending=deferred(), started=deferred();
+ const row={id:"11111111-1111-4111-8111-111111111111",standing:"human-admitted-planning",
+   human:{title:"Synthetic follow-up",role:"response-awaited",state:"open",applicability:"applicable"},
+   citation:{sha256:"a".repeat(64),grant_generation:9},
+   response_store_epoch:"22222222-2222-4222-8222-222222222222",
+   followup_reminder:{day:"2000-01-01",zone:"America/Chicago"}};
+ const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Current inputs",effects:[],
+   data:{authority:"proposal-only",effects:[],rows:[row],conflicts:[],ineligible:[row.id],omitted:[],
+     proposal:{authority:"proposal-only",unmet:[],hard_conflicts:[],blocks:[]}}};
+ const transcript=p.get("chat-transcript");
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const notices=()=>transcript.children.filter(n=>n.textContent.startsWith("Follow-up reminder")).length;
+ p.handlers["local-day-briefing"]=()=>plan;
+ p.get("chat-text").value="Show my daily briefing";
+ await p.run("sendChat({preventDefault(){}})");
+ await walk(transcript).find(n=>n._text==="Update the briefing when I save or remove reviewed planning inputs").listeners.click();
+ const refresh=()=>p.run('refreshBriefingAfterReviewChange("saved")');
+ p.handlers["local-day-briefing"]=()=>{started.resolve();return pending.promise;};
+ refresh();
+ await started.promise;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ pending.resolve(plan);
+ await flush();
+ const late=notices();
+ p.handlers["local-day-briefing"]=()=>plan;
+ refresh();
+ await flush();
+ refresh();
+ await flush();
+ process.stdout.write(JSON.stringify({late,after:notices(),busy:p.run("chatBusy"),calls:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertEqual(row['late'], 0)
+        self.assertEqual(row['after'], 1)
+        self.assertFalse(row['busy'])
+        self.assertEqual(row['calls'], ['model-status'] + ['local-day-briefing'] * 4)
+
+    def test_planning_search_and_queue_expire_on_account_setup_change(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const [show,inspect,heading] of [
+   ['Find reviewed planning titles containing "Synthetic"','Inspect planning match one','Reviewed planning title search'],
+   ['Show my reviewed replies and requests','Inspect planning review item one','Reviewed replies and requests']
+ ]) {
+   const p=await boot();
+   const row={id:"11111111-1111-4111-8111-111111111111",standing:"human-admitted-planning",quote:"Reply expected",
+     human:{title:"Synthetic follow-up",role:"response-awaited",state:"open",applicability:"applicable"},
+     normalized:{schedule_eligible:false,ineligible_reasons:[]},
+     citation:{sha256:"a".repeat(64),grant_generation:9}};
+   const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Current inputs",effects:[],
+     data:{authority:"proposal-only",effects:[],rows:[row],conflicts:[],ineligible:[row.id],omitted:[],
+       proposal:{authority:"proposal-only",unmet:[],hard_conflicts:[],blocks:[]}}};
+   const say=text=>{p.get("chat-text").value=text;return p.run("sendChat({preventDefault(){}})");};
+   const change=async()=>{
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   };
+   const reads=()=>p.calls.filter(q=>q.cmd==="review-read");
+   const titles=()=>p.get("chat-transcript").children.filter(n=>n.textContent.startsWith(heading)).length;
+   p.handlers["review-read"]=()=>({authority:"proposal-only",rows:[row],omitted:[]});
+   p.handlers["reviewed-day-plan"]=()=>plan;
+   await say(show);
+   const shown=titles();
+   await change();
+   await say(inspect);
+   const staleReads=reads().length;
+   const pending=deferred(), started=deferred();
+   p.handlers["reviewed-day-plan"]=()=>{started.resolve();return pending.promise;};
+   const opening=say(show);
+   await started.promise;
+   await change();
+   pending.resolve(plan);
+   await opening;
+   const late=titles();
+   p.handlers["reviewed-day-plan"]=()=>plan;
+   await say(show);
+   await say(inspect);
+   rows.push({heading,shown,staleReads,late,fresh:titles(),reads:reads().map(call=>call.ids)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(heading=row['heading']):
+                self.assertEqual(row['shown'], 1)
+                self.assertEqual(row['staleReads'], 0)
+                self.assertEqual(row['late'], 1)
+                self.assertEqual(row['fresh'], 2)
+                self.assertEqual(row['reads'], [['11111111-1111-4111-8111-111111111111']])
+
+    def test_reviewed_decision_confirmation_expires_on_account_setup_change(self):
+        row = self.run_script(r"""
+ const p=await boot();
+ const id="11111111-1111-4111-8111-111111111111", epoch="22222222-2222-4222-8222-222222222222";
+ const source={id:"33333333-3333-4333-8333-333333333333",title:"Synthetic source",role:"response-awaited",
+   citation:{sha256:"a".repeat(64),grant_generation:9}};
+ const entry={id,store_epoch:epoch,source,superseded:false,alternative:false,supersedes:null,
+   decision:{date:"2030-12-03",title:"Synthetic decision",options:["Wait","Review"],selected:1,rationale:"Synthetic reason"}};
+ p.handlers["review-decision-list"]=()=>({status:"review-decisions",effects:[],entries:[entry],unavailable:0,truncated:false});
+ p.handlers["review-decision-forget"]=()=>({status:"review-decision-forgotten",id,purge:"not-run",effects:[]});
+ const say=()=>{p.get("chat-text").value="Show reviewed decisions";return p.run("sendChat({preventDefault(){}})");};
+ const change=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ };
+ const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+ const button=label=>walk(transcript).findLast(n=>n._text===label && n.listeners.click);
+ const writes=()=>p.calls.filter(q=>q.cmd==="review-decision-forget");
+ await say();
+ await button("Remove this decision").listeners.click();
+ const old=button("Confirm decision removal");
+ await change();
+ await old.listeners.click();
+ const before=writes().length;
+ const pending=deferred(), started=deferred();
+ p.handlers["review-decision-list"]=()=>{started.resolve();return pending.promise;};
+ const opening=say();
+ await started.promise;
+ await change();
+ pending.resolve({status:"review-decisions",effects:[],entries:[entry],unavailable:0,truncated:false});
+ await opening;
+ const lists=transcript.children.filter(n=>n.textContent.startsWith("Reviewed decisions")).length;
+ const busy=p.run("chatBusy");
+ p.handlers["review-decision-list"]=()=>({status:"review-decisions",effects:[],entries:[entry],unavailable:0,truncated:false});
+ await say();
+ await button("Remove this decision").listeners.click();
+ await button("Confirm decision removal").listeners.click();
+ process.stdout.write(JSON.stringify({before,lists,busy,writes:writes(),text:transcript.textContent}));
+""")
+        self.assertEqual(row['before'], 0)
+        self.assertEqual(row['lists'], 1)
+        self.assertFalse(row['busy'])
+        self.assertEqual(row['writes'], [{
+            'cmd': 'review-decision-forget',
+            'id': '11111111-1111-4111-8111-111111111111',
+            'store_epoch': '22222222-2222-4222-8222-222222222222',
+            'human_confirmed': True,
+        }])
+        self.assertIn('Decision removed from retrieval.', row['text'])
 
     def test_canvas_briefing_reminders_expire_with_account_setup_view(self):
         row = self.run_script(r"""

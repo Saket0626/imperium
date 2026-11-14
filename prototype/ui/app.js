@@ -9007,9 +9007,10 @@ async function sendChat(event) {
       return;
     }
     if (reviewPlanRequest) {
+      const setupGeneration = accountSetupGeneration;
       const reminderRevision = briefingRequest ? retireCanvasBriefingReminders() : null;
       const plan = await request({cmd:briefingRequest ? "local-day-briefing" : nextReviewedStep || nextCommitmentRequest ? "reviewed-day-briefing" : "reviewed-day-plan"});
-      if (!current()) return;
+      if (!current() || (briefingRequest && setupGeneration !== accountSetupGeneration)) return;
       if (!validReviewedDayPlan(plan) || (briefingRequest && !readOnlyBriefing(plan)) ||
           (nextCommitmentRequest && (!Array.isArray(plan.effects) || plan.effects.length))) {
         addNote("A current reviewed plan was not available. Nothing was scheduled or executed.");
@@ -11664,8 +11665,9 @@ function refreshBriefingAfterReviewChange(change) {
 function refreshLocalBriefing(settings, enabled, reason, failure) {
   const ticket = chatTicket;
   const generation = modelTicket;
+  const setupGeneration = accountSetupGeneration;
   const current = () => ticket === chatTicket && generation === modelTicket &&
-    briefingRefresh === settings && enabled();
+    setupGeneration === accountSetupGeneration && briefingRefresh === settings && enabled();
   // A planning review handler can release chatBusy before the read begins.
   void Promise.resolve().then(async () => {
     if (!current() || chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
@@ -11867,12 +11869,14 @@ async function readReviewedPlanningCoverage(current,ticket,date=null) {
 }
 
 async function readPlanningReviewQueue(current, ticket, date = null, displayedCurrent = current, sourceFilter = null, communications = false) {
+  const setupGeneration = accountSetupGeneration;
+  const sameSetup = () => setupGeneration === accountSetupGeneration;
   activePlanningReviewQueue = null;
   chatBusy = true;
   updateCompanionControls();
   try {
     const plan = await request(date ? {cmd:"reviewed-plan-on-date",...date} : {cmd:"reviewed-day-plan"});
-    if (!current()) return;
+    if (!current() || !sameSetup()) return;
     if (date) {
       const window = plan?.data?.selected_day;
       const from = Date.parse(window?.start), until = Date.parse(window?.end), midnight = Date.parse(window?.day_start);
@@ -11882,9 +11886,9 @@ async function readPlanningReviewQueue(current, ticket, date = null, displayedCu
         return;
       }
     }
-    return showPlanningReviewQueue(plan,displayedCurrent,ticket,date,sourceFilter,communications);
+    return showPlanningReviewQueue(plan,()=>displayedCurrent() && sameSetup(),ticket,date,sourceFilter,communications);
   } catch {
-    if (current()) addNote("The current planning review queue is unavailable.");
+    if (current() && sameSetup()) addNote("The current planning review queue is unavailable.");
   } finally {
     if (ticket===chatTicket) {chatBusy=false;updateCompanionControls();}
   }
@@ -12107,7 +12111,9 @@ async function startReviewedPlanningTitleSearch(text) {
   }
   const date=zone ? {day,zone} : null;
   const ticket=chatTicket,generation=modelTicket;
-  const state={items:[],ticket,current:()=>activeReviewedPlanningSearch===state && ticket===chatTicket && generation===modelTicket};
+  const setupGeneration = accountSetupGeneration;
+  const state = {items:[],ticket,current:()=>activeReviewedPlanningSearch===state &&
+    ticket===chatTicket && generation===modelTicket && setupGeneration===accountSetupGeneration};
   activeReviewedPlanningSearch=state;
   chatBusy=true;updateCompanionControls();
   addEntry("chat-user","You",text,"");
@@ -13390,12 +13396,14 @@ async function previewAdmittedPlacement(expected,current,ticket,date=null,twoDat
 }
 
 async function readReviewedPlanning(current) {
+  const setupGeneration = accountSetupGeneration;
+  const currentView = () => current() && setupGeneration === accountSetupGeneration;
   const metadata = await request({cmd:"review-inspect", limit:50});
-  if (!current()) return;
+  if (!currentView()) return;
   if (!Array.isArray(metadata.items)) { addNote("Reviewed planning could not be inspected."); return; }
   const ids = metadata.items.filter(row => row.forgotten === 0 && typeof row.id === "string").map(row => row.id);
   const read = await request({cmd:"review-read", ids});
-  if (current()) renderReviewedPlanning(read, metadata, current);
+  if (currentView()) renderReviewedPlanning(read, metadata, currentView);
 }
 
 function offerSavedPlanningWindows(item, current) {
@@ -13425,11 +13433,13 @@ function offerExactPlanningItem(item, expected, current, ticket) {
 }
 
 async function inspectExactPlanningItem(expected, current, ticket) {
+  const setupGeneration = accountSetupGeneration;
+  const currentView = () => current() && setupGeneration === accountSetupGeneration;
   chatBusy = true;
   updateCompanionControls();
   try {
     const result = await request({cmd:"review-read",ids:[expected.id]});
-    if (!current()) return;
+    if (!currentView()) return;
     const row = result?.rows?.[0];
     if (result?.authority !== "proposal-only" || !Array.isArray(result.rows) || result.rows.length !== 1 ||
         !Array.isArray(result.omitted) || result.omitted.length || row?.id !== expected.id ||
@@ -13440,9 +13450,9 @@ async function inspectExactPlanningItem(expected, current, ticket) {
       addNote("This planning item is no longer available from the reviewed source. Ask for a fresh proposal.");
       return;
     }
-    renderReviewedPlanning(result,{items:[],truncated:false},current);
+    renderReviewedPlanning(result,{items:[],truncated:false},currentView);
   } catch {
-    if (current()) addNote("The planning item could not be read.");
+    if (currentView()) addNote("The planning item could not be read.");
   } finally {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }
@@ -14622,7 +14632,8 @@ let activeReviewedDecisionList = null;
 
 async function showReviewedDecisions(view) {
   const ticket=chatTicket, model=modelTicket;
-  const active=()=>ticket===chatTicket && model===modelTicket;
+  const setupGeneration = accountSetupGeneration;
+  const active=()=>ticket===chatTicket && model===modelTicket && setupGeneration===accountSetupGeneration;
   const list={ticket,entries:[],current:()=>active() && activeReviewedDecisionList===list};
   activeReviewedDecisionList=list;
   const current=list.current;
@@ -14691,7 +14702,7 @@ async function showReviewedDecisions(view) {
   } catch {
     if (current()) addNote("Reviewed decisions could not be confirmed.");
   } finally {
-    if (current()) {
+    if (ticket===chatTicket && model===modelTicket) {
       chatBusy=false;
       updateCompanionControls();
     }

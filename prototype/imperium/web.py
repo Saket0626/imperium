@@ -883,6 +883,7 @@ class ImperiumHandler(BaseHTTPRequestHandler):
             elif command == "local-day-briefing":
                 from .canvas_connection_setup import CanvasAuthFault
 
+                current = self.server.agent.planning_guard()
                 result = self.server.agent.reviewed_plan(include_window=True)
                 store = getattr(self.server, "canvas_assignment_store", None)
                 if store is not None:
@@ -890,6 +891,7 @@ class ImperiumHandler(BaseHTTPRequestHandler):
                         result["canvas_reminders"] = store.due_reminders()
                     except (CanvasAuthFault, Rejected, ValueError, sqlite3.Error):
                         result["canvas_reminders"] = None
+                current()
             elif command == "reviewed-day-exclusion":
                 if fields["human_confirmed"] is not True:
                     raise Rejected("explicit work exclusion approval required")

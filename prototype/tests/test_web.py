@@ -62,6 +62,21 @@ class WebTests(unittest.TestCase):
                 self.assertNotIn('canvas_reminders', result)
         due.assert_called_once_with()
 
+    def test_desktop_briefing_discards_reminders_after_conversation_clear(self):
+        from unittest.mock import Mock
+
+        def due_reminders():
+            self.server.agent.clear()
+            return [dict(title='Stale assignment', day='2030-12-03', zone='America/Chicago')]
+
+        self.server.canvas_assignment_store = Mock(due_reminders=due_reminders)
+        status, _, body = self.request('POST', '/api', {'cmd': 'local-day-briefing'})
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result['status'], 'rejected')
+        self.assertEqual(result['reason'], 'conversation-cleared')
+        self.assertNotIn('canvas_reminders', result)
+
     def test_bootstrap_embeds_token_only_in_html(self):
         status, headers, body = self.request("GET", "/")
         text = body.decode()
