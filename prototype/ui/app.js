@@ -1648,6 +1648,7 @@ setupCalendarPlan.addEventListener("click", () => {
   const handoff = setupCalendarComparison;
   if (!handoff || accountSetup.hidden || chatSend.disabled || !handoff.current()) return;
   continueFromAccountSetup();
+  handoff.returnToChat();
   handoff.compare.focus();
 });
 
@@ -3676,7 +3677,7 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
   briefing.addEventListener("click", showBriefing);
   compare.addEventListener("click", compareCurrent);
   item.append(compare, briefing);
-  return {compare, current};
+  return {compare, current, returnToChat() { setupGeneration = accountSetupGeneration; }};
 }
 
 function googleCalendarDayIntent(text) {

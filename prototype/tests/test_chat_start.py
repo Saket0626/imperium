@@ -1279,6 +1279,13 @@ class ChatStartupTests(unittest.TestCase):
     const transcript=p.get("chat-transcript"), walk=node=>[node,...node.children.flatMap(walk)];
     const compare=walk(transcript).find(node=>node.textContent==="Compare with my reviewed plan"&&node.focused);
     if(!compare)throw new Error("Calendar comparison did not receive focus");
+    await compare.listeners.click();
+    if(!p.calls.some(call=>call.cmd==="reviewed-plan-on-date" && call.day===day))throw new Error("The focused comparison could not start");
+    const sent=p.calls.length;
+    await p.get("open-account-setup").listeners.click();
+    await p.get("skip-account-setup").listeners.click();
+    await compare.listeners.click();
+    if(p.calls.length!==sent)throw new Error("Comparison survived a later setup visit");
   }
   data[mode]={offered,calls,text:p.get("chat-transcript").textContent,
               feedback:p.get("setup-calendar-feedback").textContent,commands:p.calls.map(x=>x.cmd)};
