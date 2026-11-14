@@ -1372,6 +1372,41 @@ function renderWorkspaceInboxPreview(target, result, account) {
   return true;
 }
 
+function renderWorkspaceCalendarPreview(target, result, account) {
+  if (result?.profile !== "workspace-calendar-preview-v1" || result.account_label !== account ||
+      typeof result.usable_complete !== "boolean" || !Array.isArray(result.rows) || result.rows.length > 50) return false;
+  const validRows = result.rows.every(row => {
+    if (!row || (row.title !== null && typeof row.title !== "string")) return false;
+    const timing = row.timing;
+    if (timing?.kind === "all-day")
+      return [timing.start, timing.end_exclusive, timing.zone].every(value => typeof value === "string");
+    return timing?.kind === "instant" && [timing.start, timing.end].every(value =>
+      typeof value === "string" && Number.isFinite(Date.parse(value)));
+  });
+  if (!validRows) return false;
+  const summary = document.createElement("p");
+  summary.textContent = result.account_label + (result.usable_complete ?
+    " · Primary calendar" : " · Partial primary calendar preview");
+  target.append(summary);
+  const list = document.createElement("ul");
+  for (const {title, timing, status} of result.rows) {
+    const item = document.createElement("li");
+    const times = timing.kind === "all-day" ?
+      timing.start + " until " + timing.end_exclusive + " (all day, end exclusive, " + timing.zone + ")" :
+      new Date(timing.start).toLocaleString() + " to " + new Date(timing.end).toLocaleString();
+    item.textContent = (title || "Untitled event") + " · " + times +
+      (status === "tentative" ? " · Tentative" : "");
+    list.append(item);
+  }
+  if (result.rows.length) target.append(list);
+  else {
+    const empty = document.createElement("p");
+    empty.textContent = "No events were returned for the reviewed window.";
+    target.append(empty);
+  }
+  return true;
+}
+
 let refreshWorkspaceOnFocus = null;
 let refreshWorkspaceOnOpen = null;
 let refreshWorkspaceControls = null;
@@ -1452,34 +1487,8 @@ if (canSetUpWorkspace) {
         feedback.textContent = returnedFromConsent ? statusUnavailable : result.message;
       } else if (actions[index] === "preview-inbox" && renderWorkspaceInboxPreview(feedback, result, reviewedAccount)) {
         return;
-      } else if (actions[index] === "read-calendar" && result?.profile === "workspace-calendar-preview-v1" &&
-          typeof result.account_label === "string" && typeof result.usable_complete === "boolean" &&
-          Array.isArray(result.rows) && result.rows.length <= 50 &&
-          result.rows.every(row => row && (row.title === null || typeof row.title === "string") &&
-            (row.timing?.kind === "all-day" ?
-              [row.timing.start, row.timing.end_exclusive, row.timing.zone].every(value => typeof value === "string") :
-              row.timing?.kind === "instant" && [row.timing.start, row.timing.end].every(value =>
-                typeof value === "string" && Number.isFinite(Date.parse(value)))))) {
-        const summary = document.createElement("p");
-        summary.textContent = result.account_label + (result.usable_complete ?
-          " · Primary calendar" : " · Partial primary calendar preview");
-        feedback.append(summary);
-        const list = document.createElement("ul");
-        for (const {title, timing, status} of result.rows) {
-          const item = document.createElement("li");
-          const times = timing.kind === "all-day" ?
-            timing.start + " until " + timing.end_exclusive + " (all day, end exclusive, " + timing.zone + ")" :
-            new Date(timing.start).toLocaleString() + " to " + new Date(timing.end).toLocaleString();
-          item.textContent = (title || "Untitled event") + " · " + times +
-            (status === "tentative" ? " · Tentative" : "");
-          list.append(item);
-        }
-        if (result.rows.length) feedback.append(list);
-        else {
-          const empty = document.createElement("p");
-          empty.textContent = "No events were returned for the reviewed window.";
-          feedback.append(empty);
-        }
+      } else if (actions[index] === "read-calendar" && renderWorkspaceCalendarPreview(feedback, result, reviewedAccount)) {
+        return;
       } else if (purpose) {
         reviewedGrants = null;
         feedback.textContent = "Could not confirm Google Workspace access. Check Google Workspace connection before trying again.";
@@ -1986,17 +1995,19 @@ async function checkWorkspacePurpose(purpose, label, feedback, onGranted) {
   } else feedback.textContent = label + " status is unavailable.";
 }
 
-async function checkWorkspaceReaderInChat(purpose, label, requestInboxPreview = false) {
+async function checkWorkspaceReaderInChat(purpose, label, requestPreview = false) {
+  const calendar = purpose === "calendar-read";
+  const previewLabel = calendar ? "Calendar" : "Gmail inbox";
   const ticket = chatTicket, generation = accountSetupGeneration;
   const current = () => ticket === chatTicket && generation === accountSetupGeneration;
   chatBusy = true;
   updateCompanionControls();
   try {
-    let message = "", inboxBinding;
+    let message = "", binding;
     const needsConsent = await checkWorkspacePurpose(purpose, label, {
       set textContent(value) { message = value; },
     }, (account, generation) => {
-      if (requestInboxPreview) inboxBinding = {workspace_account: account, workspace_generation: generation};
+      if (requestPreview) binding = {workspace_account: account, workspace_generation: generation};
     });
     if (!current()) return;
     const entry = addEntry("chat-note", "Status", message, "");
@@ -2006,25 +2017,31 @@ async function checkWorkspaceReaderInChat(purpose, label, requestInboxPreview = 
       setup.textContent = "Open Google Workspace setup";
       localSourceAction(setup, showAccountSetup, current);
       entry.append(setup);
-    } else if (inboxBinding) {
+    } else if (binding) {
       const preview = document.createElement("button");
       preview.type = "button";
-      preview.textContent = "Review Gmail inbox headers";
+      preview.textContent = calendar ? "Review the next 24 hours" : "Review Gmail inbox headers";
       preview.addEventListener("click", async () => {
         if (!current() || chatBusy || preview.disabled) return;
         preview.disabled = true;
         chatBusy = true;
         updateCompanionControls();
         try {
-          const result = await canvasAssignmentBridge().postMessage({workspace_action:"preview-inbox", ...inboxBinding});
+          const result = await canvasAssignmentBridge().postMessage({
+            workspace_action: calendar ? "read-calendar" : "preview-inbox", ...binding,
+          });
           if (!current()) return;
           if (result?.phase === "preview-canceled") {
-            addNote("Gmail preview canceled.");
-          } else if (!renderWorkspaceInboxPreview(entry, result, inboxBinding.workspace_account)) {
-            addNote("The Gmail inbox preview could not be confirmed. Check the current Workspace connection.");
+            addNote((calendar ? "Calendar" : "Gmail") + " preview canceled.");
+          } else {
+            const render = calendar ? renderWorkspaceCalendarPreview : renderWorkspaceInboxPreview;
+            if (!render(entry, result, binding.workspace_account))
+              addNote("The " + previewLabel +
+                " preview could not be confirmed. Check the current Workspace connection.");
           }
         } catch {
-          if (current()) addNote("The Gmail inbox preview was unavailable. Check the current Workspace connection.");
+          if (current()) addNote("The " + previewLabel +
+            " preview was unavailable. Check the current Workspace connection.");
         } finally {
           if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
         }
@@ -8805,7 +8822,10 @@ async function sendChat(event) {
   if (typeof googleCalendarAction === "string") {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
-    if (!canSetUpGoogleCalendar || !canvasAssignmentBridge()) addNote("Google Calendar is unavailable in this build.");
+    if (!canSetUpGoogleCalendar && googleCalendarAction === "read" && canvasAssignmentBridge() &&
+        canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read"))
+      await checkWorkspaceReaderInChat("calendar-read", "Google Calendar", true);
+    else if (!canSetUpGoogleCalendar || !canvasAssignmentBridge()) addNote("Google Calendar is unavailable in this build.");
     else await googleCalendarFromChat(googleCalendarAction);
     return;
   }

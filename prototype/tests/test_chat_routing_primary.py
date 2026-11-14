@@ -2775,36 +2775,42 @@ class RoutingBoundaryTests(unittest.TestCase):
                     {'requested_label': 'School'} if field == 'inbox_action' else {'day': '2030-03-10'}
                 )})
 
-    def test_workspace_inbox_preview_in_chat_requires_exact_explicit_review(self):
+    def test_workspace_reader_preview_in_chat_requires_exact_explicit_review(self):
         rows = self.run_script(r"""
  const rows=[];
+ for(const [purpose,action,command,button,label,caption] of [
+   ["gmail-inbox","preview-inbox","Preview my Gmail inbox","Review Gmail inbox headers","Gmail","Current header"],
+   ["calendar-read","read-calendar","Show my Google Calendar","Review the next 24 hours","Calendar","Current event"],
+ ])
  for(const mode of ["current","foreign","stale","late","canceled","missing-grant"]) {
    const calls=[], entered=deferred(), held=deferred();
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
      if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:9,
-       requested_purposes:["gmail-inbox","gmail-send"],
-       granted_purposes:[mode==="missing-grant"?"gmail-send":"gmail-inbox"]};
-     if(q.workspace_action==="preview-inbox"){
-       const result={profile:"gmail-inbox-header-preview-v1",
-       account_label:mode==="foreign"?"other@example.test":"reader@example.test",usable_complete:true,
-       rows:[{internal_date:"2030-03-10T10:00:00Z",from_header:"Synthetic sender",subject_header:"Current header"}]};
+       requested_purposes:[purpose,"gmail-send"],
+       granted_purposes:[mode==="missing-grant"?"gmail-send":purpose]};
+     if(q.workspace_action===action){
+       const boundary={account_label:mode==="foreign"?"other@example.test":"reader@example.test",usable_complete:true};
+       const result=purpose==="gmail-inbox"?{...boundary,profile:"gmail-inbox-header-preview-v1",
+         rows:[{internal_date:"2030-03-10T10:00:00Z",from_header:"Synthetic sender",subject_header:caption}]}
+         :{...boundary,profile:"workspace-calendar-preview-v1",rows:[{title:caption,status:"tentative",
+         timing:{kind:"all-day",start:"2030-03-10",end_exclusive:"2030-03-11",zone:"America/Chicago"}}]};
        if(mode==="late"){entered.resolve(result);return held.promise;}
        return mode==="canceled"?{phase:"preview-canceled"}:result;
      }
-   }}}},"google-workspace workspace-gmail-inbox workspace-gmail-send");
+   }}}},"google-workspace workspace-gmail-send workspace-"+purpose);
    await p.get("skip-account-setup").listeners.click();
-   p.get("chat-text").value="Preview my Gmail inbox";
+   p.get("chat-text").value=command;
    await p.run("sendChat({preventDefault(){}})");
    const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
-   const read=walk(chat).find(n=>n._text==="Review Gmail inbox headers" && n.listeners.click);
+   const read=walk(chat).find(n=>n._text===button && n.listeners.click);
    const before=calls.slice();
    if(mode==="stale"){
      await p.get("open-account-setup").listeners.click();
      await p.get("skip-account-setup").listeners.click();
    }
    const pending=read?.listeners.click();
-   if(mode==="late"){
+   if(mode==="late" && read){
      const result=await entered.promise;
      await p.get("open-account-setup").listeners.click();
      await p.get("skip-account-setup").listeners.click();
@@ -2812,21 +2818,24 @@ class RoutingBoundaryTests(unittest.TestCase):
    }
    await pending;
    await read?.listeners.click();
-   rows.push({mode,before,calls,shown:chat.textContent.includes("Current header"),offered:Boolean(read),canceled:chat.textContent.includes("Gmail preview canceled")});
+   rows.push({mode,action,before,calls,shown:chat.textContent.includes(caption),
+     allDay:chat.textContent.includes("all day, end exclusive, America/Chicago") && chat.textContent.includes("Tentative"),
+     offered:Boolean(read),canceled:chat.textContent.includes(label+" preview canceled")});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 6)
+        self.assertEqual(len(rows), 12)
         for row in rows:
-            with self.subTest(mode=row["mode"]):
+            with self.subTest(action=row["action"], mode=row["mode"]):
                 mode = row["mode"]
                 self.assertEqual(row["before"], [{"workspace_action": "status"}])
                 self.assertEqual(row["offered"], mode != "missing-grant")
                 reads = [call for call in row["calls"] if call["workspace_action"] != "status"]
-                self.assertEqual(reads, [{"workspace_action": "preview-inbox",
+                self.assertEqual(reads, [{"workspace_action": row["action"],
                                           "workspace_account": "reader@example.test",
                                           "workspace_generation": 9}] if mode in ("current", "foreign", "late", "canceled") else [])
                 self.assertEqual(row["shown"], mode == "current")
+                self.assertEqual(row["allDay"], mode == "current" and row["action"] == "read-calendar")
                 self.assertEqual(row["canceled"], mode == "canceled")
 
     def test_typed_workspace_reader_status_uses_exact_configured_purpose(self):
