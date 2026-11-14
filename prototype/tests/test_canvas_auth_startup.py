@@ -306,17 +306,25 @@ class StartupTests(unittest.TestCase):
                 self.assertFalse((config / 'connection.json').exists())
 
     def test_owned_messages_resume_requires_a_fresh_review_after_grant_replacement(self):
-        from imperium.messages_conversation import MessagesConversation, MessagesRoute
+        from imperium.messages_conversation import MessagesConversation, MessagesEvent, MessagesRoute
 
         owner, child = self.pair()
         route = MessagesRoute('assistant', 'thread', 'participant')
         grant = 'original'
+        workers = []
+        submissions = []
+        events = {
+            'stop': MessagesEvent(route, 'stop', 'STOP', 'replacement'),
+            'ordinary': MessagesEvent(route, 'ordinary', 'Show my Google Calendar', 'replacement'),
+        }
 
         def factory(workspace, runtime):
-            return MessagesConversation(
-                workspace / 'messages.sqlite', route, runtime, verify=lambda _: None,
-                authorized=lambda _: grant, submit=lambda *_: False,
+            worker = MessagesConversation(
+                workspace / 'messages.sqlite', route, runtime, verify=events.get,
+                authorized=lambda _: grant, submit=lambda *args: submissions.append(args),
             )
+            workers.append(worker)
+            return worker
 
         app = PairedApplication(
             str(self.root / 'state'), 0, 'b' * 32, str(self.root / 'config'),
@@ -325,8 +333,6 @@ class StartupTests(unittest.TestCase):
         self.addCleanup(app.close)
         channel = CanvasAuthControlClient(owner, EPOCH, None, gmail_only=True)
         self.addCleanup(channel.close)
-        self.assertEqual(channel.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
-        grant = 'reviewed'
         from types import SimpleNamespace
         from evidence.run_gmail_label_native_review import NativeExchange, apply_control, event, packet
 
@@ -348,17 +354,35 @@ class StartupTests(unittest.TestCase):
                 self.assertFalse(failed, rows)
                 return rows
 
-            def open_review():
-                rows = step(body={'messages_route': 'manage'}, syntheticRuntime=True)
+            def begin_route_action(action):
+                rows = step(body={'messages_route': action}, syntheticRuntime=True)
                 request, = event(rows, 'control')
                 self.assertEqual(request['op'], 'context')
                 context = packet('context', dict(profile='owned-gmail-auth-context-v1',
                                                  owner_generation=7), request['id'])
                 context['owner_generation'] = None
-                review = apply_control(step(packet=context), fixture, 'messages-route-status')
+                return step(packet=context)
+
+            def open_review():
+                review = apply_control(begin_route_action('manage'), fixture, 'messages-route-status')
                 self.assertEqual(len(event(step(packet=review), 'sheet')), 1)
                 return review['result']['resume_ticket']
 
+            pause = apply_control(begin_route_action('pause'), fixture, 'messages-route-pause')
+            self.assertEqual(event(step(packet=pause), 'page')[0]['result'],
+                             {'phase': 'opted-out', 'can_resume': False})
+            app.close()
+            channel.close()
+            restarted_owner, restarted_child = self.pair()
+            restarted = PairedApplication(
+                str(self.root / 'state'), 0, 'b' * 32, str(self.root / 'config'),
+                auth_socket=restarted_child, auth_epoch=EPOCH, messages_factory=factory, messages_route=route,
+            )
+            self.addCleanup(restarted.close)
+            fixture.channel = channel = CanvasAuthControlClient(restarted_owner, EPOCH, None, gmail_only=True)
+            self.addCleanup(channel.close)
+            self.assertEqual(channel.request('messages-route-status'), {'phase': 'opted-out'})
+            grant = 'reviewed'
             reviewed = open_review()
             declined = step(response=1)
             self.assertEqual(event(declined, 'control'), [])
@@ -377,6 +401,22 @@ class StartupTests(unittest.TestCase):
             response = apply_control(step(response=2), fixture, 'messages-route-resume')
             self.assertEqual(event(step(packet=response), 'page')[0]['result'],
                              {'phase': 'enabled', 'can_resume': False})
+            self.assertEqual(workers[-1].receive_from_transport('stop').disposition, 'opted-out')
+            restarted.close()
+            channel.close()
+            final_owner, final_child = self.pair()
+            final = PairedApplication(
+                str(self.root / 'state'), 0, 'b' * 32, str(self.root / 'config'),
+                auth_socket=final_child, auth_epoch=EPOCH, messages_factory=factory, messages_route=route,
+            )
+            self.addCleanup(final.close)
+            fixture.channel = CanvasAuthControlClient(final_owner, EPOCH, None, gmail_only=True)
+            self.addCleanup(fixture.channel.close)
+            status = apply_control(begin_route_action('status'), fixture, 'messages-route-status')
+            self.assertEqual(event(step(packet=status), 'page')[0]['result'],
+                             {'phase': 'opted-out', 'can_resume': False})
+            self.assertEqual(workers[-1].receive_from_transport('ordinary').disposition, 'refused')
+            self.assertEqual(submissions, [])
             child.stdin.close()
             self.assertEqual(child.wait(timeout=5), 0)
 

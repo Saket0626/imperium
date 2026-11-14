@@ -1651,3 +1651,7 @@ The owned controller startup test verifies that replacing a grant after a resump
 ### Native iMessage resumption through the owned controller
 
 The compiled review now exercises the actual owned controller socket. Declining issues no resume command and preserves the original paused ticket. Replacing the grant while the sheet is open causes refusal, keeps the route paused and starts no automatic retry. A fresh explicit approval resumes the replacement grant. Both runtimes passed 206 guarded startup, Messages, routing and packaged source-release cases on 487 stable inputs. Live device and signed acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Native pause and STOP survive worker restart
+
+The compiled Setup pause reaches the private controller and remains in effect after the paired application and worker reopen. The joined test then checks separate resumption approval, followed by a synthetic incoming STOP and another restart. Setup still reports a paused route that requires a new grant, and a later ordinary event produces no outbound submission. Both runtimes passed 206 guarded cases on 487 stable inputs. Python 3.14 also passed the pinned local-model probe with synthetic transport. Live device and signed acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
