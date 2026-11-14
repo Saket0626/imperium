@@ -124,10 +124,12 @@ Workspace professor pilot can select one institution from a pinned Canvas
 catalog in that packet. A missing, unknown, or courses-only school prevents
 the professor pilot from starting. A Calendar-only Workspace pilot uses a
 separate packet with the exact route, epoch, publisher, and Calendar purpose.
-It does not require a Canvas school. Professor email requests report that review is unavailable. These pilots
-reject unrelated launch profiles, including carrier SMS. Source reads and
-sends still require separate approval. The packaged native bootstrap does not supply a Messages
-transport factory.
+Direct Canvas publishers also require all instructor-discovery scopes. The worker
+creates a local review only when its native owner supports that workflow.
+Messages-only launches report professor and Calendar reviews as unavailable.
+These pilots reject unrelated launch profiles, including carrier SMS. Source
+reads and sends still require separate approval. A Messages transport factory
+is required for a packaged native pilot.
 
 The pilot ingress verifier checks the conversation, direction, iMessage
 transport, one-to-one status, stable event ID and current configured grant

@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
+from .canvas_connection_setup import INSTRUCTOR_DISCOVERY_SCOPES
 from .native_bridge_service import NativeService
 from .native_configuration import PublishedConfiguration
 from .web import create_server, service_url
@@ -161,15 +162,18 @@ class PairedApplication:
                         workspace_authorization is not None
                         and 'calendar-read' in workspace_authorization.requested_purposes):
                     messages_calendar_request = messages_conversation.pending_calendar_request
-                if canvas_client is not None and (gmail_client_id is not None or (
-                        workspace_authorization is not None and 'gmail-send' in workspace_authorization.requested_purposes)):
+                if (canvas_client is not None and INSTRUCTOR_DISCOVERY_SCOPES.issubset(canvas_client.scopes)
+                        and (gmail_client_id is not None or (
+                            workspace_authorization is not None
+                            and 'gmail-send' in workspace_authorization.requested_purposes))):
                     messages_origin_current = messages_conversation.professor_origin_current
                     messages_professor_claim = messages_conversation.claim_pending_professor_review
                     messages_professor_release = messages_conversation.release_professor_claim
                     messages_professor_outcome = messages_conversation.publish_professor_outcome
-                elif (canvas_client is None and workspace_authorization is not None
-                      and workspace_authorization.requested_purposes == ('calendar-read',)):
-                    messages_conversation.disable_professor_review()
+                messages_conversation.limit_owned_reviews(
+                    professor=messages_professor_claim is not None,
+                    calendar=messages_calendar_request is not None,
+                )
             if discord_application_id is not None:
                 from .discord_install import user_install_url
                 self.server.discord_install_url = user_install_url(discord_application_id)
@@ -375,10 +379,9 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
                 sms_pilot_sha256=sms_pilot_sha256, messages_digest=messages_digest, workspace_publisher=workspace_publisher,
                 messages_professor_client_id=gmail_client_id if messages_digest and publisher_client is not None else None)
             if catalog is None and client != publisher_client: raise ValueError('publisher mismatch')
-            if catalog is not None and messages_digest is not None:
-                from .canvas_connection_setup import INSTRUCTOR_DISCOVERY_SCOPES
+            if messages_digest is not None and client is not None:
                 if not INSTRUCTOR_DISCOVERY_SCOPES.issubset(client.scopes):
-                    raise ValueError('Messages catalog instructor scopes')
+                    raise ValueError('Messages professor instructor scopes')
             options.update(auth_socket=auth_socket,auth_epoch=epoch,canvas_client=client, gmail_client_id=gmail_client_id, calendar_client_id=calendar_client_id, inbox_client_id=inbox_client_id)
             if workspace_publisher is not None:
                 options['workspace_authorization'] = GoogleWorkspaceAuthorization(

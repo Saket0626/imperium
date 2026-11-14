@@ -257,6 +257,7 @@ class MessagesConversation:
         self._professor_review = None
         self._professor_token = None
         self._professor_review_enabled = True
+        self._calendar_review_enabled = True
         self._route_key = messages_route_digest(route)
         with closing(sqlite3.connect(database)) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -542,11 +543,16 @@ class MessagesConversation:
                 self._grant = None
             return removed == 1
 
-    def disable_professor_review(self):
-        """Retire professor reviews when the owner is configured for Calendar only."""
+    def limit_owned_reviews(self, *, professor, calendar):
+        """Match the reviews available through the current native owner."""
         with self._turn:
-            self._professor_review_enabled = False
-            self._retire_professor_review()
+            self._professor_review_enabled = professor
+            self._calendar_review_enabled = calendar
+            if not professor:
+                self._retire_professor_review()
+            if not calendar:
+                self._calendar_request = self._calendar_reply = None
+                self._calendar_date_prompt_grant = None
 
     def _retire_professor_review(self):
         self._professor_review = None
@@ -938,7 +944,10 @@ class MessagesConversation:
             calendar_feedback = None
             prompt_for_date = False
             pending = self._calendar_request
-            if cancel_calendar:
+            if not self._calendar_review_enabled and (calendar or correction):
+                calendar = None
+                calendar_feedback = "Google Calendar review is unavailable in this VANCE setup."
+            elif cancel_calendar:
                 if awaiting_date or (pending is not None and pending[1] == grant):
                     self._calendar_request = self._calendar_reply = None
                     calendar_feedback = "The pending Calendar request was canceled."

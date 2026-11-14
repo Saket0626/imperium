@@ -20,15 +20,19 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 from imperium.native_web import (CanvasAuthControlClient,CanvasControlFault,PairedApplication,
     _control_receive,_control_send,_read_auth_initialization,messages_auth_initialization,owned_start_arguments)
-from imperium.canvas_connection_setup import CanvasProtectedRefresh, CanvasPublicClient
+from imperium.canvas_connection_setup import (CanvasProtectedRefresh, CanvasPublicClient,
+    INSTRUCTOR_DISCOVERY_SCOPES)
 from imperium.runtime import RuntimeFault
 from tools.owned_runtime import _prove_ready
 
 CLIENT=CanvasPublicClient('https://school.example.test','1234','https://publisher.example.test/oauth/canvas',('url:GET|/api/v1/courses',))
+INSTRUCTOR_CLIENT = CanvasPublicClient(
+    CLIENT.origin, CLIENT.client_id, CLIENT.callback, tuple(sorted(INSTRUCTOR_DISCOVERY_SCOPES)),
+)
 EPOCH='a'*32
 ROOT=Path(__file__).resolve().parents[1]
-def initialization(**updates):
-    value=dict(profile='canvas-auth-channel-init-v1',epoch=EPOCH,client=dict(origin=CLIENT.origin,client_id=CLIENT.client_id,callback=CLIENT.callback,scopes=list(CLIENT.scopes)))
+def initialization(publisher=CLIENT, **updates):
+    value=dict(profile='canvas-auth-channel-init-v1',epoch=EPOCH,client=dict(origin=publisher.origin,client_id=publisher.client_id,callback=publisher.callback,scopes=list(publisher.scopes)))
     value.update(updates);return value
 
 class StartupTests(unittest.TestCase):
@@ -224,10 +228,18 @@ class StartupTests(unittest.TestCase):
         route = MessagesRoute('assistant', 'thread', 'participant')
         foreign = MessagesRoute('assistant', 'other-thread', 'participant')
         event = MessagesEvent(route, 'request', 'Email my professor.')
+        calendar = MessagesEvent(route, 'calendar', 'Show my Google Calendar tomorrow.')
+        replies = []
+
+        def submit(_route, _grant, _identifier, value, authorize):
+            if not authorize():
+                return False
+            replies.append(value)
+            return True
         worker = MessagesConversation(
             state / 'messages.sqlite', route, None,
-            verify={'verified': event}.get, authorized=lambda _: 'grant',
-            submit=lambda _route, _grant, _identifier, _text, authorize: authorize(),
+            verify={'verified': event, 'calendar': calendar}.get, authorized=lambda _: 'grant',
+            submit=submit,
         )
         for workspace, expected, extras in (
                 (state, foreign, {}), (self.root / 'other', route, {}),
@@ -247,6 +259,13 @@ class StartupTests(unittest.TestCase):
         self.addCleanup(channel.close)
         self.assertEqual(worker.receive(event), 'refused')
         self.assertEqual(worker.receive('verified'), 'accepted')
+        self.assertEqual(worker.receive('calendar'), 'accepted')
+        self.assertEqual(replies, [
+            'Professor email review is unavailable in this VANCE setup.',
+            'Google Calendar review is unavailable in this VANCE setup.',
+        ])
+        self.assertIsNone(worker.claim_pending_professor_review())
+        self.assertEqual(worker.pending_calendar_request(), {'status': 'unavailable'})
         self.assertEqual(channel.request('messages-route-status'), {'phase': 'enabled'})
         with self.assertRaises(CanvasControlFault):
             channel.request('messages-professor-claim', human_confirmed=True)
@@ -486,7 +505,8 @@ class StartupTests(unittest.TestCase):
         self.assertFalse(config.exists())
         self.assertFalse((state / 'messages-voice.sqlite').exists())
         app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
-                                messages_factory=factory, messages_route=source, voice_handoff=voice)
+                                messages_factory=factory, messages_route=source, voice_handoff=voice,
+                                calendar_client_id='calendar-test.apps.googleusercontent.com')
         self.addCleanup(app.close)
         self.assertIn('messages-voice', app.server.native_setup_accounts)
         self.assertIsNone(app._voice_consent.authorized(source, destination))
@@ -609,7 +629,8 @@ class StartupTests(unittest.TestCase):
         app.close()
         app = PairedApplication(str(state), 0, 'b'*32, str(self.root / 'reopened-config'),
                                 auth_socket=reopened_auth, auth_epoch=EPOCH, messages_factory=factory,
-                                messages_route=source, voice_handoff=voice)
+                                messages_route=source, voice_handoff=voice,
+                                calendar_client_id='calendar-test.apps.googleusercontent.com')
         self.addCleanup(app.close)
         self.assertEqual(app._voice_consent.authorized(source, destination), review.token)
         self.assertIsNone(app._voice_consent.authorized(source, replace(destination, caller='other')))
@@ -660,11 +681,11 @@ class StartupTests(unittest.TestCase):
             submit=lambda _route, _grant, _identifier, _text, authorize: authorize(),
         )
         app = PairedApplication(str(state), 0, 'b'*32, str(config), auth_socket=a, auth_epoch=EPOCH,
-                                canvas_client=CLIENT, gmail_client_id='synthetic-client.apps.googleusercontent.com',
+                                canvas_client=INSTRUCTOR_CLIENT, gmail_client_id='synthetic-client.apps.googleusercontent.com',
                                 messages_conversation=worker, messages_route=route)
         self.addCleanup(app.close)
         self.assertIn('messages-professor', app.server.native_setup_accounts)
-        channel = CanvasAuthControlClient(b, EPOCH, CLIENT)
+        channel = CanvasAuthControlClient(b, EPOCH, INSTRUCTOR_CLIENT)
         self.addCleanup(channel.close)
         self.assertEqual(worker.receive('verified'), 'accepted')
         self.assertEqual(channel.request('messages-professor-claim', human_confirmed=True),
@@ -704,7 +725,6 @@ class StartupTests(unittest.TestCase):
         workspace = dict(profile='workspace-desktop-publisher-v1',
                          client_id='workspace-test.apps.googleusercontent.com', purposes=['gmail-send'])
         import hashlib
-        from imperium.canvas_connection_setup import INSTRUCTOR_DISCOVERY_SCOPES
         catalog_file = self.root / 'canvas-catalog.json'
         catalog_bytes = json.dumps(dict(profile='canvas-institution-catalog-v1', institutions=[
             dict(key='chosen-school', label='Chosen School', publisher=dict(
@@ -829,10 +849,11 @@ def attach(worker):
         detached.write_text('closed')
     return detach
 options = {{}}
-if sys.argv[1] in ("combined", "workspace"):
+if sys.argv[1] in ("combined", "workspace", "combined-courses", "workspace-courses"):
     options = dict(publisher_client=CanvasPublicClient({CLIENT.origin!r}, {CLIENT.client_id!r},
-                   {CLIENT.callback!r}, {CLIENT.scopes!r}), gmail_client_id={gmail!r})
-if sys.argv[1] == "workspace":
+                   {CLIENT.callback!r}, {INSTRUCTOR_CLIENT.scopes!r} if sys.argv[1] in ("combined", "workspace")
+                   else {CLIENT.scopes!r}), gmail_client_id={gmail!r})
+if sys.argv[1] in ("workspace", "workspace-courses"):
     del options['gmail_client_id']
     options['workspace_publisher'] = {workspace!r}
 if sys.argv[1] == "catalog":
@@ -870,16 +891,16 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange), patch(
 """
         standalone = messages_auth_initialization(route, EPOCH)
         profile = standalone['profile']
-        combined = messages_auth_initialization(route, EPOCH, canvas_client=CLIENT, gmail_client_id=gmail)
+        combined = messages_auth_initialization(route, EPOCH, canvas_client=INSTRUCTOR_CLIENT, gmail_client_id=gmail)
         workspace_packet = messages_auth_initialization(
-            route, EPOCH, canvas_client=CLIENT, workspace_publisher=workspace)
+            route, EPOCH, canvas_client=INSTRUCTOR_CLIENT, workspace_publisher=workspace)
         catalog_packet = messages_auth_initialization(
             route, EPOCH, workspace_publisher=workspace, institution_key='chosen-school')
         with self.assertRaises(ValueError):
             messages_auth_initialization(route, EPOCH, workspace_publisher=workspace,
                                          institution_key='invalid school')
         self.assertEqual(standalone['route_digest'], messages_route_digest(route))
-        self.assertEqual(combined['provider_init'], initialization())
+        self.assertEqual(combined['provider_init'], initialization(INSTRUCTOR_CLIENT))
         self.assertNotIn(route.participant, json.dumps(combined))
         with self.assertRaises(ValueError):
             messages_auth_initialization(route, EPOCH, canvas_client=CLIENT)
@@ -890,6 +911,10 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange), patch(
                 ('matching', standalone, False, True),
                 ('combined', combined, True, True),
                 ('workspace', workspace_packet, 'workspace', True),
+                ('combined-courses-only', dict(combined, provider_init=initialization()),
+                 'combined-courses', False),
+                ('workspace-direct-courses-only', dict(workspace_packet, provider_init=initialization()),
+                 'workspace-courses', False),
                 ('workspace-catalog', catalog_packet, 'catalog', True),
                 ('workspace-catalog-courses-only', messages_auth_initialization(
                     route, EPOCH, workspace_publisher=workspace, institution_key='second-school'), 'catalog', False),
@@ -939,9 +964,7 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange), patch(
                 process.stdin = None
                 self.assertTrue(select.select([process.stdout], [], [], 6)[0])
                 self.assertRegex(process.stdout.readline().decode(), r'^http://127\.0\.0\.1:[0-9]+/')
-                selected_client = (CanvasPublicClient(CLIENT.origin, CLIENT.client_id, CLIENT.callback,
-                                                      tuple(sorted(INSTRUCTOR_DISCOVERY_SCOPES)))
-                                   if providers == 'catalog' else CLIENT if providers else None)
+                selected_client = INSTRUCTOR_CLIENT if providers else None
                 control = CanvasAuthControlClient(owner, EPOCH, selected_client, gmail_only=not providers)
                 self.clients.append(control)
                 status = {'phase': 'enabled'}
