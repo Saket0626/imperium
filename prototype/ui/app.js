@@ -3934,7 +3934,7 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
     }
     return [...windows.values()];
   };
-  activeCalendarComparison = {ticket, compare:compareCurrent, briefing:showBriefing,
+  activeCalendarComparison = {ticket, current, readOnly, compare:compareCurrent, briefing:showBriefing,
     reviewedWindows, receipt:result.calendar_receipt,
     retireAssignmentReview() { availableForAssignment = false; },
     assignmentOverlap:blocks => !readOnly && current() ? assignmentOverlapWithCalendar(result, blocks) : null};
@@ -3942,6 +3942,12 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
   compare.addEventListener("click", compareCurrent);
   item.append(compare, briefing);
   return {compare, current, returnToChat() { setupGeneration = accountSetupGeneration; }};
+}
+
+function calendarComparisonFromChat() {
+  const comparison = activeCalendarComparison;
+  if (comparison?.ticket !== chatTicket || (comparison.readOnly && !comparison.current())) return null;
+  return comparison;
 }
 
 function googleCalendarDayIntent(text) {
@@ -8869,7 +8875,8 @@ async function sendChat(event) {
   if (/^show my daily briefing with (?:this |my |google )?calendar[.!?]?$/i.test(text.trim())) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
-    if (activeCalendarComparison?.ticket === chatTicket) await activeCalendarComparison.briefing();
+    const comparison = calendarComparisonFromChat();
+    if (comparison) await comparison.briefing();
     else if (!canSetUpGoogleCalendar && canvasAssignmentBridge() && canSetUpWorkspace &&
         configuredWorkspacePurposes.has("calendar-read"))
       await checkWorkspacePurposeInChat("calendar-read", "Google Calendar", true, null, "briefing");
@@ -8880,7 +8887,8 @@ async function sendChat(event) {
        "compare calendar and reviewed plan"].includes(text.trim().toLowerCase().replace(/[.!?]+$/, ""))) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
-    if (activeCalendarComparison?.ticket === chatTicket) await activeCalendarComparison.compare();
+    const comparison = calendarComparisonFromChat();
+    if (comparison) await comparison.compare();
     else if (!canSetUpGoogleCalendar && canvasAssignmentBridge() && canSetUpWorkspace &&
         configuredWorkspacePurposes.has("calendar-read"))
       await checkWorkspacePurposeInChat("calendar-read", "Google Calendar", true, null, "compare");

@@ -2918,6 +2918,60 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertTrue(all(command == "model-status" for command in row["other"]))
                 self.assertFalse(row["busy"])
 
+    def test_stale_workspace_plan_snapshot_prompts_for_current_review(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const [reason,briefing] of [["setup",false],["expired",false],["setup",true],["expired",true],["lost-grant",false]]){
+   const calls=[];
+   let generation=4, email="old@example.test", grant="calendar-read";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email,generation,
+       requested_purposes:["calendar-read","gmail-inbox"],granted_purposes:[grant]};
+     return {profile:"workspace-calendar-preview-v1",account_label:email,usable_complete:true,
+       start:"2030-03-10T00:00:00Z",end:"2030-03-11T00:00:00Z",rows:[]};
+   }}}},"google-workspace workspace-calendar-read workspace-gmail-inbox");
+   const plan=()=>({status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Synthetic briefing",
+     history_scope:"explicit host plan; no model or history mutation",effects:[],
+     data:{coverage:"no reviewed rows selected",effects:[]}});
+   p.handlers["reviewed-calendar-comparison"]=plan;
+   p.handlers["reviewed-day-plan"]=plan;
+   await p.get("skip-account-setup").listeners.click();
+   const say=async()=>{
+     p.get("chat-text").value=briefing?"Show my daily briefing with Google Calendar":"Compare my Google Calendar with my reviewed plan";
+     await p.run("sendChat({preventDefault(){}})");
+   };
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const reviews=()=>walk(chat).filter(n=>n._text==="Review the next 24 hours" && n.listeners.click);
+   await say(); await reviews()[0].listeners.click();
+   if(reason==="setup"){
+     generation=5;email="new@example.test";
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }else p.run("const vancePreviousNow=Date.now(); Date.now=()=>vancePreviousNow+301000;");
+   if(reason==="lost-grant")grant="gmail-inbox";
+   const before=calls.length, planBefore=p.calls.filter(q=>q.cmd.startsWith("reviewed-")).length;
+   await say();
+   const status=calls.slice(before), planAfter=p.calls.filter(q=>q.cmd.startsWith("reviewed-")).length;
+   if(reviews().length===2)await reviews().at(-1).listeners.click();
+   rows.push({reason,briefing,offered:reviews().length,status,planBefore,planAfter,calls:calls.slice(before)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 5)
+        for row in rows:
+            with self.subTest(reason=row["reason"], briefing=row["briefing"]):
+                status = {"workspace_action": "status"}
+                setup = row["reason"] == "setup"
+                lost_grant = row["reason"] == "lost-grant"
+                self.assertEqual(row["offered"], 1 if lost_grant else 2)
+                self.assertEqual(row["status"], [status])
+                self.assertEqual(row["planBefore"], 1)
+                self.assertEqual(row["planAfter"], 1)
+                self.assertEqual(row["calls"], [status] if lost_grant else [status, {"workspace_action": "read-calendar-for-plan",
+                    "workspace_account": "new@example.test" if setup else "old@example.test",
+                    "workspace_generation": 5 if setup else 4}])
+
     def test_workspace_examples_are_editable_and_require_the_matching_capability(self):
         rows = self.run_script(r"""
  const rows=[];
