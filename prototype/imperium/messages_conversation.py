@@ -95,6 +95,15 @@ class MessagesIngressProof:
     read_text: Callable[[], str]
 
 
+def _valid_ingress_text(text):
+    if type(text) is not str or len(text) > 1024 or not text.strip():
+        return False
+    try:
+        return len(text.encode("utf-8")) <= 1024
+    except UnicodeError:
+        return False
+
+
 def messages_ingress_verifier(route, resolve, *, authorized):
     """Adapt authenticated transport metadata to the conversation worker."""
     if type(route) is not MessagesRoute or not callable(resolve) or not callable(authorized):
@@ -117,6 +126,8 @@ def messages_ingress_verifier(route, resolve, *, authorized):
         text = proof.read_text()
         grant = authorized(route)
         if type(grant) is not str or grant != proof.grant:
+            return None
+        if not _valid_ingress_text(text):
             return None
         return MessagesEvent(route, proof.identifier, text, proof.grant)
 
@@ -874,12 +885,7 @@ class MessagesConversation:
             return "refused"
         if (type(event) is not MessagesEvent or type(event.route) is not MessagesRoute or event.route != self._route
                 or type(event.identifier) is not str or not _ID.fullmatch(event.identifier)
-                or type(event.text) is not str or not event.text.strip()):
-            return "refused"
-        try:
-            if len(event.text.encode("utf-8")) > 1024:
-                return "refused"
-        except UnicodeError:
+                or not _valid_ingress_text(event.text)):
             return "refused"
         if self._closed.is_set():
             return "refused"

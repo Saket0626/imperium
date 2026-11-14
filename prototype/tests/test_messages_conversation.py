@@ -78,6 +78,25 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertIsNone(verify(object()))
         read.assert_not_called()
 
+    def test_ingress_verifier_rejects_invalid_bodies_and_keeps_byte_boundary(self):
+        from imperium.messages_conversation import MessagesIngressProof, messages_ingress_verifier
+
+        invalid_bodies = {
+            "missing": None, "binary": b"STOP", "blank": " \t",
+            "invalid-utf8": "\ud800", "oversized-utf8": "é" * 513,
+        }
+        for reason, text in invalid_bodies.items():
+            with self.subTest(reason=reason):
+                proof = MessagesIngressProof(self.route, "event", "incoming", "iMessage",
+                                             True, self.grant, lambda: text)
+                verify = messages_ingress_verifier(self.route, lambda _: proof, authorized=self.authorized)
+                self.assertIsNone(verify(object()))
+
+        text = "é" * 512
+        proof = MessagesIngressProof(self.route, "event", "incoming", "iMessage", True, self.grant, lambda: text)
+        verify = messages_ingress_verifier(self.route, lambda _: proof, authorized=self.authorized)
+        self.assertEqual(verify(object()), MessagesEvent(self.route, "event", text, self.grant))
+
     def test_ingress_verifier_withholds_body_if_grant_changes_during_read(self):
         from unittest.mock import Mock
         from imperium.messages_conversation import MessagesIngressProof, messages_ingress_verifier
