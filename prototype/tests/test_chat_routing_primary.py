@@ -2840,6 +2840,39 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['calls'], row['before'] + [review] + after)
                 self.assertEqual('No eligible events were returned.' in row['text'], state == 'current')
 
+    def test_latest_messages_calendar_card_owns_pending_read(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const first of [0,1]) {
+   const calls=[], lookups=[deferred(),deferred()], token="a".repeat(32);
+   const exact={status:"review-available",day:null,token};
+   let checks=0;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     if(request.messages_route==="calendar-review"){
+       const index=checks++;
+       return index<2 ? exact : lookups[index-2].promise;
+     }
+     calls.push(request);
+     return {profile:"calendar-primary-window-v1",calendar_zone:"UTC",candidates:[],usable_complete:true};
+   }}}},"google-calendar messages-calendar");
+   const open=p.get("chat-messages-calendar");
+   await open.listeners.click();
+   await open.listeners.click();
+   const walk=n=>[n,...n.children.flatMap(walk)];
+   const cards=walk(p.get("chat-transcript")).filter(n=>n.textContent==="Review Calendar read" && n.listeners.click);
+   const pending=cards.map(card=>card.listeners.click());
+   lookups[first].resolve(exact);
+   await pending[first];
+   const early=calls.length;
+   lookups[1-first].resolve(exact);
+   await pending[1-first];
+   rows.push({early,calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        read = {'calendar_action': 'read', 'messages_calendar_token': 'a' * 32}
+        self.assertEqual(rows, [{'early': 0, 'calls': [read]}, {'early': 1, 'calls': [read]}])
+
     def test_new_calendar_read_supersedes_pending_messages_review_lookup(self):
         calls = self.run_script(r"""
  const calls=[], lookup=deferred(), token="a".repeat(32);
