@@ -13361,13 +13361,15 @@ function offerAdmittedPlanningPlacement(item,result) {
 }
 
 function offerExactItemPlacement(item,row,current,ticket) {
+  const generation = accountSetupGeneration;
+  const currentView = () => generation === accountSetupGeneration && current();
   const expected={id:row.id,human:{...row.human},citation:{...row.citation}};
   const button=document.createElement("button");
   button.type="button";
   button.textContent="See where this reviewed item fits";
-  localSourceAction(button,()=>previewAdmittedPlacement(expected,current,ticket),current);
+  localSourceAction(button,()=>previewAdmittedPlacement(expected,currentView,ticket),currentView);
   item.append(button);
-  offerAdmittedDatePlacement(item,expected,current,ticket);
+  offerAdmittedDatePlacement(item,expected,currentView,ticket);
 }
 
 function offerAdmittedDatePlacement(item,expected,current,ticket) {
@@ -13606,17 +13608,23 @@ async function inspectExactPlanningItem(expected, current, ticket) {
 }
 
 function offerReviewedPlanningInputs(item, current, ticket) {
+  const generation = accountSetupGeneration;
+  const currentView = () => generation === accountSetupGeneration && current();
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Inspect reviewed planning inputs";
   button.addEventListener("click", async () => {
-    if (!current() || chatBusy || attachmentBusy || obligationBusy || asrBusy || microphone?.active) return;
+    if (chatBusy || attachmentBusy || obligationBusy || asrBusy || microphone?.active) return;
+    if (!currentView()) {
+      button.disabled = true;
+      return;
+    }
     chatBusy = true;
     updateCompanionControls();
     try {
-      await readReviewedPlanning(current);
+      await readReviewedPlanning(currentView);
     } catch {
-      if (current()) addNote("Reviewed planning could not be read.");
+      if (currentView()) addNote("Reviewed planning could not be read.");
     } finally {
       if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
     }

@@ -3797,6 +3797,59 @@ class RoutingBoundaryTests(unittest.TestCase):
             'cards': 2, 'reads': 15,
         })
 
+    def test_admitted_placement_controls_retire_after_account_setup(self):
+        row = self.run_script(r"""
+ const p=await boot(), transcript=p.get("chat-transcript");
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ const button=label=>walk(transcript).findLast(n=>n._text===label && n.listeners.click);
+ const offer=()=>p.run('offerExactItemPlacement(addEntry("chat-assistant","Fixture","Saved review",""),' +
+   '{id:"00000000-0000-4000-8000-000000000004",human:{},citation:{}}, () => true, chatTicket)');
+ await offer();
+ const today=button("See where this reviewed item fits");
+ await button("Check this item on a date").listeners.click();
+ const form=walk(transcript).findLast(n=>n.listeners.submit);
+ walk(form).find(n=>n.type==="date").value="2030-12-03";
+ walk(form).find(n=>n.type==="text").value="UTC";
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ await today.listeners.click();
+ await form.listeners.submit({preventDefault(){}});
+ const stale=p.calls.map(q=>q.cmd);
+ await offer();
+ await button("See where this reviewed item fits").listeners.click();
+ process.stdout.write(JSON.stringify({stale, fresh:p.calls.map(q=>q.cmd),busy:p.run("chatBusy")}));
+""")
+        self.assertEqual(row, {"stale": ["model-status"], "fresh": ["model-status", "reviewed-day-briefing"], "busy": False})
+
+    def test_reviewed_planning_inspection_retires_a_failed_read_after_setup(self):
+        row = self.run_script(r"""
+ const p=await boot(), held=deferred(), started=deferred();
+ const say=()=>p.run('offerReviewedPlanningInputs(addNoteCard, () => true, chatTicket)');
+ p.run('let addNoteCard = addEntry("chat-assistant", "Local plan", "Fixture plan", "")');
+ p.handlers["reviewed-day-plan"]=()=>({status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Empty plan",
+   effects:[],data:{coverage:"no reviewed rows selected",effects:[]}});
+ p.handlers["review-inspect"]=()=>{started.resolve();return held.promise.then(()=>{throw Error("synthetic failure");});};
+ const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const button=()=>walk(transcript).findLast(n=>n._text==="Inspect reviewed planning inputs" && n.listeners.click);
+ await say();
+ const original=button(), pending=original.listeners.click();
+ await started.promise;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ held.resolve();
+ await pending;
+ const staleStatus=transcript.textContent.includes("Reviewed planning could not be read.");
+ await original.listeners.click();
+ const staleReads=p.calls.filter(q=>q.cmd==="review-inspect").length;
+ p.handlers["review-inspect"]=()=>({items:[],truncated:false});
+ p.handlers["review-read"]=()=>({rows:[],omitted:[]});
+ await say();
+ await button().listeners.click();
+ process.stdout.write(JSON.stringify({staleStatus,staleReads,busy:p.run("chatBusy"),
+   fresh:transcript.textContent.includes("No eligible reviewed inputs")}));
+""")
+        self.assertEqual(row, {"staleStatus": False, "staleReads": 1, "busy": False, "fresh": True})
+
     def test_planning_source_coverage_retires_pending_result_on_setup_change(self):
         row = self.run_script(r"""
  const p=await boot();
