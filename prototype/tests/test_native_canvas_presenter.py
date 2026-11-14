@@ -94,6 +94,7 @@ int main(int argc,const char **argv){@autoreleasepool{
     }
     if (v[@"connectedStatus"]) {
         p.canvasOperation=@"status";
+        p.canvasStatusOnly=[v[@"statusOnly"] boolValue];
         PageReply *reply=[PageReply new];
         reply.reply=^(id result){};
         p.canvasConnectReply=reply;
@@ -438,6 +439,18 @@ int main(int argc,const char **argv){@autoreleasepool{
         expired = dict(packet, result=dict(status, phase='refresh-required'))
         self.assertEqual(self.probe(connectedStatus=expired, storageReady=True), 0)
         self.assertEqual(self.probe(connectedStatus=expired, storageReady=False), 0)
+        self.assertEqual(self.probe(
+            connectedStatus=packet, statusOnly=True,
+            expectedFeedback='Canvas is connected at school.example.test (account ID 8).',
+        ), 0)
+        self.assertEqual(self.probe(
+            connectedStatus=dict(packet, result=dict(status, phase='disconnected', connection_id=None, user_id=None)),
+            statusOnly=True, expectedFeedback='Canvas is disconnected.',
+        ), 0)
+        self.assertEqual(self.probe(
+            connectedStatus=expired, statusOnly=True,
+            expectedFeedback='Canvas access expired at school.example.test (account ID 8). Choose Connect Canvas to review recovery.',
+        ), 0)
 
     def test_cancelled_account_lookup_cannot_replace_current_selection(self):
         self.assertEqual(self.probe(lookup=True), 0)

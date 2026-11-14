@@ -5593,10 +5593,12 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             NSString *account = [result[@"user_id"] isKindOfClass:NSString.class] ? result[@"user_id"] : nil;
             NSString *message;
             if ([phase isEqual:@"connected"] || [phase isEqual:@"refresh-required"]) {
-                message = [NSString stringWithFormat:@"%@%@%@", [phase isEqual:@"connected"] ?
-                    @"Canvas is connected" : @"Canvas needs a connection refresh",
+                BOOL expired = [phase isEqual:@"refresh-required"];
+                message = [NSString stringWithFormat:@"%@%@%@%@", expired ?
+                    @"Canvas access expired" : @"Canvas is connected",
                     host ? [@" at " stringByAppendingString:host] : @"",
-                    account ? [NSString stringWithFormat:@" (account ID %@).", account] : @"."];
+                    account ? [NSString stringWithFormat:@" (account ID %@).", account] : @".",
+                    expired ? @" Choose Connect Canvas to review recovery." : @""];
             } else if ([phase isEqual:@"disconnected"]) {
                 message = @"Canvas is disconnected.";
             } else if ([@[@"expired", @"declined", @"reconnect-required"] containsObject:phase]) {
