@@ -2930,7 +2930,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_dated_calendar_setup_preserves_date_and_waits_for_explicit_read(self):
         result = self.run_script(r"""
  const rows=[];
- for (const clear of [false,true]) {
+ for (const mode of ["current","cleared","setup","connect-setup"]) {
    const calls=[];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      calls.push(request);
@@ -2945,18 +2945,29 @@ class RoutingBoundaryTests(unittest.TestCase):
    const transcript=p.get("chat-transcript");
    const walk=n=>[n,...n.children.flatMap(walk)];
    const button=label=>walk(transcript).find(n=>n.textContent===label && n.listeners.click);
+   if (mode==="connect-setup") {
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+     await button("Connect Google Calendar").listeners.click();
+     rows.push({mode,day,calls,text:transcript.textContent});
+     continue;
+   }
    await button("Connect Google Calendar").listeners.click();
    await p.run("window.onFocus()");
    const read=button("Review Calendar for "+day);
    const before=calls.slice();
-   if(clear) await p.run("clearChat()");
+   if(mode==="cleared") await p.run("clearChat()");
+   if(mode==="setup") {
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
    await read.listeners.click();
-   rows.push({day,before,calls});
+   rows.push({mode,day,before,calls,text:transcript.textContent});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        active, cleared = result
-        for row in result:
+        active, cleared, setup, stale_connect = result
+        for row in (active, cleared, setup):
             self.assertEqual(row['before'], [
                 {'calendar_action': 'read-day', 'day': row['day']},
                 {'calendar_action': 'connect'}, {'calendar_action': 'status'},
@@ -2965,6 +2976,13 @@ class RoutingBoundaryTests(unittest.TestCase):
             {'calendar_action': 'read-day', 'day': active['day']},
         ])
         self.assertEqual(cleared['calls'], cleared['before'] + [{'cancel': True}])
+
+        self.assertEqual(setup['calls'], setup['before'])
+        self.assertEqual(stale_connect['calls'], [
+            {'calendar_action': 'read-day', 'day': stale_connect['day']},
+        ])
+        for row in (setup, stale_connect):
+            self.assertIn('Request a fresh Calendar review after changing account setup.', row['text'])
 
 
     def test_gmail_preview_discards_headers_after_account_setup_changes(self):
@@ -3021,13 +3039,13 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_first_gmail_inbox_preview_distinguishes_setup_empty_and_partial(self):
         result = self.run_script(r"""
  const rows=[];
- for(const mode of ["disconnected","stale","empty","partial"]) {
+ for(const mode of ["disconnected","stale","reopened","empty","partial"]) {
    const calls=[];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      calls.push(request);
      if(request.inbox_action==="connect")return {profile:"inbox-connection-status-v1",
        phase:"awaiting-consent",message:"Finish inbox sign-in in your browser."};
-     if(mode==="disconnected" || mode==="stale")return {profile:"inbox-connection-status-v1",
+     if(["disconnected","stale","reopened"].includes(mode))return {profile:"inbox-connection-status-v1",
        phase:"disconnected",message:"Gmail inbox is disconnected."};
      return {profile:"gmail-inbox-header-preview-v1",rows:[],account_label:"reader@example.test",
        usable_complete:mode==="empty"};
@@ -3038,18 +3056,24 @@ class RoutingBoundaryTests(unittest.TestCase):
    const connect=walk(transcript).find(n=>n.textContent==="Connect Gmail inbox" && n.listeners.click);
    const before=calls.slice();
    if(mode==="stale")await p.run('gmailInboxFromChat("status")');
+   if(mode==="reopened"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
    if(connect)await connect.listeners.click();
    rows.push({before,calls,text:transcript.textContent,connect:Boolean(connect)});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        disconnected, stale, empty, partial = result
+        disconnected, stale, reopened, empty, partial = result
         for row in result:
             self.assertEqual(row['before'], [{'inbox_action': 'read'}])
         self.assertEqual(disconnected['calls'], [
             {'inbox_action': 'read'}, {'inbox_action': 'connect'},
         ])
         self.assertEqual(stale['calls'], [{'inbox_action': 'read'}, {'inbox_action': 'status'}])
+        self.assertEqual(reopened['calls'], [{'inbox_action': 'read'}])
+        self.assertIn('Request a fresh Gmail preview after changing account setup.', reopened['text'])
         self.assertTrue(disconnected['connect'])
         self.assertNotIn('No headers', disconnected['text'])
         self.assertFalse(empty['connect'])
@@ -3062,7 +3086,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         result = self.run_script(r"""
  const rows=[];
  const label="School / ACCT";
- for (const clear of [false,true]) {
+ for (const mode of ["current","cleared","setup-reopened"]) {
    const calls=[];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
      calls.push(request);
@@ -3079,19 +3103,24 @@ class RoutingBoundaryTests(unittest.TestCase):
    await p.run("window.onFocus()");
    const preview=button("Review Gmail label “"+label+"”");
    const before=calls.slice();
-   if(clear) await p.run("clearChat()");
+   if(mode==="cleared") await p.run("clearChat()");
+   if(mode==="setup-reopened"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
    await preview.listeners.click();
    rows.push({before,calls});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        active, cleared = result
+        active, cleared, reopened = result
         preview = {'inbox_action': 'read-label', 'requested_label': 'School / ACCT'}
         before = [preview, {'inbox_action': 'connect'}, {'inbox_action': 'status'}]
         self.assertEqual(active['before'], before)
         self.assertEqual(cleared['before'], before)
         self.assertEqual(active['calls'], before + [preview])
         self.assertEqual(cleared['calls'], before + [{'cancel': True}])
+        self.assertEqual(reopened['calls'], before)
 
 
     def test_messages_calendar_can_resume_after_standalone_connection(self):

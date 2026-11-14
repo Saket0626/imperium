@@ -3056,6 +3056,11 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
         connect.textContent = "Connect Gmail inbox";
         connect.addEventListener("click", () => {
           if (chatBusy || ticket !== chatTicket || revision !== gmailInboxRevision || !isOpen()) return;
+          if (setupGeneration !== accountSetupGeneration) {
+            connect.disabled = true;
+            addNote("Request a fresh Gmail preview after changing account setup.");
+            return;
+          }
           connect.disabled = true;
           return gmailInboxFromChat("connect", null, null, isOpen, labelRead ? requestedLabel : resumeLabel);
         });
@@ -3069,6 +3074,11 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
         preview.textContent = "Review Gmail label “" + resumeLabel + "”";
         preview.addEventListener("click", () => {
           if (chatBusy || ticket !== chatTicket || revision !== gmailInboxRevision || !isOpen()) return;
+          if (setupGeneration !== accountSetupGeneration) {
+            preview.disabled = true;
+            addNote("Request a fresh Gmail preview after changing account setup.");
+            return;
+          }
           preview.disabled = true;
           return gmailInboxFromChat("read-label", null, resumeLabel, isOpen);
         });
@@ -3749,6 +3759,11 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         connect.textContent = canSetUpGoogleCalendar ? "Connect Google Calendar" : "Open Google Workspace setup";
         connect.addEventListener("click", () => {
           if (chatBusy || ticket !== chatTicket || revision !== googleCalendarRevision || !isOpen()) return;
+          if (setupGeneration !== accountSetupGeneration) {
+            connect.disabled = true;
+            addNote("Request a fresh Calendar review after changing account setup.");
+            return;
+          }
           connect.disabled = true;
           if (!canSetUpGoogleCalendar) {
             const retry = document.createElement("button");
@@ -3782,6 +3797,11 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         } else {
           read.addEventListener("click", () => {
             if (chatBusy || !current()) return;
+            if (setupGeneration !== accountSetupGeneration) {
+              read.disabled = true;
+              addNote("Request a fresh Calendar review after changing account setup.");
+              return;
+            }
             read.disabled = true;
             return googleCalendarFromChat("read-day", null, resumeDay, isOpen);
           });
