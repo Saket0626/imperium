@@ -1666,7 +1666,8 @@ class ChatStartupTests(unittest.TestCase):
  assert.equal(p.get("setup-canvas").focused,true);
  choose("day");
  assert.deepEqual(labels(),["Go to Canvas setup"]);
- assert.match(guidance.textContent,/Calendar.*availability.*Canvas.*course deadlines/i);
+ assert.match(guidance.textContent,/Canvas supplies reviewed course deadlines/i);
+ assert.doesNotMatch(guidance.textContent,/Calendar supplies availability/i);
  assert.match(guidance.textContent,/Unavailable in this build: Google Calendar/);
  choose("inbox");
  assert.deepEqual(labels(),["Go to Gmail inbox setup"]);

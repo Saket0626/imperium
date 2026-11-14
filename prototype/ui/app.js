@@ -1318,6 +1318,11 @@ if (canSetUpDiscord) {
     return discordSetup(checkAction());
   };
 }
+function validWorkspaceAccount(email) {
+  return typeof email === "string" && email.length <= 254 && !/[^!-~]/.test(email) &&
+    /^[^@]+@[^@]+$/.test(email);
+}
+
 let refreshWorkspaceOnFocus = null;
 let refreshWorkspaceOnOpen = null;
 let refreshWorkspaceControls = null;
@@ -1447,7 +1452,7 @@ if (canSetUpWorkspace) {
       } else if (purpose) {
         reviewedGrants = null;
         feedback.textContent = "Could not confirm Google Workspace access. Check Google Workspace connection before trying again.";
-      } else if (result?.phase === "connected" && typeof result.email === "string" &&
+      } else if (result?.phase === "connected" && validWorkspaceAccount(result.email) &&
           Number.isSafeInteger(result.generation) && result.generation >= 0 &&
           Array.isArray(result.granted_purposes) && result.granted_purposes.length &&
           result.granted_purposes.every(purpose => labels.has(purpose))) {
@@ -1521,6 +1526,11 @@ if (!setupNeeds.hidden) {
   const need = document.querySelector("#setup-need");
   const guidance = document.querySelector("#setup-need-guidance");
   const workspaceChoice = (purpose, name) => [setupAccounts.includes("workspace-" + purpose), "#setup-workspace-status", name, "Go to Google Workspace setup"];
+  const planningSources = [
+    [canSetUpGoogleCalendar || (canSetUpWorkspace && setupAccounts.includes("workspace-calendar-read")),
+      "Google Calendar supplies availability from your primary calendar."],
+    [canSetUpCanvas, "Canvas supplies reviewed course deadlines."],
+  ];
   const tasks = new Map([
     ["professor", {
       description: (canvasInstructorUnavailable ? canvasInstructorUnavailableMessage + " " :
@@ -1533,7 +1543,8 @@ if (!setupNeeds.hidden) {
       ],
     }],
     ["day", {
-      description: "Google Calendar supplies availability from your primary calendar. Canvas supplies reviewed course deadlines.",
+      description: planningSources.filter(([available]) => available).map(([, description]) => description).join(" ") ||
+        "This build has no connected planning sources to set up.",
       choices: [
         canSetUpWorkspace ? workspaceChoice("calendar-read", "Google Calendar") :
           [canSetUpGoogleCalendar, "#calendar-connect", "Google Calendar", "Go to Google Calendar setup"],
@@ -1906,8 +1917,7 @@ async function checkWorkspacePurpose(purpose, label, feedback) {
   if (result?.phase === "connected" && Array.isArray(result.requested_purposes) &&
       result.requested_purposes.includes(purpose) && Array.isArray(result.granted_purposes)) {
     const granted = result.granted_purposes.includes(purpose);
-    const account = typeof result.email === "string" && result.email.length <= 254 && !/[^!-~]/.test(result.email) &&
-      /^[^@]+@[^@]+$/.test(result.email) ? " for " + result.email : "";
+    const account = validWorkspaceAccount(result.email) ? " for " + result.email : "";
     feedback.textContent = granted ? label + " access granted" + account + "." :
       label + " access was not granted" + account +
       ". Disconnect and reconnect Google Workspace to review consent again.";

@@ -1098,6 +1098,52 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['canRetry'])
         self.assertTrue(result['retired'])
 
+    def test_calendar_only_workspace_setup_describes_only_available_planning_sources(self):
+        result = self.run_script(r"""
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(){throw Error("unexpected native call");}}}},
+    "google-workspace workspace-calendar-read messages-calendar");
+ const need=p.get("setup-need"), guidance=p.get("setup-need-guidance");
+ need.value="day";
+ await need.listeners.change();
+ process.stdout.write(JSON.stringify({text:guidance.textContent,
+    controls:guidance.children.filter(child=>child.listeners.click).map(child=>child.textContent)}));
+""")
+        self.assertIn('primary calendar', result['text'])
+        self.assertIn('Unavailable in this build: Canvas.', result['text'])
+        self.assertNotIn('Canvas supplies', result['text'])
+        self.assertEqual(result['controls'], ['Go to Google Workspace setup'])
+
+    def test_workspace_setup_refuses_malformed_account_label_before_preview(self):
+        result = self.run_script(r"""
+ const calls=[];
+ let email="invalid account@example.test";
+ let generation=3;
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.workspace_action==="status")
+     return {phase:"connected",generation,email,granted_purposes:["calendar-read"]};
+   return {profile:"workspace-calendar-preview-v1",account_label:email,usable_complete:true,rows:[]};
+ }}}},"google-workspace workspace-calendar-read");
+ const check=p.get("setup-workspace-status"), read=p.get("setup-workspace-read-calendar");
+ const field=p.get("setup-workspace-feedback");
+ await check.listeners.click();
+ const refused={disabled:read.disabled,text:field.textContent};
+ await read.listeners.click();
+ email="calendar@example.test";
+ generation=4;
+ await check.listeners.click();
+ await read.listeners.click();
+ process.stdout.write(JSON.stringify({refused,calls,final:field.textContent}));
+""")
+        self.assertTrue(result['refused']['disabled'])
+        self.assertNotIn('invalid account', result['refused']['text'])
+        self.assertEqual(result['calls'], [
+            {'workspace_action': 'status'}, {'workspace_action': 'status'},
+            {'workspace_action': 'read-calendar', 'workspace_account': 'calendar@example.test',
+             'workspace_generation': 4},
+        ])
+        self.assertIn('calendar@example.test', result['final'])
+
     def test_workspace_malformed_connected_response_keeps_consent_pending(self):
         result = self.run_script(r"""
  const calls=[];
