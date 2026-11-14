@@ -1648,11 +1648,16 @@ class RoutingBoundaryTests(unittest.TestCase):
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  await p.run("window.onFocus()");
  await p.get("setup-workspace-connect").listeners.click();
+ p.run('let fixtureClock=900000;Date=class extends Date {static now(){return fixtureClock;}};');
+ p.run('briefingRefresh={refreshOnReturn:true,awaySince:0};');
  await p.run("window.onFocus()");
  await p.run("window.onFocus()");
- process.stdout.write(JSON.stringify({calls,text:p.get("setup-workspace-feedback").textContent}));
+ await flush();
+ const briefings=p.calls.filter(q=>q.cmd==="local-day-briefing").length;
+ process.stdout.write(JSON.stringify({calls,briefings,text:p.get("setup-workspace-feedback").textContent}));
 """)
         self.assertEqual(result['calls'], ['connect', 'status'])
+        self.assertEqual(result['briefings'], 0)
         self.assertIn('Connected as reader@example.test', result['text'])
 
     def test_workspace_browser_return_during_reopened_status_is_rechecked(self):
@@ -2553,6 +2558,63 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('I haven’t checked overnight news, markets, business records or completed work.', row['text'])
         self.assertIn('I haven’t checked overnight news, markets, business records or completed work.', row['refreshed'])
 
+    def test_manual_briefing_rejects_missing_or_nonempty_effects(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const mode of ["current","top","data","missing-top","missing-data"]) {
+   const p=await boot();
+   const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",
+     reply:"Synthetic briefing content",effects:[],data:{effects:[]}};
+   if(mode==="top")plan.effects=["unexpected"];
+   if(mode==="data")plan.data.effects=["unexpected"];
+   if(mode==="missing-top")delete plan.effects;
+   if(mode==="missing-data")delete plan.data.effects;
+   p.handlers["local-day-briefing"]=()=>plan;
+   p.get("chat-text").value="What happened overnight?";
+   await p.run("sendChat({preventDefault(){}})");
+   rows.push({mode,text:p.get("chat-transcript").textContent,calls:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertEqual(row['calls'], ['model-status', 'local-day-briefing'])
+                self.assertEqual('Synthetic briefing content' in row['text'], row['mode'] == 'current')
+                if row['mode'] != 'current':
+                    self.assertIn('A current reviewed plan was not available.', row['text'])
+
+    def test_canvas_briefing_reminders_expire_with_account_setup_view(self):
+        row = self.run_script(r"""
+ const p=await boot();
+ const pending=deferred();
+ const payload={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Reviewed plan",
+   effects:[],data:{effects:[]},canvas_reminders:[{title:"Prior setup reminder",day:"2030-12-02",zone:"America/Chicago"}]};
+ const text=()=>p.get("chat-transcript").textContent;
+ const briefing=()=>{p.get("chat-text").value="Show my daily briefing";return p.run("sendChat({preventDefault(){}})");};
+ const change=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ };
+ p.handlers["local-day-briefing"]=()=>payload;
+ await briefing();
+ const before=text();
+ await change();
+ const after=text();
+ p.handlers["local-day-briefing"]=()=>pending.promise;
+ const request=briefing();
+ await change();
+ pending.resolve(payload);
+ await request;
+ const late=text();
+ p.handlers["local-day-briefing"]=()=>payload;
+ await briefing();
+ process.stdout.write(JSON.stringify({before,after,late,refreshed:text()}));
+""")
+        self.assertIn('Prior setup reminder', row['before'])
+        self.assertNotIn('Prior setup reminder', row['after'])
+        self.assertNotIn('Prior setup reminder', row['late'])
+        self.assertIn('Prior setup reminder', row['refreshed'])
+
     def test_daily_briefing_uses_reviewed_plan_and_preserves_open_review(self):
         row = self.run_script(r"""
  const p=await boot();
@@ -2560,11 +2622,11 @@ class RoutingBoundaryTests(unittest.TestCase):
  const data={rows:[{id:"t",human:{title:"Read chapter"}},{id:"e",human:{title:"Class"}}],
   omitted:[{id:"stale"}],conflicts:[],ineligible:["e"],
   proposal:{unmet:[{id:"t",reason:"unknown-duration"}],blocks:[],hard_conflicts:[]}};
- p.handlers['local-day-briefing']=()=>({status:'answered',tool:'day.reviewed',authority:'read-only-tools',reply:'Proposal for the next 24 hours',data,
+ p.handlers['local-day-briefing']=()=>({status:'answered',tool:'day.reviewed',authority:'read-only-tools',reply:'Proposal for the next 24 hours',effects:[],data:{...data,effects:[]},
   canvas_reminders:[{title:'Synthetic Canvas assignment',day:'2030-12-03',zone:'America/Chicago'}]});
  p.get('chat-text').value='Show my daily briefing?';await p.run('sendChat({preventDefault(){}})');
  const full=p.get('chat-transcript').textContent;
- p.handlers['local-day-briefing']=()=>({status:'answered',tool:'day.reviewed',authority:'read-only-tools',reply:'No current reviewed inputs',data:{effects:[]}});
+ p.handlers['local-day-briefing']=()=>({status:'answered',tool:'day.reviewed',authority:'read-only-tools',reply:'No current reviewed inputs',effects:[],data:{effects:[]}});
  p.get('chat-text').value='show my operations center';await p.run('sendChat({preventDefault(){}})');
  process.stdout.write(JSON.stringify({full,empty:p.get('chat-transcript').textContent,calls:p.calls.map(x=>x.cmd),
   review:p.run('planningDraft'),selection:p.run('activeAttachment')}));
@@ -3323,6 +3385,60 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify(calls));
 """)
         self.assertFalse(any(call.get('messages_route') == 'calendar-reply' for call in calls))
+
+    def test_calendar_send_finishing_after_setup_change_preserves_exact_outcome_check(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["accepted","canceled","bridge-error","current-canceled"]) {
+ const calls=[];
+ let resolve, reject;
+ const pending=new Promise((yes,no)=>{resolve=yes;reject=no;});
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(request.messages_route==="calendar-review")
+     return {status:"review-available",day:null,token:"a".repeat(32)};
+   if(request.messages_route==="calendar-reply") return pending;
+   if(request.messages_route==="calendar-outcome") return {submission:"accepted",delivery:"delivered"};
+   return {profile:"calendar-primary-window-v1",calendar_zone:"UTC",usable_complete:true,
+     candidates:[],messages_reply_available:true};
+ }}}},"google-calendar messages-calendar");
+ await p.get("skip-account-setup").listeners.click();
+ await p.get("chat-messages-calendar").listeners.click();
+ const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+ const button=label=>walk(transcript).reverse().find(n=>n.textContent===label && n.listeners.click && !n.hidden);
+ await button("Review Calendar read").listeners.click();
+ const send=button("Review reply in Apple Messages");
+ const finished=send.listeners.click();
+ if(mode!=="current-canceled") {
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ }
+ if(mode==="bridge-error")reject(Error("synthetic bridge interruption"));
+ else resolve({status:mode==="accepted"?"accepted":"canceled"});
+ await finished;
+ const before=transcript.textContent, canRetry=!send.disabled;
+ const lookup=button("Check this Calendar reply");
+ if(!canRetry)await lookup.listeners.click();
+ rows.push({mode,calls,before,canRetry,after:transcript.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        replay = {'messages_route': 'calendar-reply', 'messages_calendar_token': 'a' * 32}
+        current = rows.pop()
+        self.assertTrue(current['canRetry'])
+        self.assertIn('Calendar reply canceled.', current['after'])
+        self.assertEqual(current['calls'][-1], replay)
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertFalse(row['canRetry'])
+                self.assertNotIn('The Messages transport accepted the Calendar reply.', row['before'])
+                self.assertIn('Check this Calendar reply for its recorded outcome.', row['before'])
+                self.assertIn('Delivery was confirmed.', row['after'])
+                self.assertEqual(row['calls'][-2:], [
+                    {'messages_route': 'calendar-reply', 'messages_calendar_token': 'a' * 32},
+                    {'messages_route': 'calendar-outcome', 'messages_calendar_token': 'a' * 32},
+                ])
+                self.assertEqual(sum('calendar_action' in request for request in row['calls']), 1)
 
     def test_account_setup_retires_calendar_planning_controls(self):
         row = self.run_script(r"""

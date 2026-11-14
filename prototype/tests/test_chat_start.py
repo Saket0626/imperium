@@ -72,7 +72,7 @@ class ChatStartupTests(unittest.TestCase):
  const show=()=>p.run("showSavedCanvasAssignments()");
  const brief=()=>{p.get("chat-text").value="Show my daily briefing";return p.run("sendChat({preventDefault(){}})");};
  const switchAccount=()=>p.run('window.dispatchEvent({type:"imperium-canvas-connection-changed"})');
- const payload={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Reviewed plan",data:{},
+ const payload={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Reviewed plan",effects:[],data:{effects:[]},
    canvas_reminders:[{title:"Canvas briefing canary",day:"2030-12-02",zone:"America/Chicago"}]};
  p.handlers["local-day-briefing"]=()=>payload;
  await brief();

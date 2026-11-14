@@ -1368,9 +1368,10 @@ if (canSetUpWorkspace) {
     else return runWorkspaceAction(0);
   };
   refreshWorkspaceOnFocus = async () => {
-    if (!awaitingReturn || accountSetup.hidden) return;
+    if (!awaitingReturn || accountSetup.hidden) return false;
     if (workspaceBusy) pendingSetupRefresh = accountSetupGeneration;
     else await runWorkspaceAction(0);
+    return true;
   };
   async function runWorkspaceAction(index) {
     const button = buttons[index];
@@ -1848,6 +1849,7 @@ openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 function showAccountSetup() {
   accountSetupGeneration++;
+  retireCanvasBriefingReminders();
   for (const purpose of ["canvas", "gmail"]) {
     const field = document.querySelector("#setup-" + purpose + "-feedback");
     setupFeedback[purpose].clearIfCurrent(field.textContent);
@@ -2209,6 +2211,7 @@ function showChatHelp() {
 
 function closeAccountSetup() {
   accountSetupGeneration++;
+  retireCanvasBriefingReminders();
   accountSetup.hidden = true;
   const leadFeedback = document.querySelector("#setup-lead-review-feedback");
   if (leadFeedback) leadFeedback.textContent = "";
@@ -2921,10 +2924,10 @@ function retireClosedGoogleReaderReturns() {
 }
 
 window.addEventListener("focus", async () => {
-  await refreshWorkspaceOnFocus?.();
+  const checkedWorkspace = await refreshWorkspaceOnFocus?.();
   await refreshDiscordOnFocus?.();
   retireClosedGoogleReaderReturns();
-  let checkedReader = false;
+  let checkedReader = checkedWorkspace === true;
   for (const [reader, pending] of [...pendingGoogleReaderReturns]) {
     if (chatBusy) break;
     if (pendingGoogleReaderReturns.get(reader) === pending &&
@@ -3855,6 +3858,11 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         const feedback = document.createElement("p");
         feedback.setAttribute("role", "status");
         wireMessagesCalendarOutcome(outcome, feedback, bridge, messagesToken, current, ticket);
+        const showOutcomeCheck = message => {
+          outcome.hidden = false;
+          feedback.textContent = setupGeneration === accountSetupGeneration ? message :
+            "Check this Calendar reply for its recorded outcome.";
+        };
         review.addEventListener("click", async () => {
           if (chatBusy || review.disabled || !current()) return;
           if (setupGeneration !== accountSetupGeneration) {
@@ -3868,6 +3876,10 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
           try {
             const reply = await bridge.postMessage({messages_route: "calendar-reply", messages_calendar_token: messagesToken});
             if (!current()) return;
+            if (setupGeneration !== accountSetupGeneration) {
+              showOutcomeCheck();
+              return;
+            }
             const messages = {
               accepted: "The Messages transport accepted the Calendar reply.",
               canceled: "Calendar reply canceled.",
@@ -3880,10 +3892,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
             if (reply?.status === "canceled") review.disabled = false;
             else outcome.hidden = false;
           } catch {
-            if (current()) {
-              outcome.hidden = false;
-              feedback.textContent = messagesCalendarOutcomeUnknown;
-            }
+            if (current()) showOutcomeCheck(messagesCalendarOutcomeUnknown);
           } finally {
             if (ticket === chatTicket) {
               chatBusy = false;
@@ -8874,8 +8883,8 @@ async function sendChat(event) {
       const reminderRevision = briefingRequest ? retireCanvasBriefingReminders() : null;
       const plan = await request({cmd:briefingRequest ? "local-day-briefing" : nextReviewedStep || nextCommitmentRequest ? "reviewed-day-briefing" : "reviewed-day-plan"});
       if (!current()) return;
-      if (!validReviewedDayPlan(plan) || (nextCommitmentRequest &&
-          (!Array.isArray(plan.effects) || plan.effects.length))) {
+      if (!validReviewedDayPlan(plan) || (briefingRequest && !readOnlyBriefing(plan)) ||
+          (nextCommitmentRequest && (!Array.isArray(plan.effects) || plan.effects.length))) {
         addNote("A current reviewed plan was not available. Nothing was scheduled or executed.");
         return;
       }
@@ -11381,6 +11390,11 @@ async function planWithFixedTransition(minutes) {
   }
 }
 
+function readOnlyBriefing(plan) {
+  return validReviewedDayPlan(plan) && Array.isArray(plan.effects) && plan.effects.length === 0 &&
+    Array.isArray(plan.data?.effects) && plan.data.effects.length === 0;
+}
+
 function validReviewedDayPlan(plan) {
   return plan?.status === "answered" && plan.tool === "day.reviewed" &&
     plan.authority === "read-only-tools" && typeof plan.reply === "string";
@@ -11529,8 +11543,7 @@ function refreshLocalBriefing(settings, enabled, reason, failure) {
       const reminderRevision = retireCanvasBriefingReminders();
       const plan = await request({cmd:"local-day-briefing"});
       if (!current()) return;
-      if (!validReviewedDayPlan(plan) || !Array.isArray(plan.effects) || plan.effects.length ||
-          !Array.isArray(plan.data?.effects) || plan.data.effects.length) {
+      if (!readOnlyBriefing(plan)) {
         addNote(failure);
         return;
       }
