@@ -947,8 +947,9 @@ class MessagesConversation:
                 day = (date.today() + offset).isoformat()
             elif day is not None:
                 try:
-                    date.fromisoformat(day)
-                except ValueError:
+                    # The reviewed civil-day window also needs the following midnight.
+                    date.fromisoformat(day) + timedelta(days=1)
+                except (ValueError, OverflowError):
                     calendar = None
                     prompt_for_date = pending is None
                     calendar_feedback = (
@@ -974,7 +975,7 @@ class MessagesConversation:
                     reply = calendar_feedback
                 elif calendar:
                     reply = (f"Open VANCE to review Google Calendar for {day}. Calendar details stay in the local review."
-                             if relative_day or correction or date_reply else
+                             if day is not None else
                              "Open VANCE to review this Google Calendar read. Calendar details stay in the local review.")
                 elif professor_feedback is not None:
                     reply = professor_feedback

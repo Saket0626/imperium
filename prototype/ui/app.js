@@ -9204,7 +9204,11 @@ async function reviewMessagesProfessorRequest() {
     }
     const intent = professorEmailIntent(result.text);
     if (!intent || intent.invalidWording) {
-      addNote("Ask in Messages with your course and the wording you want in the email.");
+      await canvasAssignmentBridge().postMessage({
+        messages_professor: "release", messages_origin: result.messages_origin,
+      });
+      if (ticket === chatTicket && revision === composerRevision)
+        addNote("Ask in Messages with your course and the wording you want in the email.");
       return;
     }
     addEntry("chat-user", "Apple Messages", result.text, "");

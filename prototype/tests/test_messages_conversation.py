@@ -234,6 +234,9 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
         self.assertEqual(receive("initial", "Show my Google Calendar on 2030-12-31"), "accepted")
         previous = self.worker.pending_calendar_request()
+        self.assertEqual(previous["day"], "2030-12-31")
+        self.assertEqual(self.submissions[-1][2],
+                         "Open VANCE to review Google Calendar for 2030-12-31. Calendar details stay in the local review.")
         review = self.worker.prepare_calendar_reply(previous["token"], "Old review", lambda: True)
         self.assertEqual(receive("invalid", "2030-02-30 instead"), "accepted")
         self.assertEqual(self.worker.pending_calendar_request(), previous)
@@ -261,6 +264,16 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertEqual(self.worker.pending_calendar_request(), pending)
         self.assertEqual(self.worker.receive(invalid), "duplicate-accepted")
         self.assertEqual(len(self.submissions), 2)
+        self.assertEqual(self.prompts, [])
+
+    def test_calendar_date_without_a_representable_end_can_be_corrected(self):
+        event = MessagesEvent(self.route, "last-date", "Show my Google Calendar on 9999-12-31")
+        self.assertEqual(self.worker.receive(event), "accepted")
+        self.assertIn("That date is invalid", self.submissions[-1][2])
+        self.assertEqual(self.worker.pending_calendar_request(), {"status": "unavailable"})
+        revised = MessagesEvent(self.route, "valid-date", "9999-12-30")
+        self.assertEqual(self.worker.receive(revised), "accepted")
+        self.assertEqual(self.worker.pending_calendar_request()["day"], "9999-12-30")
         self.assertEqual(self.prompts, [])
 
     def test_calendar_can_recover_from_invalid_first_date_without_a_model(self):

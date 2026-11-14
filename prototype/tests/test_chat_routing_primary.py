@@ -2021,6 +2021,40 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['calls'],expected)
                 if not row['preview'] and row['s'] in ('error','loading'):self.assertIn('Local AI is not available',row['text'])
 
+    def test_invalid_messages_professor_wording_releases_the_exact_claim(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const interrupted of [false,true]) {
+   const calls=[], token="a".repeat(32), release=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     if(request.messages_professor==="claim") return {profile:"messages-professor-review-v1",
+       messages_origin:token,text:"Email my professor with subject missing quotes"};
+     return release.promise;
+   }}}},"canvas messages-professor");
+   const pending=p.get("chat-messages-professor").listeners.click();
+   await new Promise(resolve=>setImmediate(resolve));
+   if(interrupted) {
+     const composer=p.get("chat-text");
+     composer.value="Keep my new draft";
+     composer.listeners.input();
+   }
+   release.resolve({released:true});
+   await pending;
+   rows.push({interrupted,calls,text:p.get("chat-transcript").textContent,value:p.get("chat-text").value});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(interrupted=row["interrupted"]):
+                self.assertEqual(row["calls"], [
+                    {"messages_professor": "claim"},
+                    {"messages_professor": "release", "messages_origin": "a" * 32},
+                ])
+                self.assertEqual("Ask in Messages with your course" in row["text"], not row["interrupted"])
+                if row["interrupted"]:
+                    self.assertEqual(row["value"], "Keep my new draft")
+
     def test_messages_claim_is_released_when_composer_changes_during_handoff(self):
         result = self.run_script(r"""
  const calls=[], claim=deferred(), token="a".repeat(32);
