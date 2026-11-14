@@ -57,9 +57,9 @@ the saved approval and any stale open review. The paired worker uses a
 dedicated local speech session and checks both routes before submission.
 Ordinary launches leave voice ingress disabled.
 
-## Apple Messages conversation
+## Apple Messages conversation (historical)
 
-Apple Messages is the intended conversation surface. The local companion
+Live Apple Messages use is paused. The following describes the historical development plan. The local companion
 provides setup, permission review, and diagnostics. The development-only
 `MessagesConversation` worker accepts an authenticated event from a future
 adapter, binds it to a single approved conversation, and calls the existing

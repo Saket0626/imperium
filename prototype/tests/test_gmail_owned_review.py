@@ -610,11 +610,18 @@ class OwnedReviewTests(unittest.TestCase):
         connect = self.google.auth._connect
 
         def block_refresh(host, *, timeout):
+            connection = connect(host, timeout=timeout)
             if host == 'oauth2.googleapis.com':
-                entered.set()
-                if not release.wait(5):
-                    raise TimeoutError()
-            return connect(host, timeout=timeout)
+                response = connection.getresponse
+
+                def held_response():
+                    entered.set()
+                    if not release.wait(5):
+                        raise TimeoutError()
+                    return response()
+
+                connection.getresponse = held_response
+            return connection
 
         self.google.auth._connect = block_refresh
         binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}

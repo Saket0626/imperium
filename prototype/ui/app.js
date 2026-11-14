@@ -7232,7 +7232,7 @@ function retireCanvasLinePicker() {
 }
 
 async function explainCanvasAssignmentLines(view, first, last, text) {
-  if (currentCanvasQuestions !== view || view.chat !== chatTicket || chatBusy) return false;
+  if (!currentCanvasQuestionView(view) || chatBusy) return false;
   const count = view.text.split(/\r\n|[\r\n\u0085\u2028\u2029]/u).length;
   if (!Number.isInteger(first) || !Number.isInteger(last) ||
       first < 1 || last < first || last > Math.min(count,100) || last-first >= 40) {
@@ -7248,8 +7248,13 @@ async function explainCanvasAssignmentLines(view, first, last, text) {
   return true;
 }
 
+function currentCanvasQuestionView(view) {
+  return currentCanvasQuestions === view && view?.chat === chatTicket &&
+    view.generation === accountSetupGeneration;
+}
+
 function showCanvasAssignmentLines(view) {
-  if (currentCanvasQuestions !== view || view.chat !== chatTicket || chatBusy) return;
+  if (!currentCanvasQuestionView(view) || chatBusy) return;
   retireCanvasLinePicker();
   const lines = view.text.split(/\r\n|[\r\n\u0085\u2028\u2029]/u);
   const max = Math.min(lines.length,100);
@@ -7280,7 +7285,7 @@ function showCanvasAssignmentLines(view) {
   const state = {retire() { first.disabled = last.disabled = review.disabled = true; }};
   activeCanvasLinePicker = state;
   review.addEventListener("click", async () => {
-    if (activeCanvasLinePicker !== state || review.disabled || view.chat !== chatTicket) return;
+    if (activeCanvasLinePicker !== state || review.disabled || !currentCanvasQuestionView(view)) return;
     const parse = value => /^[1-9][0-9]{0,2}$/.test(value.trim()) ? Number(value) : NaN;
     const a = parse(first.value), b = last.value.trim() ? parse(last.value) : a;
     const label = a === b ? "line " + a : "lines " + a + " to " + b;
@@ -7291,7 +7296,7 @@ function showCanvasAssignmentLines(view) {
 }
 
 function currentCanvasAssignmentForQuestions() {
-  if (currentCanvasQuestions?.chat === chatTicket) return currentCanvasQuestions;
+  if (currentCanvasQuestionView(currentCanvasQuestions)) return currentCanvasQuestions;
   addNote("Read a Canvas assignment in this chat first.");
   return null;
 }
@@ -7339,7 +7344,7 @@ function offerAssignmentChromeNavigation(entry,result,view,bridge) {
   const open=document.createElement("button");
   open.type="button";
   open.textContent="Open this Canvas assignment in Chrome";
-  const current=()=>currentCanvasQuestions===view && view.chat===chatTicket;
+  const current=()=>currentCanvasQuestionView(view);
   view.openChrome=async()=>{
     if (!current() || chatBusy || open.disabled) return;
     open.disabled=true;
@@ -7442,7 +7447,7 @@ function offerCanvasReminderPreview(item, source, claims, ticket) {
   form.addEventListener("submit", event => {
     event.preventDefault();
     const review = lastCanvasDeadlineReview;
-    if (ticket !== chatTicket || review?.ticket !== ticket ||
+    if (ticket !== chatTicket || review?.ticket !== ticket || review.generation !== accountSetupGeneration ||
         review.origin !== source.origin || review.courseId !== source.course_id ||
         review.assignmentId !== source.assignment_id || review.digest !== source.resource_sha256 ||
         review.due !== claims.due_at || Date.now() - review.observed > 300000 ||
@@ -7507,14 +7512,14 @@ async function readCanvasAssignment(text, assignmentId, courseId, explain, plann
       return;
     }
     const links = result.omitted_link_destinations;
-    if (!planningPreview) currentCanvasQuestions = {chat:ticket, course:courseId, assignment:assignmentId,
+    if (!planningPreview) currentCanvasQuestions = {chat:ticket, generation, course:courseId, assignment:assignmentId,
       origin:result.origin, text:result.text, approval:result.professor_ticket, digest:result.resource_sha256};
     const instructions = addEntry("chat-assistant", "Canvas instructions", result.text,
       `Course ${courseId} · Assignment ${assignmentId} · ${result.origin} · ${result.locator} · SHA-256 ${result.resource_sha256}`);
     if (planningPreview) {
       const claims = result.planning_claims;
       if (claims.due_state === "value" && workFitTimestamp(claims.due_at)) {
-        lastCanvasDeadlineReview = {ticket, origin:result.origin, courseId, assignmentId,
+        lastCanvasDeadlineReview = {ticket, generation, origin:result.origin, courseId, assignmentId,
           digest:result.resource_sha256, due:claims.due_at, observed:Date.now()};
       }
       const deadline = claims.due_state === "value" ? `Canvas reported deadline: ${claims.due_at}${claims.due_at.endsWith("-00:00") ? " (local offset unknown)" : ""}` :
@@ -7564,7 +7569,8 @@ async function readCanvasAssignment(text, assignmentId, courseId, explain, plann
       inspect.addEventListener("click", () => showCanvasAssignmentLines(view));
       instructions.append(inspect);
       offerAssignmentChromeNavigation(instructions,result,view,bridge);
-      const deadline = priorDeadline?.ticket === ticket && priorDeadline.origin === result.origin &&
+      const deadline = priorDeadline?.ticket === ticket && priorDeadline.generation === generation &&
+        priorDeadline.origin === result.origin &&
         priorDeadline.courseId === courseId && priorDeadline.assignmentId === assignmentId &&
         priorDeadline.digest === result.resource_sha256 ? priorDeadline : null;
       offerAssignmentProfessorDraft(instructorDraftAnchor, result, bridge, ticket, deadline);

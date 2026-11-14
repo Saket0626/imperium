@@ -295,6 +295,29 @@ class GoogleAuthorizationTests(unittest.TestCase):
         self.assertEqual(restarted.status()['phase'], 'disconnected')
         self.assertEqual(json.loads(backend.records[store.locator])['phase'], 'in-flight')
 
+    def test_retired_saved_sender_resume_stops_before_the_next_http_request(self):
+        for blocked_host, expected in (('oauth2.googleapis.com', []),
+                                       ('openidconnect.googleapis.com', ['oauth2.googleapis.com'])):
+            with self.subTest(host=blocked_host):
+                self.setUp()
+                backend, store, _ = self.retain_fixture()
+                restarted = self.restart()
+                original = restarted._connect
+
+                def retire(host, *, timeout):
+                    connection = original(host, timeout=timeout)
+                    if host == blocked_host:
+                        restarted.disconnect()
+                    return connection
+
+                restarted._connect = retire
+                prior = len(self.calls)
+                with self.assertRaises(GmailAuthorizationFault):
+                    restarted.resume_sender(store, generation=0, subject='google-subject')
+                self.assertEqual([request[0] for request in self.calls[prior:]], expected)
+                self.assertEqual(restarted.status()['phase'], 'disconnected')
+                self.assertEqual(json.loads(backend.records[store.locator])['phase'], 'in-flight')
+
     def test_inconsistent_display_metadata_refuses_before_exchange_or_mutation(self):
         backend, store, _ = self.retain_fixture()
         restarted = self.restart()
@@ -341,6 +364,42 @@ class GoogleAuthorizationTests(unittest.TestCase):
                 self.assertEqual(len(self.calls), allowed_calls)
                 self.assertEqual(self.auth.status()['phase'], 'disconnected')
                 self.assertIsNone(self.auth.status()['email'])
+
+    def test_callback_rechecks_source_at_both_http_boundaries(self):
+        for blocked_host, expected in (('oauth2.googleapis.com', []),
+                                       ('openidconnect.googleapis.com', ['oauth2.googleapis.com'])):
+            with self.subTest(host=blocked_host):
+                self.setUp()
+                current = True
+                connect = self.connect
+
+                def retire(host, *, timeout):
+                    nonlocal current
+                    if host == blocked_host:
+                        current = False
+                    return connect(host, timeout=timeout)
+
+                self.auth._connect = retire
+                generation, _, callback = self.begin()
+                with self.assertRaises(GmailAuthorizationFault):
+                    self.auth.complete(callback, generation=generation, source_current=lambda: current)
+                self.assertEqual([request[0] for request in self.calls], expected)
+                self.assertEqual(self.auth.status()['phase'], 'disconnected')
+
+    def test_callback_does_not_submit_identity_request_after_token_expiry(self):
+        connect = self.connect
+
+        def expire(host, *, timeout):
+            if host == 'openidconnect.googleapis.com':
+                self.now += self.token['expires_in']
+            return connect(host, timeout=timeout)
+
+        self.auth._connect = expire
+        generation, _, callback = self.begin()
+        with self.assertRaises(GmailAuthorizationFault):
+            self.auth.complete(callback, generation=generation)
+        self.assertEqual([request[0] for request in self.calls], ['oauth2.googleapis.com'])
+        self.assertEqual(self.auth.status()['phase'], 'disconnected')
 
     def test_exact_callback_pkce_and_scope_connect_without_returning_credentials(self):
         with self.assertRaises(GmailAuthorizationFault):
@@ -474,11 +533,18 @@ class GoogleAuthorizationTests(unittest.TestCase):
         base = self.auth._connect
 
         def connect(host, *, timeout):
+            connection = base(host, timeout=timeout)
             if host == 'oauth2.googleapis.com':
-                dispatched.set()
-                if not release.wait(4):
-                    raise TimeoutError()
-            return base(host, timeout=timeout)
+                response = connection.getresponse
+
+                def held_response():
+                    dispatched.set()
+                    if not release.wait(4):
+                        raise TimeoutError()
+                    return response()
+
+                connection.getresponse = held_response
+            return connection
 
         self.auth._connect = connect
         listener = GmailLoopback(self.auth, human_confirmed=True)

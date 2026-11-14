@@ -268,6 +268,14 @@ class _GoogleDesktopAuthorization:
                 raise GmailAuthorizationFault('gmail-consent-unavailable')
             self._exchanging = True
 
+        def require_current(expires_at=pending[3]):
+            if source_current is not None and source_current() is not True:
+                raise ValueError()
+            with self._lock:
+                if (generation != self._generation or not self._exchanging
+                        or self._clock() >= expires_at):
+                    raise ValueError()
+
         account = None
         try:
             form = dict(client_id=self._client_id, code=code, code_verifier=pending[2],
@@ -275,7 +283,8 @@ class _GoogleDesktopAuthorization:
             if self._client_secret is not None:
                 form['client_secret'] = self._client_secret
             response = _json_request(self._connect, 'oauth2.googleapis.com', 'POST', '/token',
-                                     body=urlencode(form), headers={'Content-Type': 'application/x-www-form-urlencoded'})
+                                     body=urlencode(form), headers={'Content-Type': 'application/x-www-form-urlencoded'},
+                                     before_request=require_current)
             access = response.get('access_token')
             refresh = response.get('refresh_token') if self._retain_refresh else None
             expires = response.get('expires_in')
@@ -291,7 +300,8 @@ class _GoogleDesktopAuthorization:
                         or (source_current is not None and not source_current())):
                     raise ValueError()
             identity = _json_request(self._connect, 'openidconnect.googleapis.com', 'GET', '/v1/userinfo',
-                                     headers={'Authorization': 'Bearer ' + access})
+                                     headers={'Authorization': 'Bearer ' + access},
+                                     before_request=lambda: require_current(min(now + expires, pending[3])))
             subject = identity.get('sub')
             email = identity.get('email')
             if (type(subject) is not str or not _SUBJECT.fullmatch(subject)
@@ -345,13 +355,17 @@ class _GoogleDesktopAuthorization:
                 self._exchanging = False
 
     def _exchange_refresh(self, subject, email, refresh_token, started, current):
-        if current() is not True:
-            raise ValueError()
+        def require_current():
+            if current() is not True:
+                raise ValueError()
+
+        require_current()
         form = dict(client_id=self._client_id, refresh_token=refresh_token, grant_type='refresh_token')
         if self._client_secret is not None:
             form['client_secret'] = self._client_secret
         response = _json_request(self._connect, 'oauth2.googleapis.com', 'POST', '/token',
-                                 body=urlencode(form), headers={'Content-Type': 'application/x-www-form-urlencoded'})
+                                 body=urlencode(form), headers={'Content-Type': 'application/x-www-form-urlencoded'},
+                                 before_request=require_current)
         access, expires = response.get('access_token'), response.get('expires_in')
         scopes = response.get('scope')
         refresh = response.get('refresh_token', refresh_token)
@@ -362,8 +376,13 @@ class _GoogleDesktopAuthorization:
                 or type(scopes) is not str or len(scopes.split()) != len(self._scopes) or set(scopes.split()) != set(self._scopes)
                 or current() is not True or self._clock() >= started + expires):
             raise ValueError()
+        def current_identity():
+            require_current()
+            if self._clock() >= started + expires:
+                raise ValueError()
+
         identity = _json_request(self._connect, 'openidconnect.googleapis.com', 'GET', '/v1/userinfo',
-                                 headers={'Authorization': 'Bearer ' + access})
+                                 headers={'Authorization': 'Bearer ' + access}, before_request=current_identity)
         if (identity.get('sub') != subject or identity.get('email') != email
                 or identity.get('email_verified') is not True or current() is not True):
             raise ValueError()

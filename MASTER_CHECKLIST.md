@@ -164,6 +164,8 @@ Do not calculate completion from file counts or lines of code. Use verified chec
 
 ## 2.4 Apple Messages as the primary conversation
 
+Current user direction (2026-11-14): Apple Messages and iMessage use is paused. The earlier requirements and test evidence below are retained for reference; no live Messages monitoring, use or acceptance work is queued. Continue development in the existing Codex chat.
+
 Ordinary requests, replies, and follow-ups take place in an Apple Messages conversation with Imperium. Keep local setup, permissions, and diagnostics available when needed. Using Imperium for an ordinary conversation must require no separate portal. The historical SMS pilot has separate evidence and does not satisfy these requirements.
 
 - [~] Start and continue an ordinary Imperium conversation in Apple Messages.

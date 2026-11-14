@@ -521,6 +521,48 @@ class CanvasTutoringChatTests(unittest.TestCase):
         self.assertIn('No question explanation was returned.',seen['changed']['text'])
         self.assertIn('did not return a supported explanation',seen['foreign-citation']['text'])
 
+    def test_assignment_navigation_and_question_controls_retire_after_setup(self):
+        path = Path(__file__).resolve().parents[1]/'ui/app.js'
+        driver = _DRIVER.split('(async()=>{')[0] + r"""
+(async()=>{
+ const native=[], token="c".repeat(32);
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage:q=>{
+  native.push(q);
+  if(q.assignment_id)return {profile:"canvas-tutoring-text-v1",origin:"https://school.example.test",
+   course_id:"82",assignment_id:"11",resource_sha256:"a".repeat(64),locator:"/description",
+   text:"Question 11: Synthetic instruction", omitted_link_destinations:0,
+   professor_ticket:token, assignment_navigation_ticket:token,
+   ...(q.planning_preview?{planning_claims:{title:"Assignment",due_state:"value",due_at:"2030-12-04T12:00:00Z"}}:{})};
+  return null;
+ }}}},"canvas");
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ await say("Read Canvas assignment 11 in course 82");
+ const t=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const button=label=>walk(t).find(n=>n.listeners.click && n.textContent===label);
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ await button("Open this Canvas assignment in Chrome").listeners.click();
+ await button("Show numbered assignment lines").listeners.click();
+ await say("Explain question 11 from this assignment.");
+ p.run('Date.now=()=>Date.parse("2030-12-02T18:00:00Z")');
+ await say("Read Canvas assignment 11 in course 82 for planning");
+ const form=walk(t).find(n=>n.listeners.submit && n.textContent.includes("Preview assignment reminder"));
+ const day=walk(form).find(n=>n.type==="date");day.value="2030-12-03";
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ await form.listeners.submit({preventDefault(){}});
+ process.stdout.write(JSON.stringify({native,text:t.textContent}));
+})().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});
+"""
+        ran = subprocess.run(['node','-e',driver,str(path)],capture_output=True,text=True,timeout=10)
+        self.assertEqual(ran.returncode,0,ran.stderr)
+        row = json.loads(ran.stdout)
+        self.assertEqual(row['native'],[dict(course_id='82',assignment_id='11'),
+                                        dict(course_id='82',assignment_id='11',planning_preview=True)])
+        self.assertNotIn("Canvas assignment lines",row['text'])
+        self.assertIn("Review the assignment deadline again",row['text'])
+        self.assertNotIn("Proposed reminder for Assignment",row['text'])
+
     def test_current_tutoring_result_can_start_a_local_instructor_draft(self):
         path = Path(__file__).resolve().parents[1]/'ui/app.js'
         driver = _DRIVER.split('(async()=>{')[0] + r'''
