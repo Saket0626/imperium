@@ -3688,7 +3688,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
       if (!status && (retryConnect || ((action === "read" || dated) &&
           ["disconnected", "consent-declined", "expired"].includes(result.phase)))) {
         const entry = addEntry("chat-assistant", "Google Calendar access",
-          !canSetUpGoogleCalendar ? "Grant Calendar access in Google Workspace setup, then review this request again." :
+          !canSetUpGoogleCalendar ? "Grant Calendar access in Google Workspace setup, then return to review this request again." :
             dated ? "Connect Google Calendar to review " + day + "." :
             "Connect Google Calendar, then ask for the calendar again.", "");
         const connect = document.createElement("button");
@@ -3697,7 +3697,39 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         connect.addEventListener("click", () => {
           if (chatBusy || ticket !== chatTicket || revision !== googleCalendarRevision || !isOpen()) return;
           connect.disabled = true;
-          if (!canSetUpGoogleCalendar) return showAccountSetup();
+          if (!canSetUpGoogleCalendar) {
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.textContent = "Review Calendar request again";
+            retry.addEventListener("click", async () => {
+              const current = () => !chatBusy && accountSetup.hidden && ticket === chatTicket &&
+                revision === googleCalendarRevision && isOpen();
+              if (!current() || retry.disabled) return;
+              retry.disabled = true;
+              try {
+                const pending = await bridge.postMessage({messages_route: "calendar-review"});
+                if (!current()) return;
+                if (pending?.status === "unavailable" || (pending?.status === "review-available" &&
+                    (pending.token !== messagesToken || pending.day !== (dated ? day : null)))) {
+                  addNote("The Messages Calendar request changed. Review the current request again.");
+                  return;
+                }
+                if (pending?.status !== "review-available") {
+                  retry.disabled = false;
+                  addNote("The Messages Calendar request could not be checked. Try the review again.");
+                  return;
+                }
+                await googleCalendarFromChat(action, null, day, isOpen, null, messagesToken);
+              } catch {
+                if (current()) {
+                  retry.disabled = false;
+                  addNote("The Messages Calendar request could not be checked.");
+                }
+              }
+            });
+            entry.append(retry);
+            return showAccountSetup();
+          }
           return googleCalendarFromChat("connect", null, null, isOpen, dated ? day : resumeDay, messagesToken);
         });
         entry.append(connect);

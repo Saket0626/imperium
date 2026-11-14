@@ -2,6 +2,16 @@
 
 VANCE is the working product name for the existing Imperium implementation. The master checklist tracks the product direction across personal, school, and business workflows.
 
+## Local regression checks
+
+From the prototype directory, use an existing Python interpreter with
+`-I -S -B -W error::ResourceWarning` and run
+`evidence/run_worktree_regression.py`. By default it keeps the historical
+native package test pins. To run the disposable native package tests on the
+current candidate, pass `--disposable-native-test-pins`. The output names the
+mode and records the test input fingerprint. Disposable hashes do not
+establish independent release review or signed-app readiness.
+
 ## Morning briefing
 
 In the local companion, “Hey Vance, what happened overnight?” opens the
