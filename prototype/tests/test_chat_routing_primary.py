@@ -688,6 +688,24 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['acquired'])
         self.assertEqual(result['verified'], 'Discord installation verified for this setup.')
 
+    def test_discord_installation_check_without_code_reports_check_failure(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   const action=request.discord_action; calls.push(action);
+   if(action==="begin") return {phase:"awaiting-consent"};
+   if(action==="install-begin") return {phase:"awaiting-installation"};
+   return {phase:"check-unavailable"};
+ }}}},"discord-test discord-signed-test");
+ const check=p.get("setup-discord-check");
+ await p.get("setup-discord-install").listeners.click();
+ await check.listeners.click();
+ await check.listeners.click();
+ process.stdout.write(JSON.stringify({calls,status:p.get("setup-discord-status").textContent}));
+""")
+        self.assertEqual(result['calls'], ['begin', 'install-begin', 'install-check'])
+        self.assertIn('Could not check Discord installation', result['status'])
+
     def test_discord_installation_status_failure_preserves_pending_code(self):
         result = self.run_script(r"""
  const calls=[], code="c".repeat(24);

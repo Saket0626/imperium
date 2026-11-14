@@ -1210,6 +1210,7 @@ if (canSetUpDiscord) {
   let installationCode = null;
   const retryCheckMessage = () => {
     if (installationCode) return "Could not check Discord installation. Use this setup code in Discord, then retry the check: " + installationCode;
+    if (installation) return "Could not check Discord installation. Check again to retry, or cancel setup.";
     if (installationRequested) return "Could not start Discord installation verification. Check again to retry, or cancel setup.";
     return "Could not check Discord authorization. Choose Check Discord authorization to retry, or cancel setup.";
   };
