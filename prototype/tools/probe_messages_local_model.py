@@ -165,6 +165,7 @@ def probe(assets, manifest, root):
                 events["fresh-proof"] = MessagesEvent(route, "fresh", "Reply with MAPLE only.", grant=current_grant)
                 assert worker.receive_from_transport("fresh-proof").disposition == "accepted"
                 assert len(submissions) == 5
+                last_delivery = next(reversed(receipts.values()))
                 transport = "SMS"
                 events["carrier-outbound"] = MessagesEvent(
                     route, "carrier-outbound", "Show my Google Calendar tomorrow", grant=current_grant)
@@ -201,6 +202,17 @@ def probe(assets, manifest, root):
         )
         try:
             assert replacement.server.runtime is not runtime
+            assert worker.route_status()["latest_reply"] == {
+                "submission": "accepted", "delivery": "delivered",
+            }
+            dispatch = last_delivery.dispatch_id
+            receipts[dispatch] = last_delivery
+            assert worker.reconcile_delivery(dispatch) == "duplicate-delivered"
+            receipts[dispatch] = MessagesDelivery(route, dispatch, "undelivered", transport="iMessage")
+            assert worker.reconcile_delivery(dispatch) == "delivery-conflict"
+            receipts[dispatch] = last_delivery
+            assert worker.route_status()["latest_reply"]["delivery"] == "delivered"
+            assert len(submissions) == 5
             start_runtime(replacement.server.runtime)
             recovered = worker.receive_from_transport("restart-proof")
             assert recovered.disposition == "accepted" and not recovered.retry_later

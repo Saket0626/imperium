@@ -1623,3 +1623,7 @@ The strict instructor-only preflight no longer reports callback hosts or app ass
 ### Wrong-school entitlement export in the combined pilot
 
 A synthetic release with all four connector configurations present exited 2 when the entitlement export contained a different school. The combined strict preflight reported the selected school’s exact missing host separately from provider configuration. Both runtimes passed 42 guarded release, Canvas catalog and Discord cases on 487 stable inputs. The guide now explains how to read this result. Signed app, live provider consent and iMessage delivery remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Messages receipt reconciliation after restart
+
+The pinned local-model diagnostic verified that a replacement worker preserves the accepted delivery outcome, recognizes a duplicate delivery receipt, and refuses a conflicting terminal receipt for the same dispatch. Reconciliation made no additional submission before the queued request resumed. The diagnostic uses synthetic iMessage transport. Both runtimes passed the diagnostic and 104 guarded Messages and startup tests. Live transport and signed app verification remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
