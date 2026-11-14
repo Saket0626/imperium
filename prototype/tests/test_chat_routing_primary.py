@@ -648,6 +648,41 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertFalse(result)
 
+    def test_gmail_activity_drops_old_sender_counts_after_setup_changes(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["typed-current","typed-stale","card-current","card-stale","card-replaced"]) {
+   const calls=[], pending=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return q.gmail_action==="activity" ? pending.promise : {phase:"disconnected"};
+   }}}},"gmail");
+   const transcript=p.get("chat-transcript"), walk=node=>[node,...node.children.flatMap(walk)];
+   let operation;
+   if(mode.startsWith("typed")) {
+     p.get("chat-text").value="Show Gmail send activity";
+     operation=p.run("sendChat({preventDefault(){}})");
+   } else {
+     p.run("showAccountAccessInChat()");
+     const button=walk(transcript).find(node=>node.textContent==="Show Gmail send activity" && node.listeners.click);
+     operation=button.listeners.click();
+   }
+   if(mode.endsWith("stale")) {
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   if(mode==="card-replaced") p.run("showAccountAccessInChat()");
+   pending.resolve({profile:"gmail-sender-activity-v1",accepted:19,refused:0,unconfirmed:0});
+   await operation;
+   rows.push({mode,calls,shown:transcript.textContent.includes("Accepted by Gmail: 19")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertEqual(row['calls'], [{'gmail_action': 'activity'}])
+                self.assertEqual(row['shown'], row['mode'].endswith('current'))
+
     def test_discord_installation_can_restart_after_native_begin_failure(self):
         result = self.run_script(r"""
  const calls=[];

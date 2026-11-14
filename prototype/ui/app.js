@@ -9591,11 +9591,12 @@ async function showGmailSendActivity(isCurrent = () => true) {
     addNote("Gmail send activity is available in the native window with Gmail sending configured.");
     return;
   }
-  const ticket = chatTicket;
+  const ticket = chatTicket, generation = accountSetupGeneration;
+  const current = () => ticket === chatTicket && generation === accountSetupGeneration && isCurrent();
   const labels = {accepted:"Accepted by Gmail", refused:"Refused by Gmail", unconfirmed:"Outcome unconfirmed"};
   try {
     const result = await bridge.postMessage({gmail_action:"activity"});
-    if (ticket !== chatTicket || !isCurrent()) return;
+    if (!current()) return;
     if (!localPlanKeys(result, ["profile", ...Object.keys(labels)]) ||
         result.profile !== "gmail-sender-activity-v1" ||
         Object.keys(labels).some(key => !Number.isSafeInteger(result[key]) || result[key] < 0)) {
@@ -9605,7 +9606,7 @@ async function showGmailSendActivity(isCurrent = () => true) {
     addEntry("chat-assistant", "Gmail send activity", rows.join("\n"),
       "Local outcomes for the sender connected at the time of this check. Older entries without sender metadata are excluded.");
   } catch {
-    if (ticket === chatTicket && isCurrent()) addNote("Local Gmail send activity is unavailable. Check the Gmail sending connection.");
+    if (current()) addNote("Local Gmail send activity is unavailable. Check the Gmail sending connection.");
   }
 }
 
