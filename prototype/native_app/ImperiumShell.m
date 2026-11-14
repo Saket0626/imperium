@@ -1690,6 +1690,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSString *gmailLabelReview, *gmailLabelName, *gmailRequestedLabel;
 @property NSString *googleCalendarAction, *googleCalendarDay;
 @property NSString *workspaceAction;
+@property BOOL discordBrowserOpenFailed;
 @property NSString *workspaceExpectedAccount;
 @property NSNumber *workspaceExpectedGeneration;
 @property NSString *workspaceReadEmail;
@@ -2389,6 +2390,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
     self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;self.messagesProfessorReadDeclined=NO;self.messagesProfessorDraftResult=nil;self.messagesProfessorDeclinedSendOrigin=nil;
     self.messagesRouteAction=nil;
+    self.discordBrowserOpenFailed=NO;
     self.leadReviewPending=NO;
     self.canvasButton.enabled=NO;
     self.canvasLabel.stringValue=@"";
@@ -4841,9 +4843,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 callback.password || callback.query || callback.fragment ||
                 !canvasPattern(callback.percentEncodedPath, @"\\A/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\z", 4096) ||
                 [@[@"/discord/setup/begin", @"/discord/setup/receipt", @"/discord/setup/cancel"]
-                    containsObject:callback.percentEncodedPath ?: @""] ||
-                ![self openGmailAuthorization:parts.URL]) {
+                    containsObject:callback.percentEncodedPath ?: @""]) {
                 [self canvasSettled:@"Discord sign-in could not be opened."];return;
+            }
+            if (![self openGmailAuthorization:parts.URL]) {
+                self.discordBrowserOpenFailed=YES;
+                [self sendCanvas:@"discord-cancel" fields:@{}];
+                return;
             }
         } else if ([op hasPrefix:@"discord-install-"]) {
             if ([op isEqual:@"discord-install-begin"] && [phase isEqual:@"awaiting-installation"] &&
@@ -4860,6 +4866,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             }
         } else if ([op isEqual:@"discord-cancel"]) {
             if (!keys(result,@[@"phase"]) || ![phase isEqual:@"canceled"]) { [self unavailable];return; }
+            if (self.discordBrowserOpenFailed) {
+                [self settleIndependentAccountStatus:@"" result:@{@"phase":@"failed"}];
+                return;
+            }
         } else if ([phase isEqual:@"authorized"]) {
             if (!keys(result,@[@"phase",@"user_id"]) ||
                 !canvasPattern(result[@"user_id"],@"\\A[1-9][0-9]{16,19}\\z",20)) { [self unavailable];return; }

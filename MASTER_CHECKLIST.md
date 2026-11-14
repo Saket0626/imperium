@@ -1599,3 +1599,7 @@ Reopening Setup now clears the earlier Messages voice status. An explicit status
 ### Connector exchange cancellation, voice consent and quiet hours
 
 Both Python runtimes passed 2,577 full tests on 487 stable inputs before the three test additions. Both then passed 133 guarded cases after adoption. A disconnected Google Workspace exchange cannot publish the old account or interrupt the replacement attempt. A provider authorization change while the native voice sheet is open refuses approval and retires its token. Quiet hours beginning during lead-call preparation stop the call and prevent redelivery from dialing later. The native guide describes testing one provider at a time and verifying account replacement. These were synthetic checks. Live iMessage, provider and signed acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Discord browser-open recovery
+
+The compiled native bridge reproduced an authorization attempt left pending after macOS refused to open Discord sign-in. It now asks the controller to cancel that attempt before reporting the failure. The compiled probe verifies that a fresh attempt can open afterward. Each runtime passed 55 compiled connector scenarios, 119 guarded connector and renderer cases, and 56 guarded native build and startup cases. The native checks used a disposable test-only candidate with the updated shell hash. Live Discord consent and signed app acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.
