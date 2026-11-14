@@ -2840,6 +2840,22 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['calls'], row['before'] + [review] + after)
                 self.assertEqual('No eligible events were returned.' in row['text'], state == 'current')
 
+    def test_new_calendar_read_supersedes_pending_messages_card_open(self):
+        count = self.run_script(r"""
+ const lookup=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   if(request.messages_route==="calendar-review") return lookup.promise;
+   return {profile:"calendar-primary-window-v1",calendar_zone:"UTC",candidates:[],usable_complete:true};
+ }}}},"google-calendar messages-calendar");
+ const pending=p.get("chat-messages-calendar").listeners.click();
+ await p.run('googleCalendarFromChat("read")');
+ lookup.resolve({status:"review-available",day:null,token:"a".repeat(32)});
+ await pending;
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ process.stdout.write(JSON.stringify(walk(p.get("chat-transcript")).filter(n=>n.textContent==="Review Calendar read" && n.listeners.click).length));
+""")
+        self.assertEqual(count, 0)
+
     def test_latest_messages_calendar_card_owns_pending_read(self):
         rows = self.run_script(r"""
  const rows=[];
