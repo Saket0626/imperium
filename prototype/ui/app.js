@@ -1859,6 +1859,7 @@ openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 function showAccountSetup() {
   accountSetupGeneration++;
+  activeSavedBrowserList?.retire();
   if (pendingProfessorLookup?.assignmentLookup) retireProfessorLookup();
   clearAccountAccessStatus?.();
   if (browserConsentView?.canvasConnectionOptions) clearBrowserConsentView();
@@ -2127,7 +2128,7 @@ function localSourceAction(button, run, isCurrent) {
 
 function showLocalSourceAccess() {
   retireLocalSourceAccess?.();
-  const ticket = chatTicket;
+  const ticket = chatTicket, generation = accountSetupGeneration;
   const item = addEntry("chat-assistant", "Local source access",
     "Choose a review to check what is available. Opening this card does not read content.",
     "Account connections and approval to send a message are separate.");
@@ -2150,7 +2151,8 @@ function showLocalSourceAccess() {
   const controls = [];
   const retire = () => controls.forEach(button => { button.disabled = true; });
   retireLocalSourceAccess = retire;
-  const current = () => chatTicket === ticket && retireLocalSourceAccess === retire;
+  const current = () => chatTicket === ticket && generation === accountSetupGeneration &&
+    retireLocalSourceAccess === retire;
   const list = document.createElement("ul");
   for (const [title, detail, action] of sources) {
     const row = document.createElement("li");
@@ -2973,6 +2975,32 @@ function beginAccountSetup(gmailAction = null) {
 
 const pendingGoogleReaderReturns = new Map();
 
+function validGoogleReaderStatus(result, profile) {
+  if (result?.profile !== profile || typeof result.message !== "string") return false;
+  const size = utf8Size(result.message);
+  return size !== null && size <= 320 &&
+    ["unconfigured", "disconnected", "awaiting-consent", "exchanging", "connected",
+      "expired", "consent-declined"].includes(result.phase);
+}
+
+function settleGoogleReaderReturn(reader, pending, manualRetry) {
+  if (pendingGoogleReaderReturns.get(reader) !== pending) return;
+  if (manualRetry && pending?.isOpen()) {
+    pending.manualOnly = true;
+    addNote("Check " + reader + " status again to continue the requested review.");
+    return;
+  }
+  pendingGoogleReaderReturns.delete(reader);
+}
+
+function checkGoogleReaderStatus(reader, check) {
+  const pending = pendingGoogleReaderReturns.get(reader);
+  if (pending && !pending.status && pending.ticket === chatTicket && pending.isOpen()) {
+    return pending.refresh("status", null);
+  }
+  return check("status");
+}
+
 function retireClosedGoogleReaderReturns() {
   let changed = false;
   for (const [reader, pending] of pendingGoogleReaderReturns) {
@@ -2991,7 +3019,7 @@ window.addEventListener("focus", async () => {
   let checkedReader = checkedWorkspace === true;
   for (const [reader, pending] of [...pendingGoogleReaderReturns]) {
     if (chatBusy) break;
-    if (pendingGoogleReaderReturns.get(reader) === pending &&
+    if (pendingGoogleReaderReturns.get(reader) === pending && !pending.manualOnly &&
         pending.ticket === chatTicket && pending.isOpen()) {
       checkedReader = true;
       await pending.refresh("status", pending.status);
@@ -3095,25 +3123,33 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
   const setupGeneration = accountSetupGeneration;
   const revision = ++gmailInboxRevision;
   const previousReturn = pendingGoogleReaderReturns.get("Gmail inbox");
+  const ownsReturn = !previousReturn || previousReturn.status === status;
   if (action !== "status") pendingGoogleReaderReturns.delete("Gmail inbox");
   const report = message => { if (status) status.textContent = message; else addNote(message); };
   const labelRead = action === "read-label";
   const reading = action === "read" || labelRead;
   const viewIsOpen = () => isOpen() && setupGeneration === accountSetupGeneration;
   const viewCurrent = () => ticket === chatTicket && viewIsOpen();
+  const scopedStatus = action === "status" && !status && (resumeLabel || resumeAction);
+  let retryStatusManually = false;
   chatBusy = true;
   updateCompanionControls();
   try {
     const result = await bridge.postMessage(labelRead && requestedLabel ?
       {inbox_action:action,requested_label:requestedLabel} : {inbox_action:action});
     if (!viewCurrent()) return;
+    retryStatusManually = scopedStatus && !validGoogleReaderStatus(result, "inbox-connection-status-v1");
+    if (retryStatusManually) {
+      report("Gmail inbox status could not be confirmed.");
+      return;
+    }
     if (["inbox-connection-status-v1", "canvas-connection-message-v1"].includes(result?.profile) &&
         typeof result.message === "string" && utf8Size(result.message) <= 320) {
       const connectedInSetup = status === setupFeedback.inbox &&
         result.profile === "inbox-connection-status-v1" && result.phase === "connected";
       report(connectedInSetup ? result.message.trimEnd().replace(/\.$/, "") + ". Choose Preview inbox headers or Preview one Gmail label to review a read." : result.message);
       const retryConnect = (action === "connect" && result.phase === "browser-unavailable") ||
-        (action === "status" && previousReturn && ["disconnected", "consent-declined", "expired"].includes(result.phase));
+        (action === "status" && ownsReturn && previousReturn && ["disconnected", "consent-declined", "expired"].includes(result.phase));
       if (!status && result.profile === "inbox-connection-status-v1" &&
           (retryConnect || ((action === "read" || labelRead) &&
             ["disconnected", "consent-declined", "expired"].includes(result.phase)))) {
@@ -3157,10 +3193,11 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
         });
         entry.append(preview);
       }
-      if ((action === "connect" || action === "status" || (reading && !status)) &&
+      if ((action === "connect" || (action === "status" && ownsReturn) || (reading && !status)) &&
           result.profile === "inbox-connection-status-v1" &&
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
         pendingGoogleReaderReturns.set("Gmail inbox", {ticket, status, isOpen: viewIsOpen, message: result.message,
+          manualOnly: action === "status" && previousReturn?.manualOnly === true,
           refresh: (operation, feedback) => viewIsOpen() &&
             gmailInboxFromChat(operation, feedback, null, isOpen,
               labelRead ? requestedLabel : resumeLabel, reading ? action : resumeAction)});
@@ -3233,12 +3270,11 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
       return preview;
     } else report("Gmail inbox request did not complete.");
   } catch {
+    retryStatusManually = scopedStatus;
     if (viewCurrent()) report("Gmail inbox request was unavailable.");
   } finally {
     if (ticket === chatTicket) {
-      if (action === "status" && pendingGoogleReaderReturns.get("Gmail inbox") === previousReturn) {
-        pendingGoogleReaderReturns.delete("Gmail inbox");
-      }
+      if (action === "status" && ownsReturn) settleGoogleReaderReturn("Gmail inbox", previousReturn, retryStatusManually);
       chatBusy = false;
       updateCompanionControls();
     }
@@ -3798,6 +3834,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
   activeCalendarExclusion = null;
   activeDatedCalendarOptions = null;
   const previousReturn = pendingGoogleReaderReturns.get("Google Calendar");
+  const ownsReturn = !previousReturn || previousReturn.status === status;
   if (action !== "status") pendingGoogleReaderReturns.delete("Google Calendar");
   const report = message => { if (status) status.textContent = message; else addNote(message); };
   const dated = action === "read-day";
@@ -3809,6 +3846,8 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
   const readFromMessages = messagesToken && reading;
   const viewIsOpen = () => isOpen() && setupGeneration === accountSetupGeneration;
   const current = () => ticket === chatTicket && viewIsOpen();
+  const scopedStatus = action === "status" && !status && !messagesToken && (resumeDay || resumeWindow);
+  let retryStatusManually = false;
   chatBusy = true;
   updateCompanionControls();
   try {
@@ -3816,6 +3855,11 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
     if (readFromMessages) request.messages_calendar_token = messagesToken;
     const result = await bridge.postMessage(request);
     if (!current()) return;
+    retryStatusManually = scopedStatus && !validGoogleReaderStatus(result, "calendar-connection-status-v1");
+    if (retryStatusManually) {
+      report("Google Calendar status could not be confirmed.");
+      return;
+    }
     if (result?.profile === "calendar-connection-status-v1" &&
         typeof result.message === "string" && utf8Size(result.message) <= 320) {
       const connectedInSetup = status === setupFeedback.calendar &&
@@ -3823,7 +3867,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
       report(connectedInSetup ? result.message.trimEnd().replace(/\.$/, "") + ". Choose Read next 24 hours or select a day to review a read." : result.message);
 
       const retryConnect = (action === "connect" && result.phase === "browser-unavailable") ||
-        (action === "status" && previousReturn && ["disconnected", "consent-declined", "expired"].includes(result.phase));
+        (action === "status" && ownsReturn && previousReturn && ["disconnected", "consent-declined", "expired"].includes(result.phase));
       if (!status && (retryConnect || ((action === "read" || dated) &&
           ["disconnected", "consent-declined", "expired"].includes(result.phase)))) {
         const entry = addEntry("chat-assistant", "Google Calendar access",
@@ -3886,9 +3930,10 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         entry.append(read);
       }
 
-      if ((action === "connect" || action === "status" || (reading && !status && !messagesToken)) &&
+      if ((action === "connect" || (action === "status" && ownsReturn) || (reading && !status && !messagesToken)) &&
           ["awaiting-consent", "exchanging"].includes(result.phase)) {
         pendingGoogleReaderReturns.set("Google Calendar", {ticket, status, isOpen: viewIsOpen, message: result.message,
+          manualOnly: action === "status" && previousReturn?.manualOnly === true,
           refresh: (operation, feedback) => viewIsOpen() &&
             googleCalendarFromChat(operation, feedback, null, isOpen,
               dated ? day : resumeDay, messagesToken, action === "read" || resumeWindow)});
@@ -4001,12 +4046,11 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
       if (status) report(coverage);
     } else report("Google Calendar request did not complete.");
   } catch {
+    retryStatusManually = scopedStatus;
     if (current()) report("Google Calendar request was unavailable.");
   } finally {
     if (ticket === chatTicket) {
-      if (action === "status" && pendingGoogleReaderReturns.get("Google Calendar") === previousReturn) {
-        pendingGoogleReaderReturns.delete("Google Calendar");
-      }
+      if (action === "status" && ownsReturn) settleGoogleReaderReturn("Google Calendar", previousReturn, retryStatusManually);
       chatBusy = false;
       updateCompanionControls();
     }
@@ -4656,7 +4700,8 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
               recover(question,ticket,subject,body,{outcomeOnly:true,outcomeRecipient:teacher.address});
             } else if (notice && ["review-cleared","review-unavailable","gmail-refused","gmail-not-submitted","workspace-send-unavailable"].includes(draft.status)) {
               recover(question,ticket,subject,body,{
-                keptInChat: ["gmail-not-submitted","workspace-send-unavailable"].includes(draft.status),
+                keptInChat: ["gmail-not-submitted","workspace-send-unavailable"].includes(draft.status) ||
+                  (!smsOrigin && draft.status === "review-cleared"),
                 gmailSetupBridge:draft.status === "review-unavailable" && canSetUpGmail ? bridge : null,
               });
             }
@@ -5513,7 +5558,9 @@ function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,
   const current=()=>ticket===chatTicket && pendingProfessorRecovery===recovery;
   const run=async (draftOnly=true)=>{
     if (!current() || chatBusy || (!draftOnly && !canPrepareGmail)) return;
-    if (pendingProfessorWording?.ticket===ticket || pendingProfessorCourse?.ticket===ticket ||
+    const course = pendingProfessorCourse;
+    const expiredInstructorPrompt = staleLocalInstructorPrompt(course);
+    if (pendingProfessorWording?.ticket===ticket || (course?.ticket===ticket && !expiredInstructorPrompt) ||
         pendingProfessorLookup?.ticket===ticket) {
       addNote("Finish or cancel the current professor draft before reusing older wording.");
       return;
@@ -8138,9 +8185,9 @@ async function sendChat(event) {
     addEntry("chat-user", "You", text, "");
     const bridge = canvasAssignmentBridge();
     const source = readerStatus[1].toLowerCase();
-    if (source === "gmail inbox" && bridge && canSetUpGmailInbox) await gmailInboxFromChat("status");
+    if (source === "gmail inbox" && bridge && canSetUpGmailInbox) await checkGoogleReaderStatus("Gmail inbox", gmailInboxFromChat);
     else if (source === "gmail" && bridge && canSetUpGmail) await connectCanvasFromChat(bridge,"status");
-    else if (source === "google calendar" && bridge && canSetUpGoogleCalendar) await googleCalendarFromChat("status");
+    else if (source === "google calendar" && bridge && canSetUpGoogleCalendar) await checkGoogleReaderStatus("Google Calendar", googleCalendarFromChat);
     else addNote(source === "gmail inbox" ? "Gmail inbox previews are unavailable in this build." :
       source === "google calendar" ? "Google Calendar is unavailable in this build." :
         "Gmail connection options are unavailable in this window.");
@@ -11911,7 +11958,8 @@ function pendingChatReviewSteps() {
     add("Review the selected Calendar exclusion before applying it to a proposal.");
   for (const [reader, pending] of pendingGoogleReaderReturns) {
     if (pending.ticket === chatTicket && pending.isOpen())
-      add("Check " + reader + " status after you finish signing in through your browser.");
+      add(pending.manualOnly ? "Check " + reader + " status again to continue the requested review." :
+        "Check " + reader + " status after you finish signing in through your browser.");
   }
   return steps;
 }
@@ -12762,12 +12810,13 @@ let activeSavedBrowserList = null;
 async function showSavedBrowserSources(host = null) {
   activeSavedBrowserList?.retire();
   removeSavedBrowserPreview?.();
-  const ticket = ++chatTicket;
+  const ticket = ++chatTicket, generation = accountSetupGeneration;
+  const sameView = () => ticket === chatTicket && generation === accountSetupGeneration;
   chatBusy = true;
   updateCompanionControls();
   try {
     const result = await request({cmd:"browser-selection-saved"});
-    if (ticket !== chatTicket) return;
+    if (!sameView()) return;
     const validURL = value => {
       if (typeof value !== "string" || utf8Size(value) > 4096 || /[?#\\]/.test(value)) return false;
       try {
@@ -12818,20 +12867,20 @@ async function showSavedBrowserSources(host = null) {
       use.type = "button";
       use.textContent = "Use in chat";
       use.addEventListener("click", async () => {
-        if (ticket !== chatTicket || chatBusy || attachmentBusy || use.disabled) return;
+        if (!sameView() || chatBusy || attachmentBusy || use.disabled) return;
         stop();
         chatBusy = true;
         updateCompanionControls();
         try {
           const confirmed = await request({cmd:"browser-selection-saved-current",id:row.id,sha256:row.sha256});
-          if (ticket !== chatTicket) return;
+          if (!sameView()) return;
           if (confirmed?.status !== "saved-browser-source-current-v1" || !matchesSource(confirmed.item, row)) {
             addNote("This saved selection changed or is no longer available. Show saved browser selections again.");
             return;
           }
           selectAttachment({...row,filename:"browser-selection.txt"});
         } catch {
-          if (ticket === chatTicket) addNote("The selected browser source could not be confirmed.");
+          if (sameView()) addNote("The selected browser source could not be confirmed.");
         } finally {
           if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
         }
@@ -12840,20 +12889,20 @@ async function showSavedBrowserSources(host = null) {
       preview.type = "button";
       preview.textContent = "Preview saved text";
       const openPreview = async () => {
-        if (activeSavedBrowserList!==list || ticket !== chatTicket || chatBusy || attachmentBusy || preview.disabled) return;
+        if (activeSavedBrowserList!==list || !sameView() || chatBusy || attachmentBusy || preview.disabled) return;
         closePreview();
         chatBusy = true;
         updateCompanionControls();
         try {
           const reviewed = await request({cmd:"browser-selection-saved-preview",id:row.id,sha256:row.sha256});
-          if (ticket !== chatTicket) return;
+          if (!sameView()) return;
           if (reviewed?.status !== "saved-browser-source-preview-v1" || !matchesSource(reviewed.item, row) ||
               typeof reviewed.text !== "string" || !reviewed.text.trim() || utf8Size(reviewed.text) > 8192) {
             addNote("This saved selection changed or is no longer available.");
             return;
           }
           const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(reviewed.text));
-          if (ticket !== chatTicket) return;
+          if (!sameView()) return;
           const sha256 = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2,"0")).join("");
           if (sha256 !== row.sha256) {
             addNote("The saved text did not match this selection.");
@@ -12874,7 +12923,7 @@ async function showSavedBrowserSources(host = null) {
           removeSavedBrowserPreview = closePreview;
           line.append(panel);
         } catch {
-          if (ticket === chatTicket) addNote("The saved text preview was unavailable.");
+          if (sameView()) addNote("The saved text preview was unavailable.");
         } finally {
           if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
         }
@@ -12887,7 +12936,7 @@ async function showSavedBrowserSources(host = null) {
       forget.type = "button";
       forget.textContent = "Forget this selection";
       forget.addEventListener("click", async () => {
-        if (ticket !== chatTicket || chatBusy || attachmentBusy || forget.disabled) return;
+        if (!sameView() || chatBusy || attachmentBusy || forget.disabled) return;
         stop();
         await forgetAttachment(row);
       });
@@ -12907,7 +12956,7 @@ async function showSavedBrowserSources(host = null) {
       item.append(limit);
     }
   } catch {
-    if (ticket === chatTicket) addNote("Saved browser selections could not be checked.");
+    if (sameView()) addNote("Saved browser selections could not be checked.");
   } finally {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }

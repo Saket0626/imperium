@@ -2781,10 +2781,14 @@ class RoutingBoundaryTests(unittest.TestCase):
  for(const [field,flag,command,profile,caption] of [
    ["inbox_action","gmail-inbox","Preview Gmail label: School","inbox-connection-status-v1","Review Gmail label “School”"],
    ["calendar_action","google-calendar","Read Google Calendar on 2030-03-10","calendar-connection-status-v1","Review Calendar for 2030-03-10"]
- ])for(const mode of ["connected","declined","stale"]) {
+ ])for(const mode of ["connected","declined","stale","manual","status-error","status-refused","status-card"]) {
    const calls=[];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
+     if(q[field]==="status" && calls.filter(r=>r[field]==="status").length===1){
+       if(mode==="status-error")throw Error("Synthetic status failure");
+       if(mode==="status-refused")return null;
+     }
      const phase=q[field]==="status"?(mode==="declined"?"consent-declined":"connected"):"exchanging";
      return {profile,phase,message:"Synthetic Google status"};
    }}}},flag);
@@ -2796,6 +2800,20 @@ class RoutingBoundaryTests(unittest.TestCase):
      await p.get("open-account-setup").listeners.click();
      await p.get("skip-account-setup").listeners.click();
    }
+   if(mode==="status-error" || mode==="status-refused"){
+     await p.run("window.onFocus()");
+     await p.run("window.onFocus()");
+     if(calls.length!==2)throw Error("Failed status was automatically retried");
+   }
+   if(["manual","status-error","status-refused"].includes(mode)){
+     p.get("chat-text").value=field==="inbox_action"?"Check Gmail inbox status":"Check Google Calendar status";
+     await p.run("sendChat({preventDefault(){}})");
+   }
+   if(mode==="status-card"){
+     p.run("showAccountAccessInChat()");
+     const label=field==="inbox_action"?"Check Gmail inbox status":"Check Google Calendar status";
+     await walk(chat).find(n=>n._text===label && n.listeners.click).listeners.click();
+   }
    await p.run("window.onFocus()");
    const before=calls.slice(), read=walk(chat).find(n=>n._text===caption && n.listeners.click);
    await read?.listeners.click();
@@ -2804,15 +2822,17 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 6)
+        self.assertEqual(len(rows), 14)
         for row in rows:
             with self.subTest(field=row['field'], mode=row['mode']):
                 field = row['field']
                 request = ({field: 'read-label', 'requested_label': 'School'} if field == 'inbox_action'
                            else {field: 'read-day', 'day': '2030-03-10'})
                 expected = [request] if row['mode'] == 'stale' else [request, {field: 'status'}]
+                if row['mode'] in ('status-error', 'status-refused', 'status-card'):
+                    expected.append({field: 'status'})
                 self.assertEqual(row['before'], expected)
-                self.assertEqual(row['offered'], row['mode'] == 'connected')
+                self.assertEqual(row['offered'], row['mode'] in ('connected', 'manual', 'status-error', 'status-refused', 'status-card'))
                 self.assertEqual(row['retry'], row['mode'] == 'declined')
                 self.assertEqual(row['calls'], expected + ([request] if row['offered'] else []))
 
@@ -3036,6 +3056,53 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertNotIn("Old Canvas connection", row["text"])
         self.assertIn("Current Canvas connection", row["text"])
         self.assertEqual(row["calls"], [{"canvas_action": "status"}] * 2)
+
+    def test_professor_canceled_gmail_review_can_prepare_fresh_exact_approval(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["review-cleared","outcome-unknown","current-prompt","expired-prompt"]){
+   const outcome=mode==="outcome-unknown"?mode:"review-cleared";
+   const origin="https://school.example.test", calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     if(request.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin,
+       matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+     if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,
+       course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+       teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+     if(request.message_body)return {profile:"canvas-gmail-send-result-v1",status:outcome};
+   }}}},"canvas gmail");
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).find(node=>node._text===label && node.listeners.click);
+   await say("Email my ACCT professor with subject “Office hours” and message “Can we meet?”");
+   await button("ACCT · Accounting").listeners.click();
+   await button("Draft to Instructor <teacher@example.test> · Section 3").listeners.click();
+   await say("Review my professor draft");
+   const prepare=button("Prepare this wording for Gmail review");
+   if(mode.endsWith("-prompt"))await say("Who is my instructor?");
+   if(mode==="expired-prompt"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   const before=calls.length;
+   await prepare?.listeners.click();
+   rows.push({mode,prepare:Boolean(prepare),sameCalls:calls.length===before,
+     reviewAgain:p.run("pendingProfessorCourse?.draftOnly===false"),
+     statusCheck:Boolean(button("Recheck saved Gmail outcome"))});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(rows, [
+            {"mode": "review-cleared", "prepare": True, "sameCalls": True,
+             "reviewAgain": True, "statusCheck": False},
+            {"mode": "outcome-unknown", "prepare": False, "sameCalls": True,
+             "reviewAgain": False, "statusCheck": True},
+            {"mode": "current-prompt", "prepare": True, "sameCalls": True,
+             "reviewAgain": False, "statusCheck": False},
+            {"mode": "expired-prompt", "prepare": True, "sameCalls": True,
+             "reviewAgain": True, "statusCheck": False},
+        ])
 
     def test_canvas_status_after_unknown_gmail_outcome_keeps_wording_and_uncertainty(self):
         rows = self.run_script(r"""
@@ -3837,6 +3904,63 @@ class RoutingBoundaryTests(unittest.TestCase):
             'retired': {'cards': 1, 'reads': 8, 'busy': False},
             'cards': 2, 'reads': 15,
         })
+
+    def test_saved_browser_review_retires_at_account_setup(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["source-card","old-list","late-list","late-preview","fresh"]){
+   const p=await boot(), entered=deferred(), held=deferred();
+   const id="00000000-0000-4000-8000-000000000004";
+   const row={id,source_id:"selected:"+id,sha256:"a".repeat(64),url:"https://class.example.test/notes",
+     kind:"text",eligible:true};
+   const listing={status:"saved-browser-sources-v1",items:[row],truncated:false,omitted:0,excluded:0};
+   p.handlers["browser-selection-saved"]=()=>mode==="late-list"?(entered.resolve(),held.promise):listing;
+   p.handlers["browser-selection-saved-preview"]=()=>mode==="late-preview"?(entered.resolve(),held.promise):{};
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(transcript).find(n=>n._text===label && n.listeners.click);
+   const change=async()=>{
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   };
+   if(mode==="source-card"){
+     await say("Show local source access");
+     await change();
+     await button("Show saved browser selections").listeners.click();
+   }else if(mode==="late-list"){
+     const pending=say("Show saved browser selections");
+     await entered.promise;
+     await change();
+     held.resolve(listing);
+     await pending;
+   }else{
+     await say("Show saved browser selections");
+     if(mode==="old-list")await change();
+     const pending=button("Preview saved text").listeners.click();
+     if(mode==="late-preview"){
+       await entered.promise;
+       await change();
+       held.resolve({});
+     }
+     await pending;
+   }
+   rows.push({mode,calls:p.calls.map(q=>q.cmd),shown:Boolean(button("Preview saved text")),
+     error:transcript.textContent.includes("This saved selection changed"),busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                mode = row['mode']
+                expected = ["model-status"]
+                if mode != "source-card":
+                    expected.append("browser-selection-saved")
+                if mode in ("late-preview", "fresh"):
+                    expected.append("browser-selection-saved-preview")
+                self.assertEqual(row["calls"], expected)
+                self.assertEqual(row["shown"], mode not in ("source-card", "late-list"))
+                self.assertEqual(row["error"], mode == "fresh")
+                self.assertFalse(row["busy"])
 
     def test_work_estimate_form_refuses_an_old_setup(self):
         row = self.run_script(r"""
