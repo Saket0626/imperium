@@ -1995,7 +1995,33 @@ async function checkWorkspacePurpose(purpose, label, feedback, onGranted) {
   } else feedback.textContent = label + " status is unavailable.";
 }
 
-async function checkWorkspaceReaderInChat(purpose, label, requestPreview = false) {
+function appendWorkspaceSetupButton(entry, current) {
+  const setup = document.createElement("button");
+  setup.type = "button";
+  setup.textContent = "Open Google Workspace setup";
+  localSourceAction(setup, () => {
+    const opened = showAccountSetup();
+    document.querySelector("#setup-workspace-status").focus?.();
+    return opened;
+  }, current);
+  entry.append(setup);
+  return setup;
+}
+
+function showWorkspaceConnectionReview(purpose, label, operation) {
+  const configured = configuredWorkspacePurposes.has(purpose);
+  const message = !configured ? label + " access is unavailable in this Workspace build." :
+    operation === "disconnect" ?
+      "Review the Workspace connection in Account Setup. Disconnecting also ends access for other Workspace purposes." :
+      "Review Google Workspace setup for " + label + ". Google shows the requested permissions during sign-in.";
+  const entry = addEntry("chat-note", "Google Workspace", message, "");
+  if (configured) {
+    const ticket = chatTicket, generation = accountSetupGeneration;
+    appendWorkspaceSetupButton(entry, () => ticket === chatTicket && generation === accountSetupGeneration);
+  }
+}
+
+async function checkWorkspacePurposeInChat(purpose, label, requestPreview = false) {
   const calendar = purpose === "calendar-read";
   const previewLabel = calendar ? "Calendar" : "Gmail inbox";
   const ticket = chatTicket, generation = accountSetupGeneration;
@@ -2012,11 +2038,7 @@ async function checkWorkspaceReaderInChat(purpose, label, requestPreview = false
     if (!current()) return;
     const entry = addEntry("chat-note", "Status", message, "");
     if (needsConsent) {
-      const setup = document.createElement("button");
-      setup.type = "button";
-      setup.textContent = "Open Google Workspace setup";
-      localSourceAction(setup, showAccountSetup, current);
-      entry.append(setup);
+      appendWorkspaceSetupButton(entry, current);
     } else if (binding) {
       const preview = document.createElement("button");
       preview.type = "button";
@@ -4776,6 +4798,8 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
                 keptInChat: ["gmail-not-submitted","workspace-send-unavailable"].includes(draft.status) ||
                   (!smsOrigin && draft.status === "review-cleared"),
                 gmailSetupBridge:draft.status === "review-unavailable" && canSetUpGmail ? bridge : null,
+                workspaceSetup:draft.status === "workspace-send-unavailable" && !smsOrigin &&
+                  canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-send"),
               });
             }
             return;
@@ -5618,7 +5642,7 @@ function offerSetAsideProfessorWording(wording,smsOrigin=null) {
   card.append(resume,discard);
 }
 
-function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,outcomeOnly=false,outcomeRecipient=null,partial=false,gmailSetupBridge=null,smsOrigin=null}={}) {
+function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,outcomeOnly=false,outcomeRecipient=null,partial=false,gmailSetupBridge=null,workspaceSetup=false,smsOrigin=null}={}) {
   // The prior recipient, source claims, date evidence and send authority are retired.
   const wording=copyProfessorWording(subject,body,{partial:partial && !outcomeOnly});
   if (!wording || (outcomeOnly && !outcomeRecipient)) return;
@@ -5665,6 +5689,10 @@ function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,
       if (current() && !chatBusy) await connectCanvasFromChat(gmailSetupBridge, "connect", addNote, smsOrigin);
     }, current);
     item.append(setup);
+  }
+  if (workspaceSetup) {
+    const generation = accountSetupGeneration;
+    recovery.buttons.push(appendWorkspaceSetupButton(item, () => current() && generation === accountSetupGeneration));
   }
   if (canPrepareGmail) {
     const prepare=document.createElement("button");
@@ -8252,19 +8280,21 @@ async function sendChat(event) {
     showPendingChatReviews();
     return;
   }
-  const readerStatus = /^(?:check )?(gmail inbox|gmail|google calendar) status[.!?]?$/i.exec(text.trim());
+  const readerStatus = /^(?:check )?(gmail inbox|gmail(?: sending)?|google calendar) status[.!?]?$/i.exec(text.trim());
   if (readerStatus) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     const bridge = canvasAssignmentBridge();
-    const source = readerStatus[1].toLowerCase();
+    const source = readerStatus[1].toLowerCase().replace(/^gmail sending$/, "gmail");
     if (source === "gmail inbox" && bridge && canSetUpGmailInbox) await checkGoogleReaderStatus("Gmail inbox", gmailInboxFromChat);
     else if (source === "gmail" && bridge && canSetUpGmail) await connectCanvasFromChat(bridge,"status");
+    else if (source === "gmail" && bridge && canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-send"))
+      await checkWorkspacePurposeInChat("gmail-send", "Gmail sending");
     else if (source === "google calendar" && bridge && canSetUpGoogleCalendar) await checkGoogleReaderStatus("Google Calendar", googleCalendarFromChat);
     else if (source === "gmail inbox" && bridge && canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-inbox"))
-      await checkWorkspaceReaderInChat("gmail-inbox", "Gmail inbox");
+      await checkWorkspacePurposeInChat("gmail-inbox", "Gmail inbox");
     else if (source === "google calendar" && bridge && canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read"))
-      await checkWorkspaceReaderInChat("calendar-read", "Google Calendar");
+      await checkWorkspacePurposeInChat("calendar-read", "Google Calendar");
     else addNote(source === "gmail inbox" ? "Gmail inbox previews are unavailable in this build." :
       source === "google calendar" ? "Google Calendar is unavailable in this build." :
         "Gmail connection options are unavailable in this window.");
@@ -8757,7 +8787,10 @@ async function sendChat(event) {
     addEntry("chat-user", "You", text, "");
     if (!canSetUpGmailInbox && gmailInboxAction === "read" && canvasAssignmentBridge() &&
         canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-inbox"))
-      await checkWorkspaceReaderInChat("gmail-inbox", "Gmail inbox", true);
+      await checkWorkspacePurposeInChat("gmail-inbox", "Gmail inbox", true);
+    else if (!canSetUpGmailInbox && canvasAssignmentBridge() && canSetUpWorkspace &&
+        (gmailInboxAction === "connect" || gmailInboxAction === "disconnect"))
+      showWorkspaceConnectionReview("gmail-inbox", "Gmail inbox", gmailInboxAction);
     else if (!canSetUpGmailInbox || !canvasAssignmentBridge()) addNote("Gmail inbox previews are unavailable in this build.");
     else await gmailInboxFromChat(gmailInboxAction);
     return;
@@ -8824,7 +8857,10 @@ async function sendChat(event) {
     addEntry("chat-user", "You", text, "");
     if (!canSetUpGoogleCalendar && googleCalendarAction === "read" && canvasAssignmentBridge() &&
         canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read"))
-      await checkWorkspaceReaderInChat("calendar-read", "Google Calendar", true);
+      await checkWorkspacePurposeInChat("calendar-read", "Google Calendar", true);
+    else if (!canSetUpGoogleCalendar && canvasAssignmentBridge() && canSetUpWorkspace &&
+        (googleCalendarAction === "connect" || googleCalendarAction === "disconnect"))
+      showWorkspaceConnectionReview("calendar-read", "Google Calendar", googleCalendarAction);
     else if (!canSetUpGoogleCalendar || !canvasAssignmentBridge()) addNote("Google Calendar is unavailable in this build.");
     else await googleCalendarFromChat(googleCalendarAction);
     return;
@@ -8840,7 +8876,11 @@ async function sendChat(event) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     const bridge = canvasAssignmentBridge();
-    if (bridge) await connectCanvasFromChat(bridge, gmailAction);
+    if (bridge && !canSetUpGmail && canSetUpWorkspace) {
+      if (gmailAction === "connect" || gmailAction === "disconnect")
+        showWorkspaceConnectionReview("gmail-send", "Gmail sending", gmailAction);
+      else addNote("Saving Gmail sign-ins is unavailable for this Workspace connection.");
+    } else if (bridge) await connectCanvasFromChat(bridge, gmailAction);
     else addNote("Open the native VANCE window to manage Gmail.");
     return;
   }

@@ -2838,20 +2838,75 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["allDay"], mode == "current" and row["action"] == "read-calendar")
                 self.assertEqual(row["canceled"], mode == "canceled")
 
+    def test_typed_workspace_connection_commands_open_only_explicit_setup(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const [command,purpose,operation] of [
+   ["Connect Gmail","gmail-send","connect"],
+   ["Connect Gmail inbox","gmail-inbox","connect"],
+   ["Connect Google Calendar","calendar-read","connect"],
+   ["Disconnect Gmail","gmail-send","disconnect"],
+   ["Disconnect Gmail inbox","gmail-inbox","disconnect"],
+   ["Disconnect Google Calendar","calendar-read","disconnect"],
+ ])
+ for(const mode of ["current","stale","unconfigured","standalone"]) {
+   const calls=[];
+   const standalone=purpose==="gmail-send"?"gmail":purpose==="calendar-read"?"google-calendar":"gmail-inbox";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"disconnected"};
+     return {profile:"canvas-connection-message-v1",message:"Synthetic standalone response."};
+   }}}},"google-workspace "+(mode==="standalone"?standalone+" ":"")+
+     (mode==="unconfigured"?"":"workspace-"+purpose));
+   await p.get("skip-account-setup").listeners.click();
+   const chat=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   p.get("chat-text").value=command;
+   await p.run("sendChat({preventDefault(){}})");
+   const before=calls.slice(), closed=p.get("account-setup").hidden;
+   const button=walk(chat).find(n=>n._text==="Open Google Workspace setup" && n.listeners.click);
+   if(mode==="stale"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+     calls.length=0;
+   }
+   await button?.listeners.click();
+   rows.push({mode,purpose,operation,before,closed,button:Boolean(button),
+     after:calls,opened:!p.get("account-setup").hidden,text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 24)
+        for row in rows:
+            mode, purpose, operation = row["mode"], row["purpose"], row["operation"]
+            with self.subTest(mode=mode, purpose=purpose, operation=operation):
+                self.assertTrue(row["closed"])
+                self.assertEqual(row["button"], mode in ("current", "stale"))
+                self.assertEqual(row["opened"], mode == "current")
+                if mode == "standalone":
+                    field = {"gmail-send": "gmail_action", "gmail-inbox": "inbox_action",
+                             "calendar-read": "calendar_action"}[purpose]
+                    self.assertEqual(row["before"], [{field: operation}])
+                else:
+                    self.assertEqual(row["before"], [])
+                    self.assertEqual(row["after"], [{"workspace_action": "status"}] if mode == "current" else [])
+                if row["button"] and operation == "disconnect":
+                    self.assertIn("other Workspace purposes", row["text"])
+
     def test_typed_workspace_reader_status_uses_exact_configured_purpose(self):
         rows = self.run_script(r"""
  const rows=[];
- for(const [purpose,caption] of [["gmail-inbox","Gmail inbox"],["calendar-read","Google Calendar"]])
+ for(const [purpose,caption] of [["gmail-inbox","Gmail inbox"],["calendar-read","Google Calendar"],["gmail-send","Gmail sending"]])
  for(const mode of ["granted","partial","stale","unconfigured"]) {
    const calls=[], held=deferred();
-   const granted=mode==="partial"?["gmail-send"]:[purpose];
+   const other=purpose==="gmail-send"?"calendar-read":"gmail-send";
+   const granted=mode==="partial"?[other]:[purpose];
    const packet={phase:"connected",email:"reader@example.test",generation:9,
-     requested_purposes:[purpose,"gmail-send"],granted_purposes:granted};
+     requested_purposes:[purpose,other],granted_purposes:granted};
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
      if(mode==="stale" && calls.length===1)return held.promise;
      return packet;
-   }}}},"google-workspace workspace-gmail-send"+(mode==="unconfigured"?"":" workspace-"+purpose));
+   }}}},"google-workspace workspace-"+other+(mode==="unconfigured"?"":" workspace-"+purpose));
    await p.get("skip-account-setup").listeners.click();
    p.get("chat-text").value="Check "+caption+" status";
    const pending=p.run("sendChat({preventDefault(){}})");
@@ -3210,6 +3265,57 @@ class RoutingBoundaryTests(unittest.TestCase):
             {"mode": "expired-prompt", "prepare": True, "sameCalls": True,
              "reviewAgain": True, "statusCheck": False},
         ])
+
+    def test_professor_workspace_send_refusal_offers_setup_without_resending(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["workspace-send-unavailable","outcome-unknown","stale"]){
+   const origin="https://school.example.test", calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"disconnected"};
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin,
+       matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+     if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,
+       course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+       teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+     if(q.message_body)return {profile:"canvas-gmail-send-result-v1",
+       status:mode==="stale"?"workspace-send-unavailable":mode};
+   }}}},"canvas google-workspace workspace-gmail-send");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const walk=n=>[n,...n.children.flatMap(walk)], chat=p.get("chat-transcript");
+   const button=label=>walk(chat).find(node=>node._text===label && node.listeners.click);
+   await say("Email my ACCT professor with subject “Office hours” and message “Can we meet?”");
+   await button("ACCT · Accounting").listeners.click();
+   await button("Draft to Instructor <teacher@example.test> · Section 3").listeners.click();
+   await say("Review my professor draft");
+   const setup=button("Open Google Workspace setup");
+   if(mode==="stale"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   const before=calls.length;
+   await setup?.listeners.click();
+   rows.push({mode,setup:Boolean(setup),opened:!p.get("account-setup").hidden,
+     wording:Boolean(button("Reuse wording in a new local draft")),outcome:Boolean(button("Recheck saved Gmail outcome")),
+     priorReview:calls.filter(q=>q.message_body),after:calls.slice(before)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            mode = row["mode"]
+            with self.subTest(mode=mode):
+                self.assertEqual(row["setup"], mode != "outcome-unknown")
+                self.assertEqual(row["opened"], mode == "workspace-send-unavailable")
+                self.assertEqual(row["wording"], mode != "outcome-unknown")
+                self.assertEqual(row["outcome"], mode == "outcome-unknown")
+                self.assertEqual(row["priorReview"], [
+                    {"draft_ticket": "c" * 32, "teacher_index": 0,
+                     "message_subject": "Office hours", "message_body": "Can we meet?"}
+                ])
+                self.assertEqual(row["after"], [{"workspace_action": "status"}] if row["opened"] else [])
 
     def test_canvas_status_after_unknown_gmail_outcome_keeps_wording_and_uncertainty(self):
         rows = self.run_script(r"""
