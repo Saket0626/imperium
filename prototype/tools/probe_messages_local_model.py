@@ -69,6 +69,14 @@ def probe(assets, manifest, root):
     refused_reads = []
 
     def resolve(ingress):
+        if ingress == "grant-changes-during-read":
+            def stale_body():
+                nonlocal current_grant
+                current_grant = "synthetic-replacement-during-read"
+                return "STOP"
+
+            return MessagesIngressProof(route, "stale-body", "incoming", "iMessage",
+                                        True, current_grant, stale_body)
         if ingress in ("carrier-proof", "unknown-transport", "group-proof", "outgoing-proof"):
 
             # Give every negative fixture the same route and current grant.
@@ -111,6 +119,14 @@ def probe(assets, manifest, root):
             start_runtime(runtime)
             control = CanvasAuthControlClient(owner, epoch, None, gmail_only=True)
             try:
+                original_grant = current_grant
+                stale = worker.receive_from_transport("grant-changes-during-read")
+                assert stale.disposition == "refused" and not stale.retry_later
+                assert current_grant != original_grant and not submissions
+                assert worker.route_status() == {"phase": "enabled"}
+                current_grant = original_grant
+                with closing(sqlite3.connect(state / "messages.sqlite")) as db:
+                    assert db.execute("SELECT COUNT(*) FROM messages_receipts").fetchone() == (0,)
                 assert worker.receive(events["first-proof"]) == "refused"
                 assert worker.receive("first-proof") == "accepted"
                 assert worker.receive("follow-proof") == "accepted"

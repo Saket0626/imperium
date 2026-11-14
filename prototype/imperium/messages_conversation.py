@@ -114,7 +114,11 @@ def messages_ingress_verifier(route, resolve, *, authorized):
         grant = authorized(route)
         if type(grant) is not str or grant != proof.grant:
             return None
-        return MessagesEvent(route, proof.identifier, proof.read_text(), proof.grant)
+        text = proof.read_text()
+        grant = authorized(route)
+        if type(grant) is not str or grant != proof.grant:
+            return None
+        return MessagesEvent(route, proof.identifier, text, proof.grant)
 
     return verify
 

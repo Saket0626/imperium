@@ -78,6 +78,28 @@ class MessagesConversationTests(unittest.TestCase):
         self.assertIsNone(verify(object()))
         read.assert_not_called()
 
+    def test_ingress_verifier_withholds_body_if_grant_changes_during_read(self):
+        from unittest.mock import Mock
+        from imperium.messages_conversation import MessagesIngressProof, messages_ingress_verifier
+
+        for text in ("Show my calendar", "STOP"):
+            for replacement in ("grant-2", None):
+                with self.subTest(text=text, replacement=replacement):
+                    self.grant = "grant-1"
+                    self.allowed = True
+
+                    def read():
+                        self.grant = replacement
+                        self.allowed = replacement is not None
+                        return text
+
+                    reader = Mock(side_effect=read)
+                    proof = MessagesIngressProof(self.route, "event", "incoming", "iMessage",
+                                                 True, self.grant, reader)
+                    verify = messages_ingress_verifier(self.route, lambda _: proof, authorized=self.authorized)
+                    self.assertIsNone(verify(object()))
+                    reader.assert_called_once_with()
+
     def test_transport_refuses_foreign_routes_before_reading_and_rechecks_grant_after_reading(self):
         from unittest.mock import Mock
         from imperium.messages_conversation import MessagesIngressProof, messages_ingress_verifier

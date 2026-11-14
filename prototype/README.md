@@ -117,8 +117,9 @@ transport factory.
 The pilot ingress verifier checks the conversation, direction, iMessage
 transport, one-to-one status, stable event ID and current configured grant
 before invoking the text reader. The resolver must establish those facts
-from the transport. The worker checks authorization again when admitting a
-request and before preparing or dispatching a reply. An opted-out route can
+from the transport. The verifier discards text if the grant changes during the
+read. The worker checks authorization again when admitting a request and before
+preparing or dispatching a reply. An opted-out route can
 still accept a verified STOP and retry its receipt write.
 
 To exercise the owned worker with the existing pinned local model and synthetic
