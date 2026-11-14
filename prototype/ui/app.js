@@ -3953,17 +3953,18 @@ async function checkCanvasStatus(show = addNote) {
   if (!bridge || !canSetUpCanvas || chatBusy) return;
   retireCanvasAssignmentPlanning();
   retireCanvasBriefingReminders();
-  const ticket = chatTicket;
+  const ticket = chatTicket, generation = accountSetupGeneration;
+  const current = () => ticket === chatTicket && generation === accountSetupGeneration;
   chatBusy = true;
   updateCompanionControls();
   try {
     const result = await bridge.postMessage({canvas_action:"status"});
-    if (ticket !== chatTicket) return;
+    if (!current()) return;
     const valid = result?.profile === "canvas-connection-message-v1" && typeof result.message === "string" &&
       result.message.trim() && utf8Size(result.message) <= 384;
     show(valid ? result.message : "Canvas status is unavailable.");
   } catch {
-    if (ticket === chatTicket) show("Canvas status is unavailable.");
+    if (current()) show("Canvas status is unavailable.");
   } finally {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }
@@ -6561,10 +6562,11 @@ function offerCanvasAssignmentPlanning(item, source, bridge, ticket) {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Preview this assignment for planning";
-  const observed = Date.now();
+  const observed = Date.now(), generation = accountSetupGeneration;
+  const sameView = () => ticket === chatTicket && generation === accountSetupGeneration;
   const current = () => {
     const age = Date.now() - observed;
-    return ticket === chatTicket && age >= 0 && age <= 5 * 60 * 1000;
+    return sameView() && age >= 0 && age <= 5 * 60 * 1000;
   };
   const previewAssignment = async () => {
     if (ticket !== chatTicket || button.disabled || chatBusy || startBusy || obligationBusy ||
@@ -6594,7 +6596,7 @@ function offerCanvasAssignmentPlanning(item, source, bridge, ticket) {
       const due = source.planning_claims?.due_state === "value" ? source.planning_claims.due_at : null;
       offerAssignmentWorkFit(preview, current, ticket, due, view, bridge);
     } catch {
-      if (ticket === chatTicket) addNote("Canvas planning preview is unavailable.");
+      if (sameView()) addNote("Canvas planning preview is unavailable.");
     } finally {
       if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
     }
@@ -6610,12 +6612,14 @@ function offerCanvasAssignmentSave(entry, source, bridge, chat) {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Review saving this assignment";
+  const generation = accountSetupGeneration;
+  const sameView = () => chat === chatTicket && generation === accountSetupGeneration;
   const offer = {
     retire() { button.disabled = true; }
   };
   activeCanvasAssignmentSave = offer;
   button.addEventListener("click", async () => {
-    if (chat !== chatTicket || activeCanvasAssignmentSave !== offer || button.disabled ||
+    if (!sameView() || activeCanvasAssignmentSave !== offer || button.disabled ||
         chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
     activeCanvasAssignmentSave = null;
     offer.retire();
@@ -6623,7 +6627,7 @@ function offerCanvasAssignmentSave(entry, source, bridge, chat) {
     updateCompanionControls();
     try {
       const result = await bridge.postMessage({assignment_save_ticket: source.assignment_save_ticket});
-      if (chat !== chatTicket) return;
+      if (!sameView()) return;
       if (result?.profile === "canvas-assignment-saved-v1" && result.course_id === source.course_id &&
           result.assignment_id === source.assignment_id && result.resource_sha256 === source.resource_sha256) {
         addNote("Assignment saved on this Mac. Say ‘show saved Canvas assignments’ to review it for planning.");
@@ -6631,7 +6635,7 @@ function offerCanvasAssignmentSave(entry, source, bridge, chat) {
         addNote("Assignment save was not confirmed. Read it again to open a new review.");
       }
     } catch {
-      if (chat === chatTicket) addNote("Assignment save was not confirmed.");
+      if (sameView()) addNote("Assignment save was not confirmed.");
     } finally {
       if (chat === chatTicket) { chatBusy = false; updateCompanionControls(); }
     }
@@ -7366,18 +7370,29 @@ function offerAssignmentProfessorDraft(entry, {professor_ticket: approval, origi
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Draft a question to this assignment’s instructor";
+  const generation = accountSetupGeneration;
   const selection = {chat, retire: () => {button.disabled = true;}, open: async (draftOnly = true, question = null, wording = "") => {
     if (chat !== chatTicket || assignmentProfessorDraft !== selection || chatBusy || button.disabled) return;
+    if (generation !== accountSetupGeneration) {
+      selection.retire();
+      assignmentProfessorDraft = null;
+      addNote("Read the Canvas assignment again before starting an instructor draft.");
+      return;
+    }
     button.disabled = true;
     assignmentProfessorDraft = null;
     retireCanvasQuestionReview();
     const ticket = ++chatTicket;
+    const current = () => ticket === chatTicket && generation === accountSetupGeneration;
     pendingProfessorLookup = {ticket,controls:new Set(),course:[],instructor:[],deadlineReview};
     chatBusy = true;
     updateCompanionControls();
     try {
       const syllabus = await bridge.postMessage({assignment_professor_ticket:approval});
-      if (ticket !== chatTicket) return;
+      if (!current()) {
+        if (pendingProfessorLookup?.ticket === ticket) retireProfessorWording();
+        return;
+      }
       if (syllabus?.profile !== "canvas-discover-syllabus-v1" || syllabus.origin !== origin ||
           syllabus.course_id !== course || !Array.isArray(syllabus.contacts)) {
         addNote("The syllabus review was unavailable or canceled. Reopen the assignment to try again.");
@@ -7387,7 +7402,7 @@ function offerAssignmentProfessorDraft(entry, {professor_ticket: approval, origi
         topic:(question ? "Question " + question + " about" : "Question about") +
           " Canvas assignment " + assignment});
     } catch {
-      if (ticket === chatTicket) addNote("The syllabus review was unavailable.");
+      if (current()) addNote("The syllabus review was unavailable.");
     } finally {
       if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
     }
@@ -7458,7 +7473,8 @@ async function readCanvasAssignment(text, assignmentId, courseId, explain, plann
     addNote("Open this chat in the native VANCE window to review a Canvas read.");
     return;
   }
-  const ticket = chatTicket;
+  const ticket = chatTicket, generation = accountSetupGeneration;
+  const sameView = () => ticket === chatTicket && generation === accountSetupGeneration;
   chatBusy = true;
   updateCompanionControls();
   try {
@@ -7469,7 +7485,7 @@ async function readCanvasAssignment(text, assignmentId, courseId, explain, plann
     if (explain && !question) message.explain = true;
     if (planningPreview) message.planning_preview = true;
     const result = await bridge.postMessage(message);
-    if (ticket !== chatTicket) return;
+    if (!sameView()) return;
     if (!result || result.profile !== "canvas-tutoring-text-v1" ||
         result.course_id !== courseId || result.assignment_id !== assignmentId ||
         (result.question_number ?? null) !== (question?.number ?? null) ||
@@ -7556,7 +7572,7 @@ async function readCanvasAssignment(text, assignmentId, courseId, explain, plann
     addNote(links ? `Read the available text. ${links} link destination(s) and any external content were omitted.` :
       "Read the available text. Formatting and any external content were not verified.");
   } catch {
-    if (ticket === chatTicket) addNote("The Canvas read was unavailable.");
+    if (sameView()) addNote("The Canvas read was unavailable.");
   } finally {
     if (ticket === chatTicket) {
       chatBusy = false;
@@ -9030,10 +9046,15 @@ async function sendChat(event) {
         const choose = document.createElement("button");
         choose.type = "button";
         choose.textContent = "Choose a saved Canvas assignment";
+        const setupGeneration = accountSetupGeneration;
         choose.addEventListener("click", async () => {
           if (!current() || chatBusy || choose.disabled || startBusy || obligationBusy || attachmentBusy ||
               asrBusy || microphone?.active) return;
           choose.disabled = true;
+          if (setupGeneration !== accountSetupGeneration) {
+            addNote("Ask for a fresh day plan before choosing a saved Canvas assignment.");
+            return;
+          }
           await showSavedCanvasAssignments();
         });
         item.append(choose);

@@ -57,6 +57,20 @@ class ScopedBrowserSelectionTests(unittest.TestCase):
         with self.assertRaises(BrowserSelectionFault):self.scoped.confirm(identity,True,True)
         self.assertEqual(self.sources(),[]);self.assertEqual(self.scoped.snapshot()['phase'],'revoked')
 
+    def test_second_preview_clock_cannot_revoke_consent_and_still_admit(self):
+        identity=self.offer()
+        reads=[]
+        def clock():
+            reads.append(True)
+            if len(reads)==2:
+                self.scoped.consent.revoke()
+            return self.preview_now
+        self.scoped._inbox._session._clock=clock
+        with self.assertRaises(BrowserSelectionFault):
+            self.scoped.confirm(identity,True,True)
+        self.assertEqual(len(reads),2)
+        self.assertEqual(self.sources(),[])
+
     def test_preview_clock_reentrant_renewal_cannot_rebind_old_source(self):
         identity=self.offer()
         def clock():self.scoped.consent.issue(True,True);return self.preview_now

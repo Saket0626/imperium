@@ -323,12 +323,14 @@ class BrowserSelectionSession:
                         or now >= pending[2] or human_confirmed is not True or acknowledged is not True):
                     _refuse()
                 if self._admission_guard is not None:
-                    permitted = False
-                    try:
-                        permitted = self._admission_guard() is True
-                    except Exception:
-                        pass
-                    if (not permitted or self._now() >= pending[2] or self._closed
+                    def permitted():
+                        try:
+                            return self._admission_guard() is True
+                        except Exception:
+                            return False
+
+                    # Either clock can finish while the other approval changes.
+                    if (not permitted() or self._now() >= pending[2] or not permitted() or self._closed
                             or generation != self._generation or self._pending is not pending):
                         _refuse()
                 result = self.store.admit(identity, pending[1].claims(), human_confirmed, acknowledged)

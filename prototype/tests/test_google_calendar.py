@@ -1291,6 +1291,23 @@ class GoogleCalendarTests(unittest.TestCase):
         with self.assertRaises(CanvasControlFault):
             self.channel.request('messages-calendar-draft', token=token)
 
+    def test_calendar_read_rechecks_authority_before_http_request(self):
+        generation = self.consent()
+        original = self.auth._connect
+
+        def retired(host, *, timeout):
+            connection = original(host, timeout=timeout)
+            if host == 'www.googleapis.com':
+                self.auth.disconnect()
+            return connection
+
+        self.auth._connect = retired
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-read-primary', generation=generation, human_confirmed=True,
+                                 start=START, end=END)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.channel.request('calendar-status')['phase'], 'disconnected')
+
     def test_disconnect_during_provider_read_refuses_to_publish(self):
         generation = self.consent()
         entered, release = Event(), Event()

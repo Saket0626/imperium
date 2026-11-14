@@ -162,11 +162,15 @@ def _read_primary(authorization, start, end, *, generation, subject, admitted, b
                     or OWNED_EVENT_SCOPE not in account.granted_scopes
                     or subject != account.subject or authorization._clock() >= account.expires_at):
                 raise ValueError()
-        if admitted(generation, subject, start, end) is not True or not current():
-            raise ValueError()
+        def require_current():
+            if admitted(generation, subject, start, end) is not True or not current():
+                raise ValueError()
+
+        require_current()
         try:
             payload = _json_request(authorization._connect, 'www.googleapis.com', 'GET', route,
-                                    headers={'Authorization': 'Bearer ' + account.access_token})
+                                    headers={'Authorization': 'Bearer ' + account.access_token},
+                                    before_request=require_current)
         except _GoogleHttpUnauthorized:
             with authorization._lock:
                 if authorization._generation == generation and authorization._account is account:
@@ -174,8 +178,7 @@ def _read_primary(authorization, start, end, *, generation, subject, admitted, b
                     authorization._account = None
             raise
         result = primary_event_candidates(payload, start, end, busy_only=busy_only)
-        if admitted(generation, subject, start, end) is not True or not current():
-            raise ValueError()
+        require_current()
         return result
     except Exception:
         raise GoogleCalendarFault('google-calendar-read-unavailable') from None

@@ -321,6 +321,23 @@ class InboxControlTests(unittest.TestCase):
         self.assertEqual(self.calls,[('GET',LABELS,None)])
         self.assertEqual(self.channel.request('inbox-status')['phase'],'connected')
 
+    def test_canceled_label_review_rechecks_authority_before_http_request(self):
+        generation = self.authorize()
+        review = 'b'*32
+        original = self.auth._connect
+
+        def retire(host, *, timeout):
+            connection = original(host, timeout=timeout)
+            if host == HOST:
+                self.channel.request('inbox-cancel-label', generation=generation, review=review)
+            return connection
+
+        self.auth._connect = retire
+        with self.assertRaises(CanvasControlFault):
+            self._choose_label(generation, review)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.channel.request('inbox-status')['phase'], 'connected')
+
     def test_cancel_during_selected_header_read_discards_data_and_keeps_account(self):
         generation = self.authorize()
         review = 'b'*32

@@ -51,8 +51,10 @@ class _GoogleHttpUnauthorized(ValueError):
     pass
 
 
-def _json_request(connect, host, method, path, *, body=None, headers=None):
+def _json_request(connect, host, method, path, *, body=None, headers=None, before_request=None):
     with closing(connect(host, timeout=5)) as connection:
+        if before_request is not None:
+            before_request()
         connection.request(method, path, body=body, headers=headers or {})
         response = connection.getresponse()
         if response.status == 401:

@@ -293,30 +293,45 @@ class CanvasTutoringChatTests(unittest.TestCase):
         driver = _DRIVER.split('(async()=>{')[0] + r"""
 (async()=>{
  const outcomes={};
- for(const mode of ["current","changed","declined","retired","expired","no-ticket"]){
+ for(const mode of ["current","changed","declined","retired","expired","no-ticket","setup-before","setup-during","setup-during-read"]){
   const native=[], held=deferred(), token="c".repeat(32);
   const source={origin:"https://school.example.test",course_id:"82",assignment_id:"11",resource_sha256:"a".repeat(64)};
   const bridge={messageHandlers:{canvasAssignment:{postMessage:r=>{
    native.push(r);
    if(r.cancel)return null;
    if(r.assignment_plan_ticket){
-    if(mode==="retired")return held.promise;
+    if(["retired","setup-during"].includes(mode))return held.promise;
     if(mode==="declined")return null;
     return {...source,profile:"canvas-assignment-planning-preview-v1",
       resource_sha256:mode==="changed"?"b".repeat(64):source.resource_sha256};
    }
+   if(mode==="setup-during-read")return held.promise;
    return {...source,profile:"canvas-tutoring-text-v1",locator:"/description",
      text:"Synthetic instructions",omitted_link_destinations:0,planning_ticket:mode==="no-ticket"?undefined:token};
   }}}};
   const p=await boot(bridge,"canvas"),transcript=p.get("chat-transcript");
   const walk=n=>[n,...n.children.flatMap(walk)];
   p.get("chat-text").value="Read Canvas assignment 11 in course 82";
-  await p.run("sendChat({preventDefault(){}})");
+  const reading=p.run("sendChat({preventDefault(){}})");
+  if(mode==="setup-during-read"){
+   await flush();
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+   held.resolve({...source,profile:"canvas-tutoring-text-v1",locator:"/description",
+     text:"Synthetic instructions",omitted_link_destinations:0,planning_ticket:token});
+  }
+  await reading;
   const before=native.slice();
   const button=walk(transcript).find(n=>n.listeners.click && n.textContent==="Preview this assignment for planning");
   if(mode==="expired")p.run("Date=class extends Date{static now(){return new this().getTime()+360000;}}");
+  const visit=async()=>{
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+  };
+  if(mode==="setup-before")await visit();
   if(button){
    const pending=button.listeners.click();
+   if(mode==="setup-during"){await flush();await visit();held.resolve({...source,profile:"canvas-assignment-planning-preview-v1"});}
    if(mode==="retired"){await flush();await p.run("clearChat()");held.resolve({...source,profile:"canvas-assignment-planning-preview-v1"});}
    await pending;await button.listeners.click();
   }
@@ -337,11 +352,12 @@ class CanvasTutoringChatTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 read=dict(course_id='82',assignment_id='11')
                 self.assertEqual(row['before'],[read])
-                extra=[] if mode in ('expired','no-ticket') else [dict(assignment_plan_ticket='c'*32)]
+                extra=[] if mode in ('expired','no-ticket','setup-before','setup-during-read') else [dict(assignment_plan_ticket='c'*32)]
                 if mode=='retired':
                     extra.append(dict(cancel=True))
                 self.assertEqual(row['native'],[read]+extra)
-                self.assertEqual(row['button'],mode!='no-ticket')
+                self.assertEqual(row['button'],mode not in ('no-ticket','setup-during-read'))
+                if mode=='setup-during-read':self.assertNotIn('Synthetic instructions',row['text'])
                 self.assertEqual('Canvas assignment planning preview' in row['text'],mode=='current')
                 self.assertEqual(row['local'],['model-status','chat-clear'] if mode=='retired' else ['model-status'])
 
@@ -510,8 +526,8 @@ class CanvasTutoringChatTests(unittest.TestCase):
         driver = _DRIVER.split('(async()=>{')[0] + r'''
 (async()=>{
  const outcomes={};
- for(const mode of ["button","typed","typed-email","no-answer","instructions","foreign","cleared"]){
-  const requests=[],origin="https://school.example.test",ticket="a".repeat(32),draft="d".repeat(32);
+ for(const mode of ["button","typed","typed-email","no-answer","instructions","foreign","cleared","setup-before","setup-during"]){
+  const held=deferred(), requests=[],origin="https://school.example.test",ticket="a".repeat(32),draft="d".repeat(32);
   const bridge={messageHandlers:{canvasAssignment:{postMessage:async fields=>{
    requests.push(fields);
    if(fields.assignment_id)return {profile:"canvas-tutoring-text-v1",origin,course_id:"82",assignment_id:"11",
@@ -519,6 +535,7 @@ class CanvasTutoringChatTests(unittest.TestCase):
      omitted_link_destinations:0,professor_ticket:ticket,
      ...(fields.explain?{explanation:{answer:mode==="no-answer"?null:"Private explanation",
       evidence_ids:mode==="no-answer"?[]:["u0"],limit_ids:[]}}:{})};
+   if(fields.assignment_professor_ticket && mode==="setup-during")return held.promise;
    if(fields.assignment_professor_ticket)return {profile:"canvas-discover-syllabus-v1",origin,
      course_id:mode==="foreign"?"83":"82",contacts:[],draft_ticket:draft,
      teachers:[{name:"Instructor",section_id:"3",address:"teacher@example.test"}],student_sections:["3"]};
@@ -534,7 +551,18 @@ class CanvasTutoringChatTests(unittest.TestCase):
   const choice=find("Draft a question to this assignment");
   const before=requests.slice();
   if(mode==="cleared")await page.run("clearChat()");
-  if(mode==="typed")await send("Draft a question to this assignment's instructor.");
+  const visit=async()=>{
+   await page.get("open-account-setup").listeners.click();
+   await page.get("skip-account-setup").listeners.click();
+  };
+  if(mode==="setup-before")await visit();
+  if(mode==="setup-during"){
+   const pending=choice.listeners.click();
+   await flush();await visit();
+   held.resolve({profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[],draft_ticket:draft,
+     teachers:[{name:"Old instructor",section_id:"3",address:"old@example.test"}],student_sections:["3"]});
+   await pending;
+  }else if(mode==="typed")await send("Draft a question to this assignment's instructor.");
   else if(mode==="typed-email")await send("Email this assignment's instructor about question 4.");
   else await choice.listeners.click();
   if(["button","typed","typed-email","no-answer","instructions"].includes(mode)){
@@ -571,6 +599,9 @@ class CanvasTutoringChatTests(unittest.TestCase):
         self.assertEqual(out['foreign']['requests'],[read,review])
         self.assertIn('The syllabus review was unavailable or canceled.',out['foreign']['text'])
         self.assertEqual(out['cleared']['requests'],[read,dict(cancel=True)])
+        self.assertEqual(out['setup-before']['requests'],[read])
+        self.assertEqual(out['setup-during']['requests'],[read,review,dict(cancel=True)])
+        self.assertNotIn('Old instructor',out['setup-during']['text'])
 
     def test_cancel_or_change_instructor_retires_previous_draft_without_dispatch(self):
         path=Path(__file__).resolve().parents[1]/'ui/app.js'

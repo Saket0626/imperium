@@ -211,7 +211,8 @@ def _mail_read(self, generation, subject, admitted, purpose, *, clear_label_choi
             require_current()
             try:
                 return _json_request(self._connect, HOST, 'GET', route,
-                                     headers={'Authorization': 'Bearer ' + account.access_token})
+                                     headers={'Authorization': 'Bearer ' + account.access_token},
+                                     before_request=require_current)
             except _GoogleHttpUnauthorized:
                 with self._lock:
                     if self._generation == generation and self._account is account:

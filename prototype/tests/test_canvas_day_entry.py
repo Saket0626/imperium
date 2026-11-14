@@ -13,14 +13,14 @@ class CanvasDayEntryTests(unittest.TestCase):
         driver = _DRIVER.split('(async()=>{')[0] + r"""
 (async()=>{
  const results={};
- for(const mode of ["canvas","browser","gmail","retired"]){
+ for(const mode of ["canvas","browser","gmail","retired","setup-before"]){
   const calls=[];
   const bridge=mode==="browser"?null:{messageHandlers:{canvasAssignment:{postMessage:q=>{
    calls.push(q);
    if(q.cancel)return null;
    return {profile:"canvas-saved-assignments-v1",origin:"https://school.example.test",next_ticket:null,items:[]};
   }}}};
-  const flags=["canvas","retired"].includes(mode)?"canvas google-calendar gmail":"gmail";
+  const flags=["canvas","retired","setup-before"].includes(mode)?"canvas google-calendar gmail":"gmail";
   const p=await boot(bridge,flags), t=p.get("chat-transcript");
   const walk=n=>[n,...n.children.flatMap(walk)];
   const find=text=>walk(t).find(n=>n.listeners.click && n.textContent===text);
@@ -41,6 +41,10 @@ class CanvasDayEntryTests(unittest.TestCase):
     target_id:null,retention:"At most 64 retained preferences including revoked and old-epoch rows. Revocation excludes retrieval; it does not purge bytes or reclaim capacity."};
   p.handlers["planning-preference-list"]=()=>empty;
   if(mode==="retired")await p.run("clearChat()");
+  if(mode==="setup-before"){
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+  }
   if(choose){await choose.listeners.click();await choose.listeners.click();}
   if(mode==="browser" || mode==="retired")await prefs.listeners.click();
   results[mode]={before,calls,help,choose:!!choose,beforePrefs,text:t.textContent,local:p.calls.map(q=>q.cmd)};
@@ -52,13 +56,13 @@ class CanvasDayEntryTests(unittest.TestCase):
         self.assertEqual(ran.returncode,0,ran.stderr)
         for mode, row in json.loads(ran.stdout).items():
             with self.subTest(mode=mode):
-                configured = mode in ('canvas','retired')
+                configured = mode in ('canvas','retired','setup-before')
                 self.assertEqual(row['before'], [])
                 self.assertEqual(row['choose'], configured)
                 self.assertIn('Draft an email to my professor', row['help'])
                 self.assertEqual('Read Google Calendar' in row['help'], configured)
                 self.assertEqual(row['calls'], [dict(cancel=True)] if mode=='retired' else
-                                 [dict(canvas_action='saved-assignments')] if configured else [])
+                                 [dict(canvas_action='saved-assignments')] if mode=='canvas' else [])
                 base=['model-status','reviewed-day-plan']
                 self.assertEqual(row['beforePrefs'],base)
                 if mode=='retired':base.append('chat-clear')

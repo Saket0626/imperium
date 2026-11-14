@@ -2149,6 +2149,31 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertNotIn('request a new Calendar review', result['uncertain'])
         self.assertNotIn('latest Calendar reply', result['invalid'])
 
+    def test_canvas_status_from_chat_discards_an_old_setup_result(self):
+        row = self.run_script(r"""
+ const held=deferred(), calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   return calls.length===1 ? held.promise : {profile:"canvas-connection-message-v1",message:"Current Canvas connection"};
+ }}}},"canvas");
+ await p.get("skip-account-setup").listeners.click();
+ const status=()=>{
+   p.get("chat-text").value="Check Canvas status";
+   return p.run("sendChat({preventDefault(){}})");
+ };
+ const pending=status();
+ await flush();
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ held.resolve({profile:"canvas-connection-message-v1",message:"Old Canvas connection"});
+ await pending;
+ await status();
+ process.stdout.write(JSON.stringify({calls,text:p.get("chat-transcript").textContent}));
+""")
+        self.assertNotIn("Old Canvas connection", row["text"])
+        self.assertIn("Current Canvas connection", row["text"])
+        self.assertEqual(row["calls"], [{"canvas_action": "status"}] * 2)
+
     def test_canvas_status_after_unknown_gmail_outcome_keeps_wording_and_uncertainty(self):
         rows = self.run_script(r"""
  const rows=[];
