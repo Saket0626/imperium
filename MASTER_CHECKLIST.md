@@ -1647,3 +1647,7 @@ When a native resumption review returns a paused route, Setup now explicitly rep
 ### iMessage grant replacement during resumption
 
 The owned controller startup test verifies that replacing a grant after a resumption ticket is issued leaves the route paused when that ticket is approved. The replacement gets a distinct ticket and resumes only after a fresh explicit approval. Both runtimes passed 122 guarded startup, Messages and packaged source-release cases on 487 stable inputs. No live transport, provider consent or signed app acceptance ran. Checklist totals remain 3 verified, 161 partial and 826 open.
+
+### Native iMessage resumption through the owned controller
+
+The compiled review now exercises the actual owned controller socket. Declining issues no resume command and preserves the original paused ticket. Replacing the grant while the sheet is open causes refusal, keeps the route paused and starts no automatic retry. A fresh explicit approval resumes the replacement grant. Both runtimes passed 206 guarded startup, Messages, routing and packaged source-release cases on 487 stable inputs. Live device and signed acceptance remain open. Checklist totals remain 3 verified, 161 partial and 826 open.

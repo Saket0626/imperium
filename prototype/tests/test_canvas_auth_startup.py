@@ -327,14 +327,58 @@ class StartupTests(unittest.TestCase):
         self.addCleanup(channel.close)
         self.assertEqual(channel.request('messages-route-pause', human_confirmed=True), {'phase': 'opted-out'})
         grant = 'reviewed'
-        ticket = channel.request('messages-route-status')['resume_ticket']
-        grant = 'replacement'
-        paused = channel.request('messages-route-resume', human_confirmed=True, resume_ticket=ticket)
-        self.assertEqual(paused['phase'], 'opted-out')
-        self.assertNotEqual(paused['resume_ticket'], ticket)
-        self.assertEqual(channel.request('messages-route-status'), paused)
-        self.assertEqual(channel.request('messages-route-resume', human_confirmed=True,
-                                         resume_ticket=paused['resume_ticket']), {'phase': 'enabled'})
+        from types import SimpleNamespace
+        from evidence.run_gmail_label_native_review import NativeExchange, apply_control, event, packet
+
+        binary = self.root / 'messages-resume-probe'
+        frameworks = ('Cocoa', 'WebKit', 'AuthenticationServices', 'Security', 'LocalAuthentication')
+        subprocess.run([
+            '/usr/bin/clang', '-fobjc-arc', '-fblocks', '-Werror', '-DREVIEW_SHA="synthetic"',
+            '-DBOOT_SHA="synthetic"', '-DCOMPLETE_SHA="synthetic"', '-I', str(ROOT / 'native_app'),
+            *(item for framework in frameworks for item in ('-framework', framework)),
+            str(ROOT / 'evidence' / 'CanvasAssignmentLifecycleNativeProbe.m'), '-o', str(binary),
+        ], timeout=25, check=True)
+        with subprocess.Popen([str(binary), 'exchange'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as child:
+            exchange = NativeExchange(child)
+            fixture = SimpleNamespace(channel=channel)
+
+            def step(**fields):
+                rows, failed = exchange.step(**fields)
+                self.assertFalse(failed, rows)
+                return rows
+
+            def open_review():
+                rows = step(body={'messages_route': 'manage'}, syntheticRuntime=True)
+                request, = event(rows, 'control')
+                self.assertEqual(request['op'], 'context')
+                context = packet('context', dict(profile='owned-gmail-auth-context-v1',
+                                                 owner_generation=7), request['id'])
+                context['owner_generation'] = None
+                review = apply_control(step(packet=context), fixture, 'messages-route-status')
+                self.assertEqual(len(event(step(packet=review), 'sheet')), 1)
+                return review['result']['resume_ticket']
+
+            reviewed = open_review()
+            declined = step(response=1)
+            self.assertEqual(event(declined, 'control'), [])
+            self.assertEqual(event(declined, 'page')[0]['result'], {'phase': 'opted-out', 'can_resume': True})
+            self.assertEqual(channel.request('messages-route-status')['resume_ticket'], reviewed)
+            self.assertEqual(open_review(), reviewed)
+            grant = 'replacement'
+            response = apply_control(step(response=2), fixture, 'messages-route-resume')
+            self.assertEqual(response['result']['phase'], 'opted-out')
+            self.assertNotEqual(response['result']['resume_ticket'], reviewed)
+            refused = step(packet=response)
+            self.assertEqual(event(refused, 'control'), [])
+            self.assertEqual(event(refused, 'page')[0]['result'],
+                             {'phase': 'opted-out', 'can_resume': True, 'resume_refused': True})
+            self.assertEqual(open_review(), response['result']['resume_ticket'])
+            response = apply_control(step(response=2), fixture, 'messages-route-resume')
+            self.assertEqual(event(step(packet=response), 'page')[0]['result'],
+                             {'phase': 'enabled', 'can_resume': False})
+            child.stdin.close()
+            self.assertEqual(child.wait(timeout=5), 0)
 
     def test_owned_messages_voice_handoff_renders_only_current_scoped_task(self):
         from dataclasses import replace
