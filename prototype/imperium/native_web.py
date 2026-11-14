@@ -1970,7 +1970,8 @@ def _control_result(value, op, client):
             return value
         if (set(value) != {'submission', 'delivery'}
                 or value['submission'] not in ('accepted', 'refused', 'outcome-unknown')
-                or value['delivery'] not in ('unconfirmed', 'delivered', 'undelivered')):
+                or value['delivery'] not in ('unconfirmed', 'delivered', 'undelivered')
+                or (value['submission'] == 'refused' and value['delivery'] != 'unconfirmed')):
             raise ValueError()
         return value
     if op == 'messages-calendar-confirm':

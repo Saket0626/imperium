@@ -841,18 +841,22 @@ class MessagesConversation:
     def _calendar_reply_receipt(self, db, grant, token=None):
         query = ("SELECT event, submission FROM messages_calendar_replies "
                  "WHERE route = ? AND grant_digest = ?")
-        fields = (self._route_key, self._digest(grant))
+        grant_digest = self._digest(grant)
+        fields = (self._route_key, grant_digest)
         if token is not None:
             query += " AND request_token = ?"
             fields += (token,)
         row = db.execute(query + " ORDER BY rowid DESC LIMIT 1", fields).fetchone()
         if row is None or row[1] not in ("accepted", "refused", "outcome-unknown"):
             return None
-        dispatch = "calendar-reply:" + self._digest([self._route_key, row[0]])
-        delivery = db.execute("SELECT outcome FROM messages_delivery WHERE route = ? AND dispatch = ? "
-                              "AND outcome_transport = 'iMessage'",
-                              (self._route_key, dispatch)).fetchone()
-        return {"submission": row[1], "delivery": delivery[0] if delivery and delivery[0] else "unconfirmed"}
+        delivery = None
+        if row[1] != "refused":
+            dispatch = "calendar-reply:" + self._digest([self._route_key, row[0]])
+            delivery = db.execute("SELECT outcome FROM messages_delivery WHERE route = ? AND dispatch = ? "
+                                  "AND grant_digest = ? AND outcome_transport = 'iMessage' "
+                                  "AND outcome IN ('delivered', 'undelivered')",
+                                  (self._route_key, dispatch, grant_digest)).fetchone()
+        return {"submission": row[1], "delivery": delivery[0] if delivery else "unconfirmed"}
 
     def calendar_reply_outcome(self, token):
         """Look up one exact attempt without preparing or sending another reply."""

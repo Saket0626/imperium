@@ -1238,6 +1238,13 @@ static BOOL canvasLocalAssignmentResult(NSDictionary *result, NSString *op) {
           (canvasPattern(result[@"planning_review_id"],@"\\A[a-f0-9]{32}\\z",32) && boolean(result[@"schedule_eligible"])));
 }
 
+static BOOL canvasCalendarReplyReceipt(NSDictionary *receipt) {
+    return keys(receipt,@[@"submission",@"delivery"]) &&
+        [@[@"accepted",@"refused",@"outcome-unknown"] containsObject:receipt[@"submission"] ?: @""] &&
+        [@[@"unconfirmed",@"delivered",@"undelivered"] containsObject:receipt[@"delivery"] ?: @""] &&
+        (![receipt[@"submission"] isEqual:@"refused"] || [receipt[@"delivery"] isEqual:@"unconfirmed"]);
+}
+
 static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publisher) {
     if ([op isEqual:@"lead-review-status"]) {
         if (!keys(result,@[@"review"])) return NO;
@@ -1287,9 +1294,7 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
     }
     if ([op isEqual:@"messages-calendar-outcome"])
         return (keys(result,@[@"status"]) && [result[@"status"] isEqual:@"unavailable"]) ||
-            (keys(result,@[@"submission",@"delivery"]) &&
-             [@[@"accepted",@"refused",@"outcome-unknown"] containsObject:result[@"submission"] ?: @""] &&
-             [@[@"unconfirmed",@"delivered",@"undelivered"] containsObject:result[@"delivery"] ?: @""]);
+            canvasCalendarReplyReceipt(result);
     if ([op isEqual:@"messages-calendar-confirm"])
         return keys(result,@[@"status"]) && [@[@"accepted",@"canceled",@"refused",@"duplicate",
             @"receipt-unavailable",@"outcome-unknown"] containsObject:result[@"status"] ?: @""];
@@ -1304,10 +1309,7 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
         [route removeObjectForKey:@"latest_reply"];
         id calendar=route[@"latest_calendar_reply"];
         [route removeObjectForKey:@"latest_calendar_reply"];
-        if (calendar && (![route[@"phase"] isEqual:@"enabled"] || ![calendar isKindOfClass:NSDictionary.class] ||
-            !keys(calendar,@[@"submission",@"delivery"]) ||
-            ![@[@"accepted",@"refused",@"outcome-unknown"] containsObject:calendar[@"submission"] ?: @""] ||
-            ![@[@"unconfirmed",@"delivered",@"undelivered"] containsObject:calendar[@"delivery"] ?: @""])) return NO;
+        if (calendar && (![route[@"phase"] isEqual:@"enabled"] || !canvasCalendarReplyReceipt(calendar))) return NO;
         if (reply && (![reply isKindOfClass:NSDictionary.class] ||
             [route[@"phase"] isEqual:@"unavailable"] ||
             !keys(reply,@[@"submission",@"delivery"]) ||

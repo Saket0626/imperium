@@ -536,8 +536,13 @@ class GoogleCalendarTests(unittest.TestCase):
         from contextlib import closing
 
         with closing(sqlite3.connect(worker._database)) as db, db:
-            db.execute("UPDATE messages_delivery SET outcome = 'undelivered' WHERE dispatch = ?",
-                       (submissions[-1][1],))
+            db.execute("UPDATE messages_delivery SET outcome = 'delivered', outcome_transport = 'iMessage', "
+                       "grant_digest = ? WHERE dispatch = ?", (worker._digest('other-grant'), submissions[-1][1]))
+        self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
+                         {'submission': 'accepted', 'delivery': 'unconfirmed'})
+        with closing(sqlite3.connect(worker._database)) as db, db:
+            db.execute("UPDATE messages_delivery SET outcome = 'undelivered', outcome_transport = NULL, "
+                       "grant_digest = ? WHERE dispatch = ?", (worker._digest('grant'), submissions[-1][1]))
         self.assertEqual(self.channel.request('messages-calendar-outcome', token=token),
                          {'submission': 'accepted', 'delivery': 'unconfirmed'})
         receipts['calendar'] = MessagesDelivery(route, submissions[-1][1], 'delivered', transport="iMessage")
@@ -672,6 +677,21 @@ class GoogleCalendarTests(unittest.TestCase):
                                               human_confirmed=True), {'status': 'refused'})
         self.assertEqual(worker.pending_calendar_request()['day'], '2030-03-11')
         self.assertEqual(len(submissions), 2)
+
+    def test_control_rejects_contradictory_messages_calendar_receipts(self):
+        from imperium.native_web import _control_result
+
+        for submission, delivery in (('refused', 'delivered'), ('refused', 'undelivered')):
+            receipt = {'submission': submission, 'delivery': delivery}
+            with self.subTest(receipt=receipt):
+                with self.assertRaises(ValueError):
+                    _control_result(receipt, 'messages-calendar-outcome', self.channel)
+                with self.assertRaises(ValueError):
+                    _control_result({'phase': 'enabled', 'latest_calendar_reply': receipt},
+                                    'messages-route-status', self.channel)
+        for submission, delivery in (('refused', 'unconfirmed'), ('outcome-unknown', 'delivered')):
+            receipt = {'submission': submission, 'delivery': delivery}
+            self.assertEqual(_control_result(receipt, 'messages-calendar-outcome', self.channel), receipt)
 
     def test_calendar_reply_native_sheet_routes_exact_text_and_refuses_revocation(self):
         self.check_calendar_reply_native_sheet()
@@ -877,6 +897,27 @@ class GoogleCalendarTests(unittest.TestCase):
                         self.assertEqual(event(result_rows, 'page')[0]['result'], {'status': 'unavailable'})
                         self.assertEqual(len(submissions), before + 1)
                         worker._authorized = lambda _: 'grant'
+                        request, = event(step(body={'messages_route': 'status'}, syntheticRuntime=True), 'control')
+                        context['id'] = request['id']
+                        status, = event(step(packet=context), 'control')
+                        self.assertEqual(status['op'], 'messages-route-status')
+                        contradictory = packet(status['op'], {'phase': 'enabled',
+                            'latest_calendar_reply': {'submission': 'refused', 'delivery': 'undelivered'}}, status['id'])
+                        bad_rows, failed = exchange.step(packet=contradictory)
+                        self.assertTrue(failed, (bad_rows, contradictory))
+                        self.assertFalse(event(bad_rows, 'sheet'))
+                        self.assertFalse(any(row.get('result') == contradictory['result'] for row in bad_rows))
+                    if mode == 'carrier-only':
+                        request, = event(step(body=controls['outcome'], syntheticRuntime=True), 'control')
+                        context['id'] = request['id']
+                        lookup, = event(step(packet=context), 'control')
+                        self.assertEqual(lookup['op'], 'messages-calendar-outcome')
+                        contradictory = packet(lookup['op'],
+                                               {'submission': 'refused', 'delivery': 'delivered'}, lookup['id'])
+                        bad_rows, failed = exchange.step(packet=contradictory)
+                        self.assertTrue(failed, (bad_rows, contradictory))
+                        self.assertFalse(event(bad_rows, 'sheet'))
+                        self.assertFalse(any(row.get('result') == contradictory['result'] for row in bad_rows))
                     child.stdin.close()
                     self.assertEqual(child.wait(timeout=5), 0)
 

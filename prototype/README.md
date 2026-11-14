@@ -250,6 +250,15 @@ If all providers are configured but the entitlement check reports
 export from the reviewed app for that school. An export for another school
 cannot satisfy this check.
 
+For Canvas sign-in, use macOS 14.4 or later and verify the signed app and the
+callback site's association for that app's exact identifier. Apple requires the HTTPS
+authentication callback host to belong to a domain associated with the app.
+Check the matching association published by the callback host over HTTPS, then
+exercise the exact host and path through the signed app's browser return.
+The local entitlement export only confirms the app-side entries.
+[HTTPS authentication callback](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/callback/https(host:path:))
+[Supporting associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains)
+
 ### Connector pilot acceptance
 
 Use the independently reviewed release and the corresponding signed app.
