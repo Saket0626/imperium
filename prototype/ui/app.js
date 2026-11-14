@@ -5316,18 +5316,24 @@ function offerSetAsideProfessorWording(wording,smsOrigin=null) {
     if (action==="resume" && smsOrigin) {
       const ticket=chatTicket;
       const current=()=>ticket===chatTicket && setAsideProfessorWording===slot;
+      const generation=accountSetupGeneration;
+      const fresh=()=>current() && (!smsOrigin.messagesOrigin || generation===accountSetupGeneration);
+      const setupChanged=()=>current() && !fresh();
+      const noteSetupChanged=()=>addNote("Check the Apple Messages request again after changing account setup.");
       chatBusy=true;
       updateCompanionControls();
       try {
-        const matched=await matchesCurrentProfessorOrigin(smsOrigin, current);
-        if (!current()) return;
+        const matched=await matchesCurrentProfessorOrigin(smsOrigin, fresh);
+        if (setupChanged()) { noteSetupChanged(); return; }
+        if (!fresh()) return;
         if (!matched) {
           retireSetAsideProfessorWording();
           addNote(smsOrigin?.messagesOrigin ? "This Apple Messages request is no longer available for the professor email." : "This SMS is no longer available for the professor email.");
           return;
         }
       } catch {
-        if (current()) addNote(smsOrigin?.messagesOrigin ? "The Apple Messages request could not be checked. Try again." : "The SMS could not be checked. Try again.");
+        if (setupChanged()) noteSetupChanged();
+        else if (fresh()) addNote(smsOrigin?.messagesOrigin ? "The Apple Messages request could not be checked. Try again." : "The SMS could not be checked. Try again.");
         return;
       } finally {
         if (ticket===chatTicket) {chatBusy=false;updateCompanionControls();}

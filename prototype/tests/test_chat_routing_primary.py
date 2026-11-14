@@ -2793,6 +2793,34 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row['calls'], [review, review])
         self.assertEqual(row['course'], 'Could we meet?')
 
+    def test_set_aside_professor_rechecks_origin_again_after_setup_changes(self):
+        row = self.run_script(r"""
+ const calls=[], origin="a".repeat(32), response=deferred(), started=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request);
+   if(calls.length===1) { started.resolve(); return response.promise; }
+   return {current:true};
+ }}}},"canvas gmail");
+ await p.get("skip-account-setup").listeners.click();
+ p.run('offerSetAsideProfessorWording({subject:"Office hours",body:"Could we meet?"},{messagesOrigin:"'+origin+'"})');
+ const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+ const recover=walk(transcript).find(n=>n.textContent==="Resume set-aside professor wording");
+ const pending=recover.listeners.click();
+ await started.promise;
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ response.resolve({current:true});
+ await pending;
+ const oldCourse=p.run('pendingProfessorCourse?.wording ?? null'), before=transcript.textContent;
+ if(oldCourse===null)await recover.listeners.click();
+ process.stdout.write(JSON.stringify({oldCourse,before,calls,course:p.run('pendingProfessorCourse?.wording ?? null')}));
+""")
+        review = {'messages_professor': 'check', 'messages_origin': 'a' * 32}
+        self.assertIsNone(row['oldCourse'])
+        self.assertIn('Check the Apple Messages request again after changing account setup.', row['before'])
+        self.assertEqual(row['calls'], [review, review])
+        self.assertEqual(row['course'], 'Could we meet?')
+
     def test_messages_professor_requires_fresh_recipient_after_setup_changes(self):
         row = self.run_script(r"""
  const calls=[], token="a".repeat(32), school="https://school.example.test";
