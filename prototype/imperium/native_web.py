@@ -368,6 +368,10 @@ def main(argv=None, *, publisher_client=None, gmail_client_id=None, protected_en
                 sms_pilot_sha256=sms_pilot_sha256, messages_digest=messages_digest, workspace_publisher=workspace_publisher,
                 messages_professor_client_id=gmail_client_id if messages_digest and publisher_client is not None else None)
             if catalog is None and client != publisher_client: raise ValueError('publisher mismatch')
+            if catalog is not None and messages_digest is not None:
+                from .canvas_connection_setup import INSTRUCTOR_DISCOVERY_SCOPES
+                if not INSTRUCTOR_DISCOVERY_SCOPES.issubset(client.scopes):
+                    raise ValueError('Messages catalog instructor scopes')
             options.update(auth_socket=auth_socket,auth_epoch=epoch,canvas_client=client, gmail_client_id=gmail_client_id, calendar_client_id=calendar_client_id, inbox_client_id=inbox_client_id)
             if workspace_publisher is not None:
                 options['workspace_authorization'] = GoogleWorkspaceAuthorization(

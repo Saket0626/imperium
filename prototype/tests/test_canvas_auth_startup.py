@@ -704,9 +704,11 @@ class StartupTests(unittest.TestCase):
         workspace = dict(profile='workspace-desktop-publisher-v1',
                          client_id='workspace-test.apps.googleusercontent.com', purposes=['gmail-send'])
         import hashlib
+        from imperium.canvas_connection_setup import INSTRUCTOR_DISCOVERY_SCOPES
         catalog_file = self.root / 'canvas-catalog.json'
         catalog_bytes = json.dumps(dict(profile='canvas-institution-catalog-v1', institutions=[
-            dict(key='chosen-school', label='Chosen School', publisher=initialization()['client']),
+            dict(key='chosen-school', label='Chosen School', publisher=dict(
+                initialization()['client'], scopes=sorted(INSTRUCTOR_DISCOVERY_SCOPES))),
             dict(key='second-school', label='Second School', publisher=dict(
                 initialization()['client'], origin='https://second.example.test')),
         ])).encode()
@@ -726,6 +728,7 @@ from imperium.messages_conversation import (
 )
 from imperium.native_web import main
 from imperium.canvas_connection_setup import CanvasPublicClient
+from imperium.canvas_read import CanvasReadClient
 from imperium.canvas_read_process import CanvasTokenProcessTransport
 route = MessagesRoute({route.assistant!r}, {route.conversation!r}, {route.participant!r})
 proof = object()
@@ -842,7 +845,27 @@ def exchange(transport, origin, fields, *, cancel, timeout):
     return json.dumps(dict(access_token='synthetic-access', refresh_token='synthetic-refresh',
                            expires_in=60, token_type='Bearer', user=dict(id=42))).encode()
 
-with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
+def canvas_read(origin, path, token, timeout):
+    assert origin == {CLIENT.origin!r} and token == 'synthetic-access'
+    rows = {{
+        '/api/v1/courses?enrollment_type=student&per_page=100':
+            [dict(id=82, name='Accounting', course_code='ACCT 2301')],
+        '/api/v1/courses/82?include%5B%5D=syllabus_body':
+            dict(id=82, syllabus_body='<p>Contact: instructor@example.test</p>'),
+        '/api/v1/courses/82': dict(id=82, name='Accounting'),
+        '/api/v1/courses/82/enrollments?type%5B%5D=StudentEnrollment&state%5B%5D=active&user_id=42&per_page=100':
+            [dict(id=2, course_id=82, user_id=42, type='StudentEnrollment',
+                  enrollment_state='active', course_section_id=3)],
+        '/api/v1/courses/82/enrollments?type%5B%5D=TeacherEnrollment&per_page=100':
+            [dict(id=1, course_id=82, user_id=8, type='TeacherEnrollment', course_section_id=3)],
+        '/api/v1/courses/82/users?enrollment_type%5B%5D=teacher&per_page=100':
+            [dict(id=8, name='Instructor', email='instructor@example.test')],
+    }}
+    return 200, 'application/json', None, json.dumps(rows[path]).encode()
+
+with patch.object(CanvasTokenProcessTransport, '__call__', exchange), patch(
+        'imperium.canvas_read.CanvasReadClient',
+        side_effect=lambda *a, **kw: CanvasReadClient(*a, _transport=canvas_read)):
     raise SystemExit(main(messages_factory=factory, messages_route=route, messages_attach=attach, **options))
 """
         standalone = messages_auth_initialization(route, EPOCH)
@@ -868,6 +891,8 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                 ('combined', combined, True, True),
                 ('workspace', workspace_packet, 'workspace', True),
                 ('workspace-catalog', catalog_packet, 'catalog', True),
+                ('workspace-catalog-courses-only', messages_auth_initialization(
+                    route, EPOCH, workspace_publisher=workspace, institution_key='second-school'), 'catalog', False),
                 ('workspace-catalog-unknown-school', dict(catalog_packet, provider_init=dict(
                     catalog_packet['provider_init'], institution_key='unknown-school')), 'catalog', False),
                 ('workspace-catalog-foreign-provider', workspace_packet, 'catalog', False),
@@ -914,7 +939,10 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                 process.stdin = None
                 self.assertTrue(select.select([process.stdout], [], [], 6)[0])
                 self.assertRegex(process.stdout.readline().decode(), r'^http://127\.0\.0\.1:[0-9]+/')
-                control = CanvasAuthControlClient(owner, EPOCH, CLIENT if providers else None, gmail_only=not providers)
+                selected_client = (CanvasPublicClient(CLIENT.origin, CLIENT.client_id, CLIENT.callback,
+                                                      tuple(sorted(INSTRUCTOR_DISCOVERY_SCOPES)))
+                                   if providers == 'catalog' else CLIENT if providers else None)
+                control = CanvasAuthControlClient(owner, EPOCH, selected_client, gmail_only=not providers)
                 self.clients.append(control)
                 status = {'phase': 'enabled'}
                 if providers:
@@ -937,6 +965,25 @@ with patch.object(CanvasTokenProcessTransport, '__call__', exchange):
                     self.assertEqual(control.request('messages-professor-check',
                                                      messages_origin=claim['messages_origin']), {'current': True})
                     self.assertEqual(control.request('gmail-status')['phase'], 'disconnected')
+                    if providers == 'catalog':
+                        source = dict(generation=connected['generation'],
+                                      connection_id=connected['connection_id'], user_id=connected['user_id'],
+                                      confirm_instructor_discovery=True)
+                        with self.assertRaises(CanvasControlFault):
+                            control.request('discover-courses', **dict(
+                                source, course_clue='ACCT', ticket='a' * 32, messages_origin='0' * 32))
+                        source['messages_origin'] = claim['messages_origin']
+                        matches = control.request('discover-courses', **dict(
+                            source, course_clue='ACCT', ticket='b' * 32))
+                        self.assertEqual(matches['origin'], CLIENT.origin)
+                        self.assertEqual(matches['matches'], [
+                            dict(course_id='82', code='ACCT 2301', name='Accounting')])
+                        roster = control.request('discover-syllabus', **dict(
+                            source, course_id='82', ticket='c' * 32, confirm_teacher_records=True))
+                        self.assertEqual(roster['origin'], CLIENT.origin)
+                        self.assertEqual(roster['student_sections'], ['3'])
+                        self.assertEqual(roster['teachers'], [
+                            dict(name='Instructor', section_id='3', address='instructor@example.test')])
                     if providers in ('workspace', 'catalog'):
                         self.assertEqual(control.request('workspace-status')['requested_purposes'], ['gmail-send'])
                         draft = dict(recipient='instructor@example.test', subject='Office hours', body='May we meet?')
