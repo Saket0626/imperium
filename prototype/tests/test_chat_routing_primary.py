@@ -2860,6 +2860,54 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Tentative', result['rendered'])
         self.assertEqual(result['after'], '')
 
+    def test_workspace_calendar_preview_requires_bounded_event_projection(self):
+        rows = self.run_script(r"""
+ const rows=[], account="reader@example.test";
+ for (const mode of ["instant","all-day","outer-extra","timing-extra","reversed","invalid-day","wrong-midnight","control-title","oversized-title"]){
+   const requests=[];
+   const base={title:"Synthetic appointment",status:"tentative",
+     timing:{kind:"instant",start:"2030-03-10T12:00:00Z",end:"2030-03-10T13:00:00Z"}};
+   if(["all-day","reversed","invalid-day","wrong-midnight"].includes(mode))base.timing={kind:"all-day",
+     start:mode==="invalid-day"?"2030-02-30":"2030-03-10",end_exclusive:mode==="reversed"?"2030-03-09":"2030-03-11",
+     zone:"America/Chicago",start_instant:"2030-03-10T06:00:00Z",end_instant:mode==="wrong-midnight"?"2030-03-11T07:00:00Z":"2030-03-11T05:00:00Z"};
+   if(mode==="outer-extra")base.description="Unapproved synthetic description";
+   if(mode==="timing-extra")base.timing.source_field="Unapproved synthetic timing";
+   if(mode==="control-title")base.title="Synthetic\n appointment";
+   if(mode==="oversized-title")base.title="x".repeat(257);
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     requests.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",generation:3,email:account,
+       requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
+     return {profile:"workspace-calendar-preview-v1",account_label:account,usable_complete:true,rows:[base]};
+   }}}},"google-workspace workspace-calendar-read");
+   await p.get("setup-workspace-status").listeners.click();
+   await p.get("setup-workspace-read-calendar").listeners.click();
+   const setup=p.get("setup-workspace-feedback").textContent;
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value="Show my Google Calendar";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const review=walk(chat).find(n=>n._text==="Review the next 24 hours"&&n.listeners.click);
+   await review?.listeners.click();
+   rows.push({mode,requests,setup,chat:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 9)
+        expected = [dict(workspace_action='status'), dict(workspace_action='read-calendar',
+            workspace_account='reader@example.test', workspace_generation=3)]
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                valid = row['mode'] in ('instant', 'all-day')
+                self.assertEqual(row['requests'], expected * 2)
+                for surface in ('setup', 'chat'):
+                    self.assertEqual('Synthetic appointment' in row[surface], valid)
+                if not valid:
+                    self.assertIn('Could not confirm Google Workspace access', row['setup'])
+                    self.assertIn('preview could not be confirmed', row['chat'])
+                if row['mode'] == 'all-day':
+                    self.assertIn('all day, end exclusive, America/Chicago', row['chat'])
+
     def test_connect_google_opens_setup_without_requesting_consent(self):
         result = self.run_script(r"""
  const calls=[];
@@ -3005,7 +3053,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         rows = self.run_script(r"""
  const results=[];
  const day="2030-03-10", zone="America/Chicago", start="2030-03-10T06:00:00Z", end="2030-03-11T05:00:00Z";
- for(const mode of ["dated","briefing","rolling","rolling-briefing","wrong-bound","missing-flags","canceled","late"]){
+ for(const mode of ["dated","briefing","rolling","rolling-briefing","wrong-bound","missing-flags","extra-row-field","canceled","late"]){
    const calls=[], entered=deferred(), resume=deferred();
    const rolling=mode.startsWith("rolling");
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
@@ -3017,6 +3065,7 @@ class RoutingBoundaryTests(unittest.TestCase):
        start,end:rolling?"2030-03-11T06:00:00Z":mode==="wrong-bound"?"2030-03-11T04:00:00Z":end,
        ...(!rolling?{requested_day:day,day_zone:zone}:{}),
        rows:[{title:"Synthetic busy event",status:"confirmed",...(mode==="missing-flags"?{}:{blocks_time:true}),
+         ...(mode==="extra-row-field"?{description:"Provider-only description"}:{}),
          timing:{kind:"instant",start:"2030-03-10T16:00:00Z",end:"2030-03-10T17:00:00Z"}},
          {title:"Transparent event",status:"confirmed",blocks_time:false,
          timing:{kind:"instant",start:"2030-03-10T16:00:00Z",end:"2030-03-10T17:00:00Z"}}]};
@@ -3052,12 +3101,13 @@ class RoutingBoundaryTests(unittest.TestCase):
      overlap:comparison?.parent?.textContent?.includes("Synthetic busy event") ?? false,
      transparent:comparison?.parent?.textContent?.includes("Transparent event") ?? false,
      briefing:chat.textContent.includes(rolling?"Daily briefing with Google Calendar":"Briefing with Google Calendar · "+day),
+     shown:chat.textContent.includes("Synthetic busy event"),
      option:chat.textContent.includes("Review option"), other:p.calls.filter(q=>!q.cmd.startsWith("reviewed-")).map(q=>q.cmd),
      busy:p.run("chatBusy")});
  }
  process.stdout.write(JSON.stringify(results));
 """)
-        self.assertEqual(len(rows), 8)
+        self.assertEqual(len(rows), 9)
         for row in rows:
             mode = row["mode"]
             with self.subTest(mode=mode):
@@ -3072,11 +3122,13 @@ class RoutingBoundaryTests(unittest.TestCase):
                     plans = [{"cmd": "reviewed-day-plan" if mode.endswith("briefing") else "reviewed-calendar-comparison"}]
                 else:
                     plans = [{"cmd": "reviewed-plan-on-date", "day": "2030-03-10", "zone": "America/Chicago"}]
-                self.assertEqual(row["plans"], [] if mode in ("missing-flags", "canceled") else plans)
+                self.assertEqual(row["plans"], [] if mode in ("missing-flags", "extra-row-field", "canceled") else plans)
                 self.assertEqual(row["comparison"], mode in ("dated", "rolling"))
                 self.assertEqual(row["overlap"], row["comparison"])
                 self.assertFalse(row["transparent"])
                 self.assertEqual(row["briefing"], mode.endswith("briefing"))
+                if mode == "extra-row-field":
+                    self.assertFalse(row["shown"])
                 self.assertFalse(row["option"])
                 self.assertTrue(all(command == "model-status" for command in row["other"]))
                 self.assertFalse(row["busy"])
