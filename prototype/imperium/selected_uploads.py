@@ -11,7 +11,7 @@ import uuid
 
 from .broker import database, Rejected
 from .runtime import RuntimeFault
-from .selected_text import validate_upload
+from .selected_text import _TOTAL_CAP as TEXT_UPLOAD_CAP, validate_upload
 from .source_answers import SourceAnswers
 from .source_draft import SourceDraft
 from .source_quote_request import SourceQuoteRequest
@@ -233,15 +233,15 @@ class UploadSession:
             snapshot = self.answers.broker.source_snapshot(source_id)
             if snapshot.sha256 != sha256:
                 raise RuntimeFault("attachment-text-changed")
-            if len(snapshot.content) > 5000:
-                raise RuntimeFault("source-too-large-for-complete-context")
+            if len(snapshot.content) > TEXT_UPLOAD_CAP:
+                raise RuntimeFault("attachment-text-preview-bound")
             try:
                 text = snapshot.content.decode("utf-8")
             except UnicodeError:
                 raise RuntimeFault("source-encoding") from None
             self.answers.broker.validate_source_snapshot(snapshot)
             return {"status": "attachment-text-preview", "text": text, "effects": []}
-        return self._read(identity, read)
+        return self._read(identity, read, expected_sha256=sha256)
 
     def answer(self, identity, question):
         return self._text_turn(identity, question, self.answers)
@@ -729,7 +729,7 @@ class UploadSession:
             else:validate_citation(snapshot,row["citation"],row["quote"])
             return row,snapshot
 
-    def _read(self, identity, reader, cache=False, kind="text", generation=None):
+    def _read(self, identity, reader, cache=False, kind="text", generation=None, expected_sha256=None):
         with self._lock:
             if generation is None:generation=self._generation
             self._current(generation)
@@ -739,6 +739,8 @@ class UploadSession:
                 if self._projection_cancel is not None:self._projection_cancel.set()
         receipt=self._store(kind).receipt(identity)
         if not receipt['eligible']:raise RuntimeFault('attachment-excluded')
+        if expected_sha256 is not None and receipt['sha256'] != expected_sha256:
+            raise RuntimeFault('attachment-text-changed')
         snapshot=self.answers.broker.source_snapshot(receipt['source_id'])
         try:
             result=reader(receipt['source_id'])

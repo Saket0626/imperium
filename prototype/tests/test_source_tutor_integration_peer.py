@@ -81,21 +81,29 @@ class BoundTests(Base):
     def test_exact_text_preview_has_no_model_or_history_and_withholds_invalid_source(self):
         self.predictor.complete = Mock(return_value=completion())
         exact = self.admit(1, ["  <b>synthetic</b> café.\r\n", SOURCE[-1]])
-        large = self.admit(2, ['x' * 1000] * 5 + [CANARY])
+        full = ["é" * 512] * 15 + ["界" * 340 + "tail"]
+        self.assertEqual(len("".join(full).encode()), 16384)
+        large = self.admit(2, full)
         def preview(row, **overrides):
             return self.post({**dict(cmd="attachment-text-preview", id=row["id"], sha256=row["sha256"]), **overrides})
         status, body = preview(exact)
         self.assertEqual(status, 200)
         self.assertEqual(body, dict(status="attachment-text-preview", text="  <b>synthetic</b> café.\r\n" + SOURCE[-1],
                                     effects=[], attachment=exact))
+        self.assertEqual(preview(large), (200, dict(status="attachment-text-preview", text="".join(full),
+                                                    effects=[], attachment=large)))
         for row, override, reason in (
             (exact, {"sha256": large["sha256"]}, "attachment-text-changed"),
-            (large, {}, "source-too-large-for-complete-context"),
             (exact, {"id": ID % 99}, "attachment-unknown"),
         ):
             status, body = preview(row, **override)
             self.assertEqual((status, body["status"], body["reason"]), (200, "rejected", reason))
             self.assertNotIn(CANARY, json.dumps(body))
+        from imperium.runtime import RuntimeFault
+        with patch.object(self.server.broker, "source_snapshot", side_effect=RuntimeFault("unexpected-read")) as snapshot:
+            status, body = preview(exact, sha256=large["sha256"])
+        self.assertEqual((status, body["status"], body["reason"]), (200, "rejected", "attachment-text-changed"))
+        snapshot.assert_not_called()
         self.assertEqual(preview(exact, email="synthetic@example.test")[0], 400)
         self.post(dict(cmd="attachment-forget", id=exact["id"]))
         self.assertEqual(preview(exact)[1]["reason"], "attachment-excluded")

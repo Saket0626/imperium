@@ -15313,7 +15313,7 @@ async function completeSelectedTextPreview(selected, current) {
   if (response?.status !== "attachment-text-preview" || !Array.isArray(response.effects) ||
       response.effects.length || source?.eligible !== true || source.kind !== "text" ||
       source.id !== selected.id || source.source_id !== selected.source_id || source.sha256 !== selected.sha256 ||
-      bytes === null || bytes > 5000 || !response.text.trim() || response.text.includes("\0")) {
+      bytes === null || bytes > 16384 || !response.text.trim() || response.text.includes("\0")) {
     throw new Error("preview");
   }
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(response.text));
