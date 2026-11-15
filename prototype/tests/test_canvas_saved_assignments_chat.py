@@ -139,25 +139,27 @@ class CanvasSavedAssignmentsChatTests(unittest.TestCase):
         ) + r"""
 (async()=>{
  const rows=[];
- for(const mode of ["initial","visible","pending"]){
+ for(const mode of ["initial","visible","pending","pending-action"]){
    const native=[], ready=deferred(), late=deferred();
    let reads=0;
+   const actionStarted=deferred(),actionResult=deferred();
    const list=fresh=>({profile:"canvas-saved-assignments-v1",origin:fresh?"https://new.example.test":"https://prior.example.test",
      items:[{ticket:(fresh?"c":"a").repeat(32),title:fresh?"Current assignment":"Prior assignment",course_id:"82",
        assignment_id:"11",due_state:"value",due_at:"2030-12-03T14:30:00Z",planning_reviewed:false,planning_summary:null}],
      next_ticket:(fresh?"d":"b").repeat(32)});
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      native.push(q);
+     if(q.saved_action==="forget"){actionStarted.resolve();return actionResult.promise;}
      if(!q.canvas_action)return null;
      reads++;
-     if(reads===1&&mode!=="visible"){ready.resolve();return late.promise;}
+     if(reads===1&&["initial","pending"].includes(mode)){ready.resolve();return late.promise;}
      return list(reads>1);
    }}}},"canvas");
    const t=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
    const control=name=>walk(t).findLast(n=>n.textContent===name&&n.listeners.click);
    const show=()=>{p.get("chat-text").value="Show saved Canvas assignments";return p.run("sendChat({preventDefault(){}})");};
    const first=show();
-   if(mode!=="visible"){
+   if(["initial","pending"].includes(mode)){
      await ready.promise;
      p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:"+(mode==="initial")+"}})");
      late.resolve(list(false));
@@ -168,10 +170,18 @@ class CanvasSavedAssignmentsChatTests(unittest.TestCase):
      p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:false}})");
      await previous.listeners.click();
    }
+   if(mode==="pending-action"){
+     const dispatched=control("Review forgetting assignment").listeners.click();
+     await actionStarted.promise;
+     p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:false}})");
+     actionResult.resolve({profile:"canvas-saved-assignment-change-v1",ticket:"a".repeat(32),action:"forget",schedule_eligible:null});
+     await dispatched;
+     await flush();
+   }
    const seen=t.textContent.includes("Prior assignment");
    const disabled=Boolean(previous?.disabled);
    if(mode!=="initial")await show();
-   rows.push({mode,seen,disabled,reads,native,fresh:t.textContent.includes("Current assignment"),busy:p.run("chatBusy")});
+   rows.push({mode,seen,disabled,reads,native,fresh:t.textContent.includes("Current assignment"),lateSuccess:t.textContent.includes("excluded from future retrieval"),busy:p.run("chatBusy")});
  }
  process.stdout.write(JSON.stringify(rows));
 })().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});
@@ -181,7 +191,12 @@ class CanvasSavedAssignmentsChatTests(unittest.TestCase):
         for row in json.loads(result.stdout):
             with self.subTest(mode=row["mode"]):
                 self.assertEqual(row["seen"], row["mode"] != "pending")
-                self.assertEqual(row["disabled"], row["mode"] == "visible")
+                self.assertEqual(row["disabled"], row["mode"] in ("visible", "pending-action"))
                 self.assertEqual(row["fresh"], row["mode"] != "initial")
-                self.assertEqual(row["native"], [{"canvas_action": "saved-assignments"}] * row["reads"])
+                first = {"canvas_action": "saved-assignments"}
+                expected = [first] * row["reads"]
+                if row["mode"] == "pending-action":
+                    expected.insert(1, {"saved_assignment_ticket": "a" * 32, "saved_action": "forget"})
+                self.assertEqual(row["native"], expected)
+                self.assertFalse(row["lateSuccess"])
                 self.assertFalse(row["busy"])
