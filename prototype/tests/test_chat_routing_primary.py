@@ -106,6 +106,116 @@ class RoutingBoundaryTests(unittest.TestCase):
                 ])
                 self.assertEqual(row["local"], ["model-status"])
 
+    def test_professor_followup_uses_the_current_reviewed_question_only(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test", approval="a".repeat(32), digest="b".repeat(64);
+ for(const mode of ["shown","explained","updated","bad-explanation","changed-source","plain","missing","invalid","lines","replaced","setup","cleared","connection"]){
+   const native=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     const text="Question 11: Compare the entries.\nQuestion 12: Separate work.";
+     const assignment={profile:"canvas-tutoring-text-v1",origin,course_id:"82",
+       assignment_id:q.assignment_id||"11",locator:"/description",text,
+       resource_sha256:digest,omitted_link_destinations:0,professor_ticket:approval};
+     if(q.assignment_id)return assignment;
+     if(q.question_number)return {...assignment,question_number:q.question_number,
+       resource_sha256:mode==="changed-source"?"c".repeat(64):digest,
+       explanation:{answer:"Synthetic explanation.",evidence_ids:[mode==="bad-explanation"?"u1":"u0"],limit_ids:[]}};
+     if(q.assignment_professor_ticket)return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",
+       contacts:[],resource_sha256:digest,draft_ticket:"d".repeat(32),
+       teachers:[{name:"Synthetic instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+     return null;
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Read Canvas assignment 11 in course 82");
+   if(["explained","bad-explanation","changed-source"].includes(mode))await say("Explain question eleven from this assignment");
+   else if(mode!=="plain")await say("Show question 11 from this assignment");
+   if(mode==="missing")await say("Show question 77 from this assignment");
+   if(mode==="invalid")await say("Show question ninety eleven from this assignment");
+   if(mode==="updated")await say("Show question 12 from this assignment");
+   if(mode==="lines")await say("Show assignment lines");
+   if(mode==="replaced")await say("Read Canvas assignment 12 in course 82");
+   if(mode==="setup"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   if(mode==="cleared")await p.run("clearChat()");
+   if(mode==="connection")p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:false}})");
+   const before=native.length, prior=p.calls.length;
+   await say("Draft an email to my professor about that question: Could you explain where to start?");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const choice=walk(chat).find(n=>n._text.includes("Synthetic instructor")&&n.listeners.click&&!n.disabled);
+   if(choice){
+     await choice.listeners.click();
+     await say("Review my professor draft");
+   }
+   rows.push({mode,native:native.slice(before),requests:p.calls.slice(prior),
+     text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                ready = row["mode"] in ("shown", "explained", "updated", "bad-explanation")
+                if row["mode"] == "bad-explanation":
+                    self.assertIn("Local AI did not return a supported explanation", row["text"])
+                number = 12 if row["mode"] == "updated" else 11
+                self.assertEqual(row["native"], [
+                    {"assignment_professor_ticket": "a" * 32},
+                    {"draft_ticket": "d" * 32, "teacher_index": 0, "draft_local_only": True,
+                     "message_subject": f"Question {number} about Canvas assignment 11",
+                     "message_body": "Could you explain where to start?"},
+                ] if ready else [])
+                self.assertEqual(row["requests"], [])
+                if not ready:
+                    self.assertIn("Show or explain the exact assignment question", row["text"])
+
+    def test_relative_canvas_explanation_keeps_the_exact_reviewed_question(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test", approval="a".repeat(32), digest="b".repeat(64);
+ for(const mode of ["ready","fresh","unspecified","wrong-turn","expired","ordinary"]){
+   const native=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     const assignment={profile:"canvas-tutoring-text-v1",origin,course_id:"82",assignment_id:"11",
+       locator:"/description",text:"Question 11: Original.\nQuestion 12: Another reviewed question.",
+       resource_sha256:digest,omitted_link_destinations:0,professor_ticket:approval};
+     if(q.assignment_id)return assignment;
+     if(mode==="expired")return null;
+     if(q.question_number)return {...assignment,question_number:q.question_number,
+       explanation:{answer:"Synthetic explanation",evidence_ids:[q.question_number==="12"?"u1":"u0"],limit_ids:[]}};
+     return null;
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   if(mode!=="ordinary")await say("Read Canvas assignment 11 in course 82");
+   if(!["unspecified","ordinary"].includes(mode))await say("Show question 11 from this assignment");
+   if(mode==="fresh")await say("Show question 12 from this assignment");
+   if(mode==="wrong-turn")await say("Show question 99 from this assignment");
+   const before=native.length;
+   await say("Help me understand that question.");
+   rows.push({mode,native:native.slice(before),text:p.get("chat-transcript").textContent,
+     other:p.calls.filter(q=>q.cmd!=="model-status")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                number = "12" if mode == "fresh" else "11"
+                attempted = mode in ("ready", "fresh", "expired")
+                self.assertEqual(row["native"], [
+                    {"assignment_professor_ticket": "a" * 32, "question_number": number},
+                ] if attempted else [])
+                self.assertEqual(row["other"], [{"cmd": "model-start"}] if mode == "ordinary" else [])
+                if mode in ("ready", "fresh"):
+                    self.assertIn(f"Local explanation of question {number}", row["text"])
+                elif mode == "expired":
+                    self.assertIn("No question explanation was returned", row["text"])
+                elif mode != "ordinary":
+                    self.assertIn("Show the exact assignment question", row["text"])
+
     def test_canvas_assignment_page_retires_on_access_or_setup_change(self):
         for source in ("setup", "canvas"):
             with self.subTest(source=source):

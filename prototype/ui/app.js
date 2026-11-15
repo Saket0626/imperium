@@ -8896,6 +8896,7 @@ function currentCanvasQuestionView(view) {
 
 function showCanvasAssignmentLines(view) {
   if (!currentCanvasQuestionView(view) || chatBusy) return;
+  view.reviewedQuestion = null;
   retireCanvasLinePicker();
   const lines = view.text.split(/\r\n|[\r\n\u0085\u2028\u2029]/u);
   const max = Math.min(lines.length,100);
@@ -8957,6 +8958,7 @@ function reviewedCanvasQuestion(number) {
   if (!view) return null;
   const question = selectCanvasQuestion(view.text, number);
   if (!question.lines) {
+    view.reviewedQuestion = null;
     const entry = addEntry("chat-note", "Status", question.ambiguous ?
       "The instructions repeat that question number. Check the original assignment to choose the right one." :
       "I couldn’t find that question number in the reviewed instructions. Check the original assignment for the question text.",
@@ -8976,6 +8978,7 @@ function showCanvasAssignmentQuestion(number) {
   const selected = reviewedCanvasQuestion(number);
   if (!selected) return;
   const {view, start, end, lines} = selected;
+  view.reviewedQuestion = number;
   addEntry("chat-assistant", "Question " + number + " in Canvas", lines.slice(start, end).join("\n").trimEnd(),
     "Canvas course " + view.course + " · Assignment " + view.assignment + " · Extracted description line " + (start + 1) + " · " + view.origin);
 }
@@ -9177,7 +9180,8 @@ async function readCanvasAssignment(text, assignmentId, courseId, explain, plann
     }
     const links = result.omitted_link_destinations;
     if (!planningPreview) currentCanvasQuestions = {chat:ticket, generation, course:courseId, assignment:assignmentId,
-      origin:result.origin, text:result.text, approval:result.professor_ticket, digest:result.resource_sha256};
+      origin:result.origin, text:result.text, approval:result.professor_ticket, digest:result.resource_sha256,
+      reviewedQuestion:question?.number ?? null};
     const instructions = addEntry("chat-assistant", "Canvas instructions", result.text,
       `Course ${courseId} · Assignment ${assignmentId} · ${result.origin} · ${result.locator} · SHA-256 ${result.resource_sha256}`);
     if (planningPreview) {
@@ -10354,13 +10358,18 @@ async function sendChat(event) {
     chatText.value = "";
     return;
   }
-  const assignmentQuestion = /^(show|explain|help me (?:understand|with)) question ([1-9][0-9]{0,2}|[a-z]+(?:[- ][a-z]+)?) (?:from|in|on) this assignment[.!?]?$/i.exec(text.trim());
-  if (assignmentQuestion) {
-    const number=canvasQuestionNumber(assignmentQuestion[2]);
+  const assignmentQuestion = /^(show|explain|help me (?:understand|with)) (?:question ([1-9][0-9]{0,2}|[a-z]+(?:[- ][a-z]+)?) (?:from|in|on) this assignment|(this question|that question))[.!?]?$/i.exec(text.trim());
+  const hasCanvasQuestionView = currentCanvasQuestionView(currentCanvasQuestions);
+  if (assignmentQuestion && (!assignmentQuestion[3] || hasCanvasQuestionView)) {
+    const relative = Boolean(assignmentQuestion[3]);
+    const view = currentCanvasQuestions;
+    const number = relative ? view.reviewedQuestion : canvasQuestionNumber(assignmentQuestion[2]);
     if (!number) {
+      if (hasCanvasQuestionView) view.reviewedQuestion = null;
       chatText.value="";
       addEntry("chat-user","You",text,"");
-      addNote("Use the question number from the reviewed assignment, for example question 11.");
+      addNote(relative ? "Show the exact assignment question in this chat before referring back to it." :
+        "Use the question number from the reviewed assignment, for example question 11.");
       return;
     }
     if (assignmentQuestion[1].toLowerCase() !== "show") {
@@ -10378,9 +10387,9 @@ async function sendChat(event) {
     }
     return;
   }
-  const scopedAssignmentEmail = /^(email|send (?:an )?email to|draft (?:an )?email to) my (?:professor|instructor) about (?:(?:question ([1-9][0-9]{0,2}|[a-z]+(?:[- ][a-z]+)?) (?:in|on|from) )?this assignment)(?:[.!?]|\s*:\s*([\s\S]*))?$/i.exec(text.trim());
+  const scopedAssignmentEmail = /^(email|send (?:an )?email to|draft (?:an )?email to) my (?:professor|instructor) about (?:(this question|that question)|(?:question ([1-9][0-9]{0,2}|[a-z]+(?:[- ][a-z]+)?) (?:in|on|from) )?this assignment)(?:[.!?]|\s*:\s*([\s\S]*))?$/i.exec(text.trim());
   if (scopedAssignmentEmail) {
-    const [,verb,question,body]=scopedAssignmentEmail;
+    const [,verb,relative,question,body]=scopedAssignmentEmail;
     const number=question ? canvasQuestionNumber(question) : null;
     const wording=body===undefined ? "" : copyProfessorWording("Question",body)?.body;
     if (wording===undefined || (question && !number)) {
@@ -10391,7 +10400,14 @@ async function sendChat(event) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     const selection=assignmentProfessorDraft;
-    if (selection?.chat !== chatTicket) addNote("Read or explain a Canvas assignment in this chat to start a draft for its instructor.");
+    if (relative) {
+      const view = currentCanvasQuestions;
+      if (!currentCanvasQuestionView(view) || !view.reviewedQuestion || selection?.chat !== chatTicket) {
+        addNote("Show or explain the exact assignment question in this chat before asking for its instructor draft.");
+        return;
+      }
+      await selection.open(/^draft /i.test(verb),view.reviewedQuestion,wording);
+    } else if (selection?.chat !== chatTicket) addNote("Read or explain a Canvas assignment in this chat to start a draft for its instructor.");
     else if (!number || reviewedCanvasQuestion(number)) await selection.open(/^draft /i.test(verb),number,wording);
     return;
   }
