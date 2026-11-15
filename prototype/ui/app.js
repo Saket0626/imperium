@@ -1969,6 +1969,12 @@ accountSetup.hidden = !hasSourceSetup;
 openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 let retireCombinedBriefing = null;
+let retireCombinedBriefingPrompt = null;
+
+function clearCombinedBriefing() {
+  retireCombinedBriefingPrompt?.();
+  retireCombinedBriefing?.();
+}
 let pendingWorkspacePreviewReturn = null;
 let activeWorkspacePreviewResume = null;
 let workspaceCalendarPreviewRequest = 0;
@@ -1995,7 +2001,7 @@ function showAccountSetup() {
   pendingWorkspacePreviewReturn = null;
   retireWorkspacePreviewResume();
   retireWorkspacePreviewReview();
-  retireCombinedBriefing?.();
+  clearCombinedBriefing();
   accountSetupGeneration++;
   retireWorkspaceInboxReview(true);
   retireCanvasAssignmentPlanning();
@@ -2227,7 +2233,7 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
         updateCompanionControls();
         let followUp;
         if (calendar) {
-          retireCombinedBriefing?.();
+          clearCombinedBriefing();
           activeCalendarComparison = null;
         }
         const revision = calendar ? ++googleCalendarRevision : null;
@@ -2586,7 +2592,7 @@ function clearSetupConnectorFeedback() {
 
 function closeAccountSetup() {
   pendingWorkspacePreviewReturn = null;
-  retireCombinedBriefing?.();
+  clearCombinedBriefing();
   accountSetupGeneration++;
   if (pendingProfessorLookup?.assignmentLookup) retireProfessorLookup();
   clearSetupConnectorFeedback();
@@ -3448,7 +3454,7 @@ function expireWorkspaceInboxReview(review) {
 function retireWorkspaceInboxReview(cancel = false) {
   const review = workspaceInboxReview;
   if (!review) return;
-  if (review.preview === activeGmailHeaderPreview) retireCombinedBriefing?.();
+  if (review.preview === activeGmailHeaderPreview) clearCombinedBriefing();
   workspaceInboxReview = null;
   clearTimeout(review.timer);
   review.entry.remove();
@@ -3470,7 +3476,7 @@ function retireWorkspaceInboxReview(cancel = false) {
 }
 
 function retireGmailHeaderPreview() {
-  retireCombinedBriefing?.();
+  clearCombinedBriefing();
   retireWorkspaceInboxReview();
   if (activeGmailHeaderPreview) {
     for (const control of activeGmailHeaderPreview.planningControls) control.disabled = true;
@@ -3573,6 +3579,7 @@ function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, stat
     setupInboxPreview.hidden = false;
   }
   if (status) status.textContent = coverage;
+  offerCombinedBriefingPrompt(card, preview, calendarComparisonFromChat());
   return preview;
 }
 
@@ -4072,6 +4079,28 @@ function assignmentOverlapWithCalendar(snapshot, blocks) {
     day:snapshot.requested_day || null};
 }
 
+function offerCombinedBriefingPrompt(target, gmail, calendar) {
+  const current = () => gmail && calendar?.current() && currentGmailHeaderPreview() === gmail;
+  if (!current()) return;
+  retireCombinedBriefingPrompt?.();
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Show briefing with reviewed Gmail and Calendar";
+  const expires = Math.min(gmail.observed, calendar.observed) + 5 * 60 * 1000;
+  const retire = () => {
+    clearTimeout(timer);
+    button.disabled = true;
+    button.remove();
+    if (retireCombinedBriefingPrompt === retire) retireCombinedBriefingPrompt = null;
+    if (calendar.retireBriefingPrompt === retire) calendar.retireBriefingPrompt = null;
+  };
+  const timer = setTimeout(retire, Math.max(0, expires - Date.now()));
+  retireCombinedBriefingPrompt = retire;
+  calendar.retireBriefingPrompt = retire;
+  localSourceAction(button, () => calendar.briefing(gmail), current);
+  target.append(button);
+}
+
 function offerCalendarComparison(item, result, agenda, coverage, ticket, revision, observed, setupGeneration, {readOnly = false} = {}) {
   let retirePairedView = null;
   const compare = document.createElement("button");
@@ -4240,7 +4269,7 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
     }
     return [...windows.values()];
   };
-  activeCalendarComparison = {ticket, current, readOnly, compare:compareCurrent, briefing:showBriefing,
+  activeCalendarComparison = {ticket, current, readOnly, observed, compare:compareCurrent, briefing:showBriefing,
     reviewedWindows, receipt:result.calendar_receipt,
     retireAssignmentReview() { availableForAssignment = false; },
     assignmentOverlap:blocks => !readOnly && current() ? assignmentOverlapWithCalendar(result, blocks) : null};
@@ -4248,8 +4277,10 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
   compare.addEventListener("click", compareCurrent);
   item.append(compare, briefing);
   const comparison = activeCalendarComparison;
+  offerCombinedBriefingPrompt(item, currentGmailHeaderPreview(), comparison);
   return {compare, current, returnToChat() { setupGeneration = accountSetupGeneration; }, retire() {
     retired = true;
+    comparison.retireBriefingPrompt?.();
     retirePairedView?.();
     briefing.disabled = true;
     for (const control of comparisonControls) control.disabled = true;
@@ -4284,7 +4315,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
   clearSetupCalendarComparison();
   const ticket = chatTicket;
   const setupGeneration = accountSetupGeneration;
-  retireCombinedBriefing?.();
+  clearCombinedBriefing();
   const revision = ++googleCalendarRevision;
   activeCalendarComparison = null;
   activeCalendarExclusion?.dismiss();

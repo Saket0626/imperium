@@ -3798,7 +3798,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_reviewed_gmail_and_calendar_briefing_does_not_start_a_new_source_read(self):
         results = self.run_script(r"""
  const rows=[];
- for(const mode of ["exact","transcript","missing","expired","late-setup","late-expiry","retire","retire-gmail","timeout"]){
+ for(const mode of ["exact","button-calendar","button-gmail","stale-button","transcript","missing","expired","late-setup","late-expiry","retire","retire-gmail","timeout"]){
  const calls=[], account="reader@example.test";
  const entered=deferred(), resume=deferred();
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
@@ -3824,11 +3824,12 @@ class RoutingBoundaryTests(unittest.TestCase):
    data:{coverage:"no reviewed rows selected",effects:[]}});
  await p.get("skip-account-setup").listeners.click();
  const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
- if(mode!=="missing")await say("Preview my Gmail inbox");
+ if(!["missing","button-gmail"].includes(mode))await say("Preview my Gmail inbox");
  await say("Compare my Google Calendar with my reviewed plan");
  const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
  const approval=walk(chat).find(n=>n._text==="Review the next 24 hours"&&n.listeners.click);
  await approval?.listeners.click();
+ if(mode==="button-gmail")await say("Preview my Gmail inbox");
  const command="Show my daily briefing with reviewed Gmail and Calendar previews";
  let reviewedTranscript=false;
  if(mode==="transcript"){
@@ -3842,7 +3843,11 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  const before={native:calls.length,local:p.calls.length};
  if(mode==="expired")p.run("const previousTime=Date.now(); Date.now=()=>previousTime+300001;");
- const done=mode==="transcript"?p.run("sendChat({preventDefault(){}})"):say(command);
+ const button=walk(chat).find(n=>n._text==="Show briefing with reviewed Gmail and Calendar"&&n.listeners.click);
+ const buttonHost=button?.parent?.textContent||"";
+ if(mode==="stale-button")await p.get("open-account-setup").listeners.click();
+ const done=mode.startsWith("button")||mode==="stale-button"?button?.listeners.click():
+   mode==="transcript"?p.run("sendChat({preventDefault(){}})"):say(command);
  if(mode.startsWith("late-")){
    await entered.promise;
    if(mode==="late-setup")await p.get("open-account-setup").listeners.click();
@@ -3856,20 +3861,26 @@ class RoutingBoundaryTests(unittest.TestCase):
  if(mode==="retire")await p.get("open-account-setup").listeners.click();
  if(mode==="retire-gmail")await say("Preview my Gmail inbox");
  if(mode==="timeout")await p.timers.at(-1)();
- rows.push({mode,before,native,local,body,reviewedTranscript,visible:!!getCombined()});
+ rows.push({mode,before,native,local,body,reviewedTranscript,buttonHost,oldControlDisabled:button?.disabled??false,visible:!!getCombined()});
  }
  process.stdout.write(JSON.stringify(rows));
 """, synthetic_audio=True)
-        self.assertEqual(len(results), 9)
+        self.assertEqual(len(results), 12)
         for result in results:
             with self.subTest(mode=result["mode"]):
                 mode = result["mode"]
                 self.assertEqual(result["before"]["native"], 2 if mode == "missing" else 3)
                 self.assertFalse(any(row.get("workspace_action") != "status" for row in result["native"]))
-                self.assertEqual(result["local"], [] if mode in ("missing", "expired") else [{"cmd":"reviewed-day-plan"}], result)
-                self.assertEqual(result["visible"], mode in ("exact", "transcript"))
+                self.assertEqual(result["local"], [] if mode in ("missing", "expired", "stale-button") else [{"cmd":"reviewed-day-plan"}], result)
+                self.assertEqual(result["visible"], mode in ("exact", "button-calendar", "button-gmail", "transcript"))
                 self.assertEqual(result["reviewedTranscript"], mode == "transcript")
-                if mode in ("exact", "transcript", "retire", "retire-gmail", "timeout"):
+                if mode == "stale-button":
+                    self.assertTrue(result["oldControlDisabled"])
+                if mode.startswith("button"):
+                    self.assertIn("Fixture event" if mode == "button-calendar" else "Fixture header", result["buttonHost"])
+                if mode == "missing":
+                    self.assertFalse(result["buttonHost"])
+                if mode in ("exact", "button-calendar", "button-gmail", "transcript", "retire", "retire-gmail", "timeout"):
                     for value in ("no current reviewed items", "Fixture header", "Fixture event", "reader@example.test"):
                         self.assertIn(value, result["body"])
                 else:
