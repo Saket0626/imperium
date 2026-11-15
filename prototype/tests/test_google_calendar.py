@@ -1355,6 +1355,8 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 2)
 
     def test_workspace_calendar_change_requires_calendar_grant_and_separate_baseline(self):
+        from tempfile import TemporaryDirectory
+        from imperium.broker import Broker
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES
         from imperium.gmail_inbox import METADATA_SCOPE
 
@@ -1362,8 +1364,11 @@ class GoogleCalendarTests(unittest.TestCase):
         self.server.close()
         workspace = GoogleWorkspaceAuthorization(CLIENT, purposes=('gmail-inbox','calendar-read'),
                                                  connect=self.connect)
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        broker = Broker(directory.name)
         left, right = socket.socketpair()
-        self.server = CanvasAuthControlService(left, 'b'*32, None, calendar_client_id=CLIENT,
+        self.server = CanvasAuthControlService(left, 'b'*32, None, broker=broker, calendar_client_id=CLIENT,
                     _calendar_factory=lambda _client: self.auth, workspace_authorization=workspace)
         self.channel = CanvasAuthControlClient(right, 'b'*32, None, gmail_only=True)
         self.addCleanup(self.server.close)
@@ -1382,6 +1387,7 @@ class GoogleCalendarTests(unittest.TestCase):
 
         standalone = dict(generation=generation,human_confirmed=True)
         self.channel.request('calendar-change-begin', start=START,end=END,**standalone)
+        self.assertEqual(self.channel.request('calendar-change-retain', **standalone)['status'],'retained')
         inbox = sign_in((METADATA_SCOPE,))
         self.assertEqual(inbox['granted_purposes'], ['gmail-inbox'])
         denied = dict(generation=inbox['generation'],human_confirmed=True)
@@ -1396,10 +1402,77 @@ class GoogleCalendarTests(unittest.TestCase):
             self.channel.request('workspace-calendar-change-refresh',**approved)
         self.assertEqual(len(self.calls),1)
         self.assertEqual(self.channel.request('workspace-calendar-change-begin',start=START,end=END,**approved)['count'],1)
-        self.channel.request('workspace-disconnect',**approved)
+        self.assertEqual(self.channel.request('workspace-calendar-change-retain', **approved)['status'],'retained')
+        disconnected = self.channel.request('workspace-disconnect',**approved)
+        delete = {'generation':disconnected['generation'],'human_confirmed':True}
+        for extra in ({'human_confirmed':False},{'start':START,'end':END}):
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('workspace-calendar-change-delete-saved',**dict(delete,**extra))
+        removed = self.channel.request('workspace-calendar-change-delete-saved',**delete)
+        self.assertEqual(removed, dict(profile='calendar-change-review-v1',generation=delete['generation'],
+                                      status='deleted-retained',existed=True))
+        self.assertFalse(self.channel.request('workspace-calendar-change-delete-saved',**delete)['existed'])
+        self.assertEqual(self.channel.request('calendar-change-retained-status',generation=generation)['status'],
+                         'retained-status')
+        self.assertEqual(len(self.calls),2)
         self.payload['items']=[]
         self.assertEqual(self.channel.request('calendar-change-refresh',**standalone)['removed'],1)
         self.assertEqual(len(self.calls),3)
+
+    def test_owned_calendar_delete_saved_overtakes_inflight_refresh(self):
+        import threading
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from imperium.broker import Broker
+
+        self.channel.close()
+        self.server.close()
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        left, right = socket.socketpair()
+        self.server = CanvasAuthControlService(left, 'd' * 32, None, broker=Broker(directory.name),
+                                               calendar_client_id=CLIENT, _calendar_factory=lambda _: self.auth)
+        self.channel = CanvasAuthControlClient(right, 'd' * 32, None, gmail_only=True)
+        self.addCleanup(self.server.close)
+        self.addCleanup(self.channel.close)
+        generation = self.consent()
+        args = dict(generation=generation, human_confirmed=True)
+        del self.payload['nextPageToken']
+        self.channel.request('calendar-change-begin', start=START, end=END, **args)
+        self.channel.request('calendar-change-retain', **args)
+        entered, release = threading.Event(), threading.Event()
+        outcome = []
+
+        def wait_for_deletion(*args, **kwargs):
+            entered.set()
+            if not release.wait(3):
+                raise AssertionError('saved review deletion was not observed')
+            return primary_event_candidates(*args, **kwargs)
+
+        def refresh():
+            try:
+                outcome.append(self.channel.request('calendar-change-refresh', **args))
+            except CanvasControlFault as exc:
+                outcome.append(str(exc))
+
+        with patch('imperium.google_calendar.primary_event_candidates', side_effect=wait_for_deletion):
+            pending = threading.Thread(target=refresh)
+            pending.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                gone = self.channel.request('calendar-change-delete-saved', **args)
+                self.assertEqual(gone, dict(profile='calendar-change-review-v1', generation=generation,
+                                            status='deleted-retained', existed=True))
+            finally:
+                release.set()
+                pending.join(3)
+        self.assertFalse(pending.is_alive())
+        self.assertEqual(outcome, ['auth-control-operation-refused'])
+        self.assertEqual(self.channel.request('calendar-change-retained-status', generation=generation)['status'],
+                         'not-retained')
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-change-refresh', **args)
+        self.assertEqual(len(self.calls), 2)
 
     def test_calendar_retained_review_requires_separate_save_and_resume(self):
         from pathlib import Path

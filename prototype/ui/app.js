@@ -1511,7 +1511,8 @@ if (canSetUpWorkspace) {
   const readPurposes = new Map([["preview-inbox", "gmail-inbox"], ["read-calendar", "calendar-read"]]);
   let workspaceBusy = false;
   let pendingSetupRefresh = null;
-  document.querySelector("#workspace-calendar-retained-status").hidden = !configuredWorkspacePurposes.has("calendar-read");
+  for (const id of ["#workspace-calendar-retained-status","#workspace-calendar-delete-saved"])
+    document.querySelector(id).hidden = !configuredWorkspacePurposes.has("calendar-read");
   function refreshWorkspaceButtons() {
     buttons[actions.indexOf("disconnect")].textContent = awaitingReturn
       ? "Cancel Google Workspace sign-in" : "Disconnect Google Workspace";
@@ -2726,14 +2727,19 @@ calendarDayButton.addEventListener("click", () => {
       !accountSetup.hidden && generation === accountSetupGeneration && calendarDayInput.value === day),
   "read-day", setupFeedback.calendar);
 });
-for (const [id, connector] of [["#calendar-retained-status","standalone"],["#workspace-calendar-retained-status","workspace"]]) {
+for (const [id, connector, action] of [
+  ["#calendar-retained-status","standalone","retained-status"],
+  ["#workspace-calendar-retained-status","workspace","retained-status"],
+  ["#calendar-delete-saved","standalone","delete-saved"],
+  ["#workspace-calendar-delete-saved","workspace","delete-saved"]
+]) {
   const button = document.querySelector(id);
   button.addEventListener("click", () => {
     const configured = connector === "workspace" ?
       canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read") : canSetUpGoogleCalendar;
     if (!configured || accountSetup.hidden || button.disabled || chatBusy) return;
     continueFromAccountSetup();
-    return reviewCalendarChanges({action:"retained-status", connector});
+    return reviewCalendarChanges({action, connector});
   });
 }
 setupCalendar.addEventListener("click", () => {
@@ -2912,7 +2918,9 @@ function updateCompanionControls() {
   setupInboxPreview.disabled = chatSend.disabled;
   for (const button of Object.values(googleCalendarButtons)) button.disabled = chatSend.disabled;
   document.querySelector("#calendar-retained-status").disabled =
-    document.querySelector("#workspace-calendar-retained-status").disabled = chatSend.disabled;
+    document.querySelector("#workspace-calendar-retained-status").disabled =
+    document.querySelector("#calendar-delete-saved").disabled =
+    document.querySelector("#workspace-calendar-delete-saved").disabled = chatSend.disabled;
   document.querySelector("#calendar-read-day").disabled = setupCalendarPlan.disabled = chatSend.disabled;
   skipAccountSetup.disabled = chatBusy;
   document.querySelector("#mic-record").disabled = !microphone || microphone.active || chatBusy || startBusy || attachmentBusy || asrBusy || Boolean(chatText.value.trim());
@@ -4314,6 +4322,8 @@ function calendarChangeIntent(text) {
   if (begin) return {action:"begin", connector:begin[1], date:begin[2]};
   const saved = /^(?:show|check) (?:(?:my|the) )?retained (?:(workspace|standalone) )?calendar review$/.exec(command);
   if (saved) return {action:"retained-status", connector:saved[1]};
+  const removeSaved = /^delete (?:my )?saved (?:(workspace|standalone) )?calendar review$/.exec(command);
+  if (removeSaved) return {action:"delete-saved", connector:removeSaved[1]};
   const retained = /^(resume|delete) retained (?:(workspace|standalone) )?calendar review on (\d{4}-\d{2}-\d{2}|today|tomorrow|yesterday)(?: in (.+))?$/i.exec(raw);
   if (retained) return {action:retained[1].toLowerCase() === "resume" ? "restore" : "delete-retained",
     connector:retained[2]?.toLowerCase(), date:retained[3].toLowerCase(), zone:retained[4]};
@@ -4352,6 +4362,18 @@ async function reviewCalendarChanges(intent) {
     if (!current()) return;
     if (packet?.phase === "preview-canceled") { addNote("Calendar change review canceled."); return; }
     if (packet?.phase === "invalid-day") { addNote("Choose a Calendar date from today through the next six days."); return; }
+    if (action === "delete-saved") {
+      if (!localPlanKeys(packet, ["profile","status","account_label","existed"]) ||
+          packet.profile !== "calendar-change-review-v1" || packet.status !== "deleted-retained" ||
+          packet.account_label !== "This local profile" || typeof packet.existed !== "boolean") {
+        addNote("The saved Calendar review deletion could not be confirmed.");
+        return;
+      }
+      addEntry("chat-assistant", "Saved Calendar review",
+        packet.existed ? "The saved baseline was removed from active local state." : "There was no saved baseline in this profile.",
+        workspace ? "Workspace Calendar" : "Standalone Calendar");
+      return;
+    }
     if (action === "retained-status") {
       const saved = packet?.status === "retained-status";
       const fields = ["profile","status","account_label",...(saved ? ["start","end","expires"] : [])];

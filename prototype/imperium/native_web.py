@@ -907,7 +907,7 @@ WORKSPACE_OPERATIONS = frozenset(('workspace-status', 'workspace-begin', 'worksp
 CALENDAR_CONNECTION_OPERATIONS = frozenset(('calendar-status', 'calendar-begin', 'calendar-disconnect'))
 CALENDAR_DATE_EXCLUSION = 'calendar-plan-date-exclusion'
 _CALENDAR_CHANGE_READS = frozenset(('calendar-change-begin', 'calendar-change-refresh'))
-_CALENDAR_RETAINED_CONTROLS = frozenset(('calendar-change-retain', 'calendar-change-restore', 'calendar-change-delete-retained', 'calendar-change-retained-status'))
+_CALENDAR_RETAINED_CONTROLS = frozenset(('calendar-change-retain', 'calendar-change-restore', 'calendar-change-delete-retained', 'calendar-change-retained-status', 'calendar-change-delete-saved'))
 _CALENDAR_CHANGE_CONTROLS = _CALENDAR_RETAINED_CONTROLS | frozenset((
     'calendar-change-pause', 'calendar-change-resume', 'calendar-change-clear'))
 _CALENDAR_CHANGES = _CALENDAR_CHANGE_READS | _CALENDAR_CHANGE_CONTROLS
@@ -2138,7 +2138,7 @@ def _control_result(value, op, client):
         expected = {'begin': {'reviewed', 'incomplete'}, 'refresh': {'compared', 'incomplete'},
                     'pause': {'paused'}, 'resume': {'resumed'}, 'clear': {'cleared'},
                     'retain': {'retained'}, 'restore': {'restored'}, 'delete-retained': {'deleted-retained'},
-                    'retained-status': {'retained-status','not-retained'}}[operation]
+                    'retained-status': {'retained-status','not-retained'}, 'delete-saved': {'deleted-retained'}}[operation]
         if type(state) is not str or state not in expected:
             raise ValueError()
         counts = {'reviewed': {'count'}, 'compared': {'added', 'removed', 'changed'}}.get(state, set())
@@ -3913,7 +3913,7 @@ class CanvasAuthControlService:
             raise ValueError()
         review = self._calendar_changes[purpose]
         operation = request['op'].split('calendar-change-', 1)[1]
-        if operation not in ('clear','delete-retained') and not review.connected(status):
+        if operation not in ('clear','delete-retained','delete-saved') and not review.connected(status):
             raise ValueError()
         if request['op'].removeprefix('workspace-') in _CALENDAR_RETAINED_CONTROLS:
             window = (request['start'], request['end']) if 'start' in request else None

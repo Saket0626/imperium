@@ -3931,6 +3931,40 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual("Saved window" in row["text"], mode in ("typed","setup"))
                 self.assertEqual("No saved baseline is available" in row["text"], mode == "empty")
 
+    def test_delete_saved_calendar_requires_current_explicit_native_confirmation(self):
+        rows = self.run_script(r"""
+ const out=[];
+ for(const mode of ["typed","setup","canceled","empty","extra","inactive"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     if(!q.calendar_action)return {phase:"disconnected",requested_purposes:["calendar-read"],granted_purposes:[]};
+     calls.push(q);
+     if(mode==="canceled")return {phase:"preview-canceled"};
+     return {profile:"calendar-change-review-v1",status:"deleted-retained",account_label:"This local profile",
+       existed:mode!=="empty",...(mode==="extra"?{occurrences:["private synthetic event"]}:{})};
+   }}}},mode==="inactive"?"google-workspace workspace-gmail-inbox":
+       "google-calendar google-workspace workspace-calendar-read");
+   if(mode==="setup")await p.get("workspace-calendar-delete-saved").listeners.click();
+   else {
+     await p.get("skip-account-setup").listeners.click();
+     p.get("chat-text").value="Delete saved Workspace Calendar review";
+     await p.run("sendChat({preventDefault(){}})");
+   }
+   out.push({mode,calls,local:p.calls.map(x=>x.cmd),text:p.get("chat-transcript").textContent});
+ }
+ process.stdout.write(JSON.stringify(out));
+""")
+        self.assertEqual(len(rows),6)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertEqual(row["calls"], [] if mode=="inactive" else
+                    [{"calendar_action":"change-delete-saved","calendar_change_workspace":True}])
+                self.assertEqual(row["local"],["model-status"])
+                self.assertNotIn("private synthetic event",row["text"])
+                self.assertEqual("removed from active local state" in row["text"],mode in ("typed","setup"))
+                self.assertEqual("There was no saved baseline" in row["text"],mode=="empty")
+
     def test_reviewed_gmail_and_calendar_briefing_does_not_start_a_new_source_read(self):
         results = self.run_script(r"""
  const rows=[];

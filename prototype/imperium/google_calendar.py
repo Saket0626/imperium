@@ -234,7 +234,8 @@ class CalendarRetentionStore:
                                  expires=now + CALENDAR_RETENTION_SECONDS)
                     current[purpose] = entry
                 else:
-                    if operation != 'status' and entry is not None and (entry['start'],entry['end']) != candidate:
+                    if (operation != 'status' and candidate is not None and entry is not None
+                            and (entry['start'],entry['end']) != candidate):
                         raise ValueError()
                     if operation == 'delete':
                         current.pop(purpose, None)
@@ -312,7 +313,7 @@ class CalendarChangeReview:
             raise GoogleCalendarFault('calendar-retention-unavailable')
         with self._lock, self._authorization._lock:
             status = self._authorization._status()
-            if ((operation != 'retained-status' and self._operation is not None) or type(expected_generation) is not int
+            if ((operation not in ('retained-status', 'delete-saved') and self._operation is not None) or type(expected_generation) is not int
                     or status['generation'] != expected_generation):
                 raise GoogleCalendarFault('calendar-retention-unavailable')
             connector = 'workspace' if self._workspace else 'calendar'
@@ -320,12 +321,15 @@ class CalendarChangeReview:
             def eligible():
                 return self._authorization._status() == status
 
-            if operation == 'delete-retained':
-                _window(*window)
+            if operation in ('delete-retained','delete-saved'):
+                if operation == 'delete-retained':
+                    _window(*window)
                 deleted = self._retention.delete(connector, window, eligible)
-                if self._baseline is not None and self._baseline.window == window:
+                if operation == 'delete-saved' or (self._baseline is not None and self._baseline.window == window):
                     self._drop_baseline()
                     self._paused = False
+                if operation == 'delete-saved' and self._operation is not None:
+                    self._operation.set()
                 return {'status': 'deleted-retained', 'existed': deleted}
             if not self.connected(status):
                 raise GoogleCalendarFault('calendar-retention-unavailable')
