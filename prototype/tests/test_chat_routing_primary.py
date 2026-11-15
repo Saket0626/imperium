@@ -1326,6 +1326,60 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['called'], 1)
                 self.assertFalse(row['busy'])
 
+    def test_unconfigured_canvas_browser_fallback_keeps_authored_subject_and_body(self):
+        rows = self.run_script(r"""
+ const rows=[],origin="https://school.example.test";
+ for(const mode of ["authored","edited","empty","replaced"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);return null;}}}},
+     "gmail browser-test");
+   p.handlers["browser-read-status"]=()=>({status:"browser-read-consent",scope:"selected-browser-text",
+     authority:"local-consent-only",phase:"expired",origin,generation:7,remaining_seconds:0});
+   await p.get("skip-account-setup").listeners.click();
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=(label)=>walk(chat).findLast(n=>n._text===label&&n.listeners.click);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const written="Email my ACCT professor with subject “Office hours” and message “Can we meet?”";
+   await say(mode==="empty"?"Email my ACCT professor":written);
+   const fallback=button("Review selected browser text instead");
+   const before=p.calls.slice();
+   if(mode==="edited")p.get("chat-text").value="Unsubmitted new wording";
+   if(mode==="replaced")await say("Email my ACCT professor with subject “Class time” and message “When should I arrive?”");
+   const choice=mode==="replaced"?button("Review selected browser text instead"):fallback;
+   if(mode==="replaced")await fallback.listeners.click();
+   await choice.listeners.click();
+   const kept=p.run("setAsideProfessorWording");
+   const keptText=kept?kept.card.textContent:"";
+   const resume=button("Review kept professor wording");
+   await resume?.listeners.click();
+   const recovered=chat.children.find(n=>n.textContent.startsWith("Kept professor wording"))?.textContent||"";
+   const requests=p.calls.slice(before.length);
+   rows.push({mode,offered:!!fallback,kept:!!kept,keptText,recovered,requests,calls,
+     course:p.run("pendingProfessorCourse"),composer:p.get("chat-text").value});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertTrue(row["offered"])
+                self.assertEqual(row["kept"], mode != "empty")
+                self.assertEqual(row["calls"], [])
+                self.assertEqual(row["requests"], [{"cmd":"browser-read-status"}])
+                if mode == "replaced":
+                    self.assertIn("Class time", row["keptText"])
+                    self.assertNotIn("Office hours", row["keptText"])
+                elif mode != "empty":
+                    self.assertIn("Office hours", row["keptText"])
+                self.assertIsNone(row["course"])
+                if mode == "replaced":
+                    self.assertIn("When should I arrive?", row["recovered"])
+                    self.assertNotIn("Can we meet?", row["recovered"])
+                elif mode != "empty":
+                    self.assertIn("Can we meet?", row["recovered"])
+                if mode == "edited":
+                    self.assertEqual(row["composer"], "Unsubmitted new wording")
+
     def test_professor_browser_fallback_can_resume_only_authored_wording(self):
         rows = self.run_script(r"""
  const rows=[], origin="https://class.example.test";

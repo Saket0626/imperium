@@ -6717,17 +6717,26 @@ function retireSetAsideProfessorWording() {
 }
 
 function offerSetAsideProfessorWording(wording,smsOrigin=null) {
+  const reviewOnly = !smsOrigin && !canSetUpCanvas;
   const card=addEntry("chat-assistant","Professor draft set aside",
-    "Your subject and message are available until you clear this chat. Resume them as a fresh local draft.",
-    (wording.subject ? "Subject: "+wording.subject+" · " : "")+"Choose the course and instructor again");
+    reviewOnly ? "Review your kept wording in this chat when you need it." :
+      "Your subject and message are available until you clear this chat. Resume them as a fresh local draft.",
+    (wording.subject ? "Subject: "+wording.subject+" · " : "")+
+      (reviewOnly ? "Local wording" : "Choose the course and instructor again"));
   const resume=document.createElement("button"), discard=document.createElement("button");
   resume.type=discard.type="button";
-  resume.textContent="Resume set-aside professor wording";
+  resume.textContent=reviewOnly ? "Review kept professor wording" : "Resume set-aside professor wording";
   discard.textContent="Discard set-aside professor wording";
   const slot={card,run,smsOrigin};
   setAsideProfessorWording=slot;
   async function run(action) {
     if (setAsideProfessorWording!==slot) return;
+    if (reviewOnly && action === "resume") {
+      retireSetAsideProfessorWording();
+      addEntry("chat-assistant", "Kept professor wording", wording.body,
+        wording.subject ? "Subject: " + wording.subject : "Subject still needed");
+      return;
+    }
     const course = pendingProfessorCourse;
     const lookup = pendingProfessorLookup;
     const expiredPrompt = staleLocalInstructorPrompt(course);
@@ -11358,11 +11367,13 @@ async function startProfessorEmailRequest(text, professorRequest, smsOrigin=null
   const bridge = canvasAssignmentBridge();
   if (!bridge || !canSetUpCanvas) {
     // Leave the request editable if there is no configured instructor source.
+    const ticket = smsOrigin ? chatTicket : ++chatTicket;
     const unavailable = addEntry("chat-assistant", "Canvas instructor lookup unavailable",
       bridge ? "This window has no configured Canvas school. Gmail cannot identify your instructor." :
         "Open the native VANCE window with your Canvas school configured to find an instructor.",
       "No account read or send was requested.");
-    if (canSetUpBrowserText || !bridge) offerProfessorBrowserFallback(unavailable,chatTicket);
+    if (canSetUpBrowserText || !bridge) offerProfessorBrowserFallback(unavailable,ticket,
+      smsOrigin ? {} : {topic:professorRequest.topic, wording:professorRequest.wording});
     return;
   }
   if (!professorRequest.clue) {
