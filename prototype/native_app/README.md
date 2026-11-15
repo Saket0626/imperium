@@ -439,7 +439,10 @@ setup** from its chat card or use **Show pending chat reviews** to find the
 control. After connecting and returning to chat, select
 **Resume professor course lookup**, or type or dictate that command and
 submit it. **Show pending chat reviews** can point to the current choice.
-Review the fresh course read for the configured school. The subject and
+Review the fresh course read for the configured school. When Canvas returns
+course dates, use them with the course ID to choose the intended listing.
+The dates describe the returned course record. Current enrollment and the
+instructor still depend on the separate course review. The subject and
 message remain available for the draft's separate review. **Show pending
 chat reviews** can point to the current draft review or to recovery after
 that review closes. Unsent wording can enter a fresh local draft. An
