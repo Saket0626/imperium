@@ -2279,7 +2279,7 @@ function showWorkspaceConnectionReview(purpose, label, operation) {
 }
 
 async function checkWorkspacePurposeInChat(purpose, label, requestPreview = false, day = null, planMode = null,
-    labelPreview = null) {
+    labelPreview = null, ownsFocus = () => false) {
   const calendar = purpose === "calendar-read";
   const previewLabel = calendar ? "Calendar" : "Gmail inbox";
   if (requestPreview) {
@@ -2318,14 +2318,16 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
       const calendarRevision = googleCalendarRevision;
       const pending = {purpose, label:calendar ? "Calendar" : "Gmail",
         current:() => currentRequest() && (!calendar || calendarRevision === googleCalendarRevision),
-        resume:() => checkWorkspacePurposeInChat(purpose,label,true,day,planMode,labelPreview)};
+        resume:focus => checkWorkspacePurposeInChat(purpose,label,true,day,planMode,labelPreview,focus)};
       if (retryStatus) {
         const retryLabel = connection === "pending" ? "Recheck Workspace sign-in" : "Retry Workspace status";
-        offerWorkspacePreviewResume(entry, pending, retryLabel);
+        const retry = offerWorkspacePreviewResume(entry, pending, retryLabel);
+        if (ownsFocus()) retry.focus?.();
       } else {
-        appendWorkspaceSetupButton(entry, current, requestPreview ? setupGeneration => {
+        const setup = appendWorkspaceSetupButton(entry, current, requestPreview ? setupGeneration => {
           pendingWorkspacePreviewReturn = {...pending, setupGeneration};
         } : null);
+        if (ownsFocus()) setup.focus?.();
       }
     } else if (binding) {
       const preview = document.createElement("button");
@@ -2432,7 +2434,7 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
       });
       entry.append(preview);
       const focused = document.activeElement;
-      if (expected && (focused === chatText || focused === document.body)) preview.focus?.();
+      if (ownsFocus() || expected && (focused === chatText || focused === document.body)) preview.focus?.();
     }
   } finally {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
@@ -2574,12 +2576,15 @@ function showAccountAccessInChat() {
 
 let retireLocalSourceAccess = null;
 
-function localSourceAction(button, run, isCurrent) {
+function localSourceAction(button, run, isCurrent, captureFocus = false) {
   button.addEventListener("click", async () => {
     if (!isCurrent() || button.disabled || chatBusy || startBusy || obligationBusy ||
         attachmentBusy || asrBusy || microphone?.active) return;
+    const wasFocused = captureFocus && document.activeElement === button;
+    const ownsFocus = () => wasFocused &&
+      (document.activeElement === button || document.activeElement === document.body);
     button.disabled = true;
-    try { await run(); }
+    try { await (captureFocus ? run(ownsFocus) : run()); }
     catch { if (isCurrent()) addNote("The local review could not be opened."); }
     finally { if (isCurrent()) button.disabled = false; }
   });
@@ -2778,12 +2783,13 @@ function offerWorkspacePreviewResume(item, pending, label) {
     current:() => activeWorkspacePreviewResume === view && pending.current() &&
       generation === accountSetupGeneration && accountSetup.hidden};
   activeWorkspacePreviewResume = view;
-  localSourceAction(resume, () => {
+  localSourceAction(resume, ownsFocus => {
     retireWorkspacePreviewResume();
-    return pending.resume();
-  }, view.current);
+    return pending.resume(ownsFocus);
+  }, view.current, true);
   item.append(resume);
   if (pendingReviewPanel.open) renderPendingChatReviewPanel();
+  return resume;
 }
 skipAccountSetup.addEventListener("click", continueFromAccountSetup);
 setupBrowserText.addEventListener("click", async () => {

@@ -4926,6 +4926,57 @@ class RoutingBoundaryTests(unittest.TestCase):
                 }] if recover else [])
                 self.assertEqual(row["plans"], [])
 
+    def test_workspace_status_replacement_moves_only_its_own_keyboard_focus(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["pending","ready","denied","body","moved","setup","cleared","unfocused"]){
+   const entered=deferred(), release=deferred(), calls=[], day="2030-03-10";
+   let statusChecks=0;
+   const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(q){
+     calls.push(q);
+     if(q.workspace_action!=="status")return {phase:"preview-canceled"};
+     if(++statusChecks===1)return {phase:"awaiting-consent"};
+     if(statusChecks===2){entered.resolve();await release.promise;}
+     if(mode==="pending")return {phase:"exchanging"};
+     if(mode==="denied")return {phase:"consent-declined"};
+     return {phase:"connected",email:"calendar@example.test",generation:15,
+       requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
+   }}}},"google-workspace workspace-calendar-read");
+   const doc=p.run("document");
+   doc.body={};
+   El.prototype.focus=function(){doc.activeElement=this;};
+   await p.get("skip-account-setup").listeners.click();
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n._text===label&&n.listeners.click&&!n.disabled);
+   p.get("chat-text").value="Show my Google Calendar for "+day;
+   await p.run("sendChat({preventDefault(){}})");
+   const from=button("Recheck Workspace sign-in");
+   if(mode!=="unfocused")from.focus();
+   const checking=from.listeners.click();
+   await entered.promise;
+   if(mode==="body")doc.activeElement=doc.body;
+   if(mode==="moved")p.get("chat-text").focus();
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   if(mode==="cleared")await p.run("clearChat()");
+   release.resolve();
+   await checking;
+   const label=mode==="pending"?"Recheck Workspace sign-in":mode==="denied"?
+     "Open Google Workspace setup":"Review Calendar for "+day;
+   const target=button(label);
+   rows.push({mode,offered:!!target,focused:!!target&&doc.activeElement===target,
+     composer:doc.activeElement===p.get("chat-text"),calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertEqual(row["offered"], mode not in ("setup", "cleared"))
+                self.assertEqual(row["focused"], mode in ("pending", "ready", "denied", "body"))
+                self.assertEqual(row["composer"], mode in ("moved", "unfocused"))
+                self.assertTrue(all(q == {"workspace_action": "status"} or q == {"cancel": True}
+                                    for q in row["calls"]))
+
     def test_workspace_pending_resume_focuses_access_check_without_running_it(self):
         rows = self.run_script(r"""
  const rows=[];
