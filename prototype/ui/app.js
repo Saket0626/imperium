@@ -1369,9 +1369,18 @@ function validGmailHeaderRows(rows) {
   });
 }
 
+function validGmailHeaderPreview(result, labelRead) {
+  const fields = ["profile", "account_label", "usable_complete", "rows"];
+  if (labelRead) fields.push("label_name");
+  return localPlanKeys(result, fields) &&
+    result.profile === (labelRead ? "gmail-label-header-preview-v1" : "gmail-inbox-header-preview-v1") &&
+    typeof result.account_label === "string" && typeof result.usable_complete === "boolean" &&
+    validGmailHeaderRows(result.rows) &&
+    (!labelRead || (typeof result.label_name === "string" && result.label_name.length <= 120 && result.label_name.trim()));
+}
+
 function renderWorkspaceInboxPreview(target, result, account) {
-  if (result?.profile !== "gmail-inbox-header-preview-v1" || result.account_label !== account ||
-      typeof result.usable_complete !== "boolean" || !validGmailHeaderRows(result.rows)) return false;
+  if (!validGmailHeaderPreview(result, false) || result.account_label !== account) return false;
   const summary = document.createElement("p");
   summary.textContent = result.account_label + (result.usable_complete ?
     " · Gmail inbox headers" : " · Partial Gmail inbox preview");
@@ -1453,11 +1462,13 @@ function validStandaloneCalendarPreview(result) {
 }
 
 function renderWorkspaceCalendarPreview(target, result, account, day = null, agenda = null) {
-  if (result?.profile !== "workspace-calendar-preview-v1" || result.account_label !== account ||
+  const fields = ["profile", "account_label", "usable_complete", "rows"];
+  if (day) fields.push("requested_day", "day_zone");
+  if (agenda) fields.push("start", "end");
+  if (!localPlanKeys(result, fields) || result.profile !== "workspace-calendar-preview-v1" || result.account_label !== account ||
       typeof result.usable_complete !== "boolean" || !Array.isArray(result.rows) || result.rows.length > 50) return false;
-  if (day ? result.requested_day !== day || typeof result.day_zone !== "string" ||
-      !validReviewedDateChoice(day, result.day_zone) :
-      result.requested_day !== undefined || result.day_zone !== undefined) return false;
+  if (day && (result.requested_day !== day || typeof result.day_zone !== "string" ||
+      !validReviewedDateChoice(day, result.day_zone))) return false;
   if (!result.rows.every(row => validCalendarPreviewRow(row, {planning:Boolean(agenda)}))) return false;
   const summary = document.createElement("p");
   summary.textContent = result.account_label + (result.usable_complete ?
@@ -3494,11 +3505,7 @@ function gmailInboxReadIntent(text) {
 let gmailInboxRevision = 0;
 
 function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, status = null, workspaceReview = null) {
-  if (!(result?.profile ===
-               (labelRead ? "gmail-label-header-preview-v1" : "gmail-inbox-header-preview-v1") &&
-               typeof result.account_label === "string" && typeof result.usable_complete === "boolean" &&
-               validGmailHeaderRows(result.rows) &&
-               (!labelRead || (typeof result.label_name === "string" && result.label_name.length <= 120 && result.label_name.trim())))) return null;
+  if (!validGmailHeaderPreview(result, labelRead)) return null;
   const coverage = labelRead ?
     (result.usable_complete ? "Selected label only. Headers, no bodies." :
       "Partial preview of the selected label. More messages or omitted headers may exist.") :

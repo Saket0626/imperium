@@ -3408,7 +3408,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_workspace_calendar_preview_requires_bounded_event_projection(self):
         rows = self.run_script(r"""
  const rows=[], account="reader@example.test";
- for (const mode of ["instant","all-day","outer-extra","timing-extra","reversed","invalid-day","wrong-midnight","invalid-instant","overflow-clock","unknown-offset","control-title","oversized-title"]){
+ for (const mode of ["instant","all-day","outer-extra","response-extra","unreviewed-window","timing-extra","reversed","invalid-day","wrong-midnight","invalid-instant","overflow-clock","unknown-offset","control-title","oversized-title"]){
    const requests=[];
    const base={title:"Synthetic appointment",status:"tentative",
      timing:{kind:"instant",start:"2030-03-10T12:00:00Z",end:"2030-03-10T13:00:00Z"}};
@@ -3426,7 +3426,9 @@ class RoutingBoundaryTests(unittest.TestCase):
      requests.push(q);
      if(q.workspace_action==="status")return {phase:"connected",generation:3,email:account,
        requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
-     return {profile:"workspace-calendar-preview-v1",account_label:account,usable_complete:true,rows:[base]};
+     return {profile:"workspace-calendar-preview-v1",account_label:account,usable_complete:true,rows:[base],
+       ...(mode==="response-extra"?{provider_payload:"Synthetic raw payload"}:{}),
+       ...(mode==="unreviewed-window"?{start:"2030-03-10T06:00:00Z",end:"2030-03-11T06:00:00Z"}:{})};
    }}}},"google-workspace workspace-calendar-read");
    await p.get("setup-workspace-status").listeners.click();
    await p.get("setup-workspace-read-calendar").listeners.click();
@@ -3441,7 +3443,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 12)
+        self.assertEqual(len(rows), 14)
         expected = [dict(workspace_action='status'), dict(workspace_action='read-calendar',
             workspace_account='reader@example.test', workspace_generation=3)]
         for row in rows:
@@ -3707,7 +3709,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         rows = self.run_script(r"""
  const results=[];
  const day="2030-03-10", zone="America/Chicago", start="2030-03-10T06:00:00Z", end="2030-03-11T05:00:00Z";
- for(const mode of ["dated","briefing","rolling","rolling-briefing","wrong-bound","missing-flags","extra-row-field","canceled","late"]){
+ for(const mode of ["dated","briefing","rolling","rolling-briefing","wrong-bound","missing-flags","extra-row-field","extra-response-field","missing-window","canceled","late"]){
    const calls=[], entered=deferred(), resume=deferred();
    const rolling=mode.startsWith("rolling");
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
@@ -3716,7 +3718,8 @@ class RoutingBoundaryTests(unittest.TestCase):
        requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
      if(mode==="canceled")return {phase:"preview-canceled"};
      return {profile:"workspace-calendar-preview-v1",account_label:"reader@example.test",usable_complete:false,
-       start,end:rolling?"2030-03-11T06:00:00Z":mode==="wrong-bound"?"2030-03-11T04:00:00Z":end,
+       ...(mode==="missing-window"?{}:{start}),end:rolling?"2030-03-11T06:00:00Z":mode==="wrong-bound"?"2030-03-11T04:00:00Z":end,
+       ...(mode==="extra-response-field"?{provider_payload:"Synthetic raw payload"}:{}),
        ...(!rolling?{requested_day:day,day_zone:zone}:{}),
        rows:[{title:"Synthetic busy event",status:"confirmed",...(mode==="missing-flags"?{}:{blocks_time:true}),
          ...(mode==="extra-row-field"?{description:"Provider-only description"}:{}),
@@ -3761,7 +3764,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(results));
 """)
-        self.assertEqual(len(rows), 9)
+        self.assertEqual(len(rows), 11)
         for row in rows:
             mode = row["mode"]
             with self.subTest(mode=mode):
@@ -3776,12 +3779,12 @@ class RoutingBoundaryTests(unittest.TestCase):
                     plans = [{"cmd": "reviewed-day-plan" if mode.endswith("briefing") else "reviewed-calendar-comparison"}]
                 else:
                     plans = [{"cmd": "reviewed-plan-on-date", "day": "2030-03-10", "zone": "America/Chicago"}]
-                self.assertEqual(row["plans"], [] if mode in ("missing-flags", "extra-row-field", "canceled") else plans)
+                self.assertEqual(row["plans"], [] if mode in ("missing-flags", "extra-row-field", "extra-response-field", "missing-window", "canceled") else plans)
                 self.assertEqual(row["comparison"], mode in ("dated", "rolling"))
                 self.assertEqual(row["overlap"], row["comparison"])
                 self.assertFalse(row["transparent"])
                 self.assertEqual(row["briefing"], mode.endswith("briefing"))
-                if mode == "extra-row-field":
+                if mode in ("extra-row-field", "extra-response-field", "missing-window"):
                     self.assertFalse(row["shown"])
                 self.assertFalse(row["option"])
                 self.assertTrue(all(command == "model-status" for command in row["other"]))
@@ -6759,7 +6762,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_gmail_previews_require_actual_utc_receipt_times_in_newest_first_order(self):
         rows = self.run_script(r"""
  const rows=[], account="reader@example.test";
- for(const entry of ["chat","setup"])for(const mode of ["exact","tied","wrong-order","impossible","date-only","unknown-zone","suffix"]){
+ for(const entry of ["chat","setup"])for(const mode of ["exact","tied","wrong-order","impossible","date-only","unknown-zone","suffix","response-extra","unsolicited-label"]){
    const first={internal_date:"2030-01-01T00:00:00.000002+00:00",from_header:"Fixture sender",subject_header:"First fixture subject"};
    const second={internal_date:"2030-01-01T00:00:00.000001Z",from_header:null,subject_header:"Second fixture subject"};
    if(mode==="tied")second.internal_date=first.internal_date;
@@ -6773,6 +6776,8 @@ class RoutingBoundaryTests(unittest.TestCase):
      if(q.workspace_action==="status")return {phase:"connected",generation:3,email:account,
        requested_purposes:["gmail-inbox"],granted_purposes:["gmail-inbox"]};
      return {profile:"gmail-inbox-header-preview-v1",account_label:account,usable_complete:true,
+       ...(mode==="response-extra"?{body:"Unapproved synthetic body"}:{}),
+       ...(mode==="unsolicited-label"?{label_name:"Different folder"}:{}),
        rows:mode==="wrong-order"?[second,first]:[first,second]};
    }}}},entry==="setup"?"google-workspace workspace-gmail-inbox":"gmail-inbox");
    const say=async t=>{p.get("chat-text").value=t;await p.run("sendChat({preventDefault(){}})");};
@@ -6789,7 +6794,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 14)
+        self.assertEqual(len(rows), 18)
         for row in rows:
             with self.subTest(entry=row["entry"], mode=row["mode"]):
                 valid = row["mode"] in ("exact", "tied")
