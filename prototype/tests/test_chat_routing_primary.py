@@ -6837,7 +6837,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_workspace_setup_return_rechecks_exact_requested_preview_on_explicit_resume(self):
         rows = self.run_script(r"""
  const rows=[];
- for(const mode of ["label","calendar","declined","unrelated","stale-setup","clear-chat","new-calendar"]){
+ for(const mode of ["label","calendar","declined","unrelated","stale-setup","clear-chat","new-calendar","new-inbox"]){
    const calls=[];
    let connected=false;
    const inbox=!["calendar","new-calendar"].includes(mode);
@@ -6868,24 +6868,27 @@ class RoutingBoundaryTests(unittest.TestCase):
    }
    if(mode==="clear-chat")await p.run("clearChat()");
    if(mode==="new-calendar") await say("Show my Google Calendar");
+   if(mode==="new-inbox")await say("Preview my Gmail inbox");
+   const retiredBeforeClick=Boolean(resume?.disabled);
    const before=calls.length;
    await resume?.listeners.click();
    const afterResume=calls.slice(before);
    const review=walk(chat).findLast(n=>n.listeners.click&&
      (inbox?n.textContent==="Review Gmail label selection":/^Review Calendar for \d{4}-\d{2}-\d{2}$/.test(n.textContent)));
    await review?.listeners.click();
-   rows.push({mode,expectedDay,offered:Boolean(resume),afterResume,review:Boolean(review),request:calls.at(-1),
+   rows.push({mode,expectedDay,retiredBeforeClick,offered:Boolean(resume),afterResume,review:Boolean(review),request:calls.at(-1),
      preApproval:calls.slice(0,before).every(q=>q.workspace_action==="status"||q.cancel===true)});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 7)
+        self.assertEqual(len(rows), 8)
         for row in rows:
             with self.subTest(mode=row["mode"]):
                 mode = row["mode"]
                 self.assertTrue(row["preApproval"])
                 self.assertEqual(row["offered"], mode != "unrelated")
-                self.assertEqual(row["afterResume"], [] if mode in ("unrelated", "stale-setup", "clear-chat", "new-calendar") else [{"workspace_action": "status"}])
+                self.assertEqual(row["retiredBeforeClick"], mode in ("stale-setup", "clear-chat", "new-calendar", "new-inbox"))
+                self.assertEqual(row["afterResume"], [] if mode in ("unrelated", "stale-setup", "clear-chat", "new-calendar", "new-inbox") else [{"workspace_action": "status"}])
                 self.assertEqual(row["review"], mode in ("label", "calendar"))
                 if mode == "label":
                     self.assertEqual(row["request"], dict(workspace_action="preview-inbox-label",

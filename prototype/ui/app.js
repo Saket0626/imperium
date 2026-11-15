@@ -1879,10 +1879,19 @@ accountSetup.hidden = !hasSourceSetup;
 openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 let pendingWorkspacePreviewReturn = null;
+let activeWorkspacePreviewResume = null;
 let workspaceCalendarPreviewRequest = 0;
+
+function retireWorkspacePreviewResume(purpose = null) {
+  const resume = activeWorkspacePreviewResume;
+  if (!resume || (purpose && purpose !== resume.purpose)) return;
+  resume.button.disabled = true;
+  activeWorkspacePreviewResume = null;
+}
 
 function showAccountSetup() {
   pendingWorkspacePreviewReturn = null;
+  retireWorkspacePreviewResume();
   accountSetupGeneration++;
   retireWorkspaceLabelReview(true);
   retireCanvasAssignmentPlanning();
@@ -2044,6 +2053,7 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
     labelPreview = null) {
   const calendar = purpose === "calendar-read";
   const previewLabel = calendar ? "Calendar" : "Gmail inbox";
+  if (requestPreview) retireWorkspacePreviewResume(purpose);
   const ticket = chatTicket, generation = accountSetupGeneration;
   const inboxRevision = purpose === "gmail-inbox" && requestPreview ? ++gmailInboxRevision : null;
   const calendarRequest = calendar && requestPreview ? ++workspaceCalendarPreviewRequest : null;
@@ -2068,7 +2078,7 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
       const calendarRevision = googleCalendarRevision;
       appendWorkspaceSetupButton(entry, current, requestPreview ? setupGeneration => {
         pendingWorkspacePreviewReturn = {
-          setupGeneration,
+          setupGeneration, purpose,
           current:() => currentRequest() && (!calendar || calendarRevision === googleCalendarRevision),
           label:calendar ? "Calendar" : "Gmail",
           resume:() => checkWorkspacePurposeInChat(purpose,label,true,day,planMode,labelPreview)
@@ -2490,11 +2500,12 @@ function continueFromAccountSetup() {
   const resume = document.createElement("button");
   resume.type = "button";
   resume.textContent = "Resume " + pending.label + " preview";
-  let used = false;
+  const view = {purpose:pending.purpose, button:resume};
+  activeWorkspacePreviewResume = view;
   localSourceAction(resume, () => {
-    used = true;
+    retireWorkspacePreviewResume();
     return pending.resume();
-  }, () => !used && pending.current() && generation === accountSetupGeneration);
+  }, () => activeWorkspacePreviewResume === view && pending.current() && generation === accountSetupGeneration);
   item.append(resume);
 }
 skipAccountSetup.addEventListener("click", continueFromAccountSetup);
@@ -10861,6 +10872,7 @@ function attachTextReply(entry, inbound, ticket, nativeReply = null, {initialBod
 }
 
 async function clearChat() {
+  retireWorkspacePreviewResume();
   clearTrackedGoals();
   personalMemory.open = false;
   clearPersonalMemory();
