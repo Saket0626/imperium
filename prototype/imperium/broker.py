@@ -3,11 +3,12 @@ Advisory coordination and UI consent assertions are not a security sandbox.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, time as day_time
+from datetime import date, datetime, time as day_time, timedelta
 import fcntl
 import hashlib
 import json
 from pathlib import Path
+import re
 import sqlite3
 import time
 import uuid
@@ -137,6 +138,48 @@ def parse_tracked_goals(raw):
         return rows
     except (ValueError, TypeError, AttributeError, RecursionError):
         raise Rejected("tracked-goals-unavailable") from None
+
+
+CALENDAR_RETENTION_SECONDS = 86400
+_CALENDAR_FINGERPRINT = re.compile(r'[a-f0-9]{64}')
+_RETAINED_CALENDAR_BOUND = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+]00:00)')
+
+
+def parse_retained_calendar_reviews(raw):
+    """Validate the stored record without establishing current consent."""
+    def unique(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError('duplicate calendar review field')
+            value[key] = item
+        return value
+
+    if type(raw) is not str or len(raw) > 16000 or not raw.isascii():
+        raise ValueError('calendar review storage size')
+    value = json.loads(raw, object_pairs_hook=unique)
+    if type(value) is not dict or not value.keys() <= {'calendar', 'workspace'}:
+        raise ValueError('calendar review source')
+    for entry in value.values():
+        if (type(entry) is not dict or set(entry) != {'epoch','binding','created','expires','start','end','occurrences'}
+                or type(entry['epoch']) is not str or str(uuid.UUID(entry['epoch'])) != entry['epoch']
+                or type(entry['binding']) is not str or not _CALENDAR_FINGERPRINT.fullmatch(entry['binding'])
+                or type(entry['created']) is not int or type(entry['expires']) is not int
+                or not 0 <= entry['created'] < entry['expires'] < 2**53
+                or entry['expires'] - entry['created'] != CALENDAR_RETENTION_SECONDS):
+            raise ValueError('calendar review record')
+        if any(type(entry[key]) is not str or not _RETAINED_CALENDAR_BOUND.fullmatch(entry[key])
+               for key in ('start','end')):
+            raise ValueError('calendar review window')
+        start, end = (datetime.fromisoformat(entry[key].replace('Z','+00:00')) for key in ('start','end'))
+        if not timedelta() < end - start <= timedelta(days=7):
+            raise ValueError('calendar review window')
+        rows = entry['occurrences']
+        if (type(rows) is not dict or len(rows) > 50 or any(
+                not _CALENDAR_FINGERPRINT.fullmatch(key) or type(item) is not str or
+                not _CALENDAR_FINGERPRINT.fullmatch(item) for key, item in rows.items())):
+            raise ValueError('calendar review occurrence')
+    return value
 
 
 @dataclass(frozen=True)

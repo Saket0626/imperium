@@ -1401,6 +1401,141 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(self.channel.request('calendar-change-refresh',**standalone)['removed'],1)
         self.assertEqual(len(self.calls),3)
 
+    def test_calendar_retained_review_requires_separate_save_and_resume(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from imperium.broker import Broker, database
+        from imperium.google_calendar import CalendarChangeReview, CalendarRetentionStore, GoogleCalendarFault
+
+        self.addCleanup(self.server.close)
+        generation = self.consent()
+        del self.payload['nextPageToken']
+        clock = [20000]
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        broker = Broker(Path(directory.name), clock=lambda: clock[0])
+        def instance():
+            return CalendarChangeReview(self.auth, retention=CalendarRetentionStore(
+                Broker(broker.root, clock=lambda: clock[0])))
+        review = instance()
+        self.addCleanup(review.clear)
+        baseline = review.begin(START, END, confirmed=True)
+        self.assertEqual(baseline, {'status':'reviewed','count':1})
+        with self.assertRaises(GoogleCalendarFault):
+            review.retained_operation('retain', confirmed=False, expected_generation=generation)
+        with database(broker.task_path) as db:
+            self.assertIsNone(db.execute("SELECT value FROM meta WHERE key='calendar_retained_review'").fetchone())
+        self.assertEqual(review.retained_operation('retain', confirmed=True, expected_generation=generation),
+                         {'status':'retained','expires':106400})
+        self.assertEqual(len(self.calls),1)
+        with database(broker.task_path) as db:
+            raw = db.execute("SELECT value FROM meta WHERE key='calendar_retained_review'").fetchone()[0]
+        for secret in ('Office hours', 'Bearer', self.google.identity['email'], self.google.identity['sub'], '"fixture"'):
+            self.assertNotIn(secret,raw)
+        from contextlib import closing
+        import sqlite3
+        from tools.state_rows import require_row_shape
+        from tools.state_schema import schema_digest
+        with closing(sqlite3.connect(broker.task_path)) as db:
+            db.execute("PRAGMA query_only=ON")
+            db.execute("BEGIN")
+            schema = schema_digest(db)
+            self.assertEqual(require_row_shape(db,schema,'tasks')['counts']['meta'],3)
+
+        review.clear()
+        restarted = instance()
+        self.addCleanup(restarted.clear)
+        with self.assertRaises(GoogleCalendarFault):
+            restarted.refresh(confirmed=True)
+        with self.assertRaises(GoogleCalendarFault):
+            restarted.retained_operation('restore', confirmed=True, expected_generation=generation+1, window=(START,END))
+        self.assertEqual(restarted.retained_operation('restore',confirmed=True,expected_generation=generation,window=(START,END)),
+                         {'status':'restored','start':START,'end':END,'expires':106400})
+        self.assertEqual(len(self.calls),1)
+        self.payload['items']=[]
+        self.assertEqual(restarted.refresh(confirmed=True),{'status':'compared','added':0,'removed':1,'changed':0})
+        self.assertEqual(restarted.retained_operation('delete-retained',confirmed=True,expected_generation=generation,window=(START,END)),
+                         {'status':'deleted-retained','existed':True})
+        with self.assertRaises(GoogleCalendarFault):
+            restarted.retained_operation('restore',confirmed=True,expected_generation=generation,window=(START,END))
+        self.assertEqual(len(self.calls),2)
+
+    def test_calendar_retention_expiry_and_known_restore_never_admit_saved_rows(self):
+        from tempfile import TemporaryDirectory
+        from imperium.broker import Broker, database
+        from imperium.google_calendar import CalendarChangeReview, CalendarRetentionStore, GoogleCalendarFault
+
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        clock=[20000]
+        broker=Broker(directory.name, clock=lambda: clock[0])
+        review=CalendarChangeReview(self.auth,retention=CalendarRetentionStore(broker))
+        self.addCleanup(review.clear)
+        generation=self.consent()
+        args=dict(confirmed=True,expected_generation=generation)
+        del self.payload['nextPageToken']
+        review.begin(START,END,confirmed=True)
+        review.retained_operation('retain',**args)
+        clock[0]+=86400
+        with self.assertRaises(GoogleCalendarFault):
+            review.retained_operation('restore',window=(START,END),**args)
+        with database(broker.task_path) as db:
+            self.assertIsNone(db.execute("SELECT value FROM meta WHERE key='calendar_retained_review'").fetchone())
+        review.retained_operation('retain',**args)
+        broker.quarantine_restore()
+        with self.assertRaises(GoogleCalendarFault):
+            review.retained_operation('restore',window=(START,END),**args)
+        with self.assertRaises(GoogleCalendarFault):
+            review.retained_operation('retain',**args)
+        self.assertEqual(len(self.calls),1)
+
+    def test_owned_calendar_retention_delete_works_after_disconnect_on_exact_date(self):
+        from tempfile import TemporaryDirectory
+        from imperium.broker import Broker, database
+
+        self.channel.close()
+        self.server.close()
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        broker = Broker(directory.name)
+        left,right=socket.socketpair()
+        self.server=CanvasAuthControlService(left,'d'*32,None,broker=broker,calendar_client_id=CLIENT,
+                                          _calendar_factory=lambda _client:self.auth)
+        self.channel=CanvasAuthControlClient(right,'d'*32,None,gmail_only=True)
+        self.addCleanup(self.server.close)
+        self.addCleanup(self.channel.close)
+        generation=self.consent()
+        del self.payload['nextPageToken']
+        args=dict(generation=generation,human_confirmed=True)
+        window=dict(start=START,end=END)
+        self.channel.request('calendar-change-begin',**args,**window)
+        retain=self.channel.request('calendar-change-retain',**args)
+        self.assertEqual(set(retain),{'profile','generation','status','expires'})
+        self.assertEqual(retain['status'],'retained')
+        self.channel.request('calendar-change-clear',**args)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-change-refresh',**args)
+        restored=self.channel.request('calendar-change-restore',**args,**window)
+        self.assertEqual((restored['status'],restored['start'],restored['end']),('restored',START,END))
+        self.assertEqual(len(self.calls),1)
+        status=self.channel.request('calendar-disconnect',**args)
+        current=dict(args,generation=status['generation'])
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-change-restore',**current,**window)
+        self.google.identity['sub'] = 'another-verified-subject'
+        replacement = dict(args, generation=self.consent())
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-change-restore',**replacement,**window)
+        status = self.channel.request('calendar-disconnect',**replacement)
+        current = dict(args,generation=status['generation'])
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-change-delete-retained',**current,
+                                 start='2030-03-11T06:00:00Z',end='2030-03-12T06:00:00Z')
+        self.assertTrue(self.channel.request('calendar-change-delete-retained',**current,**window)['existed'])
+        self.assertEqual(len(self.calls),1)
+        with database(broker.task_path) as db:
+            self.assertIsNone(db.execute("SELECT value FROM meta WHERE key='calendar_retained_review'").fetchone())
+
     def test_busy_review_keeps_exact_eligible_intervals_and_checks_receipt(self):
         def event(id, start, end, **fields):
             return dict(id=id, start={'dateTime':start}, end={'dateTime':end}, **fields)

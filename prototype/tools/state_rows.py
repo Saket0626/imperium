@@ -8,7 +8,7 @@ identity and excluding custom functions/collations/extensions remain caller jobs
 """
 import uuid
 
-from imperium.broker import parse_tracked_goals
+from imperium.broker import parse_retained_calendar_reviews, parse_tracked_goals
 from imperium.runtime import RuntimeFault
 from tools.state_schema import require_schema
 
@@ -74,7 +74,7 @@ def require_row_shape(db, expected_schema_sha256, kind):
                 raise ValueError()
             counts[table] = count
         required = {'epoch', 'recovery_required'} if kind == 'tasks' else {'epoch'}
-        optional = {'chat_appearance', 'tracked_goals', 'canvas_assignment_reminders'} if kind == 'tasks' else set()
+        optional = {'chat_appearance', 'tracked_goals', 'canvas_assignment_reminders', 'calendar_retained_review'} if kind == 'tasks' else set()
         # Bound the metadata read before materialization.
         if not len(required) <= counts.get('meta', 0) <= len(required | optional):
             raise ValueError()
@@ -92,6 +92,10 @@ def require_row_shape(db, expected_schema_sha256, kind):
         if 'canvas_assignment_reminders' in meta:
             from imperium.canvas_account_sources import parse_canvas_assignment_reminders
             parse_canvas_assignment_reminders(meta['canvas_assignment_reminders'])
+        if 'calendar_retained_review' in meta:
+            reviews = parse_retained_calendar_reviews(meta['calendar_retained_review'])
+            if any(review['epoch'] != meta['epoch'] for review in reviews.values()):
+                raise ValueError()
         return dict(profile='imperium-bounded-scalar-row-shape-v1', kind=kind,
                     counts=counts, stored_bytes=total, semantic_rows_validated=False,
                     consent_renewed=False)

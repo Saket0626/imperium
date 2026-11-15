@@ -4298,8 +4298,10 @@ function calendarChangeIntent(text) {
   const command = text.trim().replace(/[.!?]$/, "").toLowerCase();
   const begin = /^review (?:(workspace|standalone) )?calendar changes on (\d{4}-\d{2}-\d{2}|today|tomorrow)$/.exec(command);
   if (begin) return {action:"begin", connector:begin[1], date:begin[2]};
-  const control = /^(compare|pause|resume|clear) (?:(?:my|the) )?(?:(workspace|standalone) )?calendar change review$/.exec(command);
-  if (control) return {action:control[1] === "compare" ? "refresh" : control[1], connector:control[2]};
+  const retained = /^(resume|delete) retained (?:(workspace|standalone) )?calendar review on (\d{4}-\d{2}-\d{2}|today|tomorrow|yesterday)$/.exec(command);
+  if (retained) return {action:retained[1] === "resume" ? "restore" : "delete-retained", connector:retained[2], date:retained[3]};
+  const control = /^(compare|pause|resume|clear|keep) (?:(?:my|the) )?(?:(workspace|standalone) )?calendar change review$/.exec(command);
+  if (control) return {action:control[1] === "compare" ? "refresh" : control[1] === "keep" ? "retain" : control[1], connector:control[2]};
   return null;
 }
 
@@ -4313,7 +4315,9 @@ async function reviewCalendarChanges(intent) {
     return;
   }
   const action = intent.action;
-  const day = intent.date && resolveGoogleCalendarDay(intent.date);
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const day = intent.date && (intent.date === "yesterday" ?
+    reviewedDeadlineDay("yesterday", zone) : resolveGoogleCalendarDay(intent.date));
   if (intent.date && !day) {
     addNote("Choose a valid date for the temporary Calendar review.");
     return;
@@ -4330,14 +4334,21 @@ async function reviewCalendarChanges(intent) {
     if (packet?.phase === "invalid-day") { addNote("Choose a Calendar date from today through the next six days."); return; }
     const phase = packet?.status;
     const expected = {begin:["reviewed","incomplete"],refresh:["compared","incomplete"],
-      pause:["paused"],resume:["resumed"],clear:["cleared"]}[action];
+      pause:["paused"],resume:["resumed"],clear:["cleared"],retain:["retained"],
+      restore:["restored"],"delete-retained":["deleted-retained"]}[action];
     const counts = phase === "reviewed" ? ["count"] : phase === "compared" ? ["added","removed","changed"] : [];
+    const retainedFields = phase === "retained" || phase === "restored" ? ["expires"] :
+      phase === "deleted-retained" ? ["existed"] : [];
+    const expiry = new Date(packet?.expires * 1000);
     if (!expected?.includes(phase) ||
-        !localPlanKeys(packet, ["profile","status","requested_day","day_zone","account_label",...counts]) ||
+        !localPlanKeys(packet, ["profile","status","requested_day","day_zone","account_label",...counts,...retainedFields]) ||
         packet.profile !== "calendar-change-review-v1" ||
         !validReviewedDateChoice(packet.requested_day, packet.day_zone) ||
         (day && day !== packet.requested_day) ||
-        !validWorkspaceAccount(packet.account_label) ||
+        (phase === "deleted-retained" ? packet.account_label !== "This local profile" : !validWorkspaceAccount(packet.account_label)) ||
+        ((phase === "retained" || phase === "restored") &&
+          (!Number.isSafeInteger(packet.expires) || packet.expires <= 0 || !Number.isFinite(expiry.getTime()))) ||
+        (phase === "deleted-retained" && typeof packet.existed !== "boolean") ||
         counts.some(key => !Number.isInteger(packet[key]) || packet[key] < 0 || packet[key] > 50) ||
         (phase === "compared" && Math.max(packet.added, packet.removed) + packet.changed > 50)) {
       addNote("The Calendar change review is unavailable. Check the connected account or start a new date review.");
@@ -4350,6 +4361,10 @@ async function reviewCalendarChanges(intent) {
       paused:"The Calendar change review is paused.",
       resumed:"The Calendar change review is ready for another approved comparison.",
       cleared:"The temporary Calendar baseline was cleared.",
+      retained:"Calendar fingerprints saved on this Mac. They can be resumed until " + expiry.toLocaleString() + ".",
+      restored:"The retained baseline is ready for another approved Calendar read.",
+      "deleted-retained":packet.existed ? "The retained Calendar baseline was removed from active local state." :
+        "There was no retained baseline for this Calendar date.",
     };
     addEntry("chat-assistant", "Calendar change review", message[phase],
       packet.account_label + (workspace ? " · Workspace primary calendar · " : " · Standalone primary calendar · ") + packet.requested_day + " in " + packet.day_zone);

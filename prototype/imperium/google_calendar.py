@@ -5,15 +5,18 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import re
+import sqlite3
 import threading
 import time
 import unicodedata
 from urllib.parse import urlencode
 
+from .broker import (CALENDAR_RETENTION_SECONDS, Broker, Busy, Rejected, database, digest,
+                     parse_retained_calendar_reviews)
 from .planning_time import _zone, parse_date, resolve_local
 
 
-from .gmail_authorization import (EMAIL_SCOPE, GoogleWorkspaceAuthorization, _GoogleDesktopAuthorization, _GoogleHttpUnauthorized,
+from .gmail_authorization import (EMAIL_SCOPE, ISSUER, GoogleWorkspaceAuthorization, _GoogleDesktopAuthorization, _GoogleHttpUnauthorized,
                                   _GoogleLoopback, _json_request)
 
 
@@ -192,6 +195,72 @@ def _read_primary(authorization, start, end, *, generation, subject, admitted, b
         raise GoogleCalendarFault('google-calendar-read-unavailable') from None
 
 
+_RETAINED_CALENDAR_REVIEW = 'calendar_retained_review'
+_REVIEW_FINGERPRINT = re.compile(r'[a-f0-9]{64}')
+
+
+class CalendarRetentionStore:
+    """One retained fingerprint baseline per connector in the owned broker."""
+
+    def __init__(self, broker):
+        if not isinstance(broker, Broker):
+            raise TypeError('owned broker required')
+        self._broker = broker
+
+    def _apply(self, purpose, binding, operation, eligible, candidate=None):
+        try:
+            if purpose not in ('calendar', 'workspace'):
+                raise ValueError()
+            if operation != 'delete' and (type(binding) is not str or not _REVIEW_FINGERPRINT.fullmatch(binding)):
+                raise ValueError()
+            with self._broker.ownership(), database(self._broker.task_path) as db:
+                self._broker._require_current(db)
+                if not eligible():
+                    raise ValueError()
+                epoch = db.execute("SELECT value FROM meta WHERE key='epoch'").fetchone()[0]
+                row = db.execute("SELECT value FROM meta WHERE key=?", (_RETAINED_CALENDAR_REVIEW,)).fetchone()
+                rows = parse_retained_calendar_reviews(row[0]) if row else {}
+                now = int(self._broker.clock())
+                if any(entry['epoch'] != epoch or entry['created'] > now for entry in rows.values()):
+                    raise ValueError()
+                current = {key: entry for key, entry in rows.items() if now < entry['expires']}
+                entry = current.get(purpose)
+                if operation != 'delete' and entry is not None and entry['binding'] != binding:
+                    raise ValueError()
+                if operation == 'retain':
+                    entry = dict(candidate, epoch=epoch, binding=binding, created=now,
+                                 expires=now + CALENDAR_RETENTION_SECONDS)
+                    current[purpose] = entry
+                else:
+                    if entry is not None and (entry['start'],entry['end']) != candidate:
+                        raise ValueError()
+                    if operation == 'delete':
+                        current.pop(purpose, None)
+                if current != rows:
+                    raw = json.dumps(current, separators=(',', ':'), sort_keys=True)
+                    parse_retained_calendar_reviews(raw)
+                    if current:
+                        db.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (_RETAINED_CALENDAR_REVIEW, raw))
+                    else:
+                        db.execute("DELETE FROM meta WHERE key=?", (_RETAINED_CALENDAR_REVIEW,))
+                if not eligible():
+                    raise ValueError()
+                return entry, now
+        except (OSError, ValueError, TypeError, Rejected, Busy, sqlite3.Error, OverflowError):
+            raise GoogleCalendarFault('calendar-retention-unavailable') from None
+
+    def retain(self, purpose, binding, window, occurrences, eligible):
+        entry, _ = self._apply(purpose, binding, 'retain', eligible, dict(start=window[0], end=window[1],
+            occurrences={key.hex(): item.hex() for key, item in occurrences.items()}))
+        return entry['expires']
+
+    def restore(self, purpose, binding, window, eligible):
+        return self._apply(purpose, binding, 'restore', eligible, window)
+
+    def delete(self, purpose, window, eligible):
+        return self._apply(purpose, None, 'delete', eligible, window)[0] is not None
+
+
 @dataclass(frozen=True)
 class _CalendarChangeBaseline:
     generation: int
@@ -209,7 +278,7 @@ class CalendarChangeReview:
     The result contains counts and no reusable source rows.
     """
 
-    def __init__(self, authorization, *, clock=time.monotonic):
+    def __init__(self, authorization, *, retention=None, clock=time.monotonic):
         if isinstance(authorization, GoogleCalendarAuthorization):
             self._workspace = False
         elif isinstance(authorization, GoogleWorkspaceAuthorization) and 'calendar-read' in authorization.requested_purposes:
@@ -217,12 +286,67 @@ class CalendarChangeReview:
         else:
             raise TypeError('calendar authorization required')
         self._authorization = authorization
+        self._retention = retention
         self._clock = clock
         self._lock = threading.Lock()
         self._baseline = None
         self._expiry_timer = None
         self._paused = False
         self._operation = None
+
+    def retained_operation(self, operation, *, confirmed, expected_generation, window=None):
+        if (self._retention is None or confirmed is not True or
+                (operation in ('restore','delete-retained') and (type(window) is not tuple or len(window) != 2))):
+            raise GoogleCalendarFault('calendar-retention-unavailable')
+        with self._lock, self._authorization._lock:
+            status = self._authorization._status()
+            if (self._operation is not None or type(expected_generation) is not int
+                    or status['generation'] != expected_generation):
+                raise GoogleCalendarFault('calendar-retention-unavailable')
+            connector = 'workspace' if self._workspace else 'calendar'
+
+            def eligible():
+                return self._authorization._status() == status
+
+            if operation == 'delete-retained':
+                _window(*window)
+                deleted = self._retention.delete(connector, window, eligible)
+                if self._baseline is not None and self._baseline.window == window:
+                    self._drop_baseline()
+                    self._paused = False
+                return {'status': 'deleted-retained', 'existed': deleted}
+            if not self.connected(status):
+                raise GoogleCalendarFault('calendar-retention-unavailable')
+            binding = digest([ISSUER, connector, self._authorization._client_id,
+                              status['subject'], status['email'], OWNED_EVENT_SCOPE])
+
+            if operation == 'retain':
+                if self._paused or not self._baseline_current(status):
+                    raise GoogleCalendarFault('calendar-retention-unavailable')
+                baseline = self._baseline
+                expires = self._retention.retain(connector, binding, baseline.window, baseline.occurrences, eligible)
+                return {'status': 'retained', 'expires': expires}
+            if operation == 'restore':
+                _window(*window)
+                stored, now = self._retention.restore(connector, binding, window, eligible)
+                if stored is None:
+                    raise GoogleCalendarFault('calendar-retention-unavailable')
+                self._drop_baseline()
+                self._paused = False
+                expires = self._clock() + min(300, stored['expires'] - now)
+                occurrences = {bytes.fromhex(key): bytes.fromhex(item) for key, item in stored['occurrences'].items()}
+                self._install_baseline(status['generation'], status['subject'], (stored['start'], stored['end']),
+                                       expires, occurrences)
+                return {'status': 'restored', 'start': stored['start'], 'end': stored['end'],
+                        'expires': stored['expires']}
+            raise GoogleCalendarFault('calendar-retention-unavailable')
+
+    def _install_baseline(self, generation, subject, window, expires, occurrences):
+        self._baseline = _CalendarChangeBaseline(generation, subject, window, expires, occurrences)
+        timer = threading.Timer(max(0, expires - self._clock()), lambda: self._expire(timer))
+        timer.daemon = True
+        self._expiry_timer = timer
+        timer.start()
 
     def clear(self):
         with self._lock:
@@ -320,13 +444,10 @@ class CalendarChangeReview:
                     payload = dict(candidate, timing=timing)
                     del payload['event_id']
                     fingerprints[key] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).digest()
-                self._baseline = _CalendarChangeBaseline(generation, subject, window, expires, fingerprints)
                 if previous is None:
-                    timer = threading.Timer(max(0, expires - self._clock()), lambda: self._expire(timer))
-                    timer.daemon = True
-                    self._expiry_timer = timer
-                    timer.start()
+                    self._install_baseline(generation, subject, window, expires, fingerprints)
                     return {'status': 'reviewed', 'count': len(fingerprints)}
+                self._baseline = _CalendarChangeBaseline(generation, subject, window, expires, fingerprints)
                 before = previous.occurrences
                 return {'status': 'compared', 'added': len(fingerprints.keys() - before.keys()),
                         'removed': len(before.keys() - fingerprints.keys()),
