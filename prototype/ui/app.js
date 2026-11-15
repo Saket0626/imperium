@@ -10763,7 +10763,7 @@ async function sendChat(event) {
   if (candidatesRequest && !activeAttachment) { addNote("Select a saved text or attach one first, then ask me to find obligations in this text."); return; }
   const overnightRequest = /^(?:hey vance[, ]+)?(?:can you tell me )?what happened overnight[.!?]*$/i.test(text.trim());
   const briefingRequest = overnightRequest || dailyBriefingIntent(text);
-  const followupRequest = /^(?:show|review) (?:my )?(?:(due|upcoming) )?(?:local )?follow[ -]up reminders[.!?]?$/i.exec(text.trim());
+  const followupRequest = followupReminderScope(text);
   const nextReviewedStep = /^(?:what(?:'s|’s| is) next in my (?:reviewed )?plan|show my next reviewed step)[.!?]?$/i.test(text.trim());
   const beforeCommitmentRequest = /^what (?:can|could|should) i work on before my next (?:reviewed meeting|fixed commitment)[.!?]?$/i.test(text.trim());
   const nextCommitmentRequest = beforeCommitmentRequest || /^(?:what(?:'s|’s| is) my next (?:reviewed meeting|fixed commitment)|show my next (?:reviewed meeting|fixed commitment))[.!?]?$/i.test(text.trim());
@@ -10844,7 +10844,7 @@ async function sendChat(event) {
       const plan = await request(query);
       if (!current()) return;
       if (followupRequest) {
-        showFollowupReview(plan,current,ticket,followupRequest[1]?.toLowerCase() ?? "all");
+        showFollowupReview(plan,current,ticket,followupRequest);
         return;
       }
       if (fixedConflictsRequest && plan?.status === "rejected" && plan.reason === "agent-context-too-large") {
@@ -13720,6 +13720,15 @@ function refreshBriefingAfterReviewChange(change) {
     "After a planning input was " + change, "The planning input was " + change + ". The local briefing could not be refreshed.");
 }
 
+function followupReminderScope(text) {
+  const request = text.trim();
+  const list = /^(?:show|review) (?:my )?(?:(due|upcoming) )?(?:local )?follow[ -]up reminders[.!?]?$/i.exec(request);
+  if (list) return list[1]?.toLowerCase() ?? "all";
+  const question = /^(?:what|which) (?:local )?follow[ -]ups are (due|coming up|upcoming)[.!?]?$/i.exec(request);
+  if (!question) return null;
+  return question[1].toLowerCase() === "due" ? "due" : "upcoming";
+}
+
 function followupReminderKey(row) {
   const reminder = row.followup_reminder;
   if (!reminder || row.response_resolution || row.human.role !== "response-awaited" ||
@@ -13779,15 +13788,61 @@ function showFollowupReview(plan,current,ticket,scope) {
   item.append(list);
 }
 
+function retireFollowupNotice(id) {
+  const existing = shownFollowUps.get(id);
+  shownFollowUps.delete(id);
+  existing?.retire?.();
+}
+
 function offerDueFollowupNotices(plan,current,ticket) {
+  const pending = [];
   for (const {row,day,zone,binding,due} of reviewedFollowups(plan) ?? []) {
     if (!due) continue;
     const key = JSON.stringify([binding,reviewedSourceDigest(row.citation),row.citation.grant_generation]);
     if (shownFollowUps.get(row.id)?.key === key) continue;
-    const noticeBinding = {key,dismissed:false};
+    retireFollowupNotice(row.id);
+    const noticeBinding = {key,day,zone,dismissed:false};
     shownFollowUps.set(row.id,noticeBinding);
+    pending.push({row,day,zone,binding,noticeBinding});
+  }
+  if (pending.length > 3) {
+    const generation = accountSetupGeneration;
+    const active = () => pending.filter(({row,noticeBinding}) =>
+      !noticeBinding.dismissed && shownFollowUps.get(row.id) === noticeBinding).length;
+    const open = () => ticket === chatTicket && generation === accountSetupGeneration && current() && active() > 0;
+    const countText = count => count === 1 ? "1 reviewed follow-up is due." : count+" reviewed follow-ups are due.";
+    const notice = addEntry("chat-assistant","Follow-up reminders",countText(pending.length),
+      "Current reviewed local sources only · No inbox check");
+    const summary = notice.children[1];
+    const retire = () => {
+      const count = active();
+      if (count) summary.textContent = countText(count);
+      else notice.remove();
+    };
+    for (const {noticeBinding} of pending) noticeBinding.retire = retire;
+    const review = document.createElement("button");
+    review.type = "button";
+    review.textContent = "Review due follow-ups";
+    localSourceAction(review,async () => {
+      chatBusy = true;
+      updateCompanionControls();
+      try {
+        const fresh = await request({cmd:"local-day-briefing"});
+        if (open()) showFollowupReview(fresh,open,ticket,"due");
+      } finally {
+        if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
+      }
+    },open);
+    notice.append(review);
+    offerChatNoticeDismissal(notice,"Dismiss follow-up notice",ticket,() => {
+      for (const {noticeBinding} of pending) noticeBinding.dismissed = true;
+    });
+    return;
+  }
+  for (const {row,day,zone,binding,noticeBinding} of pending) {
     const notice = addEntry("chat-assistant", "Follow-up reminder", row.human.title,
       "Due "+day+" · "+zone+" · Based on your local review. No inbox check.");
+    noticeBinding.retire = () => notice.remove();
     offerExactPlanningItem(notice,expectedFollowupReview(row,binding),() => current() && !noticeBinding.dismissed &&
       shownFollowUps.get(row.id) === noticeBinding,ticket,"Review this follow-up");
     offerChatNoticeDismissal(notice,"Dismiss follow-up notice",ticket,() => { noticeBinding.dismissed = true; });
@@ -17016,7 +17071,7 @@ function offerReviewedResponseResolution(item,row,current) {
         status.textContent=resolved ? "Marked resolved in local planning. A fresh replies and requests view will omit this item." : unconfirmed;
         if (resolved) {
           responseResolved = true;
-          shownFollowUps.delete(row.id);
+          retireFollowupNotice(row.id);
           activePlanningReviewQueue=null;
           refreshBriefingAfterReviewChange("updated");
         }
@@ -17068,7 +17123,9 @@ function offerReviewedResponseResolution(item,row,current) {
         reminderStatus.textContent = uncertain;
         return;
       }
-      if (!fields.day) shownFollowUps.delete(row.id);
+      const previousNotice = shownFollowUps.get(row.id);
+      if (previousNotice && (previousNotice.day !== fields.day || previousNotice.zone !== fields.zone))
+        retireFollowupNotice(row.id);
       showReminder(fields.day ? fields : null);
     } catch {
       if (canEdit()) reminderStatus.textContent = uncertain;
@@ -17139,7 +17196,7 @@ function offerPlanningInputRemoval(item, row, current) {
         status.textContent = removed ? "Removed from future plans."+
           (briefingRefresh?.enabled ? "" : " Ask for a fresh proposal to see the change.") : uncertain;
         if (removed) {
-          shownFollowUps.delete(row.id);
+          retireFollowupNotice(row.id);
           refreshBriefingAfterReviewChange("removed");
         }
       } catch {

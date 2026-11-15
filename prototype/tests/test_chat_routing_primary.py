@@ -8738,11 +8738,11 @@ class RoutingBoundaryTests(unittest.TestCase):
  const button=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
  await button(notice,"Dismiss follow-up notice").listeners.click();
  assert.equal(notices().length,0);
- p.get("chat-text").value="Show my due follow-up reminders";
+ p.get("chat-text").value="What follow-ups are due?";
  await p.run("sendChat({preventDefault(){}})");
  const list=chat.children.find(n=>n.textContent.startsWith("Due local follow-ups"));
  assert.ok(list);
- p.get("chat-text").value="Show my upcoming follow-up reminders";
+ p.get("chat-text").value="Which follow-ups are coming up?";
  await p.run("sendChat({preventDefault(){}})");
  const upcoming=chat.children.find(n=>n.textContent.startsWith("Upcoming local follow-ups"));
  assert.ok(upcoming);
@@ -8779,6 +8779,88 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row["commands"], ["model-status", "local-day-briefing", "local-day-briefing",
                                           "local-day-briefing", "local-day-briefing", "local-day-briefing", "local-day-briefing",
                                           "review-read", "review-followup-remove", "review-read"])
+        self.assertFalse(fixture.predictor.requests)
+        self.assertFalse(broker.effects())
+
+    def test_burst_of_due_followups_uses_one_notice_and_a_fresh_local_list(self):
+        from datetime import datetime, timezone
+        from evidence.run_reviewed_next_step_http import admit
+        from tests.test_local_work_exclusion_peer import HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 14, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+        due_ids = []
+        for number in range(1, 6):
+            review = admit(broker, f"followup-{number}", title=f"Synthetic due {number}", role="response-awaited",
+                           time_form="unresolved", start=None, end=None, earliest=None,
+                           deadline=None, minutes=None, work_key=None)
+            due_ids.append(review)
+            status, response = fixture.post({"cmd": "review-read", "ids": [review]})
+            self.assertEqual(status, 200)
+            item, = response["rows"]
+            status, _ = fixture.post(dict(cmd="review-followup-set", id=review,
+                day="2031-07-14" if number <= 4 else "2031-07-16", zone="UTC", human_confirmed=True,
+                source_sha256=item["citation"]["sha256"], generation=item["citation"]["grant_generation"],
+                store_epoch=item["response_store_epoch"]))
+            self.assertEqual(status, 200)
+        payload = dict(removed=due_ids[3], token=fixture.server.token, origin=f"http://127.0.0.1:{fixture.server.bound_port}")
+        result = self.run_script("const f="+json.dumps(payload)+";"+r"""
+ const assert=require("node:assert/strict"),p=await boot(),chat=p.get("chat-transcript");
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ p.run('Date=class extends Date {constructor(...args){super(...(args.length?args:["2031-07-15T14:00:00Z"]));}}');
+ const post=async q=>{
+   const response=await fetch(f.origin+"/api",{method:"POST",body:JSON.stringify(q),headers:{
+     "Content-Type":"application/json","Origin":f.origin,"Sec-Fetch-Site":"same-origin","X-Imperium-Session":f.token}});
+   if(!response.ok)throw Error("HTTP "+response.status);
+   return response.json();
+ };
+ p.handlers["local-day-briefing"]=post;
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ const notices=()=>chat.children.filter(n=>n.textContent.startsWith("Follow-up reminder"));
+ const button=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+ await say("Show my daily briefing");
+ assert.equal(notices().length,1);
+ const [digest]=notices();
+ assert.match(digest.textContent,/4 reviewed follow-ups are due/);
+ assert.doesNotMatch(digest.textContent,/Synthetic due/);
+ await say("Show my daily briefing");
+ assert.equal(notices().length,1);
+ p.handlers["review-read"]=p.handlers["review-followup-remove"]=post;
+ await button(digest,"Review due follow-ups").listeners.click();
+ const prior=chat.children.find(n=>n.textContent.startsWith("Due local follow-ups"));
+ await button(prior,"Review Synthetic due 4").listeners.click();
+ assert.deepEqual(Array.from(p.calls.at(-1).ids),[f.removed]);
+ await button(chat,"Remove follow-up reminder").listeners.click();
+ assert.match(digest.textContent,/3 reviewed follow-ups are due/);
+ prior.remove();
+ await button(digest,"Review due follow-ups").listeners.click();
+ const fresh=chat.children.find(n=>n.textContent.startsWith("Due local follow-ups"));
+ for(const number of [1,2,3])assert.ok(button(fresh,"Review Synthetic due "+number));
+ for(const number of [4,5])assert.ok(!button(fresh,"Review Synthetic due "+number));
+ fresh.remove();
+ const opened=deferred(),release=deferred();
+ p.handlers["local-day-briefing"]=async q=>{const result=await post(q);opened.resolve();await release.promise;return result;};
+ const request=button(digest,"Review due follow-ups").listeners.click();
+ await opened.promise;
+ await button(digest,"Dismiss follow-up notice").listeners.click();
+ release.resolve();
+ await request;
+ assert.equal(notices().length,0);
+ assert.ok(!chat.children.some(n=>n.textContent.startsWith("Due local follow-ups")));
+ p.handlers["local-day-briefing"]=post;
+ await say("Show my daily briefing");
+ assert.equal(notices().length,0);
+ await say("Show my due follow-up reminders");
+ const list=chat.children.find(n=>n.textContent.startsWith("Due local follow-ups"));
+ for(const number of [1,2,3])assert.ok(button(list,"Review Synthetic due "+number));
+ for(const number of [4,5])assert.ok(!button(list,"Review Synthetic due "+number));
+ process.stdout.write(JSON.stringify(p.calls.map(q=>q.cmd)));
+""")
+        self.assertEqual(result, ["model-status"] + ["local-day-briefing"] * 3 +
+                         ["review-read", "review-followup-remove"] + ["local-day-briefing"] * 4)
         self.assertFalse(fixture.predictor.requests)
         self.assertFalse(broker.effects())
 
