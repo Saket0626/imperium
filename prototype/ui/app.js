@@ -2104,6 +2104,7 @@ function retireWorkspacePreviewResume(purpose = null) {
 }
 
 function showAccountSetup() {
+  gmailPreviewResume = null;
   retireProfessorSetupReturn();
   retireCalendarAvailabilityChoice();
   retireSavedCalendarReviews();
@@ -2331,15 +2332,14 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
         workspaceInboxReview = inboxReview;
         expireWorkspaceInboxReview(inboxReview);
       }
+      const currentRead = () => current() && workspacePreviewReviews.get(purpose) === review &&
+        (!inboxReview || workspaceInboxReview === inboxReview);
       const review = {button:preview, entry, account:binding.workspace_account,
-        generation:binding.workspace_generation};
+        generation:binding.workspace_generation, current:currentRead};
       workspacePreviewReviews.set(purpose, review);
       preview.addEventListener("click", async () => {
-        if (!current() || chatBusy || preview.disabled || workspacePreviewReviews.get(purpose) !== review ||
-            (inboxReview && workspaceInboxReview !== inboxReview)) return;
+        if (!currentRead() || chatBusy || preview.disabled) return;
         preview.disabled = true;
-        const currentRead = () => current() && workspacePreviewReviews.get(purpose) === review &&
-          (!inboxReview || workspaceInboxReview === inboxReview);
         if (inboxReview) {
           clearTimeout(inboxReview.timer);
           inboxReview.pending = true;
@@ -3354,6 +3354,7 @@ async function startModel() {
 }
 
 async function stopModel() {
+  gmailPreviewResume = null;
   retireProfessorSetupReturn();
   cancelCanvasAssignment();
   clearBrowserSelectionView();
@@ -3745,7 +3746,9 @@ let workspaceInboxReview = null;
 
 function expireWorkspaceInboxReview(review) {
   review.timer = setTimeout(() => {
-    if (workspaceInboxReview === review) retireWorkspaceInboxReview();
+    if (workspaceInboxReview !== review) return;
+    retireWorkspaceInboxReview();
+    if (pendingReviewPanel.open) renderPendingChatReviewPanel();
   }, 5 * 60 * 1000);
 }
 
@@ -3815,6 +3818,7 @@ function gmailInboxReadIntent(text) {
 }
 
 let gmailInboxRevision = 0;
+let gmailPreviewResume = null;
 
 function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, status = null, workspaceReview = null) {
   if (!validGmailHeaderPreview(result, labelRead)) return null;
@@ -3885,6 +3889,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
   const {label:resumeLabel, action:resumeAction, filter} = continuation;
   const bridge = canvasAssignmentBridge();
   if (!bridge || !canSetUpGmailInbox || chatBusy || !isOpen()) return;
+  gmailPreviewResume = null;
   retireGmailHeaderPreview();
   const ticket = chatTicket;
   const setupGeneration = accountSetupGeneration;
@@ -3963,6 +3968,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
           return gmailInboxFromChat(nextAction, null, resumeLabel, isOpen, {filter});
         });
         entry.append(preview);
+        gmailPreviewResume = {button:preview, current:() => viewCurrent() && revision === gmailInboxRevision};
       }
       if ((action === "connect" || (action === "status" && ownsReturn) || (reading && !status)) &&
           result.profile === "inbox-connection-status-v1" &&
@@ -11962,6 +11968,7 @@ function attachTextReply(entry, inbound, ticket, nativeReply = null, {initialBod
 }
 
 async function clearChat() {
+  gmailPreviewResume = null;
   retireProfessorSetupReturn();
   retireCalendarAvailabilityChoice();
   retireSavedCalendarReviews();
@@ -13424,6 +13431,11 @@ function pendingChatReviewSteps() {
     add("Finish the planning review in chat. Review its details before you confirm.");
   if (activeCalendarExclusion?.ticket === chatTicket && activeCalendarExclusion.hasSelection?.())
     add("Review the selected Calendar exclusion before applying it to a proposal.");
+  if (gmailPreviewResume?.current() && !gmailPreviewResume.button.disabled)
+    add("Review the requested Gmail inbox preview.", gmailPreviewResume.button, "Go to Gmail preview");
+  const workspaceInbox = workspacePreviewReviews.get("gmail-inbox");
+  if (workspaceInbox?.current() && !workspaceInbox.button.disabled)
+    add("Review the requested Gmail preview in Google Workspace.", workspaceInbox.button, "Go to Workspace Gmail preview");
   for (const [reader, pending] of pendingGoogleReaderReturns) {
     if (pending.ticket === chatTicket && pending.isOpen())
       add(pending.manualOnly ? "Check " + reader + " status again to continue the requested review." :

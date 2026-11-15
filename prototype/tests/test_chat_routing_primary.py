@@ -8427,6 +8427,92 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual("Matching Gmail headers" in row["text"], mode in ("current", "manual", "direct"))
                 self.assertEqual("without applying this filter" in row["text"], mode == "different")
 
+    def test_gmail_preview_pending_review_only_jumps_to_a_current_explicit_choice(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ El.prototype.isConnected=true;
+ El.prototype.focus=function(){this.focused=true;};
+ for(const mode of ["current","cleared","setup","replaced"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     const status={profile:"inbox-connection-status-v1",message:"Synthetic inbox status"};
+     if(q.inbox_action==="connect")return {...status,phase:"awaiting-consent"};
+     if(q.inbox_action==="status")return {...status,phase:"connected"};
+     return {...status,phase:"disconnected"};
+   }}}},"gmail-inbox");
+   p.get("account-setup").hidden=true;
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const btn=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Find in my Gmail label “Course work”: Exam");
+   await btn(chat,"Connect Gmail inbox").listeners.click();
+   await p.run("window.onFocus()");
+   await say("Show pending chat reviews.");
+   const described=chat.textContent.includes("Review the requested Gmail inbox preview.");
+   const panel=p.get("chat-pending-reviews"),list=p.get("chat-pending-review-list");
+   panel.open=true;p.run("renderPendingChatReviewPanel()");
+   const jump=btn(list,"Go to Gmail preview"),preview=btn(chat,"Review Gmail label “Course work”");
+   if(mode==="cleared")await p.run("clearChat()");
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   if(mode==="replaced")await say("Preview Gmail label: New label");
+   const before=calls.slice();
+   jump?.listeners.click();
+   rows.push({mode,described,jump:!!jump,focus:preview.focused===true,before,calls,
+     listed:!!btn(list,"Go to Gmail preview")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertTrue(row["described"])
+                self.assertTrue(row["jump"])
+                self.assertEqual(row["focus"], row["mode"] == "current")
+                self.assertEqual(row["listed"], row["mode"] == "current")
+                self.assertEqual(row["before"], row["calls"])
+
+    def test_workspace_gmail_pending_review_retires_when_account_binding_changes(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ El.prototype.isConnected=true;
+ El.prototype.focus=function(){this.focused=true;};
+ for(const mode of ["current","changed","scope-lost","setup","expired"]){
+   const calls=[];
+   let changed=false;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",
+       email:changed&&mode==="changed"?"other@example.test":"reader@example.test",generation:changed?10:9,
+       requested_purposes:["gmail-inbox","gmail-send"],
+       granted_purposes:changed&&mode==="scope-lost"?["gmail-send"]:["gmail-inbox"]};
+     return null;
+   }}}},"google-workspace workspace-gmail-inbox workspace-gmail-send");
+   p.get("account-setup").hidden=true;
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const btn=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Preview Gmail label: School");
+   const panel=p.get("chat-pending-reviews"),list=p.get("chat-pending-review-list");
+   panel.open=true;p.run("renderPendingChatReviewPanel()");
+   const preview=btn(chat,"Review Gmail label selection"),jump=btn(list,"Go to Workspace Gmail preview");
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   if(mode==="expired")p.timers.at(-1)();
+   if(mode==="changed"||mode==="scope-lost"){changed=true;await say("Check Gmail inbox status");}
+   const before=calls.slice();
+   jump?.listeners.click();
+   rows.push({mode,jump:!!jump,focus:preview.focused===true,before,calls,
+     listed:!!btn(list,"Go to Workspace Gmail preview")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertTrue(row["jump"])
+                self.assertEqual(row["focus"], row["mode"] == "current")
+                self.assertEqual(row["listed"], row["mode"] == "current")
+                self.assertEqual(row["before"], row["calls"])
+                self.assertTrue(all(q == {"workspace_action": "status"} for q in row["calls"]))
+
     def test_named_gmail_label_survives_setup_without_automatic_preview(self):
         result = self.run_script(r"""
  const rows=[];
