@@ -165,8 +165,11 @@ async function exercise(mode) {
     course_time_zone:"America/Chicago",student_sections:["3"],teachers:[{name:"Instructor",section_id:"3",address}]};
   if(r.file_ticket) {
    if(mode==="retired")await held.promise;
-   return {profile:"canvas-pdf-contact-candidates-v1",origin,course_id:"82",...source,
-     contacts:[{address,page:2,line:7},{address:"unmatched@example.test",page:3,line:8}],
+   return {profile:"canvas-pdf-contact-candidates-v1",origin,course_id:"82",file_id:source.file_id,
+     metadata_sha256:source.metadata_sha256,content_sha256:source.content_sha256,omitted_contacts:0,
+     has_text_gaps:mode==="coverage-type"?"false":false,
+     ...(mode==="digest-array"?{content_sha256:[source.content_sha256]}:{}),
+     contacts:[{address,page:2,line:7},{address:mode==="invalid-address"?"Malformed PDF address canary":"unmatched@example.test",page:3,line:8}],
      recipient_verified:false,roster_matches:[{teacher_index:0,address,section_id:mode==="foreign-section"?"4":"3",page:2,line:7}]};
   }
   if(r.calendar_day)return {profile:"canvas-course-calendar-candidates-v1",origin,course_id:"82",day:r.calendar_day,
@@ -232,7 +235,7 @@ async function exercise(mode) {
 }
 (async()=>{
  const result={};
- for(const mode of ["typed","transcript","calendar-first","foreign-section","wrong-digest","unreviewed","retired",
+ for(const mode of ["typed","transcript","calendar-first","foreign-section","wrong-digest","digest-array","invalid-address","coverage-type","unreviewed","retired",
                      "followup","followup-clear","followup-other","course-question","course-question-clear"])
   result[mode]=await exercise(mode);
  process.stdout.write(JSON.stringify(result));
@@ -412,6 +415,9 @@ class CanvasTutoringChatTests(unittest.TestCase):
                 self.assertEqual(result['beforeReview'],2+len(expected))
                 self.assertEqual(result['requests'],discover+expected+[draft])
                 self.assertIn('Local email draft',result['text'])
+                if mode in ('digest-array','invalid-address','coverage-type'):
+                    self.assertNotIn('Syllabus PDF contact candidates', result['text'])
+                    self.assertNotIn('Malformed PDF address canary', result['text'])
                 citation='Address also appears in syllabus file 91, page 2, line 7'
                 badge='Also listed for a Canvas teacher in your returned section 3'
                 self.assertEqual(citation in result['text'],mode in ('typed','transcript','calendar-first','course-question'))

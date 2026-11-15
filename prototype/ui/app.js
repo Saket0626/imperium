@@ -6041,17 +6041,20 @@ function validCanvasText(value, limit) {
   return bytes !== null && bytes <= limit;
 }
 
+function validCanvasContact(value) {
+  return typeof value === "string" && value.length <= 254 &&
+    !/[^!-~]/.test(value) && /^[^@]+@[^@]+\.[^@]+$/.test(value);
+}
+
 function validProfessorSyllabus(syllabus, origin, course) {
   const identifier = value => typeof value === "string" && value.length <= 19 && /^[1-9]/.test(value) && !/[^0-9]/.test(value);
-  const address = value => typeof value === "string" && value.length <= 254 &&
-    !/[^!-~]/.test(value) && /^[^@]+@[^@]+\.[^@]+$/.test(value);
   if (syllabus?.profile !== "canvas-discover-syllabus-v1" || syllabus.origin !== origin ||
       syllabus.course_id !== course || !validCanvasHex(syllabus.resource_sha256, 64) ||
       (syllabus.omitted_contacts !== undefined &&
         (!Number.isSafeInteger(syllabus.omitted_contacts) || syllabus.omitted_contacts < 0)) ||
       !Array.isArray(syllabus.contacts) || syllabus.contacts.length > 16 ||
       syllabus.contacts.some(row => !localPlanKeys(row, ["address", "line", "excerpt"]) ||
-        !address(row.address) || !Number.isInteger(row.line) || row.line < 1 || row.line > 16384 ||
+        !validCanvasContact(row.address) || !Number.isInteger(row.line) || row.line < 1 || row.line > 16384 ||
         (row.excerpt !== null && (!validCanvasText(row.excerpt, 256) || !row.excerpt.includes(row.address))))) return false;
   if (syllabus.teachers !== undefined || syllabus.student_sections !== undefined) {
     if (!Array.isArray(syllabus.teachers) || syllabus.teachers.length > 16 ||
@@ -6059,7 +6062,7 @@ function validProfessorSyllabus(syllabus, origin, course) {
         !syllabus.student_sections.every(identifier) ||
         syllabus.teachers.some(row => !localPlanKeys(row, ["name", "section_id", "address"]) ||
           !validCanvasText(row.name, 256) || !(row.section_id === null || identifier(row.section_id)) ||
-          !(row.address === null || address(row.address)))) return false;
+          !(row.address === null || validCanvasContact(row.address)))) return false;
   }
   if (syllabus.syllabus_unavailable !== undefined &&
       (syllabus.syllabus_unavailable !== true || syllabus.contacts.length || syllabus.omitted_contacts !== 0)) return false;
@@ -6069,6 +6072,21 @@ function validProfessorSyllabus(syllabus, origin, course) {
         new Set(syllabus.file_references).size !== syllabus.file_references.length)) return false;
   return (syllabus.draft_ticket === undefined || validCanvasHex(syllabus.draft_ticket, 32)) &&
     (syllabus.file_ticket === undefined || validCanvasHex(syllabus.file_ticket, 32));
+}
+
+function validCanvasPDFContacts(view, syllabus, file) {
+  const fields = ["profile", "origin", "course_id", "file_id", "metadata_sha256", "content_sha256",
+    "contacts", "omitted_contacts", "has_text_gaps", "recipient_verified"];
+  if (view?.roster_matches !== undefined) fields.push("roster_matches");
+  return localPlanKeys(view, fields) && view.profile === "canvas-pdf-contact-candidates-v1" &&
+    view.origin === syllabus.origin && view.course_id === syllabus.course_id && view.file_id === file &&
+    view.recipient_verified === false && validCanvasHex(view.metadata_sha256, 64) &&
+    validCanvasHex(view.content_sha256, 64) && typeof view.has_text_gaps === "boolean" &&
+    Number.isSafeInteger(view.omitted_contacts) && view.omitted_contacts >= 0 && view.omitted_contacts <= 32768 &&
+    Array.isArray(view.contacts) && view.contacts.length <= 16 &&
+    view.contacts.every(row => localPlanKeys(row, ["address", "page", "line"]) && validCanvasContact(row.address) &&
+      Number.isInteger(row.page) && row.page >= 1 && row.page <= 20 &&
+      Number.isInteger(row.line) && row.line >= 1 && row.line <= 16385);
 }
 
 function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, topic, refreshWording}) {
@@ -6130,17 +6148,11 @@ function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, to
             if (staleFiles()) { await lookup.releaseStaleLookup(); return; }
             if (!confirmed || !freshFiles()) return;
           }
-          if (syllabus.pdf_review_available === true && details?.profile === "canvas-pdf-contact-candidates-v1" &&
-              details.origin === syllabus.origin &&
-              details.course_id === syllabus.course_id && details.file_id === identity &&
-              details.recipient_verified === false && /^[a-f0-9]{64}$/.test(details.metadata_sha256) &&
-              /^[a-f0-9]{64}$/.test(details.content_sha256) && Array.isArray(details.contacts) && details.contacts.length <= 16) {
+          if (syllabus.pdf_review_available === true && validCanvasPDFContacts(details, syllabus, identity)) {
             const matches = Array.isArray(details.roster_matches) && details.roster_matches.length <= 16 ?
               details.roster_matches : [];
             const visibleMatches = [];
-            const rows = details.contacts.filter(row => row && typeof row.address === "string" &&
-              row.address.length <= 254 && Number.isInteger(row.page) && row.page >= 1 && row.page <= 20 &&
-              Number.isInteger(row.line) && row.line >= 1 && row.line <= 16385).map(row => {
+            const rows = details.contacts.map(row => {
               const matched = matches.find(match => {
                 const roster = Array.isArray(syllabus.teachers) && Number.isInteger(match?.teacher_index) ?
                   syllabus.teachers[match.teacher_index] : null;
