@@ -7613,6 +7613,93 @@ class RoutingBoundaryTests(unittest.TestCase):
                 ]
                 self.assertEqual([q for q in row["native"] if q != {"cancel": True}], expected)
 
+    def test_new_briefing_conflict_offers_exact_current_items(self):
+        from datetime import datetime, timezone
+        from uuid import uuid4
+        from imperium.reviewed_obligations import ReviewedObligations
+        from tests.test_local_work_exclusion_peer import HUMAN, HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 14, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+
+        def admit(name, title, start, end):
+            broker.grant(name, "source-fixture")
+            quote = "Reviewed synthetic commitment."
+            broker.register_source("fixture:" + name, quote.encode(), "v1", name)
+            source = broker.source_snapshot("fixture:" + name)
+            citation = dict(source_id=source.source_id, revision=source.revision, sha256=source.sha256,
+                            grant_generation=source.generation, start=0, end=len(source.content),
+                            offset_basis="utf8-bytes")
+            row = str(uuid4())
+            ReviewedObligations(broker).admit(row, citation, quote, dict(
+                HUMAN, role="fixed-event", title=title, start=start, end=end,
+                earliest=None, deadline=None, minutes=None, work_key=None))
+            return row
+
+        first = admit("initial-fixed", "Synthetic first commitment", "2031-07-15T15:00:00Z", "2031-07-15T16:00:00Z")
+        status, initial = fixture.post({"cmd": "local-day-briefing"})
+        self.assertEqual(status, 200)
+        self.assertEqual(initial["data"]["proposal"]["hard_conflicts"], [])
+        second = admit("new-fixed", "Synthetic second commitment", "2031-07-15T15:30:00Z", "2031-07-15T16:30:00Z")
+        payload = dict(first=first, second=second, initial=initial, token=fixture.server.token,
+                       origin=f"http://127.0.0.1:{fixture.server.bound_port}")
+        result = self.run_script("const fixture="+json.dumps(payload)+";"+r"""
+ const assert=require("node:assert/strict");
+ const p=await boot(),chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const post=async body=>{
+   const response=await fetch(fixture.origin+"/api",{method:"POST",body:JSON.stringify(body),headers:{
+     "Content-Type":"application/json","Origin":fixture.origin,"Sec-Fetch-Site":"same-origin",
+     "X-Imperium-Session":fixture.token}});
+   if(!response.ok)throw Error("HTTP "+response.status);
+   return response.json();
+ };
+ let reads=0,time=1700000000000;
+ p.handlers["local-day-briefing"]=q=>++reads===1?fixture.initial:post(q);
+ p.handlers["review-read"]=post;
+ const comeBack=async()=>{
+   p.run("Date.now=()=>"+time);
+   p.run("window.dispatchEvent({type:'blur'})");
+   time+=901000;p.run("Date.now=()=>"+time);
+   await p.run("window.onFocus()");
+   for(let i=0;i<150&&p.run("chatBusy");i++)await new Promise(resolve=>setTimeout(resolve,5));
+ };
+ p.get("chat-text").value="Show my daily briefing";
+ await p.run("sendChat({preventDefault(){}})");
+ const button=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+ await button(chat,"Refresh briefing when I return after 15 minutes").listeners.click();
+ await comeBack();
+ const notice=chat.children.find(n=>n.textContent.startsWith("New scheduling conflict"));
+ assert.ok(notice);
+ const format=value=>new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"shortOffset"}).format(new Date(value));
+ assert.ok(notice.textContent.includes("Overlap from "+format("2031-07-15T15:30:00Z")+" to "+
+   format("2031-07-15T16:00:00Z")));
+ const first=button(notice,"Inspect Synthetic first commitment");
+ const second=button(notice,"Inspect Synthetic second commitment");
+ assert.ok(first&&second);
+ assert.ok(!p.calls.some(q=>q.cmd==="review-read"));
+ await first.listeners.click();
+ assert.match(chat.textContent,/Reviewed planning inputs in this local store/);
+ assert.equal((await post({cmd:"review-forget",id:fixture.second})).retrieval,"excluded");
+ await second.listeners.click();
+ assert.match(chat.textContent,/This planning item is no longer available/);
+ await comeBack();
+ await first.listeners.click();
+ await second.listeners.click();
+ process.stdout.write(JSON.stringify({calls:p.calls,notices:chat.children.filter(n=>n.textContent.startsWith(
+   "New scheduling conflict")).length}));
+""")
+        self.assertEqual(result["calls"], [
+            {"cmd": "model-status"}, {"cmd": "local-day-briefing"}, {"cmd": "local-day-briefing"},
+            {"cmd": "review-read", "ids": [first]}, {"cmd": "review-read", "ids": [second]},
+            {"cmd": "local-day-briefing"},
+        ])
+        self.assertEqual(result["notices"], 1)
+        self.assertFalse(broker.effects())
+        self.assertFalse(fixture.predictor.requests)
+
     def test_manual_briefing_discards_response_after_account_setup_changes(self):
         row = self.run_script(r"""
  const p=await boot();

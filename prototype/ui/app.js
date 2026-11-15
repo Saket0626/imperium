@@ -13401,7 +13401,11 @@ function briefingScheduleConflicts(plan) {
     const end = a.end<b.end ? a.end : b.end;
     if (start>=end || end<=first || start>=last) continue;
     const key = ids.join("/")+"@"+start+"/"+end;
-    conflicts.set(key,events.map(row=>row.human.title).join(" / "));
+    conflicts.set(key,{
+      label:events.map(row=>row.human.title).join(" / "), events,
+      start:events[start === a.start ? 0 : 1].normalized.start,
+      end:events[end === a.end ? 0 : 1].normalized.end,
+    });
   }
   return conflicts;
 }
@@ -13511,10 +13515,27 @@ function refreshLocalBriefing(settings, enabled, reason, failure) {
         const added = settings.conflicts ? [...conflicts].filter(([key])=>!settings.conflicts.has(key)) : [];
         settings.conflicts = conflicts;
         if (added.length) {
-          const names = added.slice(0,3).map(([,label])=>label);
-          if (added.length>names.length) names.push((added.length-names.length)+" more overlaps in the reviewed plan.");
-          addEntry("chat-assistant", "New scheduling "+(added.length===1 ? "conflict" : "conflicts"),
-            names.join("\n"), "Overlapping fixed commitments in current reviewed inputs");
+          const shown = added.slice(0,3);
+          const clock = new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",
+            hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"shortOffset"});
+          const summaries = shown.map(([, {label,start,end}]) => label+
+            " · Overlap from "+clock.format(new Date(start))+" to "+clock.format(new Date(end)));
+          if (added.length>shown.length) summaries.push((added.length-shown.length)+" more overlaps in the reviewed plan.");
+          const notice = addEntry("chat-assistant", "New scheduling "+(added.length===1 ? "conflict" : "conflicts"),
+            summaries.join("\n"), "Overlapping fixed commitments in current reviewed inputs");
+          const controls = new Map();
+          for (const [key, {events}] of shown) {
+            for (const row of events) {
+              const item = controls.get(row.id) ?? {row, keys:[]};
+              item.keys.push(key);
+              controls.set(row.id,item);
+            }
+          }
+          for (const {row,keys} of controls.values()) {
+            const expected = {id:row.id,title:row.human.title,role:row.human.role,citation:{...row.citation}};
+            offerExactPlanningItem(notice,expected,() => current() && keys.some(key => settings.conflicts.has(key)),
+              ticket,"Inspect "+row.human.title);
+          }
         }
       }
       const reviewed = currentReviewedPlanningList(plan);
@@ -15305,12 +15326,12 @@ function offerSavedPlanningWindows(item, current) {
   item.append(button);
 }
 
-function offerExactPlanningItem(item, expected, current, ticket) {
+function offerExactPlanningItem(item, expected, current, ticket, label = "Inspect this planning item") {
   const generation = accountSetupGeneration;
   const currentView = () => generation === accountSetupGeneration && current();
   const button = document.createElement("button");
   button.type = "button";
-  button.textContent = "Inspect this planning item";
+  button.textContent = label;
   button.setAttribute("aria-label","Inspect "+expected.title);
   localSourceAction(button,()=>inspectExactPlanningItem(expected,currentView,ticket),currentView);
   item.append(button);
