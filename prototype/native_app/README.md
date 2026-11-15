@@ -389,7 +389,9 @@ before the provider preview review opens.
 When selected browser text already has an open preview, **Show pending chat
 reviews** can point to that preview. The list leaves the selection and source
 details in the original card. Choose **Use selected text** separately to
-save the reviewed selection locally.
+save the reviewed selection locally. When preview permission ends, the
+card closes its controls. Check permission again before reviewing a new
+selection.
 
 The separate Google Calendar connection can read a chosen day in the Mac's
 time zone or the original next 24 hours. The native review shows the verified
