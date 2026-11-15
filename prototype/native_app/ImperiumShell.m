@@ -1750,7 +1750,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSNumber *gmailInboxGeneration;
 @property NSString *gmailInboxEmail;
 @property NSString *gmailLabelReview, *gmailLabelName, *gmailRequestedLabel;
-@property NSString *googleCalendarAction, *googleCalendarDay;
+@property NSString *googleCalendarAction, *googleCalendarDay, *googleCalendarChangeZone;
 @property NSDictionary *googleCalendarChanges, *workspaceCalendarChanges;
 @property BOOL googleCalendarChangeWorkspace;
 @property NSString *workspaceAction;
@@ -2453,7 +2453,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.gmailLabelReview=nil;self.gmailLabelName=nil;self.gmailRequestedLabel=nil;
     self.calendarDateReview=nil;self.calendarDatePending=nil;
     self.workspaceAction=nil;self.workspaceExpectedAccount=nil;self.workspaceExpectedGeneration=nil;self.workspaceReadEmail=nil;self.workspaceCalendarDay=nil;self.workspaceCalendarWindow=nil;self.workspaceGeneration=nil;self.workspacePurposes=nil;
-    self.googleCalendarChangeWorkspace=NO;
+    self.googleCalendarChangeWorkspace=NO;self.googleCalendarChangeZone=nil;
     self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.messagesCalendarToken=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
     self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;self.messagesProfessorReadDeclined=NO;self.messagesProfessorDraftResult=nil;self.messagesProfessorDeclinedSendOrigin=nil;
@@ -3019,8 +3019,12 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         canvasPattern(body[@"day"],@"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z",10);
     NSString *calendarAction = body[@"calendar_action"];
     BOOL calendarWorkspace = boolean(body[@"calendar_change_workspace"]) && [body[@"calendar_change_workspace"] boolValue];
-    BOOL calendarChangeStart = (keys(body,@[@"calendar_action",@"day"]) ||
-        (calendarWorkspace && keys(body,@[@"calendar_action",@"day",@"calendar_change_workspace"]))) &&
+    BOOL namedChangeZone = [@[@"change-restore",@"change-delete-retained"] containsObject:calendarAction ?: @""] &&
+        canvasPattern(body[@"day_zone"],@"\\A[A-Za-z0-9_+/-]{1,80}\\z",80);
+    NSMutableArray *dayFields = [@[@"calendar_action",@"day"] mutableCopy];
+    if (calendarWorkspace) [dayFields addObject:@"calendar_change_workspace"];
+    if (namedChangeZone) [dayFields addObject:@"day_zone"];
+    BOOL calendarChangeStart = keys(body,dayFields) &&
         googleCalendarChangeUsesDay(calendarAction) &&
         canvasPattern(body[@"day"],@"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z",10);
     BOOL calendarChangeControl = (keys(body,@[@"calendar_action"]) ||
@@ -3038,6 +3042,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         self.calendarDateReview = nil;
         self.googleCalendarAction = calendarAction;
         self.googleCalendarChangeWorkspace = calendarWorkspace && (calendarChangeStart || calendarChangeControl);
+        self.googleCalendarChangeZone = calendarChangeStart && namedChangeZone ? body[@"day_zone"] : nil;
         self.googleCalendarDay = (calendarDay || calendarChangeStart) ? body[@"day"] : nil;
         self.messagesCalendarToken = calendarOrigin ? body[@"messages_calendar_token"] : nil;
         [self sendCanvas:@"context" fields:@{}];
@@ -4625,7 +4630,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if ((!connected && !remove) || !self.canvasOwner || (!usesDay && !sameOwner) || !self.window || self.window.attachedSheet) {
         [self settleIndependentAccountStatus:@"" result:@{@"phase":@"change-review-unavailable"}];return;
     }
-    NSTimeZone *zone = NSTimeZone.systemTimeZone;
+    NSTimeZone *zone = self.googleCalendarChangeZone ?
+        [NSTimeZone timeZoneWithName:self.googleCalendarChangeZone] : NSTimeZone.systemTimeZone;
+    if (!zone || (self.googleCalendarChangeZone && ![zone.name isEqual:self.googleCalendarChangeZone])) {
+        [self settleIndependentAccountStatus:@"" result:@{@"phase":@"invalid-day"}];return;
+    }
     NSDate *now = NSDate.date;
     NSDictionary *window = usesDay ? googleCalendarCivilDay(self.googleCalendarDay, zone, now) : previous[@"window"];
     if (!window && (restore || remove)) {

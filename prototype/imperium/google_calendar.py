@@ -252,7 +252,7 @@ class CalendarRetentionStore:
     def retain(self, purpose, binding, window, occurrences, eligible):
         entry, _ = self._apply(purpose, binding, 'retain', eligible, dict(start=window[0], end=window[1],
             occurrences={key.hex(): item.hex() for key, item in occurrences.items()}))
-        return entry['expires']
+        return entry
 
     def restore(self, purpose, binding, window, eligible):
         return self._apply(purpose, binding, 'restore', eligible, window)
@@ -268,6 +268,7 @@ class _CalendarChangeBaseline:
     window: tuple
     expires: float
     occurrences: dict
+    retained_digest: str = None
 
 
 class CalendarChangeReview:
@@ -294,6 +295,11 @@ class CalendarChangeReview:
         self._paused = False
         self._operation = None
 
+    def _binding(self, status):
+        connector = 'workspace' if self._workspace else 'calendar'
+        return digest([ISSUER, connector, self._authorization._client_id,
+                       status['subject'], status['email'], OWNED_EVENT_SCOPE])
+
     def retained_operation(self, operation, *, confirmed, expected_generation, window=None):
         if (self._retention is None or confirmed is not True or
                 (operation in ('restore','delete-retained') and (type(window) is not tuple or len(window) != 2))):
@@ -317,15 +323,17 @@ class CalendarChangeReview:
                 return {'status': 'deleted-retained', 'existed': deleted}
             if not self.connected(status):
                 raise GoogleCalendarFault('calendar-retention-unavailable')
-            binding = digest([ISSUER, connector, self._authorization._client_id,
-                              status['subject'], status['email'], OWNED_EVENT_SCOPE])
+            binding = self._binding(status)
 
             if operation == 'retain':
-                if self._paused or not self._baseline_current(status):
+                if self._paused or not self._baseline_current(status, eligible=eligible):
                     raise GoogleCalendarFault('calendar-retention-unavailable')
                 baseline = self._baseline
-                expires = self._retention.retain(connector, binding, baseline.window, baseline.occurrences, eligible)
-                return {'status': 'retained', 'expires': expires}
+                stored = self._retention.retain(connector, binding, baseline.window, baseline.occurrences, eligible)
+                if baseline.retained_digest is not None:
+                    self._baseline = _CalendarChangeBaseline(baseline.generation, baseline.subject, baseline.window,
+                        baseline.expires, baseline.occurrences, digest(stored))
+                return {'status': 'retained', 'expires': stored['expires']}
             if operation == 'restore':
                 _window(*window)
                 stored, now = self._retention.restore(connector, binding, window, eligible)
@@ -336,13 +344,13 @@ class CalendarChangeReview:
                 expires = self._clock() + min(300, stored['expires'] - now)
                 occurrences = {bytes.fromhex(key): bytes.fromhex(item) for key, item in stored['occurrences'].items()}
                 self._install_baseline(status['generation'], status['subject'], (stored['start'], stored['end']),
-                                       expires, occurrences)
+                                       expires, occurrences, digest(stored))
                 return {'status': 'restored', 'start': stored['start'], 'end': stored['end'],
                         'expires': stored['expires']}
             raise GoogleCalendarFault('calendar-retention-unavailable')
 
-    def _install_baseline(self, generation, subject, window, expires, occurrences):
-        self._baseline = _CalendarChangeBaseline(generation, subject, window, expires, occurrences)
+    def _install_baseline(self, generation, subject, window, expires, occurrences, retained_digest=None):
+        self._baseline = _CalendarChangeBaseline(generation, subject, window, expires, occurrences, retained_digest)
         timer = threading.Timer(max(0, expires - self._clock()), lambda: self._expire(timer))
         timer.daemon = True
         self._expiry_timer = timer
@@ -383,13 +391,24 @@ class CalendarChangeReview:
     def connected(self, status):
         return status['phase'] == 'connected' and (not self._workspace or 'calendar-read' in status['granted_purposes'])
 
-    def _baseline_current(self, status):
+    def _baseline_current(self, status, *, eligible=None):
         if self._baseline is None:
             return False
         if (self._clock() >= self._baseline.expires or not self.connected(status) or
                 (status['generation'], status['subject']) != (self._baseline.generation, self._baseline.subject)):
             self._drop_baseline()
             return False
+        baseline = self._baseline
+        if baseline.retained_digest is not None:
+            connector = 'workspace' if self._workspace else 'calendar'
+            current = eligible if eligible is not None else lambda: self._authorization.status() == status
+            try:
+                saved, _ = self._retention.restore(connector, self._binding(status), baseline.window, current)
+            except GoogleCalendarFault:
+                saved = None
+            if saved is None or digest(saved) != baseline.retained_digest:
+                self._drop_baseline()
+                return False
         return True
 
     def begin(self, start, end, *, confirmed, expected_generation=None):
@@ -422,14 +441,16 @@ class CalendarChangeReview:
             with self._lock:
                 return (not operation.is_set() and self._clock() < expires and
                         (checked_generation, checked_subject) == (generation, subject) and
-                        (first, last) == window)
+                        (first, last) == window and
+                        (previous is None or self._baseline_current(status)))
 
         try:
             result = _read_primary(self._authorization, *window, generation=generation, subject=subject,
                                    admitted=admitted)
             with self._lock:
                 if (operation.is_set() or self._clock() >= expires or
-                        self._authorization.status() != status):
+                        self._authorization.status() != status or
+                        (previous is not None and not self._baseline_current(status))):
                     raise GoogleCalendarFault('calendar-change-review-unavailable')
                 if not result['usable_complete']:
                     return {'status': 'incomplete'}
@@ -447,7 +468,7 @@ class CalendarChangeReview:
                 if previous is None:
                     self._install_baseline(generation, subject, window, expires, fingerprints)
                     return {'status': 'reviewed', 'count': len(fingerprints)}
-                self._baseline = _CalendarChangeBaseline(generation, subject, window, expires, fingerprints)
+                self._baseline = _CalendarChangeBaseline(generation, subject, window, expires, fingerprints, previous.retained_digest)
                 before = previous.occurrences
                 return {'status': 'compared', 'added': len(fingerprints.keys() - before.keys()),
                         'removed': len(before.keys() - fingerprints.keys()),

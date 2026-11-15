@@ -3851,7 +3851,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_calendar_retention_requires_separate_native_actions_and_exact_date(self):
         rows = self.run_script(r"""
  const out=[];
- for(const mode of ["exact","wrong-date","extra","canceled","inactive"]){
+ for(const mode of ["exact","wrong-date","named-zone","wrong-zone","invalid-zone","extra","canceled","inactive"]){
    const calls=[], day="2030-03-10";
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
@@ -3860,35 +3860,39 @@ class RoutingBoundaryTests(unittest.TestCase):
      return {profile:"calendar-change-review-v1",status:action==="change-retain"?"retained":
        action==="change-restore"?"restored":"deleted-retained",
        account_label:action==="change-delete-retained"?"This local profile":"reader@example.test",
-       day_zone:"America/Chicago",requested_day:mode==="wrong-date"?"2030-03-11":day,
+       day_zone:mode==="wrong-zone"?"America/New_York":"America/Chicago",requested_day:mode==="wrong-date"?"2030-03-11":day,
        ...(action==="change-delete-retained"?{existed:true}:{expires:1900000000}),
        ...(mode==="extra"?{events:[{title:"Unapproved details"}]}:{})};
    }}}},mode==="inactive"?"google-workspace workspace-gmail-inbox":
        "google-calendar google-workspace workspace-calendar-read");
    await p.get("skip-account-setup").listeners.click();
    const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
-   if(mode!=="wrong-date")await say("Keep the Workspace Calendar change review");
-   await say("Resume retained Workspace Calendar review on "+day);
-   await say("Delete retained Workspace Calendar review on "+day);
+   if(!mode.endsWith("-zone") && mode!=="wrong-date")await say("Keep the Workspace Calendar change review");
+   const zone=mode==="invalid-zone"?" in Mars/Olympus":mode.endsWith("-zone")?" in America/Chicago":"";
+   await say("Resume retained Workspace Calendar review on "+day+zone);
+   await say("Delete retained Workspace Calendar review on "+day+zone);
    out.push({mode,calls,local:p.calls.map(x=>x.cmd),text:p.get("chat-transcript").textContent});
  }
  process.stdout.write(JSON.stringify(out));
 """)
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 8)
         for row in rows:
             with self.subTest(mode=row["mode"]):
                 mode = row["mode"]
                 day = "2030-03-10"
                 calls = [{"calendar_action":"change-"+action, "day":day, "calendar_change_workspace":True}
                          for action in ("restore","delete-retained")]
-                if mode != "wrong-date":
+                if mode.endswith("-zone"):
+                    for call in calls:
+                        call["day_zone"] = "America/Chicago"
+                if mode != "wrong-date" and not mode.endswith("-zone"):
                     calls.insert(0,{"calendar_action":"change-retain","calendar_change_workspace":True})
-                self.assertEqual(row["calls"], [] if mode == "inactive" else calls)
+                self.assertEqual(row["calls"], [] if mode in ("inactive","invalid-zone") else calls)
                 self.assertEqual(row["local"], ["model-status"])
                 self.assertNotIn("Unapproved details",row["text"])
                 self.assertEqual("fingerprints saved" in row["text"], mode == "exact")
-                self.assertEqual("ready for another approved" in row["text"], mode == "exact")
-                self.assertEqual("removed from active local state" in row["text"], mode == "exact")
+                self.assertEqual("ready for another approved" in row["text"], mode in ("exact","named-zone"))
+                self.assertEqual("removed from active local state" in row["text"], mode in ("exact","named-zone"))
 
     def test_reviewed_gmail_and_calendar_briefing_does_not_start_a_new_source_read(self):
         results = self.run_script(r"""

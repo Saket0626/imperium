@@ -4295,11 +4295,13 @@ function calendarComparisonFromChat() {
 }
 
 function calendarChangeIntent(text) {
-  const command = text.trim().replace(/[.!?]$/, "").toLowerCase();
+  const raw = text.trim().replace(/[.!?]$/, "");
+  const command = raw.toLowerCase();
   const begin = /^review (?:(workspace|standalone) )?calendar changes on (\d{4}-\d{2}-\d{2}|today|tomorrow)$/.exec(command);
   if (begin) return {action:"begin", connector:begin[1], date:begin[2]};
-  const retained = /^(resume|delete) retained (?:(workspace|standalone) )?calendar review on (\d{4}-\d{2}-\d{2}|today|tomorrow|yesterday)$/.exec(command);
-  if (retained) return {action:retained[1] === "resume" ? "restore" : "delete-retained", connector:retained[2], date:retained[3]};
+  const retained = /^(resume|delete) retained (?:(workspace|standalone) )?calendar review on (\d{4}-\d{2}-\d{2}|today|tomorrow|yesterday)(?: in (.+))?$/i.exec(raw);
+  if (retained) return {action:retained[1].toLowerCase() === "resume" ? "restore" : "delete-retained",
+    connector:retained[2]?.toLowerCase(), date:retained[3].toLowerCase(), zone:retained[4]};
   const control = /^(compare|pause|resume|clear|keep) (?:(?:my|the) )?(?:(workspace|standalone) )?calendar change review$/.exec(command);
   if (control) return {action:control[1] === "compare" ? "refresh" : control[1] === "keep" ? "retain" : control[1], connector:control[2]};
   return null;
@@ -4315,9 +4317,12 @@ async function reviewCalendarChanges(intent) {
     return;
   }
   const action = intent.action;
-  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const day = intent.date && (intent.date === "yesterday" ?
-    reviewedDeadlineDay("yesterday", zone) : resolveGoogleCalendarDay(intent.date));
+  const zone = intent.zone || new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (intent.zone && !validReviewedTimeZone(intent.zone)) {
+    addNote("Choose a valid named time zone for the retained Calendar date.");
+    return;
+  }
+  const day = intent.date && reviewedDeadlineDay(intent.date, zone);
   if (intent.date && !day) {
     addNote("Choose a valid date for the temporary Calendar review.");
     return;
@@ -4328,7 +4333,7 @@ async function reviewCalendarChanges(intent) {
   updateCompanionControls();
   try {
     const packet = await bridge.postMessage({calendar_action:"change-" + action,
-      ...(day ? {day} : {}), ...(workspace ? {calendar_change_workspace:true} : {})});
+      ...(day ? {day} : {}), ...(intent.zone ? {day_zone:intent.zone} : {}), ...(workspace ? {calendar_change_workspace:true} : {})});
     if (!current()) return;
     if (packet?.phase === "preview-canceled") { addNote("Calendar change review canceled."); return; }
     if (packet?.phase === "invalid-day") { addNote("Choose a Calendar date from today through the next six days."); return; }
@@ -4344,7 +4349,7 @@ async function reviewCalendarChanges(intent) {
         !localPlanKeys(packet, ["profile","status","requested_day","day_zone","account_label",...counts,...retainedFields]) ||
         packet.profile !== "calendar-change-review-v1" ||
         !validReviewedDateChoice(packet.requested_day, packet.day_zone) ||
-        (day && day !== packet.requested_day) ||
+        (day && day !== packet.requested_day) || (intent.zone && packet.day_zone !== intent.zone) ||
         (phase === "deleted-retained" ? packet.account_label !== "This local profile" : !validWorkspaceAccount(packet.account_label)) ||
         ((phase === "retained" || phase === "restored") &&
           (!Number.isSafeInteger(packet.expires) || packet.expires <= 0 || !Number.isFinite(expiry.getTime()))) ||

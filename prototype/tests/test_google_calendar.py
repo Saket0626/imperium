@@ -1536,6 +1536,48 @@ class GoogleCalendarTests(unittest.TestCase):
         with database(broker.task_path) as db:
             self.assertIsNone(db.execute("SELECT value FROM meta WHERE key='calendar_retained_review'").fetchone())
 
+    def test_resumed_calendar_baseline_rechecks_retention_before_and_during_refresh(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from imperium.broker import Broker
+        from imperium.google_calendar import CalendarChangeReview, CalendarRetentionStore, GoogleCalendarFault
+
+        generation=self.consent()
+        args=dict(confirmed=True,expected_generation=generation)
+        del self.payload['nextPageToken']
+        for timing in ('before','during','deleted','expired'):
+            with self.subTest(timing=timing), TemporaryDirectory() as directory:
+                clock=[20000]
+                broker=Broker(directory,clock=lambda: clock[0])
+                review=CalendarChangeReview(self.auth,retention=CalendarRetentionStore(broker))
+                try:
+                    review.begin(START,END,confirmed=True)
+                    review.retained_operation('retain',**args)
+                    review.clear()
+                    review.retained_operation('restore',window=(START,END),**args)
+                    count=len(self.calls)
+                    if timing=='deleted':
+                        other=CalendarChangeReview(self.auth,retention=CalendarRetentionStore(broker))
+                        self.assertTrue(other.retained_operation('delete-retained',window=(START,END),**args)['existed'])
+                    elif timing=='expired':
+                        clock[0]+=86400
+                    elif timing=='before':
+                        broker.quarantine_restore()
+                    if timing!='during':
+                        with self.assertRaises(GoogleCalendarFault):
+                            review.refresh(confirmed=True)
+                    else:
+                        def projected(*fields,**options):
+                            result=primary_event_candidates(*fields,**options)
+                            broker.quarantine_restore()
+                            return result
+                        with patch('imperium.google_calendar.primary_event_candidates',side_effect=projected):
+                            with self.assertRaises(GoogleCalendarFault):
+                                review.refresh(confirmed=True)
+                    self.assertEqual(len(self.calls),count+(timing=='during'))
+                finally:
+                    review.clear()
+
     def test_busy_review_keeps_exact_eligible_intervals_and_checks_receipt(self):
         def event(id, start, end, **fields):
             return dict(id=id, start={'dateTime':start}, end={'dateTime':end}, **fields)
