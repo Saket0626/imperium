@@ -2762,13 +2762,16 @@ function continueFromAccountSetup() {
   const resume = document.createElement("button");
   resume.type = "button";
   resume.textContent = "Resume " + pending.label + " preview";
-  const view = {purpose:pending.purpose, button:resume};
+  const view = {purpose:pending.purpose, label:pending.label, button:resume,
+    current:() => activeWorkspacePreviewResume === view && pending.current() &&
+      generation === accountSetupGeneration && accountSetup.hidden};
   activeWorkspacePreviewResume = view;
   localSourceAction(resume, () => {
     retireWorkspacePreviewResume();
     return pending.resume();
-  }, () => activeWorkspacePreviewResume === view && pending.current() && generation === accountSetupGeneration);
+  }, view.current);
   item.append(resume);
+  if (pendingReviewPanel.open) renderPendingChatReviewPanel();
 }
 skipAccountSetup.addEventListener("click", continueFromAccountSetup);
 setupBrowserText.addEventListener("click", async () => {
@@ -4976,6 +4979,24 @@ function resolveGoogleCalendarDay(value) {
 const calendarReplyRefusedNextStep = "Check your iMessage connection, then request a new Calendar review in Apple Messages.";
 const messagesReplyUncertainNextStep = "Check the Messages conversation before retrying.";
 
+function offerStandaloneCalendarPlanReview(planMode) {
+  const note = planMode === "briefing" ?
+    "Read a Google Calendar window first to show it beside your daily briefing." :
+    "Read a Google Calendar window first. I can compare it with your reviewed plan here.";
+  const entry = addEntry("chat-note", "VANCE", note, "");
+  const ticket = chatTicket, generation = accountSetupGeneration, revision = googleCalendarRevision;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Review the next 24 hours for this request";
+  const current = () => calendarPreviewResume === review && ticket === chatTicket &&
+    generation === accountSetupGeneration && revision === googleCalendarRevision && accountSetup.hidden;
+  const review = {button, current};
+  calendarPreviewResume = review;
+  localSourceAction(button, () => googleCalendarFromChat("read", null, null, undefined, null, null, {plan:planMode}), current);
+  entry.append(button);
+  if (pendingReviewPanel.open) renderPendingChatReviewPanel();
+}
+
 async function googleCalendarFromChat(action, status = null, day = null, isOpen = () => true, resumeDay = null, messagesToken = null, continuation = {}) {
   const {window:resumeWindow = false, plan:planMode} = continuation;
   const bridge = canvasAssignmentBridge();
@@ -5187,7 +5208,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
       const observed = Date.now();
       const comparison = offerCalendarComparison(entry, result, agenda, coverage, ticket, revision, observed, setupGeneration,
         {changeConnector:messagesToken ? null : "standalone"});
-      if (dated && !status && !messagesToken && planMode)
+      if (!status && !messagesToken && planMode)
         followUp = activeCalendarComparison[planMode];
       if (status === setupFeedback.calendar) {
         setupCalendarComparison = {...comparison, day:dated ? day : null, coverage:setupCoverage};
@@ -10150,6 +10171,7 @@ async function sendChat(event) {
     else if (!canSetUpGoogleCalendar && canvasAssignmentBridge() && canSetUpWorkspace &&
         configuredWorkspacePurposes.has("calendar-read"))
       await checkWorkspacePurposeInChat("calendar-read", "Google Calendar", true, null, "briefing");
+    else if (canSetUpGoogleCalendar && canvasAssignmentBridge()) offerStandaloneCalendarPlanReview("briefing");
     else addNote("Read a Google Calendar window first to show it beside your daily briefing.");
     return;
   }
@@ -10162,7 +10184,7 @@ async function sendChat(event) {
         configuredWorkspacePurposes.has("calendar-read"))
       await checkWorkspacePurposeInChat("calendar-read", "Google Calendar", true, null, "compare");
     else if (!canSetUpGoogleCalendar || !canvasAssignmentBridge()) addNote("Google Calendar is unavailable in this build.");
-    else addNote("Read a Google Calendar window first. I can compare it with your reviewed plan here.");
+    else offerStandaloneCalendarPlanReview("compare");
     return;
   }
   if (selectedCalendarDay) {
@@ -13442,6 +13464,10 @@ function pendingChatReviewSteps() {
     add("Finish the planning review in chat. Review its details before you confirm.");
   if (activeCalendarExclusion?.ticket === chatTicket && activeCalendarExclusion.hasSelection?.())
     add("Review the selected Calendar exclusion before applying it to a proposal.");
+  const workspaceResume = activeWorkspacePreviewResume;
+  if (workspaceResume?.current() && !workspaceResume.button.disabled)
+    add("Recheck Workspace access before reviewing the requested " + workspaceResume.label + " preview.",
+      workspaceResume.button, "Go to Workspace " + workspaceResume.label + " resume");
   if (gmailPreviewResume?.current() && !gmailPreviewResume.button.disabled)
     add("Review the requested Gmail inbox preview.", gmailPreviewResume.button, "Go to Gmail preview");
   const workspaceInbox = workspacePreviewReviews.get("gmail-inbox");

@@ -382,7 +382,9 @@ on the Mac through first-time inbox connection. After sign-in, explicitly
 review the label preview again. The term applies only to the returned headers
 from the requested label. **Show pending chat reviews** can point to a ready
 standalone or Workspace preview. Select the preview control separately to start
-the account and scope review.
+the account and scope review. After Workspace setup, the pending list can
+take you to the resume control. Select it separately to recheck access
+before the provider preview review opens.
 
 When selected browser text already has an open preview, **Show pending chat
 reviews** can point to that preview. The list leaves the selection and source
@@ -396,8 +398,10 @@ account, primary calendar and exact UTC window. With a current snapshot, select
 with current local reviewed blocks and makes no changes to either source.
 If a dated comparison or briefing needs first-time Calendar sign-in, return
 to chat and review the original date. The selected day and the requested plan
-follow-up are preserved. **Show pending chat reviews** points to the dated
-read control.
+follow-up are preserved. For an undated comparison or briefing without a
+snapshot, choose **Review the next 24 hours for this request**. If sign-in is
+needed, the comparison or briefing waits for the separate review when you
+return. **Show pending chat reviews** can take you to the current read control.
 
 For recurring availability, start in chat with **Start Calendar availability
 refresh**. If both connectors are configured, choose one in chat or say

@@ -4568,6 +4568,131 @@ class RoutingBoundaryTests(unittest.TestCase):
                 expected = [dict(start='2030-03-10T12:05:00Z',end='2030-03-10T12:35:00Z')] if row['mode'] == 'exact' else []
                 self.assertEqual(row['windows'], expected)
 
+    def test_workspace_pending_resume_focuses_access_check_without_running_it(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ El.prototype.isConnected=true;
+ El.prototype.focus=function(){this.focused=true;};
+ for(const source of ["calendar","gmail"]) for(const phase of ["ready","cleared","setup","replaced"]){
+   const calls=[], calendar=source==="calendar", purpose=calendar?"calendar-read":"gmail-inbox";
+   const day="2030-03-10", account="reader@example.test", generation=9;
+   let connected=false;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return connected?{phase:"connected",email:account,generation,
+       requested_purposes:[purpose],granted_purposes:[purpose]}:{phase:"disconnected"};
+     return {phase:"preview-canceled"};
+   }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+   await say(calendar?"Compare my Google Calendar with my reviewed plan on "+day:"Preview Gmail label: Seminar");
+   await button(chat,"Open Google Workspace setup").listeners.click();
+   connected=true;
+   const panel=p.get("chat-pending-reviews"),list=p.get("chat-pending-review-list");
+   panel.open=true;p.run("renderPendingChatReviewPanel()");
+   await p.get("skip-account-setup").listeners.click();
+   const name=calendar?"Calendar":"Gmail";
+   const resume=button(chat,"Resume "+name+" preview"), jump=button(list,"Go to Workspace "+name+" resume");
+   const sourcesVisible=list.textContent.includes(account)||list.textContent.includes(day)||list.textContent.includes("Seminar");
+   if(phase==="setup")await p.get("open-account-setup").listeners.click();
+   if(phase==="cleared")await p.run("clearChat()");
+   if(phase==="replaced")await say(calendar?"Show my Google Calendar":"Preview my Gmail inbox");
+   const before=calls.slice();
+   jump?.listeners.click();
+   const afterJump=calls.slice();
+   await resume?.listeners.click();
+   const afterResume=calls.slice();
+   if(phase==="ready"){
+     const preview=button(chat,calendar?"Review Calendar for "+day:"Review Gmail label selection");
+     await preview?.listeners.click();
+   }
+   rows.push({source,phase,jump:!!jump,focused:resume?.focused===true,sourcesVisible,before,afterJump,
+     afterResume,calls,staleListed:!!button(list,"Go to Workspace "+name+" resume"),
+     planCalls:p.calls.filter(q=>q.cmd.startsWith("reviewed-"))});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(source=row["source"], phase=row["phase"]):
+                ready = row["phase"] == "ready"
+                self.assertTrue(row["jump"])
+                self.assertEqual(row["focused"], ready)
+                self.assertFalse(row["sourcesVisible"])
+                self.assertEqual(row["before"], row["afterJump"])
+                self.assertEqual(row["afterResume"], row["before"] + ([{"workspace_action": "status"}] if ready else []))
+                self.assertFalse(row["staleListed"])
+                self.assertEqual(row["planCalls"], [])
+                expected = {"workspace_account": "reader@example.test", "workspace_generation": 9}
+                if row["source"] == "calendar":
+                    expected.update(workspace_action="read-calendar-day-for-plan", day="2030-03-10")
+                else:
+                    expected.update(workspace_action="preview-inbox-label", requested_label="Seminar")
+                self.assertEqual(row["calls"], row["afterResume"] + ([expected] if ready else []))
+
+    def test_standalone_rolling_calendar_plan_uses_separate_explicit_review(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ const start="2030-03-10T06:00:00Z",end="2030-03-11T06:00:00Z";
+ for(const mode of ["compare","briefing","connected","cleared","setup","replaced","declined","wrong-window"]){
+   const calls=[];
+   let connected=mode==="connected";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     const status={profile:"calendar-connection-status-v1",message:"Synthetic Calendar status"};
+     if(q.calendar_action==="connect")return {...status,phase:"awaiting-consent"};
+     if(q.calendar_action==="status"){connected=true;return {...status,phase:"connected"};}
+     if(q.calendar_action!=="read")return null;
+     if(!connected)return {...status,phase:"disconnected"};
+     if(mode==="declined")return {profile:"canvas-connection-message-v1",message:"Review canceled"};
+     return {profile:"calendar-primary-window-v1",account_label:"reader@example.test",usable_complete:true,
+        start,end,calendar_zone:"America/Chicago",candidates:[],
+        ...(mode==="wrong-window"?{requested_day:"2030-03-10",day_zone:"America/Chicago"}:{})};
+   }}}},"google-calendar");
+   p.get("account-setup").hidden=true;
+   const localPlan=()=>({status:"answered",tool:"day.reviewed",authority:"read-only-tools",
+     reply:"Synthetic local plan",history_scope:"explicit host plan; no model or history mutation",effects:[],
+     data:{effects:[],planning_window:{start,end},proposal:{authority:"proposal-only",blocks:[]}}});
+   p.handlers["reviewed-calendar-comparison"]=localPlan;
+   p.handlers["reviewed-day-plan"]=localPlan;
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n._text===label&&n.listeners.click);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say(mode==="briefing"?"Show my daily briefing with Google Calendar":"Compare my Google Calendar with my reviewed plan");
+   const first=button("Review the next 24 hours for this request"), before=calls.slice();
+   if(mode==="replaced")await say("Show my daily briefing with Google Calendar");
+   await first?.listeners.click();
+   if(mode!=="connected" && mode!=="replaced"){
+     await button("Connect Google Calendar")?.listeners.click();
+     await p.run("window.onFocus()");
+   }
+   const choice=button("Review Calendar for the next 24 hours");
+   const beforeReview=calls.slice(), plansBefore=p.calls.filter(q=>q.cmd.startsWith("reviewed-"));
+   if(mode==="cleared")await p.run("clearChat()");
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   await choice?.listeners.click();
+   await choice?.listeners.click();
+   rows.push({mode,first:!!first,before,beforeReview,plansBefore,calls,
+     plans:p.calls.filter(q=>q.cmd.startsWith("reviewed-"))});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        read = {"calendar_action": "read"}
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertTrue(row["first"])
+                self.assertEqual(row["before"], [])
+                initial = [] if mode == "replaced" else [read] if mode == "connected" else [
+                    read, {"calendar_action": "connect"}, {"calendar_action": "status"}]
+                self.assertEqual(row["beforeReview"], initial)
+                self.assertEqual(row["plansBefore"], [{"cmd": "reviewed-calendar-comparison"}] if mode == "connected" else [])
+                extra = [{"cancel": True}] if mode == "cleared" else [] if mode in ("connected", "setup", "replaced") else [read]
+                self.assertEqual(row["calls"], initial + extra)
+                expected = "reviewed-day-plan" if mode == "briefing" else "reviewed-calendar-comparison"
+                self.assertEqual(row["plans"], [{"cmd": expected}] if mode in ("connected", "compare", "briefing") else [])
+
     def test_standalone_dated_calendar_plan_resumes_only_after_explicit_preview(self):
         rows = self.run_script(r"""
  const rows=[];
