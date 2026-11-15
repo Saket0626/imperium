@@ -8950,9 +8950,16 @@ function reviewedCanvasQuestion(number) {
   if (!view) return null;
   const question = selectCanvasQuestion(view.text, number);
   if (!question.lines) {
-    addNote(question.ambiguous ? "The instructions repeat that question number. Check the original assignment to choose the right one." :
-      "I couldn’t find that question number in the reviewed instructions. Check the original assignment for the question text.");
-    addNote("Say ‘Show assignment lines’, then choose an exact range, such as ‘Explain lines 4 to 6 from this assignment’.");
+    const entry = addEntry("chat-note", "Status", question.ambiguous ?
+      "The instructions repeat that question number. Check the original assignment to choose the right one." :
+      "I couldn’t find that question number in the reviewed instructions. Check the original assignment for the question text.",
+      "You can also say ‘Show assignment lines’ and choose an exact range.");
+    const lines = document.createElement("button");
+    lines.type = "button";
+    lines.textContent = "Show reviewed assignment lines";
+    localSourceAction(lines, () => showCanvasAssignmentLines(view),
+      () => accountSetup.hidden && currentCanvasQuestionView(view));
+    entry.append(lines);
     return null;
   }
   return {view, ...question};
@@ -10387,9 +10394,13 @@ async function sendChat(event) {
     addEntry("chat-user", "You", text, "");
     const number=assignmentEmail[2] ? canvasQuestionNumber(assignmentEmail[2]) : null;
     if (assignmentEmail[2] && !number) addNote("Use the question number from the reviewed assignment, for example question 11.");
-    else if (assignmentProfessorDraft?.chat === chatTicket)
+    else if (assignmentProfessorDraft?.chat === chatTicket) {
+      const view = currentCanvasQuestions;
+      if (number && (!currentCanvasQuestionView(view) || !selectCanvasQuestion(view.text,number).lines)) {
+        addNote("Question " + number + " came from your request. The reviewed assignment did not confirm a unique match.");
+      }
       await assignmentProfessorDraft.open(assignmentEmail[1].toLowerCase() === "draft a question to", number);
-    else addNote("Read or explain a Canvas assignment in this chat to start a draft for its instructor.");
+    } else addNote("Read or explain a Canvas assignment in this chat to start a draft for its instructor.");
     return;
   }
   if (/^(?:remind me|(?:set|create|schedule) (?:a )?reminder)\b[^\n]*\b(?:canvas|assignment)\b/i.test(text.trim())) {

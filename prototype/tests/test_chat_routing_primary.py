@@ -30,6 +30,82 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr);self.assertTrue(result.stdout)
         return json.loads(result.stdout)
 
+    def test_unresolved_canvas_question_can_show_only_the_current_reviewed_lines(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test";
+ for(const mode of ["missing","duplicate","stale","setup","cleared","exact"]){
+   const native=[], ticket="a".repeat(32);
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(!q.assignment_id)return null;
+     const text=q.assignment_id==="12"?"Question 3: Replacement only.":
+       mode==="duplicate"?"Question 11: First synthetic question.\n11) Duplicate synthetic question.":
+       mode==="exact"?"Question 11: Exact synthetic question.\nQuestion 12: Separate.":
+       "Start here.\nQuestion 12: Synthetic line already reviewed.";
+     return {profile:"canvas-tutoring-text-v1",origin,course_id:q.course_id,assignment_id:q.assignment_id,
+       locator:"/description",text,resource_sha256:"b".repeat(64),omitted_link_destinations:0,professor_ticket:ticket};
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n._text===label&&n.listeners.click&&!n.disabled);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Read Canvas assignment 11 in course 82");
+   await say("Show question 11 from this assignment");
+   const lines=button("Show reviewed assignment lines");
+   if(mode==="stale")await say("Read Canvas assignment 12 in course 82");
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   if(mode==="cleared")await p.run("clearChat()");
+   const requests=native.length,local=p.calls.length;
+   await lines?.listeners.click();
+   const card=chat.children.find(n=>n.textContent.startsWith("Canvas assignment lines"));
+   rows.push({mode,offered:!!lines,card:card?.textContent||"",noRead:native.length===requests&&p.calls.length===local});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertEqual(row["offered"], mode != "exact")
+                self.assertEqual(bool(row["card"]), mode in ("missing", "duplicate"))
+                self.assertTrue(row["noRead"])
+                if mode == "missing":
+                    self.assertIn("2. Question 12: Synthetic line already reviewed.", row["card"])
+                if mode == "duplicate":
+                    self.assertIn("2. 11) Duplicate synthetic question.", row["card"])
+
+    def test_assignment_instructor_subject_discloses_unconfirmed_question_reference(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test", ticket="d".repeat(32);
+ for(const mode of ["exact","absent","duplicate","general"]){
+   const native=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(!q.assignment_id)return null;
+     const text=mode==="duplicate"?"Question 11: First reviewed item.\n11) Repeated number.":
+       mode==="exact"?"Question 11: Exact reviewed item.":"Question 12: Another reviewed item.";
+     return {profile:"canvas-tutoring-text-v1",origin,course_id:q.course_id,assignment_id:q.assignment_id,
+       locator:"/description",text,resource_sha256:"b".repeat(64),omitted_link_destinations:0,professor_ticket:ticket};
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Read Canvas assignment 11 in course 82");
+   await say("Email this assignment’s instructor"+(mode==="general"?"":" about question eleven"));
+   const text=p.get("chat-transcript").textContent;
+   rows.push({mode,native,text,local:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                disclose = row["mode"] in ("absent", "duplicate")
+                self.assertEqual("Question 11 came from your request." in row["text"], disclose)
+                self.assertEqual("The reviewed assignment did not confirm a unique match." in row["text"], disclose)
+                self.assertEqual(row["native"], [
+                    {"course_id": "82", "assignment_id": "11"},
+                    {"assignment_professor_ticket": "d" * 32},
+                ])
+                self.assertEqual(row["local"], ["model-status"])
+
     def test_canvas_assignment_page_retires_on_access_or_setup_change(self):
         for source in ("setup", "canvas"):
             with self.subTest(source=source):
