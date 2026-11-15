@@ -3079,6 +3079,57 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result, {"calls": ["status", "status", "status"],
                                   "initiallyAvailable": True, "blocked": True, "restored": True})
 
+    def test_setup_calendar_date_edit_retires_the_previous_review(self):
+        rows = self.run_script(r"""
+ const rows=[],day="2030-03-10",zone="America/Chicago",account="reader@example.test";
+ for(const connector of ["workspace","standalone"]){
+   for(const mode of ["during","after"]){
+     const calls=[],entered=deferred(),release=deferred();
+     const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(q){
+       calls.push(q);
+       if(q.workspace_action==="status")return {phase:"connected",email:account,generation:3,granted_purposes:["calendar-read"]};
+       if(mode==="during"){entered.resolve();await release.promise;}
+       return connector==="workspace" ? {
+         profile:"workspace-calendar-preview-v1",account_label:account,usable_complete:true,
+         requested_day:day,day_zone:zone,rows:[{title:"Reviewed fixture",timing:{kind:"instant",start:day+"T15:00:00Z",end:day+"T16:00:00Z"}}]
+       } : {profile:"calendar-primary-window-v1",account_label:account,calendar_zone:zone,usable_complete:true,
+         requested_day:day,day_zone:zone,candidates:[{title:"Reviewed fixture",blocks_time:true,
+           timing:{kind:"instant",start:day+"T15:00:00Z",end:day+"T16:00:00Z"}}]};
+     }}}},connector==="workspace"?"google-workspace workspace-calendar-read":"google-calendar");
+     const isWorkspace=connector==="workspace";
+     const field=p.get(isWorkspace?"setup-workspace-calendar-day":"calendar-day");
+     const button=p.get(isWorkspace?"setup-workspace-read-calendar-day":"calendar-read-day");
+     const feedback=p.get(isWorkspace?"setup-workspace-feedback":"setup-calendar-feedback");
+     field.value=day;
+     if(isWorkspace)await p.get("setup-workspace-status").listeners.click();
+     const pending=button.listeners.click();
+     if(mode==="during")await entered.promise;else await pending;
+     const rendered=feedback.textContent.includes(day);
+     for(const value of ["2030-03-11",day]){
+       field.value=value;
+       field.listeners.input?.();
+     }
+     if(mode==="during"){release.resolve();await pending;}
+     const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+     const compare=walk(chat).find(n=>n._text==="Compare with my reviewed plan");
+     rows.push({connector,mode,rendered,visible:feedback.textContent.includes(day),
+       chatPreview:chat.textContent.includes("Reviewed fixture"),
+       comparisonHidden:isWorkspace || p.get("setup-calendar-plan").hidden, compareDisabled:compare?compare.disabled:null,
+       readCount:calls.filter(q=>q.day===day).length});
+   }
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(connector=row['connector'], mode=row['mode']):
+                stale_chat = row['connector']=='standalone' and row['mode']=='after'
+                self.assertEqual(row['rendered'], row['mode']=='after')
+                self.assertFalse(row['visible'])
+                self.assertEqual(row['chatPreview'], stale_chat)
+                self.assertTrue(row['comparisonHidden'])
+                self.assertEqual(row['compareDisabled'], True if stale_chat else None)
+                self.assertEqual(row['readCount'], 1)
+
     def test_workspace_setup_dated_preview_is_scoped_to_current_approved_account_and_day(self):
         rows = self.run_script(r"""
  const out=[], day="2030-03-10", zone="America/Chicago", account="reader@example.test";
@@ -3522,6 +3573,51 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify({calls,blocked,restored:!preview.disabled}));
 """)
         self.assertEqual(result, {"calls": ["status", "status"], "blocked": True, "restored": True})
+
+    def test_workspace_setup_label_handoff_rechecks_the_exact_inbox_account(self):
+        rows = self.run_script(r"""
+ const out=[],account="reader@example.test";
+ for (const mode of ["exact","new-generation","new-account","no-scope","unconfigured"]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",
+       email:calls.length>1 && mode==="new-account"?"replacement@example.test":account,
+       generation:calls.length>1 && mode==="new-generation"?4:3,
+       requested_purposes:mode==="unconfigured"?["calendar-read"]:["gmail-inbox","calendar-read"],
+       granted_purposes:["no-scope","unconfigured"].includes(mode)?["calendar-read"]:["gmail-inbox"]};
+     return {phase:"preview-canceled"};
+   }}}},mode==="unconfigured"?"google-workspace workspace-calendar-read":"google-workspace workspace-gmail-inbox workspace-calendar-read");
+   const label=p.get("setup-workspace-preview-label");
+   if(label.listeners.click)await label.listeners.click();
+   const before=calls.length;
+   await p.get("setup-workspace-status").listeners.click();
+   if(label.listeners.click)await label.listeners.click();
+   const after=calls.length;
+   const title=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const review=walk(title).find(n=>n._text==="Review Gmail label selection");
+   if(review)await review.listeners.click();
+   out.push({mode,calls,before,after,offered:Boolean(review),hidden:label.hidden===true,
+     text:title.textContent});
+ }
+ process.stdout.write(JSON.stringify(out));
+""")
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                mode = row['mode']
+                self.assertEqual(row['before'], 0)
+                self.assertEqual(row['hidden'], mode=='unconfigured')
+                self.assertEqual(row['offered'], mode=='exact')
+                count = 1 if mode in ('no-scope','unconfigured') else 2
+                self.assertEqual(row['after'], count)
+                expected = [{'workspace_action':'status'}] * count
+                if mode=='exact':
+                    expected.append({'workspace_action':'preview-inbox-label',
+                                     'workspace_account':'reader@example.test','workspace_generation':3})
+                self.assertEqual(row['calls'], expected)
+                if mode in ('new-generation','new-account'):
+                    self.assertIn('Workspace inbox connection changed', row['text'])
+                    self.assertNotIn('replacement@example.test', row['text'])
 
     def test_workspace_setup_preview_states_scope_and_uncertainty_for_empty_results(self):
         rows = self.run_script(r"""

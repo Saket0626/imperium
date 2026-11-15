@@ -5296,7 +5296,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             } else {
                 alert.messageText = @"Preview Gmail inbox headers?";
                 alert.informativeText = [NSString stringWithFormat:
-                    @"Read up to five recent inbox headers from %@. This reads sender, subject and receipt time.", email];
+                    @"Read up to five recent inbox headers from %@. This reads sender, subject and receipt time. The sample can include financial senders or subjects. Message bodies and attachments stay in Gmail.", email];
             }
             [alert addButtonWithTitle:readCalendar ? @"Read primary calendar" : @"Preview headers"];
             [alert addButtonWithTitle:@"Cancel"];

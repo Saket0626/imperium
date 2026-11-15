@@ -1514,6 +1514,9 @@ let refreshWorkspaceControls = null;
 if (canSetUpWorkspace) {
   const actions = ["status", "connect", "disconnect", "preview-inbox", "read-calendar", "read-calendar-day"];
   const buttons = actions.map(action => document.querySelector("#setup-workspace-" + action));
+  const inboxPreviewButton = buttons[actions.indexOf("preview-inbox")];
+  const labelReviewButton = document.querySelector("#setup-workspace-preview-label");
+  labelReviewButton.hidden = !configuredWorkspacePurposes.has("gmail-inbox");
   const dayInput = document.querySelector("#setup-workspace-calendar-day");
   const dayButton = buttons[actions.indexOf("read-calendar-day")];
   document.querySelector("#setup-workspace-dated-calendar").hidden = !configuredWorkspacePurposes.has("calendar-read");
@@ -1527,6 +1530,15 @@ if (canSetUpWorkspace) {
     ["read-calendar-day", "calendar-read"]]);
   let workspaceBusy = false;
   let pendingSetupRefresh = null;
+  let calendarDayRevision = 0;
+  let showingDatedPreview = false;
+  dayInput.addEventListener("input", () => {
+    calendarDayRevision++;
+    if (showingDatedPreview) {
+      feedback.textContent = "";
+      showingDatedPreview = false;
+    }
+  });
   for (const id of ["#workspace-calendar-retained-status","#workspace-calendar-delete-saved"])
     document.querySelector(id).hidden = !configuredWorkspacePurposes.has("calendar-read");
   function refreshWorkspaceButtons() {
@@ -1542,6 +1554,7 @@ if (canSetUpWorkspace) {
         Boolean(purpose && !grants?.includes(purpose));
     });
     dayInput.disabled = dayButton.disabled;
+    labelReviewButton.disabled = labelReviewButton.hidden || inboxPreviewButton.disabled;
   }
   refreshWorkspaceControls = refreshWorkspaceButtons;
   refreshWorkspaceOnOpen = () => {
@@ -1562,6 +1575,7 @@ if (canSetUpWorkspace) {
     const purpose = readPurposes.get(action);
     const dated = action === "read-calendar-day";
     const day = dated ? dayInput.value : null;
+    const dayRevision = calendarDayRevision;
     if (dated && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || resolveGoogleCalendarDay(day) !== day)) {
       feedback.textContent = "Choose a valid date first. Nothing was read.";
       return;
@@ -1570,11 +1584,12 @@ if (canSetUpWorkspace) {
     const bindDisconnect = action === "disconnect" && !awaitingReturn && Boolean(binding?.email);
     const reviewedAccount = purpose || bindDisconnect ? binding?.email : null;
     const setupCurrent = () => generation === accountSetupGeneration && !accountSetup.hidden;
-    const current = () => setupCurrent() && (!dated || dayInput.value === day);
+    const current = () => setupCurrent() && (!dated || (dayRevision === calendarDayRevision && dayInput.value === day));
     if (!purpose) reviewedGrants = {generation, purposes: []};
     if (bindDisconnect) disconnectNeedsStatus = true;
     workspaceBusy = true;
     refreshWorkspaceButtons();
+    showingDatedPreview = false;
     feedback.textContent = "";
     const returnedFromConsent = awaitingReturn && actions[index] === "status";
     const statusUnavailable = returnedFromConsent ?
@@ -1620,6 +1635,7 @@ if (canSetUpWorkspace) {
       } else if (actions[index] === "preview-inbox" && renderWorkspaceInboxPreview(feedback, result, reviewedAccount)) {
         return;
       } else if (purpose === "calendar-read" && renderWorkspaceCalendarPreview(feedback, result, reviewedAccount, day)) {
+        showingDatedPreview = dated;
         return;
       } else if (purpose) {
         reviewedGrants = null;
@@ -1675,6 +1691,14 @@ if (canSetUpWorkspace) {
     buttons[actions.indexOf(action)].hidden = !setupAccounts.includes("workspace-" + purpose);
   }
   buttons.forEach((button, index) => button.addEventListener("click", () => runWorkspaceAction(index)));
+  labelReviewButton.addEventListener("click", () => {
+    if (accountSetup.hidden || labelReviewButton.disabled || chatBusy || !reviewedGrants?.email) return;
+    const expected = {
+      workspace_account:reviewedGrants.email, workspace_generation:reviewedGrants.connectionGeneration
+    };
+    continueFromAccountSetup();
+    return checkWorkspacePurposeInChat("gmail-inbox", "Gmail inbox", true, null, null, {expected});
+  });
   refreshWorkspaceButtons();
 }
 document.querySelector("#setup-canvas-group").hidden = !canSetUpCanvas;
@@ -2238,6 +2262,12 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
     }, current);
     if (!current()) return;
     const binding = requestPreview ? access : null;
+    const expected = labelPreview?.expected;
+    if (expected && (binding?.workspace_account !== expected.workspace_account ||
+        binding?.workspace_generation !== expected.workspace_generation)) {
+      addNote("The Workspace inbox connection changed or could not be confirmed. Check the current account before reviewing a Gmail label.");
+      return;
+    }
     const entry = addEntry("chat-note", "Status", message, "");
     if (needsConsent) {
       const calendarRevision = googleCalendarRevision;
@@ -2775,6 +2805,16 @@ for (const [action, button] of Object.entries(googleCalendarButtons)) {
 }
 const calendarDayInput = document.querySelector("#calendar-day");
 const calendarDayButton = document.querySelector("#calendar-read-day");
+let setupCalendarDayRevision = 0;
+calendarDayInput.addEventListener("input", () => {
+  setupCalendarDayRevision++;
+  if (setupCalendarComparison?.day) {
+    googleCalendarRevision++;
+    setupCalendarComparison.retire();
+    setupFeedback.calendar.clearIfCurrent(setupCalendarComparison.coverage);
+    clearSetupCalendarComparison();
+  }
+});
 calendarDayButton.addEventListener("click", () => {
   if (accountSetup.hidden || calendarDayButton.disabled || chatBusy || !canSetUpGoogleCalendar) return;
   const day = calendarDayInput.value;
@@ -2783,9 +2823,11 @@ calendarDayButton.addEventListener("click", () => {
     return;
   }
   const generation = accountSetupGeneration;
+  const dayRevision = setupCalendarDayRevision;
   return setupReaderAction(calendarDayButton, (action, feedback) =>
     googleCalendarFromChat(action, feedback, day, () =>
-      !accountSetup.hidden && generation === accountSetupGeneration && calendarDayInput.value === day),
+      !accountSetup.hidden && generation === accountSetupGeneration &&
+      dayRevision === setupCalendarDayRevision && calendarDayInput.value === day),
   "read-day", setupFeedback.calendar);
 });
 for (const [id, connector, action] of [
@@ -4763,10 +4805,11 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
                    typeof result.day_zone === "string" && result.day_zone.length <= 80 : validReviewedTimeZone(result.day_zone)) :
                  result.requested_day === undefined && result.day_zone === undefined)) {
       const account = typeof result.account_label === "string" ? " Account " + result.account_label + "." : "";
-      const coverage = (result.usable_complete ? "Returned event types on the primary calendar." :
-        "Partial results for the selected event types on the primary calendar.") + account +
-        (dated ? " Date selected in " + result.day_zone + "." : "") +
-        (dated ? " Event times shown in " : " Times shown in ") + result.calendar_zone + ".";
+      const scope = (result.usable_complete ? "Returned event types on the primary calendar." :
+        "Partial results for the selected event types on the primary calendar.") + account;
+      const times = (dated ? " Event times shown in " : " Times shown in ") + result.calendar_zone + ".";
+      const coverage = scope + (dated ? " Date selected in " + result.day_zone + "." : "") + times;
+      const setupCoverage = dated ? scope + " Date selected for " + day + " in " + result.day_zone + "." + times : coverage;
       const agenda = result.candidates.map(({title, timing, status, blocks_time}) => {
         const window = timing.kind === "all-day" ?
           `${timing.start} until ${timing.end_exclusive} (end exclusive, ${timing.zone})` :
@@ -4839,7 +4882,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
       const comparison = offerCalendarComparison(entry, result, agenda, coverage, ticket, revision, observed, setupGeneration,
         {changeConnector:messagesToken ? null : "standalone"});
       if (status === setupFeedback.calendar) {
-        setupCalendarComparison = comparison;
+        setupCalendarComparison = {...comparison, day:dated ? day : null, coverage:setupCoverage};
         setupCalendarPlan.hidden = false;
       }
       if (result.usable_complete === true) {
@@ -4861,7 +4904,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         });
         entry.append(suggest);
       }
-      if (status) report(coverage);
+      if (status) report(status === setupFeedback.calendar ? setupCoverage : coverage);
     } else report("Google Calendar request did not complete.");
   } catch {
     retryStatusManually = scopedStatus;
