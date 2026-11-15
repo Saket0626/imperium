@@ -2124,6 +2124,7 @@ function showAccountSetup() {
   activeGmailHeaderPreview?.threadCard?.remove();
   activeGmailHeaderPreview?.threadArrivalCard?.remove();
   activeGmailHeaderPreview?.retireThreadDraft?.();
+  activeGmailHeaderPreview?.exactSenderCard?.remove();
   retireWorkspaceInboxReview(true);
   retireCanvasAssignmentPlanning();
   activeSavedBrowserList?.retire();
@@ -3819,6 +3820,7 @@ function retireWorkspaceInboxReview(cancel = false) {
   for (const card of review.cards) card.remove();
   review.retireThreadArrival?.();
   review.preview?.retireThreadDraft?.();
+  review.preview?.exactSenderCard?.remove();
   if (review.preview && activeGmailHeaderPreview === review.preview) {
     for (const control of review.preview.planningControls) control.disabled = true;
     activeGmailHeaderPreview = null;
@@ -3840,6 +3842,7 @@ function retireGmailHeaderPreview() {
     activeGmailHeaderPreview.threadCard?.remove();
     activeGmailHeaderPreview.threadArrivalCard?.remove();
     activeGmailHeaderPreview.retireThreadDraft?.();
+    activeGmailHeaderPreview.exactSenderCard?.remove();
     for (const control of activeGmailHeaderPreview.planningControls) control.disabled = true;
     activeGmailHeaderPreview = null;
   }
@@ -3853,10 +3856,25 @@ function currentGmailHeaderPreview() {
   return age >= 0 && age <= 5 * 60 * 1000 ? view : null;
 }
 
-function filterCurrentGmailHeaders(phrase) {
-  const term=gmailHeaderPhrase(phrase);
+function gmailMailboxKey(value) {
+  if (value.length > 254) return null;
+  const [local, domain, ...extra] = value.trim().split("@");
+  if (!domain || extra.length || local.length > 64 || local.startsWith(".") ||
+      local.endsWith(".") || local.includes("..") || !/^[A-Za-z0-9.!#$%&'*+\/=?^_{}|~-]+$/.test(local) ||
+      !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/.test(domain)) return null;
+  return local + "@" + domain.toLowerCase();
+}
+
+function gmailFromMailbox(value) {
+  const wrapped = /^[^<>,:;]*<([^<>]+)>$/.exec(value);
+  return gmailMailboxKey(wrapped?.[1] ?? value);
+}
+
+function filterCurrentGmailHeaders(phrase, exactFrom = false) {
+  const term = exactFrom ? gmailMailboxKey(phrase) : gmailHeaderPhrase(phrase);
   if (!term) {
-    addNote("Enter a short sender name or subject phrase to find in this Gmail preview.");
+    addNote(exactFrom ? "Use one complete sender address, such as person@example.com." :
+      "Enter a short sender name or subject phrase to find in this Gmail preview.");
     return;
   }
   const view = currentGmailHeaderPreview();
@@ -3865,12 +3883,19 @@ function filterCurrentGmailHeaders(phrase) {
     return;
   }
   const needle=term.toLowerCase();
-  const hits=view.rows.filter(row=>[row.from,row.subject].some(value=>
-    value.normalize("NFC").toLowerCase().includes(needle)));
-  const card = addEntry("chat-assistant","Matching Gmail headers",
-    hits.map(row=>row.display).join("\n") || "No sender or subject matched in this preview.",
-    view.scope+" · "+hits.length+" of "+view.rows.length+" returned headers · This preview only");
-  view.workspaceReview?.cards.push(card);
+  const hits = exactFrom ? view.rows.filter(row => gmailFromMailbox(row.from) === term) :
+    view.rows.filter(row => [row.from, row.subject].some(value => value.normalize("NFC").toLowerCase().includes(needle)));
+  const card = addEntry("chat-assistant", exactFrom ? "Gmail From header matches" : "Matching Gmail headers",
+    hits.map(row => row.display).join("\n") ||
+      (exactFrom ? "No matching From header in this preview." : "No sender or subject matched in this preview."),
+    view.scope + " · " + hits.length + " of " + view.rows.length + " returned headers · This preview only" +
+      (exactFrom ? " · Sender identity is unverified." : ""));
+  if (exactFrom) {
+    view.exactSenderCard?.remove();
+    view.exactSenderCard = card;
+  } else {
+    view.workspaceReview?.cards.push(card);
+  }
 }
 
 function gmailInboxReadIntent(text) {
@@ -3910,7 +3935,7 @@ function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, stat
   if (threadFolder && result.thread_ticket) offerGmailThreadHeaders(card, preview, result);
   if (headers.length) {
     const hint=document.createElement("p");
-    hint.textContent="To filter these returned headers, submit ‘Find in Gmail preview:’ and a sender or subject phrase.";
+    hint.textContent="Filter these headers with ‘Find in Gmail preview:’ and a phrase, or ‘Find in Gmail preview from:’ and a complete address.";
     card.append(hint);
     const planButton = document.createElement("button");
     planButton.type = "button";
@@ -10369,6 +10394,13 @@ async function sendChat(event) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     checkGmailThreadForReply();
+    return;
+  }
+  const exactGmailFrom = /^find in (?:my )?gmail preview from\s*:\s*([\s\S]*)$/i.exec(text.trim());
+  if (exactGmailFrom) {
+    chatText.value = "";
+    addEntry("chat-user", "You", text, "");
+    filterCurrentGmailHeaders(exactGmailFrom[1], true);
     return;
   }
   const gmailHeaderFilter=/^find in (?:my )?gmail preview(?:\s*:\s*([\s\S]*))?[.!?]?$/i.exec(text.trim());

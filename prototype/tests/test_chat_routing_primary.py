@@ -1025,6 +1025,54 @@ class RoutingBoundaryTests(unittest.TestCase):
                 if row["mode"] == "rejected":
                     self.assertIn("Start a fresh inbox preview", row["text"])
 
+    def test_gmail_preview_exact_sender_does_not_match_names_or_subjects(self):
+        results = self.run_script(r"""
+ const account="student@example.test";
+ const at="2030-03-10T15:00:00+00:00";
+ const items=[
+   {from_header:"Tutor <person@example.test>",subject_header:"Exact match",internal_date:at},
+   {from_header:"person@example.test <other@example.test>",subject_header:"Name only",internal_date:at},
+   {from_header:"PERSON@EXAMPLE.TEST",subject_header:"Local differs",internal_date:at},
+   {from_header:"person@EXAMPLE.TEST",subject_header:"Domain case match",internal_date:at},
+   {from_header:"other@example.test",subject_header:"person@example.test",internal_date:at},
+ ];
+ const results=[];
+ for(const mode of ["active","retired","invalid","malformed"]){
+   const native=[];
+   const malformed={from_header:"A, B <person@example.test>",subject_header:"Ambiguous",internal_date:at};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     return {profile:"gmail-inbox-header-preview-v1",account_label:account,rows:mode==="malformed"?[malformed]:items,usable_complete:false};
+   }}}},"gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Preview Gmail inbox");
+   if(mode==="retired"){await p.get("open-account-setup").listeners.click();await p.get("skip-account-setup").listeners.click();}
+   const chat=p.get("chat-transcript");
+   const before=native.length;
+   await say("Find in Gmail preview from: "+(mode==="invalid"?"person..bad@example.test":"person@example.test"));
+   const latest=chat.children[chat.children.length-1];
+   results.push({mode,before,after:native.length,commands:p.calls.map(q=>q.cmd),text:latest.textContent});
+ }
+ process.stdout.write(JSON.stringify(results));
+""")
+        for result in results:
+            with self.subTest(mode=result["mode"]):
+                self.assertEqual(result["before"], result["after"])
+                self.assertEqual(result["commands"], ["model-status"])
+                if result["mode"] == "active":
+                    self.assertIn("Exact match", result["text"])
+                    self.assertIn("Domain case match", result["text"])
+                    self.assertNotIn("Name only", result["text"])
+                    self.assertNotIn("Local differs", result["text"])
+                    self.assertIn("2 of 5 returned headers", result["text"])
+                elif result["mode"] == "retired":
+                    self.assertIn("Review a Gmail inbox or label preview first", result["text"])
+                elif result["mode"] == "invalid":
+                    self.assertIn("Use one complete sender address", result["text"])
+                else:
+                    self.assertIn("No matching From header", result["text"])
+
     def test_gmail_followup_draft_requires_a_current_sent_anchor(self):
         rows = self.run_script(r"""
  const account="student@example.test", ticket="f".repeat(32), samples=[];
