@@ -5112,6 +5112,54 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertTrue(all(q == {"workspace_action": "status"} or q == {"cancel": True}
                                     for q in row["calls"]))
 
+    def test_workspace_replacement_preserves_escape_to_current_pending_review(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["pending","calendar","gmail","rebuild"]){
+   const calls=[],gmail=mode==="gmail",purpose=gmail?"gmail-inbox":"calendar-read";
+   let first=true;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(first){first=false;return {phase:"awaiting-consent"};}
+     if(mode==="pending")return {phase:"exchanging"};
+     return {phase:"connected",email:"fixture@example.test",generation:6,
+       requested_purposes:[purpose],granted_purposes:[purpose]};
+   }}}},"google-workspace "+(gmail?"workspace-gmail-inbox":"workspace-calendar-read"));
+   const doc=p.run("document");
+   El.prototype.isConnected=true;
+   El.prototype.focus=function(){doc.activeElement=this;};
+   await p.get("skip-account-setup").listeners.click();
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=(root,label)=>walk(root).findLast(n=>n._text===label&&n.listeners.click&&!n.disabled);
+   p.get("chat-text").value=gmail?"Preview my Gmail inbox":"Show my Google Calendar";
+   await p.run("sendChat({preventDefault(){}})");
+   p.get("chat-pending-reviews").open=true;p.run("renderPendingChatReviewPanel()");
+   const list=p.get("chat-pending-review-list"),source=gmail?"Gmail":"Calendar";
+   const oldJump=button(list,"Go to Workspace "+source+" resume");
+   const old=button(chat,"Recheck Workspace sign-in");
+   oldJump.listeners.click();
+   const initial=doc.activeElement===old;
+   await old.listeners.click();
+   const next=button(chat,mode==="pending"?"Recheck Workspace sign-in":
+     gmail?"Review Gmail inbox headers":"Review the next 24 hours");
+   if(mode==="rebuild")p.run('planningDraft={id:"synthetic"};renderPendingChatReviewPanel()');
+   const nextJump=button(list,"Go to Workspace "+source+(mode==="pending"?" resume":" preview"));
+   const replaced=doc.activeElement===next;
+   let prevented=false;
+   chat.listeners.keydown({key:"Escape",target:next,preventDefault(){prevented=true;}});
+   const back=doc.activeElement===nextJump;
+   rows.push({mode,initial,replaced,back,prevented,calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertTrue(row["initial"])
+                self.assertTrue(row["replaced"])
+                self.assertTrue(row["back"])
+                self.assertTrue(row["prevented"])
+                self.assertEqual(row["calls"], [{"workspace_action": "status"}] * 2)
+
     def test_workspace_pending_resume_focuses_access_check_without_running_it(self):
         rows = self.run_script(r"""
  const rows=[];

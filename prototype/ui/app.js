@@ -2279,7 +2279,7 @@ function showWorkspaceConnectionReview(purpose, label, operation) {
 }
 
 async function checkWorkspacePurposeInChat(purpose, label, requestPreview = false, day = null, planMode = null,
-    labelPreview = null, ownsFocus = () => false) {
+    labelPreview = null, focusNext = () => {}) {
   const calendar = purpose === "calendar-read";
   const previewLabel = calendar ? "Calendar" : "Gmail inbox";
   if (requestPreview) {
@@ -2322,12 +2322,12 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
       if (retryStatus) {
         const retryLabel = connection === "pending" ? "Recheck Workspace sign-in" : "Retry Workspace status";
         const retry = offerWorkspacePreviewResume(entry, pending, retryLabel);
-        if (ownsFocus()) retry.focus?.();
+        focusNext(retry);
       } else {
         const setup = appendWorkspaceSetupButton(entry, current, requestPreview ? setupGeneration => {
           pendingWorkspacePreviewReturn = {...pending, setupGeneration};
         } : null);
-        if (ownsFocus()) setup.focus?.();
+        focusNext(setup);
       }
     } else if (binding) {
       const preview = document.createElement("button");
@@ -2433,8 +2433,9 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
         await followUp?.();
       });
       entry.append(preview);
+      focusNext(preview);
       const focused = document.activeElement;
-      if (ownsFocus() || expected && (focused === chatText || focused === document.body)) preview.focus?.();
+      if (expected && (focused === chatText || focused === document.body)) preview.focus?.();
     }
   } finally {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
@@ -2785,7 +2786,14 @@ function offerWorkspacePreviewResume(item, pending, label) {
   activeWorkspacePreviewResume = view;
   localSourceAction(resume, ownsFocus => {
     retireWorkspacePreviewResume();
-    return pending.resume(ownsFocus);
+    return pending.resume(target => {
+      if (!ownsFocus()) return;
+      target.focus?.();
+      if (pendingReviewFocus?.control !== resume) return;
+      renderPendingChatReviewPanel();
+      const jump = shownPendingReviewSteps.find(step => step.control === target)?.jump;
+      pendingReviewFocus = jump ? {control:target, jump} : null;
+    });
   }, view.current, true);
   item.append(resume);
   if (pendingReviewPanel.open) renderPendingChatReviewPanel();
@@ -13617,6 +13625,7 @@ function reviewStepRows(steps, interactive = false) {
         pendingReviewFocus = {control: step.control, jump};
         step.control.focus();
       });
+      step.jump = jump;
       row.append(jump);
     }
     return row;
@@ -13643,6 +13652,8 @@ function renderPendingChatReviewPanel() {
         shownPendingReviewSteps[index].control !== step.control)) {
     pendingReviewList.replaceChildren(...reviewStepRows(steps, true));
     shownPendingReviewSteps = steps;
+    const jump = steps.find(step => step.control === pendingReviewFocus?.control)?.jump;
+    if (jump) pendingReviewFocus.jump = jump;
   }
 }
 
