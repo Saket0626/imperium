@@ -1404,7 +1404,7 @@ function validCalendarPreviewRow(row, {standalone=false, planning=false} = {}) {
   if (timing?.kind === "all-day") {
     const dayKeys = ["kind", "start", "end_exclusive", "zone"];
     const withInstants = localPlanKeys(timing, [...dayKeys, "start_instant", "end_instant"]);
-    if ((!withInstants && (planning || standalone || !localPlanKeys(timing, dayKeys))) ||
+    if ((!withInstants && (planning || !localPlanKeys(timing, dayKeys))) ||
         [timing.start, timing.end_exclusive, timing.zone].some(value => typeof value !== "string") ||
         !validReviewedDateChoice(timing.start, timing.zone) ||
         !validReviewedDateChoice(timing.end_exclusive, timing.zone) ||
@@ -1436,7 +1436,7 @@ function validStandaloneCalendarPreview(result) {
   return lower !== null && upper !== null && lower < upper && result.candidates.every(({timing}) => {
     const from = calendarInstantMicros(timing.kind === "all-day" ? timing.start_instant : timing.start);
     const until = calendarInstantMicros(timing.kind === "all-day" ? timing.end_instant : timing.end);
-    return from < upper && until > lower;
+    return from !== null && until !== null && from < upper && until > lower;
   });
 }
 
