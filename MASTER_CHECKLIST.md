@@ -995,7 +995,8 @@ Synthetic OAuth verification covers refusal of callbacks containing both a code 
 - [ ] Expiring authorization notifications.
 - [ ] Relevant document request detection.
 - [ ] Prioritized action queue.
-- [ ] Notification deduplication.
+- [~] Notification deduplication.
+  Local briefing checks cover one notice per current saved reminder during repeated foreground refreshes, dismissal without writes, and a fresh notice when the saved reminder changes. Cross-session and external delivery coverage is open.
 - [ ] Quiet hours.
 - [ ] Notification preferences.
 - [ ] Notification frequency limits.
@@ -2074,3 +2075,5 @@ Collected prior batch follow-up inspection full regression at 17:43 UTC. Both ru
 2026-11-15 17:54 UTC. Adopted local professor question wording 29ac5721. Both exact focused guards passed 407 cases in 42.769s and 42.658s with stable inputs. Synthetic transcription required an explicit submit. The renderer asked for the course when missing and required authored wording after the exact instructor selection. Both compiled private provider probes produced a local draft with zero Gmail submissions. An initial scratch probe passed a directory to the renderer and stopped before the workflow. Pinning the renderer file corrected the probe and both exact reruns passed. Both full suites 61197 and 26067 are running. Deferred briefing private main 1f68b4a7b4f6bcb06c07c1d6a7600f4aab6a54e7 was verified. Signed and live acceptance remain open.
 
 2026-11-15 18:00 UTC. Professor-question routing full pair passed 2899 checks per runtime in 480.379s and 455.808s on 504 stable inputs 6eaadba8a04eec3b7a84287b1e56bb6041049c3381efa8b4ccea7562e8010a17. Zero failures, errors or skips. Both compiled synthetic Workspace checks covered accepted, declined, ungranted and replacement-sender flows. The separate typed and synthetic transcript question checks stayed draft-only and the two compiled local-draft probes submitted zero Gmail messages. No live provider or signed acceptance. Notice dismissal is next.
+
+2026-11-15 18:01 UTC. Adopted in-chat follow-up notice dismissal 0ba20e78. Both exact focused guards passed 387 cases in 40.496s and 40.488s on 504 stable inputs ef48df18b214b73a0413d3db585bf2412757cbe43c4ecaee9ac116926d039084. Both disposable packaged launcher checks verified that dismissal restores composer focus, preserves the exact saved reminder, and suppresses repeats. Owned HTTP checks protect in-flight inspection and reschedule. Notification deduplication moved to partial. Checklist 3 verified, 171 partial, 816 open. Exact full handles 87151 and 99664 are running.

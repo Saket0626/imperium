@@ -8549,6 +8549,107 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual("Review assignments saved on this Mac" in row["text"], row["mode"] == "current")
                 self.assertTrue(set(row["local"]) <= {"model-status", "local-day-briefing", "chat-clear"})
 
+    def test_dismissing_followup_notice_keeps_saved_reminder_and_suppresses_late_inspection(self):
+        from datetime import datetime, timezone
+        from evidence.run_reviewed_next_step_http import admit
+        from tests.test_local_work_exclusion_peer import HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 14, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+        review = admit(broker, "dismiss-followup", title="Synthetic awaiting response", role="response-awaited",
+                       time_form="unresolved", start=None, end=None, earliest=None, deadline=None,
+                       minutes=None, work_key=None)
+        status, response = fixture.post({"cmd": "review-read", "ids": [review]})
+        self.assertEqual(status, 200)
+        item, = response["rows"]
+        binding = dict(id=review, source_sha256=item["citation"]["sha256"],
+                       generation=item["citation"]["grant_generation"],
+                       store_epoch=item["response_store_epoch"], human_confirmed=True, zone="UTC")
+        payload = dict(binding=binding, token=fixture.server.token,
+                       origin=f"http://127.0.0.1:{fixture.server.bound_port}")
+        rows = self.run_script("const f="+json.dumps(payload)+";"+r"""
+ const assert=require("node:assert/strict"),rows=[];
+ const post=async body=>{
+   const response=await fetch(f.origin+"/api",{method:"POST",body:JSON.stringify(body),headers:{
+     "Content-Type":"application/json","Origin":f.origin,"Sec-Fetch-Site":"same-origin","X-Imperium-Session":f.token}});
+   if(!response.ok)throw Error("HTTP "+response.status);
+   return response.json();
+ };
+ for(const mode of ["read-pending","opted-out","rescheduled"]){
+   await post({cmd:"review-followup-set",...f.binding,day:"2031-07-14"});
+   const p=await boot(),chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   p.run('Date=class extends Date {constructor(...args){super(...(args.length?args:["2031-07-15T14:00:00Z"]));}}');
+   p.handlers["local-day-briefing"]=post;
+   const opened=deferred(),release=deferred();
+   p.handlers["review-read"]=async q=>{const result=await post(q);opened.resolve();await release.promise;return result;};
+   p.get("chat-text").value="Show my daily briefing";
+   await p.run("sendChat({preventDefault(){}})");
+   const button=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+   const toggle=button(chat,"Refresh briefing when I return after 15 minutes");
+   await toggle.listeners.click();
+   let now=1700000000000;
+   const returnToChat=async()=>{
+     p.run("Date.now=()=>"+now+";window.dispatchEvent({type:'blur'});");
+     now+=901000;
+     p.run("Date.now=()=>"+now);
+     await p.run("window.onFocus()");
+     for(let n=0;n<180&&p.run("chatBusy");n++)await new Promise(resolve=>setTimeout(resolve,5));
+   };
+   const notices=()=>chat.children.filter(n=>n.textContent.startsWith("Follow-up reminder"));
+   await returnToChat();
+   const [notice]=notices();
+   assert.ok(notice);
+   const dismiss=button(notice,"Dismiss follow-up notice");
+   const inspect=button(notice,"Review this follow-up");
+   assert.ok(dismiss&&inspect);
+   const doc=p.run("document");
+   El.prototype.focus=function(){doc.activeElement=this;};
+   let pending;
+   if(mode==="read-pending"){
+     pending=inspect.listeners.click();
+     await opened.promise;
+   }else if(mode==="opted-out")await toggle.listeners.click();
+   const calls=p.calls.length;
+   dismiss.focus();
+   await dismiss.listeners.click();
+   assert.equal(notices().length,0);
+   assert.equal(doc.activeElement,p.get("chat-text"));
+   if(pending){release.resolve();await pending;}
+   await inspect.listeners.click();
+   assert.equal(p.calls.length,calls);
+   assert.doesNotMatch(chat.textContent,/Reviewed planning inputs in this local store/);
+   const saved=await post({cmd:"review-read",ids:[f.binding.id]});
+   assert.deepEqual(saved.rows[0].followup_reminder,{day:"2031-07-14",zone:"UTC"});
+   if(mode==="opted-out")await toggle.listeners.click();
+   await returnToChat();
+   assert.equal(notices().length,0);
+   if(mode==="rescheduled"){
+     await post({cmd:"review-followup-set",...f.binding,day:"2031-07-15"});
+     await returnToChat();
+     assert.equal(notices().length,1);
+     assert.match(notices()[0].textContent,/2031-07-15/);
+     assert.ok(button(notices()[0],"Review this follow-up"));
+   }
+   rows.push({mode,commands:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                expected = ["model-status", "local-day-briefing", "local-day-briefing"]
+                if mode == "read-pending":
+                    expected.append("review-read")
+                expected.append("local-day-briefing")
+                if mode == "rescheduled":
+                    expected.append("local-day-briefing")
+                self.assertEqual(row["commands"], expected)
+        self.assertFalse(broker.effects())
+        self.assertFalse(fixture.predictor.requests)
+
     def test_followup_reminder_opens_only_the_current_saved_review(self):
         from datetime import datetime, timezone
         from evidence.run_reviewed_next_step_http import admit

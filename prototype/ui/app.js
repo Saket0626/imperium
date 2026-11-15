@@ -13508,6 +13508,21 @@ function briefingScheduleConflicts(plan, date = null) {
     Number(left.startMicros-right.startMicros) || Number(left.endMicros-right.endMicros)));
 }
 
+function offerChatNoticeDismissal(notice,label,ticket,onDismiss) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.addEventListener("click", () => {
+    if (ticket !== chatTicket || button.disabled) return;
+    const restoreFocus = document.activeElement === button;
+    button.disabled = true;
+    onDismiss();
+    notice.remove();
+    if (restoreFocus) chatText.focus();
+  });
+  notice.append(button);
+}
+
 function showReviewedFixedConflicts(conflicts,heading,current,ticket,{
   stillPresent = () => true,date = null,dismissible = false,showPages = false
 } = {}) {
@@ -13573,19 +13588,7 @@ function showReviewedFixedConflicts(conflicts,heading,current,ticket,{
     };
     offerMore(first.length);
   }
-  if (dismissible) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = "Dismiss conflict notice";
-    button.addEventListener("click", () => {
-      if (dismissed || ticket !== chatTicket) return;
-      const restoreFocus = document.activeElement === button;
-      dismissed = true;
-      notice.remove();
-      if (restoreFocus) chatText.focus();
-    });
-    notice.append(button);
-  }
+  if (dismissible) offerChatNoticeDismissal(notice,"Dismiss conflict notice",ticket,() => { dismissed = true; });
   return notice;
 }
 
@@ -13718,14 +13721,15 @@ function refreshLocalBriefing(settings, enabled, reason, failure, {deferUntilIdl
           const key = JSON.stringify([binding,reviewedSourceDigest(row.citation),row.citation.grant_generation]);
           const today = reviewedDeadlineDay("today",reminder.zone);
           if (shownFollowUps.get(row.id)?.key !== key && today && reminder.day <= today) {
-            const noticeBinding = {key};
+            const noticeBinding = {key,dismissed:false};
             shownFollowUps.set(row.id,noticeBinding);
             const notice = addEntry("chat-assistant", "Follow-up reminder", row.human.title,
               "Due "+reminder.day+" · "+reminder.zone+" · Based on your local review. No inbox check.");
             const expected = {id:row.id,title:row.human.title,role:row.human.role,
               citation:{...row.citation},followupBinding:binding};
-            offerExactPlanningItem(notice,expected,() => current() && shownFollowUps.get(row.id) === noticeBinding,
-              ticket,"Review this follow-up");
+            offerExactPlanningItem(notice,expected,() => current() && !noticeBinding.dismissed &&
+              shownFollowUps.get(row.id) === noticeBinding,ticket,"Review this follow-up");
+            offerChatNoticeDismissal(notice,"Dismiss follow-up notice",ticket,() => { noticeBinding.dismissed = true; });
           }
         }
       }
