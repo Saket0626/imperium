@@ -7144,4 +7144,58 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertFalse(row["busy"])
 
 
+    def test_workspace_calendar_status_started_before_read_also_retires_its_followups_after_delivery(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const change of ["same","generation","account","grant","replacement"]){
+   const statusReply=deferred();
+   let holdStatus=false;
+   const account="student@example.test", scopes=["calendar-read","gmail-inbox"];
+   const status=(generation=6)=>({phase:"connected",email:account,generation,requested_purposes:scopes,granted_purposes:scopes});
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     if(q.workspace_action==="status")return holdStatus?statusReply.promise:status();
+     return {profile:"workspace-calendar-preview-v1",account_label:account,usable_complete:true,requested_day:"2030-03-10",
+       day_zone:"America/Chicago",start:"2030-03-10T06:00:00Z",end:"2030-03-11T05:00:00Z",
+       rows:[{title:"Synthetic reviewed Calendar event",blocks_time:true,timing:{
+         kind:"instant",start:"2030-03-10T15:00:00Z",end:"2030-03-10T16:00:00Z"}}]};
+   }}}},"google-workspace workspace-calendar-read workspace-gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=name=>walk(chat).findLast(n=>n.textContent===name&&n.listeners.click);
+   await say("Show my daily briefing with Google Calendar 2030-03-10");
+   await say("Show account access");
+   holdStatus=true;
+   const pending=button("Check Gmail inbox status").listeners.click();
+   await button("Review Calendar for 2030-03-10").listeners.click();
+   const old=button("Show beside my daily briefing");
+   if(change==="replacement"){
+     holdStatus=false;
+     await say("Show my daily briefing with Google Calendar 2030-03-10");
+     await button("Review Calendar for 2030-03-10").listeners.click();
+   }
+   const briefing=button("Show beside my daily briefing"),compare=button("Compare with my reviewed plan");
+   statusReply.resolve({...status(["generation","replacement"].includes(change)?7:6),
+     ...(change==="account"?{email:"replacement@example.test"}:{}),
+     ...(change==="grant"?{granted_purposes:["gmail-inbox"]}:{})});
+   await pending;
+   const disabled=briefing.disabled&&compare.disabled;
+   const before=p.calls.length;
+   await briefing.listeners.click();
+   await compare.listeners.click();
+   rows.push({change,disabled,olderDisabled:old.disabled,requests:p.calls.slice(before).map(q=>q.cmd),busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 5)
+        for row in rows:
+            with self.subTest(change=row["change"]):
+                current = row["change"] in ("same", "replacement")
+                self.assertEqual(row["disabled"], not current)
+                self.assertEqual(row["requests"], ["reviewed-plan-on-date"] * 2 if current else [])
+                if row["change"] == "replacement":
+                    self.assertTrue(row["olderDisabled"])
+                self.assertFalse(row["busy"])
+
+
 if __name__=='__main__':unittest.main()

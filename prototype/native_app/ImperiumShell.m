@@ -1761,6 +1761,7 @@ static NSDictionary *foregroundApplications(void) {
 @property unsigned long long canvasPDFSequence;
 #endif
 @property NSNumber *canvasOwner,*canvasGeneration;
+@property NSString *canvasPhase;
 @property id pendingInstitutionKey;
 @property NSPopUpButton *institutionMenu;
 @property NSButton *institutionStartButton;
@@ -2392,7 +2393,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSWindow *sheet=self.canvasSheet;
     self.canvasSession=nil;self.canvasLoginCanceled=NO;self.canvasSheet=nil;self.canvasRequest=0;self.canvasOperation=nil;
     self.canvasBrowserStartFailed=NO;
-    self.canvasPublisher=nil;self.canvasOwner=nil;self.canvasGeneration=nil;self.pendingInstitutionKey=nil;
+    self.canvasPublisher=nil;self.canvasOwner=nil;self.canvasGeneration=nil;self.canvasPhase=nil;self.pendingInstitutionKey=nil;
     self.institutionMenu=nil;self.institutionStartButton=nil;
     self.canvasCourseNavigationApproved=NO;
     self.canvasDiscoveryChoice=nil;self.canvasDiscoveryPending=nil;self.canvasDraftEvidence=nil;self.canvasFileEvidence=nil;
@@ -5671,8 +5672,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     BOOL initialCanvasConnectionStatus = self.canvasGeneration == nil;
     BOOL canvasConnectionChanged = ![self.canvasGeneration isEqual:result[@"generation"]];
+    BOOL canvasAccessLost = [self.canvasPhase isEqual:@"connected"] && ![result[@"phase"] isEqual:@"connected"];
     self.canvasGeneration=result[@"generation"];
-    if (canvasConnectionChanged) {
+    self.canvasPhase=result[@"phase"];
+    if (canvasConnectionChanged || canvasAccessLost) {
         NSString *notice = [NSString stringWithFormat:
             @"window.dispatchEvent(new CustomEvent('imperium-canvas-connection-changed',{detail:{initial:%@}}))",
             initialCanvasConnectionStatus ? @"true" : @"false"];

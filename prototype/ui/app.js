@@ -1882,18 +1882,13 @@ let pendingWorkspacePreviewReturn = null;
 let activeWorkspacePreviewResume = null;
 let workspaceCalendarPreviewRequest = 0;
 const workspacePreviewReviews = new Map();
-let workspaceCalendarPlanning = null;
-
-function retireWorkspaceCalendarPlanning() {
-  workspaceCalendarPlanning?.retire();
-  workspaceCalendarPlanning = null;
-}
 
 function retireWorkspacePreviewReview(purpose = null) {
   for (const [key, review] of workspacePreviewReviews) {
     if (purpose === null || purpose === key) {
-      review.button.disabled = true;
       workspacePreviewReviews.delete(key);
+      review.button.disabled = true;
+      review.retireComparison?.();
     }
   }
 }
@@ -1909,7 +1904,6 @@ function showAccountSetup() {
   pendingWorkspacePreviewReturn = null;
   retireWorkspacePreviewResume();
   retireWorkspacePreviewReview();
-  retireWorkspaceCalendarPlanning();
   accountSetupGeneration++;
   retireWorkspaceInboxReview(true);
   retireCanvasAssignmentPlanning();
@@ -2012,7 +2006,6 @@ let smsAccountRetentionFeedback = null;
 async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurrent = () => true) {
   const inboxReview = workspaceInboxReview;
   const previews = [...workspacePreviewReviews];
-  const planning = workspaceCalendarPlanning;
   let result;
   try {
     result = await canvasAssignmentBridge().postMessage({workspace_action: "status"});
@@ -2033,9 +2026,6 @@ async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurr
         (!verified || result.email !== review.account || result.generation !== review.generation ||
          !result.granted_purposes.includes(key))) retireWorkspacePreviewReview(key);
   }
-  if (planning && planning === workspaceCalendarPlanning &&
-      (!verified || result.email !== planning.account || result.generation !== planning.generation ||
-       !result.granted_purposes.includes("calendar-read"))) retireWorkspaceCalendarPlanning();
   if (verified && result.requested_purposes.includes(purpose)) {
     const granted = result.granted_purposes.includes(purpose);
     if (granted) onGranted?.(result.email, result.generation);
@@ -2084,7 +2074,6 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
   if (requestPreview) {
     retireWorkspacePreviewResume(purpose);
     retireWorkspacePreviewReview(purpose);
-    if (calendar) retireWorkspaceCalendarPlanning();
   }
   const ticket = chatTicket, generation = accountSetupGeneration;
   const inboxRevision = purpose === "gmail-inbox" && requestPreview ? ++gmailInboxRevision : null;
@@ -2193,8 +2182,7 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
                 const comparison = offerCalendarComparison(entry, snapshot, agenda,
                   (result.usable_complete ? "Returned events from the primary calendar. " : "Partial primary calendar coverage. ") +
                   "Account " + binding.workspace_account + ".", ticket, revision, Date.now(), generation, {readOnly:true});
-                workspaceCalendarPlanning = {account:binding.workspace_account, generation:binding.workspace_generation,
-                  retire:comparison.retire};
+                review.retireComparison = comparison.retire;
                 followUp = activeCalendarComparison[planMode];
               }
             }
@@ -2203,7 +2191,8 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
           if (currentRead()) addNote("The " + previewLabel +
             " preview was unavailable. Check the current Workspace connection.");
         } finally {
-          if (workspacePreviewReviews.get(purpose) === review) retireWorkspacePreviewReview(purpose);
+          if (workspacePreviewReviews.get(purpose) === review && !review.retireComparison)
+            retireWorkspacePreviewReview(purpose);
           if (inboxReview) {
             inboxReview.pending = false;
             if (workspaceInboxReview === inboxReview && !inboxReview.preview) retireWorkspaceInboxReview();
@@ -10925,7 +10914,6 @@ function attachTextReply(entry, inbound, ticket, nativeReply = null, {initialBod
 async function clearChat() {
   retireWorkspacePreviewResume();
   retireWorkspacePreviewReview();
-  retireWorkspaceCalendarPlanning();
   clearTrackedGoals();
   personalMemory.open = false;
   clearPersonalMemory();

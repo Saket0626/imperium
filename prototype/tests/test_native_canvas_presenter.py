@@ -105,6 +105,7 @@ int main(int argc,const char **argv){@autoreleasepool{
         chat.notices=[NSMutableArray array];
         p.chat=(WKWebView *)chat;
         p.canvasGeneration=v[@"previousGeneration"]==NSNull.null ? nil : v[@"previousGeneration"];
+        p.canvasPhase=v[@"previousPhase"];
         p.canvasOperation=@"status";
         p.canvasStatusOnly=YES;
         [p receiveCanvas:v[@"connectionNotice"]];
@@ -469,6 +470,11 @@ int main(int argc,const char **argv){@autoreleasepool{
         for before, notices in ((None, [template % "true"]), (2, []), (1, [template % "false"])):
             with self.subTest(before=before):
                 self.assertEqual(self.probe(connectionNotice=packet, previousGeneration=before, notices=notices), 0)
+        for phase in ("refresh-required", "refreshing"):
+            with self.subTest(phase=phase):
+                expired = dict(packet, result=dict(status, phase=phase))
+                self.assertEqual(self.probe(connectionNotice=expired, previousGeneration=2,
+                                            previousPhase="connected", notices=[template % "false"]), 0)
 
     def test_connected_canvas_chat_can_open_protected_storage_menu(self):
         status = dict(profile='canvas-public-auth-state-v1', origin=PUBLISHER['origin'],
