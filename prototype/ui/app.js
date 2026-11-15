@@ -5632,7 +5632,7 @@ function offerProfessorSignoff(container, field, current, updateBody, smsOrigin=
   };
 }
 
-function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewedPDF, draftMode, topic, refreshWording) {
+function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewedPDF, draftMode, topic, refreshWording, coursePeriod) {
   const outcomeOnly = draftMode?.type === "outcome";
   const draftOnly = draftMode === true;
   const outcomeWording = outcomeOnly ? copyProfessorWording(topic, wording) : null;
@@ -5700,7 +5700,8 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         offerProfessorDraftRecovery(item, nextTicket, subject, body,
           {...options, smsOrigin});
       const evidence = document.createElement("p");
-      const inlineEvidence = "Canvas course " + syllabus.course_id + ". " + recipientEvidence.description;
+      const inlineEvidence = "Canvas course " + syllabus.course_id + ". " + recipientEvidence.description +
+        (coursePeriod ? " Canvas reported course dates " + coursePeriod + "." : "");
       const nextStep = document.createElement("div");
       const browserFallback = !outcomeOnly && recipientEvidence.line === null ? offerProfessorBrowserFallback(nextStep, ticket) : null;
       const refreshRecipientEvidence = () => {
@@ -6375,7 +6376,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
               addNote((previousAppears ? "Your previous instructor record appears in the refreshed results. " :
                 "Your previous instructor record did not appear in the refreshed results. Canvas results may be incomplete. ") +
                 "Choose an instructor from the refreshed Canvas records. Recheck any class date carried in the wording.");
-              showProfessorSyllabus(refreshed,bridge,nextTicket,{wording:body,draftOnly:draftMode,topic:subject,refreshWording:{subject,body}});
+              showProfessorSyllabus(refreshed,bridge,nextTicket,{wording:body,draftOnly:draftMode,topic:subject,refreshWording:{subject,body},coursePeriod});
               return;
             }
           } catch {
@@ -6900,7 +6901,7 @@ function validCanvasPDFContacts(view, syllabus, file) {
       Number.isInteger(row.line) && row.line >= 1 && row.line <= 16385);
 }
 
-function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, topic, refreshWording}) {
+function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, topic, refreshWording, coursePeriod}) {
   const lookup = pendingProfessorLookup;
   const smsOrigin = lookup?.ticket === ticket ? lookup.smsOrigin : null;
   const addSourceEntry = (title, body, scope) => {
@@ -6913,13 +6914,14 @@ function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, to
     return contact.excerpt ? label + "\n" + contact.excerpt : label;
   });
   if (syllabus.omitted_contacts) lines.push("Some addresses were omitted.");
+  const period = coursePeriod ? " · Canvas reported course dates " + coursePeriod : "";
   if (syllabus.syllabus_unavailable === true) {
     addSourceEntry("Syllabus unavailable",
       "Canvas supplied no syllabus text. You can review the approved teacher records below.",
-      "Canvas course " + syllabus.course_id + " · Course response SHA-256 " + syllabus.resource_sha256);
+      "Canvas course " + syllabus.course_id + period + " · Course response SHA-256 " + syllabus.resource_sha256);
   } else {
     addSourceEntry("Syllabus addresses", lines.join("\n") || "No address was found.",
-      "Confirm the instructor before drafting. Canvas course " + syllabus.course_id +
+      "Confirm the instructor before drafting. Canvas course " + syllabus.course_id + period +
       " · /syllabus_body · SHA-256 " + syllabus.resource_sha256);
   }
   const currentFiles = () => ticket === chatTicket && pendingProfessorLookup === lookup;
@@ -7031,7 +7033,7 @@ function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, to
       offerProfessorCourseRetry(teachers,ticket,wording,draftOnly,topic);
       return;
     }
-    offerProfessorDraft(teachers, syllabus, bridge, ticket, wording, () => reviewedPDF, draftOnly, topic, refreshWording);
+    offerProfessorDraft(teachers, syllabus, bridge, ticket, wording, () => reviewedPDF, draftOnly, topic, refreshWording, coursePeriod);
   } else {
     const next = addSourceEntry("Instructor review",
       "Canvas did not return instructor records for this review.", "");
@@ -7739,7 +7741,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
             reportProfessorReadFailure("The syllabus read was unavailable or canceled.");
             return;
           }
-          showProfessorSyllabus(syllabus, bridge, ticket, {wording,draftOnly,topic});
+          showProfessorSyllabus(syllabus, bridge, ticket, {wording,draftOnly,topic,coursePeriod:smsOrigin ? null : dates});
         } catch {
           if (current()) reportProfessorReadFailure(navigationOnly ? "The course opening could not be confirmed." :
             assignmentLookup ? "The assignment list was unavailable." : "The syllabus read was unavailable.");

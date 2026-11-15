@@ -806,6 +806,59 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn("Canvas reported course dates 2030-01-14 to 2030-05-18 (UTC)", row["text"])
         self.assertNotIn("Current term", row["text"])
 
+    def test_professor_term_evidence_follows_only_the_selected_course(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["selected","wrong-course","wrong-school","changed-setup"]){
+   const calls=[],origin="https://school.example.test";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:"ACCT",
+       coverage_complete:false,matches:[
+       {course_id:"82",code:"ACCT 2301",name:"Accounting",course_dates:{start:"2029-01-14T15:00:00Z",end:"2029-05-18T14:00:00Z"}},
+       {course_id:"83",code:"ACCT 2301",name:"Accounting",course_dates:{start:"2030-08-12T15:00:00Z",end:"2030-12-10T14:00:00Z"}}]};
+     if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin:mode==="wrong-school"?"https://other.example.test":origin,
+       course_id:mode==="wrong-course"?"82":"83",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+       teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+     if(q.message_body)return {profile:"canvas-local-professor-draft-v1",to:"teacher@example.test",course_id:"83",
+       subject:q.message_subject,body:q.message_body};
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async value=>{p.get("chat-text").value=value;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const choose=prefix=>walk(chat).findLast(n=>n.listeners.click&&n._text?.startsWith(prefix));
+   await say("Draft an email to my ACCT professor with subject “Office hours” and message “Could we meet?”");
+   await say("Choose Canvas course ID 83");
+   const teacher=choose("Draft to Instructor");
+   const beforeInstructor=calls.slice();
+   if(mode==="changed-setup")await p.get("open-account-setup").listeners.click();
+   await teacher?.listeners.click();
+   const review=choose("Review local draft");
+   const draft=review?.parent?.textContent||"";
+   await review?.listeners.click();
+   const source=chat.children.find(n=>n.textContent.startsWith("Syllabus addresses"))?.textContent||"";
+   rows.push({mode,beforeInstructor,draft,source,calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        period = "Canvas reported course dates 2030-08-12 to 2030-12-10 (UTC)"
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                expected = [{"course_clue": "ACCT"}, {"syllabus_course_id": "83"}]
+                self.assertEqual(row["beforeInstructor"], expected)
+                self.assertEqual(period in row["source"], mode in ("selected", "changed-setup"))
+                self.assertEqual(period in row["draft"], mode == "selected")
+                self.assertNotIn("2029-01-14", row["draft"] + row["source"])
+                self.assertNotIn("Current term", row["draft"] + row["source"])
+                if mode == "selected":
+                    self.assertEqual(row["calls"][:2], expected)
+                    self.assertEqual(row["calls"][2]["draft_ticket"], "c"*32)
+                    self.assertIs(row["calls"][2]["draft_local_only"], True)
+                    self.assertNotIn("course_dates", row["calls"][2])
+                else:
+                    self.assertEqual(row["calls"], expected)
+
     def test_canvas_course_discovery_explains_one_page_coverage(self):
         row = self.run_script(r"""
  const calls=[];
