@@ -1251,10 +1251,10 @@ Every scenario below must pass before final product release, using real authoriz
 
 ## Scenario 2: Assignment Management
 
-- [ ] User asks what is due tomorrow.
+- [~] User asks what is due tomorrow.
 - [ ] Assistant checks current Canvas courses.
 - [ ] Assistant identifies correct deadlines.
-- [ ] Assistant accounts for time zones.
+- [~] Assistant accounts for time zones.
 - [ ] Assistant presents accurate results with sources.
 - [~] User can request reminders.
 - [~] Reminders are created and verified.
@@ -2042,3 +2042,5 @@ The local browser/contact draft disables initial Gmail submission after Account 
 2026-11-15 16:32 UTC. Cumulative exact dated fixed-conflict review 6bb753d5 passed 2886 tests per runtime with zero failures, errors or skips. Python 3.9.6 took 518.337 seconds and Python 3.14.7 took 494.541 seconds. Handles 94657 and 85494 terminal on stable 504-input inventory 760b187e118c5b97dfd23ff4d7b2cc103ba3653f28ff3d8411a6abd4543776ad. Both owned date probes verified named and relative scope, DST clipping, exact local inspection and lifecycle rejection. Counts 3 verified, 164 partial, 823 open. The next worktree application is the staged professor date Pending Reviews improvement. No signed or live acceptance.
 
 2026-11-15 16:36 UTC. Batch began 16:35:18 UTC. Adopted professor date Pending Reviews 0cafda11. Exact focus passed 383 each with zero failures, errors or skips (46.964s and 46.887s). Both compiled synthetic owner/controller runs verified explicit course-day approval, zero course-day reads on cancel, one on approval, and four renderer cases covering explicit application plus Setup, edit and Clear. Sender transport stayed unused. Stable 504 inputs e223f160ce7205d59eed1315748f7be4bf25c8596b01399554a98eeb47e16153. Full handles 16798 and 67397 run. Independently reproduced overly narrow local conflict wording and staged a bounded fix. No signed or live provider acceptance.
+
+2026-11-15 16:44 UTC. Professor date Pending Reviews exact full regression passed 2887 per runtime, zero failures, errors or skips. System took 532.203s and Python 3.14 took 503.739s on stable 504 inputs e223f160ce7205d59eed1315748f7be4bf25c8596b01399554a98eeb47e16153. Both handles terminal. Additional exact synthetic assignment due-tomorrow renderer 13 cases and backend date checks passed on both runtimes, including course selection before read, 23- and 25-hour date bounds, deadline exclusivity and partial coverage. Marked due-tomorrow utterance and time zone handling partial for assignment management. Counts 3 verified, 166 partial, 821 open of 990. No signed or live provider acceptance. Next apply the combined proactive notice dismissal.
