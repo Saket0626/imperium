@@ -838,8 +838,29 @@ class CanvasAssignmentRetention:
                 return {'reminder': {key: current[key] for key in ('day', 'zone')} if current else None,
                         'effects': []}
 
+    def reminder_view_guard(self):
+        """Recheck the observed owner after a local reminder view is read."""
+        def binding():
+            state = self._auth.snapshot()
+            return tuple(state[key] for key in ("phase", "origin", "connection_id", "generation", "user_id"))
+
+        owner = binding()
+
+        def current():
+            if binding() != owner:
+                raise Rejected("canvas-reminder-account-changed")
+
+        return current
+
     def due_reminders(self):
         """Project due reminders for the current Canvas account using local state only."""
+        return self._reminders_by_date(upcoming=False)
+
+    def upcoming_reminders(self):
+        """Project future reminders for the current Canvas account using local state only."""
+        return self._reminders_by_date(upcoming=True)
+
+    def _reminders_by_date(self, *, upcoming):
         from .planning_time import _zone
 
         state = self._auth.snapshot()
@@ -850,17 +871,18 @@ class CanvasAssignmentRetention:
             with database(self._broker.task_path) as db:
                 self._broker._require_current(db)
                 now = self._broker.clock()
-                due = []
+                matching = []
                 for review_id, reminder in self._reminders(db).items():
-                    if date.fromisoformat(reminder['day']) > datetime.fromtimestamp(now, _zone(reminder['zone'])).date():
+                    today = datetime.fromtimestamp(now, _zone(reminder['zone'])).date()
+                    if (date.fromisoformat(reminder['day']) > today) != upcoming:
                         continue
                     try:
                         row = self._retained(db, review_id, binding)
                     except Rejected:
                         continue
                     if reminder['epoch'] == row['epoch'] and reminder['revision'] == row['planning_revision']:
-                        due.append(dict(title=self._view(row)['title'], day=reminder['day'], zone=reminder['zone']))
-                return sorted(due, key=lambda row: (row['day'], row['title'], row['zone']))
+                        matching.append(dict(title=self._view(row)['title'], day=reminder['day'], zone=reminder['zone']))
+                return sorted(matching, key=lambda row: (row['day'], row['title'], row['zone']))
 
     def list_retained(self, *, expected_connection, expected_generation, limit=50, offset=0, include_planning=False):
         """List only active records belonging to the verified current account."""

@@ -8640,6 +8640,62 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual("There are no saved assignments" in row["text"], opened)
                 self.assertTrue(set(row["local"]) <= {"model-status", "chat-clear"})
 
+    def test_direct_canvas_reminders_are_local_scoped_and_fail_closed(self):
+        rows = self.run_script(r"""
+ const assert=require("node:assert/strict"),origin="https://school.example.test",rows=[];
+ for(const scope of ["due","upcoming"]) for(const mode of ["current","empty","missing","malformed","wide-title","blank-title","nul-title","extra-row","effect","extra","late-setup","late-canvas"]){
+   const native=[],entered=deferred(),release=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     return {profile:"canvas-saved-assignments-v1",origin,next_ticket:null,items:[]};
+   }}}},"canvas");
+   const command="canvas-"+scope+"-reminders";
+   const plan={status:command,effects:[],canvas_reminders:[{title:"Synthetic due Canvas assignment",day:"2031-07-15",zone:"UTC"}]};
+   if(mode==="empty")plan.canvas_reminders=[];
+   if(mode==="missing")delete plan.canvas_reminders;
+   if(mode==="malformed")plan.canvas_reminders[0].zone="unlisted";
+   if(mode==="wide-title")plan.canvas_reminders[0].title+="é".repeat(128);
+   if(mode==="blank-title")plan.canvas_reminders[0].title="  ";
+   if(mode==="nul-title")plan.canvas_reminders[0].title+="\0";
+   if(mode==="extra-row")plan.canvas_reminders[0].account="unexpected@example.test";
+   if(mode==="effect")plan.effects=["unexpected"];
+   if(mode==="extra")plan.reply="Other local planning data";
+   p.handlers[command]=async()=>{
+     if(mode.startsWith("late-")){entered.resolve();await release.promise;}
+     return plan;
+   };
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   p.get("chat-text").value=mode==="empty"?"What Canvas reminders are "+scope+"?":"Show my "+scope+" Canvas assignment reminders.";
+   const pending=p.run("sendChat({preventDefault(){}})");
+   if(mode.startsWith("late-")){
+     await Promise.race([entered.promise,pending.then(()=>assert.fail("Local Canvas reminder read did not start"))]);
+     if(mode==="late-setup")await p.get("open-account-setup").listeners.click();
+     else p.run('window.dispatchEvent({type:"imperium-canvas-connection-changed"})');
+     release.resolve();
+   }
+   await pending;
+   const before=native.length;
+   await walk(chat).find(n=>n._text==="Review saved Canvas assignments"&&n.listeners.click)?.listeners.click();
+   rows.push({mode,scope,text:chat.textContent,before,native:native.filter(q=>!q.cancel),local:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""",canvas_origin="https://school.example.test")
+        for row in rows:
+            with self.subTest(mode=row["mode"], scope=row["scope"]):
+                mode = row["mode"]
+                self.assertEqual(row["before"], 0)
+                self.assertEqual(row["local"], ["model-status", "canvas-" + row["scope"] + "-reminders"])
+                self.assertEqual(row["native"], [{"canvas_action":"saved-assignments"}] if mode == "current" else [])
+                self.assertEqual("Synthetic due Canvas assignment" in row["text"], mode == "current")
+                self.assertNotIn("Other local planning data", row["text"])
+                if mode == "current":
+                    label = "Upcoming Canvas reminders" if row["scope"] == "upcoming" else "Canvas reminders due"
+                    self.assertIn(label + " (1)", row["text"])
+                if mode == "empty":
+                    self.assertIn("No " + row["scope"] + " Canvas reminders", row["text"])
+                if mode in ("missing","malformed","wide-title","blank-title","nul-title","extra-row","effect","extra"):
+                    self.assertIn("Canvas reminders could not be confirmed",row["text"])
+
     def test_due_canvas_reminder_opens_saved_assignments_only_from_current_briefing(self):
         rows = self.run_script(r"""
  const rows=[],origin="https://school.example.test";

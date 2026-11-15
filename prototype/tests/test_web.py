@@ -119,7 +119,7 @@ class WebTests(unittest.TestCase):
         with contextlib.closing(sqlite3.connect(Path(self.tmp.name) / "tasks.sqlite3")) as db:
             return [row[0] for row in db.execute("SELECT id FROM grants")]
 
-    def test_canvas_reminders_are_only_projected_by_the_desktop_briefing(self):
+    def test_canvas_reminders_are_excluded_from_the_generic_reviewed_briefing(self):
         from unittest.mock import Mock
 
         rows = [dict(title='Synthetic assignment', day='2030-12-03', zone='America/Chicago')]
@@ -134,6 +134,45 @@ class WebTests(unittest.TestCase):
             else:
                 self.assertNotIn('canvas_reminders', result)
         due.assert_called_once_with()
+
+    def test_direct_canvas_reminders_do_not_read_the_reviewed_plan(self):
+        from unittest.mock import Mock, patch
+        from imperium.broker import Rejected
+
+        for command, method in (("canvas-due-reminders", "due_reminders"),
+                                ("canvas-upcoming-reminders", "upcoming_reminders")):
+            with self.subTest(command=command):
+                self.server.canvas_assignment_store = None
+                rows = [dict(title='Synthetic assignment', day='2030-12-03', zone='America/Chicago')]
+                status, _, body = self.request('POST', '/api', {'cmd':command})
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body), {'status':command,'canvas_reminders':None,'effects':[]})
+                due = Mock(return_value=rows)
+                guard = Mock()
+                self.server.canvas_assignment_store = Mock(reminder_view_guard=Mock(return_value=guard), **{method: due})
+                status, _, _ = self.request('POST', '/api', {'cmd':command,'account':'synthetic-other'})
+                self.assertEqual(status, 400)
+                due.assert_not_called()
+                with patch.object(self.server.agent, "reviewed_plan", side_effect=AssertionError("unrelated planning read")):
+                    status, _, body = self.request('POST', '/api', {'cmd':command})
+                    self.assertEqual(status, 200)
+                    self.assertEqual(json.loads(body), {'status':command,'canvas_reminders':rows,'effects':[]})
+                    due.assert_called_once_with()
+                    guard.assert_called_once_with()
+                    guard.side_effect = Rejected("canvas-reminder-account-changed")
+                    status, _, body = self.request('POST', '/api', {'cmd': command})
+                    self.assertEqual(status, 200)
+                    self.assertEqual(json.loads(body), {'status': command, 'canvas_reminders': None, 'effects': []})
+                    guard.side_effect = None
+
+                    def retired():
+                        self.server.agent.clear()
+                        return rows
+
+                    due.side_effect = retired
+                    status, _, body = self.request('POST', '/api', {'cmd':command})
+                    self.assertEqual(status, 200)
+                    self.assertEqual(json.loads(body), {'status':'rejected','reason':'conversation-cleared','authority':'text-only'})
 
     def test_desktop_briefing_discards_reminders_after_conversation_clear(self):
         from unittest.mock import Mock

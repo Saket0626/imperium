@@ -223,6 +223,8 @@ COMMANDS = {
     "reviewed-day-plan": {},
     "reviewed-day-briefing": {},
     "local-day-briefing": {},
+    "canvas-due-reminders": {},
+    "canvas-upcoming-reminders": {},
     "reviewed-day-work-estimate": {"id":"str","expected_minutes":"int","minutes":"int","source_sha256":"str","generation":"int"},
     "reviewed-plan-on-date-work-estimate": {"day":"str","zone":"str","id":"str","expected_minutes":"int","minutes":"int","source_sha256":"str","generation":"int"},
     "reviewed-plan-on-date": {"day":"str","zone":"str"},
@@ -895,15 +897,22 @@ class ImperiumHandler(BaseHTTPRequestHandler):
                 result = self.server.agent.reviewed_plan(work_estimate=estimate,selected_day=day,include_window=True)
             elif command in ("reviewed-calendar-comparison", "reviewed-day-briefing"):
                 result = self.server.agent.reviewed_plan(include_window=True)
-            elif command == "local-day-briefing":
+            elif command in {"local-day-briefing", "canvas-due-reminders", "canvas-upcoming-reminders"}:
                 from .canvas_connection_setup import CanvasAuthFault
 
                 current = self.server.agent.planning_guard()
-                result = self.server.agent.reviewed_plan(include_window=True)
+                if command == "local-day-briefing":
+                    result = self.server.agent.reviewed_plan(include_window=True)
+                else:
+                    result = {"status": command, "canvas_reminders": None, "effects": []}
                 store = getattr(self.server, "canvas_assignment_store", None)
                 if store is not None:
                     try:
-                        result["canvas_reminders"] = store.due_reminders()
+                        same_account = store.reminder_view_guard()
+                        read_reminders = store.upcoming_reminders if command == "canvas-upcoming-reminders" else store.due_reminders
+                        reminders = read_reminders()
+                        same_account()
+                        result["canvas_reminders"] = reminders
                     except (CanvasAuthFault, Rejected, ValueError, sqlite3.Error):
                         result["canvas_reminders"] = None
                 current()

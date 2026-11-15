@@ -10815,6 +10815,9 @@ async function sendChat(event) {
   const overnightRequest = /^(?:hey vance[, ]+)?(?:can you tell me )?what happened overnight[.!?]*$/i.test(text.trim());
   const briefingRequest = overnightRequest || dailyBriefingIntent(text);
   const followupRequest = followupReminderScope(text);
+  const canvasReminder = /^(?:(?:show|review) (?:my )?(due|upcoming) canvas (?:assignment )?reminders|(?:what|which) canvas (?:assignment )?reminders are (due|upcoming))[.!?]?$/i.exec(text.trim());
+  const canvasReminderScope = (canvasReminder?.[1] || canvasReminder?.[2])?.toLowerCase();
+  const canvasReminderCommand = canvasReminderScope ? "canvas-" + canvasReminderScope + "-reminders" : null;
   const nextReviewedStep = /^(?:what(?:'s|’s| is) next in my (?:reviewed )?plan|show my next reviewed step)[.!?]?$/i.test(text.trim());
   const beforeCommitmentRequest = /^what (?:can|could|should) i work on before my next (?:reviewed meeting|fixed commitment)[.!?]?$/i.test(text.trim());
   const nextCommitmentRequest = beforeCommitmentRequest || /^(?:what(?:'s|’s| is) my next (?:reviewed meeting|fixed commitment)|show my next (?:reviewed meeting|fixed commitment))[.!?]?$/i.test(text.trim());
@@ -10827,7 +10830,7 @@ async function sendChat(event) {
   const conflictDate = conflictDay ? {
     day:conflictZone ? reviewedDeadlineDay(conflictDay,conflictZone) : null,zone:conflictZone
   } : null;
-  const reviewPlanRequest = dayPlanningRequest || briefingRequest || followupRequest || fixedConflictsRequest || planningGapsRequest || nextReviewedStep || nextCommitmentRequest || ["plan reviewed inputs", "plan my reviewed tasks", "show a plan from reviewed inputs"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
+  const reviewPlanRequest = dayPlanningRequest || briefingRequest || followupRequest || canvasReminderCommand || fixedConflictsRequest || planningGapsRequest || nextReviewedStep || nextCommitmentRequest || ["plan reviewed inputs", "plan my reviewed tasks", "show a plan from reviewed inputs"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const reviewListRequest = ["show reviewed planning", "show saved planning"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const listRequest = ["show saved texts", "list saved texts", "show saved files", "show saved calendars", "list saved calendars", "show saved messages", "list saved messages", "show saved assignments", "list saved assignments"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const messagePreviewRequest = ["show this message", "show this email", "read this email", "read this message", "show the selected email", "what does this message say", "what does this email say"].includes(text.trim().toLowerCase().replace(/[.!?]+$/, ""));
@@ -10884,16 +10887,33 @@ async function sendChat(event) {
     }
     if (reviewPlanRequest) {
       if (briefingRequest) retireBriefingConflictReview();
-      const reminderRevision = briefingRequest ? retireCanvasBriefingReminders() : null;
+      const reminderRevision = briefingRequest || canvasReminderCommand ? retireCanvasBriefingReminders() : null;
       if (conflictDate && !validReviewedDateChoice(conflictDate.day,conflictDate.zone)) {
         addNote("Choose a valid date and time zone for the fixed conflict review.");
         return;
       }
-      const query = conflictDate ? {cmd:"reviewed-plan-on-date", ...conflictDate} :
+      const query = canvasReminderCommand ? {cmd:canvasReminderCommand} :
+        conflictDate ? {cmd:"reviewed-plan-on-date", ...conflictDate} :
         {cmd:(briefingRequest || followupRequest) ? "local-day-briefing" : nextReviewedStep || nextCommitmentRequest || fixedConflictsRequest ?
           "reviewed-day-briefing" : "reviewed-day-plan"};
       const plan = await request(query);
       if (!current()) return;
+      if (canvasReminderCommand) {
+        if (reminderRevision !== canvasBriefingReminderRevision) return;
+        const rows = plan?.canvas_reminders;
+        if (!localPlanKeys(plan,["status","canvas_reminders","effects"]) || plan.status !== canvasReminderCommand ||
+            !Array.isArray(plan.effects) || plan.effects.length || !validCanvasReminderRows(rows)) {
+          addNote("Canvas reminders could not be confirmed for the current local view.");
+          return;
+        }
+        if (!rows.length) {
+          addNote("No " + canvasReminderScope + " Canvas reminders were available in the current local view.");
+          return;
+        }
+        const item = addEntry("chat-assistant","Canvas","","Saved locally on this Mac");
+        appendCanvasBriefingReminders(item, rows, reminderRevision, canvasReminderScope === "upcoming");
+        return;
+      }
       if (followupRequest) {
         showFollowupReview(plan,current,ticket,followupRequest);
         return;
@@ -14697,14 +14717,20 @@ function offerSavedCanvasAssignmentReview(item,current,reminderDraft = null) {
   item.append(button);
 }
 
-function appendCanvasBriefingReminders(item, reminders, revision) {
-  if (revision !== canvasBriefingReminderRevision || !Array.isArray(reminders) || !reminders.length || reminders.length > 100 ||
-      !reminders.every(row => row && typeof row.title === "string" && row.title.length &&
-        validReviewedDateChoice(row.day, row.zone))) return;
+function validCanvasReminderRows(reminders) {
+  return Array.isArray(reminders) && reminders.length <= 100 &&
+    reminders.every(row => localPlanKeys(row, ["title", "day", "zone"]) &&
+      validCanvasText(row.title, 256) && row.title.trim() && !row.title.includes("\0") &&
+      validReviewedDateChoice(row.day, row.zone));
+}
+
+function appendCanvasBriefingReminders(item, reminders, revision, upcoming = false) {
+  if (revision !== canvasBriefingReminderRevision || !validCanvasReminderRows(reminders) || !reminders.length) return;
   const section = document.createElement("details");
   section.open = true;
   const summary = document.createElement("summary");
-  summary.textContent = "Canvas reminders due (" + reminders.length + ")";
+  const label = upcoming ? "Upcoming Canvas reminders" : "Canvas reminders due";
+  summary.textContent = label + " (" + reminders.length + ")";
   const list = document.createElement("ul");
   for (const {title, day, zone} of reminders) {
     const row = document.createElement("li");
