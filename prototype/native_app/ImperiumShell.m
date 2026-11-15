@@ -722,8 +722,41 @@ static BOOL gmailResult(NSDictionary *result, NSString *operation) {
     return googleResult(result, operation, @"gmail", nil);
 }
 
+static BOOL googleCalendarChangeAction(NSString *action) {
+    return [@[@"change-begin", @"change-refresh", @"change-pause", @"change-resume", @"change-clear"]
+        containsObject:action ?: @""];
+}
+
+static BOOL googleCalendarChangeOperation(NSString *operation) {
+    return [operation hasPrefix:@"calendar-"] && googleCalendarChangeAction([operation substringFromIndex:9]);
+}
+
+static BOOL googleCalendarChangeResult(NSDictionary *result, NSString *operation) {
+    if (![result isKindOfClass:NSDictionary.class] || !canvasGeneration(result[@"generation"]) ||
+        ![result[@"profile"] isEqual:@"calendar-change-review-v1"]) return NO;
+    NSString *phase = result[@"status"];
+    NSArray *counts = @[];
+    if ([operation isEqual:@"calendar-change-begin"]) {
+        if ([phase isEqual:@"reviewed"]) counts = @[@"count"];
+        else if (![phase isEqual:@"incomplete"]) return NO;
+    } else if ([operation isEqual:@"calendar-change-refresh"]) {
+        if ([phase isEqual:@"compared"]) counts = @[@"added", @"removed", @"changed"];
+        else if (![phase isEqual:@"incomplete"]) return NO;
+    } else {
+        NSString *expected = [operation isEqual:@"calendar-change-pause"] ? @"paused" :
+            [operation isEqual:@"calendar-change-resume"] ? @"resumed" : @"cleared";
+        if (![phase isEqual:expected]) return NO;
+    }
+    if (!keys(result, [@[@"profile", @"generation", @"status"] arrayByAddingObjectsFromArray:counts])) return NO;
+    for (NSString *key in counts)
+        if (!canvasGeneration(result[key]) || [result[key] unsignedLongLongValue] > 50) return NO;
+    return ![phase isEqual:@"compared"] ||
+        MAX([result[@"added"] unsignedLongLongValue], [result[@"removed"] unsignedLongLongValue]) +
+        [result[@"changed"] unsignedLongLongValue] <= 50;
+}
+
 static BOOL googleCalendarOperation(NSString *operation) {
-    return [@[@"calendar-status", @"calendar-begin", @"calendar-disconnect", @"calendar-read-primary", @"calendar-plan-date-exclusion"]
+    return googleCalendarChangeOperation(operation) || [@[@"calendar-status", @"calendar-begin", @"calendar-disconnect", @"calendar-read-primary", @"calendar-plan-date-exclusion"]
         containsObject:operation ?: @""];
 }
 
@@ -1451,6 +1484,7 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
     }
     if (gmailOperation(op)) return gmailResult(result, op);
     if ([op isEqual:@"calendar-plan-date-exclusion"]) return calendarDateExclusionResult(result);
+    if (googleCalendarChangeOperation(op)) return googleCalendarChangeResult(result, op);
     if (googleCalendarOperation(op)) return [op isEqual:@"calendar-read-primary"] ?
         googleCalendarReadResult(result) : googleResult(result, op, @"calendar", nil);
     if (gmailInboxOperation(op)) {
@@ -1701,6 +1735,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSString *gmailInboxEmail;
 @property NSString *gmailLabelReview, *gmailLabelName, *gmailRequestedLabel;
 @property NSString *googleCalendarAction, *googleCalendarDay;
+@property NSDictionary *googleCalendarChanges;
 @property NSString *workspaceAction;
 @property BOOL discordBrowserOpenFailed;
 @property NSString *workspaceExpectedAccount, *workspaceCalendarDay;
@@ -2964,9 +2999,15 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         (calendarOrigin && keys(body,@[@"calendar_action",@"day",@"messages_calendar_token"]))) &&
         [body[@"calendar_action"] isEqual:@"read-day"] &&
         canvasPattern(body[@"day"],@"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z",10);
+    NSString *calendarAction = body[@"calendar_action"];
+    BOOL calendarChangeStart = keys(body,@[@"calendar_action",@"day"]) &&
+        [calendarAction isEqual:@"change-begin"] &&
+        canvasPattern(body[@"day"],@"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z",10);
+    BOOL calendarChangeControl = keys(body,@[@"calendar_action"]) &&
+        googleCalendarChangeAction(calendarAction) && ![calendarAction isEqual:@"change-begin"];
     BOOL calendarRolling=calendarOrigin && keys(body,@[@"calendar_action",@"messages_calendar_token"]) &&
         [body[@"calendar_action"] isEqual:@"read"];
-    if (calendarDay || calendarRolling || (keys(body, @[@"calendar_action"]) &&
+    if (calendarDay || calendarRolling || calendarChangeStart || calendarChangeControl || (keys(body, @[@"calendar_action"]) &&
         [@[@"connect", @"status", @"disconnect", @"read"] containsObject:body[@"calendar_action"]])) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet) {replyHandler(nil,@"Google Calendar is unavailable");return;}
@@ -2975,7 +3016,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         self.canvasConnectReply = pending;
         self.calendarDateReview = nil;
         self.googleCalendarAction = body[@"calendar_action"];
-        self.googleCalendarDay = calendarDay ? body[@"day"] : nil;
+        self.googleCalendarDay = (calendarDay || calendarChangeStart) ? body[@"day"] : nil;
         self.messagesCalendarToken = calendarOrigin ? body[@"messages_calendar_token"] : nil;
         [self sendCanvas:@"context" fields:@{}];
         return;
@@ -4541,12 +4582,77 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }];
 }
 
+- (void)reviewGoogleCalendarChanges:(NSDictionary *)status {
+    NSString *action = self.googleCalendarAction, *email = status[@"email"];
+    NSNumber *generation = status[@"generation"];
+    BOOL begin = [action isEqual:@"change-begin"];
+    BOOL connected = [status[@"phase"] isEqual:@"connected"];
+    NSDictionary *previous = self.googleCalendarChanges;
+    BOOL sameOwner = previous && [previous[@"owner"] isEqual:self.canvasOwner] &&
+        [previous[@"account"] isEqual:email] && [previous[@"generation"] isEqual:generation] &&
+        [previous[@"runtime"] isEqual:self.runtimeURL];
+    if (!sameOwner) self.googleCalendarChanges = nil;
+    if (!connected || !self.canvasOwner || (!begin && !sameOwner) || !self.window || self.window.attachedSheet) {
+        [self settleIndependentAccountStatus:@"" result:@{@"phase":@"change-review-unavailable"}];return;
+    }
+    NSDictionary *window = begin ?
+        googleCalendarCivilDay(self.googleCalendarDay, NSTimeZone.systemTimeZone, NSDate.date) : previous[@"window"];
+    if (!window) {
+        [self settleIndependentAccountStatus:@"" result:@{@"phase":@"invalid-day"}];return;
+    }
+    NSAlert *alert = [NSAlert new];
+    if (begin) {
+        alert.messageText = @"Keep a temporary baseline for this Calendar date?";
+    } else if ([action isEqual:@"change-refresh"]) {
+        alert.messageText = @"Read this Calendar date again and compare changes?";
+    } else if ([action isEqual:@"change-pause"]) {
+        alert.messageText = @"Pause this temporary Calendar review?";
+    } else if ([action isEqual:@"change-resume"]) {
+        alert.messageText = @"Resume this temporary Calendar review?";
+    } else alert.messageText = @"Clear this temporary Calendar review?";
+    alert.informativeText = [NSString stringWithFormat:
+        @"%@ · Primary calendar · %@ in %@\n%@ to %@\nReads require approval. Only event fingerprints are kept in this session for up to five minutes. The comparison shows counts.",
+        email,window[@"requested_day"],window[@"day_zone"],window[@"start"],window[@"end"]];
+    [alert addButtonWithTitle:begin ? @"Read and remember briefly" :
+        [action isEqual:@"change-refresh"] ? @"Read and compare" : @"Confirm"];
+    [alert addButtonWithTitle:@"Cancel"];
+    PageReply *pending = self.canvasConnectReply;
+    NSNumber *reviewedOwner = self.canvasOwner;
+    NSString *reviewedRuntime = self.runtimeURL;
+    self.canvasSheet = alert.window;
+    __weak Shell *weak = self;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        Shell *owner = weak;
+        if (!owner || owner.canvasSheet != alert.window || owner.canvasConnectReply != pending) return;
+        if (![owner.canvasOwner isEqual:reviewedOwner] || ![owner.runtimeURL isEqual:reviewedRuntime]) {
+            [owner settleIndependentAccountStatus:@"" result:@{@"phase":@"change-review-unavailable"}];return;
+        }
+        owner.canvasSheet = nil;
+        if (response != NSAlertFirstButtonReturn) {
+            [owner settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-canceled"}];return;
+        }
+        if (begin) owner.googleCalendarChanges = nil;
+        owner.googleCalendarGeneration = generation;
+        owner.googleCalendarEmail = email;
+        owner.googleCalendarWindow = window;
+        NSMutableDictionary *fields = [@{@"generation":generation, @"human_confirmed":@YES} mutableCopy];
+        if (begin) {
+            fields[@"start"] = window[@"start"];
+            fields[@"end"] = window[@"end"];
+        }
+        [owner sendCanvas:[@"calendar-" stringByAppendingString:action] fields:fields];
+    }];
+}
+
 - (void)receiveGoogleCalendarStatus:(NSDictionary *)result {
     NSString *phase = result[@"phase"], *action = self.googleCalendarAction;
     BOOL connected = [phase isEqual:@"connected"];
     NSString *email = result[@"email"] == NSNull.null ? nil : result[@"email"];
     if ([phase isEqual:@"unconfigured"]) {
         [self settleGoogleCalendarPhase:phase message:@"Google Calendar is unavailable in this release."];return;
+    }
+    if (googleCalendarChangeAction(action)) {
+        [self reviewGoogleCalendarChanges:result];return;
     }
     BOOL dated = [action isEqual:@"read-day"];
     BOOL read = dated || [action isEqual:@"read"];
@@ -5366,6 +5472,23 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             else [self receiveGoogleCalendarStatus:result];
             return;
         }
+        if (googleCalendarChangeOperation(op)) {
+            if (![op isEqual:[@"calendar-" stringByAppendingString:self.googleCalendarAction ?: @""]] ||
+                ![result[@"generation"] isEqual:self.googleCalendarGeneration] ||
+                !self.googleCalendarWindow || !self.googleCalendarEmail || !self.canvasOwner || !self.runtimeURL) {
+                [self unavailable];return;
+            }
+            if ([result[@"status"] isEqual:@"reviewed"]) {
+                self.googleCalendarChanges = @{@"window":self.googleCalendarWindow, @"account":self.googleCalendarEmail,
+                    @"owner":self.canvasOwner, @"generation":result[@"generation"], @"runtime":self.runtimeURL};
+            } else if ([result[@"status"] isEqual:@"cleared"]) self.googleCalendarChanges = nil;
+            NSMutableDictionary *view = [result mutableCopy];
+            [view removeObjectForKey:@"generation"];
+            view[@"requested_day"] = self.googleCalendarWindow[@"requested_day"];
+            view[@"day_zone"] = self.googleCalendarWindow[@"day_zone"];
+            view[@"account_label"] = self.googleCalendarEmail;
+            [self settleIndependentAccountStatus:@"" result:view];return;
+        }
         BOOL read = [op isEqual:@"calendar-read-primary"];
         long long previous = self.googleCalendarGeneration.longLongValue;
         if (!self.googleCalendarGeneration || (!read && previous == LLONG_MAX) ||
@@ -5427,7 +5550,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         } else if ([self.googleCalendarAction isEqual:@"browser-open-failed"]) {
             [self settleGoogleCalendarPhase:@"browser-unavailable"
                 message:@"Could not open Google sign-in. Choose Connect Google Calendar to try again."];
-        } else [self settleGoogleCalendarPhase:@"disconnected" message:@"Google Calendar disconnected locally."];
+        } else {
+            self.googleCalendarChanges = nil;
+            [self settleGoogleCalendarPhase:@"disconnected" message:@"Google Calendar disconnected locally."];
+        }
         return;
     }
     if ([op isEqual:@"gmail-activity"]) {

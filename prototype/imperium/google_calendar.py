@@ -1,7 +1,12 @@
 """Purpose-specific Google Calendar authorization and one bounded primary window."""
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import hashlib
+import json
 import re
+import threading
+import time
 import unicodedata
 from urllib.parse import urlencode
 
@@ -185,6 +190,144 @@ def _read_primary(authorization, start, end, *, generation, subject, admitted, b
         return result
     except Exception:
         raise GoogleCalendarFault('google-calendar-read-unavailable') from None
+
+
+@dataclass(frozen=True)
+class _CalendarChangeBaseline:
+    generation: int
+    subject: str
+    window: tuple
+    expires: float
+    occurrences: dict
+
+
+class CalendarChangeReview:
+    """Compare a single approved primary window in the current provider session.
+
+    The owner supplies an explicit decision for each read. The baseline holds
+    occurrence fingerprints in memory and expires independently of refreshes.
+    The result contains counts and no reusable source rows.
+    """
+
+    def __init__(self, authorization, *, clock=time.monotonic):
+        if not isinstance(authorization, GoogleCalendarAuthorization):
+            raise TypeError('calendar authorization required')
+        self._authorization = authorization
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._baseline = None
+        self._expiry_timer = None
+        self._paused = False
+        self._operation = None
+
+    def clear(self):
+        with self._lock:
+            self._drop_baseline()
+            self._paused = False
+            if self._operation is not None:
+                self._operation.set()
+
+    def pause(self):
+        with self._lock:
+            self._paused = True
+            if self._operation is not None:
+                self._operation.set()
+
+    def resume(self, *, confirmed):
+        with self._lock:
+            if confirmed is not True or not self._paused or not self._baseline_current(self._authorization.status()):
+                raise GoogleCalendarFault('calendar-change-review-unavailable')
+            self._paused = False
+
+    def _drop_baseline(self):
+        self._baseline = None
+        if self._expiry_timer is not None:
+            self._expiry_timer.cancel()
+            self._expiry_timer = None
+
+    def _expire(self, timer):
+        with self._lock:
+            if self._expiry_timer is timer:
+                self._drop_baseline()
+                if self._operation is not None:
+                    self._operation.set()
+
+    def _baseline_current(self, status):
+        if self._baseline is None:
+            return False
+        if (self._clock() >= self._baseline.expires or status['phase'] != 'connected' or
+                (status['generation'], status['subject']) != (self._baseline.generation, self._baseline.subject)):
+            self._drop_baseline()
+            return False
+        return True
+
+    def begin(self, start, end, *, confirmed, expected_generation=None):
+        _window(start, end)
+        return self._read((start, end), confirmed=confirmed, expected_generation=expected_generation)
+
+    def refresh(self, *, confirmed, expected_generation=None):
+        return self._read(None, confirmed=confirmed, expected_generation=expected_generation)
+
+    def _read(self, window, *, confirmed, expected_generation):
+        with self._lock:
+            if confirmed is not True or (window is None and self._paused) or self._operation is not None:
+                raise GoogleCalendarFault('calendar-change-review-unavailable')
+            status = self._authorization.status()
+            if window is None and not self._baseline_current(status):
+                raise GoogleCalendarFault('calendar-change-review-unavailable')
+            previous = self._baseline if window is None else None
+            if (status['phase'] != 'connected' or (expected_generation is not None and
+                    status['generation'] != expected_generation)):
+                raise GoogleCalendarFault('calendar-change-review-unavailable')
+            if previous is None:
+                self._drop_baseline()
+                self._paused = False
+            generation, subject = status['generation'], status['subject']
+            window = previous.window if previous else window
+            expires = previous.expires if previous else self._clock() + 300
+            operation = self._operation = threading.Event()
+
+        def admitted(checked_generation, checked_subject, first, last):
+            with self._lock:
+                return (not operation.is_set() and self._clock() < expires and
+                        (checked_generation, checked_subject) == (generation, subject) and
+                        (first, last) == window)
+
+        try:
+            result = self._authorization.read_primary(*window, generation=generation, subject=subject,
+                                                       admitted=admitted)
+            with self._lock:
+                if (operation.is_set() or self._clock() >= expires or
+                        self._authorization.status() != status):
+                    raise GoogleCalendarFault('calendar-change-review-unavailable')
+                if not result['usable_complete']:
+                    return {'status': 'incomplete'}
+                fingerprints = {}
+                for candidate in result['candidates']:
+                    key = hashlib.sha256(candidate['event_id'].encode()).digest()
+                    timing = candidate['timing']
+                    if timing['kind'] == 'instant':
+                        timing = {name: _instant(timing[name]).astimezone(timezone.utc).isoformat()
+                                  for name in ('start', 'end')}
+                        timing['kind'] = 'instant'
+                    payload = dict(candidate, timing=timing)
+                    del payload['event_id']
+                    fingerprints[key] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).digest()
+                self._baseline = _CalendarChangeBaseline(generation, subject, window, expires, fingerprints)
+                if previous is None:
+                    timer = threading.Timer(max(0, expires - self._clock()), lambda: self._expire(timer))
+                    timer.daemon = True
+                    self._expiry_timer = timer
+                    timer.start()
+                    return {'status': 'reviewed', 'count': len(fingerprints)}
+                before = previous.occurrences
+                return {'status': 'compared', 'added': len(fingerprints.keys() - before.keys()),
+                        'removed': len(before.keys() - fingerprints.keys()),
+                        'changed': sum(before[key] != fingerprints[key] for key in before.keys() & fingerprints.keys())}
+        finally:
+            with self._lock:
+                if self._operation is operation:
+                    self._operation = None
 
 
 class GoogleCalendarLoopback(_GoogleLoopback):

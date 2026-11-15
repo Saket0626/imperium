@@ -4294,6 +4294,71 @@ function calendarComparisonFromChat() {
   return comparison;
 }
 
+function calendarChangeIntent(text) {
+  const command = text.trim().replace(/[.!?]$/, "").toLowerCase();
+  const begin = /^review calendar changes on (\d{4}-\d{2}-\d{2}|today|tomorrow)$/.exec(command);
+  if (begin) return {action:"begin", date:begin[1]};
+  const control = /^(compare|pause|resume|clear) (?:(?:my|the) )?calendar change review$/.exec(command);
+  if (control) return {action:control[1] === "compare" ? "refresh" : control[1]};
+  return null;
+}
+
+async function reviewCalendarChanges(intent) {
+  const bridge = canvasAssignmentBridge();
+  if (!bridge || !canSetUpGoogleCalendar) {
+    addNote("The temporary Calendar change review requires a configured standalone Google Calendar connection.");
+    return;
+  }
+  const action = intent.action;
+  const day = intent.date && resolveGoogleCalendarDay(intent.date);
+  if (intent.date && !day) {
+    addNote("Choose a valid date for the temporary Calendar review.");
+    return;
+  }
+  const ticket = chatTicket, setupGeneration = accountSetupGeneration;
+  const current = () => ticket === chatTicket && setupGeneration === accountSetupGeneration;
+  chatBusy = true;
+  updateCompanionControls();
+  try {
+    const packet = await bridge.postMessage({calendar_action:"change-" + action, ...(day ? {day} : {})});
+    if (!current()) return;
+    if (packet?.phase === "preview-canceled") { addNote("Calendar change review canceled."); return; }
+    if (packet?.phase === "invalid-day") { addNote("Choose a Calendar date from today through the next six days."); return; }
+    const phase = packet?.status;
+    const expected = {begin:["reviewed","incomplete"],refresh:["compared","incomplete"],
+      pause:["paused"],resume:["resumed"],clear:["cleared"]}[action];
+    const counts = phase === "reviewed" ? ["count"] : phase === "compared" ? ["added","removed","changed"] : [];
+    if (!expected?.includes(phase) ||
+        !localPlanKeys(packet, ["profile","status","requested_day","day_zone","account_label",...counts]) ||
+        packet.profile !== "calendar-change-review-v1" ||
+        !validReviewedDateChoice(packet.requested_day, packet.day_zone) ||
+        (day && day !== packet.requested_day) ||
+        typeof packet.account_label !== "string" || !packet.account_label.trim() ||
+        counts.some(key => !Number.isInteger(packet[key]) || packet[key] < 0 || packet[key] > 50) ||
+        (phase === "compared" && Math.max(packet.added, packet.removed) + packet.changed > 50)) {
+      addNote("The Calendar change review is unavailable. Check the connected account or start a new date review.");
+      return;
+    }
+    const message = {
+      reviewed:phase === "reviewed" ? "Temporary baseline for " + packet.count + " occurrences. Ask to compare the Calendar change review to read the same date again." : "",
+      compared:phase === "compared" ? packet.added + " added, " + packet.removed + " removed, " + packet.changed + " changed." : "",
+      incomplete:"This read had incomplete coverage. No changes were inferred.",
+      paused:"The Calendar change review is paused.",
+      resumed:"The Calendar change review is ready for another approved comparison.",
+      cleared:"The temporary Calendar baseline was cleared.",
+    };
+    addEntry("chat-assistant", "Calendar change review", message[phase],
+      packet.account_label + " · Primary calendar · " + packet.requested_day + " in " + packet.day_zone);
+  } catch {
+    if (current()) addNote("The Calendar change review is unavailable.");
+  } finally {
+    if (ticket === chatTicket) {
+      chatBusy = false;
+      updateCompanionControls();
+    }
+  }
+}
+
 function googleCalendarDayIntent(text) {
   const request = text.trim().replace(/^(?:please|(?:can|could|would|will) you(?: please)?)\s+/i, "");
   const match = /^(?:(?:show|read|check) (?:my )?google calendar|what(?:['’]s| is) on my google calendar) (?:(?:on|for) )?([0-9]{4}-[0-9]{2}-[0-9]{2}|today|tomorrow)[.!?]?$/i.exec(request) ||
@@ -9300,6 +9365,7 @@ async function sendChat(event) {
     "what's on my google calendar": "read", "what is on my google calendar": "read",
     "disconnect google calendar": "disconnect"}
     [text.trim().toLowerCase().replaceAll("’", "\u0027").replace(/[.!?]+$/, "")];
+  const calendarChange = calendarChangeIntent(text);
   const combinedReviewBriefing = /^show my daily briefing with reviewed gmail and calendar previews[.!?]?$/i.test(text.trim());
   const calendarCurrentBriefing = /^show my daily briefing with (?:this |my |google )?calendar[.!?]?$/i.test(text.trim());
   const calendarCurrentComparison = ["compare my calendar with my plan", "compare my google calendar with my reviewed plan",
@@ -9307,7 +9373,7 @@ async function sendChat(event) {
   const savedCanvasAssignments = /^show (?:my )?saved canvas assignments[.!?]?$/i.test(text.trim());
   const readerRequest = Boolean(savedCanvasAssignments || gmailLabelFilter || namedGmailLabel ||
     ["read", "read-label"].includes(gmailInboxAction) || datedCalendarPlan || selectedCalendarDay ||
-    googleCalendarAction === "read" || calendarCurrentBriefing || calendarCurrentComparison || combinedReviewBriefing);
+    googleCalendarAction === "read" || calendarCurrentBriefing || calendarCurrentComparison || combinedReviewBriefing || calendarChange);
   const readerSetup = typeof gmailInboxAction === "string" || typeof googleCalendarAction === "string";
   retireProfessorWording({
     keepDraftText:typeof gmailAction === "string" || readerSetup || readerRequest,
@@ -9397,6 +9463,12 @@ async function sendChat(event) {
       if (datedCalendarComparison) await activeCalendarComparison.compare();
       else await activeCalendarComparison.briefing();
     }
+    return;
+  }
+  if (calendarChange) {
+    chatText.value = "";
+    addEntry("chat-user", "You", text, "");
+    await reviewCalendarChanges(calendarChange);
     return;
   }
   if (combinedReviewBriefing) {

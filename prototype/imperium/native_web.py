@@ -906,7 +906,10 @@ WORKSPACE_READ_OPERATIONS = {WORKSPACE_CALENDAR_READ, WORKSPACE_INBOX_READ}
 WORKSPACE_OPERATIONS = frozenset(('workspace-status', 'workspace-begin', 'workspace-disconnect'))
 CALENDAR_CONNECTION_OPERATIONS = frozenset(('calendar-status', 'calendar-begin', 'calendar-disconnect'))
 CALENDAR_DATE_EXCLUSION = 'calendar-plan-date-exclusion'
-CALENDAR_OPERATIONS = CALENDAR_CONNECTION_OPERATIONS | {'calendar-read-primary', CALENDAR_DATE_EXCLUSION}
+_CALENDAR_CHANGE_READS = frozenset(('calendar-change-begin', 'calendar-change-refresh'))
+_CALENDAR_CHANGE_CONTROLS = frozenset(('calendar-change-pause', 'calendar-change-resume', 'calendar-change-clear'))
+_CALENDAR_CHANGES = _CALENDAR_CHANGE_READS | _CALENDAR_CHANGE_CONTROLS
+CALENDAR_OPERATIONS = CALENDAR_CONNECTION_OPERATIONS | _CALENDAR_CHANGES | {'calendar-read-primary', CALENDAR_DATE_EXCLUSION}
 INBOX_CONNECTION_OPERATIONS = frozenset(('inbox-status', 'inbox-begin', 'inbox-disconnect'))
 INBOX_READ_OPERATIONS = frozenset(('inbox-read-headers', 'inbox-list-labels', 'inbox-read-label'))
 INBOX_LABEL_OPERATIONS = frozenset(('inbox-list-labels', 'inbox-read-label', 'inbox-cancel-label'))
@@ -1428,6 +1431,15 @@ def _control_request(value, epoch, *, calendar_available=True):
                 or value.get('human_confirmed') is not True):
             raise ValueError()
         primary_events_route(value.get('start'), value.get('end'))
+    elif op in _CALENDAR_CHANGES:
+        fields.update(('generation', 'human_confirmed'))
+        if (not calendar_available or type(value.get('generation')) is not int or
+                not 0 <= value['generation'] < 2**63 or value.get('human_confirmed') is not True):
+            raise ValueError()
+        if op == 'calendar-change-begin':
+            from .google_calendar import primary_events_route
+            fields.update(('start', 'end'))
+            primary_events_route(value.get('start'), value.get('end'))
     elif op == WORKSPACE_INBOX_READ:
         fields.update(('generation', 'human_confirmed'))
         if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
@@ -2112,6 +2124,22 @@ def _control_result(value, op, client):
             if (packet['profile'] == LABEL_PREVIEW) != (inbox_op == 'inbox-read-label'):
                 raise ValueError()
         return value
+    if op in _CALENDAR_CHANGES:
+        operation = op.rsplit('-', 1)[1]
+        state = value.get('status')
+        expected = {'begin': {'reviewed', 'incomplete'}, 'refresh': {'compared', 'incomplete'},
+                    'pause': {'paused'}, 'resume': {'resumed'}, 'clear': {'cleared'}}[operation]
+        if type(state) is not str or state not in expected:
+            raise ValueError()
+        counts = {'reviewed': {'count'}, 'compared': {'added', 'removed', 'changed'}}.get(state, set())
+        if (set(value) != {'profile', 'generation', 'status', *counts} or
+                value['profile'] != 'calendar-change-review-v1' or type(value['generation']) is not int or
+                not 0 <= value['generation'] < 2**63 or
+                any(type(value[key]) is not int or not 0 <= value[key] <= 50 for key in counts)):
+            raise ValueError()
+        if state == 'compared' and max(value['added'], value['removed']) + value['changed'] > 50:
+            raise ValueError()
+        return value
     if op in CALENDAR_CONNECTION_OPERATIONS:
         return _google_control_result(value, op, purpose='calendar')
     if op == CALENDAR_DATE_EXCLUSION:
@@ -2724,9 +2752,13 @@ class CanvasAuthControlService:
         self._calendar = None
         self._calendar_plan_review = None
         self._calendar_plan_request = None
+        self._calendar_change_review = None
+        self._calendar_change_revision = 0
         if calendar_client_id is not None:
-            from .google_calendar import GoogleCalendarAuthorization
+            from .google_calendar import CalendarChangeReview, GoogleCalendarAuthorization
             self._calendar = (_calendar_factory or GoogleCalendarAuthorization)(calendar_client_id)
+            if isinstance(self._calendar, GoogleCalendarAuthorization):
+                self._calendar_change_review = CalendarChangeReview(self._calendar)
         self._inbox = None
         if inbox_client_id is not None:
             from .gmail_inbox import GmailInboxMetadataAuthorization
@@ -3555,6 +3587,9 @@ class CanvasAuthControlService:
                     authorization.disconnect()
                     self._close_reader(purpose)
                 if purpose == 'calendar':
+                    if self._calendar_change_review is not None:
+                        self._calendar_change_review.clear()
+                        self._calendar_change_revision += 1
                     with self._lock:
                         self._advance_calendar_review(request['id'])
             status = authorization.status()
@@ -3816,6 +3851,51 @@ class CanvasAuthControlService:
                     self._reply(request, result)
         except Exception:
             self.close()
+
+    def _calendar_change_read(self, request, revision):
+        try:
+            review = self._calendar_change_review
+            generation = request['generation']
+            kwargs = dict(confirmed=True, expected_generation=generation)
+            if request['op'] == 'calendar-change-begin':
+                result = review.begin(request['start'], request['end'], **kwargs)
+            else:
+                result = review.refresh(**kwargs)
+        except ValueError:
+            result = None
+        try:
+            with self._close_lock:
+                if self._stop.is_set() or self._auth_quiesced:
+                    return
+                status = self._calendar.status()
+                self._release_finished_worker()
+                if (result is None or revision != self._calendar_change_revision or
+                        status['phase'] != 'connected' or status['generation'] != request['generation']):
+                    self._reply(request, reason='operation-refused')
+                else:
+                    self._reply(request, dict(profile='calendar-change-review-v1', generation=generation, **result))
+        except Exception:
+            self.close()
+        finally:
+            self._release_finished_worker()
+
+    def _calendar_change_control(self, request):
+        status = self._calendar.status()
+        if status['generation'] != request['generation'] or self._auth_quiesced:
+            raise ValueError()
+        review = self._calendar_change_review
+        operation = request['op'].rsplit('-', 1)[1]
+        if operation == 'resume':
+            review.resume(confirmed=True)
+            phase = 'resumed'
+        elif operation == 'pause':
+            review.pause()
+            phase = 'paused'
+        else:
+            review.clear()
+            phase = 'cleared'
+        self._calendar_change_revision += 1
+        return dict(profile='calendar-change-review-v1', generation=request['generation'], status=phase)
 
     def _calendar_read(self, request, planning_guard):
         messages_token = request.get('messages_calendar_token')
@@ -4082,6 +4162,29 @@ class CanvasAuthControlService:
                     if busy:
                         self._reply(request, reason='busy')
                     continue
+                if op in _CALENDAR_CHANGES:
+                    if self._calendar_change_review is None:
+                        self._reply(request, reason='operation-refused')
+                        continue
+                    if op in _CALENDAR_CHANGE_CONTROLS:
+                        with self._close_lock:
+                            try:
+                                result = self._calendar_change_control(request)
+                            except ValueError:
+                                self._reply(request, reason='operation-refused')
+                            else:
+                                self._reply(request, result)
+                    else:
+                        with self._lock:
+                            if self._stop.is_set():
+                                break
+                            if not busy:
+                                self._worker = threading.Thread(target=self._calendar_change_read,
+                                    args=(request, self._calendar_change_revision), daemon=True)
+                                self._worker.start()
+                        if busy:
+                            self._reply(request, reason='busy')
+                    continue
                 if op == CALENDAR_DATE_EXCLUSION:
                     if busy:
                         self._reply(request, reason='busy')
@@ -4247,6 +4350,8 @@ class CanvasAuthControlService:
     def _quiesce(self):
         with self._close_lock:
             if not self._auth_quiesced:
+                if self._calendar_change_review is not None:
+                    self._calendar_change_review.clear()
                 self._auth_quiesced = True
                 with self._lock:
                     self._retire_assignment()
@@ -4277,6 +4382,8 @@ class CanvasAuthControlService:
     def close(self):
         with self._close_lock:
             if not self._closed_once:
+                if self._calendar_change_review is not None:
+                    self._calendar_change_review.clear()
                 self._closed_once = True
                 self._stop.set()
                 if not self._auth_quiesced:
@@ -4388,6 +4495,7 @@ class CanvasAuthControlClient:
                             if (result['generation'] < self._calendar_generation or
                                     (pending['op'] == 'calendar-read-primary' and
                                      any(result[key] != pending[key] for key in ('generation', 'start', 'end'))) or
+                                    (pending['op'] in _CALENDAR_CHANGES and result['generation'] != pending['generation']) or
                                     (pending['op'] == CALENDAR_DATE_EXCLUSION and
                                      any(result[key] != pending[key] for key in ('generation','day','zone',
                                                                                 'calendar_window','work_exclusion'))) or
@@ -4531,6 +4639,8 @@ class CanvasAuthControlClient:
                     if op in ('calendar-read-primary', WORKSPACE_CALENDAR_READ):
                         pending.update({key: fields[key] for key in ('generation', 'start', 'end')})
                         pending['busy_only'] = fields.get('busy_only') is True
+                    if op in _CALENDAR_CHANGES:
+                        pending['generation'] = fields['generation']
                     if op == CALENDAR_DATE_EXCLUSION:
                         pending.update({key:fields[key] for key in ('generation','day','zone','calendar_window','work_exclusion')})
                     if op in GMAIL_PROTECTED_OPERATIONS:

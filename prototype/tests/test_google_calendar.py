@@ -1195,6 +1195,165 @@ class GoogleCalendarTests(unittest.TestCase):
             read()
         self.assertEqual(len(self.calls), 2)
 
+    def test_calendar_change_review_requires_exact_explicit_current_complete_window(self):
+        from imperium.google_calendar import CalendarChangeReview, GoogleCalendarFault
+
+        clock = [100.0]
+        review = CalendarChangeReview(self.auth, clock=lambda: clock[0])
+        self.addCleanup(review.clear)
+        generation = self.consent()
+        first = self.payload['items'][0]
+        late = dict(first, id='repeat_late', summary='Later occurrence',
+                    start={'dateTime':'2030-03-10T12:00:00-05:00'},
+                    end={'dateTime':'2030-03-10T13:00:00-05:00'})
+        for action in (lambda: review.begin(START, END, confirmed=False),
+                       lambda: review.refresh(confirmed=True)):
+            with self.assertRaises(GoogleCalendarFault):
+                action()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(review.begin(START, END, confirmed=True), {'status':'incomplete'})
+        with self.assertRaises(GoogleCalendarFault):
+            review.refresh(confirmed=True)
+        del self.payload['nextPageToken']
+        self.payload.update(items=[first, late])
+        self.assertEqual(review.begin(START, END, confirmed=True), {'status':'reviewed','count':2})
+
+        self.payload.update(items=[dict(first, summary='Updated occurrence')], nextPageToken='partial')
+        self.assertEqual(review.refresh(confirmed=True), {'status':'incomplete'})
+        del self.payload['nextPageToken']
+        self.payload['items'].append(dict(late, id='replacement'))
+        self.assertEqual(review.refresh(confirmed=True), {'status':'compared','added':1,'removed':1,'changed':1})
+        reread = dict(self.payload['items'][0], start={'dateTime':'2030-03-10T15:00:00Z'},
+                      end={'dateTime':'2030-03-10T16:00:00Z'})
+        self.payload.update(items=[self.payload['items'][1], reread])
+        self.assertEqual(review.refresh(confirmed=True), {'status':'compared','added':0,'removed':0,'changed':0})
+
+        review.pause()
+        count = len(self.calls)
+        with self.assertRaises(GoogleCalendarFault):
+            review.refresh(confirmed=True)
+        with self.assertRaises(GoogleCalendarFault):
+            review.resume(confirmed=False)
+        self.assertEqual(len(self.calls), count)
+        review.resume(confirmed=True)
+        self.assertEqual(review.refresh(confirmed=True)['status'], 'compared')
+        review.pause()
+        clock[0] = 400
+        count = len(self.calls)
+        with self.assertRaises(GoogleCalendarFault):
+            review.refresh(confirmed=True)
+        self.assertEqual(len(self.calls), count)
+
+        self.assertEqual(review.begin(START, END, confirmed=True)['status'], 'reviewed')
+        self.channel.request('calendar-disconnect', generation=generation, human_confirmed=True)
+        count = len(self.calls)
+        with self.assertRaises(GoogleCalendarFault):
+            review.refresh(confirmed=True)
+        self.assertEqual(len(self.calls), count)
+
+    def test_calendar_change_review_clear_during_provider_return_retires_result(self):
+        from unittest.mock import patch
+        from imperium.google_calendar import CalendarChangeReview, GoogleCalendarFault, primary_event_candidates
+
+        self.consent()
+        del self.payload['nextPageToken']
+        review = CalendarChangeReview(self.auth)
+        self.addCleanup(review.clear)
+        review.begin(START, END, confirmed=True)
+        def project(*args, **kwargs):
+            result = primary_event_candidates(*args, **kwargs)
+            review.clear()
+            with self.assertRaises(GoogleCalendarFault):
+                review.begin(START, END, confirmed=True)
+            return result
+
+        with patch('imperium.google_calendar.primary_event_candidates', side_effect=project):
+            with self.assertRaises(GoogleCalendarFault):
+                review.refresh(confirmed=True)
+        with self.assertRaises(GoogleCalendarFault):
+            review.refresh(confirmed=True)
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(review.begin(START, END, confirmed=True), {'status':'reviewed','count':1})
+
+    def test_owned_calendar_change_control_is_counts_only_and_generation_scoped(self):
+        from imperium.native_web import _control_result
+
+        generation = self.consent()
+        del self.payload['nextPageToken']
+        baseline = self.payload['items'][0]
+        def run(action, **fields):
+            return self.channel.request('calendar-change-' + action,
+                                        **dict({'generation':generation, 'human_confirmed':True}, **fields))
+
+        for fields in ({'human_confirmed':False}, {'generation':generation+1}):
+            with self.assertRaises(CanvasControlFault):
+                run('begin', start=START, end=END, **fields)
+        self.assertEqual(self.calls, [])
+        from tools.runtime_control import canvas_request
+        packet = dict(profile='owned-canvas-auth-request-v1', id=1, owner_generation=7,
+                      command='canvas-auth', op='calendar-change-begin',
+                      generation=generation, human_confirmed=True, start=START, end=END)
+        canvas_request(packet)
+        with self.assertRaises(ValueError):
+            canvas_request(dict(packet, account='other@example.test'))
+        approved = run('begin', start=START, end=END)
+        self.assertEqual(approved, dict(profile='calendar-change-review-v1', generation=generation,
+                                        status='reviewed', count=1))
+        with self.assertRaises(ValueError):
+            _control_result(dict(approved, candidates=[baseline]), 'calendar-change-begin', None)
+        self.payload['items'] = []
+        self.assertEqual(run('refresh'), dict(profile='calendar-change-review-v1', generation=generation,
+                                             status='compared', added=0, removed=1, changed=0))
+        self.assertEqual(run('pause')['status'], 'paused')
+        with self.assertRaises(CanvasControlFault):
+            run('refresh')
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(run('resume')['status'], 'resumed')
+        self.assertEqual(run('clear')['status'], 'cleared')
+        with self.assertRaises(CanvasControlFault):
+            run('refresh')
+        self.assertEqual(len(self.calls), 2)
+
+    def test_owned_calendar_clear_overtakes_inflight_refresh(self):
+        import threading
+        from unittest.mock import patch
+        from imperium.google_calendar import primary_event_candidates
+
+        generation = self.consent()
+        del self.payload['nextPageToken']
+        args = dict(generation=generation, human_confirmed=True)
+        self.channel.request('calendar-change-begin', start=START, end=END, **args)
+        entered, release = threading.Event(), threading.Event()
+        outcome = []
+        def wait_for_clear(*args, **kwargs):
+            entered.set()
+            if not release.wait(2):
+                raise AssertionError('clear was not observed')
+            return primary_event_candidates(*args, **kwargs)
+        def refresh():
+            try:
+                outcome.append(self.channel.request('calendar-change-refresh', **args))
+            except CanvasControlFault as exc:
+                outcome.append(str(exc))
+
+        with patch('imperium.google_calendar.primary_event_candidates', side_effect=wait_for_clear):
+            pending = threading.Thread(target=refresh)
+            pending.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                self.assertEqual(self.channel.request('calendar-change-clear', **args)['status'], 'cleared')
+                with self.assertRaises(CanvasControlFault):
+                    self.channel.request('calendar-change-begin', start=START, end=END, **args)
+            finally:
+                release.set()
+                pending.join(3)
+        self.assertFalse(pending.is_alive())
+        self.assertEqual(outcome, ['auth-control-operation-refused'])
+        self.assertEqual(len(self.calls), 2)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-change-refresh', **args)
+        self.assertEqual(len(self.calls), 2)
+
     def test_busy_review_keeps_exact_eligible_intervals_and_checks_receipt(self):
         def event(id, start, end, **fields):
             return dict(id=id, start={'dateTime':start}, end={'dateTime':end}, **fields)
