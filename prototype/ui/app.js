@@ -2105,6 +2105,7 @@ function retireWorkspacePreviewResume(purpose = null) {
 
 function showAccountSetup() {
   gmailPreviewResume = null;
+  calendarPreviewResume = null;
   retireProfessorSetupReturn();
   retireCalendarAvailabilityChoice();
   retireSavedCalendarReviews();
@@ -3355,6 +3356,7 @@ async function startModel() {
 
 async function stopModel() {
   gmailPreviewResume = null;
+  calendarPreviewResume = null;
   retireProfessorSetupReturn();
   cancelCanvasAssignment();
   clearBrowserSelectionView();
@@ -3692,6 +3694,7 @@ window.addEventListener("focus", async () => {
 });
 
 let googleCalendarRevision = 0;
+let calendarPreviewResume = null;
 let activeCalendarComparison = null;
 let activeCalendarExclusion = null;
 let activeDatedCalendarOptions = null;
@@ -4973,9 +4976,11 @@ function resolveGoogleCalendarDay(value) {
 const calendarReplyRefusedNextStep = "Check your iMessage connection, then request a new Calendar review in Apple Messages.";
 const messagesReplyUncertainNextStep = "Check the Messages conversation before retrying.";
 
-async function googleCalendarFromChat(action, status = null, day = null, isOpen = () => true, resumeDay = null, messagesToken = null, resumeWindow = false) {
+async function googleCalendarFromChat(action, status = null, day = null, isOpen = () => true, resumeDay = null, messagesToken = null, continuation = {}) {
+  const {window:resumeWindow = false, plan:planMode} = continuation;
   const bridge = canvasAssignmentBridge();
   if (!bridge || !(canSetUpGoogleCalendar || (messagesToken && canSetUpWorkspace)) || chatBusy || !isOpen()) return;
+  calendarPreviewResume = null;
   clearSetupCalendarComparison();
   const ticket = chatTicket;
   const setupGeneration = accountSetupGeneration;
@@ -4990,6 +4995,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
   if (action !== "status" && action !== "cancel-sign-in") pendingGoogleReaderReturns.delete("Google Calendar");
   const report = message => { if (status) status.textContent = message; else addNote(message); };
   const dated = action === "read-day";
+  const next = {window:action === "read" || resumeWindow, plan:planMode};
   if (dated && (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
     report("Choose a date first. Nothing was read.");
     return;
@@ -4999,7 +5005,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
   const viewIsOpen = () => isOpen() && setupGeneration === accountSetupGeneration;
   const current = () => ticket === chatTicket && viewIsOpen();
   const scopedStatus = action === "status" && !status && !messagesToken && (resumeDay || resumeWindow);
-  let retryStatusManually = false;
+  let retryStatusManually = false, followUp;
   chatBusy = true;
   updateCompanionControls();
   try {
@@ -5056,7 +5062,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
             entry.append(retry);
             return showAccountSetup();
           }
-          return googleCalendarFromChat("connect", null, null, isOpen, dated ? day : resumeDay, messagesToken, action === "read" || resumeWindow);
+          return googleCalendarFromChat("connect", null, null, isOpen, dated ? day : resumeDay, messagesToken, next);
         });
         entry.append(connect);
       }
@@ -5080,10 +5086,12 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
               return;
             }
             read.disabled = true;
-            return googleCalendarFromChat(resumeDay ? "read-day" : "read", null, resumeDay, isOpen);
+            return googleCalendarFromChat(resumeDay ? "read-day" : "read", null, resumeDay, isOpen, null, null, next);
           });
         }
         entry.append(read);
+        if (!status && !messagesToken)
+          calendarPreviewResume = {button:read, current:() => current() && setupGeneration === accountSetupGeneration};
       }
 
       if ((action === "connect" || (action === "status" && ownsReturn) || (reading && !status && !messagesToken)) &&
@@ -5092,7 +5100,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
           manualOnly: action === "status" && previousReturn?.manualOnly === true,
           refresh: (operation, feedback) => viewIsOpen() &&
             googleCalendarFromChat(operation, feedback, null, isOpen,
-              dated ? day : resumeDay, messagesToken, action === "read" || resumeWindow)});
+              dated ? day : resumeDay, messagesToken, next)});
       }
     } else if (validGoogleReaderNotice(result)) {
       report(result.message);
@@ -5179,6 +5187,8 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
       const observed = Date.now();
       const comparison = offerCalendarComparison(entry, result, agenda, coverage, ticket, revision, observed, setupGeneration,
         {changeConnector:messagesToken ? null : "standalone"});
+      if (dated && !status && !messagesToken && planMode)
+        followUp = activeCalendarComparison[planMode];
       if (status === setupFeedback.calendar) {
         setupCalendarComparison = {...comparison, day:dated ? day : null, coverage:setupCoverage};
         setupCalendarPlan.hidden = false;
@@ -5214,6 +5224,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
       updateCompanionControls();
     }
   }
+  await followUp?.();
 }
 
 async function checkCanvasStatus(show = addNote) {
@@ -7530,6 +7541,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
         return opened;
       }, () => current() && pendingProfessorLookup === lookup && accountSetup.hidden);
       rememberProfessorControl(ticket, setup);
+      lookup.connectionSetup = setup;
       entry.append(setup);
       return;
     }
@@ -10106,12 +10118,8 @@ async function sendChat(event) {
         datedCalendarComparison ? "compare" : "briefing");
       return;
     }
-    const ticket=chatTicket;
-    await googleCalendarFromChat("read-day",null,day);
-    if (ticket===chatTicket && activeCalendarComparison?.ticket===ticket) {
-      if (datedCalendarComparison) await activeCalendarComparison.compare();
-      else await activeCalendarComparison.briefing();
-    }
+    await googleCalendarFromChat("read-day", null, day, undefined, null, null,
+      {plan:datedCalendarComparison ? "compare" : "briefing"});
     return;
   }
   if (availability) {
@@ -11969,6 +11977,7 @@ function attachTextReply(entry, inbound, ticket, nativeReply = null, {initialBod
 
 async function clearChat() {
   gmailPreviewResume = null;
+  calendarPreviewResume = null;
   retireProfessorSetupReturn();
   retireCalendarAvailabilityChoice();
   retireSavedCalendarReviews();
@@ -13417,6 +13426,8 @@ function pendingChatReviewSteps() {
   }
   const lookup = currentProfessorLookup();
   if (lookup) {
+    if (lookup.connectionSetup && !lookup.connectionSetup.disabled && accountSetup.hidden)
+      add("Open Canvas setup before reviewing the professor course.", lookup.connectionSetup, "Go to Canvas setup");
     if (lookup.retryCourse && !lookup.retryCourse.disabled)
       add("Retry the Canvas course lookup for the professor email.", lookup.retryCourse, "Go to Canvas retry");
     for (const [kind, label] of [["course", "Go to course choices"], ["instructor", "Go to instructor choices"],
@@ -13436,6 +13447,11 @@ function pendingChatReviewSteps() {
   const workspaceInbox = workspacePreviewReviews.get("gmail-inbox");
   if (workspaceInbox?.current() && !workspaceInbox.button.disabled)
     add("Review the requested Gmail preview in Google Workspace.", workspaceInbox.button, "Go to Workspace Gmail preview");
+  if (calendarPreviewResume?.current() && !calendarPreviewResume.button.disabled)
+    add("Review the requested Google Calendar window.", calendarPreviewResume.button, "Go to Calendar preview");
+  const workspaceCalendar = workspacePreviewReviews.get("calendar-read");
+  if (workspaceCalendar?.current() && !workspaceCalendar.button.disabled)
+    add("Review the requested Calendar window in Google Workspace.", workspaceCalendar.button, "Go to Workspace Calendar preview");
   for (const [reader, pending] of pendingGoogleReaderReturns) {
     if (pending.ticket === chatTicket && pending.isOpen())
       add(pending.manualOnly ? "Check " + reader + " status again to continue the requested review." :

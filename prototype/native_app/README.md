@@ -380,13 +380,19 @@ you choose; the app does not classify the mailbox for this feature.
 In chat, **Find in my Gmail label “Course work”: exam** keeps the term
 on the Mac through first-time inbox connection. After sign-in, explicitly
 review the label preview again. The term applies only to the returned headers
-from the requested label.
+from the requested label. **Show pending chat reviews** can point to a ready
+standalone or Workspace preview. Select the preview control separately to start
+the account and scope review.
 
 The separate Google Calendar connection can read a chosen day in the Mac's
 time zone or the original next 24 hours. The native review shows the verified
 account, primary calendar and exact UTC window. With a current snapshot, select
 **Compare with my reviewed plan** or ask in chat. This shows possible overlaps
 with current local reviewed blocks and makes no changes to either source.
+If a dated comparison or briefing needs first-time Calendar sign-in, return
+to chat and review the original date. The selected day and the requested plan
+follow-up are preserved. **Show pending chat reviews** points to the dated
+read control.
 
 For recurring availability, start in chat with **Start Calendar availability
 refresh**. If both connectors are configured, choose one in chat or say
@@ -420,7 +426,8 @@ configured options. Selecting a school only chooses its publisher configuration.
 Connect Canvas in chat then opens that school's sign-in review.
 
 If a professor course lookup needs Canvas access, choose **Open Canvas
-setup** from its chat card. After connecting and returning to chat, select
+setup** from its chat card or use **Show pending chat reviews** to find the
+control. After connecting and returning to chat, select
 **Resume professor course lookup**, or type or dictate that command and
 submit it. **Show pending chat reviews** can point to the current choice.
 Review the fresh course read for the configured school. The subject and

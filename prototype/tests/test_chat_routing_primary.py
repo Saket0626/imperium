@@ -4568,6 +4568,59 @@ class RoutingBoundaryTests(unittest.TestCase):
                 expected = [dict(start='2030-03-10T12:05:00Z',end='2030-03-10T12:35:00Z')] if row['mode'] == 'exact' else []
                 self.assertEqual(row['windows'], expected)
 
+    def test_standalone_dated_calendar_plan_resumes_only_after_explicit_preview(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ const day="2030-03-10",zone="America/Chicago",start="2030-03-10T06:00:00Z",end="2030-03-11T05:00:00Z";
+ for(const mode of ["compare","briefing","direct","cleared","declined","wrong-day"]){
+   const calls=[];
+   let connected=mode==="direct";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     const status={profile:"calendar-connection-status-v1",message:"Synthetic Calendar status"};
+     if(q.calendar_action==="connect")return {...status,phase:"awaiting-consent"};
+     if(q.calendar_action==="status"){connected=true;return {...status,phase:"connected"};}
+     if(q.calendar_action!=="read-day")return null;
+     if(!connected)return {...status,phase:"disconnected"};
+     if(mode==="declined")return {profile:"canvas-connection-message-v1",message:"Review canceled"};
+     return {profile:"calendar-primary-window-v1",account_label:"reader@example.test",usable_complete:true,
+        start,end,calendar_zone:zone,day_zone:zone,requested_day:mode==="wrong-day"?"2030-03-11":day,candidates:[]};
+   }}}},"google-calendar");
+   p.get("account-setup").hidden=true;
+   p.handlers["reviewed-plan-on-date"]=()=>({status:"answered",tool:"day.reviewed",authority:"read-only-tools",
+     reply:"Synthetic local plan",history_scope:"explicit host plan; no model or history mutation",effects:[],
+     data:{effects:[],planning_window:{start,end:"2030-03-11T06:00:00Z"},
+      selected_day:{day,zone,day_start:start,start,end,today_remaining:false},
+      proposal:{authority:"proposal-only",blocks:[]}}});
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).find(n=>n._text===label&&n.listeners.click);
+   p.get("chat-text").value=(mode==="briefing"?"Show my daily briefing with Google Calendar":
+     "Compare my Google Calendar with my reviewed plan")+" on "+day;
+   await p.run("sendChat({preventDefault(){}})");
+   if(!connected){
+     await button("Connect Google Calendar").listeners.click();
+     await p.run("window.onFocus()");
+   }
+   const choice=button("Review Calendar for "+day);
+   const before={calls:calls.slice(),plans:p.calls.filter(q=>q.cmd==="reviewed-plan-on-date")};
+   if(mode==="cleared")await p.run("clearChat()");
+   await choice?.listeners.click();
+   await choice?.listeners.click();
+   rows.push({mode,before,calls,plans:p.calls.filter(q=>q.cmd==="reviewed-plan-on-date"),text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        read = {"calendar_action": "read-day", "day": "2030-03-10"}
+        plan = {"cmd": "reviewed-plan-on-date", "day": "2030-03-10", "zone": "America/Chicago"}
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                initial = [read] if mode == "direct" else [read, {"calendar_action": "connect"}, {"calendar_action": "status"}]
+                self.assertEqual(row["before"], {"calls": initial, "plans": [plan] if mode == "direct" else []})
+                after = [] if mode == "direct" else [{"cancel": True}] if mode == "cleared" else [read]
+                self.assertEqual(row["calls"], initial + after)
+                self.assertEqual(row["plans"], [plan] if mode in ("compare", "briefing", "direct") else [])
+
     def test_workspace_calendar_plan_uses_reviewed_window_without_actions(self):
         rows = self.run_script(r"""
  const results=[];
@@ -6228,6 +6281,42 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["offered"], row["mode"] in ("required", "cleared"))
                 self.assertEqual(row["visible"], row["mode"] == "required")
                 self.assertFalse(any(call.get("connect") for call in row["calls"]))
+
+    def test_professor_pending_reviews_can_focus_canvas_setup_without_connecting(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ El.prototype.isConnected=true;
+ El.prototype.focus=function(){this.focused=true;};
+ for(const mode of ["current","changed","cleared"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return q.course_clue?{status:"canvas-course-connection-required"}:null;
+   }}}},"canvas canvas-instructor-test");
+   p.get("account-setup").hidden=true;
+   p.get("chat-text").value="Email my ACCT professor.";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const find=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+   const setup=find(chat,"Open Canvas setup"),list=p.get("chat-pending-review-list");
+   p.get("chat-pending-reviews").open=true;p.run("renderPendingChatReviewPanel()");
+   const jump=find(list,"Go to Canvas setup");
+   if(mode==="changed")p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{}})");
+   if(mode==="cleared")await p.run("clearChat()");
+   const before=calls.slice();
+   jump?.listeners.click();
+   rows.push({mode,jump:!!jump,focus:setup.focused===true,hidden:p.get("account-setup").hidden,
+              listed:!!find(list,"Go to Canvas setup"),before,calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""", canvas_origin="https://school.example.test")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertTrue(row["jump"])
+                self.assertEqual(row["focus"], row["mode"] == "current")
+                self.assertEqual(row["listed"], row["mode"] == "current")
+                self.assertTrue(row["hidden"])
+                self.assertEqual(row["before"], row["calls"])
 
     def test_professor_resume_after_canvas_setup_requires_an_exact_fresh_choice(self):
         rows = self.run_script(r"""
@@ -8469,6 +8558,54 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertTrue(row["jump"])
                 self.assertEqual(row["focus"], row["mode"] == "current")
                 self.assertEqual(row["listed"], row["mode"] == "current")
+                self.assertEqual(row["before"], row["calls"])
+
+    def test_calendar_pending_review_jumps_without_reading_and_retires_on_scope_changes(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ El.prototype.isConnected=true;
+ El.prototype.focus=function(){this.focused=true;};
+ for(const workspace of [false,true])for(const mode of ["current","changed","setup","cleared"]){
+   const calls=[];
+   let changed=false;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",
+       generation:changed?10:9,requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
+     const status={profile:"calendar-connection-status-v1",message:"Synthetic Calendar status"};
+     if(q.calendar_action==="connect")return {...status,phase:"awaiting-consent"};
+     if(q.calendar_action==="status")return {...status,phase:changed?"expired":"connected"};
+     return {...status,phase:"disconnected"};
+   }}}},workspace?"google-workspace workspace-calendar-read":"google-calendar");
+   p.get("account-setup").hidden=true;
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Show my Google Calendar tomorrow.");
+   if(!workspace){
+     await button(chat,"Connect Google Calendar").listeners.click();
+     await p.run("window.onFocus()");
+   }
+   const preview=walk(chat).find(n=>n._text.startsWith("Review Calendar for ")&&n.listeners.click);
+   const list=p.get("chat-pending-review-list");
+   p.get("chat-pending-reviews").open=true;p.run("renderPendingChatReviewPanel()");
+   const label=workspace?"Go to Workspace Calendar preview":"Go to Calendar preview",jump=button(list,label);
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   if(mode==="cleared")await p.run("clearChat()");
+   if(mode==="changed"){changed=true;await say("Check Google Calendar status");}
+   const before=calls.slice();
+   jump?.listeners.click();
+   rows.push({workspace,mode,hasPreview:!!preview,hadJump:!!jump,listed:!!button(list,label),
+              focus:preview?.focused===true,before,calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(workspace=row["workspace"], mode=row["mode"]):
+                self.assertTrue(row["hasPreview"])
+                self.assertTrue(row["hadJump"])
+                self.assertEqual(row["listed"], row["mode"] == "current")
+                self.assertEqual(row["focus"], row["mode"] == "current")
                 self.assertEqual(row["before"], row["calls"])
 
     def test_workspace_gmail_pending_review_retires_when_account_binding_changes(self):
