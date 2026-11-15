@@ -879,6 +879,8 @@ class RoutingBoundaryTests(unittest.TestCase):
  const rows=[];
  for(const [request,clue,topic,dictated=false] of [
    ["Ask my accounting professor if I can attend office hours","ACCOUNTING","if I can attend office hours"],
+   ["Draft a follow-up email to my Accounting professor about office hours","ACCOUNTING","office hours"],
+   ["Write a follow-up email to my instructor to ask whether my section has a makeup?","","whether my section has a makeup"],
    ["Draft an email to my ACCT 2301 instructor to ask about office hours","ACCT 2301","office hours"],
    ["Could you draft an email to my professor to ask whether my section has a makeup?","","whether my section has a makeup"],
    ["Could you ask my instructor whether the makeup session is available?","","whether the makeup session is available"],
@@ -953,8 +955,8 @@ class RoutingBoundaryTests(unittest.TestCase):
         rows = self.run_script(r"""
  const rows=[];
  const origin="https://school.example.test";
- for (const boundary of ["courses","choice","syllabus","recipient","draft","draft-result","refresh"]) {
-   const calls=[], pending=deferred(), started=deferred();
+ for (const followup of [false,true]) for (const boundary of ["courses","choice","syllabus","recipient","draft","draft-result","refresh"]) {
+   const calls=[], gmail=[], pending=deferred(), started=deferred();
    const syllabus={profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[],
      draft_ticket:"d".repeat(32),resource_sha256:"a".repeat(64),omitted_contacts:0,student_sections:["3"],
      teachers:[{name:"Synthetic instructor",section_id:"3",address:"teacher@example.test"}]};
@@ -965,11 +967,12 @@ class RoutingBoundaryTests(unittest.TestCase):
      calls.push(q);
      if(defer && (q.course_clue || q.syllabus_course_id || q.message_body || q.refresh_professor_ticket)) {defer=false;started.resolve(q);return pending.promise;}
      return q.course_clue ? course(q) : syllabus;
-   }}}},"canvas");
+   }},gmailAction:{postMessage(q){gmail.push(q);}}}},"canvas gmail");
    await p.get("skip-account-setup").listeners.click();
    const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
    const choose=()=>walk(transcript).findLast(n=>n._text==="ACCT · Accounting" && n.listeners.click);
-   const say=()=>{p.get("chat-text").value="Draft an email to my ACCT professor about Office hours.";
+   const say=()=>{p.get("chat-text").value=followup ? "Draft a follow-up email to my ACCT professor about Office hours." :
+     "Draft an email to my ACCT professor about Office hours.";
      return p.run("sendChat({preventDefault(){}})");};
    const change=async()=>{
      await p.get("open-account-setup").listeners.click();
@@ -1021,13 +1024,15 @@ class RoutingBoundaryTests(unittest.TestCase):
    const requests=calls.filter(q=>q.syllabus_course_id).length;
    await say();
    await choose().listeners.click();
-   rows.push({boundary,stale,requests,fresh:transcript.textContent,busy:p.run("chatBusy"),
+   rows.push({boundary,followup,gmail,stale,requests,fresh:transcript.textContent,busy:p.run("chatBusy"),
      writes:calls.filter(q=>q.message_body).length});
  }
  process.stdout.write(JSON.stringify(rows));
 """)
+        self.assertEqual(len(rows), 14)
         for row in rows:
-            with self.subTest(boundary=row['boundary']):
+            with self.subTest(boundary=row["boundary"], followup=row["followup"]):
+                self.assertEqual(row["gmail"], [])
                 if row['boundary'] in ('courses', 'choice', 'syllabus'):
                     self.assertNotIn('Synthetic instructor', row['stale'])
                 if row['boundary'] == 'courses':
