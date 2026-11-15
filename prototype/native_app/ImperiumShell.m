@@ -3044,7 +3044,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         canvasPattern(body[@"day"],@"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z",10);
     NSString *calendarAction = body[@"calendar_action"];
     BOOL calendarWorkspace = boolean(body[@"calendar_change_workspace"]) && [body[@"calendar_change_workspace"] boolValue];
-    BOOL namedChangeZone = [@[@"change-restore",@"change-delete-retained"] containsObject:calendarAction ?: @""] &&
+    BOOL namedChangeZone = [@[@"change-begin",@"change-restore",@"change-delete-retained"] containsObject:calendarAction ?: @""] &&
         canvasPattern(body[@"day_zone"],@"\\A[A-Za-z0-9_+/-]{1,80}\\z",80);
     NSMutableArray *dayFields = [@[@"calendar_action",@"day"] mutableCopy];
     if (calendarWorkspace) [dayFields addObject:@"calendar_change_workspace"];
@@ -4700,7 +4700,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     else if (remove) alert.messageText = @"Delete the retained Calendar baseline for this date?";
     else alert.messageText = @"Clear this temporary Calendar review?";
     NSString *purpose = retain ?
-        @"Keep only event fingerprints in the app’s local state. No event text or credentials are stored. This action does not read Calendar. Any previous saved baseline for this account is replaced. Expired records are removed during the next retention operation." :
+        @"Keep only event fingerprints in the app’s local state. No event text or credentials are stored. This action does not read Calendar. Any previous saved baseline for this account is replaced. Expired records are removed when the local runtime reopens or during a later retention operation." :
         restore ? @"Use the saved baseline for this account and exact window. Any later Calendar read needs separate approval." :
         remove ? @"Remove the saved baseline for this connector and date from this local profile, even if its account is disconnected. Existing backups are separate." :
         @"Reads require approval. Only event fingerprints are kept in this session for up to five minutes. The comparison shows counts.";

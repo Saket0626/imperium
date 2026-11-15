@@ -3838,6 +3838,127 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertTrue(all(command == "model-status" for command in row["other"]))
                 self.assertFalse(row["busy"])
 
+    def test_dated_calendar_preview_can_open_a_separate_change_review(self):
+        rows = self.run_script(r"""
+ const out=[], day="2030-03-10", zone="America/Chicago";
+ for(const mode of ["standalone","workspace","workspace-plan","rolling","stale","expired","canceled","wrong-zone","typed","transcript","setup"]){
+   const workspace=mode.startsWith("workspace");
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:9,
+       requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
+     if(q.calendar_action==="change-begin"){
+       if(mode==="canceled")return {phase:"preview-canceled"};
+       return {profile:"calendar-change-review-v1",status:"reviewed",count:1,requested_day:day,
+         day_zone:mode==="wrong-zone"?"America/New_York":zone,account_label:"reader@example.test"};
+     }
+     if(q.workspace_action)return {profile:"workspace-calendar-preview-v1",account_label:"reader@example.test",
+       usable_complete:true,requested_day:day,day_zone:zone,rows:[],
+       ...(mode==="workspace-plan"?{start:"2030-03-10T06:00:00Z",end:"2030-03-11T05:00:00Z"}:{})};
+     return {profile:"calendar-primary-window-v1",calendar_zone:zone,usable_complete:true,candidates:[],
+       ...(mode==="rolling"?{}:{requested_day:day,day_zone:zone})};
+   }}}},workspace?"google-workspace workspace-calendar-read":"google-calendar");
+   if(mode!=="setup")await p.get("skip-account-setup").listeners.click();
+   p.run("Date.now=()=>1899360000000");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).find(n=>n._text===label && n.listeners.click);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const changeRequest="Review Calendar changes on "+day+" in "+zone;
+   if(mode==="transcript"){
+     const id="00000000-0000-4000-8000-000000000027";
+     p.get("asr-file").files=[{name:"synthetic.wav",size:100,arrayBuffer:async()=>new Uint8Array(100).buffer}];
+     p.handlers["asr-prepare"]=()=>({status:"asr-prepared",id,epoch:7});
+     p.handlers["audio-binary"]=()=>({status:"asr-transcript",id,epoch:7,text:changeRequest});
+     p.run("chooseASR()");await p.run("confirmASR()");
+     if(calls.length || p.get("chat-text").value!==changeRequest)throw Error("Transcript triggered an unreviewed Calendar request.");
+     await p.run("sendChat({preventDefault(){}})");
+   }else if(mode==="setup"){
+     p.get("calendar-day").value=day;
+     await p.get("calendar-read-day").listeners.click();
+     await button("Start a Calendar change review")?.listeners.click();
+     if(calls.some(q=>q.calendar_action==="change-begin"))throw Error("The preview action started inside setup.");
+     await p.get("setup-calendar-plan").listeners.click();
+   }else{
+     await say(mode==="typed" ? changeRequest :
+       mode==="workspace-plan" ? "Compare my Google Calendar with my reviewed plan on "+day :
+       "Show my Google Calendar"+(mode==="rolling"?"":" on "+day));
+   }
+   if(workspace)await button("Review Calendar for "+day)?.listeners.click();
+   const action=button("Start a Calendar change review"), before=calls.slice();
+   if(mode==="stale")await p.get("open-account-setup").listeners.click();
+   if(mode==="expired")p.run("Date.now=()=>1899360300001");
+   await action?.listeners.click();
+   out.push({mode,action:Boolean(action),before,calls,text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(out));
+""", synthetic_audio=True)
+        self.assertEqual(len(rows), 11)
+        for row in rows:
+            mode = row["mode"]
+            with self.subTest(mode=mode):
+                self.assertEqual(row["action"], mode not in ("rolling", "typed", "transcript"))
+                before = [call for call in row["before"] if call.get("calendar_action") == "change-begin"]
+                self.assertEqual(len(before), int(mode in ("typed", "transcript")))
+                expected = {"calendar_action": "change-begin", "day": "2030-03-10", "day_zone": "America/Chicago"}
+                if mode.startswith("workspace"):
+                    expected["calendar_change_workspace"] = True
+                calls = [call for call in row["calls"] if call.get("calendar_action") == "change-begin"]
+                self.assertEqual(calls, [] if mode in ("rolling", "stale", "expired") else [expected])
+                self.assertEqual("Temporary baseline for 1" in row["text"],
+                                 mode not in ("rolling", "stale", "expired", "wrong-zone", "canceled"))
+
+    def test_calendar_change_card_controls_follow_the_latest_connector_review(self):
+        rows = self.run_script(r"""
+ const out=[], day="2030-03-10";
+ for(const mode of ["compare","retain","pause","replaced","foreign","canceled","setup","expired"]){
+   const calls=[];
+   let cancel=false;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     if(!q.calendar_action)return {phase:"disconnected",requested_purposes:["calendar-read"],granted_purposes:[]};
+     calls.push(q);
+     if(cancel){cancel=false;return {phase:"preview-canceled"};}
+     const phase={"change-begin":"reviewed","change-refresh":"compared","change-retain":"retained",
+       "change-pause":"paused","change-resume":"resumed"}[q.calendar_action];
+     const details={reviewed:{count:2},compared:{added:0,removed:1,changed:0},retained:{expires:1900000000}};
+     return {profile:"calendar-change-review-v1",status:phase,requested_day:q.day || day,
+       day_zone:"America/Chicago",account_label:"reader@example.test",...details[phase]};
+   }}}},"google-calendar google-workspace workspace-calendar-read");
+   await p.get("skip-account-setup").listeners.click();
+   p.run("Date.now=()=>1899360000000");
+   const chat=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const find=label=>walk(chat).filter(n=>n._text===label && n.listeners.click).at(-1);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Review Workspace Calendar changes on "+day);
+   const prior=find("Read this window again and compare");
+   if(mode==="replaced")await say("Review Workspace Calendar changes on 2030-03-11");
+   if(mode==="foreign")await say("Review standalone Calendar changes on "+day);
+   if(mode==="canceled"){cancel=true;await say("Review Workspace Calendar changes on 2030-03-11");}
+   if(mode==="pause")await say("Pause Workspace Calendar change review");
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   if(mode==="expired")p.run("Date.now=()=>1899360300001");
+   const button=mode==="retain"?find("Review saving this baseline"):
+     mode==="pause"?find("Resume the temporary review"):prior;
+   const before=calls.length;
+   await button?.listeners.click();
+   out.push({mode,button:Boolean(button),disabled:button?.disabled===true,fresh:calls.slice(before),text:chat.textContent,
+     extra:p.calls.filter(q=>q.cmd!=="model-status").map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(out));
+""")
+        self.assertEqual(len(rows), 8)
+        for row in rows:
+            mode = row["mode"]
+            with self.subTest(mode=mode):
+                self.assertTrue(row["button"])
+                if mode == "replaced":
+                    self.assertTrue(row["disabled"])
+                action = {"retain": "retain", "pause": "resume"}.get(mode, "refresh")
+                expected = {"calendar_action": "change-" + action, "calendar_change_workspace": True}
+                self.assertEqual(row["fresh"], [] if mode in ("replaced", "setup", "expired") else [expected])
+                self.assertEqual(row["extra"], [])
+                self.assertEqual("1 removed" in row["text"], mode in ("compare", "foreign", "canceled"))
+
     def test_calendar_change_commands_require_explicit_native_review(self):
         rows = self.run_script(r"""
  const output=[];

@@ -141,6 +141,7 @@ def parse_tracked_goals(raw):
 
 
 CALENDAR_RETENTION_SECONDS = 86400
+CALENDAR_RETAINED_REVIEW_KEY = 'calendar_retained_review'
 _CALENDAR_FINGERPRINT = re.compile(r'[a-f0-9]{64}')
 _RETAINED_CALENDAR_BOUND = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+]00:00)')
 
@@ -211,7 +212,7 @@ def database(path):
 
 
 class Broker:
-    def __init__(self, root, clock=time.time):
+    def __init__(self, root, clock=time.time, *, prune_calendar_retention=False):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.clock = clock
@@ -240,6 +241,8 @@ class Broker:
                 """)
                 db.execute("INSERT OR IGNORE INTO meta VALUES('epoch',?)", (str(uuid.uuid4()),))
                 db.execute("INSERT OR IGNORE INTO meta VALUES('recovery_required','0')")
+                if prune_calendar_retention:
+                    self._prune_expired_calendar_reviews(db)
             with database(self.provider_path) as db:
                 db.executescript("""
                     CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -273,6 +276,37 @@ class Broker:
     def _require_current(cls, db):
         if not cls._store_current(db):
             raise Rejected("restore-unconfirmed")
+
+    def _calendar_retention_records(self, db, row):
+        epoch = db.execute("SELECT value FROM meta WHERE key='epoch'").fetchone()[0]
+        rows = parse_retained_calendar_reviews(row[0]) if row else {}
+        now = int(self.clock())
+        if any(entry['epoch'] != epoch or entry['created'] > now for entry in rows.values()):
+            raise ValueError('calendar review ownership or clock')
+        current = {key: entry for key, entry in rows.items() if now < entry['expires']}
+        return rows, current, epoch, now
+
+    @staticmethod
+    def _write_calendar_retention_records(db, records):
+        if records:
+            raw = json.dumps(records, separators=(',', ':'), sort_keys=True)
+            parse_retained_calendar_reviews(raw)
+            db.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (CALENDAR_RETAINED_REVIEW_KEY, raw))
+        else:
+            db.execute("DELETE FROM meta WHERE key=?", (CALENDAR_RETAINED_REVIEW_KEY,))
+
+    def _prune_expired_calendar_reviews(self, db):
+        if not self._store_current(db):
+            return
+        row = db.execute("SELECT value FROM meta WHERE key=?", (CALENDAR_RETAINED_REVIEW_KEY,)).fetchone()
+        if row is None:
+            return
+        try:
+            records, current, _, _ = self._calendar_retention_records(db, row)
+        except (TypeError, ValueError, OverflowError, RecursionError):
+            return
+        if records != current:
+            self._write_calendar_retention_records(db, current)
 
     def chat_appearance(self):
         with database(self.task_path) as db:

@@ -307,7 +307,7 @@ class ImperiumServer(ThreadingHTTPServer):
                 or browser_selection_origin is not None or browser_selection_grant is not None):
             raise ValueError('browser selection configuration')
         configured_runtime=LocalRuntime(inference_assets,inference_manifest) if inference_assets is not None or inference_manifest is not None else LocalRuntime()
-        self.broker = Broker(state)
+        self.broker = Broker(state, prune_calendar_retention=True)
         self.browser_selections = (browser_selection_factory(self.broker) if browser_selection_factory is not None else
             BrowserSelectionInbox(self.broker, browser_selection_origin, browser_selection_grant)
             if browser_selection_origin is not None else None)

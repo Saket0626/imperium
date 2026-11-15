@@ -1,8 +1,9 @@
+import json
 import tempfile
 import threading
 import unittest
 
-from imperium.broker import Broker, Busy, Rejected
+from imperium.broker import Broker, Busy, Rejected, database
 
 
 INTENT = {"venue": "Synthetic Tea Room", "date": "2030-06-12", "time": "18:00",
@@ -15,6 +16,56 @@ class BrokerTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.broker = Broker(self.temp.name, clock=lambda: 100)
         self.broker.grant("booking", "booking-fixture")
+
+    def test_reopen_prunes_only_expired_calendar_reviews(self):
+        from imperium.google_calendar import CalendarRetentionStore
+
+        clock = [100]
+        broker = Broker(self.temp.name, clock=lambda: clock[0])
+        store = CalendarRetentionStore(broker)
+        window = ('2030-03-10T06:00:00Z', '2030-03-11T05:00:00Z')
+        first = store.retain('calendar', 'a' * 64, window, {b'a' * 32: b'b' * 32}, lambda: True)
+        clock[0] += 30
+        second = store.retain('workspace', 'c' * 64, window, {}, lambda: True)
+        clock[0] = first['expires']
+        Broker(self.temp.name, clock=lambda: clock[0])
+        with database(broker.task_path) as db:
+            value = db.execute("SELECT value FROM meta WHERE key='calendar_retained_review'").fetchone()[0]
+            self.assertEqual(json.loads(value), {'calendar': first, 'workspace': second})
+        Broker(self.temp.name, clock=lambda: clock[0], prune_calendar_retention=True)
+        with database(broker.task_path) as db:
+            value = db.execute("SELECT value FROM meta WHERE key='calendar_retained_review'").fetchone()[0]
+            self.assertEqual(json.loads(value), {'workspace': second})
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM grants").fetchone()[0], 1)
+        clock[0] = second['expires']
+        Broker(self.temp.name, clock=lambda: clock[0], prune_calendar_retention=True)
+        with database(broker.task_path) as db:
+            self.assertIsNone(db.execute("SELECT value FROM meta WHERE key='calendar_retained_review'").fetchone())
+
+    def test_reopen_leaves_quarantined_and_malformed_calendar_reviews_for_state_review(self):
+        from imperium.google_calendar import CalendarRetentionStore
+
+        clock = [100]
+        broker = Broker(self.temp.name, clock=lambda: clock[0])
+        window = ('2030-03-10T06:00:00Z', '2030-03-11T05:00:00Z')
+        saved = CalendarRetentionStore(broker).retain('calendar', 'a' * 64, window, {}, lambda: True)
+        clock[0] = saved['expires']
+        cases = [
+            ('known restore', '1', json.dumps({'calendar': saved})),
+            ('malformed', '0', '{"calendar":{}}'),
+            ('deep malformed', '0', '['*1200 + ']'*1200),
+            ('different epoch', '0', json.dumps({'calendar': dict(saved, epoch='00000000-0000-0000-0000-000000000000')})),
+            ('clock rollback', '0', json.dumps({'calendar': dict(saved, created=clock[0]+1, expires=clock[0]+86401)})),
+        ]
+        for label, recovery, raw in cases:
+            with self.subTest(label=label):
+                with database(broker.task_path) as db:
+                    db.execute("UPDATE meta SET value=? WHERE key='recovery_required'", (recovery,))
+                    db.execute("INSERT OR REPLACE INTO meta VALUES('calendar_retained_review',?)", (raw,))
+                Broker(self.temp.name, clock=lambda: clock[0], prune_calendar_retention=True)
+                with database(broker.task_path) as db:
+                    row = db.execute("SELECT value FROM meta WHERE key='calendar_retained_review'").fetchone()
+                    self.assertEqual(row[0], raw)
 
     def admitted(self):
         task = self.broker.prepare(INTENT, "booking", 200)

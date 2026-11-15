@@ -2282,10 +2282,17 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
                 };
                 const comparison = offerCalendarComparison(entry, snapshot, agenda,
                   (result.usable_complete ? "Returned events from the primary calendar. " : "Partial primary calendar coverage. ") +
-                  "Account " + binding.workspace_account + ".", ticket, revision, Date.now(), generation, {readOnly:true});
+                  "Account " + binding.workspace_account + ".", ticket, revision, Date.now(), generation, {readOnly:true, changeConnector:"workspace"});
                 review.retireComparison = comparison.retire;
                 followUp = activeCalendarComparison[planMode];
               }
+            } else if (day && !planMode) {
+              const observed = Date.now();
+              const button = offerCalendarChangeStart(entry, result, "workspace", () => {
+                const age = Date.now() - observed;
+                return currentRead() && revision === googleCalendarRevision && age >= 0 && age <= 5 * 60 * 1000;
+              });
+              if (button) review.retireComparison = () => { button.disabled = true; };
             }
           }
         } catch {
@@ -4122,7 +4129,18 @@ function offerCombinedBriefingPrompt(target, gmail, calendar) {
   target.append(button);
 }
 
-function offerCalendarComparison(item, result, agenda, coverage, ticket, revision, observed, setupGeneration, {readOnly = false} = {}) {
+function offerCalendarChangeStart(item, result, connector, current) {
+  if (!connector || !validReviewedDateChoice(result.requested_day, result.day_zone)) return null;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Start a Calendar change review";
+  localSourceAction(button, () => reviewCalendarChanges({action:"begin", connector,
+    date:result.requested_day, zone:result.day_zone}), () => accountSetup.hidden && current());
+  item.append(button);
+  return button;
+}
+
+function offerCalendarComparison(item, result, agenda, coverage, ticket, revision, observed, setupGeneration, {readOnly = false, changeConnector = null} = {}) {
   let retirePairedView = null;
   const compare = document.createElement("button");
   compare.type = "button";
@@ -4297,6 +4315,8 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
   briefing.addEventListener("click", () => showBriefing());
   compare.addEventListener("click", compareCurrent);
   item.append(compare, briefing);
+  const change = offerCalendarChangeStart(item, result, changeConnector, current);
+  if (change) comparisonControls.push(change);
   const comparison = activeCalendarComparison;
   offerCombinedBriefingPrompt(item, currentGmailHeaderPreview(), comparison);
   return {compare, current, returnToChat() { setupGeneration = accountSetupGeneration; }, retire() {
@@ -4318,8 +4338,8 @@ function calendarComparisonFromChat() {
 function calendarChangeIntent(text) {
   const raw = text.trim().replace(/[.!?]$/, "");
   const command = raw.toLowerCase();
-  const begin = /^review (?:(workspace|standalone) )?calendar changes on (\d{4}-\d{2}-\d{2}|today|tomorrow)$/.exec(command);
-  if (begin) return {action:"begin", connector:begin[1], date:begin[2]};
+  const begin = /^review (?:(workspace|standalone) )?calendar changes on (\d{4}-\d{2}-\d{2}|today|tomorrow)(?: in (.+))?$/i.exec(raw);
+  if (begin) return {action:"begin", connector:begin[1]?.toLowerCase(), date:begin[2].toLowerCase(), zone:begin[3]};
   const saved = /^(?:show|check) (?:(?:my|the) )?(?:retained|saved) (?:(workspace|standalone) )?calendar review$/.exec(command);
   if (saved) return {action:"retained-status", connector:saved[1]};
   const restoreSaved = /^resume (?:my )?saved (?:(workspace|standalone) )?calendar review$/.exec(command);
@@ -4334,6 +4354,25 @@ function calendarChangeIntent(text) {
   return null;
 }
 
+const calendarChangeCardVersions = new Map();
+
+function offerCalendarChangeControls(entry, phase, connector, current) {
+  const compare = ["refresh", "Read this window again and compare"];
+  const keep = ["retain", "Review saving this baseline"];
+  const controls = {
+    reviewed:[compare, keep], compared:[compare, keep], resumed:[compare, keep], restored:[compare, keep],
+    retained:[compare], paused:[["resume", "Resume the temporary review"]],
+  }[phase] || [];
+  return controls.map(([action, label]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    localSourceAction(button, () => reviewCalendarChanges({action, connector}), current);
+    entry.append(button);
+    return button;
+  });
+}
+
 async function reviewCalendarChanges(intent) {
   const bridge = canvasAssignmentBridge();
   const workspaceAvailable = canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read");
@@ -4344,9 +4383,10 @@ async function reviewCalendarChanges(intent) {
     return;
   }
   const action = intent.action;
+  const connector = workspace ? "workspace" : "standalone";
   const zone = intent.zone || new Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (intent.zone && !validReviewedTimeZone(intent.zone)) {
-    addNote("Choose a valid named time zone for the retained Calendar date.");
+    addNote("Choose a valid named time zone for this Calendar date.");
     return;
   }
   const day = intent.date && reviewedDeadlineDay(intent.date, zone);
@@ -4356,14 +4396,21 @@ async function reviewCalendarChanges(intent) {
   }
   const ticket = chatTicket, setupGeneration = accountSetupGeneration;
   const current = () => ticket === chatTicket && setupGeneration === accountSetupGeneration;
+  const previousCard = calendarChangeCardVersions.get(connector);
+  const card = {buttons:[]};
+  if (action !== "retained-status") calendarChangeCardVersions.set(connector, card);
   chatBusy = true;
   updateCompanionControls();
   try {
     const packet = await bridge.postMessage({calendar_action:"change-" + action,
       ...(day ? {day} : {}), ...(intent.zone ? {day_zone:intent.zone} : {}), ...(workspace ? {calendar_change_workspace:true} : {})});
     if (!current()) return;
-    if (packet?.phase === "preview-canceled") { addNote("Calendar change review canceled."); return; }
-    if (packet?.phase === "invalid-day") { addNote("Choose a Calendar date from today through the next six days."); return; }
+    if (packet?.phase === "preview-canceled" || packet?.phase === "invalid-day") {
+      if (action !== "retained-status") calendarChangeCardVersions.set(connector, previousCard);
+      addNote(packet.phase === "preview-canceled" ? "Calendar change review canceled." :
+        "Choose a Calendar date from today through the next six days.");
+      return;
+    }
     if (action === "delete-saved") {
       if (!localPlanKeys(packet, ["profile","status","account_label","existed"]) ||
           packet.profile !== "calendar-change-review-v1" || packet.status !== "deleted-retained" ||
@@ -4442,7 +4489,7 @@ async function reviewCalendarChanges(intent) {
       return;
     }
     const message = {
-      reviewed:phase === "reviewed" ? "Temporary baseline for " + packet.count + " occurrences. Ask to compare the " + (workspace ? "Workspace" : "standalone") + " Calendar change review to read the same date again." : "",
+      reviewed:phase === "reviewed" ? "Temporary baseline for " + packet.count + " occurrences." : "",
       compared:phase === "compared" ? packet.added + " added, " + packet.removed + " removed, " + packet.changed + " changed." : "",
       incomplete:"This read had incomplete coverage. No changes were inferred.",
       paused:"The Calendar change review is paused.",
@@ -4453,12 +4500,21 @@ async function reviewCalendarChanges(intent) {
       "deleted-retained":packet.existed ? "The retained Calendar baseline was removed from active local state." :
         "There was no retained baseline for this Calendar date.",
     };
-    addEntry("chat-assistant", "Calendar change review", message[phase],
+    const entry = addEntry("chat-assistant", "Calendar change review", message[phase],
       packet.account_label + (workspace ? " · Workspace primary calendar · " : " · Standalone primary calendar · ") +
       (utcWindow ? packet.window_start + " to " + packet.window_end : packet.requested_day + " in " + packet.day_zone));
+    const observed = Date.now();
+    card.buttons = offerCalendarChangeControls(entry, phase, connector, () => {
+      const age = Date.now() - observed;
+      return current() && accountSetup.hidden && calendarChangeCardVersions.get(connector) === card &&
+        age >= 0 && age <= 5 * 60 * 1000;
+    });
   } catch {
     if (current()) addNote("The Calendar change review is unavailable.");
   } finally {
+    if (calendarChangeCardVersions.get(connector) === card) {
+      for (const button of previousCard?.buttons || []) button.disabled = true;
+    }
     if (ticket === chatTicket) {
       chatBusy = false;
       updateCompanionControls();
@@ -4680,7 +4736,8 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
         entry.append(review, outcome, feedback);
       }
       const observed = Date.now();
-      const comparison = offerCalendarComparison(entry, result, agenda, coverage, ticket, revision, observed, setupGeneration);
+      const comparison = offerCalendarComparison(entry, result, agenda, coverage, ticket, revision, observed, setupGeneration,
+        {changeConnector:messagesToken ? null : "standalone"});
       if (status === setupFeedback.calendar) {
         setupCalendarComparison = comparison;
         setupCalendarPlan.hidden = false;

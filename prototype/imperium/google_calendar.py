@@ -11,8 +11,8 @@ import time
 import unicodedata
 from urllib.parse import urlencode
 
-from .broker import (CALENDAR_RETENTION_SECONDS, Broker, Busy, Rejected, database, digest,
-                     parse_retained_calendar_reviews)
+from .broker import (CALENDAR_RETAINED_REVIEW_KEY, CALENDAR_RETENTION_SECONDS,
+                     Broker, Busy, Rejected, database, digest)
 from .planning_time import _zone, parse_date, resolve_local
 
 
@@ -195,7 +195,6 @@ def _read_primary(authorization, start, end, *, generation, subject, admitted, b
         raise GoogleCalendarFault('google-calendar-read-unavailable') from None
 
 
-_RETAINED_CALENDAR_REVIEW = 'calendar_retained_review'
 _REVIEW_FINGERPRINT = re.compile(r'[a-f0-9]{64}')
 
 
@@ -217,13 +216,8 @@ class CalendarRetentionStore:
                 self._broker._require_current(db)
                 if not eligible():
                     raise ValueError()
-                epoch = db.execute("SELECT value FROM meta WHERE key='epoch'").fetchone()[0]
-                row = db.execute("SELECT value FROM meta WHERE key=?", (_RETAINED_CALENDAR_REVIEW,)).fetchone()
-                rows = parse_retained_calendar_reviews(row[0]) if row else {}
-                now = int(self._broker.clock())
-                if any(entry['epoch'] != epoch or entry['created'] > now for entry in rows.values()):
-                    raise ValueError()
-                current = {key: entry for key, entry in rows.items() if now < entry['expires']}
+                row = db.execute("SELECT value FROM meta WHERE key=?", (CALENDAR_RETAINED_REVIEW_KEY,)).fetchone()
+                rows, current, epoch, now = self._broker._calendar_retention_records(db, row)
                 entry = current.get(purpose)
                 if operation != 'delete' and entry is not None and entry['binding'] != binding:
                     if operation != 'status':
@@ -242,12 +236,7 @@ class CalendarRetentionStore:
                     if operation == 'delete':
                         current.pop(purpose, None)
                 if operation != 'status' and current != rows:
-                    raw = json.dumps(current, separators=(',', ':'), sort_keys=True)
-                    parse_retained_calendar_reviews(raw)
-                    if current:
-                        db.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (_RETAINED_CALENDAR_REVIEW, raw))
-                    else:
-                        db.execute("DELETE FROM meta WHERE key=?", (_RETAINED_CALENDAR_REVIEW,))
+                    self._broker._write_calendar_retention_records(db, current)
                 if not eligible():
                     raise ValueError()
                 return entry, now
