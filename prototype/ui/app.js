@@ -2245,7 +2245,7 @@ async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurr
     return !granted;
   } else if (["disconnected", "expired", "consent-declined", "awaiting-consent", "exchanging"].includes(result?.phase)) {
     feedback.textContent = "Google Workspace is " + result.phase.replace("-", " ") + ".";
-    return ["disconnected", "expired", "consent-declined"].includes(result.phase);
+    return ["awaiting-consent", "exchanging"].includes(result.phase) ? "pending" : true;
   } else feedback.textContent = label + " status is unavailable.";
 }
 
@@ -2296,7 +2296,7 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
   updateCompanionControls();
   try {
     let message = "", access;
-    const needsConsent = await checkWorkspacePurpose(purpose, label, {
+    const connection = await checkWorkspacePurpose(purpose, label, {
       set textContent(value) { message = value; },
     }, (account, generation) => {
       access = {workspace_account: account, workspace_generation: generation};
@@ -2310,16 +2310,18 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
       return;
     }
     const entry = addEntry("chat-note", "Status", message, "");
-    if (needsConsent) {
+    if (connection === true || connection === "pending" && requestPreview) {
       const calendarRevision = googleCalendarRevision;
-      appendWorkspaceSetupButton(entry, current, requestPreview ? setupGeneration => {
-        pendingWorkspacePreviewReturn = {
-          setupGeneration, purpose,
-          current:() => currentRequest() && (!calendar || calendarRevision === googleCalendarRevision),
-          label:calendar ? "Calendar" : "Gmail",
-          resume:() => checkWorkspacePurposeInChat(purpose,label,true,day,planMode,labelPreview)
-        };
-      } : null);
+      const pending = {purpose, label:calendar ? "Calendar" : "Gmail",
+        current:() => currentRequest() && (!calendar || calendarRevision === googleCalendarRevision),
+        resume:() => checkWorkspacePurposeInChat(purpose,label,true,day,planMode,labelPreview)};
+      if (connection === "pending") {
+        offerWorkspacePreviewResume(entry, pending, "Recheck Workspace sign-in");
+      } else {
+        appendWorkspaceSetupButton(entry, current, requestPreview ? setupGeneration => {
+          pendingWorkspacePreviewReturn = {...pending, setupGeneration};
+        } : null);
+      }
     } else if (binding) {
       const preview = document.createElement("button");
       preview.type = "button";
@@ -2756,12 +2758,17 @@ function continueFromAccountSetup() {
   chatText.focus?.();
   if (resumeProfessor) offerProfessorSetupReturn(professor);
   if (!canResume) return;
-  const generation = accountSetupGeneration;
   const item = addEntry("chat-note", "Google Workspace",
     "Recheck access for your requested preview when ready.", "");
+  offerWorkspacePreviewResume(item, pending, "Resume " + pending.label + " preview");
+}
+
+function offerWorkspacePreviewResume(item, pending, label) {
+  retireWorkspacePreviewResume();
+  const generation = accountSetupGeneration;
   const resume = document.createElement("button");
   resume.type = "button";
-  resume.textContent = "Resume " + pending.label + " preview";
+  resume.textContent = label;
   const view = {purpose:pending.purpose, label:pending.label, button:resume,
     current:() => activeWorkspacePreviewResume === view && pending.current() &&
       generation === accountSetupGeneration && accountSetup.hidden};
@@ -6640,10 +6647,10 @@ function offerProfessorBrowserFallback(item, ticket, {topic, wording} = {}) {
     if (!current()) return;
     choose.disabled = true;
     const draft = pendingProfessorWording?.ticket === ticket ? pendingProfessorWording : null;
-    if (!smsOrigin && !setAsideProfessorWording) {
-      const kept = draft ? draft.copyAuthoredWording() : copyProfessorWording(topic ?? "",wording ?? "",{partial:true});
-      if (kept) offerSetAsideProfessorWording(kept);
-    }
+    const kept = !smsOrigin && (!setAsideProfessorWording || !canSetUpCanvas) ?
+      (draft ? draft.copyAuthoredWording() : copyProfessorWording(topic ?? "",wording ?? "",{partial:true})) : null;
+    const previous = setAsideProfessorWording;
+    if (kept && !previous) offerSetAsideProfessorWording(kept);
     if (draft) {
       draft.retire();
       pendingProfessorWording = null;
@@ -6652,7 +6659,25 @@ function offerProfessorBrowserFallback(item, ticket, {topic, wording} = {}) {
       retireProfessorLookup();
       cancelCanvasAssignment();
     }
-    await reviewBrowserSelection({forProfessor:true, recheckConsent:!smsOrigin});
+    const setupGeneration = accountSetupGeneration;
+    const browserReview = reviewBrowserSelection({forProfessor:true, recheckConsent:!smsOrigin});
+    const reviewTicket = chatTicket;
+    if (kept && previous) {
+      const card = addEntry("chat-note", "Professor wording already kept",
+        "Keep the wording from your new request if you want to replace the earlier copy.", "");
+      const replace = document.createElement("button");
+      replace.type = "button";
+      replace.textContent = "Keep the new wording instead";
+      const canReplace = () => reviewTicket === chatTicket && setupGeneration === accountSetupGeneration &&
+        (!setAsideProfessorWording || setAsideProfessorWording === previous);
+      localSourceAction(replace, () => {
+        card.remove();
+        retireSetAsideProfessorWording();
+        offerSetAsideProfessorWording(kept);
+      }, canReplace);
+      card.append(replace);
+    }
+    await browserReview;
   }, current);
   rememberProfessorControl(ticket,choose);
   item.append(scope,choose);

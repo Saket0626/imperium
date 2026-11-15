@@ -1380,6 +1380,51 @@ class RoutingBoundaryTests(unittest.TestCase):
                 if mode == "edited":
                     self.assertEqual(row["composer"], "Unsubmitted new wording")
 
+    def test_unconfigured_canvas_does_not_overwrite_kept_wording_without_choice(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const mode of ["replace","keep","stale","setup","cleared"]){
+   const calls=[],origin="https://school.example.test";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);return null;}}}},
+     "gmail browser-test");
+   p.handlers["browser-read-status"]=()=>({status:"browser-read-consent",scope:"selected-browser-text",
+     authority:"local-consent-only",phase:"expired",origin,generation:7,remaining_seconds:0});
+   await p.get("skip-account-setup").listeners.click();
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n._text===label&&n.listeners.click);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Email my ACCT professor with subject “First draft” and message “Old wording”");
+   await button("Review selected browser text instead").listeners.click();
+   const previous=button("Review kept professor wording");
+   await say("Email my ACCT professor with subject “Second draft” and message “New wording”");
+   await button("Review selected browser text instead").listeners.click();
+   const replacement=button("Keep the new wording instead");
+   const before=chat.textContent;
+   if(mode==="stale")await say("Email my ACCT professor with subject “Third draft” and message “Another request”");
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   if(mode==="cleared")await p.run("clearChat()");
+   if(mode!=="keep")await replacement?.listeners.click();
+   if(mode==="replace")await previous.listeners.click();
+   await button("Review kept professor wording")?.listeners.click();
+   const saved=chat.children.filter(n=>n.textContent.startsWith("Kept professor wording")).map(n=>n.textContent);
+   rows.push({mode,replace:!!replacement,before,saved,calls,local:p.calls.filter(q=>q.cmd==="browser-read-status")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertTrue(row["replace"])
+                self.assertIn("Local wording", row["before"])
+                if row["mode"] == "cleared":
+                    self.assertEqual(row["saved"], [])
+                else:
+                    self.assertEqual(len(row["saved"]), 1)
+                    replaced = row["mode"] == "replace"
+                    self.assertIn("New wording" if replaced else "Old wording", row["saved"][0])
+                    self.assertIn("Second draft" if replaced else "First draft", row["saved"][0])
+                self.assertEqual(row["calls"], [{"cancel": True}] if row["mode"] == "cleared" else [])
+                self.assertEqual(row["local"], [{"cmd": "browser-read-status"}] * 2)
+
     def test_professor_browser_fallback_can_resume_only_authored_wording(self):
         rows = self.run_script(r"""
  const rows=[], origin="https://class.example.test";
@@ -4699,6 +4744,82 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['requests'], [dict(calendar_action='read')])
                 expected = [dict(start='2030-03-10T12:05:00Z',end='2030-03-10T12:35:00Z')] if row['mode'] == 'exact' else []
                 self.assertEqual(row['windows'], expected)
+
+    def test_workspace_pending_sign_in_keeps_read_intent_for_separate_review(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ El.prototype.isConnected=true;
+ El.prototype.focus=function(){this.focused=true;};
+ for(const mode of ["calendar","gmail","declined","setup","cleared","replaced"]){
+   const calls=[],day="2030-03-10",purpose=mode==="gmail"?"gmail-inbox":"calendar-read";
+   const account="fixture@example.test";
+   let phase="awaiting-consent";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action!=="status")return {phase:"preview-canceled"};
+     if(phase!=="connected")return {phase,requested_purposes:[purpose],granted_purposes:[]};
+     return {phase,email:account,generation:8,requested_purposes:[purpose],granted_purposes:[purpose]};
+   }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=(root,label)=>walk(root).findLast(n=>n._text===label&&n.listeners.click);
+   await say(mode==="gmail"?"Find in my Gmail label “Seminar”: exam":
+      "Compare my Google Calendar with my reviewed plan on "+day);
+   const name=mode==="gmail"?"Gmail":"Calendar";
+   const first=button(chat,"Recheck Workspace sign-in");
+   p.get("chat-pending-reviews").open=true;p.run("renderPendingChatReviewPanel()");
+   const list=p.get("chat-pending-review-list"),jump=button(list,"Go to Workspace "+name+" resume");
+   const beforeJump=calls.slice();
+   jump?.listeners.click();
+   const afterJump=calls.slice();
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   if(mode==="cleared")await p.run("clearChat()");
+   if(mode==="replaced")await say("Show my Google Calendar for 2030-03-11");
+   if(mode==="declined")phase="consent-declined";
+   else phase="exchanging";
+   const prior=calls.length;
+   await first?.listeners.click();
+   const firstCheck=calls.slice(prior);
+   let second=null,preview=null, beforeRead=[],afterRead=[];
+   if(mode==="calendar"||mode==="gmail"){
+     second=button(chat,"Recheck Workspace sign-in");
+     phase="connected";
+     await second?.listeners.click();
+     const label=mode==="gmail"?"Review Gmail label selection":"Review Calendar for "+day;
+     preview=button(chat,label);
+     beforeRead=calls.slice();
+     await preview?.listeners.click();
+     afterRead=calls.slice();
+   }
+   rows.push({mode,first:!!first,focused:first?.focused===true,beforeJump,afterJump,firstCheck,
+      second:!!second,preview:!!preview,beforeRead,afterRead,setup:!!button(chat,"Open Google Workspace setup"),
+      plans:p.calls.filter(q=>q.cmd.startsWith("reviewed-"))});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        status = {"workspace_action":"status"}
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertTrue(row["first"])
+                self.assertTrue(row["focused"])
+                self.assertEqual(row["beforeJump"], row["afterJump"])
+                active = mode in ("calendar", "gmail", "declined")
+                self.assertEqual(row["firstCheck"], [status] if active else [])
+                self.assertEqual(row["setup"], mode == "declined")
+                ready = mode in ("calendar", "gmail")
+                self.assertEqual(row["second"], ready)
+                self.assertEqual(row["preview"], ready)
+                self.assertEqual(row["plans"], [])
+                if ready:
+                    self.assertEqual(row["beforeRead"], [status]*3)
+                    exact = {"workspace_account":"fixture@example.test", "workspace_generation":8}
+                    if mode == "calendar":
+                        exact.update(workspace_action="read-calendar-day-for-plan", day="2030-03-10")
+                    else:
+                        exact.update(workspace_action="preview-inbox-label", requested_label="Seminar")
+                    self.assertEqual(row["afterRead"], row["beforeRead"] + [exact])
 
     def test_workspace_pending_resume_focuses_access_check_without_running_it(self):
         rows = self.run_script(r"""
