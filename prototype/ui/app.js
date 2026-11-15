@@ -6009,21 +6009,24 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
       checkDate.textContent = "Check course calendar";
       const dateResult = document.createElement("p");
       dateResult.setAttribute("role", "status");
-      const useDate = document.createElement("button");
-      useDate.type = "button";
-      useDate.hidden = true;
+      const dateApproval = document.createElement("div");
       const meetingChoices = document.createElement("div");
+      let dateApprovalButton = null;
       let dateRevision = null, appliedDate = null, dateCheckVersion = 0;
       let meetingActions = [];
       function retireDateRevision() {
         dateCheckVersion++;
         dateRevision = null;
         meetingActions = [];
-        useDate.hidden = true;
+        dateApprovalButton = null;
+        dateApproval.replaceChildren();
         meetingChoices.replaceChildren();
+        if (pendingReviewPanel.open) renderPendingChatReviewPanel();
       }
+      const currentDateReview = () => pendingProfessorWording === draftView && currentLookup() &&
+        !lookup?.setupChanged?.() && !review.disabled;
       const applyDate = () => {
-        if (ticket !== chatTicket || chatBusy || review.disabled) return;
+        if (chatBusy || !currentDateReview()) return;
         if (!dateRevision) { addNote("Check the intended course date before adding it to the draft."); return; }
         const {original, selectedDay, revised, meeting} = dateRevision;
         retireDateRevision();
@@ -6039,7 +6042,6 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         dateResult.textContent = "Date added to the draft. Review the full message before sending.";
         field.focus?.();
       };
-      useDate.addEventListener("click", applyDate);
       const reviewDate = async () => {
         if (ticket !== chatTicket || chatBusy || review.disabled) return;
         if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
@@ -6053,7 +6055,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         chatBusy = true;
         updateCompanionControls();
         dateResult.textContent = "Waiting for Canvas calendar review…";
-        const currentDate = () => currentLookup() && !lookup?.setupChanged?.() && pendingProfessorWording === draftView && !review.disabled;
+        const currentDate = currentDateReview;
         try {
           if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, currentDate) || !currentDate() ||
               version !== dateCheckVersion || day.value !== requestedDay || field.value !== requestedText)) return;
@@ -6122,7 +6124,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
                   original.slice(match.index + match[0].length);
                 if (utf8Size(revised) <= 512) {
                   const offerDate = (event,position) => {
-                    if (ticket!==chatTicket || review.disabled || version!==dateCheckVersion ||
+                    if (!currentDateReview() || version!==dateCheckVersion ||
                         field.value!==original || day.value!==requestedDay) return;
                     if (!professorRelativeCourseDates(match,syllabus.course_time_zone).includes(requestedDay)) {
                       retireDateRevision();
@@ -6130,11 +6132,18 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
                       return;
                     }
                     dateRevision = {original, selectedDay:requestedDay, revised, meeting:events[position]};
-                    useDate.textContent = "Use " + label + " in draft";
-                    useDate.hidden = false;
+                    const approval = document.createElement("button");
+                    approval.type = "button";
+                    approval.textContent = "Use " + label + " in draft";
+                    approval.addEventListener("click", () => {
+                      if (dateApprovalButton === approval) applyDate();
+                    });
+                    dateApprovalButton = approval;
+                    dateApproval.replaceChildren(approval);
                     if (result.candidates.length>1)
                       dateResult.textContent = "Selected Canvas event " + event.event_id + " · " + event.title +
                         ". Calendar coverage is partial. Review the date before adding it.";
+                    if (pendingReviewPanel.open) renderPendingChatReviewPanel();
                   };
                   if (result.candidates.length===1) {
                     offerDate(result.candidates[0],0);
@@ -6147,7 +6156,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
                       choose.type="button";
                       choose.textContent="Choose meeting "+(position+1)+" · "+events[position];
                       const select = () => { if (!chatBusy) offerDate(event,position); };
-                      meetingActions.push({title:event.title,select});
+                      meetingActions.push({title:event.title,select,control:choose});
                       choose.addEventListener("click",select);
                       meetingChoices.append(choose);
                     });
@@ -6242,14 +6251,14 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         checkConnection,
         review: reviewDraft,
         reviewButton: review,
-        reviewCurrent: () => pendingProfessorWording === draftView && currentLookup() &&
-          accountSetup.hidden && !lookup?.setupChanged?.() && !review.disabled,
+        reviewCurrent: () => accountSetup.hidden && currentDateReview(),
         outcomeOnly,
         reviewSignoff: () => signoff?.reviewSaved(),
         reviewCompetingSignoffs: outcomeOnly ? null : () => signoff.reviewCompeting(),
         addSignoff: () => signoff?.addReviewed(),
         correctSignoff: value => signoff?.correctReviewed(value),
         applyDate: () => !outcomeOnly && applyDate(),
+        dateReviewControl: () => ({control:dateApprovalButton ?? meetingActions[0]?.control,selected:!!dateApprovalButton}),
         chooseMeeting(index) {
           if (outcomeOnly || ticket!==chatTicket || chatBusy || review.disabled) return;
           const meeting=meetingActions[index];
@@ -6493,7 +6502,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         question.append(reviewHint, discard);
       } else {
         question.append(reviewHint, dateHint, signoffHint);
-        question.append(dateChoices, day, checkDate, dateResult, meetingChoices, useDate, discard);
+        question.append(dateChoices, day, checkDate, dateResult, meetingChoices, dateApproval, discard);
       }
       if (buttons.length > 1) {
         if (!outcomeOnly) question.append(alternate);
@@ -13637,9 +13646,17 @@ function pendingChatReviewSteps() {
   const draft = pendingProfessorWording;
   if (draft?.ticket === chatTicket) {
     if (draft.smsOrigin) add("Review your professor draft. Submit ‘Review my professor draft’ when the wording is ready.");
-    else if (draft.reviewCurrent()) add(draft.outcomeOnly ? "Open the current local Gmail outcome check." :
-      "Review the current professor draft.", draft.reviewButton,
-      draft.outcomeOnly ? "Go to professor outcome review" : "Go to professor draft review");
+    else if (draft.reviewCurrent()) {
+      const {control,selected} = draft.dateReviewControl();
+      if (control) {
+        add(selected ? "Review the selected course date before adding it to the draft." :
+          "Choose the intended meeting from the reviewed course calendar.", control,
+          selected ? "Go to reviewed course date" : "Go to reviewed course meetings");
+      }
+      add(draft.outcomeOnly ? "Open the current local Gmail outcome check." :
+        "Review the current professor draft.", draft.reviewButton,
+        draft.outcomeOnly ? "Go to professor outcome review" : "Go to professor draft review");
+    }
   }
   const wording = setAsideProfessorWording;
   if (wording && !wording.smsOrigin && !wording.resume.disabled && accountSetup.hidden)

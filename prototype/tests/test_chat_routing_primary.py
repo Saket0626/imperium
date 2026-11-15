@@ -1203,6 +1203,103 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row['calls'], [])
         self.assertIn('Email request canceled.', row['text'])
 
+    def test_pending_professor_date_review_jumps_without_applying_the_date(self):
+        rows = self.run_script(r"""
+ const assert=require("node:assert/strict");
+ const rows=[];
+ for (const mode of ["apply","setup","edit","clear"]) {
+ const calls=[],origin="https://school.example.test",day="2031-07-16";
+ const events=[
+   {event_id:"10",title:"Synthetic first lab",locator:"/0",start_at:day+"T14:00:00Z",end_at:day+"T15:00:00Z"},
+   {event_id:"11",title:"Synthetic second lab",locator:"/1",start_at:day+"T16:00:00Z",end_at:day+"T17:00:00Z"}
+ ];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+     matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+   if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",
+     contacts:[],resource_sha256:"c".repeat(64),draft_ticket:"d".repeat(32),course_time_zone:"America/Chicago",
+     teachers:[{name:"Fixture Instructor",section_id:"3",address:"instructor@example.test"}],student_sections:["3"]};
+   if(q.calendar_day)return {profile:"canvas-course-calendar-candidates-v1",origin,course_id:"82",day,
+     course_time_zone:"America/Chicago",section_id:"3",omitted_count:0,coverage_complete:false,
+     resource_sha256:"b".repeat(64),candidates:events};
+   return null;
+ }}}},"canvas");
+ p.run('Date=class extends Date {constructor(...args){super(...(args.length?args:["2031-07-15T14:00:00Z"]));}}');
+ const doc=p.run("document");
+ El.prototype.isConnected=true;
+ El.prototype.focus=function(){doc.activeElement=this;};
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const find=(root,label)=>walk(root).find(n=>n._text.startsWith(label)&&n.listeners.click&&!n.disabled);
+ await p.get("skip-account-setup").listeners.click();
+ const reviewList=p.get("chat-pending-review-list");
+ p.get("chat-pending-reviews").open=true;
+ await say("Draft an email to my ACCT professor: I will miss class tomorrow.");
+ await say("Choose Canvas course one.");
+ await say("Choose Canvas instructor one.");
+ await say("Check professor course date tomorrow");
+ const meetingJump=find(reviewList,"Go to reviewed course meetings");
+ assert.ok(meetingJump,"The currently reviewed meetings should have a Pending Reviews jump");
+ const initial=JSON.stringify(calls),wording=walk(chat).find(n=>n.value==="I will miss class tomorrow.");
+ assert.ok(wording);
+ meetingJump.listeners.click();
+ const selected=doc.activeElement;
+ assert.match(selected._text,/Synthetic first lab/);
+ assert.equal(wording.value,"I will miss class tomorrow.");
+ let escape=false;
+ chat.listeners.keydown({key:"Escape",target:selected,preventDefault(){escape=true;}});
+ assert.equal(escape,true);
+ assert.equal(doc.activeElement,meetingJump);
+ await say("Choose professor course meeting named Synthetic second lab");
+ const dateJump=find(reviewList,"Go to reviewed course date");
+ assert.ok(dateJump);
+ dateJump.listeners.click();
+ const approval=doc.activeElement;
+ assert.match(approval._text,/Use Wednesday, July 16, 2031 in draft/);
+ meetingJump.listeners.click();
+ assert.equal(doc.activeElement,approval);
+ assert.equal(wording.value,"I will miss class tomorrow.");
+ assert.equal(JSON.stringify(calls),initial);
+ await say("Choose professor course meeting named Synthetic first lab");
+ const replacement=find(reviewList,"Go to reviewed course date");
+ assert.notEqual(replacement,dateJump);
+ await approval.listeners.click();
+ dateJump.listeners.click();
+ assert.equal(wording.value,"I will miss class tomorrow.");
+ replacement.listeners.click();
+ assert.notEqual(doc.activeElement,approval);
+ const current=doc.activeElement;
+ if(mode==="apply"){
+   await current.listeners.click();
+   assert.equal(wording.value,"I will miss class Wednesday, July 16, 2031.");
+ }else if(mode==="setup"){
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ }else if(mode==="edit"){
+   await say("Professor draft body: I will be absent.");
+ }else{
+   await p.run("clearChat()");
+ }
+ assert.ok(!find(reviewList,"Go to reviewed course date"));
+ const before=doc.activeElement,body=wording.value;
+ replacement.listeners.click();
+ await current.listeners.click();
+ assert.equal(doc.activeElement,before);
+ assert.equal(wording.value,body);
+ if(mode==="edit")assert.equal(body,"I will be absent.");
+ assert.equal(JSON.stringify(calls.filter(q=>!q.cancel)),initial);
+ assert.equal(calls.filter(q=>q.cancel).length,mode==="clear"?1:0);
+ rows.push({mode,local:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                expected = ["model-status", "chat-clear"] if row["mode"] == "clear" else ["model-status"]
+                self.assertEqual(row["local"], expected)
+
     def test_professor_course_calendar_requires_current_exact_event_evidence(self):
         rows = self.run_script(r"""
  const rows=[], origin="https://school.example.test", day="2030-03-10";
