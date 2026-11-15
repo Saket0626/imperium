@@ -16984,7 +16984,7 @@ function clearBrowserConsentView() {
   browserConsentView = null;
 }
 
-async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
+async function showBrowserTextConsent(revoke = false, {expectedOrigin = null, forProfessor = false} = {}) {
   clearBrowserConsentView();
   clearBrowserSelectionView();
   const ticket = ++chatTicket; chatBusy = true; updateCompanionControls();
@@ -17097,7 +17097,7 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
       readiness.textContent = "";
       const observed = grant;
       const observedAt = checkedAt;
-      await reviewBrowserSelection({consent:{origin:observed.origin,generation:observed.generation},
+      await reviewBrowserSelection({forProfessor, consent:{origin:observed.origin,generation:observed.generation},
         expiresAt:observedAt + observed.remaining_seconds * 1000,
         consentCurrent:() => browserConsentView === view && grant === observed && expiry !== null &&
           browserConsentWindowOpen(observed, observedAt)});
@@ -17165,8 +17165,20 @@ async function reviewBrowserSelection({forProfessor = false, consent = null, rec
       const checkedAt = Date.now();
       const status = await request({cmd:"browser-read-status"});
       if (!current()) return;
-      if (!validBrowserConsent(status) || status.phase !== "active") {
-        addNote("Enable selected browser text for the configured site before reviewing a selection.");
+      const valid = validBrowserConsent(status);
+      if (!valid || status.phase !== "active") {
+        if (valid && forProfessor && canSetUpBrowserText && ["disabled","expired","revoked"].includes(status.phase)) {
+          const entry = addEntry("chat-note", "Selected browser text",
+            "Review local preview permission for the configured site before requesting another selection.", "");
+          const reviewPermission = document.createElement("button");
+          reviewPermission.type = "button";
+          reviewPermission.textContent = "Review browser text permission";
+          localSourceAction(reviewPermission,
+            () => showBrowserTextConsent(false, {expectedOrigin:status.origin, forProfessor:true}), current);
+          entry.append(reviewPermission);
+        } else {
+          addNote("Enable selected browser text for the configured site before reviewing a selection.");
+        }
         return;
       }
       consent = {origin:status.origin,generation:status.generation};
@@ -17659,7 +17671,7 @@ async function showCanvasConnectionOptions() {
       item.append(apiInfo);
     }
     pick.addEventListener("click",()=>{if(claim())openAttachmentPicker(attachmentFile);});
-    browser.addEventListener("click",async()=>{if(browser.disabled || !claim())return;await showBrowserTextConsent(false,v.canvas_origin);});
+    browser.addEventListener("click",async()=>{if(browser.disabled || !claim())return;await showBrowserTextConsent(false,{expectedOrigin:v.canvas_origin});});
     item.append(fileInfo,pick,browserInfo,browser);
   } catch (_) {
     if(current())addNote("Canvas connection options are unavailable. No sign-in or permission was started.");

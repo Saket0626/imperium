@@ -1282,6 +1282,49 @@ class RoutingBoundaryTests(unittest.TestCase):
                     calls.append(dict(cmd='browser-selection-pending-current', origin='https://class.example.test', generation=7))
                 self.assertEqual(row['calls'], calls)
 
+    def test_professor_browser_fallback_can_reopen_only_the_observed_permission(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://class.example.test", foreign="https://other.example.test";
+ for (const mode of ["expired","disabled","revoked","closed","clock-refused","foreign","malformed","setup","cleared","unconfigured"]){
+   const native=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){native.push(q);return null;}}}},
+     mode==="unconfigured"?"":"gmail browser-test");
+   await p.get("skip-account-setup").listeners.click();
+   let requested=0;
+   const statuses=["expired","disabled","revoked","closed","clock-refused"];
+   p.handlers["browser-read-status"]=()=>({status:"browser-read-consent",scope:"selected-browser-text",
+     authority:mode==="malformed"?"other":"local-consent-only",
+     phase:statuses.includes(mode)?mode:"expired",origin:++requested>1&&mode==="foreign"?foreign:origin,
+     generation:7,remaining_seconds:0});
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n._text===label&&n.listeners.click&&!n.disabled);
+   p.get("chat-text").value="Email my ACCT professor with subject “Office hours” and message “Could we meet?”";
+   await p.run("sendChat({preventDefault(){}})");
+   await button("Review selected browser text instead")?.listeners.click();
+   const recovery=button("Review browser text permission");
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   if(mode==="cleared")await p.run("clearChat()");
+   const before=p.calls.filter(q=>q.cmd.startsWith("browser-"));
+   await recovery?.listeners.click();
+   const after=p.calls.filter(q=>q.cmd.startsWith("browser-"));
+   rows.push({mode,offered:!!recovery,before,after,native,text:chat.textContent,enabled:!!button("Enable for 5 minutes")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                can_recover = mode in ("expired", "disabled", "revoked", "foreign", "setup", "cleared")
+                opened = mode in ("expired", "disabled", "revoked")
+                self.assertEqual(row["offered"], can_recover)
+                self.assertEqual(row["enabled"], opened)
+                self.assertEqual("Configured site: https://class.example.test" in row["text"], opened)
+                self.assertNotIn("https://other.example.test", row["text"])
+                status = {"cmd": "browser-read-status"}
+                expected = [status] if opened or mode == "foreign" else []
+                self.assertEqual(row["after"], row["before"] + expected)
+                self.assertEqual(row["native"], [{"cancel": True}] if mode == "cleared" else [])
+
     def test_browser_preview_drops_result_after_observed_scope_expiry(self):
         rows = self.run_script(r"""
  const rows=[], origin="https://class.example.test", id="12345678-1234-4234-8234-123456789012";
