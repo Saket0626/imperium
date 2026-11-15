@@ -2847,6 +2847,50 @@ for (const [id, connector, action] of [
     return reviewCalendarChanges({action, connector});
   });
 }
+for (const [prefix, configured] of [
+  ["calendar", canSetUpGoogleCalendar],
+  ["workspace-calendar", canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read")],
+]) {
+  for (const action of ["start", "status", "pause"]) {
+    const button = document.querySelector("#" + prefix + "-availability-" + action);
+    button.hidden = !configured;
+    button.addEventListener("click", async () => {
+      if (!configured || accountSetup.hidden || chatBusy) return;
+      const generation = accountSetupGeneration, ticket = chatTicket;
+      const current = () => ticket === chatTicket && !accountSetup.hidden && generation === accountSetupGeneration;
+      const feedback = prefix === "calendar" ? setupFeedback.calendar :
+        document.querySelector("#setup-workspace-feedback");
+      chatBusy = true;
+      updateCompanionControls();
+      try {
+        const result = await canvasAssignmentBridge().postMessage({calendar_action:"availability-" + action,
+          ...(prefix === "workspace-calendar" ? {calendar_change_workspace:true} : {})});
+        if (!current()) return;
+        const phase = result?.phase;
+        const start = calendarInstantMicros(result?.start), end = calendarInstantMicros(result?.end);
+        if (phase === "preview-canceled") {
+          feedback.textContent = "Availability approval canceled.";
+        } else if (result?.profile === "calendar-availability-v1" && phase === "ready" &&
+            localPlanKeys(result, ["profile","phase","start","end","count"]) &&
+            start !== null && end !== null && start < end &&
+            Number.isInteger(result.count) && result.count >= 0 && result.count <= 50) {
+          feedback.textContent = "Latest check of reviewed primary-calendar event types found " + result.count +
+            " blocking intervals from " + result.start + " to " + result.end + ".";
+        } else if (localPlanKeys(result, ["profile","phase"]) && result.profile === "calendar-availability-v1" && phase === "waiting") {
+          feedback.textContent = "Availability refresh is active. No current complete result is available yet.";
+        } else if (localPlanKeys(result, ["profile","phase"]) && result.profile === "calendar-availability-v1" && phase === "paused") {
+          feedback.textContent = "Availability refresh is paused.";
+        } else {
+          feedback.textContent = "Availability refresh is unavailable. Check the current Calendar connection.";
+        }
+      } catch {
+        if (current()) feedback.textContent = "Availability refresh is unavailable.";
+      } finally {
+        if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
+      }
+    });
+  }
+}
 setupCalendar.addEventListener("click", () => {
   if (hasNativeAccountSetup && !accountSetup.hidden && !setupCalendar.disabled) openAttachmentPicker(calendarFile);
 });

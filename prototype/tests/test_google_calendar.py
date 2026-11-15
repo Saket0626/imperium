@@ -66,6 +66,207 @@ class GoogleCalendarTests(unittest.TestCase):
                            generation=begin['generation'])
         return begin['generation']
 
+    def test_calendar_availability_refresh_requires_separate_admission_and_complete_coverage(self):
+        from imperium.google_calendar import CalendarAvailabilityRefresh, GoogleCalendarFault
+
+        generation = self.consent()
+        subject = self.auth.status()['subject']
+        clock = [10]
+        refresh = CalendarAvailabilityRefresh(self.auth, clock=lambda: clock[0])
+        now = datetime.fromisoformat(START.replace('Z', '+00:00'))
+        grant = dict(approved=True, generation=generation, subject=subject, horizon=3600,
+                     cadence=10, duration=30)
+        refresh.refresh_due(now)
+        self.assertEqual(self.calls, [])
+        for wrong in (dict(approved=False), dict(generation=generation + 1), dict(subject='foreign')):
+            with self.assertRaises(GoogleCalendarFault):
+                refresh.authorize(**dict(grant, **wrong))
+        refresh.authorize(**grant)
+        with self.assertRaises(GoogleCalendarFault):
+            refresh.refresh_due(datetime.max.replace(tzinfo=timezone.utc, microsecond=0))
+        self.assertEqual(self.calls, [])
+        refresh.refresh_due(now)
+        self.assertIsNone(refresh.snapshot())
+        refresh.refresh_due(now)
+        self.assertEqual(len(self.calls), 1)
+        self.payload.pop('nextPageToken')
+        self.payload['items'] = []
+        clock[0] += 10
+        refresh.refresh_due(now + timedelta(seconds=10))
+        window, intervals = refresh.snapshot()
+        self.assertEqual(window[0], (now + timedelta(seconds=10)).isoformat())
+        self.assertEqual(intervals, frozenset())
+        clock[0] += 10
+        self.assertIsNone(refresh.snapshot())
+        refresh.refresh_due(now + timedelta(seconds=20))
+        self.assertEqual(len(self.calls), 3)
+        clock[0] += 10
+        refresh.refresh_due(now + timedelta(seconds=30))
+        self.assertIsNone(refresh.snapshot())
+        self.assertEqual(len(self.calls), 3)
+
+    def test_calendar_availability_refresh_pause_retires_an_in_flight_read(self):
+        from unittest.mock import patch
+        from imperium.google_calendar import CalendarAvailabilityRefresh
+
+        generation = self.consent()
+        subject = self.auth.status()['subject']
+        now = datetime.fromisoformat(START.replace('Z', '+00:00'))
+        refresh = CalendarAvailabilityRefresh(self.auth, clock=lambda: 10)
+        grant = dict(approved=True, generation=generation, subject=subject, horizon=86400,
+                     cadence=10, duration=30)
+        refresh.authorize(**grant)
+        self.payload.pop('nextPageToken')
+        entered, release = Event(), Event()
+
+        def wait_for_pause(*args, **kwargs):
+            entered.set()
+            self.assertTrue(release.wait(3))
+            return primary_event_candidates(*args, **kwargs)
+
+        with patch('imperium.google_calendar.primary_event_candidates', side_effect=wait_for_pause):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(refresh.refresh_due, now)
+                try:
+                    self.assertTrue(entered.wait(3))
+                    refresh.pause()
+                    refresh.authorize(**grant)
+                    refresh.refresh_due(now)
+                    self.assertEqual(len(self.calls), 1)
+                finally:
+                    release.set()
+                pending.result(timeout=4)
+        self.assertIsNone(refresh.snapshot())
+        refresh.refresh_due(now)
+        self.assertTrue(refresh.snapshot()[1])
+        self.assertEqual(len(self.calls), 2)
+        self.auth.disconnect()
+        self.assertIsNone(refresh.snapshot())
+        refresh.refresh_due(now)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_rolling_availability_includes_all_day_tentative_and_window_crossing_blocks(self):
+        from imperium.google_calendar import CalendarAvailabilityRefresh
+
+        generation = self.consent()
+        subject = self.auth.status()['subject']
+        now = datetime.fromisoformat(START.replace('Z', '+00:00'))
+        self.payload.pop('nextPageToken')
+        self.payload['items'] = [
+            dict(id='all-day', start={'date':'2030-03-10'}, end={'date':'2030-03-11'}),
+            dict(id='tentative', status='tentative',
+                 start={'dateTime':'2030-03-10T15:00:00Z'}, end={'dateTime':'2030-03-10T16:00:00Z'}),
+            dict(id='clipped', start={'dateTime':'2030-03-10T05:30:00Z'},
+                 end={'dateTime':'2030-03-10T06:30:00Z'}),
+            dict(id='free', transparency='transparent', start={'dateTime':'2030-03-10T17:00:00Z'},
+                 end={'dateTime':'2030-03-10T18:00:00Z'}),
+        ]
+        refresh = CalendarAvailabilityRefresh(self.auth)
+        refresh.authorize(approved=True, generation=generation, subject=subject, horizon=86400,
+                          cadence=30, duration=60)
+        refresh.refresh_due(now)
+        window, intervals = refresh.snapshot()
+        self.assertEqual(intervals, frozenset((
+            ('2030-03-10T06:00:00Z','2030-03-11T05:00:00Z'),
+            ('2030-03-10T15:00:00Z','2030-03-10T16:00:00Z'),
+            ('2030-03-10T06:00:00Z','2030-03-10T06:30:00Z'),
+        )))
+        self.assertEqual(refresh.view()['count'], 3)
+
+    def test_owned_calendar_availability_timer_is_bound_to_review_and_pause(self):
+        from unittest.mock import patch
+        from tools.runtime_control import canvas_request
+
+        self.consent()
+        status = self.channel.request('calendar-status')
+        start = dict(generation=status['generation'], email=status['email'], human_confirmed=True)
+        op = 'calendar-availability-start'
+        envelope = dict(profile='owned-canvas-auth-request-v1', command='canvas-auth', op=op,
+                        id=1, owner_generation=3, **start)
+        canvas_request(envelope)
+        with self.assertRaises(ValueError):
+            canvas_request(dict(envelope, cadence=1))
+        for wrong in (dict(email='replacement@example.test'), dict(generation=status['generation'] + 1),
+                      dict(human_confirmed=False)):
+            with self.assertRaises((ValueError, CanvasControlFault)):
+                self.channel.request(op, **dict(start, **wrong))
+        self.assertEqual(self.channel.request('calendar-availability-status')['phase'], 'paused')
+        self.assertEqual(self.calls, [])
+
+        entered, release, retired = Event(), Event(), Event()
+        def hold(*args, **kwargs):
+            entered.set()
+            self.assertTrue(release.wait(3))
+            return primary_event_candidates(*args, **kwargs)
+
+        refresh = self.server._calendar_availability['calendar']
+        tick = refresh._tick
+        def observe(grant):
+            try:
+                tick(grant)
+            finally:
+                retired.set()
+
+        self.payload.pop('nextPageToken')
+        self.payload['items'] = []
+        with patch('imperium.google_calendar.primary_event_candidates', side_effect=hold), patch.object(refresh, '_tick', observe):
+            self.assertEqual(self.channel.request(op, **start)['phase'], 'waiting')
+            try:
+                self.assertTrue(entered.wait(2))
+                self.assertEqual(self.channel.request('calendar-availability-pause')['phase'], 'paused')
+                self.assertFalse(self.channel.request('quiesce')['operation_finished'])
+            finally:
+                release.set()
+                self.assertTrue(retired.wait(3))
+        self.assertEqual(len(self.calls), 1)
+        self.assertTrue(refresh.operation_finished())
+        self.assertEqual(refresh.view(), {'phase': 'paused'})
+
+    def test_owned_calendar_availability_timer_repeats_only_at_admitted_cadence(self):
+        from unittest.mock import patch
+
+        self.consent()
+        status = self.channel.request('calendar-status')
+        self.payload.pop('nextPageToken')
+        self.payload['items'] = []
+        refresh = self.server._calendar_availability['calendar']
+        now, timers = [100.0], []
+        refresh._clock = lambda: now[0]
+
+        class Timer:
+            def __init__(self, delay, callback, args):
+                self.delay, self.callback, self.args = delay, callback, args
+                self.canceled = False
+
+            def start(self):
+                timers.append(self)
+
+            def cancel(self):
+                self.canceled = True
+
+            def fire(self):
+                if not self.canceled:
+                    self.callback(*self.args)
+
+        with patch('imperium.google_calendar.threading.Timer', Timer):
+            self.channel.request('calendar-availability-start', generation=status['generation'],
+                                 email=status['email'], human_confirmed=True)
+            self.assertEqual([t.delay for t in timers], [0])
+            self.assertEqual(self.calls, [])
+            timers[0].fire()
+            self.assertEqual(self.channel.request('calendar-availability-status')['phase'], 'ready')
+            self.assertEqual([t.delay for t in timers], [0, 900])
+            now[0] += 900
+            self.assertEqual(self.channel.request('calendar-availability-status')['phase'], 'waiting')
+            timers[1].fire()
+            self.assertEqual(len(self.calls), 2)
+            self.assertEqual([t.delay for t in timers], [0, 900, 900])
+            now[0] += 2700
+            timers[2].fire()
+            self.assertEqual(self.channel.request('calendar-availability-status')['phase'], 'paused')
+            self.assertEqual(len(timers), 3)
+            self.assertEqual(len(self.calls), 2)
+
     def test_pending_calendar_cancel_never_disconnects_completed_account(self):
         begin = self.channel.request('calendar-begin', generation=0, human_confirmed=True)
         generation = begin['generation']

@@ -195,6 +195,163 @@ def _read_primary(authorization, start, end, *, generation, subject, admitted, b
         raise GoogleCalendarFault('google-calendar-read-unavailable') from None
 
 
+@dataclass(frozen=True)
+class _CalendarRefreshGrant:
+    generation: int
+    subject: str
+    horizon: int
+    cadence: int
+    deadline: float
+
+
+class CalendarAvailabilityRefresh:
+    """Session-only availability refresh for one expressly admitted primary calendar."""
+
+    def __init__(self, authorization, *, clock=time.monotonic):
+        self._authorization = authorization
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._grant = None
+        self._in_flight = False
+        self._next_refresh = 0
+        self._snapshot = None
+        self._timer = None
+
+    def authorize(self, *, approved, generation, subject, horizon, cadence, duration, schedule=False):
+        """Record a reviewed session policy without contacting the provider."""
+        if (approved is not True or type(generation) is not int or type(subject) is not str or
+                type(horizon) is not int or not 0 < horizon <= 7 * 86400 or
+                type(cadence) is not int or type(duration) is not int or not 0 < cadence <= duration):
+            raise GoogleCalendarFault('calendar-refresh-admission')
+        with self._lock:
+            status = self._authorization.status()
+            if not self._matches(status, generation, subject):
+                raise GoogleCalendarFault('calendar-refresh-admission')
+            now = self._clock()
+            self._grant = _CalendarRefreshGrant(generation, subject, horizon, cadence, now + duration)
+            self._next_refresh = now
+            self._snapshot = None
+            self._cancel_timer()
+            if schedule:
+                self._schedule(self._grant, 0)
+
+    def _cancel_timer(self):
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+    def _schedule(self, grant, delay):
+        timer = threading.Timer(delay, self._tick, args=(grant,))
+        timer.daemon = True
+        self._timer = timer
+        timer.start()
+
+    def _tick(self, grant):
+        try:
+            self.refresh_due(datetime.now(timezone.utc).replace(microsecond=0), expected=grant)
+        finally:
+            with self._lock:
+                if self._current() is grant:
+                    now = self._clock()
+                    delay = min(grant.deadline - now, max(1, self._next_refresh - now))
+                    self._schedule(grant, max(0, delay))
+
+    def view(self):
+        with self._lock:
+            if self._current() is None:
+                return {'phase': 'paused'}
+            if self._snapshot is None or self._clock() >= self._next_refresh:
+                return {'phase': 'waiting'}
+            (start, end), intervals = self._snapshot
+            return dict(phase='ready', start=start, end=end, count=len(intervals))
+
+    def operation_finished(self):
+        with self._lock:
+            return not self._in_flight
+
+    def _matches(self, status, generation, subject):
+        return (status['phase'] == 'connected' and status['generation'] == generation and
+                status['subject'] == subject and
+                'calendar-read' in status.get('granted_purposes', ('calendar-read',)))
+
+    def _current(self):
+        grant = self._grant
+        if grant is not None and (self._clock() >= grant.deadline or
+                not self._matches(self._authorization.status(), grant.generation, grant.subject)):
+            self._grant = None
+            self._snapshot = None
+            self._cancel_timer()
+        return self._grant
+
+    def pause(self):
+        with self._lock:
+            self._grant = None
+            self._snapshot = None
+            self._cancel_timer()
+
+    def snapshot(self):
+        """Return a current completed read, including an explicitly empty window."""
+        with self._lock:
+            if self._current() is not None and self._clock() < self._next_refresh:
+                return self._snapshot
+            return None
+
+    @staticmethod
+    def _blocking_intervals(window, candidates):
+        low, high = _window(*window)
+        intervals = set()
+        for row in candidates:
+            if not row['blocks_time']:
+                continue
+            timing = row['timing']
+            if timing['kind'] == 'all-day':
+                first, last = 'start_instant', 'end_instant'
+            else:
+                first, last = 'start', 'end'
+            left = max(low, _instant(timing[first]).astimezone(timezone.utc))
+            right = min(high, _instant(timing[last]).astimezone(timezone.utc))
+            intervals.add(tuple(bound.isoformat().replace('+00:00', 'Z') for bound in (left, right)))
+        return frozenset(intervals)
+
+    def refresh_due(self, now, *, expected=None):
+        """Refresh at most once per approved cadence as driven by the app owner."""
+        if type(now) is not datetime or now.utcoffset() != timedelta() or now.microsecond:
+            raise GoogleCalendarFault('calendar-refresh-window')
+        with self._lock:
+            grant = self._current()
+            if (grant is None or (expected is not None and expected is not grant)
+                    or self._in_flight or self._clock() < self._next_refresh):
+                return
+            generation, subject = grant.generation, grant.subject
+            start = now.astimezone(timezone.utc)
+            try:
+                end = start + timedelta(seconds=grant.horizon)
+            except OverflowError:
+                raise GoogleCalendarFault('calendar-refresh-window') from None
+            window = (start.isoformat(), end.isoformat())
+            self._in_flight = True
+            self._next_refresh = self._clock() + grant.cadence
+            self._snapshot = None
+
+        def admitted(read_generation, read_subject, start, end):
+            with self._lock:
+                return ((read_generation, read_subject, start, end) == (generation, subject, *window)
+                        and self._current() is grant)
+
+        try:
+            result = _read_primary(self._authorization, *window, generation=generation, subject=subject,
+                                   admitted=admitted, busy_only=True)
+            with self._lock:
+                if self._current() is grant and result['usable_complete']:
+                    self._snapshot = (window, self._blocking_intervals(window, result['candidates']))
+        except GoogleCalendarFault:
+            # A refused read leaves the window unavailable until the next eligible refresh.
+            pass
+        finally:
+            with self._lock:
+                self._in_flight = False
+
+
 _REVIEW_FINGERPRINT = re.compile(r'[a-f0-9]{64}')
 
 

@@ -3619,6 +3619,33 @@ class RoutingBoundaryTests(unittest.TestCase):
                     self.assertIn('Workspace inbox connection changed', row['text'])
                     self.assertNotIn('replacement@example.test', row['text'])
 
+    def test_calendar_availability_setup_waits_for_explicit_start_and_uses_exact_connector(self):
+        rows = self.run_script(r"""
+ const out=[];
+ for(const workspace of [true,false]){
+   const calls=[];
+   const prefix=workspace?"workspace-calendar":"calendar";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+      calls.push(q);
+      return {profile:"calendar-availability-v1",phase:q.calendar_action.endsWith("pause")?"paused":"waiting"};
+   }}}},workspace?"google-workspace workspace-calendar-read":"google-calendar");
+   const before=calls.length;
+   for(const action of ["status","start","pause"])await p.get(prefix+"-availability-"+action).listeners.click();
+   const other=p.get((workspace?"calendar":"workspace-calendar")+"-availability-start");
+   await other.listeners.click();
+   const feedback=p.get(workspace?"setup-workspace-feedback":"setup-calendar-feedback").textContent;
+   out.push({workspace,before,calls,feedback,otherHidden:other.hidden});
+ }
+ process.stdout.write(JSON.stringify(out));
+""")
+        for row in rows:
+            self.assertEqual(row['before'], 0)
+            self.assertTrue(row['otherHidden'])
+            suffix = {'calendar_change_workspace': True} if row['workspace'] else {}
+            self.assertEqual(row['calls'], [dict(calendar_action='availability-' + action, **suffix)
+                                           for action in ('status', 'start', 'pause')])
+            self.assertEqual(row['feedback'], 'Availability refresh is paused.')
+
     def test_workspace_setup_moves_keyboard_focus_to_new_label_review_without_stealing_it(self):
         rows = self.run_script(r"""
  const rows=[];

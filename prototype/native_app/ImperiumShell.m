@@ -727,6 +727,15 @@ static BOOL gmailResult(NSDictionary *result, NSString *operation) {
     return googleResult(result, operation, @"gmail", nil);
 }
 
+static BOOL googleCalendarAvailabilityAction(NSString *action) {
+    return [@[@"availability-start", @"availability-pause", @"availability-status"] containsObject:action ?: @""];
+}
+
+static BOOL googleCalendarAvailabilityOperation(NSString *op) {
+    if ([op hasPrefix:@"workspace-"]) op = [op substringFromIndex:10];
+    return [op hasPrefix:@"calendar-"] && googleCalendarAvailabilityAction([op substringFromIndex:9]);
+}
+
 static BOOL googleCalendarChangeAction(NSString *action) {
     return [@[@"change-begin", @"change-refresh", @"change-pause", @"change-resume", @"change-clear", @"change-retain", @"change-restore", @"change-delete-retained", @"change-retained-status", @"change-delete-saved", @"change-restore-saved"]
         containsObject:action ?: @""];
@@ -1530,6 +1539,15 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
     }
     if (gmailOperation(op)) return gmailResult(result, op);
     if ([op isEqual:@"calendar-plan-date-exclusion"]) return calendarDateExclusionResult(result);
+    if (googleCalendarAvailabilityOperation(op)) {
+        if (![result[@"profile"] isEqual:@"calendar-availability-v1"]) return NO;
+        NSString *phase = result[@"phase"];
+        if (![phase isEqual:@"ready"])
+            return keys(result,@[@"profile",@"phase"]) && [@[@"paused",@"waiting"] containsObject:phase ?: @""];
+        return keys(result,@[@"profile",@"phase",@"start",@"end",@"count"]) &&
+            calendarSavedWindow(result[@"start"],result[@"end"]) && integer(result[@"count"]) &&
+            [result[@"count"] compare:@0] != NSOrderedAscending && [result[@"count"] compare:@50] != NSOrderedDescending;
+    }
     if (googleCalendarChangeOperation(op)) return googleCalendarChangeResult(result, op);
     if (googleCalendarOperation(op)) return [op isEqual:@"calendar-read-primary"] ?
         googleCalendarReadResult(result) : googleResult(result, op, @"calendar", nil);
@@ -3066,7 +3084,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         canvasPattern(body[@"day"],@"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z",10);
     BOOL calendarChangeControl = (keys(body,@[@"calendar_action"]) ||
         (calendarWorkspace && keys(body,@[@"calendar_action",@"calendar_change_workspace"]))) &&
-        googleCalendarChangeAction(calendarAction) && !googleCalendarChangeUsesDay(calendarAction);
+        ((googleCalendarChangeAction(calendarAction) && !googleCalendarChangeUsesDay(calendarAction)) ||
+         googleCalendarAvailabilityAction(calendarAction));
     BOOL calendarRolling=calendarOrigin && keys(body,@[@"calendar_action",@"messages_calendar_token"]) &&
         [body[@"calendar_action"] isEqual:@"read"];
     if (calendarDay || calendarRolling || calendarChangeStart || calendarChangeControl || (keys(body, @[@"calendar_action"]) &&
@@ -4784,12 +4803,52 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }];
 }
 
+- (void)reviewCalendarAvailability:(NSDictionary *)status {
+    BOOL workspace = self.googleCalendarChangeWorkspace;
+    if (![status[@"phase"] isEqual:@"connected"] ||
+        (workspace && ![status[@"granted_purposes"] containsObject:@"calendar-read"]) ||
+        !self.window || self.window.attachedSheet) {
+        [self settleIndependentAccountStatus:@"" result:@{@"phase":@"availability-unavailable"}];
+        return;
+    }
+    NSNumber *reviewedOwner = self.canvasOwner;
+    NSString *reviewedRuntime = self.runtimeURL;
+    PageReply *pending = self.canvasConnectReply;
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = @"Refresh primary calendar availability for one hour?";
+    alert.informativeText = [NSString stringWithFormat:
+        @"%@ · %@ primary calendar\nWhile this app session runs, read the next 24 hours now and every 15 minutes for up to one hour. This reads regular events, focus time, and out of office. Only blocking intervals stay in app memory. Event titles stay in Google Calendar. You can pause anytime.",
+        status[@"email"], workspace ? @"Workspace" : @"Standalone"];
+    [alert addButtonWithTitle:@"Start availability refresh"];
+    [alert addButtonWithTitle:@"Cancel"];
+    self.canvasSheet = alert.window;
+    __weak Shell *weak = self;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        Shell *owner = weak;
+        if (!owner || owner.canvasSheet != alert.window || owner.canvasConnectReply != pending) return;
+        owner.canvasSheet = nil;
+        if (![reviewedOwner isEqual:owner.canvasOwner] || ![reviewedRuntime isEqual:owner.runtimeURL]) {
+            [owner settleIndependentAccountStatus:@"" result:@{@"phase":@"availability-unavailable"}];
+            return;
+        }
+        if (response != NSAlertFirstButtonReturn) {
+            [owner settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-canceled"}];
+            return;
+        }
+        [owner sendCanvas:workspace ? @"workspace-calendar-availability-start" : @"calendar-availability-start"
+                   fields:@{@"generation":status[@"generation"], @"email":status[@"email"], @"human_confirmed":@YES}];
+    }];
+}
+
 - (void)receiveGoogleCalendarStatus:(NSDictionary *)result {
     NSString *phase = result[@"phase"], *action = self.googleCalendarAction;
     BOOL connected = [phase isEqual:@"connected"];
     NSString *email = result[@"email"] == NSNull.null ? nil : result[@"email"];
     if ([phase isEqual:@"unconfigured"]) {
         [self settleGoogleCalendarPhase:phase message:@"Google Calendar is unavailable in this release."];return;
+    }
+    if ([action isEqual:@"availability-start"]) {
+        [self reviewCalendarAvailability:result];return;
     }
     if (googleCalendarChangeAction(action)) {
         [self reviewGoogleCalendarChanges:result savedWindow:nil];return;
@@ -5133,6 +5192,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-unavailable"}];
             return;
         }
+        if (googleCalendarAvailabilityOperation(op) ||
+            (googleCalendarAvailabilityAction(self.googleCalendarAction) &&
+             [@[@"context",@"workspace-status",@"calendar-status"] containsObject:op ?: @""])) {
+            [self settleIndependentAccountStatus:@"" result:@{@"phase":@"availability-unavailable"}];return;
+        }
         if (googleCalendarChangeOperation(op) ||
             (googleCalendarChangeAction(self.googleCalendarAction) &&
              [op isEqual:self.googleCalendarChangeWorkspace ? @"workspace-status" : @"calendar-status"])) {
@@ -5226,7 +5290,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
 #endif
     if(packet[@"reason"]!=NSNull.null || !canvasResult(result,op,self.canvasPublisher)){[self unavailable];return;}
+    if (googleCalendarAvailabilityOperation(op)) {
+        [self settleIndependentAccountStatus:@"" result:result];return;
+    }
     if ([op isEqual:@"workspace-status"]) {
+        if ([self.googleCalendarAction isEqual:@"availability-start"]) {
+            [self reviewCalendarAvailability:result];return;
+        }
         if (self.googleCalendarChangeWorkspace) {
             [self reviewGoogleCalendarChanges:result savedWindow:nil];return;
         }
@@ -5549,6 +5619,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         }
         if (self.messagesProfessorClaimPending && self.canvasPageReply && self.canvasPublisher) {
             [self sendCanvas:@"messages-professor-claim" fields:@{@"human_confirmed":@YES}];return;
+        }
+        if (googleCalendarAvailabilityAction(self.googleCalendarAction) &&
+            ![self.googleCalendarAction isEqual:@"availability-start"]) {
+            NSString *prefix = self.googleCalendarChangeWorkspace ? @"workspace-calendar-" : @"calendar-";
+            [self sendCanvas:[prefix stringByAppendingString:self.googleCalendarAction] fields:@{}];return;
         }
         if (self.workspaceAction || self.googleCalendarChangeWorkspace) { [self sendCanvas:@"workspace-status" fields:@{}];return; }
         if (!self.canvasPublisher && !self.gmailAction && !self.googleCalendarAction && !self.gmailInboxAction) {
