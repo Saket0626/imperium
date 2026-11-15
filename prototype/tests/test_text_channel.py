@@ -1776,8 +1776,8 @@ raise SystemExit(main(args + owned_start_arguments(sys.argv, True), texting_fact
        p.handlers["texting-request-draft"]=()=>({status:"texting-disabled"});
      }
      return {profile:"canvas-course-calendar-candidates-v1",origin:"https://school.example.test",
-       course_id:"82",day:q.calendar_day,course_time_zone:"UTC",section_id:"3",coverage_complete:false,
-       resource_sha256:"a".repeat(64),candidates:[{event_id:"1",title:"Synthetic class meeting",
+       course_id:"82",day:q.calendar_day,course_time_zone:"UTC",section_id:"3",coverage_complete:false,omitted_count:0,
+       resource_sha256:"a".repeat(64),candidates:[{locator:"/0",event_id:"1",title:"Synthetic class meeting",
          start_at:q.calendar_day+"T16:00:00Z",end_at:q.calendar_day+"T17:00:00Z"}]};
    }
    if(q.file_ticket){

@@ -851,6 +851,65 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row['calls'], [])
         self.assertIn('Email request canceled.', row['text'])
 
+    def test_professor_course_calendar_requires_current_exact_event_evidence(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test", day="2030-03-10";
+ for(const mode of ["exact","digest-array","id-array","surrogate","timestamp-suffix","setup-change","wrong-day","missing-locator","extra-evidence"]){
+   const calls=[], waited=deferred(), entered=deferred();
+   const event={event_id:"10",title:"Course fixture meeting",locator:"/0",
+     start_at:"2030-03-10T14:00:00Z",end_at:"2030-03-10T15:00:00Z"};
+   if(mode==="id-array")event.event_id=["10"];
+   if(mode==="surrogate")event.title="Malformed meeting\uD800";
+   if(mode==="timestamp-suffix")event.end_at+="\n";
+   if(mode==="missing-locator")delete event.locator;
+   if(mode==="wrong-day")event.start_at="2030-03-10T04:00:00Z";
+   const result={profile:"canvas-course-calendar-candidates-v1",origin,course_id:"82",day,
+     course_time_zone:"America/Chicago",section_id:"3",omitted_count:0,coverage_complete:false,
+     resource_sha256:mode==="digest-array"?["b".repeat(64)]:"b".repeat(64),candidates:[event]};
+   if(mode==="extra-evidence")result.evidence="Unexpected fixture evidence";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+       matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+     if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",
+       contacts:[],resource_sha256:"c".repeat(64),draft_ticket:"d".repeat(32),course_time_zone:"America/Chicago",
+       teachers:[{name:"Fixture Instructor",section_id:"3",address:"instructor@example.test"}],student_sections:["3"]};
+     if(q.calendar_day){entered.resolve();return mode==="setup-change"?waited.promise:result;}
+     return null;
+   }}}},"canvas");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Draft an email to my ACCT professor: I will miss the next class.");
+   await say("Choose Canvas course one.");
+   await say("Choose Canvas instructor one.");
+   const input=walk(chat).find(n=>n.type==="date");
+   input.value=day;
+   const check=walk(chat).find(n=>n._text==="Check course calendar"&&n.listeners.click);
+   const pending=check.listeners.click();
+   await entered.promise;
+   if(mode==="setup-change"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+     waited.resolve(result);
+   }
+   await pending;
+   rows.push({mode,local:p.calls.map(q=>q.cmd),calls,text:chat.textContent,busy:p.run("chatBusy"),written:
+     walk(chat).some(n=>n.value==="I will miss the next class.")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 9)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                calls = [c for c in row["calls"] if "cancel" not in c]
+                self.assertEqual(calls, [dict(course_clue="ACCT"), dict(syllabus_course_id="82"),
+                    dict(draft_ticket="d"*32, calendar_day="2030-03-10", teacher_index=0)])
+                self.assertEqual("Course fixture meeting" in row["text"], row["mode"] == "exact")
+                self.assertNotIn("Malformed meeting", row["text"])
+                self.assertEqual(row["local"], ["model-status"])
+                self.assertTrue(row["written"])
+                self.assertFalse(row["busy"])
+
     def test_canvas_instructor_lookup_rejects_invalid_names_and_digest(self):
         rows = self.run_script(r"""
  const rows=[], origin="https://school.example.test";

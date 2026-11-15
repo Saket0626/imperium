@@ -5236,26 +5236,33 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
               version !== dateCheckVersion || day.value !== requestedDay || field.value !== requestedText)) return;
           const result = await bridge.postMessage({draft_ticket: syllabus.draft_ticket, calendar_day: requestedDay,
             teacher_index: index});
-          if (ticket !== chatTicket) return;
-          if (smsOrigin && (!currentDate() || !await confirmProfessorSMSOrigin(smsOrigin, currentDate) || !currentDate())) return;
+          if (!currentDate()) return;
+          if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, currentDate) || !currentDate())) return;
           if (version!==dateCheckVersion || day.value!==requestedDay || field.value!==requestedText) {
             dateResult.textContent = "The draft or selected date changed. Check again before using a meeting.";
             return;
           }
           const expectedSection = syllabus.student_sections?.includes(teacher.section_id) ? teacher.section_id : undefined;
-          if (result?.profile !== "canvas-course-calendar-candidates-v1" || result.section_id !== expectedSection ||
-              result.course_id !== syllabus.course_id || result.origin !== syllabus.origin ||
-              result.day !== requestedDay || result.course_time_zone !== syllabus.course_time_zone ||
-              result.coverage_complete !== false ||
-              !/^[a-f0-9]{64}$/.test(result.resource_sha256 || "") || !Array.isArray(result.candidates) ||
-              result.candidates.length > 20 || new Set(result.candidates.map(event=>event?.event_id)).size!==result.candidates.length ||
-              result.candidates.some(event =>
-                !event || typeof event.title !== "string" || !event.title.trim() || utf8Size(event.title) > 256 ||
-                !/^[1-9][0-9]{0,18}$/.test(event.event_id || "") ||
-                typeof event.start_at !== "string" ||
-                typeof event.end_at !== "string" || calendarInstantMicros(event.start_at)===null ||
-                calendarInstantMicros(event.end_at)===null ||
-                !(calendarInstantMicros(event.end_at) > calendarInstantMicros(event.start_at)))) {
+          const fields = ["profile","origin","course_id","day","resource_sha256","coverage_complete","omitted_count","candidates"];
+          if (expectedSection !== undefined) fields.push("section_id");
+          if (syllabus.course_time_zone !== undefined) fields.push("course_time_zone");
+          if (!localPlanKeys(result, fields) || result.profile !== "canvas-course-calendar-candidates-v1" ||
+              result.section_id !== expectedSection || result.course_id !== syllabus.course_id ||
+              result.origin !== syllabus.origin || result.day !== requestedDay ||
+              result.course_time_zone !== syllabus.course_time_zone || result.coverage_complete !== false ||
+              !validCanvasHex(result.resource_sha256, 64) || !Number.isInteger(result.omitted_count) ||
+              result.omitted_count < 0 || result.omitted_count > 128 ||
+              !Array.isArray(result.candidates) || result.candidates.length > 20 ||
+              new Set(result.candidates.map(event=>event?.event_id)).size !== result.candidates.length ||
+              result.candidates.some(event => {
+                if (!localPlanKeys(event, ["title","event_id","start_at","end_at","locator"]) ||
+                    !validCanvasText(event.title, 256) || !event.title.trim() || /\p{Cc}/u.test(event.title) ||
+                    typeof event.event_id !== "string" || !/^[1-9][0-9]{0,18}$/.test(event.event_id) ||
+                    typeof event.locator !== "string" || !/^\/(?:0|[1-9][0-9]{0,2})$/.test(event.locator) ||
+                    [event.start_at,event.end_at].some(value => typeof value !== "string" || value.trim() !== value)) return true;
+                const start=calendarInstantMicros(event.start_at), end=calendarInstantMicros(event.end_at);
+                return start === null || end === null || end <= start;
+              })) {
             dateResult.textContent = "Course calendar evidence was unavailable. Confirm the class date yourself.";
             return;
           }

@@ -38,8 +38,8 @@ DRIVER = _DRIVER.split('(async()=>{')[0] + r'''
    if(r.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:r.course_clue,
      origin:result.origin,coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}]};
    if(r.calendar_day) return {profile:"canvas-course-calendar-candidates-v1",origin:result.origin,
-     course_id:"82",day:r.calendar_day,course_time_zone:"America/Chicago",section_id:"3",coverage_complete:false,resource_sha256:"a".repeat(64),
-     candidates:[{title:"Course meeting",start_at:r.calendar_day+"T10:00:00Z",
+     course_id:"82",day:r.calendar_day,course_time_zone:"America/Chicago",section_id:"3",coverage_complete:false,omitted_count:0,resource_sha256:"a".repeat(64),
+     candidates:[{locator:"/0",title:"Course meeting",start_at:r.calendar_day+"T10:00:00Z",
                   end_at:r.calendar_day+"T11:00:00Z",event_id:"10"}]};
    if(r.draft_outcome_only && process.env.TEST_GMAIL_RECHECK)
      return {profile:"canvas-gmail-send-result-v1",status:process.env.TEST_GMAIL_RECHECK==="new-send"
@@ -173,8 +173,8 @@ async function exercise(mode) {
      recipient_verified:false,roster_matches:[{teacher_index:0,address,section_id:mode==="foreign-section"?"4":"3",page:2,line:7}]};
   }
   if(r.calendar_day)return {profile:"canvas-course-calendar-candidates-v1",origin,course_id:"82",day:r.calendar_day,
-    course_time_zone:"America/Chicago",section_id:"3",coverage_complete:false,resource_sha256:"c".repeat(64),
-    candidates:[{title:"Course meeting",start_at:r.calendar_day+"T10:00:00Z",
+    course_time_zone:"America/Chicago",section_id:"3",coverage_complete:false,omitted_count:0,resource_sha256:"c".repeat(64),
+    candidates:[{locator:"/0",title:"Course meeting",start_at:r.calendar_day+"T10:00:00Z",
       end_at:r.calendar_day+"T11:00:00Z",event_id:"10"}]};
   if(r.draft_ticket)return {profile:"canvas-local-professor-draft-v1",to:address,course_id:"82",
     subject:r.message_subject,body:r.message_body,pdf_support:{...source,
