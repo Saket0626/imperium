@@ -102,6 +102,32 @@ class InboxControlTests(unittest.TestCase):
                            generation=begin['generation'])
         return begin['generation']
 
+    def test_pending_inbox_cancel_never_disconnects_completed_account(self):
+        begin = self.channel.request('inbox-begin', generation=0, human_confirmed=True)
+        generation = begin['generation']
+        denied = dict(generation=generation, human_confirmed=False)
+        with self.assertRaises((ValueError, CanvasControlFault)):
+            self.channel.request('inbox-cancel-sign-in', **denied)
+        canceled = self.channel.request('inbox-cancel-sign-in', generation=generation, human_confirmed=True)
+        self.assertEqual(canceled['phase'], 'disconnected')
+        self.assertEqual(canceled['generation'], generation + 1)
+        self.assertEqual(self.google.calls, [])
+
+        begin = self.channel.request('inbox-begin', generation=canceled['generation'], human_confirmed=True)
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        self.auth.complete(query['redirect_uri'][0] + '?' +
+                           urlencode(dict(state=query['state'][0], code='synthetic')),
+                           generation=begin['generation'])
+        connected = self.channel.request('inbox-status')
+        self.assertEqual(connected['phase'], 'connected')
+        self.assertEqual(connected['generation'], begin['generation'])
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('inbox-cancel-sign-in', generation=connected['generation'], human_confirmed=True)
+        self.assertEqual(self.channel.request('inbox-status'), connected)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.channel.request('inbox-disconnect', generation=connected['generation'],
+                                              human_confirmed=True)['phase'], 'disconnected')
+
     def test_scope_and_bounded_read(self):
         for operation in ('gmail-status','calendar-status'):
             self.assertEqual(self.channel.request(operation)['phase'], 'unconfigured')

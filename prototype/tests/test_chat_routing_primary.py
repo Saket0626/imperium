@@ -1437,6 +1437,39 @@ class RoutingBoundaryTests(unittest.TestCase):
                            {"gmail_action": "disconnect"}], "", 1],
         ])
 
+    def test_setup_reader_cancel_keeps_pending_intent_until_status_is_confirmed(self):
+        result = self.run_script(r"""
+ const rows=[];
+ for (const [purpose, setup, title] of [
+   ["calendar","google-calendar","Google Calendar"],
+   ["inbox","gmail-inbox","Gmail inbox"]
+ ]) {
+   const calls=[];
+   const profile=purpose+"-connection-status-v1";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     const action=request[purpose+"_action"];
+     calls.push(action);
+     if (action==="connect") return {profile,phase:"awaiting-consent",message:"Finish sign-in"};
+     if (calls.length===2) return {profile:"canvas-connection-message-v1",message:"Review canceled."};
+     return {profile,phase:"connected",message:"Already connected"};
+   }}}},setup);
+   const cancel=p.get(purpose+"-disconnect");
+   await p.get(purpose+"-connect").listeners.click();
+   const pending=cancel.textContent;
+   await cancel.listeners.click();
+   const declined=cancel.textContent;
+   await cancel.listeners.click();
+   rows.push({title,calls,pending,declined,connected:cancel.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in result:
+            with self.subTest(title=row['title']):
+                self.assertEqual(row['calls'], ['connect', 'cancel-sign-in', 'cancel-sign-in'])
+                self.assertEqual(row['pending'], 'Cancel ' + row['title'] + ' sign-in')
+                self.assertEqual(row['declined'], row['pending'])
+                self.assertEqual(row['connected'], 'Disconnect ' + row['title'])
+
     def test_setup_clears_completed_standalone_google_status_before_next_visit(self):
         rows = self.run_script(r"""
  const rows=[];

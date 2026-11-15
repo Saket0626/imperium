@@ -66,6 +66,32 @@ class GoogleCalendarTests(unittest.TestCase):
                            generation=begin['generation'])
         return begin['generation']
 
+    def test_pending_calendar_cancel_never_disconnects_completed_account(self):
+        begin = self.channel.request('calendar-begin', generation=0, human_confirmed=True)
+        generation = begin['generation']
+        denied = dict(generation=generation, human_confirmed=False)
+        with self.assertRaises((ValueError, CanvasControlFault)):
+            self.channel.request('calendar-cancel-sign-in', **denied)
+        canceled = self.channel.request('calendar-cancel-sign-in', generation=generation, human_confirmed=True)
+        self.assertEqual(canceled['phase'], 'disconnected')
+        self.assertEqual(canceled['generation'], generation + 1)
+        self.assertEqual(self.google.calls, [])
+
+        begin = self.channel.request('calendar-begin', generation=canceled['generation'], human_confirmed=True)
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        self.auth.complete(query['redirect_uri'][0] + '?' +
+                           urlencode(dict(state=query['state'][0], code='synthetic')),
+                           generation=begin['generation'])
+        connected = self.channel.request('calendar-status')
+        self.assertEqual(connected['phase'], 'connected')
+        self.assertEqual(connected['generation'], begin['generation'])
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-cancel-sign-in', generation=connected['generation'], human_confirmed=True)
+        self.assertEqual(self.channel.request('calendar-status'), connected)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.channel.request('calendar-disconnect', generation=connected['generation'],
+                                              human_confirmed=True)['phase'], 'disconnected')
+
     def test_owned_workspace_consent_reports_partial_grants_and_disconnects(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES
 

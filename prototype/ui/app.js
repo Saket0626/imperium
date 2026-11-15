@@ -110,6 +110,7 @@ const gmailInboxButtons = Object.fromEntries(["connect", "status", "read", "read
   .map(action => [action, document.querySelector("#inbox-" + action)]));
 const googleCalendarButtons = Object.fromEntries(["connect", "status", "read", "disconnect"]
   .map(action => [action, document.querySelector("#calendar-" + action)]));
+const pendingGoogleReaderReturns = new Map();
 const setupCalendarPlan = document.querySelector("#setup-calendar-plan");
 const setupCalendar = document.querySelector("#setup-calendar");
 const setupBrowserText = document.querySelector("#setup-browser-text-review");
@@ -2728,6 +2729,11 @@ setupGmailStatus.addEventListener("click", () => beginAccountSetup("status"));
 setupGmailDisconnect.addEventListener("click", () => beginAccountSetup("disconnect"));
 setupGmailSave.addEventListener("click", () => beginAccountSetup("save"));
 setupGmailSaved.addEventListener("click", () => beginAccountSetup("saved"));
+function pendingSetupGoogleReader(reader, purpose) {
+  const pending = pendingGoogleReaderReturns.get(reader);
+  return pending?.status && pending.status === setupFeedback[purpose] &&
+    pending.ticket === chatTicket && pending.isOpen();
+}
 function setupReaderAction(button, run, action, feedback) {
   if (accountSetup.hidden || button.disabled) return;
   if (action !== "status") retireProfessorWording();
@@ -2738,7 +2744,9 @@ for (const [action, button] of Object.entries(gmailInboxButtons)) {
     const generation = accountSetupGeneration;
     return setupReaderAction(button, (operation, feedback) =>
       gmailInboxFromChat(operation, feedback, null, () =>
-        !accountSetup.hidden && generation === accountSetupGeneration), action, setupFeedback.inbox);
+        !accountSetup.hidden && generation === accountSetupGeneration),
+      action === "disconnect" && pendingSetupGoogleReader("Gmail inbox", "inbox") ? "cancel-sign-in" : action,
+      setupFeedback.inbox);
   });
 }
 for (const [action, button] of Object.entries(googleCalendarButtons)) {
@@ -2746,7 +2754,9 @@ for (const [action, button] of Object.entries(googleCalendarButtons)) {
     const generation = accountSetupGeneration;
     return setupReaderAction(button, (operation, feedback) =>
       googleCalendarFromChat(operation, feedback, null, () =>
-        !accountSetup.hidden && generation === accountSetupGeneration), action, setupFeedback.calendar);
+        !accountSetup.hidden && generation === accountSetupGeneration),
+      action === "disconnect" && pendingSetupGoogleReader("Google Calendar", "calendar") ? "cancel-sign-in" : action,
+      setupFeedback.calendar);
   });
 }
 const calendarDayInput = document.querySelector("#calendar-day");
@@ -2954,6 +2964,10 @@ function updateCompanionControls() {
   for (const button of Object.values(gmailInboxButtons)) button.disabled = chatSend.disabled;
   setupInboxPreview.disabled = chatSend.disabled;
   for (const button of Object.values(googleCalendarButtons)) button.disabled = chatSend.disabled;
+  gmailInboxButtons.disconnect.textContent = pendingSetupGoogleReader("Gmail inbox", "inbox") ?
+    "Cancel Gmail inbox sign-in" : "Disconnect Gmail inbox";
+  googleCalendarButtons.disconnect.textContent = pendingSetupGoogleReader("Google Calendar", "calendar") ?
+    "Cancel Google Calendar sign-in" : "Disconnect Google Calendar";
   document.querySelector("#calendar-retained-status").disabled =
     document.querySelector("#workspace-calendar-retained-status").disabled =
     document.querySelector("#calendar-delete-saved").disabled =
@@ -3384,8 +3398,6 @@ function beginAccountSetup(gmailAction = null) {
   });
 }
 
-const pendingGoogleReaderReturns = new Map();
-
 function validGoogleReaderMessage(message, limit) {
   if (typeof message !== "string" || !message.trim() || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(message)) return false;
   const size = utf8Size(message);
@@ -3650,7 +3662,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
   const revision = ++gmailInboxRevision;
   const previousReturn = pendingGoogleReaderReturns.get("Gmail inbox");
   const ownsReturn = !previousReturn || previousReturn.status === status;
-  if (action !== "status") pendingGoogleReaderReturns.delete("Gmail inbox");
+  if (action !== "status" && action !== "cancel-sign-in") pendingGoogleReaderReturns.delete("Gmail inbox");
   const report = message => { if (status) status.textContent = message; else addNote(message); };
   const labelRead = action === "read-label";
   const reading = action === "read" || labelRead;
@@ -3665,6 +3677,10 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
       {inbox_action:action,requested_label:requestedLabel} : {inbox_action:action});
     if (!viewCurrent()) return;
     const inboxStatus = validGoogleReaderStatus(result, "inbox-connection-status-v1", action);
+    if (action === "cancel-sign-in" && inboxStatus &&
+        !["awaiting-consent", "exchanging"].includes(result.phase)) {
+      settleGoogleReaderReturn("Gmail inbox", previousReturn, false);
+    }
     retryStatusManually = scopedStatus && !inboxStatus;
     if (retryStatusManually) {
       report("Gmail inbox status could not be confirmed.");
@@ -4581,7 +4597,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
   activeDatedCalendarOptions = null;
   const previousReturn = pendingGoogleReaderReturns.get("Google Calendar");
   const ownsReturn = !previousReturn || previousReturn.status === status;
-  if (action !== "status") pendingGoogleReaderReturns.delete("Google Calendar");
+  if (action !== "status" && action !== "cancel-sign-in") pendingGoogleReaderReturns.delete("Google Calendar");
   const report = message => { if (status) status.textContent = message; else addNote(message); };
   const dated = action === "read-day";
   if (dated && (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
@@ -4602,6 +4618,10 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
     const result = await bridge.postMessage(request);
     if (!current()) return;
     const calendarStatus = validGoogleReaderStatus(result, "calendar-connection-status-v1", action);
+    if (action === "cancel-sign-in" && calendarStatus &&
+        !["awaiting-consent", "exchanging"].includes(result.phase)) {
+      settleGoogleReaderReturn("Google Calendar", previousReturn, false);
+    }
     retryStatusManually = scopedStatus && !calendarStatus;
     if (retryStatusManually) {
       report("Google Calendar status could not be confirmed.");

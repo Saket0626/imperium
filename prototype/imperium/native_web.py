@@ -904,7 +904,7 @@ WORKSPACE_CALENDAR_READ = 'workspace-calendar-read'
 WORKSPACE_INBOX_READ = 'workspace-inbox-read-headers'
 WORKSPACE_READ_OPERATIONS = {WORKSPACE_CALENDAR_READ, WORKSPACE_INBOX_READ}
 WORKSPACE_OPERATIONS = frozenset(('workspace-status', 'workspace-begin', 'workspace-disconnect', 'workspace-cancel-sign-in'))
-CALENDAR_CONNECTION_OPERATIONS = frozenset(('calendar-status', 'calendar-begin', 'calendar-disconnect'))
+CALENDAR_CONNECTION_OPERATIONS = frozenset(('calendar-status', 'calendar-begin', 'calendar-disconnect', 'calendar-cancel-sign-in'))
 CALENDAR_DATE_EXCLUSION = 'calendar-plan-date-exclusion'
 _CALENDAR_CHANGE_READS = frozenset(('calendar-change-begin', 'calendar-change-refresh'))
 _CALENDAR_RETAINED_CONTROLS = frozenset(('calendar-change-retain', 'calendar-change-restore', 'calendar-change-delete-retained', 'calendar-change-retained-status', 'calendar-change-delete-saved'))
@@ -914,7 +914,7 @@ _CALENDAR_CHANGES = _CALENDAR_CHANGE_READS | _CALENDAR_CHANGE_CONTROLS
 WORKSPACE_CALENDAR_CHANGES = frozenset('workspace-' + op for op in _CALENDAR_CHANGES)
 _ALL_CALENDAR_CHANGES = _CALENDAR_CHANGES | WORKSPACE_CALENDAR_CHANGES
 CALENDAR_OPERATIONS = CALENDAR_CONNECTION_OPERATIONS | _CALENDAR_CHANGES | {'calendar-read-primary', CALENDAR_DATE_EXCLUSION}
-INBOX_CONNECTION_OPERATIONS = frozenset(('inbox-status', 'inbox-begin', 'inbox-disconnect'))
+INBOX_CONNECTION_OPERATIONS = frozenset(('inbox-status', 'inbox-begin', 'inbox-disconnect', 'inbox-cancel-sign-in'))
 INBOX_READ_OPERATIONS = frozenset(('inbox-read-headers', 'inbox-list-labels', 'inbox-read-label'))
 INBOX_LABEL_OPERATIONS = frozenset(('inbox-list-labels', 'inbox-read-label', 'inbox-cancel-label'))
 INBOX_OPERATIONS = INBOX_CONNECTION_OPERATIONS | INBOX_READ_OPERATIONS | INBOX_LABEL_OPERATIONS
@@ -1052,8 +1052,7 @@ def _gmail_review_result(value, op):
 
 
 def _gmail_control_result(value, op):
-    operation = 'gmail-disconnect' if op == 'gmail-cancel-sign-in' else op
-    return _google_control_result(value, operation, purpose='gmail')
+    return _google_control_result(value, op, purpose='gmail')
 
 
 def _google_control_result(value, op, *, purpose, workspace_scopes=None):
@@ -1077,7 +1076,7 @@ def _google_control_result(value, op, *, purpose, workspace_scopes=None):
             or value['phase'] not in ('unconfigured', 'disconnected', 'awaiting-consent',
                                       'exchanging', 'connected', 'expired', 'consent-declined')):
         raise ValueError()
-    if op == prefix + '-disconnect' and value['phase'] != 'disconnected':
+    if op in (prefix + '-disconnect', prefix + '-cancel-sign-in') and value['phase'] != 'disconnected':
         raise ValueError()
     email = value['email']
     if value['phase'] in ('connected', 'expired'):
@@ -1516,8 +1515,9 @@ def _control_request(value, epoch, *, calendar_available=True):
         _assignment_retention_fields(value, op, fields)
     elif op in _ASSIGNMENT_LOCAL_OPERATIONS:
         _assignment_local_fields(value, op, fields)
-    elif op in ('gmail-begin', 'gmail-disconnect', 'gmail-cancel-sign-in', 'calendar-begin', 'calendar-disconnect', 'calendar-read-primary',
-              'inbox-begin', 'inbox-disconnect', 'inbox-read-headers'):
+    elif op in ('gmail-begin', 'gmail-disconnect', 'gmail-cancel-sign-in', 'calendar-begin', 'calendar-disconnect',
+              'calendar-cancel-sign-in', 'calendar-read-primary', 'inbox-begin', 'inbox-disconnect',
+              'inbox-cancel-sign-in', 'inbox-read-headers'):
         fields.update(('generation', 'human_confirmed'))
         if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
                 or value.get('human_confirmed') is not True):
@@ -1960,8 +1960,7 @@ def _control_result(value, op, client):
             from .gmail_authorization import EMAIL_SCOPE
             if scopes != ['openid', EMAIL_SCOPE, *(supported[item] for item in requested)]:
                 raise ValueError()
-        result_op = 'workspace-disconnect' if op == 'workspace-cancel-sign-in' else op
-        _google_control_result(packet, result_op, purpose='workspace', workspace_scopes=scopes)
+        _google_control_result(packet, op, purpose='workspace', workspace_scopes=scopes)
         return value
     if op == 'lead-review-status':
         if set(value) != {'review'}:
@@ -3625,6 +3624,10 @@ class CanvasAuthControlService:
                     listener = Loopback(authorization, human_confirmed=True)
                     setattr(self, '_'+purpose+'_listener', listener)
                     result['authorization_url'] = listener.request['authorization_url']
+                elif op == purpose + '-cancel-sign-in':
+                    if not authorization.cancel(generation=request['generation']):
+                        raise ValueError()
+                    self._close_reader(purpose)
                 else:
                     authorization.disconnect()
                     self._close_reader(purpose)
@@ -4557,6 +4560,8 @@ class CanvasAuthControlClient:
                                 pending['result'] = result
                         elif pending['op'] in CALENDAR_OPERATIONS:
                             if (result['generation'] < self._calendar_generation or
+                                    (pending['op'] == 'calendar-cancel-sign-in' and
+                                     result['generation'] != pending['generation']) or
                                     (pending['op'] == 'calendar-read-primary' and
                                      any(result[key] != pending[key] for key in ('generation', 'start', 'end'))) or
                                     (pending['op'] in _CALENDAR_CHANGES and (result['generation'] != pending['generation'] or
@@ -4697,10 +4702,12 @@ class CanvasAuthControlClient:
                             old['fault']='auth-control-quiesced';old['event'].set()
                     pending = dict(event=threading.Event(),op=op,result=None,fault=None)
                     if op in INBOX_OPERATIONS and op != 'inbox-status':
-                        pending['generation'] = fields['generation'] + (op in {'inbox-begin', 'inbox-disconnect'})
+                        pending['generation'] = fields['generation'] + (op in INBOX_CONNECTION_OPERATIONS)
                     if op == WORKSPACE_INBOX_READ or op in WORKSPACE_LABEL_OPERATIONS:
                         pending['generation'] = fields['generation']
                     if op in WORKSPACE_OPERATIONS and op != 'workspace-status':
+                        pending['generation'] = fields['generation'] + 1
+                    if op == 'calendar-cancel-sign-in':
                         pending['generation'] = fields['generation'] + 1
                     if op in ('calendar-read-primary', WORKSPACE_CALENDAR_READ):
                         pending.update({key: fields[key] for key in ('generation', 'start', 'end')})
