@@ -7036,4 +7036,59 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["commands"], ["reviewed-plan-on-date"] * 2 if current else [])
 
 
+    def test_workspace_inbox_can_filter_approved_headers_and_retires_stale_local_controls(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["current","empty","invalid-row","foreign","setup","expired","drift","other-preview"]){
+   const calls=[];
+   let generation=4;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email:"student@example.test",generation,
+       requested_purposes:["gmail-inbox"],granted_purposes:["gmail-inbox"]};
+     if(q.workspace_action==="preview-inbox")return {
+       profile:"gmail-inbox-header-preview-v1",account_label:mode==="foreign"?"other@example.test":"student@example.test",
+       usable_complete:mode!=="empty",rows:mode==="empty"?[]:[
+         {internal_date:"2030-03-10T15:00:00Z",from_header:"Fixture Sender",subject_header:"Exam review",
+           ...(mode==="invalid-row"?{message_body:"private body canary"}:{})}]};
+   }}}},"google-workspace workspace-gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n.textContent===label&&n.listeners.click);
+   await say("Preview my Gmail inbox");
+   await button("Review Gmail inbox headers").listeners.click();
+   const plan=button("Show my reviewed plan");
+   const admitted=chat.textContent.includes("Exam review");
+   const empty=chat.textContent.includes("No headers were returned");
+   if(mode==="setup"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   if(mode==="expired"&&plan)p.timers.at(-1)();
+   if(mode==="drift"){generation++;await say("Check Gmail inbox status");}
+   if(mode==="other-preview")await say("Preview Gmail label: Course work");
+   const before=calls.length;
+   await say("Find in Gmail preview: Exam");
+   await plan?.listeners.click();
+   rows.push({mode,admitted,empty,filter:chat.textContent.includes("Matching Gmail headers"),disabled:plan?.disabled??null,
+     bridge:calls.slice(before),bodyVisible:chat.textContent.includes("private body canary"),
+     planCalls:p.calls.filter(q=>q.cmd==="reviewed-day-plan").length});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 8)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertEqual(row["admitted"], mode not in ("empty", "invalid-row", "foreign"))
+                self.assertEqual(row["empty"], mode == "empty")
+                self.assertEqual(row["filter"], mode in ("current", "empty"))
+                self.assertEqual(row["planCalls"], int(mode == "current"))
+                self.assertFalse(row["bodyVisible"])
+                self.assertEqual(row["bridge"], [])
+                if mode in ("setup", "expired", "drift", "other-preview"):
+                    self.assertTrue(row["disabled"])
+
+
 if __name__=='__main__':unittest.main()

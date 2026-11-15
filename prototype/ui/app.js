@@ -1911,7 +1911,7 @@ function showAccountSetup() {
   retireWorkspacePreviewReview();
   retireWorkspaceCalendarPlanning();
   accountSetupGeneration++;
-  retireWorkspaceLabelReview(true);
+  retireWorkspaceInboxReview(true);
   retireCanvasAssignmentPlanning();
   activeSavedBrowserList?.retire();
   if (pendingProfessorLookup?.assignmentLookup) retireProfessorLookup();
@@ -2010,7 +2010,7 @@ let clearAccountAccessStatus = null;
 let smsAccountRetentionFeedback = null;
 
 async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurrent = () => true) {
-  const labelReview = workspaceLabelReview;
+  const inboxReview = workspaceInboxReview;
   const unapproved = [...workspacePreviewReviews];
   const planning = workspaceCalendarPlanning;
   let result;
@@ -2025,9 +2025,9 @@ async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurr
       validWorkspacePurposes(result.requested_purposes) &&
       validWorkspacePurposes(result.granted_purposes) && result.granted_purposes.length &&
       result.granted_purposes.every(grant => result.requested_purposes.includes(grant));
-  if (labelReview && labelReview === workspaceLabelReview &&
-      (!verified || result.email !== labelReview.account || result.generation !== labelReview.generation ||
-       !result.granted_purposes.includes("gmail-inbox"))) retireWorkspaceLabelReview();
+  if (inboxReview && inboxReview === workspaceInboxReview &&
+      (!verified || result.email !== inboxReview.account || result.generation !== inboxReview.generation ||
+       !result.granted_purposes.includes("gmail-inbox"))) retireWorkspaceInboxReview();
   for (const [key, review] of unapproved) {
     if (workspacePreviewReviews.get(key) === review &&
         (!verified || result.email !== review.account || result.generation !== review.generation ||
@@ -2122,23 +2122,23 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
       preview.textContent = day ? "Review Calendar for " + day :
         calendar ? "Review the next 24 hours" :
         labelPreview ? "Review Gmail label selection" : "Review Gmail inbox headers";
-      let labelReview;
-      if (labelPreview) {
-        labelReview = {entry, account:binding.workspace_account, generation:binding.workspace_generation,
-          cards:[], pending:false};
-        workspaceLabelReview = labelReview;
-        expireWorkspaceLabelReview(labelReview);
+      let inboxReview;
+      if (!calendar) {
+        inboxReview = {entry, account:binding.workspace_account, generation:binding.workspace_generation,
+          cards:[], pending:false, label:Boolean(labelPreview)};
+        workspaceInboxReview = inboxReview;
+        expireWorkspaceInboxReview(inboxReview);
       }
       const review = {button:preview, entry, account:binding.workspace_account,
         generation:binding.workspace_generation};
       workspacePreviewReviews.set(purpose, review);
       preview.addEventListener("click", async () => {
         if (!current() || chatBusy || preview.disabled || workspacePreviewReviews.get(purpose) !== review ||
-            (labelReview && workspaceLabelReview !== labelReview)) return;
+            (inboxReview && workspaceInboxReview !== inboxReview)) return;
         retireWorkspacePreviewReview(purpose);
-        if (labelReview) {
-          clearTimeout(labelReview.timer);
-          labelReview.pending = true;
+        if (inboxReview) {
+          clearTimeout(inboxReview.timer);
+          inboxReview.pending = true;
         }
         chatBusy = true;
         updateCompanionControls();
@@ -2157,24 +2157,23 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
             addNote((calendar ? "Calendar" : "Gmail") + " preview canceled.");
           } else if (day && result?.phase === "invalid-day") {
             addNote("Choose a Calendar date from today through the next six days on this Mac.");
-          } else if (labelPreview) {
+          } else if (inboxReview) {
             const exact = result?.account_label === binding.workspace_account &&
               typeof result.usable_complete === "boolean" && Array.isArray(result.rows) &&
               result.rows.every(row => localPlanKeys(row, ["internal_date", "from_header", "subject_header"]));
-            const view = exact && showGmailHeaderPreview(result, true, ticket, generation, null, labelReview);
-            if (!view) addNote("The Workspace Gmail label review did not return a confirmed preview.");
+            const view = exact && showGmailHeaderPreview(result, inboxReview.label, ticket, generation, null, inboxReview);
+            if (!view) addNote("The Workspace Gmail review did not return a confirmed preview.");
             else {
-              labelReview.preview = view;
-              expireWorkspaceLabelReview(labelReview);
+              inboxReview.preview = view;
+              expireWorkspaceInboxReview(inboxReview);
             }
-            if (view && labelPreview.term) {
+            if (view && labelPreview?.term) {
               if (view.label === labelPreview.name) filterCurrentGmailHeaders(labelPreview.term);
               else addNote("A different label was approved. Its headers were shown without applying this filter.");
             }
           } else {
-            const render = calendar ? renderWorkspaceCalendarPreview : renderWorkspaceInboxPreview;
             const agenda = planMode ? [] : null;
-            if (!render(entry, result, binding.workspace_account, day, agenda)) {
+            if (!renderWorkspaceCalendarPreview(entry, result, binding.workspace_account, day, agenda)) {
               addNote("The " + previewLabel +
                 " preview could not be confirmed. Check the current Workspace connection.");
             } else if (planMode && revision === googleCalendarRevision) {
@@ -2202,9 +2201,9 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
           if (current()) addNote("The " + previewLabel +
             " preview was unavailable. Check the current Workspace connection.");
         } finally {
-          if (labelReview) {
-            labelReview.pending = false;
-            if (workspaceLabelReview === labelReview && !labelReview.preview) retireWorkspaceLabelReview();
+          if (inboxReview) {
+            inboxReview.pending = false;
+            if (workspaceInboxReview === inboxReview && !inboxReview.preview) retireWorkspaceInboxReview();
           }
           if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
         }
@@ -3337,18 +3336,18 @@ function gmailHeaderPhrase(value) {
   return bytes && bytes<=120 && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(phrase) ? phrase : null;
 }
 
-let workspaceLabelReview = null;
+let workspaceInboxReview = null;
 
-function expireWorkspaceLabelReview(review) {
+function expireWorkspaceInboxReview(review) {
   review.timer = setTimeout(() => {
-    if (workspaceLabelReview === review) retireWorkspaceLabelReview();
+    if (workspaceInboxReview === review) retireWorkspaceInboxReview();
   }, 5 * 60 * 1000);
 }
 
-function retireWorkspaceLabelReview(cancel = false) {
-  const review = workspaceLabelReview;
+function retireWorkspaceInboxReview(cancel = false) {
+  const review = workspaceInboxReview;
   if (!review) return;
-  workspaceLabelReview = null;
+  workspaceInboxReview = null;
   clearTimeout(review.timer);
   review.entry.remove();
   if (workspacePreviewReviews.get("gmail-inbox")?.entry === review.entry)
@@ -3358,7 +3357,7 @@ function retireWorkspaceLabelReview(cancel = false) {
     for (const control of review.preview.planningControls) control.disabled = true;
     activeGmailHeaderPreview = null;
   }
-  if (cancel && review.pending) {
+  if (cancel && review.pending && review.label) {
     const bridge = canvasAssignmentBridge();
     try {
       Promise.resolve(bridge?.postMessage({workspace_action:"cancel-label-review",
@@ -3369,7 +3368,7 @@ function retireWorkspaceLabelReview(cancel = false) {
 }
 
 function retireGmailHeaderPreview() {
-  retireWorkspaceLabelReview();
+  retireWorkspaceInboxReview();
   if (activeGmailHeaderPreview) {
     for (const control of activeGmailHeaderPreview.planningControls) control.disabled = true;
     activeGmailHeaderPreview = null;
