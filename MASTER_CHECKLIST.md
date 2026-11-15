@@ -1068,7 +1068,7 @@ Synthetic OAuth verification covers refusal of callbacks containing both a code 
 - [ ] Action recommendations.
 - [ ] Relevant source links.
 - [ ] Task completion controls.
-- [ ] Pending approval controls.
+- [~] Pending approval controls.
 - [ ] Searchable activity history.
 - [ ] Personalized daily overview.
 - [ ] User-adjustable priority rules.
@@ -2060,3 +2060,5 @@ The local browser/contact draft disables initial Gmail submission after Account 
 2026-11-15 17:12 UTC. Exact expanded manual conflicts c20ce381 passed 2891 tests on each runtime after recheck. System 561.546s. Python 3.14 rerun 482.882s with zero failures, errors or skips on unchanged 504 inputs 8d6cc1aab5154a1210ba0440413be538eb03a4bef89074c0f61f8714a6c38252. Prior Python 3.14 release-wrapper shutdown timeout remains in history. Both isolated release modules passed 19 each and the individual wrapper test passed four additional repetitions. No teardown change was made. Next staged local conflict wording, exact reminder and deferred briefing controls passed 382, 384 and 385 focused per runtime and byte replay. Checklist 3 verified, 169 partial, 818 open. No signed or live provider acceptance.
 
 2026-11-15 17:15 UTC. Batch started 17:13:47 UTC. Adopted plain-language fixed-conflict review 0cfebe15. Both 382-case exact focus guards passed, zero failures, errors or skips (37.993s and 37.919s). Owned HTTP probes on both runtimes confirmed named and device civil scopes, exact inspection, Setup/Clear retirement, 24 reviewed commitments with 276 overlaps, an omitted pair refusal and the existing 30-record dense result cap. Stable 504 inputs 8d47b43213b33f5d515d00a96432ee7b92cdf5b94120cc7fc93ddfdea56bc9a0. Full handles 57311 and 58107 running. Signed and live acceptance remain open.
+
+2026-11-15 17:22 UTC. Exact plain-language conflict request 0cfebe15 full pair passed 2895 tests per runtime with zero failures, errors or skips. System 485.484s and Python 3.14 462.138s on 504 stable inputs 8d47b43213b33f5d515d00a96432ee7b92cdf5b94120cc7fc93ddfdea56bc9a0. Both handles terminal. Additional synthetic transcription probes passed exact date submission, edit, no submission and Clear. Normal Pending Reviews and Escape cases, and compiled synthetic Canvas calendar approval/cancellation, passed both runtimes. Pending approval controls moved to partial. Counts 3 verified, 170 partial and 817 open. No physical speech, signed app or live acceptance. Reminder inspection is next.
