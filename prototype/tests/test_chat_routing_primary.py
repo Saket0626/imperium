@@ -8699,10 +8699,65 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row["options"], 0)
         self.assertEqual(row["text"].count("Name the reviewed source"), 3)
 
+    def test_canvas_reminder_keeps_exact_request_across_explicit_saved_pages(self):
+        rows = self.run_script(r"""
+ const assert=require("node:assert/strict"), rows=[], origin="https://school.example.test";
+ for(const mode of ["later","duplicate","course","earlier","stale","late-setup","late-clear"]){
+   const calls=[],opened=deferred(),release=deferred();
+   const item=(ticket,course,id)=>({ticket:ticket.repeat(32),course_id:course,assignment_id:id,
+     title:"Synthetic course "+course,due_state:"value",due_at:"2031-07-17T15:00:00Z",
+     planning_reviewed:false,planning_summary:null});
+   const first=item("a","82",["later","stale"].includes(mode)?"12":"11");
+   const last=item("b","83",mode==="earlier"?"13":"11");
+   const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(q){
+     calls.push(q);
+     const later=Boolean(q.saved_next_ticket);
+     if(later&&mode.startsWith("late-")){opened.resolve();await release.promise;}
+     return {profile:"canvas-saved-assignments-v1",origin,items:[later?last:first],
+       next_ticket:later?null:"d".repeat(32)};
+   }}}},"canvas");
+   p.run('Date=class extends Date {constructor(...args){super(...(args.length?args:["2031-07-15T15:00:00Z"]));} static now(){return Date.parse("2031-07-15T15:00:00Z");}}');
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const button=label=>walk(chat).findLast(n=>n.listeners.click&&n._text===label);
+   await say("Remind me about Canvas assignment 11"+(mode==="course"?" in course 83":"")+" tomorrow in America/Chicago.");
+   await button("Review saved Canvas assignments").listeners.click();
+   assert.equal(calls.length,1);
+   assert.equal(walk(chat).find(n=>n.type==="date").value,"");
+   const next=button("Show older saved assignments");
+   if(mode==="stale")await say("Remind me about Canvas assignment 12 tomorrow in America/Chicago.");
+   const opening=next.listeners.click();
+   if(mode.startsWith("late-")){
+     await opened.promise;
+     if(mode==="late-clear")await p.run("clearChat()");
+     else await p.get("open-account-setup").listeners.click();
+     release.resolve();
+   }
+   await opening;
+   const value=walk(chat).filter(n=>n.type==="date").at(-1)?.value ?? "";
+   rows.push({mode,value,calls,text:chat.textContent,local:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""", canvas_origin="https://school.example.test")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertEqual(row["value"], "2031-07-16" if mode in ("later", "course") else "")
+                self.assertEqual(row["calls"], [{"canvas_action": "saved-assignments"}] +
+                                 ([] if mode == "stale" else [{"saved_next_ticket": "d"*32}]) +
+                                 ([{"cancel": True}] if mode == "late-clear" else []))
+                self.assertEqual(row["local"], ["model-status", "chat-clear"] if mode == "late-clear" else ["model-status"])
+                if mode.startswith("late-"):
+                    self.assertNotIn("Synthetic course 83", row["text"])
+                if mode == "earlier":
+                    self.assertIn("A matching assignment was on an earlier page.", row["text"])
+                if mode == "duplicate":
+                    self.assertIn("More than one saved assignment matched.", row["text"])
+
     def test_typed_canvas_reminder_prefills_only_a_current_exact_saved_assignment(self):
         rows = self.run_script(r"""
  const assert=require("node:assert/strict"),rows=[],origin="https://school.example.test";
- for(const mode of ["exact","missing","ambiguous","expired","later-write","course-match","paged","transcript"]){
+ for(const mode of ["exact","missing","ambiguous","expired","later-write","course-match","paged","transcript","invalid-edit","expired-after-open"]){
    const calls=[];
    const assignment=(ticket,course,id)=>({ticket:ticket.repeat(32),course_id:course,assignment_id:id,
      title:"Synthetic course "+course,due_state:"value",due_at:"2031-07-17T15:00:00Z",
@@ -8737,10 +8792,15 @@ class RoutingBoundaryTests(unittest.TestCase):
    assert.equal(calls.length,0);
    await button("Review saved Canvas assignments").listeners.click();
    assert.equal(calls.length,1);
-   const values=walk(chat).filter(n=>n.type==="date").map(n=>n.value);
+   const dates=walk(chat).filter(n=>n.type==="date");
+   const values=dates.map(n=>n.value);
+   if(mode==="invalid-edit")dates[0].value="2031-07-19";
+   if(mode==="expired-after-open"){
+     p.run('Date=class extends Date {constructor(...args){super(...(args.length?args:["2031-07-18T15:00:00Z"]));} static now(){return Date.parse("2031-07-18T15:00:00Z");}}');
+   }
    const saves=walk(chat).filter(n=>n.listeners.click&&n._text==="Review saving local reminder");
    if(mode==="later-write")await say("Remind me about Canvas assignment 12 tomorrow in America/Chicago.");
-   if(["exact","later-write","course-match","transcript"].includes(mode))await saves[mode==="course-match"?1:0].listeners.click();
+   if(["exact","later-write","course-match","transcript","invalid-edit","expired-after-open"].includes(mode))await saves[mode==="course-match"?1:0].listeners.click();
    rows.push({mode,values,calls,local:p.calls.map(q=>q.cmd),text:chat.textContent});
  }
  process.stdout.write(JSON.stringify(rows));
@@ -8749,13 +8809,15 @@ class RoutingBoundaryTests(unittest.TestCase):
             with self.subTest(mode=row["mode"]):
                 mode = row["mode"]
                 expected_days = ["", "2031-07-16"] if mode == "course-match" else (
-                    ["2031-07-16", ""] if mode in ("exact", "later-write", "transcript") else ["", ""])
+                    ["2031-07-16", ""] if mode in ("exact", "later-write", "transcript", "invalid-edit", "expired-after-open") else ["", ""])
                 self.assertEqual(row["values"], expected_days)
                 feedback = {
                     "missing": "No saved assignment matched the request.",
                     "ambiguous": "More than one saved assignment matched.",
                     "paged": "The saved list has more pages.",
                     "expired": "The requested date is outside the reminder window.",
+                    "invalid-edit": "Choose a date from today through the saved Canvas deadline.",
+                    "expired-after-open": "The saved Canvas reminder window is no longer available.",
                 }
                 if mode in feedback:
                     self.assertIn(feedback[mode], row["text"])
