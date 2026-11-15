@@ -3663,7 +3663,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    await say("Check Calendar availability refresh.");
    if(mode==="ambiguous")await say("Check Workspace Calendar availability refresh.");
    if(mode==="workspace"||mode==="standalone"){
-     await say("Review recurring Calendar availability.");
+     await say("Start Calendar availability refresh.");
      await say("Pause Calendar availability refresh.");
    }
    out.push({mode,calls,text:p.get("chat-transcript").textContent,commands:p.calls.map(q=>q.cmd)});
@@ -3705,6 +3705,91 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertNotIn('agent-chat', outcome['commands'])
         self.assertIn('Calendar-only suggestion for the reviewed event types', outcome['text'])
         self.assertIn('Check your other commitments', outcome['text'])
+
+    def test_calendar_suggestion_compares_only_the_current_effect_free_reviewed_plan(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ const start="2090-02-28T06:00:00Z",end="2090-03-01T06:00:00Z";
+ const suggestion={start:"2090-02-28T06:05:00Z",end:"2090-02-28T06:35:00Z"};
+ for(const mode of ["overlap","touching","foreign-window","effect","empty","clear"]){
+   const calls=[], entered=deferred(), held=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     if(q.cancel)return null;
+     calls.push(q);
+     return {profile:"calendar-availability-v1",phase:"ready",count:0,start,end,suggestion};
+   }}}},"google-workspace workspace-calendar-read");
+   p.get("account-setup").hidden=true;
+   p.handlers["reviewed-calendar-comparison"]=async ()=>{
+     if(mode==="clear"){entered.resolve();await held.promise;}
+     const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Reviewed",
+       history_scope:"explicit host plan; no model or history mutation",effects:[],data:{effects:[]}};
+     if(mode==="empty"){plan.data.coverage="no reviewed rows selected";return plan;}
+     plan.data.planning_window=mode==="foreign-window"?
+       {start:"2090-03-01T06:00:00Z",end:"2090-03-02T06:00:00Z"}:{start,end};
+     if(mode==="effect")plan.effects=["invalid-effect"];
+     plan.data.proposal={authority:"proposal-only",blocks:[{kind:"work",
+       start:mode==="touching"?suggestion.end:"2090-02-28T06:10:00Z",end:"2090-02-28T06:45:00Z"}]};
+     return plan;
+   };
+   p.get("chat-text").value="Compare Workspace Calendar suggestion with my reviewed plan.";
+   const pending=p.run("sendChat({preventDefault(){}})");
+   if(mode==="clear"){await entered.promise;await p.run("clearChat()");held.resolve();}
+   await pending;
+   rows.push({mode,calls,text:p.get("chat-transcript").textContent,commands:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertNotIn('agent-chat', row['commands'])
+                self.assertEqual(row['commands'].count('reviewed-calendar-comparison'), 1)
+                if row['mode'] == 'clear':
+                    self.assertEqual(row['calls'], [])
+                    self.assertNotIn('Calendar suggestion', row['text'])
+                    continue
+                self.assertEqual(row['calls'], [{'calendar_action':'availability-suggest',
+                                                'calendar_change_workspace':True}])
+                expected = {'overlap':'overlaps 1 block', 'touching':'has no overlap',
+                            'foreign-window':'could not be checked', 'effect':'could not be checked',
+                            'empty':'No reviewed plan inputs'}
+                self.assertIn(expected[row['mode']], row['text'])
+
+    def test_calendar_plan_fit_sends_only_bounded_times_and_checks_the_returned_slot(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ const start="2090-02-28T06:00:00Z",end="2090-03-01T06:00:00Z";
+ const block={start:"2090-02-28T06:05:00Z",end:"2090-02-28T06:35:00Z"};
+ for(const mode of ["fit","overlap","partial","empty"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(mode==="partial")return {profile:"calendar-availability-v1",phase:"partial"};
+     return {profile:"calendar-availability-v1",phase:"ready",count:0,start,end,
+       suggestion:mode==="overlap"?block:{start:block.end,end:"2090-02-28T07:05:00Z"}};
+   }}}},"google-workspace workspace-calendar-read");
+   p.get("account-setup").hidden=true;
+   p.handlers["reviewed-calendar-comparison"]=()=>({
+     status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Reviewed",
+     history_scope:"explicit host plan; no model or history mutation",effects:[],data:{effects:[],
+       ...(mode==="empty"?{coverage:"no reviewed rows selected"}:{
+         planning_window:{start,end},proposal:{authority:"proposal-only",
+           blocks:[{kind:"work",title:"Private fixture plan",id:"private-fixture",...block}]}})}});
+   p.get("chat-text").value="Find 30 minutes that fits Workspace Calendar and my reviewed plan.";
+   await p.run("sendChat({preventDefault(){}})");
+   rows.push({mode,calls,text:p.get("chat-transcript").textContent,commands:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        expected = {'fit':'Suggested 30-minute window', 'overlap':'fits both sources is unavailable',
+                    'partial':'Availability is unconfirmed', 'empty':'Review local plan inputs'}
+        packet = dict(calendar_action='availability-fit', calendar_change_workspace=True,
+                      calendar_plan=dict(start='2090-02-28T06:00:00Z', end='2090-03-01T06:00:00Z',
+                                         blocks=[dict(start='2090-02-28T06:05:00Z', end='2090-02-28T06:35:00Z')]))
+        for row in rows:
+            self.assertEqual(row['calls'], [] if row['mode'] == 'empty' else [packet])
+            self.assertEqual(row['commands'].count('reviewed-calendar-comparison'), 1)
+            self.assertNotIn('agent-chat', row['commands'])
+            self.assertIn(expected[row['mode']], row['text'])
 
     def test_calendar_refresh_chat_discards_status_after_clear(self):
         outcome = self.run_script(r"""

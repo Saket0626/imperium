@@ -128,6 +128,10 @@ class GoogleCalendarTests(unittest.TestCase):
         found = refresh.view(suggest_at=now)
         self.assertEqual(found['suggestion'], {'start':'2030-03-10T07:10:00Z','end':'2030-03-10T07:40:00Z'})
         self.assertIsNone(refresh.view(suggest_at=now + timedelta(minutes=100))['suggestion'])
+        plan = {'start':START, 'end':'2030-03-10T08:00:00Z', 'blocks':[
+            {'start':'2030-03-10T07:15:00Z', 'end':'2030-03-10T07:30:00Z'}]}
+        adjusted = refresh.view(suggest_at=now, plan=plan)
+        self.assertEqual(adjusted['suggestion'], {'start':'2030-03-10T07:30:00Z','end':'2030-03-10T08:00:00Z'})
         self.assertEqual(len(self.calls), 1)
         refresh.pause()
         self.assertEqual(refresh.view(suggest_at=now), {'phase':'paused'})
@@ -286,6 +290,17 @@ class GoogleCalendarTests(unittest.TestCase):
             suggestion = self.channel.request('calendar-availability-suggest')
             self.assertEqual(suggestion['phase'], 'ready')
             self.assertEqual(set(suggestion['suggestion']), {'start', 'end'})
+            from tools.runtime_control import canvas_request
+            left, right = suggestion['start'], suggestion['end']
+            envelope = dict(id=4, command='canvas-auth', op='calendar-availability-fit',
+                            profile='owned-canvas-auth-request-v1', owner_generation=7)
+            plan = dict(start=left, end=right, blocks=[])
+            canvas_request(dict(envelope, calendar_plan=plan))
+            with self.assertRaises(ValueError):
+                canvas_request(dict(envelope, calendar_plan=dict(plan, title='reject fixture')))
+            fit = self.channel.request('calendar-availability-fit', calendar_plan=plan)
+            self.assertEqual(fit['suggestion'], suggestion['suggestion'])
+
             self.assertEqual(len(self.calls), 1)
             self.assertEqual([t.delay for t in timers], [0, 900])
             now[0] += 900

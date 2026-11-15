@@ -204,6 +204,23 @@ class _CalendarRefreshGrant:
     deadline: float
 
 
+def availability_plan_windows(plan):
+    if type(plan) is not dict or set(plan) != {'start', 'end', 'blocks'}:
+        raise ValueError()
+    low, high = _window(plan['start'], plan['end'])
+    if type(plan['blocks']) is not list or len(plan['blocks']) > 64:
+        raise ValueError()
+    windows = []
+    for block in plan['blocks']:
+        if type(block) is not dict or set(block) != {'start', 'end'}:
+            raise ValueError()
+        left, right = _window(block['start'], block['end'])
+        if left >= high or right <= low:
+            raise ValueError()
+        windows.append((max(low, left), min(high, right)))
+    return low, high, windows
+
+
 class CalendarAvailabilityRefresh:
     """Session-only availability refresh for one expressly admitted primary calendar."""
 
@@ -258,7 +275,7 @@ class CalendarAvailabilityRefresh:
                     delay = min(grant.deadline - now, max(1, self._next_refresh - now))
                     self._schedule(grant, max(0, delay))
 
-    def view(self, *, suggest_at=None):
+    def view(self, *, suggest_at=None, plan=None):
         with self._lock:
             if self._current() is None:
                 return {'phase': 'paused'}
@@ -269,18 +286,22 @@ class CalendarAvailabilityRefresh:
             (start, end), intervals = self._snapshot
             result = dict(phase='ready', start=start, end=end, count=len(intervals))
             if suggest_at is not None:
-                result['suggestion'] = self._suggestion(start, end, intervals, suggest_at)
+                result['suggestion'] = self._suggestion(start, end, intervals, suggest_at, plan=plan)
             return result
 
     @staticmethod
-    def _suggestion(start, end, intervals, now):
+    def _suggestion(start, end, intervals, now, *, plan=None):
         from .day_plan import _gaps
         low, high = _window(start, end)
+        busy = [(_instant(left), _instant(right)) for left, right in intervals]
+        if plan is not None:
+            plan_start, plan_end, blocks = availability_plan_windows(plan)
+            low, high = max(low, plan_start), min(high, plan_end)
+            busy.extend(blocks)
         first = max(low, now)
         if first >= high:
             return None
-        busy = sorted((_instant(left), _instant(right)) for left, right in intervals)
-        for left, right in _gaps(first, high, busy):
+        for left, right in _gaps(first, high, sorted(busy)):
             rounded = left.replace(second=0, microsecond=0)
             delay = (-rounded.minute) % 5 or (5 if rounded < left else 0)
             rounded += timedelta(minutes=delay)

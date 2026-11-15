@@ -728,7 +728,7 @@ static BOOL gmailResult(NSDictionary *result, NSString *operation) {
 }
 
 static BOOL googleCalendarAvailabilityAction(NSString *action) {
-    return [@[@"availability-start", @"availability-pause", @"availability-status", @"availability-suggest"] containsObject:action ?: @""];
+    return [@[@"availability-start", @"availability-pause", @"availability-status", @"availability-suggest", @"availability-fit"] containsObject:action ?: @""];
 }
 
 static BOOL googleCalendarAvailabilityOperation(NSString *op) {
@@ -765,6 +765,14 @@ static BOOL calendarSavedWindow(id start, id end) {
     }
     NSTimeInterval span = [dates.lastObject timeIntervalSinceDate:dates.firstObject];
     return span > 0 && span <= 7*86400;
+}
+
+static BOOL calendarAvailabilityPlan(NSDictionary *plan) {
+    if (!keys(plan,@[@"start",@"end",@"blocks"]) || !calendarSavedWindow(plan[@"start"],plan[@"end"]) ||
+        ![plan[@"blocks"] isKindOfClass:NSArray.class] || [plan[@"blocks"] count] > 64) return NO;
+    for (id block in plan[@"blocks"])
+        if (!keys(block,@[@"start",@"end"]) || !calendarSavedWindow(block[@"start"],block[@"end"])) return NO;
+    return YES;
 }
 
 static BOOL googleCalendarChangeResult(NSDictionary *result, NSString *operation) {
@@ -1545,7 +1553,7 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
         if (![phase isEqual:@"ready"])
             return keys(result,@[@"profile",@"phase"]) && [@[@"paused",@"waiting",@"partial",@"read-unavailable"] containsObject:phase ?: @""];
         NSArray *fields=@[@"profile",@"phase",@"start",@"end",@"count"];
-        if ([op hasSuffix:@"-suggest"]) {
+        if ([op hasSuffix:@"-suggest"] || [op hasSuffix:@"-fit"]) {
             fields=[fields arrayByAddingObject:@"suggestion"];
             id interval=result[@"suggestion"];
             if (interval != NSNull.null && (!keys(interval,@[@"start",@"end"]) ||
@@ -1805,7 +1813,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSString *gmailInboxEmail;
 @property NSString *gmailLabelReview, *gmailLabelName, *gmailRequestedLabel;
 @property NSString *googleCalendarAction, *googleCalendarDay, *googleCalendarChangeZone;
-@property NSDictionary *googleCalendarChanges, *workspaceCalendarChanges;
+@property NSDictionary *googleCalendarChanges, *workspaceCalendarChanges, *googleCalendarAvailabilityPlan;
 @property BOOL googleCalendarChangeWorkspace;
 @property NSString *workspaceAction;
 @property BOOL discordBrowserOpenFailed;
@@ -2508,7 +2516,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.gmailLabelReview=nil;self.gmailLabelName=nil;self.gmailRequestedLabel=nil;
     self.calendarDateReview=nil;self.calendarDatePending=nil;
     self.workspaceAction=nil;self.workspaceExpectedAccount=nil;self.workspaceExpectedGeneration=nil;self.workspaceReadEmail=nil;self.workspaceCalendarDay=nil;self.workspaceCalendarWindow=nil;self.workspaceGeneration=nil;self.workspacePurposes=nil;
-    self.googleCalendarChangeWorkspace=NO;self.googleCalendarChangeZone=nil;
+    self.googleCalendarChangeWorkspace=NO;self.googleCalendarChangeZone=nil;self.googleCalendarAvailabilityPlan=nil;
     self.googleCalendarAction=nil;self.googleCalendarDay=nil;self.messagesCalendarToken=nil;self.googleCalendarGeneration=nil;self.googleCalendarWindow=nil;self.googleCalendarEmail=nil;
     self.gmailAction=nil;self.gmailConnectProfessorOrigin=nil;self.gmailExpectedGeneration=nil;self.gmailDraftForReview=nil;self.gmailSendReviewID=nil;self.smsDraftForReview=nil;self.smsSetupPending=NO;
     self.messagesProfessorClaimPending=NO;self.messagesProfessorCheckToken=nil;self.messagesProfessorRelease=NO;self.messagesProfessorReadDeclined=NO;self.messagesProfessorDraftResult=nil;self.messagesProfessorDeclinedSendOrigin=nil;
@@ -3091,10 +3099,14 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     BOOL calendarChangeControl = (keys(body,@[@"calendar_action"]) ||
         (calendarWorkspace && keys(body,@[@"calendar_action",@"calendar_change_workspace"]))) &&
         ((googleCalendarChangeAction(calendarAction) && !googleCalendarChangeUsesDay(calendarAction)) ||
-         googleCalendarAvailabilityAction(calendarAction));
+         (googleCalendarAvailabilityAction(calendarAction) && ![calendarAction isEqual:@"availability-fit"]));
+    BOOL calendarFit = [calendarAction isEqual:@"availability-fit"] &&
+        (keys(body,@[@"calendar_action",@"calendar_plan"]) ||
+         (calendarWorkspace && keys(body,@[@"calendar_action",@"calendar_change_workspace",@"calendar_plan"]))) &&
+        calendarAvailabilityPlan(body[@"calendar_plan"]);
     BOOL calendarRolling=calendarOrigin && keys(body,@[@"calendar_action",@"messages_calendar_token"]) &&
         [body[@"calendar_action"] isEqual:@"read"];
-    if (calendarDay || calendarRolling || calendarChangeStart || calendarChangeControl || (keys(body, @[@"calendar_action"]) &&
+    if (calendarDay || calendarRolling || calendarFit || calendarChangeStart || calendarChangeControl || (keys(body, @[@"calendar_action"]) &&
         [@[@"connect", @"status", @"disconnect", @"cancel-sign-in", @"read"] containsObject:body[@"calendar_action"]])) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet) {replyHandler(nil,@"Google Calendar is unavailable");return;}
@@ -3103,7 +3115,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         self.canvasConnectReply = pending;
         self.calendarDateReview = nil;
         self.googleCalendarAction = calendarAction;
-        self.googleCalendarChangeWorkspace = calendarWorkspace && (calendarChangeStart || calendarChangeControl);
+        self.googleCalendarChangeWorkspace = calendarWorkspace && (calendarFit || calendarChangeStart || calendarChangeControl);
+        self.googleCalendarAvailabilityPlan = calendarFit ? body[@"calendar_plan"] : nil;
         self.googleCalendarChangeZone = calendarChangeStart && namedChangeZone ? body[@"day_zone"] : nil;
         self.googleCalendarDay = (calendarDay || calendarChangeStart) ? body[@"day"] : nil;
         self.messagesCalendarToken = calendarOrigin ? body[@"messages_calendar_token"] : nil;
@@ -5629,7 +5642,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (googleCalendarAvailabilityAction(self.googleCalendarAction) &&
             ![self.googleCalendarAction isEqual:@"availability-start"]) {
             NSString *prefix = self.googleCalendarChangeWorkspace ? @"workspace-calendar-" : @"calendar-";
-            [self sendCanvas:[prefix stringByAppendingString:self.googleCalendarAction] fields:@{}];return;
+            [self sendCanvas:[prefix stringByAppendingString:self.googleCalendarAction] fields:
+                self.googleCalendarAvailabilityPlan ? @{@"calendar_plan":self.googleCalendarAvailabilityPlan} : @{}];return;
         }
         if (self.workspaceAction || self.googleCalendarChangeWorkspace) { [self sendCanvas:@"workspace-status" fields:@{}];return; }
         if (!self.canvasPublisher && !self.gmailAction && !self.googleCalendarAction && !self.gmailInboxAction) {

@@ -2853,28 +2853,58 @@ async function requestCalendarAvailability(action, workspace, report) {
   const generation = accountSetupGeneration, ticket = chatTicket, inSetup = !accountSetup.hidden;
   const current = () => ticket === chatTicket && generation === accountSetupGeneration &&
     inSetup === !accountSetup.hidden;
+  const compare = action === "compare", fit = action === "fit";
+  const operation = compare ? "suggest" : action;
   chatBusy = true;
   updateCompanionControls();
   try {
-    const result = await bridge.postMessage({calendar_action:"availability-" + action,
-      ...(workspace ? {calendar_change_workspace:true} : {})});
+    const plan = compare || fit ? await request({cmd:"reviewed-calendar-comparison"}) : null;
+    if (!current()) return;
+    const localPlan = fit ? calendarAvailabilityPlanInput(plan) : null;
+    if (fit && !localPlan) {
+      report("Review local plan inputs before looking for a window that fits both sources.");
+      return;
+    }
+    const result = await bridge.postMessage({calendar_action:"availability-" + operation,
+      ...(workspace ? {calendar_change_workspace:true} : {}),
+      ...(localPlan ? {calendar_plan:localPlan} : {})});
     if (!current()) return;
     const phase = result?.phase;
     const start = calendarInstantMicros(result?.start), end = calendarInstantMicros(result?.end);
-    if (action === "suggest" && result?.profile === "calendar-availability-v1" && phase === "ready" &&
+    if ((operation === "suggest" || fit) && result?.profile === "calendar-availability-v1" && phase === "ready" &&
         localPlanKeys(result, ["profile","phase","start","end","count","suggestion"]) &&
         start !== null && end !== null && start < end) {
       const interval = result.suggestion;
       const first = calendarInstantMicros(interval?.start), last = calendarInstantMicros(interval?.end);
-      if (interval === null) report("No 30-minute window fits the current Calendar snapshot.");
+      if (interval === null) report(fit ? "No 30-minute window fits the current Calendar snapshot and reviewed plan."
+        : "No 30-minute window fits the current Calendar snapshot.");
       else if (localPlanKeys(interval, ["start","end"]) && first !== null && last !== null &&
           start <= first && last <= end && last - first === 1800000000n && first >= BigInt(Date.now()) * 1000n) {
-        report("Calendar-only suggestion for the reviewed event types: " + interval.start + " to " + interval.end +
+        const window = interval.start + " to " + interval.end;
+        if (fit) {
+          const low = calendarInstantMicros(localPlan.start), high = calendarInstantMicros(localPlan.end);
+          if (low <= first && last <= high &&
+              localPlan.blocks.every(block => last <= calendarInstantMicros(block.start) ||
+                first >= calendarInstantMicros(block.end))) {
+            report("Suggested 30-minute window across your reviewed plan and primary Calendar event types: " + window +
+              ". Check commitments outside these sources.");
+          } else report("A current suggestion that fits both sources is unavailable.");
+        } else if (compare) {
+          const checked = calendarSuggestionPlanOverlap(plan, first, last);
+          if (checked === null) report("The current reviewed plan could not be checked for that Calendar window.");
+          else if (checked.empty) report("No reviewed plan inputs are available to compare with the Calendar suggestion.");
+          else {
+            const overlap = checked.overlap;
+            report("Calendar suggestion " + window + (overlap
+            ? " overlaps " + overlap + (overlap === 1 ? " block" : " blocks") + " in your reviewed plan."
+              : " has no overlap in your reviewed plan.") + " Check commitments outside these sources.");
+          }
+        } else report("Calendar-only suggestion for the reviewed event types: " + window +
           ". Check your other commitments before using it.");
       } else report("A current Calendar suggestion is unavailable.");
     } else if (phase === "preview-canceled") {
       report("Availability approval canceled.");
-    } else if (action !== "suggest" && result?.profile === "calendar-availability-v1" && phase === "ready" &&
+    } else if (operation !== "suggest" && !fit && result?.profile === "calendar-availability-v1" && phase === "ready" &&
         localPlanKeys(result, ["profile","phase","start","end","count"]) &&
         start !== null && end !== null && start < end &&
         Number.isInteger(result.count) && result.count >= 0 && result.count <= 50) {
@@ -3910,6 +3940,43 @@ function calendarInstantMicros(value) {
     BigInt(seconds) * 1000n + BigInt((parts[2] || "").padEnd(6,"0")) : null;
 }
 
+function calendarAvailabilityPlanInput(plan) {
+  if (!validReviewedDayPlan(plan) || !calendarPlanEffectFree(plan) ||
+      plan.history_scope !== "explicit host plan; no model or history mutation") return null;
+  const horizon = reviewedPlanHorizon(plan);
+  const proposal = plan.data?.proposal;
+  if (!horizon || proposal?.authority !== "proposal-only" ||
+      !Array.isArray(proposal.blocks) || proposal.blocks.length > 64) return null;
+  const low = BigInt(horizon.start) * 1000n, high = BigInt(horizon.end) * 1000n;
+  const iso = value => new Date(Number(value / 1000n)).toISOString().replace(".000Z","Z");
+  const blocks = [];
+  for (const block of proposal.blocks) {
+    const start = calendarInstantMicros(block?.start), end = calendarInstantMicros(block?.end);
+    if (!["fixed","work"].includes(block?.kind) || start === null || end === null || start >= end ||
+        start % 1000000n !== 0n || end % 1000000n !== 0n) return null;
+    if (start < high && end > low) blocks.push({start:iso(start < low ? low : start), end:iso(end > high ? high : end)});
+  }
+  return {start:iso(low), end:iso(high), blocks};
+}
+
+function calendarSuggestionPlanOverlap(plan, first, last) {
+  if (!validReviewedDayPlan(plan) || !calendarPlanEffectFree(plan) ||
+      plan.history_scope !== "explicit host plan; no model or history mutation") return null;
+  const proposal = plan.data?.proposal;
+  if (proposal == null && plan.data?.coverage === "no reviewed rows selected") return {empty:true};
+  const horizon = reviewedPlanHorizon(plan);
+  if (!horizon || first < BigInt(horizon.start) * 1000n || last > BigInt(horizon.end) * 1000n) return null;
+  if (!Array.isArray(proposal?.blocks) || proposal.blocks.length > 256 ||
+      proposal.authority !== "proposal-only") return null;
+  let count = 0;
+  for (const block of proposal.blocks) {
+    const start = calendarInstantMicros(block?.start), end = calendarInstantMicros(block?.end);
+    if (!["fixed","work"].includes(block?.kind) || start === null || end === null || start >= end) return null;
+    if (start < last && end > first) count++;
+  }
+  return {overlap:count};
+}
+
 function matchedCalendarDate(snapshot, plan) {
   const date = plan?.data?.selected_day;
   if (!date || date.day !== snapshot.requested_day || date.zone !== snapshot.day_zone ||
@@ -4516,8 +4583,12 @@ function calendarAvailabilityIntent(text) {
   if (start) return {action:"start", connector:start[1]};
   const suggest = /^suggest 30 minutes from (?:(workspace|standalone|google) )?calendar availability$/.exec(command);
   if (suggest) return {action:"suggest", connector:suggest[1]};
+  const compare = /^compare (?:(workspace|standalone|google) )?calendar suggestion with my reviewed plan$/.exec(command);
+  if (compare) return {action:"compare", connector:compare[1]};
+  const fit = /^find 30 minutes that fits (?:(workspace|standalone|google) )?calendar and my reviewed plan$/.exec(command);
+  if (fit) return {action:"fit", connector:fit[1]};
   const action = /^(check|start|pause) (?:(workspace|standalone|google) )?calendar availability refresh$/.exec(command);
-  return action ? {action:action[1] === "check" ? "status" : "pause", connector:action[2]} : null;
+  return action ? {action:action[1] === "check" ? "status" : action[1], connector:action[2]} : null;
 }
 
 async function calendarAvailabilityFromChat(text, availability) {
@@ -9775,7 +9846,7 @@ async function sendChat(event) {
     [text.trim().toLowerCase().replaceAll("’", "\u0027").replace(/[.!?]+$/, "")];
   const calendarChange = calendarChangeIntent(text);
   const availability = calendarAvailabilityIntent(text);
-  if (availability && ["status","suggest"].includes(availability.action)) {
+  if (availability && ["status","suggest","compare","fit"].includes(availability.action)) {
     await calendarAvailabilityFromChat(text, availability);
     return;
   }

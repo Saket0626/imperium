@@ -913,7 +913,7 @@ _CALENDAR_CHANGE_CONTROLS = _CALENDAR_RETAINED_CONTROLS | frozenset((
 _CALENDAR_CHANGES = _CALENDAR_CHANGE_READS | _CALENDAR_CHANGE_CONTROLS
 WORKSPACE_CALENDAR_CHANGES = frozenset('workspace-' + op for op in _CALENDAR_CHANGES)
 _ALL_CALENDAR_CHANGES = _CALENDAR_CHANGES | WORKSPACE_CALENDAR_CHANGES
-_CALENDAR_AVAILABILITY = frozenset('calendar-availability-' + action for action in ('start', 'pause', 'status', 'suggest'))
+_CALENDAR_AVAILABILITY = frozenset('calendar-availability-' + action for action in ('start', 'pause', 'status', 'suggest', 'fit'))
 WORKSPACE_CALENDAR_AVAILABILITY = frozenset('workspace-' + op for op in _CALENDAR_AVAILABILITY)
 _ALL_CALENDAR_AVAILABILITY = _CALENDAR_AVAILABILITY | WORKSPACE_CALENDAR_AVAILABILITY
 CALENDAR_OPERATIONS = CALENDAR_CONNECTION_OPERATIONS | _CALENDAR_CHANGES | _CALENDAR_AVAILABILITY | {'calendar-read-primary', CALENDAR_DATE_EXCLUSION}
@@ -1448,6 +1448,10 @@ def _control_request(value, epoch, *, calendar_available=True):
                     type(email) is not str or not 1 <= len(email) <= 254 or
                     value.get('human_confirmed') is not True):
                 raise ValueError()
+        elif op.endswith('-fit'):
+            from .google_calendar import availability_plan_windows
+            fields.add('calendar_plan')
+            availability_plan_windows(value.get('calendar_plan'))
     elif op in _ALL_CALENDAR_CHANGES:
         fields.add('generation')
         if ((op in _CALENDAR_CHANGES and not calendar_available) or type(value.get('generation')) is not int or
@@ -2158,7 +2162,7 @@ def _control_result(value, op, client):
         if phase == 'ready':
             from .google_calendar import primary_events_route
             from .google_calendar import _instant
-            suggestion = {'suggestion'} if op.endswith('-suggest') else set()
+            suggestion = {'suggestion'} if op.endswith(('-suggest', '-fit')) else set()
             if (set(value) != base | {'start', 'end', 'count'} | suggestion or
                     type(value['count']) is not int or not 0 <= value['count'] <= 50):
                 raise ValueError()
@@ -3958,9 +3962,10 @@ class CanvasAuthControlService:
                               schedule=True)
         elif op.endswith('-pause'):
             refresh.pause()
-        if op.endswith('-suggest'):
+        if op.endswith(('-suggest', '-fit')):
             from datetime import datetime, timezone
-            return dict(profile='calendar-availability-v1', **refresh.view(suggest_at=datetime.now(timezone.utc)))
+            return dict(profile='calendar-availability-v1', **refresh.view(
+                suggest_at=datetime.now(timezone.utc), plan=request.get('calendar_plan')))
         return dict(profile='calendar-availability-v1', **refresh.view())
 
     def _calendar_change_read(self, request, purpose, revision):
