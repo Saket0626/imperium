@@ -4520,6 +4520,23 @@ function calendarAvailabilityIntent(text) {
   return action ? {action:action[1] === "check" ? "status" : "pause", connector:action[2]} : null;
 }
 
+async function calendarAvailabilityFromChat(text, availability) {
+  chatText.value = "";
+  addEntry("chat-user", "You", text, "");
+  const workspace = canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read");
+  const {action, connector} = availability;
+  if ((!connector || connector === "google") && canSetUpGoogleCalendar && workspace) {
+    addNote("Choose Workspace Calendar or standalone Calendar.");
+  } else {
+    const useWorkspace = connector === "workspace" || (connector !== "standalone" && !canSetUpGoogleCalendar);
+    if (!canvasAssignmentBridge() || (useWorkspace ? !workspace : !canSetUpGoogleCalendar)) {
+      addNote("Calendar availability refresh is unavailable for this connection.");
+    } else {
+      await requestCalendarAvailability(action, useWorkspace, addNote);
+    }
+  }
+}
+
 function calendarChangeIntent(text) {
   const raw = text.trim().replace(/[.!?]$/, "");
   const command = raw.toLowerCase();
@@ -9758,6 +9775,10 @@ async function sendChat(event) {
     [text.trim().toLowerCase().replaceAll("’", "\u0027").replace(/[.!?]+$/, "")];
   const calendarChange = calendarChangeIntent(text);
   const availability = calendarAvailabilityIntent(text);
+  if (availability && ["status","suggest"].includes(availability.action)) {
+    await calendarAvailabilityFromChat(text, availability);
+    return;
+  }
   const combinedReviewBriefing = /^show my daily briefing with reviewed gmail and calendar previews[.!?]?$/i.test(text.trim());
   const calendarCurrentBriefing = /^show my daily briefing with (?:this |my |google )?calendar[.!?]?$/i.test(text.trim());
   const calendarCurrentComparison = ["compare my calendar with my plan", "compare my google calendar with my reviewed plan",
@@ -9858,20 +9879,7 @@ async function sendChat(event) {
     return;
   }
   if (availability) {
-    chatText.value = "";
-    addEntry("chat-user", "You", text, "");
-    const workspace = canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read");
-    const {action, connector} = availability;
-    if ((!connector || connector === "google") && canSetUpGoogleCalendar && workspace) {
-      addNote("Choose Workspace Calendar or standalone Calendar.");
-    } else {
-      const useWorkspace = connector === "workspace" || (connector !== "standalone" && !canSetUpGoogleCalendar);
-      if (!canvasAssignmentBridge() || (useWorkspace ? !workspace : !canSetUpGoogleCalendar)) {
-        addNote("Calendar availability refresh is unavailable for this connection.");
-      } else {
-        await requestCalendarAvailability(action, useWorkspace, addNote);
-      }
-    }
+    await calendarAvailabilityFromChat(text, availability);
     return;
   }
   if (calendarChange) {

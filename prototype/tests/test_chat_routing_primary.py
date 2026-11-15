@@ -8628,7 +8628,9 @@ class RoutingBoundaryTests(unittest.TestCase):
      "Choose a Gmail label","Preview my Gmail inbox","Show my Google Calendar",
      "Show my Google Calendar tomorrow","Show my daily briefing with Google Calendar tomorrow",
      "Compare my Google Calendar with my reviewed plan","Show my daily briefing with Google Calendar",
-     "Show saved Canvas assignments"];
+     "Show saved Canvas assignments","Check Calendar availability refresh",
+     "Review recurring Calendar availability","Pause Calendar availability refresh",
+     "Suggest 30 minutes from Workspace Calendar availability"];
  for(const [index,phrase] of [...phrases,...partial].entries()){
    const origin="https://school.example.test",calls=[];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
@@ -8638,6 +8640,7 @@ class RoutingBoundaryTests(unittest.TestCase):
      if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,
        course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
        teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+     if(q.calendar_action?.startsWith("availability-"))return {profile:"calendar-availability-v1",phase:"paused"};
      if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:9,
        requested_purposes:["gmail-inbox","gmail-send","calendar-read"],granted_purposes:["gmail-inbox","gmail-send","calendar-read"]};
      return null;
@@ -8665,11 +8668,12 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 13)
+        self.assertEqual(len(rows), 17)
         for row in rows:
             with self.subTest(phrase=row["phrase"]):
                 self.assertTrue(row["hadDraft"])
-                status = row["phrase"] == "Check Gmail inbox status"
+                status = row["phrase"] in ("Check Gmail inbox status", "Check Calendar availability refresh",
+                                           "Suggest 30 minutes from Workspace Calendar availability")
                 self.assertEqual(row["liveDraft"], status)
                 self.assertEqual(row["reusable"], not status)
                 self.assertEqual(row["fresh"], not status)
