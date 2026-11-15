@@ -7626,9 +7626,10 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       button.type = "button";
       const title = titles[index], courseID = "Canvas course " + row.course_id;
       const repeated=counts.get(identity(title))>1;
-      const dates=repeated && row.course_dates ?
-        " · Canvas dates "+row.course_dates.start.slice(0,10)+" to "+row.course_dates.end.slice(0,10)+" (UTC)" : "";
-      button.textContent = !title ? courseID : repeated ? title+" · "+courseID+dates : title;
+      const dates = row.course_dates ?
+        row.course_dates.start.slice(0,10) + " to " + row.course_dates.end.slice(0,10) + " (UTC)" : "";
+      button.textContent = !title ? courseID : repeated ?
+        title + " · " + courseID + (dates ? " · Canvas dates " + dates : "") : title;
       const pick = async () => {
         if (ticket !== chatTicket || chatBusy || button.disabled) return;
         if (!current()) {
@@ -7750,7 +7751,12 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       };
       button.addEventListener("click",pick);
       choices.push(button);
-      addProfessorChoice(courseList,button,pick,"course",ticket,{courseId:row.course_id});
+      const choice = addProfessorChoice(courseList,button,pick,"course",ticket,{courseId:row.course_id});
+      if (choice && dates && (!repeated || !title)) {
+        const period = document.createElement("p");
+        period.textContent = "Canvas reported course dates " + dates + ".";
+        choice.append(period);
+      }
     }
   } catch {
     if (current()) reportProfessorReadFailure("Canvas course discovery was unavailable.");

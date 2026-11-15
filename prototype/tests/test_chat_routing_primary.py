@@ -781,6 +781,31 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertIn('Synthetic instructor', row['fresh'])
                 self.assertFalse(row['busy'])
 
+    def test_canvas_course_discovery_shows_one_reported_course_period_before_selection(self):
+        row = self.run_script(r"""
+ const calls=[],origin="https://school.example.test";
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:"ACCT",
+     coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting",
+       course_dates:{start:"2030-01-14T15:00:00Z",end:"2030-05-18T14:00:00Z"}}]};
+   return null;
+ }}}},"canvas");
+ await p.get("skip-account-setup").listeners.click();
+ const transcript=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ p.get("chat-text").value="Draft an email to my ACCT professor about office hours";
+ await p.run("sendChat({preventDefault(){}})");
+ const control=walk(transcript).find(n=>n._text==="ACCT 2301 · Accounting"&&n.listeners.click);
+ const before=calls.slice(),text=transcript.textContent;
+ await control?.listeners.click();
+ process.stdout.write(JSON.stringify({control:!!control,before,calls,text}));
+""")
+        self.assertTrue(row["control"])
+        self.assertEqual(row["before"], [{"course_clue": "ACCT"}])
+        self.assertEqual(row["calls"], row["before"] + [{"syllabus_course_id": "82"}])
+        self.assertIn("Canvas reported course dates 2030-01-14 to 2030-05-18 (UTC)", row["text"])
+        self.assertNotIn("Current term", row["text"])
+
     def test_canvas_course_discovery_explains_one_page_coverage(self):
         row = self.run_script(r"""
  const calls=[];

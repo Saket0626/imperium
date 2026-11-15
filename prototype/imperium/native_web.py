@@ -1803,17 +1803,12 @@ def _course_date_pair(start, end):
 def _course_choices(rows, envelope):
     from collections import Counter
     from unicodedata import normalize
+
     sources = rows[:20]
     matches = [dict(course_id=row['course_id'],
                     code=row['fields']['course_code'].get('value') or '',
                     name=row['fields']['name'].get('value') or '') for row in sources]
-    def identity(row):
-        title = ' · '.join(value.strip() for value in (row['code'],row['name']) if value.strip())
-        return normalize('NFC',' '.join(title.split())).lower()
-    counts = Counter(map(identity,matches))
     for row, source in zip(matches,sources):
-        if counts[identity(row)] < 2:
-            continue
         fields = source['fields']
         dates = _course_date_pair(fields['start_at'].get('value'),fields['end_at'].get('value'))
         if dates is not None:
@@ -1822,6 +1817,14 @@ def _course_choices(rows, envelope):
     def over_limit():
         return len(json.dumps(dict(envelope, matches=matches), ensure_ascii=True)) > 7300
 
+    if over_limit():
+        titles = [' · '.join(value.strip() for value in (row['code'], row['name']) if value.strip())
+                  for row in matches]
+        identities = [normalize('NFC', ' '.join(title.split())).lower() for title in titles]
+        counts = Counter(identities)
+        for row, identity in zip(matches, identities):
+            if counts[identity] == 1:
+                row.pop('course_dates', None)
     if over_limit():
         # Optional labels should not displace course identities the user can select.
         for row in matches:

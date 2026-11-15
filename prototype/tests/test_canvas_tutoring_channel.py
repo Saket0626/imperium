@@ -71,6 +71,46 @@ class TutoringChannelTests(unittest.TestCase):
         return patch('imperium.canvas_read.CanvasReadClient',
                      side_effect=lambda *a, **kw: CanvasReadClient(*a, _transport=transport))
 
+    def test_single_course_discovery_preserves_supported_date_claims(self):
+        fields = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id', 'ticket')}
+        fields.update(confirm_instructor_discovery=True, course_clue='ACCT')
+        path = '/api/v1/courses?enrollment_type=student&per_page=100'
+        rows = [
+            dict(id=82, name='Accounting', course_code='ACCT 2301',
+                 start_at='2030-01-14T09:00:00-06:00', end_at='2030-05-18T09:00:00-05:00',
+                 workflow_state='available'),
+            dict(id=83, name='Advanced Accounting', course_code='ACCT 3311',
+                 start_at='2030-09-02T15:00:00Z', end_at='2030-05-18T15:00:00Z'),
+        ]
+
+        def transport(origin, actual_path, token, timeout):
+            self.reads.append(actual_path)
+            return 200, 'application/json', None, json.dumps(rows).encode()
+
+        with self.client(transport):
+            courses = self.channel.request('discover-courses', **fields)
+
+        self.assertEqual(self.reads, [path])
+        self.assertFalse(courses['coverage_complete'])
+        self.assertEqual(courses['matches'], [
+            dict(course_id='82', code='ACCT 2301', name='Accounting',
+                 course_dates=dict(start='2030-01-14T15:00:00Z', end='2030-05-18T14:00:00Z')),
+            dict(course_id='83', code='ACCT 3311', name='Advanced Accounting'),
+        ])
+
+    def test_course_wire_limit_keeps_duplicate_date_evidence_before_optional_unique_dates(self):
+        fields = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id', 'ticket')}
+        fields.update(confirm_instructor_discovery=True, course_clue='ACCT')
+        rows = [dict(id=index+82, name='業'*45+str(max(1,index)), course_code='ACCT 2301',
+                     start_at='2030-01-14T15:00:00Z', end_at='2030-05-18T14:00:00Z')
+                for index in range(20)]
+
+        with self.client(lambda *args: (200, 'application/json', None, json.dumps(rows).encode())):
+            courses = self.channel.request('discover-courses', **fields)
+
+        self.assertEqual([row['course_id'] for row in courses['matches']], [str(row['id']) for row in rows])
+        self.assertEqual([row['course_id'] for row in courses['matches'] if 'course_dates' in row], ['82','83'])
+
     def test_discovery_returns_only_correlated_course_and_contact_candidates(self):
         fields = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id', 'ticket')}
         fields['confirm_instructor_discovery'] = True
