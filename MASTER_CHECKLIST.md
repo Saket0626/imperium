@@ -1274,7 +1274,7 @@ Every scenario below must pass before final product release, using real authoriz
 - [ ] Assistant resolves the correct contact.
 - [~] Assistant finds the relevant conversation.
 - [~] Assistant checks whether a response already arrived.
-- [ ] Assistant drafts a relevant follow-up.
+- [~] Assistant drafts a relevant follow-up.
 - [ ] User approves the message.
 - [ ] Correct account sends the message.
 - [ ] Result is verified.
@@ -2171,3 +2171,5 @@ Collected prior batch follow-up inspection full regression at 17:43 UTC. Both ru
 2026-11-15 22:21 UTC. Adopted short and bare course-code replies under a current local professor prompt. Both exact guarded focus runs passed 367 checks, in 41.762 and 41.834 seconds. The reviewed synthetic audio transcript issued no Canvas read before submit. On both runtimes compiled checks covered six protected send outcome cases and seven syllabus disagreement cases. These include local drafts, disconnected Canvas, replacement senders, ambiguous synthetic outcomes and provider fixtures. The exact full handle 46891 is active. Signed and live professor acceptance remain open.
 
 2026-11-15 22:27 UTC. Exact short and bare professor course replies passed both full suites, 2928 tests each with zero failures, errors or skips. System Python took 488.629 seconds and Python 3.14 took 463.615 seconds with 504 stable inputs inventory de52f941a86a4412dc9054a7914aef7ef9212f83933c87a0da86e3ee81f837b3. Badge and provider acceptance counts remained unchanged. Proceeding to the local follow-up editor.
+
+2026-11-15 22:29 UTC. Adopted the local Gmail follow-up editor. Both exact guarded focus suites passed 390 tests in 49.450 and 49.326 seconds. Both disposable packages served the exact renderer and made only actual model-status HTTP calls with zero native calls for the draft. Both compiled standalone and Workspace reader paths supplied the reviewed subject and preserved exact authored multiline wording. The recipient stayed unset. Synthetic transcription required explicit submission and account Setup removed the draft. The follow-up draft checklist item moved to partial. Counts 3 verified, 174 partial, 813 open. Exact full handle 73146 remains active.

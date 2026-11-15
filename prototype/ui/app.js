@@ -2123,6 +2123,7 @@ function showAccountSetup() {
   accountSetupGeneration++;
   activeGmailHeaderPreview?.threadCard?.remove();
   activeGmailHeaderPreview?.threadArrivalCard?.remove();
+  activeGmailHeaderPreview?.retireThreadDraft?.();
   retireWorkspaceInboxReview(true);
   retireCanvasAssignmentPlanning();
   activeSavedBrowserList?.retire();
@@ -2686,7 +2687,8 @@ function showChatHelp() {
   if (hasNativeAccountSetup && (canSetUpGmailInbox || workspaceInbox)) prompts.push(
     ["Preview Gmail inbox for thread review", "Choose one reviewed header, then approve reading its thread headers."],
     ["Preview Gmail Sent for thread review", "Choose one sent header, then approve reading its thread headers."],
-    ["Check this Gmail thread for a reply", "Check the reviewed headers for later Gmail Inbox entries."]);
+    ["Check this Gmail thread for a reply", "Check the reviewed headers for later Gmail Inbox entries."],
+    ["Draft a follow-up for this Gmail thread", "Open a local draft for the reviewed Sent header."]);
   if (workspaceInbox && !canSetUpGmailInbox) prompts.push(
     ["Preview my Gmail inbox", "Review up to five recent inbox headers."],
     ["Choose a Gmail label", "Review label names, then choose whether to preview one label."]);
@@ -3816,6 +3818,7 @@ function retireWorkspaceInboxReview(cancel = false) {
     retireWorkspacePreviewReview("gmail-inbox");
   for (const card of review.cards) card.remove();
   review.retireThreadArrival?.();
+  review.preview?.retireThreadDraft?.();
   if (review.preview && activeGmailHeaderPreview === review.preview) {
     for (const control of review.preview.planningControls) control.disabled = true;
     activeGmailHeaderPreview = null;
@@ -3836,6 +3839,7 @@ function retireGmailHeaderPreview() {
   if (activeGmailHeaderPreview) {
     activeGmailHeaderPreview.threadCard?.remove();
     activeGmailHeaderPreview.threadArrivalCard?.remove();
+    activeGmailHeaderPreview.retireThreadDraft?.();
     for (const control of activeGmailHeaderPreview.planningControls) control.disabled = true;
     activeGmailHeaderPreview = null;
   }
@@ -3952,6 +3956,57 @@ function checkGmailThreadForReply() {
   if (!view?.showThreadArrival?.()) addNote("Review a current Gmail thread first.");
 }
 
+function renderGmailFollowupDraft(preview, selected, wording, current) {
+  if (!current()) return false;
+  if (selected.mailbox_state !== "sent") {
+    addNote("Choose a Gmail Sent header before drafting a follow-up.");
+    return true;
+  }
+
+  const original = selected.subject_header || "";
+  const replySubject = original && (/^re:\s*/i.test(original) ? original : "Re: " + original);
+  const subject = copyProfessorWording(replySubject, "", {partial:true})?.subject || "";
+  const draft = copyProfessorWording(subject, wording, {partial:true});
+  if (wording.trim() && !draft) {
+    addNote("Use up to 512 UTF-8 bytes for the follow-up wording.");
+    return true;
+  }
+
+  if (!wording.trim() && preview.focusThreadDraft) {
+    preview.focusThreadDraft();
+    return true;
+  }
+  preview.retireThreadDraft?.();
+  const card = addEntry("chat-assistant", "Local Gmail follow-up draft",
+    "Edit the subject and message here. The recipient is unset. This draft stays in this chat.", preview.scope);
+  const subjectField = document.createElement("input");
+  subjectField.type = "text";
+  subjectField.maxLength = 120;
+  subjectField.setAttribute("aria-label", "Follow-up subject");
+  subjectField.value = subject;
+  const body = document.createElement("textarea");
+  body.maxLength = 512;
+  body.setAttribute("aria-label", "Follow-up wording");
+  body.value = draft?.body ?? "";
+  const discard = document.createElement("button");
+  discard.type = "button";
+  discard.textContent = "Discard local draft";
+  const retire = () => {
+    card.remove();
+    subjectField.value = body.value = "";
+    if (preview.retireThreadDraft === retire) {
+      preview.retireThreadDraft = null;
+      preview.focusThreadDraft = null;
+    }
+  };
+  preview.retireThreadDraft = retire;
+  preview.focusThreadDraft = () => (subjectField.value ? body : subjectField).focus?.();
+  discard.addEventListener("click", retire);
+  card.append(subjectField, body, discard);
+  preview.focusThreadDraft();
+  return true;
+}
+
 function offerGmailThreadHeaders(card, preview, view) {
   const current = () => currentGmailHeaderPreview() === preview && Date.now() - preview.observed <= 120000;
   const choices = document.createElement("ul");
@@ -4016,6 +4071,7 @@ function offerGmailThreadHeaders(card, preview, view) {
           preview.threadArrivalCard = addEntry("chat-assistant", "Gmail thread reply check", message, preview.scope);
           return true;
         };
+        preview.draftThreadFollowup = wording => renderGmailFollowupDraft(preview, selected, wording, current);
         if (preview.workspaceReview) preview.workspaceReview.retireThreadArrival = () => {
           preview.threadArrivalCard?.remove();
         };
@@ -10299,6 +10355,14 @@ async function sendChat(event) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     pendingProfessorWording.apply(message);
+    return;
+  }
+  const gmailFollowupDraft = /^draft (?:a )?follow[- ]up for this gmail thread(?:[.!?]?|:\s*([\s\S]*))$/i.exec(text.trim());
+  if (gmailFollowupDraft) {
+    chatText.value = "";
+    addEntry("chat-user", "You", "Draft a follow-up for this Gmail thread", "");
+    if (!currentGmailHeaderPreview()?.draftThreadFollowup?.(gmailFollowupDraft[1] ?? ""))
+      addNote("Review a current Gmail thread first.");
     return;
   }
   if (/^check this gmail thread for a reply[.!?]?$/i.test(text.trim())) {

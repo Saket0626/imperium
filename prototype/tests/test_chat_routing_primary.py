@@ -1025,6 +1025,76 @@ class RoutingBoundaryTests(unittest.TestCase):
                 if row["mode"] == "rejected":
                     self.assertIn("Start a fresh inbox preview", row["text"])
 
+    def test_gmail_followup_draft_requires_a_current_sent_anchor(self):
+        rows = self.run_script(r"""
+ const account="student@example.test", ticket="f".repeat(32), samples=[];
+ for(const mode of ["current","missing","inbox","retired","expired","no-subject","oversized","reopened","discard","transcript"]){
+   const native=[];
+   const subject=mode==="no-subject"?null:"Office hours <keep literal>";
+   const selected={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Some sender",subject_header:subject};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(q.inbox_action==="read-for-thread")return {profile:"gmail-inbox-header-preview-v1",account_label:account,
+       rows:[selected],thread_ticket:ticket,usable_complete:false};
+     if(q.inbox_action==="read-thread")return {profile:"gmail-thread-header-preview-v1",account_label:account,
+       rows:[{...selected,mailbox_state:mode==="inbox"?"inbox":"sent",selected:true}]};
+   }}}},"gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Preview Gmail inbox for thread review");
+   const chat=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   if(mode!=="missing")await walk(chat).find(n=>n._text.startsWith("Review thread for ")&&n.listeners.click).listeners.click();
+   if(mode==="expired")p.run('Date=class extends Date{static now(){return new this().getTime()+120001;}}');
+   const before=native.length;
+   const body=mode==="oversized"?"界".repeat(171):"Thanks for your time.\nI am following up.";
+   const message="Draft a follow-up for this Gmail thread: "+body;
+   if(mode==="transcript"){
+     const id="00000000-0000-4000-8000-000000000027";
+     p.get("asr-file").files=[{name:"synthetic.wav",size:100,arrayBuffer:async()=>new Uint8Array(100).buffer}];
+     p.handlers["asr-prepare"]=()=>({status:"asr-prepared",id,epoch:7});
+     p.handlers["audio-binary"]=()=>({status:"asr-transcript",id,epoch:7,text:message});
+     p.run("chooseASR()");await p.run("confirmASR()");
+     if(p.get("chat-text").value!==message || native.length!==before ||
+         walk(chat).some(n=>n.maxLength===512))throw Error("Draft transcript bypassed local review");
+     await p.run("sendChat({preventDefault(){}})");
+   }else await say(message);
+   const fields=()=>walk(chat).filter(n=>n.maxLength===120||n.maxLength===512);
+   const values=()=>fields().map(n=>n.value);
+   if(mode==="reopened"){
+     fields()[1].value="Edited draft wording";
+     await say("Draft a follow-up for this Gmail thread.");
+   }
+   const draft=values();
+   if(mode==="retired")await p.get("open-account-setup").listeners.click();
+   if(mode==="discard")await walk(chat).find(n=>n._text==="Discard local draft").listeners.click();
+   samples.push({mode,before,after:native.length,commands:p.calls.map(q=>q.cmd),draft,afterRetire:values(),text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(samples));
+""", synthetic_audio=True)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["before"], row["after"])
+                commands = ["model-status"]
+                if row["mode"] == "transcript":
+                    commands += ["asr-prepare", "audio-binary"]
+                self.assertEqual([cmd for cmd in row["commands"] if cmd != "asr-cancel"], commands)
+                if row["mode"] in ("current", "retired", "no-subject", "reopened", "discard", "transcript"):
+                    self.assertEqual(row["draft"], [
+                        "" if row["mode"] == "no-subject" else "Re: Office hours <keep literal>",
+                        "Edited draft wording" if row["mode"] == "reopened" else "Thanks for your time.\nI am following up.",
+                    ])
+                    if row["mode"] == "current":
+                        self.assertIn("The recipient is unset", row["text"])
+                else:
+                    self.assertEqual(row["draft"], [])
+                if row["mode"] in ("retired", "discard"):
+                    self.assertEqual(row["afterRetire"], [])
+                    self.assertNotIn("Thanks for your time", row["text"])
+                if row["mode"] == "inbox":
+                    self.assertIn("Choose a Gmail Sent header", row["text"])
+                if row["mode"] == "oversized":
+                    self.assertIn("up to 512 UTF-8 bytes", row["text"])
+
     def test_gmail_reply_check_uses_only_current_approved_thread_headers(self):
         rows = self.run_script(r"""
  const account="student@example.test", ticket="a".repeat(32), observed=[];
