@@ -8385,6 +8385,130 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['writes'][0]['generation'], 9)
                 self.assertIs(row['writes'][0]['human_confirmed'], True)
 
+    def test_due_canvas_reminder_opens_saved_assignments_only_from_current_briefing(self):
+        rows = self.run_script(r"""
+ const rows=[],origin="https://school.example.test";
+ for(const mode of ["current","replacement","setup","clear","canvas-change","no-native"]){
+   const native=[];
+   const p=await boot(mode==="no-native"?undefined:{messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(q.canvas_action==="saved-assignments")return {profile:"canvas-saved-assignments-v1",origin,next_ticket:null,items:[{
+       ticket:"a".repeat(32),course_id:"82",assignment_id:"11",title:"Synthetic saved assignment",
+       due_state:"value",due_at:"2031-07-16T14:00:00Z",planning_reviewed:false,planning_summary:null}]};
+     return null;
+   }}}},mode==="no-native"?"":"canvas");
+   const result={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Synthetic reviewed plan",effects:[],
+     data:{coverage:"no reviewed rows selected",effects:[]},canvas_reminders:[
+       {title:"Synthetic saved assignment",day:"2031-07-15",zone:"America/Chicago"}]};
+   p.handlers["local-day-briefing"]=()=>result;
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const say=async()=>{
+     p.get("chat-text").value="Show my daily briefing";
+     await p.run("sendChat({preventDefault(){}})");
+   };
+   await say();
+   const notice=chat.children.find(n=>n.textContent.includes("Canvas reminders due"));
+   const button=walk(notice).find(n=>n._text==="Review saved Canvas assignments"&&n.listeners.click);
+   const before=native.length;
+   if(mode==="replacement")await say();
+   if(mode==="setup"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   if(mode==="clear")await p.run("clearChat()");
+   if(mode==="canvas-change")p.run('window.dispatchEvent({type:"imperium-canvas-connection-changed"})');
+   if(button)await button.listeners.click();
+   rows.push({mode,offered:!!button,before,native:native.filter(q=>!q.cancel),
+     local:p.calls.map(q=>q.cmd),text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""", canvas_origin="https://school.example.test")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["before"], 0)
+                self.assertEqual(row["offered"], row["mode"] != "no-native")
+                self.assertEqual(row["native"], [{"canvas_action": "saved-assignments"}] if row["mode"] == "current" else [])
+                self.assertEqual("Review assignments saved on this Mac" in row["text"], row["mode"] == "current")
+                self.assertTrue(set(row["local"]) <= {"model-status", "local-day-briefing", "chat-clear"})
+
+    def test_followup_reminder_opens_only_the_current_saved_review(self):
+        from datetime import datetime, timezone
+        from evidence.run_reviewed_next_step_http import admit
+        from tests.test_local_work_exclusion_peer import HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 14, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+        review = admit(broker, "followup", title="Synthetic waiting reply", role="response-awaited", time_form="unresolved",
+                       start=None, end=None, earliest=None, deadline=None, minutes=None, work_key=None)
+        status, response = fixture.post({"cmd": "review-read", "ids": [review]})
+        self.assertEqual(status, 200)
+        item, = response["rows"]
+        binding = dict(id=review, source_sha256=item["citation"]["sha256"],
+                       generation=item["citation"]["grant_generation"],
+                       store_epoch=item["response_store_epoch"], human_confirmed=True)
+        payload = dict(binding=binding, token=fixture.server.token,
+                       origin=f"http://127.0.0.1:{fixture.server.bound_port}")
+        rows = self.run_script("const f="+json.dumps(payload)+";"+r"""
+ const assert=require("node:assert/strict"), rows=[];
+ const post=async body=>{
+   const response=await fetch(f.origin+"/api",{method:"POST",body:JSON.stringify(body),headers:{
+     "Content-Type":"application/json","Origin":f.origin,"Sec-Fetch-Site":"same-origin","X-Imperium-Session":f.token}});
+   if(!response.ok)throw Error("HTTP "+response.status+JSON.stringify(body));
+   return response.json();
+ };
+ for(const mode of ["current","rescheduled","removed","setup","clear","epoch","resolved"]){
+   await post({cmd:"review-followup-set",...f.binding,day:"2031-07-14",zone:"UTC"});
+   const p=await boot(),chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   p.run('Date=class extends Date {constructor(...args){super(...(args.length?args:["2031-07-15T14:00:00Z"]));}}');
+   p.handlers["local-day-briefing"]=post;
+   p.handlers["review-read"]=async q=>{
+     const result=await post(q);
+     if(mode==="epoch")result.rows[0].response_store_epoch="22222222-2222-4222-8222-222222222222";
+     return result;
+   };
+   p.get("chat-text").value="Show my daily briefing";
+   await p.run("sendChat({preventDefault(){}})");
+   const button=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+   await button(chat,"Refresh briefing when I return after 15 minutes").listeners.click();
+   p.run("Date.now=()=>1700000000000;window.dispatchEvent({type:'blur'});Date.now=()=>1700000901000;");
+   await p.run("window.onFocus()");
+   for(let n=0;n<180&&p.run("chatBusy");n++)await new Promise(resolve=>setTimeout(resolve,5));
+   const notice=chat.children.find(n=>n.textContent.startsWith("Follow-up reminder"));
+   assert.ok(notice);
+   const inspect=button(notice,"Review this follow-up");
+   assert.ok(inspect);
+   assert.ok(!p.calls.some(q=>q.cmd==="review-read"));
+   if(mode==="rescheduled")await post({cmd:"review-followup-set",...f.binding,day:"2031-07-16",zone:"UTC"});
+   if(mode==="removed")await post({cmd:"review-followup-remove",...f.binding});
+   if(mode==="resolved")await post({cmd:"review-response-resolve",...f.binding});
+   if(mode==="setup"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   if(mode==="clear")await p.run("clearChat()");
+   await inspect.listeners.click();
+   rows.push({mode,calls:p.calls,text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                expected = [{"cmd": "model-status"}, {"cmd": "local-day-briefing"}, {"cmd": "local-day-briefing"}]
+                if mode == "clear":
+                    expected.append({"cmd": "chat-clear"})
+                elif mode != "setup":
+                    expected.append({"cmd": "review-read", "ids": [review]})
+                self.assertEqual(row["calls"], expected)
+                self.assertEqual("Reviewed planning inputs in this local store" in row["text"], mode == "current")
+                self.assertEqual("This follow-up has changed" in row["text"],
+                                 mode in ("rescheduled", "removed", "epoch", "resolved"))
+        self.assertFalse(broker.effects())
+        self.assertFalse(fixture.predictor.requests)
+
     def test_briefing_refresh_drops_followup_alert_from_previous_setup(self):
         row = self.run_script(r"""
  const p=await boot();

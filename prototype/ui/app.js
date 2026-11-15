@@ -13661,6 +13661,14 @@ function refreshBriefingAfterReviewChange(change) {
     "After a planning input was " + change, "The planning input was " + change + ". The local briefing could not be refreshed.");
 }
 
+function followupReminderKey(row) {
+  const reminder = row.followup_reminder;
+  if (!reminder || row.response_resolution || row.human.role !== "response-awaited" ||
+      row.human.applicability !== "applicable" || !["open","blocked"].includes(row.human.state) ||
+      !contactUUID(row.response_store_epoch) || !validReviewedDateChoice(reminder.day,reminder.zone)) return null;
+  return JSON.stringify([row.response_store_epoch,reminder.day,reminder.zone]);
+}
+
 function refreshLocalBriefing(settings, enabled, reason, failure) {
   const ticket = chatTicket;
   const generation = modelTicket;
@@ -13691,17 +13699,20 @@ function refreshLocalBriefing(settings, enabled, reason, failure) {
       const reviewed = currentReviewedPlanningList(plan);
       if (reviewed) {
         for (const {row} of reviewed.rows.values()) {
+          const binding = followupReminderKey(row);
+          if (!binding) continue;
           const reminder = row.followup_reminder;
-          if (!reminder || row.response_resolution || row.human.role !== "response-awaited" ||
-              row.human.applicability !== "applicable" || !["open","blocked"].includes(row.human.state) ||
-              !validReviewedDateChoice(reminder.day,reminder.zone)) continue;
-          const key = JSON.stringify([row.response_store_epoch,reviewedSourceDigest(row.citation),
-            row.citation.grant_generation,reminder.day,reminder.zone]);
+          const key = JSON.stringify([binding,reviewedSourceDigest(row.citation),row.citation.grant_generation]);
           const today = reviewedDeadlineDay("today",reminder.zone);
-          if (shownFollowUps.get(row.id) !== key && today && reminder.day <= today) {
-            shownFollowUps.set(row.id,key);
-            addEntry("chat-assistant", "Follow-up reminder", row.human.title,
+          if (shownFollowUps.get(row.id)?.key !== key && today && reminder.day <= today) {
+            const noticeBinding = {key};
+            shownFollowUps.set(row.id,noticeBinding);
+            const notice = addEntry("chat-assistant", "Follow-up reminder", row.human.title,
               "Due "+reminder.day+" · "+reminder.zone+" · Based on your local review. No inbox check.");
+            const expected = {id:row.id,title:row.human.title,role:row.human.role,
+              citation:{...row.citation},followupBinding:binding};
+            offerExactPlanningItem(notice,expected,() => current() && shownFollowUps.get(row.id) === noticeBinding,
+              ticket,"Review this follow-up");
           }
         }
       }
@@ -14463,6 +14474,16 @@ function appendCanvasBriefingReminders(item, reminders, revision) {
     list.append(row);
   }
   section.append(summary, list);
+  if (canSetUpCanvas && canvasAssignmentBridge()) {
+    const ticket = chatTicket, setup = accountSetupGeneration;
+    const current = () => ticket === chatTicket && setup === accountSetupGeneration &&
+      revision === canvasBriefingReminderRevision && canvasBriefingReminderSection === section;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Review saved Canvas assignments";
+    localSourceAction(button, () => showSavedCanvasAssignments(), current);
+    section.append(button);
+  }
   item.append(section);
   canvasBriefingReminderSection = section;
 }
@@ -15506,6 +15527,10 @@ async function inspectExactPlanningItem(expected, current, ticket) {
         !localPlanKeys(row.citation,Object.keys(expected.citation)) ||
         !Object.keys(expected.citation).every(key => row.citation[key] === expected.citation[key])) {
       addNote("This planning item is no longer available from the reviewed source. Ask for a fresh proposal.");
+      return;
+    }
+    if (expected.followupBinding && expected.followupBinding !== followupReminderKey(row)) {
+      addNote("This follow-up has changed. Check the latest reviewed planning inputs.");
       return;
     }
     renderReviewedPlanning(result,{items:[],truncated:false},currentView);
