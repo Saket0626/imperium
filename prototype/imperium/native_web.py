@@ -1448,6 +1448,10 @@ def _control_request(value, epoch, *, calendar_available=True):
             from .google_calendar import primary_events_route
             fields.update(('start', 'end'))
             primary_events_route(value.get('start'), value.get('end'))
+        if op.endswith('-restore') and 'retained_version' in value:
+            fields.add('retained_version')
+            if type(value['retained_version']) is not str or not re.fullmatch('[a-f0-9]{64}', value['retained_version']):
+                raise ValueError()
     elif op == WORKSPACE_INBOX_READ:
         fields.update(('generation', 'human_confirmed'))
         if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
@@ -2143,13 +2147,17 @@ def _control_result(value, op, client):
             raise ValueError()
         counts = {'reviewed': {'count'}, 'compared': {'added', 'removed', 'changed'}}.get(state, set())
         details = {'retained': {'expires'}, 'restored': {'expires','start','end'},
-                   'deleted-retained': {'existed'}, 'retained-status': {'expires','start','end'}}.get(state, set())
+                   'deleted-retained': {'existed'},
+                   'retained-status': {'expires','start','end','retained_version'}}.get(state, set())
         if (set(value) != {'profile', 'generation', 'status', *counts, *details} or
                 value['profile'] != 'calendar-change-review-v1' or type(value['generation']) is not int or
                 not 0 <= value['generation'] < 2**63 or
                 any(type(value[key]) is not int or not 0 <= value[key] <= 50 for key in counts)):
             raise ValueError()
         if 'expires' in details and (type(value['expires']) is not int or not 0 < value['expires'] < 2**53):
+            raise ValueError()
+        if state == 'retained-status' and (type(value['retained_version']) is not str or
+                not re.fullmatch('[a-f0-9]{64}', value['retained_version'])):
             raise ValueError()
         if state in ('restored','retained-status'):
             from .google_calendar import primary_events_route
@@ -3919,7 +3927,7 @@ class CanvasAuthControlService:
             window = (request['start'], request['end']) if 'start' in request else None
             retained = review.retained_operation(operation, confirmed=request.get('human_confirmed'),
                                                  expected_generation=request['generation'],
-                                                 window=window)
+                                                 window=window, version=request.get('retained_version'))
             if operation != 'retained-status':
                 self._calendar_change_revisions[purpose] += 1
             return dict(profile='calendar-change-review-v1', generation=request['generation'], **retained)

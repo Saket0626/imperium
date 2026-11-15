@@ -3931,6 +3931,52 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual("Saved window" in row["text"], mode in ("typed","setup"))
                 self.assertEqual("No saved baseline is available" in row["text"], mode == "empty")
 
+    def test_resume_saved_calendar_carries_no_page_supplied_window(self):
+        rows = self.run_script(r"""
+ const out=[];
+ for(const mode of ["typed","card","stale-card","canceled","bad-window","extra"]){
+   const calls=[];
+   const start="2030-03-10T06:00:00Z", end="2030-03-11T05:00:00Z";
+   const profile="calendar-change-review-v1", account_label="reader@example.test", expires=1900000000;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     if(!q.calendar_action)return {phase:"connected",generation:3,email:account_label,
+       requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
+     calls.push(q);
+     if(q.calendar_action==="change-retained-status")
+       return {profile,status:"retained-status",account_label,start,end,expires};
+     if(mode==="canceled")return {phase:"preview-canceled"};
+     return {profile,status:"restored",account_label,expires,
+       window_start:start,window_end:mode==="bad-window"?start:end,
+       ...(mode==="extra"?{occurrences:["synthetic private event"]}:{})};
+   }}}},"google-calendar google-workspace workspace-calendar-read");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   if(mode.endsWith("card")){
+     await say("Show saved Workspace Calendar review");
+     const button=walk(transcript).find(n=>n._text==="Resume saved review");
+     if(mode==="stale-card")await p.get("open-account-setup").listeners.click();
+     await button.listeners.click();
+   }else await say("Resume saved Workspace Calendar review");
+   out.push({mode,calls,text:transcript.textContent,local:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(out));
+""")
+        self.assertEqual(len(rows), 6)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                actions = ["retained-status"] if mode.endswith("card") else []
+                if mode != "stale-card":
+                    actions.append("restore-saved")
+                self.assertEqual(row["calls"], [
+                    {"calendar_action": "change-" + action, "calendar_change_workspace": True}
+                    for action in actions
+                ])
+                self.assertNotIn("synthetic private event", row["text"])
+                self.assertEqual(row["local"], ["model-status"])
+                self.assertEqual("ready for another approved" in row["text"], mode in ("typed", "card"))
+
     def test_delete_saved_calendar_requires_current_explicit_native_confirmation(self):
         rows = self.run_script(r"""
  const out=[];

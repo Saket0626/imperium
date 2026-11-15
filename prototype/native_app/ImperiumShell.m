@@ -723,7 +723,7 @@ static BOOL gmailResult(NSDictionary *result, NSString *operation) {
 }
 
 static BOOL googleCalendarChangeAction(NSString *action) {
-    return [@[@"change-begin", @"change-refresh", @"change-pause", @"change-resume", @"change-clear", @"change-retain", @"change-restore", @"change-delete-retained", @"change-retained-status", @"change-delete-saved"]
+    return [@[@"change-begin", @"change-refresh", @"change-pause", @"change-resume", @"change-clear", @"change-retain", @"change-restore", @"change-delete-retained", @"change-retained-status", @"change-delete-saved", @"change-restore-saved"]
         containsObject:action ?: @""];
 }
 
@@ -733,7 +733,24 @@ static BOOL googleCalendarChangeUsesDay(NSString *action) {
 
 static BOOL googleCalendarChangeOperation(NSString *operation) {
     if ([operation hasPrefix:@"workspace-"]) operation = [operation substringFromIndex:10];
-    return [operation hasPrefix:@"calendar-"] && googleCalendarChangeAction([operation substringFromIndex:9]);
+    return [operation hasPrefix:@"calendar-"] && ![operation isEqual:@"calendar-change-restore-saved"] &&
+        googleCalendarChangeAction([operation substringFromIndex:9]);
+}
+
+static BOOL calendarSavedWindow(id start, id end) {
+    NSISO8601DateFormatter *utc = [NSISO8601DateFormatter new];
+    utc.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    NSMutableArray<NSDate *> *dates = [NSMutableArray array];
+    for (id value in @[start ?: NSNull.null,end ?: NSNull.null]) {
+        if (!canvasPattern(value,@"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+]00:00)\\z",25)) return NO;
+        NSString *normalized = [value hasSuffix:@"Z"] ? value :
+            [[value substringToIndex:19] stringByAppendingString:@"Z"];
+        NSDate *date = [utc dateFromString:normalized];
+        if (!date || ![[utc stringFromDate:date] isEqual:normalized]) return NO;
+        [dates addObject:date];
+    }
+    NSTimeInterval span = [dates.lastObject timeIntervalSinceDate:dates.firstObject];
+    return span > 0 && span <= 7*86400;
 }
 
 static BOOL googleCalendarChangeResult(NSDictionary *result, NSString *operation) {
@@ -758,10 +775,11 @@ static BOOL googleCalendarChangeResult(NSDictionary *result, NSString *operation
     } else if ([operation isEqual:@"calendar-change-retained-status"]) {
         if ([phase isEqual:@"not-retained"]) return keys(result,@[@"profile",@"generation",@"status"]);
         return [phase isEqual:@"retained-status"] &&
-            keys(result,@[@"profile",@"generation",@"status",@"expires",@"start",@"end"]) &&
+            keys(result,@[@"profile",@"generation",@"status",@"expires",@"start",@"end",@"retained_version"]) &&
+            canvasPattern(result[@"retained_version"],@"\\A[a-f0-9]{64}\\z",64) &&
             canvasGeneration(result[@"expires"]) && [result[@"expires"] unsignedLongLongValue] > 0 &&
             [result[@"expires"] unsignedLongLongValue] < 9007199254740992ULL &&
-            [result[@"start"] isKindOfClass:NSString.class] && [result[@"end"] isKindOfClass:NSString.class];
+            calendarSavedWindow(result[@"start"],result[@"end"]);
     } else if ([@[@"calendar-change-delete-retained",@"calendar-change-delete-saved"] containsObject:operation]) {
         return [phase isEqual:@"deleted-retained"] && keys(result,@[@"profile",@"generation",@"status",@"existed"]) &&
             boolean(result[@"existed"]);
@@ -4616,19 +4634,21 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }];
 }
 
-- (void)reviewGoogleCalendarChanges:(NSDictionary *)status {
-    NSString *action = self.googleCalendarAction, *email = status[@"email"];
-    NSNumber *generation = status[@"generation"];
+- (void)reviewGoogleCalendarChanges:(NSDictionary *)status savedWindow:(NSDictionary *)savedWindow {
+    NSString *action = self.googleCalendarAction;
+    NSString *email = savedWindow ? self.googleCalendarEmail : status[@"email"];
+    NSNumber *generation = savedWindow ? self.googleCalendarGeneration : status[@"generation"];
     BOOL workspace = self.googleCalendarChangeWorkspace;
     BOOL begin = [action isEqual:@"change-begin"];
     BOOL retain = [action isEqual:@"change-retain"];
-    BOOL restore = [action isEqual:@"change-restore"];
+    BOOL restoreSaved = [action isEqual:@"change-restore-saved"];
+    BOOL restore = restoreSaved || [action isEqual:@"change-restore"];
     BOOL removeSaved = [action isEqual:@"change-delete-saved"];
     BOOL remove = removeSaved || [action isEqual:@"change-delete-retained"];
     BOOL usesDay = googleCalendarChangeUsesDay(action);
-    BOOL connected = [status[@"phase"] isEqual:@"connected"] &&
-        (!workspace || [status[@"granted_purposes"] containsObject:@"calendar-read"]);
-    if ([action isEqual:@"change-retained-status"]) {
+    BOOL connected = savedWindow || ([status[@"phase"] isEqual:@"connected"] &&
+        (!workspace || [status[@"granted_purposes"] containsObject:@"calendar-read"]));
+    if ([action isEqual:@"change-retained-status"] || (restoreSaved && !savedWindow)) {
         if (!connected || !self.canvasOwner || !self.runtimeURL) {
             [self settleIndependentAccountStatus:@"" result:@{@"phase":@"change-review-unavailable"}];return;
         }
@@ -4645,7 +4665,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (!sameOwner) {
         if (workspace) self.workspaceCalendarChanges = nil; else self.googleCalendarChanges = nil;
     }
-    if ((!connected && !remove) || !self.canvasOwner || (!usesDay && !sameOwner && !removeSaved) || !self.window || self.window.attachedSheet) {
+    if ((!connected && !remove) || !self.canvasOwner || (!usesDay && !sameOwner && !removeSaved && !restoreSaved) || !self.window || self.window.attachedSheet) {
         [self settleIndependentAccountStatus:@"" result:@{@"phase":@"change-review-unavailable"}];return;
     }
     NSTimeZone *zone = self.googleCalendarChangeZone ?
@@ -4654,8 +4674,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [self settleIndependentAccountStatus:@"" result:@{@"phase":@"invalid-day"}];return;
     }
     NSDate *now = NSDate.date;
-    NSDictionary *window = usesDay ? googleCalendarCivilDay(self.googleCalendarDay, zone, now) :
-        removeSaved ? @{} : previous[@"window"];
+    NSDictionary *window = savedWindow ?: (usesDay ? googleCalendarCivilDay(self.googleCalendarDay, zone, now) :
+        removeSaved ? @{} : previous[@"window"]);
     if (!window && (restore || remove)) {
         NSCalendar *calendar = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
         calendar.timeZone = zone;
@@ -4675,18 +4695,21 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     } else if ([action isEqual:@"change-resume"]) {
         alert.messageText = @"Resume this temporary Calendar review?";
     } else if (retain) alert.messageText = @"Keep this Calendar baseline on this Mac for 24 hours?";
-    else if (restore) alert.messageText = @"Resume the retained Calendar baseline for this date?";
+    else if (restore) alert.messageText = @"Resume this saved Calendar baseline?";
     else if (removeSaved) alert.messageText = @"Delete saved Calendar review from this profile?";
     else if (remove) alert.messageText = @"Delete the retained Calendar baseline for this date?";
     else alert.messageText = @"Clear this temporary Calendar review?";
     NSString *purpose = retain ?
         @"Keep only event fingerprints in the app’s local state. No event text or credentials are stored. This action does not read Calendar. Any previous saved baseline for this account is replaced. Expired records are removed during the next retention operation." :
-        restore ? @"Use only a matching saved baseline for this account and date. Any later Calendar read needs separate approval." :
+        restore ? @"Use the saved baseline for this account and exact window. Any later Calendar read needs separate approval." :
         remove ? @"Remove the saved baseline for this connector and date from this local profile, even if its account is disconnected. Existing backups are separate." :
         @"Reads require approval. Only event fingerprints are kept in this session for up to five minutes. The comparison shows counts.";
     alert.informativeText = [NSString stringWithFormat:
         @"%@ · Primary calendar · %@ in %@\n%@ to %@\n%@",
         remove ? @"This local profile" : email,window[@"requested_day"],window[@"day_zone"],window[@"start"],window[@"end"],purpose];
+    if (restoreSaved || (!removeSaved && !window[@"requested_day"])) alert.informativeText = [NSString stringWithFormat:
+        @"%@ · %@ primary calendar\n%@ to %@\n%@", email,workspace ? @"Workspace" : @"Standalone",
+        window[@"start"],window[@"end"],purpose];
     if (removeSaved) alert.informativeText = [NSString stringWithFormat:
         @"%@ Calendar · This local profile\nDelete its saved baseline and clear its temporary change review. Existing backups are separate.",
         workspace ? @"Workspace" : @"Standalone"];
@@ -4715,12 +4738,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         owner.googleCalendarEmail = remove ? @"This local profile" : email;
         owner.googleCalendarWindow = window;
         NSMutableDictionary *fields = [@{@"generation":generation, @"human_confirmed":@YES} mutableCopy];
-        if (usesDay) {
+        if (usesDay || restoreSaved) {
             fields[@"start"] = window[@"start"];
             fields[@"end"] = window[@"end"];
         }
         NSString *prefix = workspace ? @"workspace-calendar-" : @"calendar-";
-        [owner sendCanvas:[prefix stringByAppendingString:action] fields:fields];
+        if (restoreSaved) fields[@"retained_version"] = window[@"retained_version"];
+        [owner sendCanvas:[prefix stringByAppendingString:restoreSaved ? @"change-restore" : action] fields:fields];
     }];
 }
 
@@ -4732,7 +4756,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [self settleGoogleCalendarPhase:phase message:@"Google Calendar is unavailable in this release."];return;
     }
     if (googleCalendarChangeAction(action)) {
-        [self reviewGoogleCalendarChanges:result];return;
+        [self reviewGoogleCalendarChanges:result savedWindow:nil];return;
     }
     BOOL dated = [action isEqual:@"read-day"];
     BOOL read = dated || [action isEqual:@"read"];
@@ -5137,7 +5161,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if(packet[@"reason"]!=NSNull.null || !canvasResult(result,op,self.canvasPublisher)){[self unavailable];return;}
     if ([op isEqual:@"workspace-status"]) {
         if (self.googleCalendarChangeWorkspace) {
-            [self reviewGoogleCalendarChanges:result];return;
+            [self reviewGoogleCalendarChanges:result savedWindow:nil];return;
         }
         NSString *phase = result[@"phase"];
         if ([self.workspaceAction isEqual:@"status"]) {
@@ -5558,9 +5582,14 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (googleCalendarChangeOperation(op)) {
             BOOL workspace = self.googleCalendarChangeWorkspace;
             NSString *prefix = workspace ? @"workspace-calendar-" : @"calendar-";
-            if (![op isEqual:[prefix stringByAppendingString:self.googleCalendarAction ?: @""]] ||
+            BOOL restoreSaved = [self.googleCalendarAction isEqual:@"change-restore-saved"];
+            BOOL lookup = [self.googleCalendarAction isEqual:@"change-retained-status"] ||
+                (restoreSaved && !self.googleCalendarWindow);
+            NSString *control = lookup ? @"change-retained-status" :
+                restoreSaved ? @"change-restore" : self.googleCalendarAction ?: @"";
+            if (![op isEqual:[prefix stringByAppendingString:control]] ||
                 ![result[@"generation"] isEqual:self.googleCalendarGeneration] ||
-                (![self.googleCalendarAction isEqual:@"change-retained-status"] && !self.googleCalendarWindow) ||
+                (!lookup && !self.googleCalendarWindow) ||
                 !self.googleCalendarEmail || !self.canvasOwner || !self.runtimeURL) {
                 [self unavailable];return;
             }
@@ -5569,9 +5598,17 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 [self settleIndependentAccountStatus:@"" result:@{@"profile":result[@"profile"],
                     @"status":result[@"status"],@"existed":result[@"existed"],@"account_label":@"This local profile"}];return;
             }
-            if ([self.googleCalendarAction isEqual:@"change-retained-status"]) {
+            if (lookup && restoreSaved) {
+                if (![result[@"status"] isEqual:@"retained-status"]) {
+                    [self settleIndependentAccountStatus:@"" result:@{@"phase":@"change-review-unavailable"}];return;
+                }
+                [self reviewGoogleCalendarChanges:nil savedWindow:@{@"start":result[@"start"],@"end":result[@"end"],
+                    @"retained_version":result[@"retained_version"]}];
+                return;
+            }
+            if (lookup) {
                 NSMutableDictionary *view = [result mutableCopy];
-                [view removeObjectForKey:@"generation"];
+                [view removeObjectsForKeys:@[@"generation",@"retained_version"]];
                 view[@"account_label"] = self.googleCalendarEmail;
                 [self settleIndependentAccountStatus:@"" result:view];return;
             }
@@ -5581,7 +5618,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 [self unavailable];return;
             }
             if (restored || [result[@"status"] isEqual:@"reviewed"]) {
-                NSDictionary *saved = @{@"window":self.googleCalendarWindow, @"account":self.googleCalendarEmail,
+                NSDictionary *window = self.googleCalendarWindow;
+                if (restoreSaved) window = @{@"start":window[@"start"],@"end":window[@"end"]};
+                NSDictionary *saved = @{@"window":window, @"account":self.googleCalendarEmail,
                     @"owner":self.canvasOwner, @"generation":result[@"generation"], @"runtime":self.runtimeURL};
                 if (workspace) self.workspaceCalendarChanges = saved; else self.googleCalendarChanges = saved;
             } else {
@@ -5593,8 +5632,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             }
             NSMutableDictionary *view = [result mutableCopy];
             [view removeObjectsForKeys:@[@"generation",@"start",@"end"]];
-            view[@"requested_day"] = self.googleCalendarWindow[@"requested_day"];
-            view[@"day_zone"] = self.googleCalendarWindow[@"day_zone"];
+            if (self.googleCalendarWindow[@"requested_day"]) {
+                view[@"requested_day"] = self.googleCalendarWindow[@"requested_day"];
+                view[@"day_zone"] = self.googleCalendarWindow[@"day_zone"];
+            } else {
+                view[@"window_start"] = self.googleCalendarWindow[@"start"];
+                view[@"window_end"] = self.googleCalendarWindow[@"end"];
+            }
             view[@"account_label"] = self.googleCalendarEmail;
             [self settleIndependentAccountStatus:@"" result:view];return;
         }

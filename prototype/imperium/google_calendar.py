@@ -207,7 +207,7 @@ class CalendarRetentionStore:
             raise TypeError('owned broker required')
         self._broker = broker
 
-    def _apply(self, purpose, binding, operation, eligible, candidate=None):
+    def _apply(self, purpose, binding, operation, eligible, candidate=None, version=None):
         try:
             if purpose not in ('calendar', 'workspace'):
                 raise ValueError()
@@ -229,6 +229,8 @@ class CalendarRetentionStore:
                     if operation != 'status':
                         raise ValueError()
                     entry = None
+                if version is not None and (entry is None or digest(entry) != version):
+                    raise ValueError()
                 if operation == 'retain':
                     entry = dict(candidate, epoch=epoch, binding=binding, created=now,
                                  expires=now + CALENDAR_RETENTION_SECONDS)
@@ -259,10 +261,12 @@ class CalendarRetentionStore:
 
     def status(self, purpose, binding, eligible):
         entry, _ = self._apply(purpose, binding, 'status', eligible)
-        return {key: entry[key] for key in ('start','end','expires')} if entry else None
+        if entry is None:
+            return None
+        return dict(start=entry['start'], end=entry['end'], expires=entry['expires'], retained_version=digest(entry))
 
-    def restore(self, purpose, binding, window, eligible):
-        return self._apply(purpose, binding, 'restore', eligible, window)
+    def restore(self, purpose, binding, window, eligible, *, version=None):
+        return self._apply(purpose, binding, 'restore', eligible, window, version)
 
     def delete(self, purpose, window, eligible):
         return self._apply(purpose, None, 'delete', eligible, window)[0] is not None
@@ -307,7 +311,7 @@ class CalendarChangeReview:
         return digest([ISSUER, connector, self._authorization._client_id,
                        status['subject'], status['email'], OWNED_EVENT_SCOPE])
 
-    def retained_operation(self, operation, *, confirmed, expected_generation, window=None):
+    def retained_operation(self, operation, *, confirmed, expected_generation, window=None, version=None):
         if (self._retention is None or (operation != 'retained-status' and confirmed is not True) or
                 (operation in ('restore','delete-retained') and (type(window) is not tuple or len(window) != 2))):
             raise GoogleCalendarFault('calendar-retention-unavailable')
@@ -349,7 +353,7 @@ class CalendarChangeReview:
                 return {'status': 'retained', 'expires': stored['expires']}
             if operation == 'restore':
                 _window(*window)
-                stored, now = self._retention.restore(connector, binding, window, eligible)
+                stored, now = self._retention.restore(connector, binding, window, eligible, version=version)
                 if stored is None:
                     raise GoogleCalendarFault('calendar-retention-unavailable')
                 self._drop_baseline()

@@ -4320,8 +4320,10 @@ function calendarChangeIntent(text) {
   const command = raw.toLowerCase();
   const begin = /^review (?:(workspace|standalone) )?calendar changes on (\d{4}-\d{2}-\d{2}|today|tomorrow)$/.exec(command);
   if (begin) return {action:"begin", connector:begin[1], date:begin[2]};
-  const saved = /^(?:show|check) (?:(?:my|the) )?retained (?:(workspace|standalone) )?calendar review$/.exec(command);
+  const saved = /^(?:show|check) (?:(?:my|the) )?(?:retained|saved) (?:(workspace|standalone) )?calendar review$/.exec(command);
   if (saved) return {action:"retained-status", connector:saved[1]};
+  const restoreSaved = /^resume (?:my )?saved (?:(workspace|standalone) )?calendar review$/.exec(command);
+  if (restoreSaved) return {action:"restore-saved", connector:restoreSaved[1]};
   const removeSaved = /^delete (?:my )?saved (?:(workspace|standalone) )?calendar review$/.exec(command);
   if (removeSaved) return {action:"delete-saved", connector:removeSaved[1]};
   const retained = /^(resume|delete) retained (?:(workspace|standalone) )?calendar review on (\d{4}-\d{2}-\d{2}|today|tomorrow|yesterday)(?: in (.+))?$/i.exec(raw);
@@ -4389,25 +4391,44 @@ async function reviewCalendarChanges(intent) {
         return;
       }
       const source = workspace ? "Workspace" : "Standalone";
-      addEntry("chat-assistant", "Saved Calendar review",
+      const entry = addEntry("chat-assistant", "Saved Calendar review",
         saved ? "Saved window " + new Date(packet.start).toISOString() + " to " +
           new Date(packet.end).toISOString() + ". Available to resume until " + expiry.toLocaleString() + "." :
           "No saved baseline is available for this account.",
         packet.account_label + " · " + source + " primary calendar · Saved status only");
+      if (saved) {
+        const resume = document.createElement("button");
+        resume.type = "button";
+        resume.textContent = "Resume saved review";
+        resume.addEventListener("click", () => {
+          if (!current() || Date.now() >= expiry.getTime()) {
+            resume.disabled = true;
+            return;
+          }
+          if (!chatBusy) return reviewCalendarChanges({action:"restore-saved", connector:workspace ? "workspace" : "standalone"});
+        });
+        entry.append(resume);
+      }
       return;
     }
     const phase = packet?.status;
     const expected = {begin:["reviewed","incomplete"],refresh:["compared","incomplete"],
       pause:["paused"],resume:["resumed"],clear:["cleared"],retain:["retained"],
-      restore:["restored"],"delete-retained":["deleted-retained"]}[action];
+      restore:["restored"],"restore-saved":["restored"],"delete-retained":["deleted-retained"]}[action];
     const counts = phase === "reviewed" ? ["count"] : phase === "compared" ? ["added","removed","changed"] : [];
     const retainedFields = phase === "retained" || phase === "restored" ? ["expires"] :
       phase === "deleted-retained" ? ["existed"] : [];
     const expiry = new Date(packet?.expires * 1000);
+    const utcWindow = Object.hasOwn(packet || {}, "window_start");
+    const start = utcWindow ? calendarInstantMicros(packet.window_start) : null;
+    const end = utcWindow ? calendarInstantMicros(packet.window_end) : null;
+    const windowValid = utcWindow ?
+      !day && !intent.zone && start !== null && end !== null && start < end && end - start <= 604800000000n :
+      action !== "restore-saved" && validReviewedDateChoice(packet?.requested_day, packet?.day_zone);
+    const windowFields = utcWindow ? ["window_start","window_end"] : ["requested_day","day_zone"];
     if (!expected?.includes(phase) ||
-        !localPlanKeys(packet, ["profile","status","requested_day","day_zone","account_label",...counts,...retainedFields]) ||
-        packet.profile !== "calendar-change-review-v1" ||
-        !validReviewedDateChoice(packet.requested_day, packet.day_zone) ||
+        !localPlanKeys(packet, ["profile","status",...windowFields,"account_label",...counts,...retainedFields]) ||
+        packet.profile !== "calendar-change-review-v1" || !windowValid ||
         (day && day !== packet.requested_day) || (intent.zone && packet.day_zone !== intent.zone) ||
         (phase === "deleted-retained" ? packet.account_label !== "This local profile" : !validWorkspaceAccount(packet.account_label)) ||
         ((phase === "retained" || phase === "restored") &&
@@ -4415,7 +4436,9 @@ async function reviewCalendarChanges(intent) {
         (phase === "deleted-retained" && typeof packet.existed !== "boolean") ||
         counts.some(key => !Number.isInteger(packet[key]) || packet[key] < 0 || packet[key] > 50) ||
         (phase === "compared" && Math.max(packet.added, packet.removed) + packet.changed > 50)) {
-      addNote("The Calendar change review is unavailable. Check the connected account or start a new date review.");
+      addNote(action === "restore-saved" ?
+        "The saved Calendar review could not be resumed. Check its current status and approve the saved window again." :
+        "The Calendar change review is unavailable. Check the connected account or start a new date review.");
       return;
     }
     const message = {
@@ -4431,7 +4454,8 @@ async function reviewCalendarChanges(intent) {
         "There was no retained baseline for this Calendar date.",
     };
     addEntry("chat-assistant", "Calendar change review", message[phase],
-      packet.account_label + (workspace ? " · Workspace primary calendar · " : " · Standalone primary calendar · ") + packet.requested_day + " in " + packet.day_zone);
+      packet.account_label + (workspace ? " · Workspace primary calendar · " : " · Standalone primary calendar · ") +
+      (utcWindow ? packet.window_start + " to " + packet.window_end : packet.requested_day + " in " + packet.day_zone));
   } catch {
     if (current()) addNote("The Calendar change review is unavailable.");
   } finally {

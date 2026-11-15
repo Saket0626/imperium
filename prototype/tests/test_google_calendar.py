@@ -1591,8 +1591,10 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(retain['status'],'retained')
         status_args = {'generation': generation}
         saved = self.channel.request('calendar-change-retained-status', **status_args)
+        self.assertRegex(saved['retained_version'], '^[a-f0-9]{64}$')
         self.assertEqual(saved, dict(profile='calendar-change-review-v1', generation=generation,
-                                     status='retained-status', start=START, end=END, expires=retain['expires']))
+                                     status='retained-status', start=START, end=END, expires=retain['expires'],
+                                     retained_version=saved['retained_version']))
         self.assertEqual(len(self.calls),1)
         self.channel.request('calendar-change-clear',**args)
         with self.assertRaises(CanvasControlFault):
@@ -1600,6 +1602,17 @@ class GoogleCalendarTests(unittest.TestCase):
         restored=self.channel.request('calendar-change-restore',**args,**window)
         self.assertEqual((restored['status'],restored['start'],restored['end']),('restored',START,END))
         self.assertEqual(len(self.calls),1)
+        self.payload['items'] = []
+        self.assertEqual(self.channel.request('calendar-change-refresh', **args)['removed'], 1)
+        self.channel.request('calendar-change-retain', **args)
+        replacement_status = self.channel.request('calendar-change-retained-status', **status_args)
+        self.assertNotEqual(replacement_status['retained_version'], saved['retained_version'])
+        for proof in (saved['retained_version'], '', 'z' * 64):
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('calendar-change-restore', **args, **window, retained_version=proof)
+        restored = self.channel.request('calendar-change-restore', **args, **window,
+                                       retained_version=replacement_status['retained_version'])
+        self.assertEqual(restored['status'], 'restored')
         status=self.channel.request('calendar-disconnect',**args)
         current=dict(args,generation=status['generation'])
         with self.assertRaises(CanvasControlFault):
@@ -1617,7 +1630,7 @@ class GoogleCalendarTests(unittest.TestCase):
             self.channel.request('calendar-change-delete-retained',**current,
                                  start='2030-03-11T06:00:00Z',end='2030-03-12T06:00:00Z')
         self.assertTrue(self.channel.request('calendar-change-delete-retained',**current,**window)['existed'])
-        self.assertEqual(len(self.calls),1)
+        self.assertEqual(len(self.calls),2)
         with database(broker.task_path) as db:
             self.assertIsNone(db.execute("SELECT value FROM meta WHERE key='calendar_retained_review'").fetchone())
 
