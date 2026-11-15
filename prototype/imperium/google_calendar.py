@@ -123,11 +123,14 @@ def primary_event_candidates(payload, start, end, *, busy_only=False):
             if title is not None and (type(title) is not str or not 1 <= len(title.encode('utf-8')) <= 256
                     or not title.strip() or any(unicodedata.category(ch).startswith('C') for ch in title)):
                 raise ValueError()
-            out.append(dict(event_id=row['id'], status=row.get('status', 'confirmed'), title=title, timing=timing,
-                            blocks_time=row.get('transparency', 'opaque') == 'opaque'))
+            candidate = dict(event_id=row['id'], status=row.get('status', 'confirmed'), title=title, timing=timing,
+                             blocks_time=row.get('transparency', 'opaque') == 'opaque')
+            out.append((begin.astimezone(timezone.utc), candidate))
         except (TypeError, ValueError, OverflowError):
             continue
-    return dict(calendar='primary', calendar_zone=zone, requested_event_types=list(_TYPES), candidates=out,
+    out.sort(key=lambda row: (row[0], row[1]['event_id']))
+    return dict(calendar='primary', calendar_zone=zone, requested_event_types=list(_TYPES),
+                candidates=[candidate for _, candidate in out],
                 omitted_count=len(rows)-len(out), page_complete=token is None,
                 usable_complete=token is None and len(rows)==len(out), covers_other_calendars=False)
 

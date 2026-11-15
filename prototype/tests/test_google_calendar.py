@@ -1153,6 +1153,48 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertTrue(result['page_complete'])
         self.assertFalse(result['usable_complete'])
 
+    def test_primary_refresh_orders_repeated_occurrences_by_absolute_start(self):
+        generation = self.consent()
+        start, end = '2030-11-03T05:00:00Z', '2030-11-03T10:00:00Z'
+        def occurrence(identity, timestamp, finish, **extra):
+            return dict(id=identity, start={'dateTime':timestamp}, end={'dateTime':finish}, **extra)
+
+        first = occurrence('series_first', '2030-11-03T01:15:00-05:00', '2030-11-03T01:45:00-05:00')
+        second = occurrence('series_second', '2030-11-03T01:15:00-06:00', '2030-11-03T01:45:00-06:00')
+        early = occurrence('same_minute', '2030-11-03T06:15:00.000001Z', '2030-11-03T06:45:00Z')
+        tie = occurrence('exact_tie', '2030-11-03T06:15:00Z', '2030-11-03T06:45:00Z')
+        whole_day = dict(id='all_day', start={'date':'2030-11-03'}, end={'date':'2030-11-04'})
+        self.payload = dict(kind='calendar#events', timeZone='America/Chicago',
+                            items=[second, early, whole_day, first, tie])
+        def read():
+            return self.channel.request('calendar-read-primary', generation=generation,
+                                        human_confirmed=True, start=start, end=end)
+
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('calendar-read-primary', generation=generation,
+                                 human_confirmed=False, start=start, end=end)
+        self.assertEqual(self.calls, [])
+        before = read()
+        self.assertTrue(before['usable_complete'])
+        self.assertEqual([row['event_id'] for row in before['candidates']],
+                         ['all_day', 'exact_tie', 'series_first', 'same_minute', 'series_second'])
+        with self.assertRaises(ValueError):
+            check_control_result(dict(before, candidates=before['candidates'][::-1]))
+
+        duplicate = dict(first)
+        canceled = dict(second, status='cancelled')
+        self.payload.update(items=[early, duplicate, first, canceled])
+        after = read()
+        self.assertEqual([row['event_id'] for row in after['candidates']], ['same_minute'])
+        self.assertEqual(after['omitted_count'], 3)
+        self.assertFalse(after['usable_complete'])
+        self.assertEqual(len(self.calls), 2)
+
+        self.channel.request('calendar-disconnect', generation=generation, human_confirmed=True)
+        with self.assertRaises(CanvasControlFault):
+            read()
+        self.assertEqual(len(self.calls), 2)
+
     def test_busy_review_keeps_exact_eligible_intervals_and_checks_receipt(self):
         def event(id, start, end, **fields):
             return dict(id=id, start={'dateTime':start}, end={'dateTime':end}, **fields)
