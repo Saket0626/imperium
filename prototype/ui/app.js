@@ -6334,12 +6334,24 @@ function offerCanvasAgendaBriefing(item, lookup, course, origin, ticket, bridge,
 }
 
 function showCanvasAssignmentChoices(result, course, origin, ticket, bridge, assignmentSearch, agenda) {
+  const civilDay = agenda && validCanvasAgendaWindow(agenda) ? new Intl.DateTimeFormat("en-CA", {
+    timeZone:agenda.zone, calendar:"gregory", numberingSystem:"latn", year:"numeric", month:"2-digit", day:"2-digit"
+  }) : null;
+  const withinAgenda = value => {
+    if (typeof value !== "string" || value.trim() !== value) return false;
+    const instant = calendarInstantMicros(value);
+    if (instant === null || !civilDay) return false;
+    const milliseconds = Number(instant / 1000n) - (instant % 1000n < 0n ? 1 : 0);
+    const parts = Object.fromEntries(civilDay.formatToParts(milliseconds).map(part => [part.type, part.value]));
+    const day = parts.year.padStart(4, "0") + "-" + parts.month + "-" + parts.day;
+    return agenda.start_day <= day && day < agenda.end_day;
+  };
   const validId = value => typeof value === "string" && /^[1-9][0-9]{0,18}$/.test(value);
   const matches = agenda ? result?.in_window : result?.matches;
   const unresolved = agenda ? result?.unresolved : [];
   const profile = agenda ? "canvas-discover-assignment-deadlines-v1" : "canvas-discover-assignments-v1";
   if (result?.profile !== profile || result.origin !== origin ||
-      (agenda && (Object.keys(agenda).some(key => agenda[key] !== result.deadline_window?.[key]) ||
+      (agenda && (!civilDay || Object.keys(agenda).some(key => agenda[key] !== result.deadline_window?.[key]) ||
         !Array.isArray(unresolved) || !Number.isInteger(result.outside_window_count) ||
         result.outside_window_count < 0)) ||
       result.course_id !== course || result.coverage_complete !== false ||
@@ -6350,8 +6362,7 @@ function showCanvasAssignmentChoices(result, course, origin, ticket, bridge, ass
       matches.some(row => !row || !validId(row.assignment_id) ||
         typeof row.title !== "string" || !row.title.trim() || row.title.length > 256) ||
       (agenda && (matches.length + unresolved.length + result.outside_window_count > 10 ||
-        matches.some(row => row.due_state !== "value" || typeof row.due_at !== "string" ||
-          !Number.isFinite(Date.parse(row.due_at)) || row.due_at.endsWith("-00:00")) ||
+        matches.some(row => row.due_state !== "value" || !withinAgenda(row.due_at)) ||
         unresolved.some(row => !row || !validId(row.assignment_id) || typeof row.title !== "string" ||
           !row.title.trim() || row.title.length > 256 ||
           !["missing","null","invalid","unknown-offset"].includes(row.due_state)))) ||

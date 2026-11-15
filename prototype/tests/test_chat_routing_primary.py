@@ -114,6 +114,58 @@ class RoutingBoundaryTests(unittest.TestCase):
                     {'boundary': 'current-page', 'calls': 3, 'second': True, 'busy': False, 'retired': True},
                 ])
 
+    def test_canvas_deadline_choices_require_the_selected_civil_window(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test";
+ for(const [mode,due,wanted] of [
+     ["spring-start","2030-03-10T06:00:00Z",true],
+     ["spring-last-microsecond","2030-03-11T04:59:59.999999Z",true],
+     ["spring-before","2030-03-10T05:59:59.999999Z",false],
+     ["spring-end","2030-03-11T05:00:00Z",false],
+     ["spring-offset","2030-03-10T00:05:00-06:00",true],
+     ["fall-first","2030-11-03T01:30:00-05:00",true],
+     ["fall-repeat","2030-11-03T01:30:00-06:00",true],
+     ["fall-end","2030-11-04T06:00:00Z",false],
+     ["impossible","2030-02-30T10:00:00Z",false],
+     ["epoch-before","1969-12-31T23:59:59.999999Z",false],
+     ["epoch-start","1970-01-01T00:00:00Z",true],
+     ["trailing-newline","2030-03-10T13:00:00Z\n",false],
+     ["unknown-offset","2030-03-10T06:00:00-00:00",false],
+ ]){
+   const fall=mode.startsWith("fall");
+   const agenda=mode.startsWith("epoch")?{start_day:"1970-01-01",end_day:"1970-01-02",zone:"UTC"}:
+     {start_day:fall?"2030-11-03":"2030-03-10",end_day:fall?"2030-11-04":"2030-03-11",zone:"America/Chicago"};
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+       matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+     return {profile:"canvas-discover-assignment-deadlines-v1",origin,course_id:"82",deadline_window:agenda,
+       coverage_complete:false,assignment_list_ticket:"a".repeat(32),
+       in_window:[{assignment_id:"6",title:"Deadline fixture canary",due_state:"value",due_at:due}],
+       unresolved:[],outside_window_count:0};
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Review Canvas deadlines in ACCT from "+agenda.start_day+" to "+agenda.end_day+" in "+agenda.zone+".");
+   await say("Choose Canvas course one.");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   rows.push({mode,wanted,agenda,calls,visible:chat.textContent.includes("Deadline fixture canary"),
+     briefing:walk(chat).some(n=>n._text==="Show this page beside my daily briefing"&&n.listeners.click),
+     refused:chat.textContent.includes("The assignment list was unavailable or canceled."),busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 13)
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertEqual(row['calls'], [dict(course_clue='ACCT'),dict(
+                    assignment_course_id='82',deadline_window=row['agenda'])])
+                self.assertEqual(row['visible'], row['wanted'])
+                self.assertEqual(row['briefing'], row['wanted'])
+                self.assertEqual(row['refused'], not row['wanted'])
+                self.assertFalse(row['busy'])
+
     def test_canvas_deadline_briefing_retires_on_access_or_setup_change(self):
         for source in ("setup", "canvas"):
             with self.subTest(source=source):
