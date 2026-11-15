@@ -377,6 +377,11 @@ or changed label cannot fall back to the Inbox. The app shows at most five
 headers, no bodies or attachments. Keep financial messages out of the label
 you choose; the app does not classify the mailbox for this feature.
 
+In chat, **Find in my Gmail label “Course work”: exam** keeps the term
+on the Mac through first-time inbox connection. After sign-in, explicitly
+review the label preview again. The term applies only to the returned headers
+from the requested label.
+
 The separate Google Calendar connection can read a chosen day in the Mac's
 time zone or the original next 24 hours. The native review shows the verified
 account, primary calendar and exact UTC window. With a current snapshot, select
@@ -413,6 +418,12 @@ before starting the service. School names include their exact domains, and the
 menu starts with no school selected. Continue without Canvas starts the other
 configured options. Selecting a school only chooses its publisher configuration.
 Connect Canvas in chat then opens that school's sign-in review.
+
+If a professor course lookup needs Canvas access, choose **Open Canvas
+setup** from its chat card. After connecting and returning to chat, select
+**Resume professor course lookup**. Review the fresh course read for the
+configured school. The subject and message remain available for the draft's
+separate review.
 
 To use another configured school, stop the service and start again. A choice
 cannot replace an active issuer. Existing Canvas sessions and pending source

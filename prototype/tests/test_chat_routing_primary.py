@@ -5651,7 +5651,8 @@ class RoutingBoundaryTests(unittest.TestCase):
        message:calls.length===1?"Could not open Google sign-in.":"Finish sign-in in your browser."};
    }}}},setup);
    const scope=purpose==="inbox"?"Course updates":"2030-03-10";
-   await p.run(helper+'("connect", null, null, () => true, '+JSON.stringify(scope)+')');
+   const continuation=purpose==="inbox"?{label:scope}:scope;
+   await p.run(helper+'("connect", null, null, () => true, '+JSON.stringify(continuation)+')');
    const walk=node=>[node,...node.children.flatMap(walk)];
    const transcript=p.get("chat-transcript");
    const retry=walk(transcript).find(node=>node.textContent===label && node.listeners.click);
@@ -6227,6 +6228,69 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["offered"], row["mode"] in ("required", "cleared"))
                 self.assertEqual(row["visible"], row["mode"] == "required")
                 self.assertFalse(any(call.get("connect") for call in row["calls"]))
+
+    def test_professor_resume_after_canvas_setup_requires_an_exact_fresh_choice(self):
+        rows = self.run_script(r"""
+ const rows=[],origin="https://school.example.test";
+ for(const mode of ["ready","changed","cleared","stopped","new-setup","new-command","composer","foreign"]){
+   const calls=[];
+   let lookups=0;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.connect)return {profile:"canvas-connection-message-v1",message:"Canvas connected."};
+     if(q.course_clue){
+       if(++lookups===1)return {status:"canvas-course-connection-required"};
+       return {profile:"canvas-discover-courses-v1",course_clue:q.course_clue,
+         origin:mode==="foreign"?"https://other.example.test":origin,
+         matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+     }
+     if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,
+       course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+       teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+   }}}},"canvas canvas-instructor-test");
+   p.get("account-setup").hidden=true;
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).find(n=>n._text===label&&n.listeners.click);
+   const click=id=>p.get(id).listeners.click();
+   const send=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const changed=()=>p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{}})");
+   await send("Email my ACCT professor with subject “Office hours” and message “Can we meet?”");
+   await button("Open Canvas setup").listeners.click();
+   await click("setup-canvas");
+   await changed();
+   await click("skip-account-setup");
+   const resume=button("Resume professor course lookup"),before=calls.slice();
+   if(mode==="changed")await changed();
+   if(mode==="cleared")await p.run("clearChat()");
+   if(mode==="stopped")await p.run("stopModel()");
+   if(mode==="new-setup"){await click("open-account-setup");await click("skip-account-setup");}
+   if(mode==="new-command")await send("Show chat commands.");
+   if(mode==="composer")p.get("chat-text").value="Keep my new draft";
+   if(resume){await resume.listeners.click();await resume.listeners.click();}
+   const after=calls.slice();
+   if(mode==="ready"){
+     await button("ACCT · Accounting")?.listeners.click();
+     await button("Draft to Instructor <teacher@example.test> · Section 3")?.listeners.click();
+   }
+   rows.push({mode,before,after,offered:!!resume,fields:walk(chat).map(n=>n.value),
+              text:chat.textContent,composer:p.get("chat-text").value,calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""", canvas_origin="https://school.example.test")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertTrue(row["offered"])
+                self.assertEqual(row["before"], [{"course_clue": "ACCT"}, {"connect": True}])
+                expected = 2 if row["mode"] in ("ready", "foreign") else 1
+                self.assertEqual(sum("course_clue" in q for q in row["after"]), expected)
+                self.assertFalse(any("message_body" in q for q in row["calls"]))
+                if row["mode"] == "ready":
+                    self.assertIn("Office hours", row["fields"])
+                    self.assertIn("Can we meet?", row["fields"])
+                if row["mode"] == "foreign":
+                    self.assertIn("did not match this window", row["text"])
+                if row["mode"] == "composer":
+                    self.assertEqual(row["composer"], "Keep my new draft")
 
     def test_first_launch_instructor_can_restart_after_setup_change(self):
         rows = self.run_script(r"""
@@ -8299,6 +8363,55 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertNotIn('Old sign-in', row['text'])
                 self.assertNotIn('Old account connected', row['text'])
 
+
+    def test_standalone_gmail_label_filter_survives_first_sign_in_and_stays_local(self):
+        rows = self.run_script(r"""
+ const rows=[],label="School / ACCT";
+ for(const mode of ["current","manual","different","cleared","direct"]){
+   const calls=[];
+   let previews=0;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     const status={profile:"inbox-connection-status-v1",message:"Synthetic inbox status"};
+     if(q.inbox_action==="connect")return {...status,phase:"awaiting-consent"};
+     if(q.inbox_action==="status")return {...status,phase:"connected"};
+     if(q.inbox_action==="read-label"){
+       if(++previews===1&&mode!=="direct")return {...status,phase:"disconnected"};
+       return {profile:"gmail-label-header-preview-v1",account_label:"reader@example.test",
+         label_name:mode==="different"?"Alternate":label,usable_complete:true,
+         rows:[{internal_date:"2030-03-10T10:00:00Z",from_header:"Synthetic sender",subject_header:"Exam review"}]};
+     }
+     return null;
+   }}}},"gmail gmail-inbox");
+   p.get("account-setup").hidden=true;
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).find(n=>n._text===label&&n.listeners.click);
+   const send=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await send("Find in my Gmail label “"+label+"”: Exam");
+   if(mode!=="direct"){
+     await button("Connect Gmail inbox").listeners.click();
+     if(mode==="manual")await send("Check Gmail inbox status");
+     else await p.run("window.onFocus()");
+   }
+   const before=calls.slice(),choice=button("Review Gmail label “"+label+"”");
+   if(mode==="cleared")await p.run("clearChat()");
+   await choice?.listeners.click();
+   await choice?.listeners.click();
+   rows.push({mode,before,calls,choice:!!choice,text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        read = {"inbox_action": "read-label", "requested_label": "School / ACCT"}
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertEqual(row["choice"], mode != "direct")
+                before = [read] if mode == "direct" else [read, {"inbox_action": "connect"}, {"inbox_action": "status"}]
+                self.assertEqual(row["before"], before)
+                after = [] if mode == "direct" else [{"cancel": True}] if mode == "cleared" else [read]
+                self.assertEqual(row["calls"], before + after)
+                self.assertEqual("Matching Gmail headers" in row["text"], mode in ("current", "manual", "direct"))
+                self.assertEqual("without applying this filter" in row["text"], mode == "different")
 
     def test_named_gmail_label_survives_setup_without_automatic_preview(self):
         result = self.run_script(r"""

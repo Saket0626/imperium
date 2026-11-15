@@ -2044,7 +2044,36 @@ function clearCombinedBriefing() {
   retireCombinedBriefingPrompt?.();
   retireCombinedBriefing?.();
 }
+let professorSetupReturn = null;
 let pendingWorkspacePreviewReturn = null;
+
+function retireProfessorSetupReturn() {
+  if (professorSetupReturn?.button) professorSetupReturn.button.disabled = true;
+  professorSetupReturn = null;
+}
+
+function offerProfessorSetupReturn(pending) {
+  const generation = accountSetupGeneration, connectionRevision = canvasConnectionRevision;
+  const card = addEntry("chat-note", "Canvas",
+    "Resume your professor request for " + pending.origin.slice(8) + " when ready.", "");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Resume professor course lookup";
+  const active = {...pending, button};
+  professorSetupReturn = active;
+  localSourceAction(button, async () => {
+    if (chatText.value) {
+      addNote("Finish or clear the current chat draft before resuming the professor request.");
+      chatText.focus?.();
+      return;
+    }
+    retireProfessorSetupReturn();
+    await pending.resume();
+  }, () => professorSetupReturn === active && pending.ticket === chatTicket &&
+    generation === accountSetupGeneration && connectionRevision === canvasConnectionRevision &&
+    pending.origin === selectedCanvasOrigin && accountSetup.hidden);
+  card.append(button);
+}
 let activeWorkspacePreviewResume = null;
 let workspaceCalendarPreviewRequest = 0;
 const workspacePreviewReviews = new Map();
@@ -2067,6 +2096,7 @@ function retireWorkspacePreviewResume(purpose = null) {
 }
 
 function showAccountSetup() {
+  retireProfessorSetupReturn();
   retireCalendarAvailabilityChoice();
   retireSavedCalendarReviews();
   pendingWorkspacePreviewReturn = null;
@@ -2680,6 +2710,7 @@ function clearSetupConnectorFeedback() {
 }
 
 function closeAccountSetup() {
+  retireProfessorSetupReturn();
   retireSavedCalendarReviews();
   pendingWorkspacePreviewReturn = null;
   clearCombinedBriefing();
@@ -2707,10 +2738,14 @@ function closeAccountSetup() {
 }
 
 function continueFromAccountSetup() {
+  const professor = professorSetupReturn;
+  const resumeProfessor = !accountSetup.hidden && professor?.generation === accountSetupGeneration &&
+    professor.ticket === chatTicket && professor.origin === selectedCanvasOrigin;
   const pending = pendingWorkspacePreviewReturn;
   const canResume = !accountSetup.hidden && pending?.setupGeneration === accountSetupGeneration && pending.current();
   closeAccountSetup();
   chatText.focus?.();
+  if (resumeProfessor) offerProfessorSetupReturn(professor);
   if (!canResume) return;
   const generation = accountSetupGeneration;
   const item = addEntry("chat-note", "Google Workspace",
@@ -3311,6 +3346,7 @@ async function startModel() {
 }
 
 async function stopModel() {
+  retireProfessorSetupReturn();
   cancelCanvasAssignment();
   clearBrowserSelectionView();
   clearASR(false);
@@ -3837,7 +3873,8 @@ function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, stat
   return preview;
 }
 
-async function gmailInboxFromChat(action, status = null, requestedLabel = null, isOpen = () => true, resumeLabel = null, resumeAction = null) {
+async function gmailInboxFromChat(action, status = null, requestedLabel = null, isOpen = () => true, continuation = {}) {
+  const {label:resumeLabel, action:resumeAction, filter} = continuation;
   const bridge = canvasAssignmentBridge();
   if (!bridge || !canSetUpGmailInbox || chatBusy || !isOpen()) return;
   retireGmailHeaderPreview();
@@ -3850,6 +3887,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
   const report = message => { if (status) status.textContent = message; else addNote(message); };
   const labelRead = action === "read-label";
   const reading = action === "read" || labelRead;
+  const nextReview = reading ? {label:requestedLabel, action, filter} : continuation;
   const viewIsOpen = () => isOpen() && setupGeneration === accountSetupGeneration;
   const viewCurrent = () => ticket === chatTicket && viewIsOpen();
   const scopedStatus = action === "status" && !status && (resumeLabel || resumeAction);
@@ -3893,8 +3931,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
             return;
           }
           connect.disabled = true;
-          return gmailInboxFromChat("connect", null, null, isOpen, labelRead ? requestedLabel : resumeLabel,
-            action === "read" || labelRead ? action : resumeAction);
+          return gmailInboxFromChat("connect", null, null, isOpen, nextReview);
         });
         entry.append(connect);
       }
@@ -3915,7 +3952,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
             return;
           }
           preview.disabled = true;
-          return gmailInboxFromChat(nextAction, null, resumeLabel, isOpen);
+          return gmailInboxFromChat(nextAction, null, resumeLabel, isOpen, {filter});
         });
         entry.append(preview);
       }
@@ -3925,12 +3962,17 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
         pendingGoogleReaderReturns.set("Gmail inbox", {ticket, status, isOpen: viewIsOpen, message: result.message,
           manualOnly: action === "status" && previousReturn?.manualOnly === true,
           refresh: (operation, feedback) => viewIsOpen() &&
-            gmailInboxFromChat(operation, feedback, null, isOpen,
-              labelRead ? requestedLabel : resumeLabel, reading ? action : resumeAction)});
+            gmailInboxFromChat(operation, feedback, null, isOpen, nextReview)});
       }
     } else if (action === "read" || labelRead) {
       const preview = showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, status);
-      if (preview) return preview;
+      if (preview) {
+        if (filter && currentGmailHeaderPreview() === preview) {
+          if (preview.label === requestedLabel) filterCurrentGmailHeaders(filter);
+          else addNote("A different label was approved. Its headers were shown without applying this filter.");
+        }
+        return preview;
+      }
       report("Gmail inbox request did not complete.");
     } else report("Gmail inbox request did not complete.");
   } catch {
@@ -7457,12 +7499,19 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
         reportSourceGap("Connect Canvas for this school before looking up courses.");
         return;
       }
-      const entry = addEntry("chat-note", "Canvas", "Connect Canvas for this school, then retry the professor request.", "");
+      const entry = addEntry("chat-note", "Canvas", selectedCanvasOrigin ?
+        "Connect Canvas for this school. You can resume the professor request after setup." :
+        "Connect Canvas for this school, then retry the professor request.", "");
       const setup = document.createElement("button");
       setup.type = "button";
       setup.textContent = "Open Canvas setup";
       localSourceAction(setup, () => {
+        retireProfessorLookup();
         const opened = showAccountSetup();
+        if (selectedCanvasOrigin) professorSetupReturn = {
+          ticket, generation:accountSetupGeneration, origin:selectedCanvasOrigin,
+          resume:() => findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, showRequest:false})
+        };
         document.querySelector("#setup-canvas").focus?.();
         return opened;
       }, () => current() && pendingProfessorLookup === lookup && accountSetup.hidden);
@@ -9285,6 +9334,7 @@ async function sendChat(event) {
     return;
   }
   retireCalendarAvailabilityChoice();
+  retireProfessorSetupReturn();
   const smsDraft = pendingSMSChatDraft;
   if (smsDraft) {
     if (await confirmCurrentSMSChatDraft(rawText, smsDraft)) await answerSMSChatDraft(rawText, smsDraft);
@@ -9988,11 +10038,7 @@ async function sendChat(event) {
       await checkWorkspacePurposeInChat("gmail-inbox", "Gmail inbox", true, null, null, {name:label, term});
       return;
     }
-    const preview=await gmailInboxFromChat("read-label",null,label);
-    if (preview && activeGmailHeaderPreview===preview && preview.ticket===chatTicket) {
-      if (preview.label===label) filterCurrentGmailHeaders(term);
-      else addNote("A different label was approved. Its headers were shown without applying this filter.");
-    }
+    await gmailInboxFromChat("read-label", null, label, undefined, {filter:term});
     return;
   }
   if (namedGmailLabel) {
@@ -11899,6 +11945,7 @@ function attachTextReply(entry, inbound, ticket, nativeReply = null, {initialBod
 }
 
 async function clearChat() {
+  retireProfessorSetupReturn();
   retireCalendarAvailabilityChoice();
   retireSavedCalendarReviews();
   retireWorkspacePreviewResume();
@@ -14005,6 +14052,7 @@ window.addEventListener("imperium-canvas-connection-changed", event => {
   retireCanvasBriefingReminders();
   if (event?.detail?.initial === true) return;
   canvasConnectionRevision++;
+  if (professorSetupReturn?.button) retireProfessorSetupReturn();
   retireCanvasAssignmentPlanning();
   assignmentProfessorDraft?.retire();
   assignmentProfessorDraft = null;
