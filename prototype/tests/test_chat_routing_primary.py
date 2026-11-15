@@ -1437,6 +1437,75 @@ class RoutingBoundaryTests(unittest.TestCase):
                            {"gmail_action": "disconnect"}], "", 1],
         ])
 
+    def test_typed_gmail_pending_cancel_has_a_dedicated_native_action(self):
+        result = self.run_script(r"""
+ const rows=[];
+ for (const setup of ["gmail","google-workspace workspace-gmail-send"]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     return {profile:"canvas-connection-message-v1",message:"Gmail sign-in status checked."};
+   }}}},setup);
+   await p.get("skip-account-setup").listeners.click();
+   const input=p.get("chat-text");
+   input.value="Cancel Gmail sign-in";
+   await p.get("chat-form").listeners.submit({preventDefault(){}});
+   rows.push(calls);
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(result, [[{'gmail_action':'cancel-sign-in'}], []])
+
+    def test_sender_setup_keeps_pending_cancel_distinct_from_disconnect(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   const action=request.gmail_action;
+   calls.push(action);
+   const profile="canvas-connection-message-v1";
+   if (action==="connect") return {profile,phase:"awaiting-consent",message:"Finish sign-in"};
+   if (calls.length===2) return {profile,message:"Review was canceled."};
+   return {profile,phase:"connected",message:"Gmail connected as student@example.test"};
+ }}}},"gmail");
+ const button=p.get("setup-gmail-disconnect");
+ await p.get("setup-gmail").listeners.click();
+ const pending=button.textContent;
+ await button.listeners.click();
+ const declined=button.textContent;
+ await button.listeners.click();
+ process.stdout.write(JSON.stringify({calls,pending,declined,connected:button.textContent}));
+""")
+        self.assertEqual(result, {'calls':['connect','cancel-sign-in','cancel-sign-in'],
+                                  'pending':'Cancel Gmail sign-in','declined':'Cancel Gmail sign-in',
+                                  'connected':'Disconnect Gmail'})
+
+    def test_sender_setup_ignores_pending_status_from_a_previous_visit(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const late=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+   calls.push(request.gmail_action);
+   const profile="canvas-connection-message-v1";
+   if (request.gmail_action==="connect") return late.promise;
+   if (request.gmail_action==="status") return {profile,phase:"exchanging",message:"Checking sign-in"};
+   return {profile,phase:"disconnected",message:"Gmail sign-in canceled."};
+ }}}},"gmail");
+ const button=p.get("setup-gmail-disconnect");
+ const old=p.get("setup-gmail").listeners.click();
+ await p.run("closeAccountSetup()");
+ await p.get("open-account-setup").listeners.click();
+ late.resolve({profile:"canvas-connection-message-v1",phase:"awaiting-consent",message:"Old sign-in"});
+ await old;
+ const reopened=button.textContent;
+ await p.get("setup-gmail-status").listeners.click();
+ const refreshed=button.textContent;
+ await button.listeners.click();
+ process.stdout.write(JSON.stringify({calls,reopened,refreshed,finished:button.textContent}));
+""")
+        self.assertEqual(result, {'calls':['connect','status','cancel-sign-in'],
+                                  'reopened':'Disconnect Gmail','refreshed':'Cancel Gmail sign-in',
+                                  'finished':'Disconnect Gmail'})
+
     def test_setup_reader_cancel_keeps_pending_intent_until_status_is_confirmed(self):
         result = self.run_script(r"""
  const rows=[];

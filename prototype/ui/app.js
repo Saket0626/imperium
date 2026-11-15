@@ -102,6 +102,7 @@ const setupCanvasInstructor = document.querySelector("#setup-canvas-instructor")
 const setupGmail = document.querySelector("#setup-gmail");
 const setupGmailStatus = document.querySelector("#setup-gmail-status");
 const setupGmailDisconnect = document.querySelector("#setup-gmail-disconnect");
+let gmailSetupPendingGeneration = null;
 const setupGmailSave = document.querySelector("#setup-gmail-save");
 const setupGmailSaved = document.querySelector("#setup-gmail-saved");
 const setupAccountStatus = document.querySelector("#setup-account-status");
@@ -2956,6 +2957,8 @@ function updateCompanionControls() {
   setupGmail.disabled = chatSend.disabled;
   setupGmailStatus.disabled = chatSend.disabled;
   setupGmailDisconnect.disabled = chatSend.disabled;
+  setupGmailDisconnect.textContent = gmailSetupPendingGeneration !== null &&
+    gmailSetupPendingGeneration === accountSetupGeneration ? "Cancel Gmail sign-in" : "Disconnect Gmail";
   setupGmailSave.disabled = setupGmailSaved.disabled = chatSend.disabled;
   setupCalendar.disabled = chatSend.disabled;
   setupBrowserText.disabled = chatSend.disabled;
@@ -3393,8 +3396,12 @@ function beginAccountSetup(gmailAction = null) {
   const feedback = gmailAction ? setupFeedback.gmail : setupFeedback.canvas;
   feedback.textContent = "";
   const generation = accountSetupGeneration;
-  return connectCanvasFromChat(bridge, gmailAction, message => {
-    if (!accountSetup.hidden && generation === accountSetupGeneration) feedback.textContent = message;
+  const action = gmailAction === "disconnect" && gmailSetupPendingGeneration === generation ?
+    "cancel-sign-in" : gmailAction;
+  return connectCanvasFromChat(bridge, action, (message, phase) => {
+    if (accountSetup.hidden || generation !== accountSetupGeneration) return;
+    feedback.textContent = message;
+    if (phase) gmailSetupPendingGeneration = ["awaiting-consent", "exchanging"].includes(phase) ? generation : null;
   });
 }
 
@@ -4865,8 +4872,12 @@ async function connectCanvasFromChat(bridge, gmailAction = null, show = addNote,
     const result = await bridge.postMessage(fields);
     if (!current()) return;
     if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string" &&
-        utf8Size(result.message) <= 256) await show(result.message);
-    else await show(gmailAction ? "Gmail account action did not complete." : "Canvas sign-in did not complete.");
+        utf8Size(result.message) <= 256) {
+      const phase = gmailAction && localPlanKeys(result, ["profile", "message", "phase"]) &&
+        ["unconfigured", "disconnected", "awaiting-consent", "exchanging", "connected", "expired",
+          "consent-declined", "browser-unavailable"].includes(result.phase) ? result.phase : null;
+      await show(result.message, phase);
+    } else await show(gmailAction ? "Gmail account action did not complete." : "Canvas sign-in did not complete.");
   } catch {
     if (current()) await show(gmailAction ? "Gmail account action was unavailable." : "Canvas sign-in was unavailable.");
   } finally {
@@ -9564,7 +9575,7 @@ async function sendChat(event) {
     return;
   }
   const gmailAction = {"connect gmail": "connect", "disconnect gmail": "disconnect",
-    "save gmail": "save", "saved gmail": "saved"}
+    "cancel gmail sign-in": "cancel-sign-in", "save gmail": "save", "saved gmail": "saved"}
     [text.trim().toLowerCase().replace(/[.!?]+$/, "")];
   const gmailLabelFilter=/^find in (?:my )?gmail label (?:"([^"]+)"|“([^”]+)”)\s*:\s*([\s\S]*)$/i.exec(text.trim());
   const namedGmailLabel=/^(?:preview|show) (?:my )?gmail label(?: named)?\s*:\s*([\s\S]*)$/i.exec(text.trim());
@@ -9761,6 +9772,8 @@ async function sendChat(event) {
     if (bridge && !canSetUpGmail && canSetUpWorkspace) {
       if (gmailAction === "connect" || gmailAction === "disconnect")
         showWorkspaceConnectionReview("gmail-send", "Gmail sending", gmailAction);
+      else if (gmailAction === "cancel-sign-in")
+        addNote("Open Google Workspace Setup to check or cancel its sign-in.");
       else addNote("Saving Gmail sign-ins is unavailable for this Workspace connection.");
     } else if (bridge) await connectCanvasFromChat(bridge, gmailAction);
     else addNote("Open the native VANCE window to manage Gmail.");

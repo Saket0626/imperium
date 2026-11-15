@@ -2538,10 +2538,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.canvasDiscoveryChoice=choice;
     [pending resolve:result];
 }
-- (void)settleGmailSenderStatus:(NSString *)message {
+- (void)settleGmailSenderPhase:(NSString *)phase message:(NSString *)message {
+    NSDictionary *result = @{@"profile":@"canvas-connection-message-v1", @"phase":phase, @"message":message};
     if ([self.gmailAction isEqual:@"status"]) {
-        [self settleIndependentAccountStatus:message result:@{@"profile":@"canvas-connection-message-v1",@"message":message}];
-    } else [self canvasSettled:message];
+        [self settleIndependentAccountStatus:message result:result];
+        return;
+    }
+    PageReply *pending = self.canvasConnectReply;
+    self.canvasConnectReply = nil;
+    [self canvasSettled:message];
+    [pending resolve:result];
 }
 - (void)sendCanvas:(NSString *)operation fields:(NSDictionary *)fields {
     BOOL school=[@[@"institutions",@"choose-institution"] containsObject:operation];
@@ -3089,7 +3095,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if ((keys(body, @[@"gmail_action"]) ||
          (originKey && keys(body, @[@"gmail_action",originKey]) &&
           [body[@"gmail_action"] isEqual:@"connect"])) &&
-        [@[@"connect", @"status", @"disconnect", @"save", @"saved", @"activity"] containsObject:body[@"gmail_action"]]) {
+        [@[@"connect", @"status", @"disconnect", @"cancel-sign-in", @"save", @"saved", @"activity"] containsObject:body[@"gmail_action"]]) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet) {replyHandler(nil,@"Gmail connection unavailable");return;}
         PageReply *pending = [PageReply new];
@@ -4531,26 +4537,29 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
 - (void)receiveGmailStatus:(NSDictionary *)result {
     NSString *phase = result[@"phase"];
     if ([phase isEqual:@"unconfigured"]) {
-        [self settleGmailSenderStatus:@"Gmail sign-in has not been configured for this release."];return;
+        [self settleGmailSenderPhase:phase message:@"Gmail sign-in has not been configured for this release."];return;
     }
     BOOL canConnect = [@[@"disconnected", @"consent-declined"] containsObject:phase];
-    if ([self.gmailAction isEqual:@"status"] || ([self.gmailAction isEqual:@"connect"] && !canConnect)) {
+    BOOL signInPending = [@[@"awaiting-consent", @"exchanging"] containsObject:phase];
+    BOOL cancelSignIn = [self.gmailAction isEqual:@"cancel-sign-in"];
+    if ([self.gmailAction isEqual:@"status"] || ([self.gmailAction isEqual:@"connect"] && !canConnect) ||
+        (cancelSignIn && !signInPending)) {
         NSString *email = result[@"email"] == NSNull.null ? @"" : result[@"email"];
         BOOL savedPossible = NO;
 #ifdef CANVAS_SIGNED_STORAGE
         savedPossible = self.canvasStorageOwner && self.canvasStorageChannel;
 #endif
-        if ([phase isEqual:@"expired"]) [self settleGmailSenderStatus:savedPossible ?
+        if ([phase isEqual:@"expired"]) [self settleGmailSenderPhase:phase message:savedPossible ?
             @"Gmail connection expired. If it was saved, use Saved Gmail sign-ins to resume it. Otherwise disconnect locally and sign in again." :
             @"Gmail connection expired. Disconnect locally before signing in again."];
-        else if ([phase isEqual:@"connected"]) [self settleGmailSenderStatus:[@"Gmail connected as " stringByAppendingString:email]];
-        else if ([phase isEqual:@"disconnected"]) [self settleGmailSenderStatus:@"Gmail is disconnected."];
+        else if ([phase isEqual:@"connected"]) [self settleGmailSenderPhase:phase message:[@"Gmail connected as " stringByAppendingString:email]];
+        else if ([phase isEqual:@"disconnected"]) [self settleGmailSenderPhase:phase message:@"Gmail is disconnected."];
         else if ([phase isEqual:@"consent-declined"])
-            [self settleGmailSenderStatus:@"Google sign-in was declined. Choose Connect Gmail to try again."];
-        else [self settleGmailSenderStatus:@"Finish Gmail sign-in in your browser, then ask for Gmail status."];
+            [self settleGmailSenderPhase:phase message:@"Google sign-in was declined. Choose Connect Gmail to try again."];
+        else [self settleGmailSenderPhase:phase message:@"Finish Gmail sign-in in your browser, then ask for Gmail status."];
         return;
     }
-    BOOL disconnect = [self.gmailAction isEqual:@"disconnect"];
+    BOOL disconnect = [self.gmailAction isEqual:@"disconnect"] || cancelSignIn;
     if (!self.window || self.window.attachedSheet) {
         [self canvasSettled:@"Gmail connection review is unavailable."];return;
     }
@@ -4559,7 +4568,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     NSNumber *reviewedOwner = self.canvasOwner;
     NSAlert *alert = [NSAlert new];
-    BOOL pendingConsent = disconnect && [@[@"awaiting-consent", @"exchanging"] containsObject:phase];
+    BOOL pendingConsent = disconnect && signInPending;
     if (pendingConsent) {
         alert.messageText = @"Cancel Gmail sign-in?";
         alert.informativeText = @"VANCE will close the pending sign-in request.";
@@ -5805,12 +5814,12 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 [self sendCanvas:@"gmail-cancel-sign-in" fields:@{@"generation":result[@"generation"], @"human_confirmed":@YES}];
                 return;
             }
-            [self canvasSettled:@"Finish Gmail sign-in in your browser, then ask for Gmail status."];
+            [self settleGmailSenderPhase:@"awaiting-consent" message:@"Finish Gmail sign-in in your browser, then ask for Gmail status."];
         } else if ([self.gmailAction isEqual:@"browser-open-failed"]) {
-            [self canvasSettled:@"Could not open Google sign-in. Choose Connect Gmail to try again."];
+            [self settleGmailSenderPhase:@"browser-unavailable" message:@"Could not open Google sign-in. Choose Connect Gmail to try again."];
         } else if ([op isEqual:@"gmail-cancel-sign-in"]) {
-            [self canvasSettled:@"Gmail sign-in canceled."];
-        } else [self canvasSettled:@"Gmail disconnected locally."];
+            [self settleGmailSenderPhase:@"disconnected" message:@"Gmail sign-in canceled."];
+        } else [self settleGmailSenderPhase:@"disconnected" message:@"Gmail disconnected locally."];
         return;
     }
     if([op isEqual:@"tutor-cancel"]){[self canvasSettled:@"Canvas read canceled."];return;}

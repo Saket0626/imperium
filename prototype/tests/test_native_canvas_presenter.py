@@ -352,7 +352,9 @@ int main(int argc,const char **argv){@autoreleasepool{
         [p cancelCanvasPage];
         [p receiveCanvas:v[@"cancelInboxBegin"]];
         return cleared && !p.openedGoogle && p.sent == 1 &&
-            [p.lastOperation isEqual:@"inbox-disconnect"] ? 0 : 1;
+            [p.lastOperation isEqual:@"inbox-cancel-sign-in"] &&
+            [p.lastFields isEqual:@{@"generation":v[@"cancelInboxBegin"][@"result"][@"generation"],
+                                    @"human_confirmed":@YES}] ? 0 : 1;
     }
     if (v[@"inboxControl"])
         return canvasResult(v[@"inboxControl"], @"inbox-begin", nil) ? 0 : 1;
