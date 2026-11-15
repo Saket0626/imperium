@@ -6748,8 +6748,11 @@ function copyProfessorWording(subject,body,{partial=false}={}) {
 }
 
 function retireSetAsideProfessorWording() {
-  setAsideProfessorWording?.card.remove();
+  if (!setAsideProfessorWording) return;
+  setAsideProfessorWording.resume.disabled = true;
+  setAsideProfessorWording.card.remove();
   setAsideProfessorWording=null;
+  if (pendingReviewPanel.open) renderPendingChatReviewPanel();
 }
 
 function offerSetAsideProfessorWording(wording,smsOrigin=null) {
@@ -6763,7 +6766,7 @@ function offerSetAsideProfessorWording(wording,smsOrigin=null) {
   resume.type=discard.type="button";
   resume.textContent=reviewOnly ? "Review kept professor wording" : "Resume set-aside professor wording";
   discard.textContent="Discard set-aside professor wording";
-  const slot={card,run,smsOrigin};
+  const slot={card,run,resume,smsOrigin};
   setAsideProfessorWording=slot;
   async function run(action) {
     if (setAsideProfessorWording!==slot) return;
@@ -6820,6 +6823,7 @@ function offerSetAsideProfessorWording(wording,smsOrigin=null) {
   localSourceAction(resume,()=>run("resume"),()=>setAsideProfessorWording===slot);
   localSourceAction(discard,()=>run("discard"),()=>setAsideProfessorWording===slot);
   card.append(resume,discard);
+  if (pendingReviewPanel.open) renderPendingChatReviewPanel();
 }
 
 function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,outcomeOnly=false,outcomeRecipient=null,partial=false,gmailSetupBridge=null,workspaceSetup=false,smsOrigin=null}={}) {
@@ -13545,6 +13549,9 @@ function pendingChatReviewSteps() {
       "Review the current professor draft.", draft.reviewButton,
       draft.outcomeOnly ? "Go to professor outcome review" : "Go to professor draft review");
   }
+  const wording = setAsideProfessorWording;
+  if (wording && !wording.smsOrigin && !wording.resume.disabled && accountSetup.hidden)
+    add("Find the professor wording you kept in this chat.", wording.resume, "Go to kept professor wording");
   const recovery = pendingProfessorRecovery;
   if (!draft && !recovery?.smsOrigin && recovery?.current() && !recovery.reuse.disabled && accountSetup.hidden)
     add(recovery.outcomeOnly ? "Reselect the original recipient to check the recorded Gmail outcome." :

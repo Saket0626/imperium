@@ -1468,6 +1468,65 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["calls"], [{"cancel": True}] if row["mode"] == "cleared" else [])
                 self.assertEqual(row["local"], [{"cmd": "browser-read-status"}] * 2)
 
+    def test_pending_reviews_jumps_to_current_kept_wording_without_reviewing_it(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test";
+ El.prototype.isConnected=true;
+ for(const mode of ["review","configured","discard","replace","cleared","setup"]){
+   const configured=mode==="configured", native=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+       coverage_complete:false,matches:[]};
+     return null;
+   }}}},configured?"canvas browser-test":"gmail browser-test");
+   const doc=p.run("document");
+   El.prototype.focus=function(){doc.activeElement=this;};
+   await p.get("skip-account-setup").listeners.click();
+   p.handlers["browser-read-status"]=()=>({status:"browser-read-consent",scope:"selected-browser-text",
+     authority:"local-consent-only",phase:"expired",origin,generation:7,remaining_seconds:0});
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=(root,label)=>walk(root).findLast(n=>n._text===label&&n.listeners.click&&!n.disabled);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Email my ACCT professor with subject “Private synthetic subject” and message “Private synthetic body”");
+   await button(chat,"Review selected browser text instead").listeners.click();
+   const panel=p.get("chat-pending-reviews"),list=p.get("chat-pending-review-list");
+   panel.open=true;p.run("renderPendingChatReviewPanel()");
+   const label="Go to kept professor wording";
+   const jump=button(list,label), kept=button(chat,configured?"Resume set-aside professor wording":"Review kept professor wording");
+   const privateInPanel=list.textContent.includes("Private synthetic");
+   if(mode==="discard")await button(chat,"Discard set-aside professor wording").listeners.click();
+   if(mode==="replace"){
+     await say("Email my ACCT professor with subject “Next subject” and message “Next wording”");
+     await button(chat,"Review selected browser text instead").listeners.click();
+     await button(chat,"Keep the new wording instead").listeners.click();
+   }
+   if(mode==="cleared")await p.run("clearChat()");
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   const before={native:native.length,requests:p.calls.length,transcript:chat.textContent,composer:p.get("chat-text").value};
+   const current=button(list,label);
+   if(mode==="replace"){
+     jump?.listeners.click();
+     if(doc.activeElement===kept)throw Error("Old jump focused discarded wording");
+     current?.listeners.click();
+   }else jump?.listeners.click();
+   const after={native:native.length,requests:p.calls.length,transcript:chat.textContent,composer:p.get("chat-text").value};
+   const target=button(chat,configured?"Resume set-aside professor wording":"Review kept professor wording");
+   rows.push({mode,offered:!!jump,remaining:!!current,focused:!!target&&target===doc.activeElement,
+     privateInPanel,before,after,result:chat.textContent.includes("Kept professor wording Private synthetic body")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                still_kept = row["mode"] in ("review", "configured", "replace")
+                self.assertTrue(row["offered"])
+                self.assertEqual(row["remaining"], still_kept)
+                self.assertEqual(row["focused"], still_kept)
+                self.assertEqual(row["before"], row["after"])
+                self.assertFalse(row["privateInPanel"])
+                self.assertFalse(row["result"])
+
     def test_professor_browser_fallback_can_resume_only_authored_wording(self):
         rows = self.run_script(r"""
  const rows=[], origin="https://class.example.test";
