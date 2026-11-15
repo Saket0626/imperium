@@ -2937,6 +2937,56 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result, {"calls": ["status", "status", "status"],
                                   "initiallyAvailable": True, "blocked": True, "restored": True})
 
+    def test_workspace_setup_dated_preview_is_scoped_to_current_approved_account_and_day(self):
+        rows = self.run_script(r"""
+ const out=[], day="2030-03-10", zone="America/Chicago", account="reader@example.test";
+ for(const mode of ["exact","before-status","inbox-only","no-grant","invalid-date","invalid-native","canceled","wrong-day","late-date","late-account","late-setup"]){
+   const calls=[], entered=deferred(), release=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage:async q=>{
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email:account,generation:9,
+       requested_purposes:mode==="no-grant"?["gmail-inbox","calendar-read"]:mode==="inbox-only"?["gmail-inbox"]:["calendar-read"],
+       granted_purposes:["inbox-only","no-grant"].includes(mode)?["gmail-inbox"]:["calendar-read"]};
+     if(mode.startsWith("late-")){entered.resolve();await release.promise;}
+     if(mode==="invalid-native")return {phase:"invalid-day"};
+     if(mode==="canceled")return {phase:"preview-canceled"};
+     if(mode==="late-account")return {phase:"account-changed"};
+     return {profile:"workspace-calendar-preview-v1",account_label:account,usable_complete:true,
+       requested_day:mode==="wrong-day"?"2030-03-11":day,day_zone:zone,
+       rows:[{title:"Reviewed date event",timing:{kind:"instant",start:day+"T15:00:00Z",end:day+"T16:00:00Z"}}]};
+   }}}},mode==="inbox-only"?"google-workspace workspace-gmail-inbox":
+     mode==="no-grant"?"google-workspace workspace-gmail-inbox workspace-calendar-read":"google-workspace workspace-calendar-read");
+   const date=p.get("setup-workspace-calendar-day"), button=p.get("setup-workspace-read-calendar-day");
+   date.value=mode==="invalid-date"?"2030-02-30":day;
+   if(mode!=="before-status")await p.get("setup-workspace-status").listeners.click();
+   const pending=button.listeners.click?.();
+   if(mode.startsWith("late-") && calls.some(q=>q.workspace_action==="read-calendar-day")){
+     await entered.promise;
+     if(mode==="late-setup")await p.get("skip-account-setup").listeners.click();
+     else date.value="2030-03-11";
+     release.resolve();
+   }
+   await pending;
+   out.push({mode,calls,hidden:p.get("setup-workspace-dated-calendar").hidden,
+     disabled:button.disabled, feedback:p.get("setup-workspace-feedback").textContent});
+ }
+ process.stdout.write(JSON.stringify(out));
+""")
+        self.assertEqual(len(rows), 11)
+        for row in rows:
+            mode = row["mode"]
+            with self.subTest(mode=mode):
+                self.assertEqual(row["hidden"], mode == "inbox-only")
+                checks = [] if mode == "before-status" else [{"workspace_action": "status"}]
+                expected = {"workspace_action": "read-calendar-day", "workspace_account": "reader@example.test",
+                            "workspace_generation": 9, "day": "2030-03-10"}
+                reads = [] if mode in ("before-status", "inbox-only", "no-grant", "invalid-date") else [expected]
+                self.assertEqual(row["calls"], checks + reads, row)
+                self.assertEqual("Reviewed date event" in row["feedback"], mode == "exact")
+                self.assertEqual("account or connection changed" in row["feedback"], mode == "late-account")
+                if mode in ("late-account", "wrong-day"):
+                    self.assertTrue(row["disabled"])
+
     def test_workspace_setup_reports_partial_grants(self):
         result = self.run_script(r"""
  const calls=[];

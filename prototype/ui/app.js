@@ -1501,14 +1501,18 @@ let refreshWorkspaceOnFocus = null;
 let refreshWorkspaceOnOpen = null;
 let refreshWorkspaceControls = null;
 if (canSetUpWorkspace) {
-  const actions = ["status", "connect", "disconnect", "preview-inbox", "read-calendar"];
+  const actions = ["status", "connect", "disconnect", "preview-inbox", "read-calendar", "read-calendar-day"];
   const buttons = actions.map(action => document.querySelector("#setup-workspace-" + action));
+  const dayInput = document.querySelector("#setup-workspace-calendar-day");
+  const dayButton = buttons[actions.indexOf("read-calendar-day")];
+  document.querySelector("#setup-workspace-dated-calendar").hidden = !configuredWorkspacePurposes.has("calendar-read");
   const feedback = document.querySelector("#setup-workspace-feedback");
   const labels = new Map([["gmail-inbox", "Gmail inbox previews"], ["gmail-send", "Gmail sending"],
     ["calendar-read", "Calendar reading"]]);
   let awaitingReturn = false;
   let reviewedGrants = null;
-  const readPurposes = new Map([["preview-inbox", "gmail-inbox"], ["read-calendar", "calendar-read"]]);
+  const readPurposes = new Map([["preview-inbox", "gmail-inbox"], ["read-calendar", "calendar-read"],
+    ["read-calendar-day", "calendar-read"]]);
   let workspaceBusy = false;
   let pendingSetupRefresh = null;
   for (const id of ["#workspace-calendar-retained-status","#workspace-calendar-delete-saved"])
@@ -1524,6 +1528,7 @@ if (canSetUpWorkspace) {
         Boolean(actions[index] === "connect" && grants?.length) ||
         Boolean(purpose && !grants?.includes(purpose));
     });
+    dayInput.disabled = dayButton.disabled;
   }
   refreshWorkspaceControls = refreshWorkspaceButtons;
   refreshWorkspaceOnOpen = () => {
@@ -1540,9 +1545,17 @@ if (canSetUpWorkspace) {
     const button = buttons[index];
     if (button.hidden || button.disabled || accountSetup.hidden) return;
     const generation = accountSetupGeneration;
-    const purpose = readPurposes.get(actions[index]);
+    const action = actions[index];
+    const purpose = readPurposes.get(action);
+    const dated = action === "read-calendar-day";
+    const day = dated ? dayInput.value : null;
+    if (dated && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || resolveGoogleCalendarDay(day) !== day)) {
+      feedback.textContent = "Choose a valid date first. Nothing was read.";
+      return;
+    }
     const reviewedAccount = purpose ? reviewedGrants?.email : null;
-    const current = () => generation === accountSetupGeneration && !accountSetup.hidden;
+    const setupCurrent = () => generation === accountSetupGeneration && !accountSetup.hidden;
+    const current = () => setupCurrent() && (!dated || dayInput.value === day);
     if (!purpose) reviewedGrants = {generation, purposes: []};
     workspaceBusy = true;
     refreshWorkspaceButtons();
@@ -1557,29 +1570,34 @@ if (canSetUpWorkspace) {
         request.workspace_account = reviewedAccount;
         request.workspace_generation = reviewedGrants.connectionGeneration;
       }
+      if (dated) request.day = day;
       const result = await canvasAssignmentBridge().postMessage(request);
       const consentPending = !purpose && ["awaiting-consent", "exchanging"].includes(result?.phase);
       if (consentPending) awaitingReturn = true;
+      if (setupCurrent() && purpose && (result?.phase === "account-changed" ||
+          (typeof result?.account_label === "string" && result.account_label !== reviewedAccount))) {
+        reviewedGrants = null;
+        feedback.textContent = "The Google Workspace account or connection changed. Check Google Workspace connection before opening a preview.";
+        return;
+      }
       if (!current()) return;
       if (consentPending) {
         feedback.textContent = result.phase === "exchanging" ? "Verifying your Google authorization…" :
           "Finish Google sign-in and authorization in your browser.";
         return;
       }
-      if (purpose && (result?.phase === "account-changed" ||
-          (typeof result?.account_label === "string" && result.account_label !== reviewedAccount))) {
-        reviewedGrants = null;
-        feedback.textContent = "The Google Workspace account or connection changed. Check Google Workspace connection before opening a preview.";
-      } else if (purpose && result?.phase === "preview-unavailable") {
+      if (purpose && result?.phase === "preview-unavailable") {
         reviewedGrants = null;
         feedback.textContent = "The Google Workspace preview is unavailable. Check Google Workspace connection before trying again.";
+      } else if (dated && result?.phase === "invalid-day") {
+        feedback.textContent = "Choose a Calendar date from today through the next six days on this Mac.";
       } else if (purpose && result?.phase === "preview-canceled") {
-        feedback.textContent = actions[index] === "read-calendar" ? "Calendar review canceled." : "Gmail preview canceled.";
+        feedback.textContent = purpose === "calendar-read" ? "Calendar review canceled." : "Gmail preview canceled.";
       } else if (result?.profile === "canvas-connection-message-v1" && typeof result.message === "string") {
         feedback.textContent = returnedFromConsent ? statusUnavailable : result.message;
       } else if (actions[index] === "preview-inbox" && renderWorkspaceInboxPreview(feedback, result, reviewedAccount)) {
         return;
-      } else if (actions[index] === "read-calendar" && renderWorkspaceCalendarPreview(feedback, result, reviewedAccount)) {
+      } else if (purpose === "calendar-read" && renderWorkspaceCalendarPreview(feedback, result, reviewedAccount, day)) {
         return;
       } else if (purpose) {
         reviewedGrants = null;
