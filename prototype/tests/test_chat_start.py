@@ -582,7 +582,7 @@ class ChatStartupTests(unittest.TestCase):
    if(request.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:request.course_clue,
      coverage_complete:false,matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
    if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",
-     resource_sha256:"a".repeat(64),contacts:[],syllabus_unavailable:true,
+     resource_sha256:"a".repeat(64),contacts:[],omitted_contacts:0,syllabus_unavailable:true,
      teachers:[{name:"Synthetic instructor",address:null,section_id:"3"}],student_sections:["3"]};
    throw Error("Unexpected native operation");
  }}}},"canvas");
@@ -616,7 +616,7 @@ class ChatStartupTests(unittest.TestCase):
    if(request.course_clue)return {profile:"canvas-discover-courses-v1",origin,
      course_clue:"ACCT",coverage_complete:false,matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
    if(request.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,
-     course_id:"82",contacts:[],syllabus_unavailable:true,resource_sha256:"a".repeat(64),draft_ticket:"b".repeat(32),
+     course_id:"82",contacts:[],omitted_contacts:0,syllabus_unavailable:true,resource_sha256:"a".repeat(64),draft_ticket:"b".repeat(32),
      teachers:[{name:"Instructor Lee",address:"first@example.test",section_id:"3"},
                {name:"Instructor Lee",address:"second@example.test",section_id:"3"}],student_sections:["3"]};
    throw Error("Unexpected native operation");

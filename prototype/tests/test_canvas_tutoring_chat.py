@@ -620,7 +620,7 @@ class CanvasTutoringChatTests(unittest.TestCase):
       evidence_ids:mode==="no-answer"?[]:["u0"],limit_ids:[]}}:{})};
    if(fields.assignment_professor_ticket && ["setup-during","canvas-during"].includes(mode))return held.promise;
    if(fields.assignment_professor_ticket)return {profile:"canvas-discover-syllabus-v1",origin,
-     course_id:mode==="foreign"?"83":"82",contacts:[],draft_ticket:draft,
+     course_id:mode==="foreign"?"83":"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:draft,
      teachers:[{name:"Instructor",section_id:"3",address:"teacher@example.test"}],student_sections:["3"]};
    if(fields.draft_ticket)return {profile:"canvas-local-professor-draft-v1",to:"teacher@example.test",
      course_id:"82",subject:fields.message_subject,body:fields.message_body};
@@ -697,7 +697,7 @@ class CanvasTutoringChatTests(unittest.TestCase):
         driver=_DRIVER.split('(async()=>{')[0]+r"""
 (async()=>{
  const out={};
- for(const mode of ["refresh","refresh-same","refresh-section","refresh-canceled","refresh-foreign","discard","alternate","typed-course-cancel","cancel-before-roster","retry","retire-on-account","typed-choice","typed-choice-stale","typed-review-edited","typed-review-declined","typed-alternate","signoff","signoff-forgotten","signoff-chat","signoff-forgotten-whitespace","signoff-correction"]){
+ for(const mode of ["refresh","refresh-same","refresh-section","refresh-canceled","refresh-foreign","refresh-invalid","discard","alternate","typed-course-cancel","cancel-before-roster","retry","retire-on-account","typed-choice","typed-choice-stale","typed-review-edited","typed-review-declined","typed-alternate","signoff","signoff-forgotten","signoff-chat","signoff-forgotten-whitespace","signoff-correction"]){
   const calls=[],origin="https://school.example.test", ticket="a".repeat(32);
   const roster=[{name:"First",address:"first@example.test",section_id:"1"},{name:"Second",address:"second@example.test",section_id:"2"}];
   if(mode==="typed-alternate"){
@@ -716,7 +716,8 @@ class CanvasTutoringChatTests(unittest.TestCase):
       if(mode==="refresh-canceled")return null;
       if(mode==="refresh-section")roster[0]={...roster[0],section_id:"2"};
       else if(mode!=="refresh-same")roster[0]={name:"Replacement",address:"new@example.test",section_id:"2"};
-      return {profile:"canvas-discover-syllabus-v1",origin,course_id:mode==="refresh-foreign"?"99":"82",contacts,
+      return {profile:"canvas-discover-syllabus-v1",origin,course_id:mode==="refresh-foreign"?"99":"82",
+        contacts:mode==="refresh-invalid"?[{address:"new@example.test",line:1,excerpt:"Malformed refresh evidence"}]:contacts,
         teachers:roster,student_sections:["2"],draft_ticket:"c".repeat(32),resource_sha256:"b".repeat(64)};
     }
     if(r.message_subject && mode==="typed-review-declined")return null;
@@ -782,7 +783,7 @@ class CanvasTutoringChatTests(unittest.TestCase):
       await send("Professor draft subject: Fresh subject");
       await send("Review my professor draft");
     }
-    if(mode==="refresh-canceled"||mode==="refresh-foreign"){
+    if(mode==="refresh-canceled"||mode==="refresh-foreign"||mode==="refresh-invalid"){
       await send("Recover unsent professor wording");
     }
     out[mode]={calls,before,text:transcript.textContent,retired:old.disabled,wording:body.value};
@@ -873,13 +874,15 @@ class CanvasTutoringChatTests(unittest.TestCase):
         for mode in ('refresh','refresh-section'):
             self.assertIn('previous instructor record did not appear',out[mode]['text'])
             self.assertIn('Canvas results may be incomplete',out[mode]['text'])
-        for mode in ('refresh-canceled','refresh-foreign'):
+        for mode in ('refresh-canceled','refresh-foreign','refresh-invalid'):
             self.assertEqual(out[mode]['calls'],refresh)
             self.assertTrue(out[mode]['retired'])
             self.assertEqual(out[mode]['wording'],'Edited before refresh.')
             self.assertIn('A fresh Canvas recipient was unavailable',out[mode]['text'])
             self.assertIn('Which course?',out[mode]['text'])
             self.assertNotIn('Finish or cancel the current professor draft',out[mode]['text'])
+        self.assertNotIn('Malformed refresh evidence',out['refresh-invalid']['text'])
+        self.assertNotIn('Draft to Replacement',out['refresh-invalid']['text'])
         for mode in ('typed-review-edited','typed-review-declined'):
             self.assertEqual(out[mode]['calls'],discover+[
                 dict(draft_ticket='a'*32,teacher_index=0,message_subject='Attendance',

@@ -5549,8 +5549,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
               if (!confirmed || !currentRefresh()) return;
             }
             missingScope = refreshed?.status === "canvas-instructor-scope-missing";
-            if (refreshed?.profile==="canvas-discover-syllabus-v1" && refreshed.origin===syllabus.origin &&
-                refreshed.course_id===syllabus.course_id && Array.isArray(refreshed.contacts) &&
+            if (validProfessorSyllabus(refreshed, syllabus.origin, syllabus.course_id) &&
                 /^[a-f0-9]{32}$/.test(refreshed.draft_ticket || "") && refreshed.draft_ticket!==syllabus.draft_ticket &&
                 Array.isArray(refreshed.teachers) && refreshed.teachers.some(row=>typeof row?.address==="string" && row.address)) {
               const previousAppears=refreshed.teachers.some(row=>row?.address===teacher.address &&
@@ -6021,6 +6020,42 @@ function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,
       : "You can also submit ‘Prepare kept professor wording for Gmail review’. You’ll choose the recipient again and review the exact email before sending.";
     item.append(prepare,gmailHint);
   }
+}
+
+function validProfessorSyllabus(syllabus, origin, course) {
+  const opaque = (value, length) => typeof value === "string" && value.length === length && !/[^a-f0-9]/.test(value);
+  const identifier = value => typeof value === "string" && value.length <= 19 && /^[1-9]/.test(value) && !/[^0-9]/.test(value);
+  const address = value => typeof value === "string" && value.length <= 254 &&
+    !/[^!-~]/.test(value) && /^[^@]+@[^@]+\.[^@]+$/.test(value);
+  const boundedText = (value, limit) => {
+    if (typeof value !== "string") return false;
+    const bytes = utf8Size(value);
+    return bytes !== null && bytes <= limit;
+  };
+  if (syllabus?.profile !== "canvas-discover-syllabus-v1" || syllabus.origin !== origin ||
+      syllabus.course_id !== course || !opaque(syllabus.resource_sha256, 64) ||
+      (syllabus.omitted_contacts !== undefined &&
+        (!Number.isSafeInteger(syllabus.omitted_contacts) || syllabus.omitted_contacts < 0)) ||
+      !Array.isArray(syllabus.contacts) || syllabus.contacts.length > 16 ||
+      syllabus.contacts.some(row => !localPlanKeys(row, ["address", "line", "excerpt"]) ||
+        !address(row.address) || !Number.isInteger(row.line) || row.line < 1 || row.line > 16384 ||
+        (row.excerpt !== null && (!boundedText(row.excerpt, 256) || !row.excerpt.includes(row.address))))) return false;
+  if (syllabus.teachers !== undefined || syllabus.student_sections !== undefined) {
+    if (!Array.isArray(syllabus.teachers) || syllabus.teachers.length > 16 ||
+        !Array.isArray(syllabus.student_sections) || syllabus.student_sections.length > 128 ||
+        !syllabus.student_sections.every(identifier) ||
+        syllabus.teachers.some(row => !localPlanKeys(row, ["name", "section_id", "address"]) ||
+          !boundedText(row.name, 256) || !(row.section_id === null || identifier(row.section_id)) ||
+          !(row.address === null || address(row.address)))) return false;
+  }
+  if (syllabus.syllabus_unavailable !== undefined &&
+      (syllabus.syllabus_unavailable !== true || syllabus.contacts.length || syllabus.omitted_contacts !== 0)) return false;
+  if (syllabus.file_references !== undefined &&
+      (!Array.isArray(syllabus.file_references) || syllabus.file_references.length > 8 ||
+        !syllabus.file_references.every(identifier) ||
+        new Set(syllabus.file_references).size !== syllabus.file_references.length)) return false;
+  return (syllabus.draft_ticket === undefined || opaque(syllabus.draft_ticket, 32)) &&
+    (syllabus.file_ticket === undefined || opaque(syllabus.file_ticket, 32));
 }
 
 function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, topic, refreshWording}) {
@@ -6824,8 +6859,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
             return;
           }
           if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
-          if (syllabus?.profile !== "canvas-discover-syllabus-v1" || syllabus.origin !== result.origin ||
-              syllabus.course_id !== row.course_id || !Array.isArray(syllabus.contacts)) {
+          if (!validProfessorSyllabus(syllabus, result.origin, row.course_id)) {
             reportProfessorReadFailure("The syllabus read was unavailable or canceled.");
             return;
           }
@@ -8063,8 +8097,7 @@ function offerAssignmentProfessorDraft(entry, {professor_ticket: approval, origi
         if (pendingProfessorLookup?.ticket === ticket) retireProfessorWording();
         return;
       }
-      if (syllabus?.profile !== "canvas-discover-syllabus-v1" || syllabus.origin !== origin ||
-          syllabus.course_id !== course || !Array.isArray(syllabus.contacts)) {
+      if (!validProfessorSyllabus(syllabus, origin, course)) {
         addNote("The syllabus review was unavailable or canceled. Reopen the assignment to try again.");
         return;
       }

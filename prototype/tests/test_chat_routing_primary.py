@@ -794,6 +794,54 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row['calls'], [])
         self.assertIn('Email request canceled.', row['text'])
 
+    def test_professor_rejects_invalid_syllabus_evidence_before_offering_a_recipient(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test", address="instructor@example.test";
+ const held="Unreviewed evidence canary";
+ for(const mode of ["exact","null-address","contact-excerpt","contact-line","teacher-name","teacher-address",
+     "teacher-section","section-array","ticket-array","digest-array","unavailable-conflict"]){
+   const calls=[];
+   const contact={address,line:2,excerpt:"Contact "+address};
+   const teacher={name:"Fixture Instructor",address,section_id:"3"};
+   const syllabus={profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[contact],teachers:[teacher],
+     student_sections:["3"],draft_ticket:"a".repeat(32),resource_sha256:"b".repeat(64),omitted_contacts:0};
+   if(mode==="null-address")teacher.address=null;
+   if(mode==="contact-excerpt")contact.excerpt=held;
+   if(mode==="contact-line")contact.line="2";
+   if(mode==="teacher-name")teacher.name=held+"\uD800";
+   if(mode==="teacher-address")teacher.address=held+"@example.test";
+   if(mode==="teacher-section")teacher.section_id=["3"];
+   if(mode==="section-array")syllabus.student_sections=[["3"]];
+   if(mode==="ticket-array")syllabus.draft_ticket=[syllabus.draft_ticket];
+   if(mode==="digest-array")syllabus.resource_sha256=[syllabus.resource_sha256];
+   if(mode==="unavailable-conflict")syllabus.syllabus_unavailable=true;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+       matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+     if(q.syllabus_course_id)return syllabus;
+     return null;
+   }}}},"canvas gmail");
+   p.get("chat-text").value="Draft an email to my ACCT professor: I will be late.";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   await walk(chat).find(n=>n.textContent==="ACCT · Accounting"&&n.listeners.click).listeners.click();
+   rows.push({mode,calls,text:chat.textContent,busy:p.run("chatBusy"),draft:
+     walk(chat).some(n=>n._text.startsWith("Draft to Fixture Instructor")&&n.listeners.click)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 11)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                valid = row["mode"] in ("exact", "null-address")
+                self.assertEqual(row["calls"], [{"course_clue":"ACCT"}, {"syllabus_course_id":"82"}])
+                self.assertEqual(row["draft"], row["mode"] == "exact")
+                self.assertEqual("Syllabus addresses" in row["text"], valid)
+                self.assertEqual("Find Canvas courses again" in row["text"], not valid)
+                self.assertNotIn("Unreviewed evidence canary", row["text"])
+                self.assertFalse(row["busy"])
+
     def test_canvas_course_choices_require_the_configured_school_before_review(self):
         rows = self.run_script(r"""
  const rows=[], school="https://school.example.test";
