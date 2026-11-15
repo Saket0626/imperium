@@ -8516,6 +8516,69 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual("Matching Gmail headers" in row["text"], mode in ("current", "manual", "direct"))
                 self.assertEqual("without applying this filter" in row["text"], mode == "different")
 
+    def test_browser_selection_pending_review_focuses_preview_without_saving(self):
+        rows = self.run_script(r"""
+ const rows=[],id="11111111-1111-4111-8111-111111111111",text="Synthetic selection contents";
+ El.prototype.isConnected=true;
+ El.prototype.focus=function(){this.focused=true;};
+ for(const mode of ["current","cleared","canceled","expired"]){
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(){throw Error("native not expected");}}}},"browser-test");
+   p.get("account-setup").hidden=true;
+   p.handlers["browser-selection-pending-current"]=()=>({status:"browser-selection-preview",id,authority:"preview-only",
+     packet:{version:1,kind:"browser-selection",authority:"read-only-source",page:"unverified",text,
+       source:{url:"https://example.test/source"}}});
+   p.handlers["browser-selection-cancel"]=()=>({status:"browser-selection-canceled"});
+   p.run("globalThis.fixtureLive=true");
+   await p.run('reviewBrowserSelection({consent:{origin:"https://example.test",generation:4},consentCurrent:()=>fixtureLive})');
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const find=(root,label)=>walk(root).find(n=>n._text===label);
+   p.get("chat-pending-reviews").open=true;p.run("renderPendingChatReviewPanel()");
+   const list=p.get("chat-pending-review-list"),jump=find(list,"Go to browser text preview"),quote=find(chat,text);
+   const privateInPanel=list.textContent.includes(text)||list.textContent.includes("example.test");
+   if(mode==="cleared")await p.run("clearChat()");
+   if(mode==="canceled")await find(chat,"Cancel").listeners.click();
+   if(mode==="expired"){p.run("fixtureLive=false");p.run("renderPendingChatReviewPanel()");}
+   const before=p.calls.slice();
+   jump?.listeners.click();
+   rows.push({mode,jump:!!jump,focus:quote.focused===true,privateInPanel,before,calls:p.calls,
+     listed:!!find(list,"Go to browser text preview")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertTrue(row["jump"])
+                self.assertFalse(row["privateInPanel"])
+                self.assertEqual(row["focus"], row["mode"] == "current")
+                self.assertEqual(row["listed"], row["mode"] == "current")
+                self.assertEqual(row["before"], row["calls"])
+                self.assertFalse(any(q["cmd"] == "browser-selection-confirm" for q in row["calls"]))
+
+    def test_direct_browser_preview_pending_link_disappears_on_consent_deadline(self):
+        result = self.run_script(r"""
+ El.prototype.isConnected=true;
+ El.prototype.focus=function(){this.focused=true;};
+ const p=await boot(null,"browser-test");
+ p.get("account-setup").hidden=true;
+ p.run("globalThis.fixtureNow=1000;Date.now=()=>fixtureNow");
+ p.handlers["browser-read-status"]=()=>({status:"browser-read-consent",scope:"selected-browser-text",
+   authority:"local-consent-only",origin:"https://example.test",phase:"active",generation:4,remaining_seconds:1});
+ p.handlers["browser-selection-pending-current"]=()=>({status:"browser-selection-preview",
+   id:"11111111-1111-4111-8111-111111111111",authority:"preview-only",
+   packet:{version:1,kind:"browser-selection",authority:"read-only-source",page:"unverified",text:"Synthetic text",
+     source:{url:"https://example.test/preview"}}});
+ await p.run("reviewBrowserSelection({recheckConsent:true})");
+ p.get("chat-pending-reviews").open=true;p.run("renderPendingChatReviewPanel()");
+ const list=p.get("chat-pending-review-list");
+ const before=list.textContent, timers=p.timers.splice(0);
+ p.run("fixtureNow=2000");
+ for(const tick of timers)await tick();
+ process.stdout.write(JSON.stringify({before,after:list.textContent,cmds:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertIn("Go to browser text preview", result["before"])
+        self.assertNotIn("Go to browser text preview", result["after"])
+        self.assertEqual(result["cmds"], ["model-status", "browser-read-status", "browser-selection-pending-current"])
+
     def test_gmail_preview_pending_review_only_jumps_to_a_current_explicit_choice(self):
         rows = self.run_script(r"""
  const rows=[];

@@ -3,7 +3,10 @@ import json,subprocess,unittest
 from pathlib import Path
 from tests.test_chat_start import _DRIVER
 
-SCRIPT=_DRIVER.split('(async()=>{')[0].replace('const context={','const context={crypto:require("node:crypto").webcrypto,')+r'''
+SCRIPT=_DRIVER.split('(async()=>{')[0].replace('const context={','const context={crypto:require("node:crypto").webcrypto,').replace(
+    'setTimeout(f){timers.push(f);}',
+    'setTimeout(f){timers.push(f);return f;},clearTimeout(f){const i=timers.indexOf(f);if(i>=0)timers.splice(i,1);}',
+)+r'''
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const id='00000000-0000-4000-8000-000000000001';
 const text='<script>UNTRUSTED_PAGE_CANARY</script> Synthetic syllabus';

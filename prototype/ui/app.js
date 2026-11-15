@@ -13452,6 +13452,9 @@ function pendingChatReviewSteps() {
   const workspaceCalendar = workspacePreviewReviews.get("calendar-read");
   if (workspaceCalendar?.current() && !workspaceCalendar.button.disabled)
     add("Review the requested Calendar window in Google Workspace.", workspaceCalendar.button, "Go to Workspace Calendar preview");
+  if (browserSelectionView?.current() && !browserSelectionView.use.disabled)
+    add("Review the selected browser text before deciding whether to save it locally.",
+      browserSelectionView.preview, "Go to browser text preview");
   for (const [reader, pending] of pendingGoogleReaderReturns) {
     if (pending.ticket === chatTicket && pending.isOpen())
       add(pending.manualOnly ? "Check " + reader + " status again to continue the requested review." :
@@ -16830,8 +16833,13 @@ function renderMessagePreview(payload, filename) {
 
 // One-chat preview only. No packet upload/read/grant route is exposed to this UI.
 function clearBrowserSelectionView() {
-  if (browserSelectionView) { browserSelectionView.use.disabled = true; browserSelectionView.cancel.disabled = true; }
+  const view = browserSelectionView;
   browserSelectionView = null;
+  if (!view) return;
+  if (view.expiry !== null) clearTimeout(view.expiry);
+  view.use.disabled = true;
+  view.cancel.disabled = true;
+  if (pendingReviewPanel.open) renderPendingChatReviewPanel();
 }
 
 function browserSelectionURL(value) {
@@ -16964,6 +16972,7 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
           state.textContent = "The displayed permission window has ended. Check status before relying on it.";
           use.disabled = true;
           cancel.disabled = true;
+          if (pendingReviewPanel.open) renderPendingChatReviewPanel();
         }, Math.ceil(grant.remaining_seconds * 1000));
         const version = readinessVersion;
         const observed = grant;
@@ -17038,6 +17047,7 @@ async function reviewBrowserSelection({forProfessor = false, consent = null, rec
   const setupGeneration = accountSetupGeneration;
   const setupBound = forProfessor || consent !== null;
   const current = () => ticket === chatTicket && (!setupBound || setupGeneration === accountSetupGeneration);
+  let expiresAt = null;
   chatBusy = true; updateCompanionControls();
   try {
     if (recheckConsent) {
@@ -17049,6 +17059,7 @@ async function reviewBrowserSelection({forProfessor = false, consent = null, rec
         return;
       }
       consent = {origin:status.origin,generation:status.generation};
+      expiresAt = checkedAt + status.remaining_seconds * 1000;
       consentCurrent = () => browserConsentWindowOpen(status, checkedAt);
     }
     const permissionChanged = () => {
@@ -17071,13 +17082,23 @@ async function reviewBrowserSelection({forProfessor = false, consent = null, rec
     if (!sourceUrl || (consent && sourceUrl.origin !== consent.origin)) throw new Error("browser-preview-origin");
     const item = addEntry("chat-model", "VANCE", "Use this selected browser text in this chat?", "The page and selection are unverified. This does not verify a professor, email address or account.");
     const source = document.createElement("p"); source.textContent = p.source.url;
-    const quote = document.createElement("pre"); quote.textContent = p.text;
+    const quote = document.createElement("pre");
+    quote.textContent = p.text;
+    quote.tabIndex = -1;
     const scope = document.createElement("p"); scope.textContent = "Use stores this exact text and source details on this Mac, and permits local AI to read it when you ask. No send, browser read permission or cloud upload. Forget excludes retrieval; stored bytes are not purged.";
     const use = document.createElement("button"); use.type = "button"; use.textContent = "Use selected text";
     const cancel = document.createElement("button"); cancel.type = "button"; cancel.textContent = "Cancel";
     let used = false;
-    browserSelectionView = {use,cancel,setupBound};
-    const disable = () => {used = true; use.disabled = true; cancel.disabled = true; if (browserSelectionView && browserSelectionView.use === use) browserSelectionView = null;};
+    const view = {use,cancel,setupBound, preview:quote, expiry:null,
+      current:() => current() && (!consentCurrent || consentCurrent())};
+    browserSelectionView = view;
+    if (expiresAt !== null) view.expiry = setTimeout(() => {
+      if (browserSelectionView === view && pendingReviewPanel.open) renderPendingChatReviewPanel();
+    }, Math.max(0, Math.ceil(expiresAt - Date.now())));
+    const disable = () => {
+      used = true;
+      clearBrowserSelectionView();
+    };
     use.addEventListener("click", async () => {
       if (used || !current() || chatBusy || attachmentBusy || browserSelectionView?.use !== use) return;
       disable();
