@@ -1563,7 +1563,7 @@ class GoogleCalendarTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
 
         from imperium.broker import Broker
-        from imperium.google_calendar import CalendarChangeReview, CalendarRetentionStore, GoogleCalendarFault
+        from imperium.google_calendar import CalendarChangeReview, CalendarRetentionStore
 
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -1578,8 +1578,7 @@ class GoogleCalendarTests(unittest.TestCase):
         review.retained_operation('restore', window=(START, END), **approval)
         self.assertEqual(len(self.calls), 1)
         with broker.ownership():
-            with self.assertRaises(GoogleCalendarFault):
-                review.refresh(**approval)
+            self.assertEqual(review.refresh(**approval), {'status':'busy'})
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(review.refresh(**approval), {'status':'compared', 'added':0, 'removed':0, 'changed':0})
         self.assertEqual(len(self.calls), 2)

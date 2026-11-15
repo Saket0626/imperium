@@ -417,7 +417,7 @@ class CalendarChangeReview:
             try:
                 saved, _ = self._retention.restore(connector, self._binding(status), baseline.window, current)
             except _CalendarRetentionBusy:
-                return False
+                raise
             except GoogleCalendarFault:
                 saved = None
             if saved is None or digest(saved) != baseline.retained_digest:
@@ -437,12 +437,16 @@ class CalendarChangeReview:
             if confirmed is not True or (window is None and self._paused) or self._operation is not None:
                 raise GoogleCalendarFault('calendar-change-review-unavailable')
             status = self._authorization.status()
-            if window is None and not self._baseline_current(status):
-                raise GoogleCalendarFault('calendar-change-review-unavailable')
-            previous = self._baseline if window is None else None
             if (not self.connected(status) or (expected_generation is not None and
                     status['generation'] != expected_generation)):
                 raise GoogleCalendarFault('calendar-change-review-unavailable')
+            if window is None:
+                try:
+                    if not self._baseline_current(status):
+                        raise GoogleCalendarFault('calendar-change-review-unavailable')
+                except _CalendarRetentionBusy:
+                    return {'status': 'busy'}
+            previous = self._baseline if window is None else None
             if previous is None:
                 self._drop_baseline()
                 self._paused = False
@@ -451,12 +455,20 @@ class CalendarChangeReview:
             expires = previous.expires if previous else self._clock() + 300
             operation = self._operation = threading.Event()
 
+        retention_busy = False
+
         def admitted(checked_generation, checked_subject, first, last):
+            nonlocal retention_busy
             with self._lock:
-                return (not operation.is_set() and self._clock() < expires and
-                        (checked_generation, checked_subject) == (generation, subject) and
-                        (first, last) == window and
-                        (previous is None or self._baseline_current(status)))
+                if (operation.is_set() or self._clock() >= expires or
+                        (checked_generation, checked_subject) != (generation, subject) or
+                        (first, last) != window):
+                    return False
+                try:
+                    return previous is None or self._baseline_current(status)
+                except _CalendarRetentionBusy:
+                    retention_busy = True
+                    return False
 
         try:
             result = _read_primary(self._authorization, *window, generation=generation, subject=subject,
@@ -487,6 +499,12 @@ class CalendarChangeReview:
                 return {'status': 'compared', 'added': len(fingerprints.keys() - before.keys()),
                         'removed': len(before.keys() - fingerprints.keys()),
                         'changed': sum(before[key] != fingerprints[key] for key in before.keys() & fingerprints.keys())}
+        except _CalendarRetentionBusy:
+            return {'status': 'busy'}
+        except GoogleCalendarFault:
+            if not retention_busy:
+                raise
+            return {'status': 'busy'}
         finally:
             with self._lock:
                 if self._operation is operation:

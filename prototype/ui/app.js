@@ -4490,6 +4490,11 @@ async function reviewCalendarChanges(intent) {
     const packet = await bridge.postMessage({calendar_action:"change-" + action,
       ...(day ? {day} : {}), ...(intent.zone ? {day_zone:intent.zone} : {}), ...(workspace ? {calendar_change_workspace:true} : {})});
     if (!current()) return;
+    if (action === "refresh" && packet?.phase === "change-review-busy" && localPlanKeys(packet, ["phase"])) {
+      calendarChangeCardVersions.set(connector, previousCard);
+      addNote("Calendar comparison is busy. Try the review again.");
+      return;
+    }
     if (packet?.phase === "preview-canceled" || packet?.phase === "invalid-day") {
       if (action !== "retained-status") calendarChangeCardVersions.set(connector, previousCard);
       addNote(packet.phase === "preview-canceled" ? "Calendar change review canceled." :

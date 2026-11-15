@@ -769,7 +769,7 @@ static BOOL googleCalendarChangeResult(NSDictionary *result, NSString *operation
         else if (![phase isEqual:@"incomplete"]) return NO;
     } else if ([operation isEqual:@"calendar-change-refresh"]) {
         if ([phase isEqual:@"compared"]) counts = @[@"added", @"removed", @"changed"];
-        else if (![phase isEqual:@"incomplete"]) return NO;
+        else if (![@[@"incomplete", @"busy"] containsObject:phase]) return NO;
     } else if ([operation isEqual:@"calendar-change-retain"] || [operation isEqual:@"calendar-change-restore"]) {
         BOOL restore = [operation isEqual:@"calendar-change-restore"];
         NSArray *fields = restore ? @[@"profile",@"generation",@"status",@"expires",@"start",@"end"] :
@@ -5670,6 +5670,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 (!lookup && !self.googleCalendarWindow) ||
                 !self.googleCalendarEmail || !self.canvasOwner || !self.runtimeURL) {
                 [self unavailable];return;
+            }
+            if ([result[@"status"] isEqual:@"busy"]) {
+                [self settleIndependentAccountStatus:@"" result:@{@"phase":@"change-review-busy"}];return;
             }
             if ([self.googleCalendarAction isEqual:@"change-delete-saved"]) {
                 if (workspace) self.workspaceCalendarChanges = nil; else self.googleCalendarChanges = nil;

@@ -2140,7 +2140,7 @@ def _control_result(value, op, client):
     if op in _ALL_CALENDAR_CHANGES:
         operation = op.split('calendar-change-', 1)[1]
         state = value.get('status')
-        expected = {'begin': {'reviewed', 'incomplete'}, 'refresh': {'compared', 'incomplete'},
+        expected = {'begin': {'reviewed', 'incomplete'}, 'refresh': {'compared', 'incomplete', 'busy'},
                     'pause': {'paused'}, 'resume': {'resumed'}, 'clear': {'cleared'},
                     'retain': {'retained'}, 'restore': {'restored'}, 'delete-retained': {'deleted-retained'},
                     'retained-status': {'retained-status','not-retained'}, 'delete-saved': {'deleted-retained'}}[operation]

@@ -4334,6 +4334,34 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual("Saved window" in row["text"], mode in ("typed","setup"))
                 self.assertEqual("No saved baseline is available" in row["text"], mode == "empty")
 
+    def test_calendar_busy_comparison_keeps_the_current_retry_control(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   if(q.calendar_action==="change-refresh" && calls.length===2) return {phase:"change-review-busy"};
+   const compared=q.calendar_action==="change-refresh";
+   return {profile:"calendar-change-review-v1",status:compared?"compared":"reviewed",
+     account_label:"reader@example.test",requested_day:"2030-03-10",day_zone:"America/Chicago",
+     ...(compared?{added:0,removed:0,changed:0}:{count:2})};
+ }}}},"google-calendar");
+ await p.get("skip-account-setup").listeners.click();
+ p.run("Date.now=()=>1899360000000");
+ p.get("chat-text").value="Review standalone Calendar changes on 2030-03-10";
+ await p.run("sendChat({preventDefault(){}})");
+ const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+ const compare=walk(transcript).find(node=>node._text==="Read this window again and compare");
+ await compare.listeners.click();
+ const retry=!compare.disabled;
+ await compare.listeners.click();
+ process.stdout.write(JSON.stringify({calls,retry,text:transcript.textContent}));
+""")
+        self.assertTrue(result['retry'])
+        self.assertIn('Calendar comparison is busy.', result['text'])
+        self.assertEqual(result['calls'], [{'calendar_action':'change-begin','day':'2030-03-10'},
+                                         {'calendar_action':'change-refresh'},
+                                         {'calendar_action':'change-refresh'}])
+
     def test_saved_calendar_resume_retires_after_expiry_or_replacement(self):
         rows = self.run_script(r"""
  const out=[];
