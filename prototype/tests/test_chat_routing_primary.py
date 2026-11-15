@@ -1130,7 +1130,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_local_professor_course_prompt_accepts_a_direct_course_reply(self):
         rows = self.run_script(r"""
  const rows=[],origin="https://school.example.test";
- for(const mode of ["current","setup","standalone"]){
+ for(const mode of ["current","bare-code","spoken-code","setup","standalone","standalone-code","unrelated"]){
    const calls=[];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
@@ -1142,13 +1142,23 @@ class RoutingBoundaryTests(unittest.TestCase):
    }}}},"canvas");
    await p.get("skip-account-setup").listeners.click();
    const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
-   if(mode!=="standalone")await say("Draft an email to my professor asking whether I can attend office hours.");
+   if(!mode.startsWith("standalone"))await say("Draft an email to my professor asking whether I can attend office hours.");
    const before=calls.length;
    if(mode==="setup"){
      await p.get("open-account-setup").listeners.click();
      await p.get("skip-account-setup").listeners.click();
    }
-   await say(mode==="current"?"The course is ACCT 2301.":"My course is Accounting.");
+   const wording={current:"The course is ACCT 2301.", "bare-code":"ACCT 2301.",
+     "spoken-code":"It’s ACCT 2301.", "standalone-code":"I'm in ACCT 2301.", unrelated:"It is tomorrow."};
+   if(mode==="spoken-code"){
+     const id="00000000-0000-4000-8000-000000000027";
+     p.get("asr-file").files=[{name:"synthetic.wav",size:100,arrayBuffer:async()=>new Uint8Array(100).buffer}];
+     p.handlers["asr-prepare"]=()=>({status:"asr-prepared",id,epoch:7});
+     p.handlers["audio-binary"]=()=>({status:"asr-transcript",id,epoch:7,text:wording[mode]});
+     p.run("chooseASR()");await p.run("confirmASR()");
+     if(calls.length||p.get("chat-text").value!==wording[mode])throw Error("Course transcript bypassed composer review");
+     await p.run("sendChat({preventDefault(){}})");
+   } else await say(wording[mode]||"My course is Accounting.");
    const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
    await walk(chat).find(n=>n._text==="ACCT 2301 · Accounting"&&n.listeners.click)?.listeners.click();
    await walk(chat).find(n=>n._text==="Draft to Synthetic Instructor <instructor@example.test> · Section 7"&&n.listeners.click)?.listeners.click();
@@ -1156,10 +1166,10 @@ class RoutingBoundaryTests(unittest.TestCase):
    rows.push({mode,before,calls:calls.filter(q=>!q.cancel),subjects,text:chat.textContent});
  }
  process.stdout.write(JSON.stringify(rows));
-""")
+""", synthetic_audio=True)
         for row in rows:
             with self.subTest(mode=row["mode"]):
-                current = row["mode"] == "current"
+                current = row["mode"] in ("current", "bare-code", "spoken-code")
                 self.assertEqual(row["before"], 0)
                 self.assertEqual(row["calls"],
                                  [{"course_clue": "ACCT 2301"}, {"syllabus_course_id": "82"}] if current else [])
