@@ -1346,11 +1346,20 @@ function validWorkspacePurposes(purposes) {
     purposes.every(purpose => configuredWorkspacePurposes.has(purpose));
 }
 
+function validGmailHeaderRow(row) {
+  return row && typeof row.internal_date === "string" &&
+    [row.from_header, row.subject_header].every(value => value === null ||
+      (typeof value === "string" && utf8Size(value) <= 400 && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)));
+}
+
+function validWorkspaceInboxHeaderRows(rows) {
+  return Array.isArray(rows) && rows.length <= 5 && rows.every(row =>
+    localPlanKeys(row, ["internal_date", "from_header", "subject_header"]) && validGmailHeaderRow(row));
+}
+
 function renderWorkspaceInboxPreview(target, result, account) {
   if (result?.profile !== "gmail-inbox-header-preview-v1" || result.account_label !== account ||
-      typeof result.usable_complete !== "boolean" || !Array.isArray(result.rows) || result.rows.length > 5 ||
-      !result.rows.every(row => row && typeof row.internal_date === "string" &&
-        [row.from_header, row.subject_header].every(value => value === null || typeof value === "string"))) return false;
+      typeof result.usable_complete !== "boolean" || !validWorkspaceInboxHeaderRows(result.rows)) return false;
   const summary = document.createElement("p");
   summary.textContent = result.account_label + (result.usable_complete ?
     " · Gmail inbox headers" : " · Partial Gmail inbox preview");
@@ -2150,8 +2159,7 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
             addNote("Choose a Calendar date from today through the next six days on this Mac.");
           } else if (inboxReview) {
             const exact = result?.account_label === binding.workspace_account &&
-              typeof result.usable_complete === "boolean" && Array.isArray(result.rows) &&
-              result.rows.every(row => localPlanKeys(row, ["internal_date", "from_header", "subject_header"]));
+              typeof result.usable_complete === "boolean" && validWorkspaceInboxHeaderRows(result.rows);
             const view = exact && showGmailHeaderPreview(result, inboxReview.label, ticket, generation, null, inboxReview);
             if (!view) addNote("The Workspace Gmail review did not return a confirmed preview.");
             else {
@@ -3405,9 +3413,7 @@ function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, stat
   if (!(result?.profile ===
                (labelRead ? "gmail-label-header-preview-v1" : "gmail-inbox-header-preview-v1") &&
                Array.isArray(result.rows) && result.rows.length <= 5 && typeof result.account_label === "string" &&
-               result.rows.every(row=>row && typeof row.internal_date==="string" &&
-                 [row.from_header,row.subject_header].every(value=>value===null ||
-                   (typeof value==="string" && utf8Size(value)<=400 && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)))) &&
+               result.rows.every(validGmailHeaderRow) &&
                (!labelRead || (typeof result.label_name === "string" && result.label_name.length <= 120 && result.label_name.trim())))) return null;
   const coverage = labelRead ?
     (result.usable_complete ? "Selected label only. Headers, no bodies." :
@@ -6499,7 +6505,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
   const lookup={ticket,controls:new Set(),course:[],instructor:[],assignment:[],assignmentLookup,navigationOnly,instructorOnly,smsOrigin,outcomeOnly,busy:true};
   pendingProfessorLookup=lookup;
   const localProfessorLookup = !smsOrigin && !navigationOnly && !assignmentLookup && !instructorOnly;
-  const canvasBoundLookup = localProfessorLookup || (!smsOrigin && assignmentLookup);
+  const canvasBoundLookup = !smsOrigin;
   const canvasConnection = canvasConnectionRevision;
   const setupChanged = () => ((!smsOrigin || smsOrigin.messagesOrigin) && setupGeneration !== accountSetupGeneration) ||
     (canvasBoundLookup && canvasConnection !== canvasConnectionRevision);
@@ -6511,7 +6517,8 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
         reportSourceGap("Canvas access changed.");
         askProfessorCourse(wording,draftOnly,topic);
       } else {
-        addNote("Canvas access changed. Start a new assignment search to continue.");
+        const search = assignmentLookup ? "assignment" : "Canvas course";
+        addNote("Canvas access changed. Start a new " + search + " search to continue.");
       }
     };
   }
@@ -6633,10 +6640,17 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
         try {
           if (navigationOnly) {
             const receipt = await bridge.postMessage({course_navigation_ticket:result.course_navigation_ticket,course_id:row.course_id});
-            if (!current()) return;
             const url = result.origin + "/courses/" + row.course_id;
-            if (receipt?.profile === "canvas-course-navigation-v1" && receipt.origin === result.origin &&
-                receipt.course_id === row.course_id && receipt.url === url && receipt.status === "launch-requested") {
+            const launched = receipt?.profile === "canvas-course-navigation-v1" && receipt.origin === result.origin &&
+              receipt.course_id === row.course_id && receipt.url === url && receipt.status === "launch-requested";
+            if (!current()) {
+              if (launched && canvasBoundLookup && ticket === chatTicket &&
+                  setupGeneration === accountSetupGeneration && canvasConnection !== canvasConnectionRevision) {
+                addNote("Chrome accepted the earlier Canvas request. Check Chrome for the page or a sign-in prompt.");
+              }
+              return;
+            }
+            if (launched) {
               addNote("Chrome accepted the request to open " + url + ". Check Chrome for the page or a sign-in prompt.");
             } else addNote("The course opening was canceled or Chrome could not open it.");
             return;

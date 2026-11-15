@@ -759,6 +759,76 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('ACCT · Accounting', row['text'])
         self.assertIn('Only one Canvas course page was checked', row['text'])
 
+    def test_local_instructor_and_navigation_course_reviews_require_current_canvas(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["instructor-initial","instructor-visible","instructor-pending","navigation-visible","navigation-pending","navigation-pending-invalid","navigation-pending-clear","navigation-current"]){
+   const origin="https://school.example.test", requests=[], pending=deferred(), started=deferred();
+   const instructor={profile:"canvas-instructor-names-v1",origin,course_id:"82",
+     resource_sha256:"e".repeat(64),teachers:[{name:"Synthetic Instructor",section_id:"3",matches_section:true}]};
+   const launch={profile:"canvas-course-navigation-v1",origin,course_id:"82",
+     status:"launch-requested",url:origin+"/courses/82"};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     requests.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+       coverage_complete:false,course_navigation_ticket:"a".repeat(32),matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
+     if(q.instructor_only){
+       started.resolve();
+       return mode==="instructor-pending" ? pending.promise : instructor;
+     }
+     if(q.course_navigation_ticket){
+       started.resolve();
+       return mode.startsWith("navigation-pending") ? pending.promise : launch;
+     }
+     return null;
+   }}}},"canvas canvas-instructor-test");
+   await p.get("skip-account-setup").listeners.click();
+   const nav=mode.startsWith("navigation");
+   p.get("chat-text").value=nav ? "Open Canvas course ACCT" : "Who teaches my ACCT class?";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const choice=walk(chat).find(n=>n._text==="ACCT · Accounting" && n.listeners.click);
+   const change=initial=>p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:"+initial+"}})");
+   if(mode==="instructor-pending" || mode.startsWith("navigation-pending")){
+     const work=choice.listeners.click();
+     await started.promise;
+     change(false);
+     if(mode==="navigation-pending-clear")await p.run("clearChat()");
+     const reply = mode==="navigation-pending-invalid" ? {...launch,origin:"https://different.example.test"} : launch;
+     pending.resolve(nav ? reply : instructor);
+     await work;
+   }else{
+     if(mode!=="navigation-current")change(mode==="instructor-initial");
+     await choice.listeners.click();
+   }
+   rows.push({mode,requests,instructor:chat.textContent.includes("Synthetic Instructor"),
+     launched:chat.textContent.includes("Chrome accepted the request"),
+     earlier:chat.textContent.includes("Chrome accepted the earlier Canvas request"),
+     address:chat.textContent.includes(origin+"/courses/82"),busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 8)
+        find = dict(course_clue='ACCT')
+        instructor = dict(syllabus_course_id='82', instructor_only=True)
+        launch = dict(course_navigation_ticket='a'*32, course_id='82')
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                mode = row['mode']
+                expected = [find]
+                if mode in ('instructor-initial', 'instructor-pending'):
+                    expected.append(instructor)
+                if mode == 'navigation-current' or mode.startswith('navigation-pending'):
+                    expected.append(launch)
+                if mode == 'navigation-pending-clear':
+                    expected.append(dict(cancel=True))
+                self.assertEqual(row['requests'], expected)
+                self.assertEqual(row['instructor'], mode == 'instructor-initial')
+                self.assertEqual(row['launched'], mode == 'navigation-current')
+                self.assertEqual(row['earlier'], mode == 'navigation-pending')
+                self.assertEqual(row['address'], mode == 'navigation-current')
+                self.assertFalse(row['busy'])
+
     def test_native_account_setup_only_opens_reviews_on_explicit_click(self):
         row = self.run_script(r"""
  const requests=[];const answer=deferred();
@@ -2627,6 +2697,53 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('Synthetic subject', result['rendered'])
         self.assertIn('Partial Gmail inbox preview', result['rendered'])
         self.assertEqual(result['after'], 'Google Workspace is disconnected.')
+
+    def test_workspace_inbox_setup_refuses_non_metadata_rows(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const mode of ["headers","body","long-header","control-header"]){
+   const calls=[], account="reader@example.test";
+   const valid={from_header:"Sender",subject_header:"Synthetic subject",internal_date:"2030-01-01T00:00:00Z"};
+   const header={...valid};
+   if(mode==="body")header.body="Do not admit synthetic body";
+   if(mode==="long-header")header.subject_header="S".repeat(401);
+   if(mode==="control-header")header.from_header="Sender\nOther";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email:account,generation:3,
+       requested_purposes:["gmail-inbox"],granted_purposes:["gmail-inbox"]};
+     return {profile:"gmail-inbox-header-preview-v1",account_label:account,usable_complete:true,
+       rows:[calls.length===2 ? header : valid]};
+   }}}},"google-workspace workspace-gmail-inbox");
+   const preview=p.get("setup-workspace-preview-inbox");
+   await p.get("setup-workspace-status").listeners.click();
+   await preview.listeners.click();
+   const feedback=p.get("setup-workspace-feedback");
+   const row={mode,calls,disabled:preview.disabled,feedback:feedback.textContent};
+   if(mode!=="headers"){
+     await preview.listeners.click();
+     await p.get("setup-workspace-status").listeners.click();
+     await preview.listeners.click();
+     row.recovered=feedback.textContent;
+   }
+   rows.push(row);
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 4)
+        calls = [dict(workspace_action='status'), dict(workspace_action='preview-inbox',
+                 workspace_account='reader@example.test', workspace_generation=3)]
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                clean = row['mode'] == 'headers'
+                self.assertEqual(row['calls'], calls if clean else calls * 2)
+                self.assertEqual(row['disabled'], not clean)
+                if clean:
+                    self.assertIn('Synthetic subject', row['feedback'])
+                else:
+                    self.assertIn('Could not confirm Google Workspace access', row['feedback'])
+                    self.assertNotIn('Synthetic subject', row['feedback'])
+                    self.assertIn('Synthetic subject', row['recovered'])
 
     def test_workspace_preview_requires_account_shown_in_setup(self):
         rows = self.run_script(r"""
