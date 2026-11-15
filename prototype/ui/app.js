@@ -13449,7 +13449,9 @@ function briefingScheduleConflicts(plan, date = null) {
   return conflicts;
 }
 
-function showReviewedFixedConflicts(conflicts,heading,current,ticket,{stillPresent = () => true,date = null} = {}) {
+function showReviewedFixedConflicts(conflicts,heading,current,ticket,{stillPresent = () => true,date = null,dismissible = false} = {}) {
+  let dismissed = false;
+  const active = () => !dismissed && current();
   const shown = conflicts.slice(0,3);
   const clock = new Intl.DateTimeFormat(undefined,{timeZone:date?.zone,year:"numeric",month:"short",day:"numeric",
     hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"shortOffset"});
@@ -13468,8 +13470,21 @@ function showReviewedFixedConflicts(conflicts,heading,current,ticket,{stillPrese
   }
   for (const {row,keys} of controls.values()) {
     const expected = {id:row.id,title:row.human.title,role:row.human.role,citation:{...row.citation}};
-    offerExactPlanningItem(notice,expected,() => current() && keys.some(stillPresent),
+    offerExactPlanningItem(notice,expected,() => active() && keys.some(stillPresent),
       ticket,"Inspect "+row.human.title);
+  }
+  if (dismissible) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Dismiss conflict notice";
+    button.addEventListener("click", () => {
+      if (dismissed || ticket !== chatTicket) return;
+      const restoreFocus = document.activeElement === button;
+      dismissed = true;
+      notice.remove();
+      if (restoreFocus) chatText.focus();
+    });
+    notice.append(button);
   }
 }
 
@@ -13579,7 +13594,7 @@ function refreshLocalBriefing(settings, enabled, reason, failure) {
         settings.conflicts = conflicts;
         if (added.length) showReviewedFixedConflicts(added,
           "New scheduling "+(added.length===1 ? "conflict" : "conflicts"),
-          current,ticket,{stillPresent:key => settings.conflicts.has(key)});
+          current,ticket,{stillPresent:key => settings.conflicts.has(key),dismissible:true});
       }
       const reviewed = currentReviewedPlanningList(plan);
       if (reviewed) {

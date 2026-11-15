@@ -7710,6 +7710,82 @@ class RoutingBoundaryTests(unittest.TestCase):
                 ]
                 self.assertEqual([q for q in row["native"] if q != {"cancel": True}], expected)
 
+    def test_dismissed_proactive_conflict_cannot_publish_an_inflight_inspection(self):
+        from datetime import datetime, timezone
+        from evidence.run_reviewed_next_step_http import admit
+        from tests.test_local_work_exclusion_peer import HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 14, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+        fixed = dict(role="fixed-event", earliest=None, deadline=None, minutes=None, work_key=None)
+        first = admit(broker, "dismiss-first", title="Synthetic first class", **fixed,
+                      start="2031-07-15T15:00:00Z", end="2031-07-15T16:00:00Z")
+        status, initial = fixture.post({"cmd": "local-day-briefing"})
+        self.assertEqual(status, 200)
+        admit(broker, "dismiss-second", title="Synthetic second class", **fixed,
+              start="2031-07-15T15:30:00Z", end="2031-07-15T16:30:00Z")
+        payload = dict(first=first, initial=initial, token=fixture.server.token,
+                       origin=f"http://127.0.0.1:{fixture.server.bound_port}")
+        rows = self.run_script("const f="+json.dumps(payload)+";"+r"""
+ const assert=require("node:assert/strict"),rows=[];
+ for(const mode of ["read-pending","opted-out"]){
+ const p=await boot(),chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const opened=deferred(), release=deferred();
+ let reads=0;
+ const post=async body=>{
+   const response=await fetch(f.origin+"/api",{method:"POST",body:JSON.stringify(body),headers:{
+     "Content-Type":"application/json","Origin":f.origin,"Sec-Fetch-Site":"same-origin","X-Imperium-Session":f.token}});
+   if(!response.ok)throw Error("HTTP "+response.status);
+   return response.json();
+ };
+ p.handlers["local-day-briefing"]=q=>++reads===1?f.initial:post(q);
+ p.handlers["review-read"]=async q=>{
+    const payload=await post(q);
+    opened.resolve();
+    await release.promise;
+    return payload;
+ };
+ const button=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+ p.get("chat-text").value="Show my daily briefing";
+ await p.run("sendChat({preventDefault(){}})");
+ const refresh=button(chat,"Refresh briefing when I return after 15 minutes");
+ await refresh.listeners.click();
+ p.run("Date.now=()=>1700000000000;window.dispatchEvent({type:'blur'});Date.now=()=>1700000901000;");
+ await p.run("window.onFocus()");
+ for(let n=0;n<180&&p.run("chatBusy");n++)await new Promise(resolve=>setTimeout(resolve,5));
+ const notice=chat.children.find(n=>n.textContent.startsWith("New scheduling conflict"));
+ const dismiss=button(notice,"Dismiss conflict notice");
+ const inspect=button(notice,"Inspect Synthetic first class");
+ const doc=p.run("document");
+ El.prototype.focus=function(){doc.activeElement=this;};
+ let pending;
+ if(mode==="read-pending"){
+   pending=inspect.listeners.click();
+   await opened.promise;
+ }else await refresh.listeners.click();
+ dismiss.focus();
+ await dismiss.listeners.click();
+ assert.ok(!chat.children.includes(notice));
+ assert.equal(doc.activeElement,p.get("chat-text"));
+ if(pending){release.resolve();await pending;}
+ await inspect.listeners.click();
+ assert.doesNotMatch(chat.textContent,/Reviewed planning inputs in this local store/);
+ rows.push({mode,calls:p.calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                expected = [{"cmd": "model-status"}, {"cmd": "local-day-briefing"}, {"cmd": "local-day-briefing"}]
+                if row["mode"] == "read-pending":
+                    expected.append({"cmd": "review-read", "ids": [first]})
+                self.assertEqual(row["calls"], expected)
+        self.assertFalse(broker.effects())
+        self.assertFalse(fixture.predictor.requests)
+
     def test_briefing_conflict_reviews_offer_exact_current_items(self):
         from datetime import datetime, timezone
         from uuid import uuid4
@@ -7807,6 +7883,19 @@ class RoutingBoundaryTests(unittest.TestCase):
  const expired=p.calls.length;
  await manualItem.listeners.click();
  assert.equal(p.calls.length,expired);
+ const dismiss=button(notice,"Dismiss conflict notice");
+ assert.ok(dismiss);
+ assert.ok(!button(dated,"Dismiss conflict notice"));
+ const doc=p.run("document"),El=p.get("chat-text").constructor;
+ El.prototype.focus=function(){doc.activeElement=this;};
+ dismiss.focus();
+ const beforeDismiss=p.calls.length;
+ await dismiss.listeners.click();
+ assert.equal(p.calls.length,beforeDismiss);
+ assert.equal(p.run("document.activeElement === chatText"),true);
+ await first.listeners.click();
+ await second.listeners.click();
+ assert.equal(p.calls.length,beforeDismiss);
  await comeBack();
  await first.listeners.click();
  await second.listeners.click();
@@ -7820,7 +7909,7 @@ class RoutingBoundaryTests(unittest.TestCase):
             {"cmd": "review-read", "ids": [second]}, {"cmd": "reviewed-day-briefing"},
             {"cmd": "local-day-briefing"},
         ])
-        self.assertEqual(result["notices"], 1)
+        self.assertEqual(result["notices"], 0)
         self.assertFalse(broker.effects())
         self.assertFalse(fixture.predictor.requests)
 
