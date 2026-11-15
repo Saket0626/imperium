@@ -10108,9 +10108,11 @@ async function sendChat(event) {
     }
     return;
   }
-  const courseReply = /^course\s*:\s*([\s\S]*)$/i.exec(text.trim());
+  const pending = pendingProfessorCourse;
+  const localCourseReply = pending?.ticket === chatTicket && !pending.smsOrigin &&
+    /^(?:the|my) course is\s+([\s\S]+)$/i.exec(text.trim());
+  const courseReply = localCourseReply || /^course\s*:\s*([\s\S]*)$/i.exec(text.trim());
   if (courseReply) {
-    const pending = pendingProfessorCourse;
     if (pending?.ticket !== chatTicket) {
       addNote("Start an email request for your professor or an instructor lookup before choosing a course.");
       return;

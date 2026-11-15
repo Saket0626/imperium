@@ -953,6 +953,44 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual([cmd for cmd in row["local"] if cmd != "asr-cancel"], expected_commands)
                 self.assertEqual(row["asksForCourse"], not row["clue"])
 
+    def test_local_professor_course_prompt_accepts_a_direct_course_reply(self):
+        rows = self.run_script(r"""
+ const rows=[],origin="https://school.example.test";
+ for(const mode of ["current","setup","standalone"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+       coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}]};
+     if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[],
+       resource_sha256:"a".repeat(64),draft_ticket:"b".repeat(32),student_sections:["7"],
+       teachers:[{name:"Synthetic Instructor",address:"instructor@example.test",section_id:"7"}]};
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   if(mode!=="standalone")await say("Draft an email to my professor asking whether I can attend office hours.");
+   const before=calls.length;
+   if(mode==="setup"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   await say(mode==="current"?"The course is ACCT 2301.":"My course is Accounting.");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   await walk(chat).find(n=>n._text==="ACCT 2301 · Accounting"&&n.listeners.click)?.listeners.click();
+   await walk(chat).find(n=>n._text==="Draft to Synthetic Instructor <instructor@example.test> · Section 7"&&n.listeners.click)?.listeners.click();
+   const subjects=walk(chat).filter(n=>n.maxLength===120).map(n=>n.value);
+   rows.push({mode,before,calls:calls.filter(q=>!q.cancel),subjects,text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                current = row["mode"] == "current"
+                self.assertEqual(row["before"], 0)
+                self.assertEqual(row["calls"],
+                                 [{"course_clue": "ACCT 2301"}, {"syllabus_course_id": "82"}] if current else [])
+                self.assertEqual(row["subjects"], ["whether I can attend office hours"] if current else [])
+
     def test_typed_professor_lookup_discards_course_or_syllabus_from_old_setup(self):
         rows = self.run_script(r"""
  const rows=[];
