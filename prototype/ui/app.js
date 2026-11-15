@@ -157,6 +157,7 @@ let workflowDemo = null;
 let workflowDemoPreview = null;
 const localMemoryButtons = new Set();
 let chatBusy = false;
+let pendingBriefingReturn = null;
 let chatWork = null;
 let smsInboxRequest = null;
 let startBusy = false;
@@ -3254,6 +3255,11 @@ function updateCompanionControls() {
   if (pendingReviewPanel.open) renderPendingChatReviewPanel();
   cancelInstructorButton.hidden = !(chatBusy && pendingProfessorLookup?.ticket===chatTicket &&
     pendingProfessorLookup.instructorOnly && pendingProfessorLookup.busy);
+  if (pendingBriefingReturn && (!pendingBriefingReturn.current() || !chatSend.disabled)) {
+    const pending = pendingBriefingReturn;
+    pendingBriefingReturn = null;
+    if (pending.current()) pending.start();
+  }
 }
 
 async function withChatActivity(label, current, operation) {
@@ -12265,6 +12271,7 @@ function clearTranscript() {
   retireGmailHeaderPreview();
   retireSetAsideProfessorWording();
   briefingRefresh = null;
+  pendingBriefingReturn = null;
   shownFollowUps.clear();
   activePlanningReviewQueue = null;
   activeReviewedPlanningSearch = null;
@@ -13650,7 +13657,7 @@ function captureLocalBriefingReturn() {
     accountSetup.hidden && settings.awaySince === null && settings.refreshOnReturn &&
     settings.returnRevision === revision;
   return () => refreshLocalBriefing(settings, current,
-    "After you returned to VANCE", "The local briefing could not be refreshed.");
+    "After you returned to VANCE", "The local briefing could not be refreshed.", {deferUntilIdle:true});
 }
 
 function refreshBriefingAfterReviewChange(change) {
@@ -13669,15 +13676,19 @@ function followupReminderKey(row) {
   return JSON.stringify([row.response_store_epoch,reminder.day,reminder.zone]);
 }
 
-function refreshLocalBriefing(settings, enabled, reason, failure) {
+function refreshLocalBriefing(settings, enabled, reason, failure, {deferUntilIdle = false} = {}) {
   const ticket = chatTicket;
   const generation = modelTicket;
   const setupGeneration = accountSetupGeneration;
   const current = () => ticket === chatTicket && generation === modelTicket &&
     setupGeneration === accountSetupGeneration && briefingRefresh === settings && enabled();
   // A planning review handler can release chatBusy before the read begins.
-  void Promise.resolve().then(async () => {
-    if (!current() || chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
+  const start = () => void Promise.resolve().then(async () => {
+    if (!current()) return;
+    if (chatSend.disabled) {
+      if (deferUntilIdle) pendingBriefingReturn = {current,start};
+      return;
+    }
     chatBusy = true;
     updateCompanionControls();
     try {
@@ -13733,6 +13744,7 @@ function refreshLocalBriefing(settings, enabled, reason, failure) {
       if (ticket===chatTicket && generation===modelTicket) {chatBusy=false;updateCompanionControls();}
     }
   });
+  start();
 }
 
 function pendingChatReviewSteps() {

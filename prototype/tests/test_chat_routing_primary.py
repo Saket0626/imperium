@@ -7652,6 +7652,51 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('I haven’t checked overnight news, markets, business records or completed work.', row['text'])
         self.assertIn('I haven’t checked overnight news, markets, business records or completed work.', row['refreshed'])
 
+    def test_opted_in_briefing_return_waits_for_local_chat_to_finish(self):
+        rows = self.run_script(r"""
+ const assert=require("node:assert/strict"),rows=[];
+ for(const mode of ["ready","cancel","re-enabled","left-again","setup","clear","short","duplicate"]){
+ const p=await boot(),chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Synthetic reviewed plan",
+   effects:[],data:{coverage:"no reviewed rows selected",effects:[]}};
+ p.handlers["local-day-briefing"]=()=>plan;
+ p.get("chat-text").value="Show my daily briefing";
+ await p.run("sendChat({preventDefault(){}})");
+ const toggle=walk(chat).find(n=>n._text==="Refresh briefing when I return after 15 minutes"&&n.listeners.click);
+ await toggle.listeners.click();
+ const held=deferred(), entered=deferred();
+ p.handlers["review-inspect"]=()=>{entered.resolve();return held.promise;};
+ p.get("chat-text").value="Show reviewed planning";
+ const reading=p.run("sendChat({preventDefault(){}})");
+ await entered.promise;
+ p.run("Date.now=()=>1700000000000;window.dispatchEvent({type:'blur'});");
+ p.run("Date.now=()=>"+(mode==="short"?1700000899999:1700000900000));
+ await p.run("window.onFocus()");
+ if(mode==="duplicate")await p.run("window.onFocus()");
+ assert.equal(p.calls.filter(q=>q.cmd==="local-day-briefing").length,1);
+ if(mode==="cancel"||mode==="re-enabled")await toggle.listeners.click();
+ if(mode==="re-enabled")await toggle.listeners.click();
+ if(mode==="left-again")p.run("window.dispatchEvent({type:'blur'});");
+ if(mode==="setup")await p.get("open-account-setup").listeners.click();
+ if(mode==="clear")await p.run("clearChat()");
+ held.resolve({items:[]});
+ await reading;
+ await flush();
+ rows.push({mode,text:chat.textContent,calls:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                should_refresh = mode in ("ready", "duplicate")
+                self.assertEqual(row["calls"].count("local-day-briefing"), 2 if should_refresh else 1)
+                self.assertEqual("Updated daily briefing" in row["text"], should_refresh)
+                self.assertTrue(set(row["calls"]) <= {"model-status", "local-day-briefing",
+                                                      "review-inspect", "review-read", "chat-clear"})
+                if should_refresh:
+                    self.assertEqual(row["calls"][-3:], ["review-inspect", "review-read", "local-day-briefing"])
+
     def test_local_briefing_return_is_independent_of_connector_status_only(self):
         rows = self.run_script(r"""
  const rows=[];
