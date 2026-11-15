@@ -3791,6 +3791,83 @@ class RoutingBoundaryTests(unittest.TestCase):
             self.assertNotIn('agent-chat', row['commands'])
             self.assertIn(expected[row['mode']], row['text'])
 
+    def test_calendar_fit_coalesces_bounded_time_ranges_without_dropping_conflicts(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ const start="2090-02-28T06:00:00Z",end="2090-03-01T06:00:00Z";
+ const iso=minute=>new Date(Date.parse(start)+minute*60000).toISOString().replace(".000Z","Z");
+ for (const mode of ["adjacent","fragmented","invalid"]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return {profile:"calendar-availability-v1",phase:"ready",count:0,start,end,suggestion:null};
+   }}}},"google-calendar");
+   p.get("account-setup").hidden=true;
+   const blocks=Array.from({length:65},(_,i)=>({kind:"work",title:"Synthetic private label",
+     start:iso(i*3),end:iso(i*3+(mode==="fragmented"?2:3))})).reverse();
+   if(mode==="invalid")blocks.push({kind:"work",start:"invalid",end});
+   p.handlers["reviewed-calendar-comparison"]=()=>({
+     status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Reviewed",
+     history_scope:"explicit host plan; no model or history mutation",effects:[],data:{effects:[],
+       planning_window:{start,end},proposal:{authority:"proposal-only",blocks}}});
+   p.get("chat-text").value="Find 30 minutes that fits Calendar and my reviewed plan.";
+   await p.run("sendChat({preventDefault(){}})");
+   rows.push({mode,calls,text:p.get("chat-transcript").textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        adjacent, fragmented, invalid = rows
+        self.assertEqual(adjacent["calls"], [{
+            "calendar_action": "availability-fit",
+            "calendar_plan": {
+                "start": "2090-02-28T06:00:00Z", "end": "2090-03-01T06:00:00Z",
+                "blocks": [{"start": "2090-02-28T06:00:00Z", "end": "2090-02-28T09:15:00Z"}],
+            },
+        }])
+        self.assertIn("No 30-minute window", adjacent["text"])
+        self.assertEqual(fragmented["calls"], [])
+        self.assertIn("too many separate time ranges", fragmented["text"])
+        self.assertEqual(invalid["calls"], [])
+        self.assertIn("Review local plan inputs", invalid["text"])
+
+    def test_calendar_availability_first_start_offers_setup_only_for_the_selected_connection(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["standalone","workspace","unavailable","cleared"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.calendar_action==="availability-start")return {
+       phase:mode==="unavailable"?"availability-unavailable":"availability-connect-required"};
+     return null;
+   }}}},"google-calendar google-workspace workspace-calendar-read");
+   p.get("account-setup").hidden=true;
+   const selected=mode==="workspace"?"Workspace":"standalone";
+   p.get("chat-text").value="Start "+selected+" Calendar availability refresh.";
+   await p.run("sendChat({preventDefault(){}})");
+   const entry=p.get("chat-transcript"),walk=node=>[node,...node.children.flatMap(walk)];
+   const setup=walk(entry).find(node=>node._text==="Open "+selected+" Calendar setup");
+   const before=calls.slice();
+   if(mode==="cleared")await p.run("clearChat()");
+   if(setup)await setup.listeners.click();
+   rows.push({mode,before,calls,offered:Boolean(setup),visible:!p.get("account-setup").hidden});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                workspace = row["mode"] == "workspace"
+                start = {"calendar_action": "availability-start"}
+                if workspace:
+                    start["calendar_change_workspace"] = True
+                self.assertEqual(row["before"], [start])
+                self.assertEqual(row["offered"], row["mode"] != "unavailable")
+                self.assertEqual(row["visible"], row["mode"] in ("standalone", "workspace"))
+                self.assertFalse(any(
+                    call.get("calendar_action") == "connect" or call.get("workspace_action") == "connect"
+                    for call in row["calls"]
+                ))
+
     def test_calendar_refresh_chat_discards_status_after_clear(self):
         outcome = self.run_script(r"""
  const calls=[], entered=deferred(), held=deferred();

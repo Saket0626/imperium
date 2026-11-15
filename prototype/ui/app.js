@@ -2861,8 +2861,10 @@ async function requestCalendarAvailability(action, workspace, report) {
     const plan = compare || fit ? await request({cmd:"reviewed-calendar-comparison"}) : null;
     if (!current()) return;
     const localPlan = fit ? calendarAvailabilityPlanInput(plan) : null;
-    if (fit && !localPlan) {
-      report("Review local plan inputs before looking for a window that fits both sources.");
+    if (fit && (!localPlan || localPlan.blocks.length > 64)) {
+      report(localPlan ?
+        "Your reviewed plan has too many separate time ranges to check against Calendar." :
+        "Review local plan inputs before looking for a window that fits both sources.");
       return;
     }
     const result = await bridge.postMessage({calendar_action:"availability-" + operation,
@@ -2902,6 +2904,10 @@ async function requestCalendarAvailability(action, workspace, report) {
         } else report("Calendar-only suggestion for the reviewed event types: " + window +
           ". Check your other commitments before using it.");
       } else report("A current Calendar suggestion is unavailable.");
+    } else if (operation === "start" && phase === "availability-connect-required" &&
+        localPlanKeys(result, ["phase"])) {
+      report("Connect " + (workspace ? "Workspace" : "standalone") +
+        " Calendar in Account Setup, then request the availability refresh again.", true);
     } else if (phase === "preview-canceled") {
       report("Availability approval canceled.");
     } else if (operation !== "suggest" && !fit && result?.profile === "calendar-availability-v1" && phase === "ready" &&
@@ -3946,16 +3952,26 @@ function calendarAvailabilityPlanInput(plan) {
   const horizon = reviewedPlanHorizon(plan);
   const proposal = plan.data?.proposal;
   if (!horizon || proposal?.authority !== "proposal-only" ||
-      !Array.isArray(proposal.blocks) || proposal.blocks.length > 64) return null;
+      !Array.isArray(proposal.blocks)) return null;
   const low = BigInt(horizon.start) * 1000n, high = BigInt(horizon.end) * 1000n;
   const iso = value => new Date(Number(value / 1000n)).toISOString().replace(".000Z","Z");
-  const blocks = [];
+  const ranges = [];
   for (const block of proposal.blocks) {
     const start = calendarInstantMicros(block?.start), end = calendarInstantMicros(block?.end);
     if (!["fixed","work"].includes(block?.kind) || start === null || end === null || start >= end ||
         start % 1000000n !== 0n || end % 1000000n !== 0n) return null;
-    if (start < high && end > low) blocks.push({start:iso(start < low ? low : start), end:iso(end > high ? high : end)});
+    if (start < high && end > low) {
+      ranges.push({start:start < low ? low : start, end:end > high ? high : end});
+    }
   }
+  ranges.sort((left, right) => left.start < right.start ? -1 : left.start > right.start ? 1 : 0);
+  const covered = [];
+  for (const range of ranges) {
+    const previous = covered[covered.length - 1];
+    if (!previous || range.start > previous.end) covered.push(range);
+    else if (range.end > previous.end) previous.end = range.end;
+  }
+  const blocks = covered.map(range => ({start:iso(range.start), end:iso(range.end)}));
   return {start:iso(low), end:iso(high), blocks};
 }
 
@@ -4603,7 +4619,23 @@ async function calendarAvailabilityFromChat(text, availability) {
     if (!canvasAssignmentBridge() || (useWorkspace ? !workspace : !canSetUpGoogleCalendar)) {
       addNote("Calendar availability refresh is unavailable for this connection.");
     } else {
-      await requestCalendarAvailability(action, useWorkspace, addNote);
+      await requestCalendarAvailability(action, useWorkspace, (message, needsSetup) => {
+        if (!needsSetup) {
+          addNote(message);
+          return;
+        }
+        const ticket = chatTicket, generation = accountSetupGeneration;
+        const entry = addEntry("chat-note", "Calendar availability", message, "");
+        const setup = document.createElement("button");
+        setup.type = "button";
+        setup.textContent = "Open " + (useWorkspace ? "Workspace" : "standalone") + " Calendar setup";
+        localSourceAction(setup, () => {
+          const opened = showAccountSetup();
+          document.querySelector(useWorkspace ? "#setup-workspace-status" : "#calendar-connect").focus?.();
+          return opened;
+        }, () => ticket === chatTicket && generation === accountSetupGeneration && accountSetup.hidden);
+        entry.append(setup);
+      });
     }
   }
 }

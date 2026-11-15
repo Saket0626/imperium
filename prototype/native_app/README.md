@@ -383,6 +383,23 @@ account, primary calendar and exact UTC window. With a current snapshot, select
 **Compare with my reviewed plan** or ask in chat. This shows possible overlaps
 with current local reviewed blocks and makes no changes to either source.
 
+For recurring availability, start in chat with **Start Calendar availability
+refresh**. If both connectors are configured, say **Start Workspace Calendar
+availability refresh** or **Start standalone Calendar availability refresh**.
+A disconnected or expired connection leads to the selected Account Setup
+section. After connecting, request Start again for a separate native review of
+the account, cadence, and one-hour limit. Use **Check Calendar availability
+refresh** or **Pause Calendar availability refresh** with the same connector
+name when needed.
+
+After a complete check, **Suggest 30 minutes from Calendar availability**
+uses the in-memory snapshot. **Compare Calendar suggestion with my reviewed
+plan** checks whether that suggested window overlaps reviewed blocks. **Find
+30 minutes that fits Calendar and my reviewed plan** searches the shared
+window around both sets of blocking intervals. These commands use existing
+reviewed inputs, perform no extra Calendar read and create no event. Add
+**Workspace** or **standalone** before **Calendar** when both are configured.
+
 Local component probes: `python3 -I -S -B evidence/run_gmail_label_native_review.py`
 and `python3 -I -S -B evidence/run_calendar_selected_day.py`. They use real
 compiled review handlers with stub sheets and synthetic providers. They do

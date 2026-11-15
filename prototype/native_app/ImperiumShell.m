@@ -4824,7 +4824,12 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
 
 - (void)reviewCalendarAvailability:(NSDictionary *)status {
     BOOL workspace = self.googleCalendarChangeWorkspace;
-    if (![status[@"phase"] isEqual:@"connected"] ||
+    NSString *phase = status[@"phase"];
+    if ([@[@"disconnected", @"expired", @"consent-declined"] containsObject:phase ?: @""]) {
+        [self settleIndependentAccountStatus:@"" result:@{@"phase":@"availability-connect-required"}];
+        return;
+    }
+    if (![phase isEqual:@"connected"] ||
         (workspace && ![status[@"granted_purposes"] containsObject:@"calendar-read"]) ||
         !self.window || self.window.attachedSheet) {
         [self settleIndependentAccountStatus:@"" result:@{@"phase":@"availability-unavailable"}];

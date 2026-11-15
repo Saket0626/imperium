@@ -1449,7 +1449,12 @@ def _control_request(value, epoch, *, calendar_available=True):
                     value.get('human_confirmed') is not True):
                 raise ValueError()
         elif op.endswith('-fit'):
-            from .google_calendar import availability_plan_windows
+            try:
+                from .google_calendar import availability_plan_windows
+            except ModuleNotFoundError as error:
+                if error.name != __package__ + '.google_calendar':
+                    raise
+                raise ValueError() from None
             fields.add('calendar_plan')
             availability_plan_windows(value.get('calendar_plan'))
     elif op in _ALL_CALENDAR_CHANGES:

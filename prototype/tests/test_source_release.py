@@ -1,5 +1,5 @@
 """Independent release snapshots: disposable code copies, processes and state only."""
-import hashlib,http.client,json,os,re,select,shutil,signal,subprocess,tempfile,unittest
+import hashlib,http.client,json,os,re,select,shutil,signal,subprocess,sys,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 from imperium import native_setup,source_release
@@ -53,6 +53,26 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual({p.stat().st_mode&0o777 for p in (self.release/'payload').rglob('*') if p.is_file()},{0o600})
         self.assertFalse(any('PRIVATE_CANARY' in p.read_text() for p in self.release.rglob('*') if p.is_file()))
         self.assertEqual(v['effects'],[]);self.assertFalse(v['installation_performed']);self.assertFalse(v['permission_issued'])
+    def test_calendar_fit_without_calendar_payload_is_refused(self):
+        release = self.build()
+        self.assertNotIn('imperium/google_calendar.py', release['payload_sha256'])
+        code = '''
+from imperium.native_web import _control_request
+epoch = '0' * 32
+plan = dict(start='2030-03-10T06:00:00Z', end='2030-03-11T06:00:00Z', blocks=[])
+for prefix in ('', 'workspace-'):
+    try:
+        _control_request(dict(profile='canvas-auth-control-v2', epoch=epoch, id=1,
+                              op=prefix+'calendar-availability-fit', calendar_plan=plan), epoch)
+    except ValueError:
+        continue
+    raise AssertionError('Unconfigured Calendar fit was accepted')
+'''
+        result = subprocess.run([sys.executable, '-S', '-B', '-c', code],
+                                cwd=self.release / 'payload', env={}, capture_output=True, text=True, timeout=8)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((result.stdout, result.stderr), ('', ''))
+
     def test_disposable_launch_and_cleanup_both_wrapper_interpreters(self):
         for exe in ['/usr/bin/python3','/usr/local/bin/python3.14']:
             with self.subTest(exe=exe):
