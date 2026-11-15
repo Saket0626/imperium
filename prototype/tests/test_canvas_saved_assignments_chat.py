@@ -13,17 +13,23 @@ class CanvasSavedAssignmentsChatTests(unittest.TestCase):
         driver = _DRIVER.split('(async()=>{')[0] + r"""
 (async()=>{
  const outcomes={};
- for(const mode of ["plan","withdraw","forget","next","clear","mismatch","proposal","proposal-drift","invalid-list","absent"]){
+ for(const mode of ["plan","withdraw","forget","next","clear","mismatch","proposal","proposal-drift","invalid-list","absent","setup"]){
   const native=[];
+  let setupListCount=0;
   const listing={profile:"canvas-saved-assignments-v1",origin:"https://school.example.test",
     items:[{ticket:"a".repeat(32),title:"Synthetic assignment",course_id:"82",assignment_id:"11",
       due_state:"value",due_at:"2030-12-03T14:30:00-00:00",planning_reviewed:mode==="withdraw" || mode.startsWith("proposal"),
       planning_summary:mode==="withdraw" || mode.startsWith("proposal")?{earliest:"2030-12-03T12:30:00Z",
       deadline:"2030-12-03T16:30:00Z",minutes:45,schedule_eligible:true}:null}],
-    next_ticket:mode==="next"?"b".repeat(32):null};
+    next_ticket:["next","setup"].includes(mode)?"b".repeat(32):null};
   const bridge=mode==="absent"?null:{messageHandlers:{canvasAssignment:{postMessage:q=>{
    native.push(q);
-   if(q.canvas_action)return mode==="invalid-list"?{...listing,items:[listing.items[0],listing.items[0]]}:listing;
+   if(q.canvas_action==="saved-assignments"){
+    if(mode==="invalid-list")return {...listing,items:[listing.items[0],listing.items[0]]};
+    if(mode==="setup" && ++setupListCount===2)return {...listing,origin:"https://replacement.example.test",
+      items:[{...listing.items[0],ticket:"d".repeat(32),title:"Replacement account assignment"}],next_ticket:"e".repeat(32)};
+    return listing;
+   }
    if(q.saved_next_ticket)return {...listing,next_ticket:null,items:[]};
    if(q.cancel)return null;
    if(q.saved_action==="propose")return {profile:"canvas-saved-assignment-proposal-v1",ticket:q.saved_assignment_ticket,
@@ -57,6 +63,22 @@ class CanvasSavedAssignmentsChatTests(unittest.TestCase):
    const fields=walk(t).filter(n=>["2030-12-03T12:00:00Z","2030-12-03T17:00:00Z"].includes(n.placeholder));
    fields[0].value="2030-12-03T12:00:00Z";fields[1].value="2030-12-03T13:00:00Z";
    await button("Propose assignment work").listeners.click();await flush();
+  }else if(mode==="setup"){
+   await button("Review for planning").listeners.click();
+   const review=button("Review exact planning details");
+   const forget=button("Review forgetting assignment");
+   const next=button("Show older saved assignments");
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+   const retired=[review,forget,next].every(control=>control.disabled);
+   await review.listeners.click();await forget.listeners.click();await next.listeners.click();
+   await flush();
+   const afterStale=native.slice();
+   p.get("chat-text").value="Show saved Canvas assignments";
+   await p.run("sendChat({preventDefault(){}})");
+   const fresh=walk(t).findLast(n=>n.listeners.click&&n.textContent==="Show older saved assignments");
+   outcomes[mode]={retired,afterStale,fresh:Boolean(fresh&&!fresh.disabled),
+     replacement:t.textContent.includes("Replacement account assignment")};
   }else if(mode==="next"){
    await button("Show older saved assignments").listeners.click();
   }else if(["withdraw","forget","clear","mismatch"].includes(mode)){
@@ -88,6 +110,12 @@ class CanvasSavedAssignmentsChatTests(unittest.TestCase):
                                          start='2030-12-03T12:00:00Z', end='2030-12-03T13:00:00Z'))
                 elif mode == 'next':
                     expected.append(dict(saved_next_ticket='b'*32))
+                elif mode == 'setup':
+                    self.assertTrue(row['retired'])
+                    self.assertEqual(row['afterStale'], expected)
+                    self.assertTrue(row['fresh'])
+                    self.assertTrue(row['replacement'])
+                    expected = expected + [dict(canvas_action='saved-assignments')]
                 elif mode == 'clear':
                     expected.append(dict(cancel=True))
                 self.assertEqual(row['native'], expected)

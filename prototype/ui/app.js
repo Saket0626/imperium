@@ -1881,6 +1881,7 @@ if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 function showAccountSetup() {
   accountSetupGeneration++;
   retireWorkspaceLabelReview(true);
+  retireCanvasAssignmentPlanning();
   activeSavedBrowserList?.retire();
   if (pendingProfessorLookup?.assignmentLookup) retireProfessorLookup();
   clearAccountAccessStatus?.();
