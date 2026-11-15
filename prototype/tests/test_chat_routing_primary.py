@@ -8056,6 +8056,95 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertFalse(broker.effects())
         self.assertFalse(fixture.predictor.requests)
 
+    def test_current_briefing_opens_reviewed_overlaps_without_a_second_plan_read(self):
+        from datetime import datetime, timezone
+        from evidence.run_reviewed_next_step_http import admit
+        from tests.test_local_work_exclusion_peer import HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 14, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+        fixed = dict(role="fixed-event", earliest=None, deadline=None, minutes=None, work_key=None)
+        first = admit(broker, "briefing-first", title="Synthetic first appointment", **fixed,
+                      start="2031-07-15T15:00:00Z", end="2031-07-15T16:00:00Z")
+        second = admit(broker, "briefing-second", title="Synthetic second appointment", **fixed,
+                       start="2031-07-15T15:30:00Z", end="2031-07-15T16:30:00Z")
+        payload = dict(first=first, second=second, token=fixture.server.token,
+                       origin=f"http://127.0.0.1:{fixture.server.bound_port}")
+        row = self.run_script("const f="+json.dumps(payload)+";"+r"""
+ const assert=require("node:assert/strict"),p=await boot(),chat=p.get("chat-transcript");
+ const walk=n=>[n,...n.children.flatMap(walk)],doc=p.run("document");
+ El.prototype.focus=function(){doc.activeElement=this;};
+ const post=async body=>{
+   const response=await fetch(f.origin+"/api",{method:"POST",body:JSON.stringify(body),headers:{
+     "Content-Type":"application/json","Origin":f.origin,"Sec-Fetch-Site":"same-origin","X-Imperium-Session":f.token}});
+   if(!response.ok)throw Error("HTTP "+response.status);
+   return response.json();
+ };
+ p.handlers["local-day-briefing"]=post;
+ p.handlers["review-read"]=post;
+ const say=async()=>{
+   p.get("chat-text").value="Show my daily briefing";
+   await p.run("sendChat({preventDefault(){}})");
+ };
+ const button=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+ const conflicts=()=>chat.children.filter(n=>n.textContent.startsWith("Fixed scheduling conflicts"));
+ await say();
+ const lastBrief=()=>chat.children.filter(n=>n.textContent.startsWith("Daily briefing")).at(-1);
+ let firstBrief=lastBrief();
+ const open=button(firstBrief,"Review fixed overlaps in this briefing");
+ assert.ok(open);
+ assert.equal(conflicts().length,0);
+ open.focus();
+ await open.listeners.click();
+ await open.listeners.click();
+ assert.equal(conflicts().length,1);
+ const [card]=conflicts();
+ assert.equal(doc.activeElement,card);
+ const selected=button(card,"Inspect Synthetic first appointment");
+ assert.ok(selected);
+ assert.equal(p.calls.length,2);
+ await selected.listeners.click();
+ assert.deepEqual(Array.from(p.calls.at(-1).ids),[f.first]);
+ await say();
+ assert.equal(conflicts().length,0);
+ assert.equal(doc.activeElement,p.get("chat-text"));
+ const next=button(lastBrief(),"Review fixed overlaps in this briefing");
+ await next.listeners.click();
+ const replaced=button(conflicts()[0],"Inspect Synthetic first appointment");
+ assert.ok(replaced);
+ await p.get("open-account-setup").listeners.click();
+ assert.equal(conflicts().length,0);
+ await p.get("skip-account-setup").listeners.click();
+ const beforeSetupClick=p.calls.length;
+ await replaced.listeners.click();
+ assert.equal(p.calls.length,beforeSetupClick);
+ await say();
+ firstBrief=lastBrief();
+ await button(firstBrief,"Review fixed overlaps in this briefing").listeners.click();
+ assert.equal(conflicts().length,1);
+ await button(firstBrief,"Refresh briefing when I return after 15 minutes").listeners.click();
+ await post({cmd:"review-forget",id:f.second});
+ p.run("Date.now=()=>1700000000000;window.dispatchEvent({type:'blur'});Date.now=()=>1700000901000;");
+ await p.run("window.onFocus()");
+ for(let i=0;i<150&&p.run("chatBusy");i++)await new Promise(resolve=>setTimeout(resolve,5));
+ const updated=chat.children.find(n=>n.textContent.startsWith("Updated daily briefing"));
+ assert.ok(updated);
+ assert.ok(!button(updated,"Review fixed overlaps in this briefing"));
+ const before=p.calls.length;
+ await selected.listeners.click();await open.listeners.click();
+ assert.equal(p.calls.length,before);
+ assert.equal(conflicts().length,0);
+ process.stdout.write(JSON.stringify({calls:p.calls}));
+""")
+        self.assertEqual(row["calls"], [{"cmd": "model-status"}, {"cmd": "local-day-briefing"},
+                                       {"cmd": "review-read", "ids": [first]}, {"cmd": "local-day-briefing"},
+                                       {"cmd": "local-day-briefing"}, {"cmd": "local-day-briefing"}])
+        self.assertFalse(fixture.predictor.requests)
+        self.assertFalse(broker.effects())
+
     def test_manual_conflicts_refuses_inconsistent_local_overlap_claims(self):
         from datetime import datetime, timezone
         from evidence.run_reviewed_next_step_http import admit

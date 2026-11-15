@@ -2122,6 +2122,7 @@ function showAccountSetup() {
   clearAccountAccessStatus?.();
   if (browserConsentView?.canvasConnectionOptions) clearBrowserConsentView();
   if (browserSelectionView?.setupBound) clearBrowserSelectionView();
+  retireBriefingConflictReview();
   retireCanvasBriefingReminders();
   clearSetupConnectorFeedback();
   refreshWorkspaceControls?.();
@@ -10824,6 +10825,7 @@ async function sendChat(event) {
       return;
     }
     if (reviewPlanRequest) {
+      if (briefingRequest) retireBriefingConflictReview();
       const reminderRevision = briefingRequest ? retireCanvasBriefingReminders() : null;
       if (conflictDate && !validReviewedDateChoice(conflictDate.day,conflictDate.zone)) {
         addNote("Choose a valid date and time zone for the fixed conflict review.");
@@ -10907,7 +10909,7 @@ async function sendChat(event) {
       if (briefingRequest) {
         offerBriefingDeadlineWindows(item,current);
         offerPlanningReviewQueue(item,current,ticket);
-        offerBriefingRefresh(item, plan, overnightRequest);
+        offerBriefingRefresh(item, plan, overnightRequest,current,ticket);
       }
       if (planningGapsRequest || nextReviewedStep || nextCommitmentRequest || briefingRequest) offerReviewedPlanningInputs(item, current, ticket);
       else if (hasNativeAccountSetup && canSetUpCanvas) {
@@ -13598,10 +13600,41 @@ function appendOvernightCoverage(item) {
   item.append(coverage);
 }
 
-function offerBriefingRefresh(item, plan, overnightRequest) {
+function retireBriefingConflictReview(settings = briefingRefresh) {
+  const view = settings?.conflictReview;
+  if (!view) return;
+  settings.conflictReview = null;
+  const focused = document.activeElement;
+  const restoreFocus = focused === view.button || (view.card &&
+    (focused === view.card || view.card.contains?.(focused)));
+  view.button.remove();
+  view.card?.remove();
+  if (restoreFocus && accountSetup.hidden) chatText.focus();
+}
+
+function offerBriefingConflictReview(item,settings,conflicts,current,ticket) {
+  if (!conflicts?.size) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Review fixed overlaps in this briefing";
+  const view = {button,card:null};
+  settings.conflictReview = view;
+  const active = () => current() && briefingRefresh === settings && settings.conflictReview === view;
+  localSourceAction(button,ownsFocus => {
+    view.card ??= showReviewedFixedConflicts([...conflicts],"Fixed scheduling conflicts",active,ticket,{showPages:true});
+    if (ownsFocus()) {
+      view.card.tabIndex = -1;
+      view.card.focus();
+    }
+  },active,true);
+  item.append(button);
+}
+
+function offerBriefingRefresh(item, plan, overnightRequest,current,ticket) {
   const previous = briefingRefresh;
   previous?.button.remove();
   previous?.returnButton.remove();
+  retireBriefingConflictReview(previous);
   const button = document.createElement("button");
   const returnButton = document.createElement("button");
   button.type = returnButton.type = "button";
@@ -13612,6 +13645,7 @@ function offerBriefingRefresh(item, plan, overnightRequest) {
     returnRevision: 0,
     awaySince: null,
     conflicts: briefingScheduleConflicts(plan),
+    conflictReview: null,
     overnightRequest,
     button,
     returnButton,
@@ -13645,6 +13679,7 @@ function offerBriefingRefresh(item, plan, overnightRequest) {
       "Briefing refresh on return is off.");
   });
   item.append(button, returnButton);
+  offerBriefingConflictReview(item,settings,settings.conflicts,current,ticket);
 }
 
 window.addEventListener("blur", () => {
@@ -13698,6 +13733,7 @@ function refreshLocalBriefing(settings, enabled, reason, failure, {deferUntilIdl
     updateCompanionControls();
     try {
       const reminderRevision = retireCanvasBriefingReminders();
+      retireBriefingConflictReview(settings);
       const plan = await request({cmd:"local-day-briefing"});
       if (!current()) return;
       if (!readOnlyBriefing(plan)) {
@@ -13738,6 +13774,7 @@ function refreshLocalBriefing(settings, enabled, reason, failure, {deferUntilIdl
         dailyBriefing(plan.data, reviewedPlanReply(plan), suggestion),
         reason + " · Current reviewed inputs only");
       if (settings.overnightRequest) appendOvernightCoverage(item);
+      offerBriefingConflictReview(item,settings,conflicts,current,ticket);
       appendCanvasBriefingReminders(item, plan.canvas_reminders, reminderRevision);
       appendEvidence(item,plan.data,"Plan inputs & evidence");
       if (suggestion?.review) offerExactPlanningItem(item,suggestion.review,current,ticket);
