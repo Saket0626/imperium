@@ -24,10 +24,12 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr);self.assertTrue(result.stdout)
         return json.loads(result.stdout)
 
-    def test_canvas_assignment_page_retires_on_account_setup_change(self):
-        rows = self.run_script(r"""
+    def test_canvas_assignment_page_retires_on_access_or_setup_change(self):
+        for source in ("setup", "canvas"):
+            with self.subTest(source=source):
+                rows = self.run_script("const source = " + json.dumps(source) + ";\n" + r"""
  const rows=[], origin="https://school.example.test";
- for(const boundary of ["choice","page","pending-page","current-page"]){
+ for(const boundary of ["course","pending-list","fresh","choice","page","pending-page","initial-page","current-page"]){
    const calls=[], pending=deferred(), started=deferred();
    const listing=(title,next)=>({profile:"canvas-discover-assignments-v1",origin,course_id:"82",
      coverage_complete:false,matches:[{assignment_id:"6",title}],
@@ -35,8 +37,14 @@ class RoutingBoundaryTests(unittest.TestCase):
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
      if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
-       coverage_complete:false,matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
-     if(q.assignment_course_id)return listing("First page",true);
+       coverage_complete:false,matches:[q.course_clue==="BUS" ?
+         {course_id:"43",code:"BUS",name:"Business"} : {course_id:"82",code:"ACCT",name:"Accounting"}]};
+     if(q.assignment_course_id==="43")return {...listing("Fresh page",false),course_id:"43"};
+     if(q.assignment_course_id){
+       if(boundary!=="pending-list")return listing("First page",true);
+       started.resolve();
+       return pending.promise;
+     }
      started.resolve();
      return boundary==="pending-page" ? pending.promise : listing("Second page",false);
    }}}},"canvas");
@@ -44,13 +52,39 @@ class RoutingBoundaryTests(unittest.TestCase):
    const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
    const button=label=>walk(transcript).find(n=>n._text===label && n.listeners.click);
    const click=label=>button(label).listeners.click();
-   const change=async()=>{
+   const change=async(initial=false)=>{
+     if (source==="canvas") {
+       p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:"+initial+"}})");
+       return;
+     }
      await p.get("open-account-setup").listeners.click();
      await p.get("skip-account-setup").listeners.click();
    };
    p.get("chat-text").value="List Canvas assignments in ACCT";
    await p.run("sendChat({preventDefault(){}})");
-   await click("ACCT · Accounting");
+   const course = "ACCT · Accounting", first = "First page · Canvas assignment 6";
+   if(boundary==="course")await change();
+   const openList = click(course);
+   if(boundary==="pending-list"){
+     await started.promise;
+     await change();
+     pending.resolve(listing("First page",true));
+   }
+   await openList;
+   if(boundary==="course" || boundary==="pending-list"){
+     rows.push({boundary,calls:calls.length,first:Boolean(button(first)),busy:p.run("chatBusy"),retired:button(course).disabled});
+     continue;
+   }
+   if(boundary==="fresh"){
+     await change();
+     await click("Review next Canvas assignment page");
+     p.get("chat-text").value="List Canvas assignments in BUS";
+     await p.run("sendChat({preventDefault(){}})");
+     await click("BUS · Business");
+     rows.push({boundary,calls,fresh:Boolean(button("Fresh page · Canvas assignment 6")),
+       busy:p.run("chatBusy"),retired:button(first).disabled});
+     continue;
+   }
    if(boundary==="pending-page"){
      const work=click("Review next Canvas assignment page");
      await started.promise;
@@ -58,7 +92,7 @@ class RoutingBoundaryTests(unittest.TestCase):
      pending.resolve(listing("Second page",false));
      await work;
    }else{
-     if(boundary!=="current-page")await change();
+     if(boundary!=="current-page" && (source==="canvas" || boundary!=="initial-page"))await change(boundary==="initial-page");
      await click(boundary==="choice"?"First page · Canvas assignment 6":"Review next Canvas assignment page");
    }
    rows.push({boundary,calls:calls.length,second:transcript.textContent.includes("Second page"),
@@ -66,15 +100,23 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(rows, [
-            {'boundary': 'choice', 'calls': 2, 'second': False, 'busy': False, 'retired': True},
-            {'boundary': 'page', 'calls': 2, 'second': False, 'busy': False, 'retired': True},
-            {'boundary': 'pending-page', 'calls': 3, 'second': False, 'busy': False, 'retired': True},
-            {'boundary': 'current-page', 'calls': 3, 'second': True, 'busy': False, 'retired': True},
-        ])
+                self.assertEqual(rows, [
+                    {'boundary': 'course', 'calls': 1, 'first': False, 'busy': False, 'retired': True},
+                    {'boundary': 'pending-list', 'calls': 2, 'first': False, 'busy': False, 'retired': True},
+                    {'boundary': 'fresh', 'calls': [dict(course_clue='ACCT'), dict(assignment_course_id='82'),
+                        dict(course_clue='BUS'), dict(assignment_course_id='43')], 'fresh': True,
+                     'busy': False, 'retired': True},
+                    {'boundary': 'choice', 'calls': 2, 'second': False, 'busy': False, 'retired': True},
+                    {'boundary': 'page', 'calls': 2, 'second': False, 'busy': False, 'retired': True},
+                    {'boundary': 'pending-page', 'calls': 3, 'second': False, 'busy': False, 'retired': True},
+                    {'boundary': 'initial-page', 'calls': 3, 'second': True, 'busy': False, 'retired': True},
+                    {'boundary': 'current-page', 'calls': 3, 'second': True, 'busy': False, 'retired': True},
+                ])
 
-    def test_canvas_deadline_briefing_retires_on_account_setup_change(self):
-        rows = self.run_script(r"""
+    def test_canvas_deadline_briefing_retires_on_access_or_setup_change(self):
+        for source in ("setup", "canvas"):
+            with self.subTest(source=source):
+                rows = self.run_script("const source = " + json.dumps(source) + ";\n" + r"""
  const rows=[], origin="https://school.example.test";
  const window={start_day:"2030-12-03",end_day:"2030-12-04",zone:"America/Chicago"};
  for(const boundary of ["old-button","pending-plan"]){
@@ -93,6 +135,10 @@ class RoutingBoundaryTests(unittest.TestCase):
    }}}},"canvas");
    await p.get("skip-account-setup").listeners.click();
    const change=async()=>{
+     if (source==="canvas") {
+       p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:false}})");
+       return;
+     }
      await p.get("open-account-setup").listeners.click();
      await p.get("skip-account-setup").listeners.click();
    };
@@ -116,10 +162,10 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(rows, [
-            {'boundary': 'old-button', 'reviews': 0, 'plans': 0, 'staleNote': False, 'busy': False, 'retired': True},
-            {'boundary': 'pending-plan', 'reviews': 1, 'plans': 1, 'staleNote': False, 'busy': False, 'retired': True},
-        ])
+                self.assertEqual(rows, [
+                    {'boundary': 'old-button', 'reviews': 0, 'plans': 0, 'staleNote': False, 'busy': False, 'retired': True},
+                    {'boundary': 'pending-plan', 'reviews': 1, 'plans': 1, 'staleNote': False, 'busy': False, 'retired': True},
+                ])
 
     def test_expired_instructor_prompt_does_not_block_set_aside_wording(self):
         row = self.run_script(r"""
@@ -7261,6 +7307,59 @@ class RoutingBoundaryTests(unittest.TestCase):
                 else:
                     self.assertIsNone(row["prompt"])
 
+
+    def test_local_kept_professor_draft_refuses_stale_canvas_after_general_review(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["initial","stale-local","stale-receipt"]){
+   const origin="https://school.example.test", native=deferred(), started=deferred(), calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+       coverage_complete:false,matches:[{course_id:"82",code:"ACCT",name:"Accounting"}]};
+     if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[],
+       resource_sha256:"a".repeat(64),draft_ticket:"c".repeat(32),student_sections:["3"],
+       teachers:[{name:"Instructor",address:"old@example.test",section_id:"3"}]};
+     if(q.message_body){started.resolve(q);return native.promise;}
+     return null;
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n._text===label && n.listeners.click);
+   await say("Email my ACCT professor with subject “Office hours” and message “Can we meet?”");
+   await button("ACCT · Accounting").listeners.click();
+   await button("Draft to Instructor <old@example.test> · Section 3").listeners.click();
+   const pending=say("Review my professor draft");
+   const q=await started.promise;
+   p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:"+(mode==="initial")+"}})");
+   native.resolve(mode==="stale-receipt" ?
+     {profile:"canvas-gmail-send-result-v1",status:"gmail-accepted",receipt:"synthetic-receipt"} :
+     {profile:"canvas-local-professor-draft-v1",to:"old@example.test",course_id:"82",
+      subject:q.message_subject,body:q.message_body});
+   await pending;
+   const kept=chat.textContent.includes("Local email draft");
+   const receipt=chat.textContent.includes("Gmail accepted the email. Message ID: synthetic-receipt");
+   await button("Reuse wording in a new local draft")?.listeners.click();
+   const prompt=p.run("pendingProfessorCourse");
+   rows.push({mode,kept,receipt,prompt,calls,busy:p.run("chatBusy"),localOnly:Boolean(q.draft_local_only)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual([row['mode'] for row in rows], ['initial', 'stale-local', 'stale-receipt'])
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertEqual(row['kept'], row['mode'] == 'initial')
+                self.assertEqual(row['receipt'], row['mode'] == 'stale-receipt')
+                self.assertFalse(row['busy'])
+                self.assertFalse(row['localOnly'])
+                self.assertEqual(len(row['calls']), 3)
+                if row['mode'] == 'stale-local':
+                    self.assertEqual(row['prompt']['topic'], 'Office hours')
+                    self.assertEqual(row['prompt']['wording'], 'Can we meet?')
+                    self.assertIs(row['prompt']['draftOnly'], True)
+                elif row['mode'] == 'stale-receipt':
+                    self.assertIsNone(row['prompt'])
 
     def test_canvas_expiry_preserves_only_the_exact_uncertain_professor_receipt(self):
         rows = self.run_script(r"""

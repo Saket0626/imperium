@@ -4921,6 +4921,8 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         }
         if (lookup?.setupChanged?.()) { await retireStaleDraft(); return; }
         const consentRevision = smsConsentRevision;
+        const canvasRevision = canvasConnectionRevision;
+        const canvasChanged = () => !smsOrigin && canvasRevision !== canvasConnectionRevision;
         const reviewCurrent = () => ticket === chatTicket &&
           (!isCarrierProfessorOrigin(smsOrigin) || consentRevision === smsConsentRevision);
         const retireLateLocalDraft = async (claimReleased = false) => {
@@ -4928,11 +4930,13 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           if (smsOrigin?.messagesOrigin) {
             if (!claimReleased) await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin);
           } else {
-            addNote("Account setup changed. Choose the course and instructor again before reviewing your wording.");
+            addNote((canvasChanged() ? "Canvas access changed." : "Account setup changed.") +
+              " Choose the course and instructor again before reviewing your wording.");
             recover(question,ticket,subject,body);
           }
         };
-        const staleLocalDraft = () => draftOnly && lookup?.setupChanged?.();
+        const staleLocalDraft = result => (draftOnly && lookup?.setupChanged?.()) ||
+          (canvasChanged() && result?.profile === "canvas-local-professor-draft-v1");
         const canRecover = async () => {
           const current = () => reviewCurrent() && !staleLocalDraft();
           if (!smsOrigin) return ticket === chatTicket;
@@ -4966,7 +4970,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
             (draft.profile === "canvas-local-professor-draft-v1" ||
               (draft.status === "review-cleared" && ["canvas-gmail-send-result-v1",
                 "canvas-local-professor-draft-result-v1"].includes(draft.profile)));
-          if (staleLocalDraft()) { await retireLateLocalDraft(released); return; }
+          if (staleLocalDraft(draft)) { await retireLateLocalDraft(released); return; }
           if (released) {
             const {messages_claim_released: _, ...result} = draft;
             draft = result;
@@ -4981,7 +4985,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
             typeof draft.receipt === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(draft.receipt);
           if (!accepted && !released) {
             const recoverable = await canRecover();
-            if (staleLocalDraft()) { await retireLateLocalDraft(); return; }
+            if (staleLocalDraft(draft)) { await retireLateLocalDraft(); return; }
             if (!recoverable) return;
           }
           if (draft?.profile === "canvas-local-professor-draft-result-v1" &&
@@ -6495,15 +6499,20 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
   const lookup={ticket,controls:new Set(),course:[],instructor:[],assignment:[],assignmentLookup,navigationOnly,instructorOnly,smsOrigin,outcomeOnly,busy:true};
   pendingProfessorLookup=lookup;
   const localProfessorLookup = !smsOrigin && !navigationOnly && !assignmentLookup && !instructorOnly;
+  const canvasBoundLookup = localProfessorLookup || (!smsOrigin && assignmentLookup);
   const canvasConnection = canvasConnectionRevision;
   const setupChanged = () => ((!smsOrigin || smsOrigin.messagesOrigin) && setupGeneration !== accountSetupGeneration) ||
-    (localProfessorLookup && canvasConnection !== canvasConnectionRevision);
-  if (localProfessorLookup) {
+    (canvasBoundLookup && canvasConnection !== canvasConnectionRevision);
+  if (canvasBoundLookup) {
     lookup.retireOnCanvasChange = () => {
       if (ticket !== chatTicket || pendingProfessorLookup !== lookup) return;
       retireProfessorLookup();
-      reportSourceGap("Canvas access changed.");
-      askProfessorCourse(wording,draftOnly,topic);
+      if (localProfessorLookup) {
+        reportSourceGap("Canvas access changed.");
+        askProfessorCourse(wording,draftOnly,topic);
+      } else {
+        addNote("Canvas access changed. Start a new assignment search to continue.");
+      }
     };
   }
   const current=()=>ticket===chatTicket && (!smsOrigin || pendingProfessorLookup===lookup) && !setupChanged();
