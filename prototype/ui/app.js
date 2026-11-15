@@ -5305,7 +5305,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           field.focus?.();
         },
         offerWordingRecovery(nextTicket) {
-          recover(question,nextTicket,subjectField.value,field.value,{outcomeOnly,outcomeRecipient:teacher.address});
+          recover(question,nextTicket,subjectField.value,field.value,{outcomeOnly,outcomeRecipient:teacher.address,partial:!outcomeOnly});
         },
         setAside() {
           if (outcomeOnly) return;
@@ -8867,7 +8867,28 @@ async function sendChat(event) {
   const gmailAction = {"connect gmail": "connect", "disconnect gmail": "disconnect",
     "save gmail": "save", "saved gmail": "saved"}
     [text.trim().toLowerCase().replace(/[.!?]+$/, "")];
-  retireProfessorWording({keepDraftText:typeof gmailAction==="string"});
+  const gmailLabelFilter=/^find in (?:my )?gmail label (?:"([^"]+)"|“([^”]+)”)\s*:\s*([\s\S]*)$/i.exec(text.trim());
+  const namedGmailLabel=/^(?:preview|show) (?:my )?gmail label(?: named)?\s*:\s*([\s\S]*)$/i.exec(text.trim());
+  const gmailInboxAction = gmailInboxReadIntent(text) ? "read" : {"connect gmail inbox": "connect",
+    "preview one gmail label": "read-label", "choose a gmail label": "read-label",
+    "disconnect gmail inbox": "disconnect"}
+    [text.trim().toLowerCase().replace(/[.!?]+$/, "")];
+  const datedCalendarBriefing=/^show my (?:daily |morning )?briefing with (?:my )?google calendar (?:on )?(\d{4}-\d{2}-\d{2}|today|tomorrow)[.!?]?$/i.exec(text.trim());
+  const datedCalendarComparison=/^compare (?:my )?google calendar with my (?:reviewed )?plan (?:on )?(\d{4}-\d{2}-\d{2}|today|tomorrow)[.!?]?$/i.exec(text.trim());
+  const datedCalendarPlan=datedCalendarBriefing || datedCalendarComparison;
+  const selectedCalendarDay = googleCalendarDayIntent(text);
+  const googleCalendarAction = {"connect google calendar": "connect",
+    "read google calendar": "read", "show my google calendar": "read",
+    "what's on my google calendar": "read", "what is on my google calendar": "read",
+    "disconnect google calendar": "disconnect"}
+    [text.trim().toLowerCase().replaceAll("’", "\u0027").replace(/[.!?]+$/, "")];
+  const calendarCurrentBriefing = /^show my daily briefing with (?:this |my |google )?calendar[.!?]?$/i.test(text.trim());
+  const calendarCurrentComparison = ["compare my calendar with my plan", "compare my google calendar with my reviewed plan",
+       "compare calendar and reviewed plan"].includes(text.trim().toLowerCase().replace(/[.!?]+$/, ""));
+  const readerRequest = gmailLabelFilter || namedGmailLabel || typeof gmailInboxAction === "string" ||
+    datedCalendarPlan || selectedCalendarDay || typeof googleCalendarAction === "string" ||
+    calendarCurrentBriefing || calendarCurrentComparison;
+  retireProfessorWording({keepDraftText:typeof gmailAction === "string" || Boolean(readerRequest)});
   const selectedMemoryEdit=localMemoryEdit && localMemoryEdit.ticket===chatTicket && localMemoryEdit.view===localMemoryView ? {...localMemoryEdit} : null;
   localMemoryEdit=null;
   localMemoryView += 1;
@@ -8880,7 +8901,6 @@ async function sendChat(event) {
     tutorContext=null;await sourceDraftChat(text,canvasQuote[1],savedContactBinding,true);return;
   }
   const workspaceInbox = canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-inbox");
-  const gmailLabelFilter=/^find in (?:my )?gmail label (?:"([^"]+)"|“([^”]+)”)\s*:\s*([\s\S]*)$/i.exec(text.trim());
   if (gmailLabelFilter) {
     chatText.value="";
     addEntry("chat-user","You",text,"");
@@ -8905,7 +8925,6 @@ async function sendChat(event) {
     }
     return;
   }
-  const namedGmailLabel=/^(?:preview|show) (?:my )?gmail label(?: named)?\s*:\s*([\s\S]*)$/i.exec(text.trim());
   if (namedGmailLabel) {
     chatText.value="";
     addEntry("chat-user","You",text,"");
@@ -8916,10 +8935,6 @@ async function sendChat(event) {
     else await checkWorkspacePurposeInChat("gmail-inbox", "Gmail inbox", true, null, null, {name});
     return;
   }
-  const gmailInboxAction = gmailInboxReadIntent(text) ? "read" : {"connect gmail inbox": "connect",
-    "preview one gmail label": "read-label", "choose a gmail label": "read-label",
-    "disconnect gmail inbox": "disconnect"}
-    [text.trim().toLowerCase().replace(/[.!?]+$/, "")];
   if (typeof gmailInboxAction === "string") {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
@@ -8934,9 +8949,6 @@ async function sendChat(event) {
     else await gmailInboxFromChat(gmailInboxAction);
     return;
   }
-  const datedCalendarBriefing=/^show my (?:daily |morning )?briefing with (?:my )?google calendar (?:on )?(\d{4}-\d{2}-\d{2}|today|tomorrow)[.!?]?$/i.exec(text.trim());
-  const datedCalendarComparison=/^compare (?:my )?google calendar with my (?:reviewed )?plan (?:on )?(\d{4}-\d{2}-\d{2}|today|tomorrow)[.!?]?$/i.exec(text.trim());
-  const datedCalendarPlan=datedCalendarBriefing || datedCalendarComparison;
   if (datedCalendarPlan) {
     chatText.value="";
     addEntry("chat-user","You",text,"");
@@ -8963,7 +8975,7 @@ async function sendChat(event) {
     }
     return;
   }
-  if (/^show my daily briefing with (?:this |my |google )?calendar[.!?]?$/i.test(text.trim())) {
+  if (calendarCurrentBriefing) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     const comparison = calendarComparisonFromChat();
@@ -8974,8 +8986,7 @@ async function sendChat(event) {
     else addNote("Read a Google Calendar window first to show it beside your daily briefing.");
     return;
   }
-  if (["compare my calendar with my plan", "compare my google calendar with my reviewed plan",
-       "compare calendar and reviewed plan"].includes(text.trim().toLowerCase().replace(/[.!?]+$/, ""))) {
+  if (calendarCurrentComparison) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     const comparison = calendarComparisonFromChat();
@@ -8987,7 +8998,6 @@ async function sendChat(event) {
     else addNote("Read a Google Calendar window first. I can compare it with your reviewed plan here.");
     return;
   }
-  const selectedCalendarDay = googleCalendarDayIntent(text);
   if (selectedCalendarDay) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
@@ -9002,11 +9012,6 @@ async function sendChat(event) {
     else await checkWorkspacePurposeInChat("calendar-read", "Google Calendar", true, day);
     return;
   }
-  const googleCalendarAction = {"connect google calendar": "connect",
-    "read google calendar": "read", "show my google calendar": "read",
-    "what's on my google calendar": "read", "what is on my google calendar": "read",
-    "disconnect google calendar": "disconnect"}
-    [text.trim().toLowerCase().replaceAll("’", "\u0027").replace(/[.!?]+$/, "")];
   if (typeof googleCalendarAction === "string") {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");

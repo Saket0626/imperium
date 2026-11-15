@@ -6558,4 +6558,62 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(stale['calls'], [lookup])
 
 
+    def test_gmail_and_calendar_readers_recover_unsent_professor_wording_locally(self):
+        rows = self.run_script(r"""
+
+ const rows=[];
+ const partial=["Preview Gmail label: Course work","Show my Google Calendar"];
+ const phrases=[
+"Check Gmail inbox status","Preview Gmail label: Course work","Find in my Gmail label “Course work”: exam",
+     "Choose a Gmail label","Preview my Gmail inbox","Show my Google Calendar",
+     "Show my Google Calendar tomorrow","Show my daily briefing with Google Calendar tomorrow",
+     "Compare my Google Calendar with my reviewed plan","Show my daily briefing with Google Calendar"];
+ for(const [index,phrase] of [...phrases,...partial].entries()){
+   const origin="https://school.example.test",calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin,
+       matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+     if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,
+       course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+       teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+     if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:9,
+       requested_purposes:["gmail-inbox","gmail-send","calendar-read"],granted_purposes:["gmail-inbox","gmail-send","calendar-read"]};
+     return null;
+   }}}},"canvas google-workspace workspace-gmail-inbox workspace-gmail-send workspace-calendar-read");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).find(n=>n._text===label&&n.listeners.click);
+   await say("Email my ACCT professor");
+   await button("ACCT · Accounting").listeners.click();
+   await button("Draft to Instructor <teacher@example.test> · Section 3").listeners.click();
+   const hadDraft=p.run("Boolean(pendingProfessorWording)");
+   const subject=index===phrases.length ? "" : "Edited subject";
+   const body=index===phrases.length+1 ? "" : "Edited body for class.";
+   if(subject) await say("Professor draft subject: "+subject);
+   if(body) await say("Professor draft body: "+body);
+   await say(phrase);
+   const live=p.run("Boolean(pendingProfessorWording)"), recovery=button("Reuse wording in a new local draft");
+   const beforeRecovery=calls.length;
+   await recovery?.listeners.click();
+   const fresh=p.run("pendingProfessorCourse?.draftOnly===true && pendingProfessorCourse?.topic==="+
+     JSON.stringify(subject)+" && pendingProfessorCourse?.wording==="+JSON.stringify(body));
+   rows.push({phrase,hadDraft,liveDraft:live,reusable:Boolean(recovery),fresh,callsBeforeRecovery:beforeRecovery,callsAfterRecovery:calls.length,
+     sent:calls.some(q=>q.message_body)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 12)
+        for row in rows:
+            with self.subTest(phrase=row["phrase"]):
+                self.assertTrue(row["hadDraft"])
+                status = row["phrase"] == "Check Gmail inbox status"
+                self.assertEqual(row["liveDraft"], status)
+                self.assertEqual(row["reusable"], not status)
+                self.assertEqual(row["fresh"], not status)
+                self.assertEqual(row["callsBeforeRecovery"], row["callsAfterRecovery"])
+                self.assertFalse(row["sent"])
+
+
 if __name__=='__main__':unittest.main()
