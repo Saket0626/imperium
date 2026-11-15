@@ -2246,7 +2246,9 @@ async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurr
   } else if (["disconnected", "expired", "consent-declined", "awaiting-consent", "exchanging"].includes(result?.phase)) {
     feedback.textContent = "Google Workspace is " + result.phase.replace("-", " ") + ".";
     return ["awaiting-consent", "exchanging"].includes(result.phase) ? "pending" : true;
-  } else feedback.textContent = label + " status is unavailable.";
+  }
+  feedback.textContent = label + " status is unavailable.";
+  if (result == null || validGoogleReaderNotice(result)) return "unavailable";
 }
 
 function appendWorkspaceSetupButton(entry, current, onOpen = null) {
@@ -2304,19 +2306,22 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
     if (!current()) return;
     const binding = requestPreview ? access : null;
     const expected = labelPreview?.expected;
-    if (expected && (binding?.workspace_account !== expected.workspace_account ||
-        binding?.workspace_generation !== expected.workspace_generation)) {
+    if (expected && connection !== "unavailable" &&
+        (binding?.workspace_account !== expected.workspace_account ||
+         binding?.workspace_generation !== expected.workspace_generation)) {
       addNote("The Workspace inbox connection changed or could not be confirmed. Check the current account before reviewing a Gmail label.");
       return;
     }
     const entry = addEntry("chat-note", "Status", message, "");
-    if (connection === true || connection === "pending" && requestPreview) {
+    const retryStatus = connection === "pending" || connection === "unavailable";
+    if (connection === true || retryStatus && requestPreview) {
       const calendarRevision = googleCalendarRevision;
       const pending = {purpose, label:calendar ? "Calendar" : "Gmail",
         current:() => currentRequest() && (!calendar || calendarRevision === googleCalendarRevision),
         resume:() => checkWorkspacePurposeInChat(purpose,label,true,day,planMode,labelPreview)};
-      if (connection === "pending") {
-        offerWorkspacePreviewResume(entry, pending, "Recheck Workspace sign-in");
+      if (retryStatus) {
+        const retryLabel = connection === "pending" ? "Recheck Workspace sign-in" : "Retry Workspace status";
+        offerWorkspacePreviewResume(entry, pending, retryLabel);
       } else {
         appendWorkspaceSetupButton(entry, current, requestPreview ? setupGeneration => {
           pendingWorkspacePreviewReturn = {...pending, setupGeneration};

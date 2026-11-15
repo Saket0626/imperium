@@ -3754,15 +3754,18 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_workspace_setup_label_handoff_rechecks_the_exact_inbox_account(self):
         rows = self.run_script(r"""
  const out=[],account="reader@example.test";
- for (const mode of ["exact","new-generation","new-account","no-scope","unconfigured"]) {
+ for (const mode of ["exact","new-generation","new-account","retry-exact","retry-generation","retry-account","retry-no-scope","no-scope","unconfigured"]) {
    const calls=[];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
+     if(q.workspace_action==="status" && calls.length===2 && mode.startsWith("retry-")){
+       return {profile:"canvas-connection-message-v1",message:"Google Workspace request is unavailable."};
+     }
      if(q.workspace_action==="status")return {phase:"connected",
-       email:calls.length>1 && mode==="new-account"?"replacement@example.test":account,
-       generation:calls.length>1 && mode==="new-generation"?4:3,
+       email:calls.length>1 && ["new-account","retry-account"].includes(mode)?"replacement@example.test":account,
+       generation:calls.length>1 && ["new-generation","retry-generation"].includes(mode)?4:3,
        requested_purposes:mode==="unconfigured"?["calendar-read"]:["gmail-inbox","calendar-read"],
-       granted_purposes:["no-scope","unconfigured"].includes(mode)?["calendar-read"]:["gmail-inbox"]};
+       granted_purposes:(calls.length>1 && mode==="retry-no-scope" || ["no-scope","unconfigured"].includes(mode))?["calendar-read"]:["gmail-inbox"]};
      return {phase:"preview-canceled"};
    }}}},mode==="unconfigured"?"google-workspace workspace-calendar-read":"google-workspace workspace-gmail-inbox workspace-calendar-read");
    const label=p.get("setup-workspace-preview-label");
@@ -3772,9 +3775,11 @@ class RoutingBoundaryTests(unittest.TestCase):
    if(label.listeners.click)await label.listeners.click();
    const after=calls.length;
    const title=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const retry=walk(title).find(n=>n._text==="Retry Workspace status");
+   if(retry)await retry.listeners.click();
    const review=walk(title).find(n=>n._text==="Review Gmail label selection");
    if(review)await review.listeners.click();
-   out.push({mode,calls,before,after,offered:Boolean(review),hidden:label.hidden===true,
+   out.push({mode,calls,before,after,offered:Boolean(review),retried:Boolean(retry),hidden:label.hidden===true,
      text:title.textContent});
  }
  process.stdout.write(JSON.stringify(out));
@@ -3784,15 +3789,16 @@ class RoutingBoundaryTests(unittest.TestCase):
                 mode = row['mode']
                 self.assertEqual(row['before'], 0)
                 self.assertEqual(row['hidden'], mode=='unconfigured')
-                self.assertEqual(row['offered'], mode=='exact')
+                self.assertEqual(row['offered'], mode in ('exact','retry-exact'))
+                self.assertEqual(row['retried'], mode.startswith('retry-'))
                 count = 1 if mode in ('no-scope','unconfigured') else 2
                 self.assertEqual(row['after'], count)
-                expected = [{'workspace_action':'status'}] * count
-                if mode=='exact':
+                expected = [{'workspace_action':'status'}] * (count + mode.startswith('retry-'))
+                if mode in ('exact','retry-exact'):
                     expected.append({'workspace_action':'preview-inbox-label',
                                      'workspace_account':'reader@example.test','workspace_generation':3})
                 self.assertEqual(row['calls'], expected)
-                if mode in ('new-generation','new-account'):
+                if mode in ('new-generation','new-account','retry-generation','retry-account','retry-no-scope'):
                     self.assertIn('Workspace inbox connection changed', row['text'])
                     self.assertNotIn('replacement@example.test', row['text'])
 
@@ -4820,6 +4826,62 @@ class RoutingBoundaryTests(unittest.TestCase):
                     else:
                         exact.update(workspace_action="preview-inbox-label", requested_label="Seminar")
                     self.assertEqual(row["afterRead"], row["beforeRead"] + [exact])
+
+    def test_workspace_preview_retries_a_temporary_status_failure_before_new_review(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["initial","pending","malformed","cleared","replaced"]){
+   const calls=[], day="2030-03-10";
+   let phase=mode==="pending"?"pending":mode==="malformed"?"malformed":"unavailable";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action!=="status") return {phase:"preview-canceled"};
+     if(phase==="error") throw Error("native bridge busy");
+     if(phase==="malformed") return {phase:"connected",granted_purposes:["calendar-read"]};
+     if(phase==="pending") return {phase:"exchanging"};
+     if(phase==="unavailable") return {profile:"canvas-connection-message-v1",
+       message:"Google Workspace request is unavailable."};
+     return {phase:"connected",email:"reader@example.test",generation:12,
+       requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
+   }}}},"google-workspace workspace-calendar-read");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n._text===label&&n.listeners.click);
+   await say("Compare my Google Calendar with my reviewed plan on "+day);
+   if(mode==="pending"){
+     phase="error";
+     await button("Recheck Workspace sign-in")?.listeners.click();
+   }
+   const retry=button("Retry Workspace status");
+   const initial=calls.slice();
+   if(mode==="cleared")await p.run("clearChat()");
+   if(mode==="replaced")await say("Show my Google Calendar for 2030-03-11");
+   const before=calls.length;
+   phase="ready";
+   await retry?.listeners.click();
+   const after=calls.slice(before);
+   const review=button("Review Calendar for "+day);
+   await review?.listeners.click();
+   rows.push({mode,retry:!!retry,initial,after,review:!!review,read:calls.filter(q=>q.workspace_action&&q.workspace_action!=="status"),
+     plans:p.calls.filter(q=>q.cmd.startsWith("reviewed-"))});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        status = {"workspace_action": "status"}
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                recover = mode in ("initial", "pending")
+                self.assertEqual(row["retry"], mode != "malformed")
+                self.assertEqual(row["initial"], [status] * (2 if mode == "pending" else 1))
+                self.assertEqual(row["after"], [status] if recover else [])
+                self.assertEqual(row["review"], recover)
+                self.assertEqual(row["read"], [{
+                    "workspace_action": "read-calendar-day-for-plan", "day": "2030-03-10",
+                    "workspace_account": "reader@example.test", "workspace_generation": 12,
+                }] if recover else [])
+                self.assertEqual(row["plans"], [])
 
     def test_workspace_pending_resume_focuses_access_check_without_running_it(self):
         rows = self.run_script(r"""
