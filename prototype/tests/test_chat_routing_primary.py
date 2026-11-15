@@ -7710,6 +7710,171 @@ class RoutingBoundaryTests(unittest.TestCase):
                 ]
                 self.assertEqual([q for q in row["native"] if q != {"cancel": True}], expected)
 
+    def test_conflict_review_explains_reviewed_result_size_limit(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["rolling","date"]){
+   const p=await boot(),chat=p.get("chat-transcript");
+   const refused=()=>({status:"rejected",reason:"agent-context-too-large",authority:"text-only"});
+   p.handlers["reviewed-day-briefing"]=p.handlers["reviewed-plan-on-date"]=refused;
+   p.get("chat-text").value="Do any of my reviewed commitments overlap"+
+     (mode==="date"?" on 2031-07-15 in UTC?":"?");
+   await p.run("sendChat({preventDefault(){}})");
+   rows.push({mode,text:chat.textContent,calls:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                dated = row["mode"] == "date"
+                self.assertEqual(row["calls"], ["model-status", "reviewed-plan-on-date" if dated else
+                                                "reviewed-day-briefing"])
+                self.assertIn("too large to check in one view", row["text"])
+                self.assertIn("inspect individual commitments" if dated else "Ask about a specific date", row["text"])
+                self.assertNotIn("No fixed overlaps", row["text"])
+
+    def test_empty_conflict_check_explains_missing_reviewed_context(self):
+        from datetime import datetime, timezone
+        from evidence.run_reviewed_next_step_http import admit
+        from tests.test_local_work_exclusion_peer import HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 14, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+        dated = {"cmd": "reviewed-plan-on-date", "day": "2031-07-15", "zone": "UTC"}
+        replies = {}
+        for spec in (dated, {"cmd": "reviewed-day-briefing"}):
+            status, plan = fixture.post(spec)
+            self.assertEqual(status, 200)
+            self.assertEqual(plan["data"]["coverage"], "no reviewed rows selected")
+            replies[spec["cmd"]] = plan
+        admit(broker, "available", title="Synthetic available class", role="fixed-event",
+              start="2031-07-15T15:00:00Z", end="2031-07-15T16:00:00Z",
+              earliest=None, deadline=None, minutes=None, work_key=None)
+        status, existing = fixture.post(dated)
+        self.assertEqual(status, 200)
+        payload = dict(replies=replies, existing=existing)
+        rows = self.run_script("const f="+json.dumps(payload)+";"+r"""
+ const assert=require("node:assert/strict"),rows=[];
+ for(const mode of ["rolling-empty","dated-empty","single"]){
+   const p=await boot(),chat=p.get("chat-transcript");
+   for(const [route,result] of Object.entries(f.replies))
+     p.handlers[route]=()=>mode==="single"?f.existing:result;
+   p.get("chat-text").value="Show fixed conflicts in my reviewed plan"+
+     (mode==="rolling-empty"?"":" on 2031-07-15 in UTC");
+   await p.run("sendChat({preventDefault(){}})");
+   rows.push({mode,text:chat.textContent,calls:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertEqual(row["calls"], ["model-status", "reviewed-day-briefing" if mode == "rolling-empty"
+                                                else "reviewed-plan-on-date"])
+                self.assertEqual("No current reviewed commitments are available to compare" in row["text"], mode != "single")
+                self.assertEqual("No fixed overlaps were found" in row["text"], mode == "single")
+                if mode == "dated-empty":
+                    self.assertIn("remaining local day", row["text"])
+        self.assertFalse(broker.effects())
+        self.assertFalse(fixture.predictor.requests)
+
+    def test_plain_language_fixed_conflicts_uses_only_reviewed_local_scope(self):
+        rows = self.run_script(r"""
+ const results=[];
+ for(const [mode,question] of [
+   ["rolling","Do any of my reviewed commitments overlap?"],
+   ["local","Do any of my reviewed commitments overlap tomorrow?"],
+   ["named","Do any reviewed commitments overlap today in Pacific/Honolulu?"],
+   ["existing","Show fixed conflicts in my reviewed plan on 2031-07-15 in UTC"],
+   ["short","Review fixed conflicts in my reviewed plan tomorrow"],
+   ["invalid","Do any reviewed commitments overlap on 2031-02-30?"],
+   ["generic","Can you explain why meetings overlap?"],
+ ]){
+   const p=await boot();
+   p.run('Date=class extends Date {constructor(...args){super(...(args.length?args:["2031-07-15T01:00:00Z"]));}}');
+   p.get("chat-text").value=question;
+   await p.run("sendChat({preventDefault(){}})");
+   results.push({mode,calls:p.calls,chat:p.get("chat-transcript").textContent,
+     zone:p.run("Intl.DateTimeFormat().resolvedOptions().timeZone")});
+ }
+ process.stdout.write(JSON.stringify(results));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                calls = row["calls"][1:]
+                mode = row["mode"]
+                if mode == "rolling":
+                    self.assertEqual(calls, [{"cmd": "reviewed-day-briefing"}])
+                elif mode in ("local", "short"):
+                    self.assertEqual(len(calls), 1)
+                    current = calls[0]
+                    from datetime import datetime, timedelta, timezone
+                    from imperium.planning_time import _zone
+                    day = (datetime(2031, 7, 15, 1, tzinfo=timezone.utc)
+                           .astimezone(_zone(row["zone"])).date() + timedelta(days=1)).isoformat()
+                    self.assertEqual(current, {"cmd": "reviewed-plan-on-date", "day": day, "zone": row["zone"]})
+                elif mode == "named":
+                    self.assertEqual(calls, [{"cmd": "reviewed-plan-on-date",
+                                             "day": "2031-07-14", "zone": "Pacific/Honolulu"}])
+                elif mode == "existing":
+                    self.assertEqual(calls, [{"cmd": "reviewed-plan-on-date", "day":"2031-07-15", "zone":"UTC"}])
+                elif mode == "invalid":
+                    self.assertEqual(calls, [])
+                    self.assertIn("Choose a valid date and time zone", row["chat"])
+                else:
+                    self.assertFalse(any(call["cmd"].startswith("reviewed-") for call in calls))
+
+    def test_conflict_review_queue_refuses_a_changed_civil_day_span(self):
+        from datetime import datetime, timezone
+        from evidence.run_reviewed_next_step_http import admit
+        from tests.test_local_work_exclusion_peer import HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 14, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+        for number, start in enumerate(("15:00", "15:30"), 1):
+            admit(broker, f"related-{number}", title=f"Synthetic competing review {number}", role="fixed-event",
+                  work_key="shared-synthetic", start=f"2031-07-15T{start}:00Z", end="2031-07-15T17:00:00Z",
+                  earliest=None, deadline=None, minutes=None)
+        expected = dict(cmd="reviewed-plan-on-date", day="2031-07-15", zone="America/Chicago")
+        status, plan = fixture.post(expected)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(plan["data"]["conflicts"]), 1)
+        rows = self.run_script("const fixture="+json.dumps(plan)+";"+r"""
+ const assert=require("node:assert/strict"),rows=[];
+ for(const mode of ["exact","opening-shifted","closing-shifted"]){
+ const p=await boot(),chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ let reads=0;
+ p.handlers["reviewed-plan-on-date"]=()=>{
+   const result=JSON.parse(JSON.stringify(fixture));
+   if(++reads===2){
+     if(mode==="opening-shifted")result.data.selected_day.day_start="2031-07-15T05:01:00Z";
+     if(mode==="closing-shifted")result.data.selected_day.end="2031-07-16T04:59:00Z";
+   }
+   return result;
+ };
+ p.get("chat-text").value="Show fixed conflicts in my reviewed plan on 2031-07-15 in America/Chicago";
+ await p.run("sendChat({preventDefault(){}})");
+ const open=walk(chat).find(n=>n._text==="Open current planning review queue"&&n.listeners.click);
+ assert.ok(open);
+ await open.listeners.click();
+ rows.push({mode,text:chat.textContent,calls:p.calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                exact = row["mode"] == "exact"
+                self.assertEqual(row["calls"], [{"cmd": "model-status"}, expected, expected])
+                self.assertEqual("Synthetic competing review 1" in row["text"], exact)
+                self.assertEqual("open the review queue for that date" in row["text"], not exact)
+        self.assertFalse(broker.effects())
+
     def test_dated_conflict_limits_offer_only_the_same_reviewed_source_window(self):
         from datetime import datetime, timezone
         from evidence.run_reviewed_next_step_http import admit
@@ -7796,7 +7961,7 @@ class RoutingBoundaryTests(unittest.TestCase):
                        origin=f"http://127.0.0.1:{fixture.server.bound_port}")
         rows = self.run_script("const f="+json.dumps(payload)+";"+r"""
  const rows=[];
- for(const mode of ["exact","duplicate","self","ineligible","truthy","bad-time","disjoint","block-mismatch"]){
+ for(const mode of ["exact","duplicate","self","ineligible","truthy","bad-time","disjoint","block-mismatch","omitted","unpaired-block"]){
    const p=await boot(),chat=p.get("chat-transcript");
    p.handlers["reviewed-day-briefing"]=async body=>{
      const response=await fetch(f.origin+"/api",{method:"POST",body:JSON.stringify(body),headers:{
@@ -7811,6 +7976,11 @@ class RoutingBoundaryTests(unittest.TestCase):
      if(mode==="bad-time")row.normalized.end="not a timestamp";
      if(mode==="disjoint")proposal.hard_conflicts=[[f.second,f.past]];
      if(mode==="block-mismatch")proposal.blocks.find(block=>block.id===f.second).title="Unbound title";
+     if(mode==="omitted")proposal.hard_conflicts=proposal.hard_conflicts.filter(ids=>!ids.includes(f.second));
+     if(mode==="unpaired-block"){
+       proposal.hard_conflicts=proposal.hard_conflicts.filter(ids=>!ids.includes(f.second));
+       proposal.blocks.find(block=>block.id===f.second).start="not a timestamp";
+     }
      return result;
    };
    p.get("chat-text").value="Show fixed conflicts in my reviewed plan";

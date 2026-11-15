@@ -10752,10 +10752,13 @@ async function sendChat(event) {
   const beforeCommitmentRequest = /^what (?:can|could|should) i work on before my next (?:reviewed meeting|fixed commitment)[.!?]?$/i.test(text.trim());
   const nextCommitmentRequest = beforeCommitmentRequest || /^(?:what(?:'s|’s| is) my next (?:reviewed meeting|fixed commitment)|show my next (?:reviewed meeting|fixed commitment))[.!?]?$/i.test(text.trim());
   const planningGapsRequest = /^(what am i missing from my plan|show planning gaps)[.!?]?$/i.test(text.trim());
-  const fixedConflictsRequest = /^(?:show|review) (?:the )?fixed (?:scheduling )?conflicts in (?:my|the) reviewed plan(?: on (\d{4}-\d{2}-\d{2}|today|tomorrow) in ([A-Za-z0-9_+/-]{1,80}))?[.!?]?$/i.exec(text.trim());
-  const conflictZone = fixedConflictsRequest?.[2];
-  const conflictDate = conflictZone ? {
-    day:reviewedDeadlineDay(fixedConflictsRequest[1].toLowerCase(),conflictZone),zone:conflictZone
+  const fixedConflictsRequest =
+    /^(?:show|review) (?:the )?fixed (?:scheduling )?conflicts in (?:my|the) reviewed plan(?: (?:on )?(\d{4}-\d{2}-\d{2}|today|tomorrow)(?: in ([A-Za-z0-9_+/-]{1,80}))?)?[.!?]?$/i.exec(text.trim()) ||
+    /^do any (?:of my )?reviewed commitments overlap(?: (?:on )?(\d{4}-\d{2}-\d{2}|today|tomorrow)(?: in ([A-Za-z0-9_+/-]{1,80}))?)?[.!?]?$/i.exec(text.trim());
+  const conflictDay = fixedConflictsRequest?.[1]?.toLowerCase();
+  const conflictZone = conflictDay && (fixedConflictsRequest[2] || Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const conflictDate = conflictDay ? {
+    day:conflictZone ? reviewedDeadlineDay(conflictDay,conflictZone) : null,zone:conflictZone
   } : null;
   const reviewPlanRequest = dayPlanningRequest || briefingRequest || fixedConflictsRequest || planningGapsRequest || nextReviewedStep || nextCommitmentRequest || ["plan reviewed inputs", "plan my reviewed tasks", "show a plan from reviewed inputs"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const reviewListRequest = ["show reviewed planning", "show saved planning"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
@@ -10823,6 +10826,12 @@ async function sendChat(event) {
           "reviewed-day-briefing" : "reviewed-day-plan"};
       const plan = await request(query);
       if (!current()) return;
+      if (fixedConflictsRequest && plan?.status === "rejected" && plan.reason === "agent-context-too-large") {
+        const next = conflictDate ? "Open the reviewed planning list to inspect individual commitments." :
+          "Ask about a specific date to narrow the check.";
+        addNote("The reviewed plan is too large to check in one view. " + next);
+        return;
+      }
       if (!validReviewedDayPlan(plan) || (briefingRequest && !readOnlyBriefing(plan)) ||
           (nextCommitmentRequest && (!Array.isArray(plan.effects) || plan.effects.length))) {
         addNote("A current reviewed plan was not available. Nothing was scheduled or executed.");
@@ -10837,10 +10846,12 @@ async function sendChat(event) {
           return;
         }
         const currentConflicts = () => current() && conflictRevision === fixedConflictsRevision;
+        const emptyResult = plan.data.coverage === "no reviewed rows selected"
+          ? "No current reviewed commitments are available to compare. Review a source and save its scheduling details first."
+          : "No fixed overlaps were found in the current reviewed window.";
         const card = conflicts.size
           ? showReviewedFixedConflicts([...conflicts],heading,currentConflicts,ticket,{date:conflictDate,showPages:true})
-          : addEntry("chat-assistant",heading,"No fixed overlaps were found in the current reviewed window.",
-            conflictDate ? scope+" · "+conflictDate.zone : scope);
+          : addEntry("chat-assistant",heading,emptyResult,conflictDate ? scope+" · "+conflictDate.zone : scope);
         const limits = [];
         if (conflictDate && plan.data.selected_day.today_remaining)
           limits.push("This check covers the remaining local day.");
@@ -13444,27 +13455,23 @@ function briefingScheduleConflicts(plan, date = null) {
   const fixed = new Map();
   for (const block of list.proposal.blocks) {
     if (block?.kind !== "fixed") continue;
-    if (fixed.has(block.id)) return null;
-    fixed.set(block.id,block);
+    const row = list.rows.get(block.id)?.row;
+    if (fixed.has(block.id) || !row || !["exam-sitting","fixed-event"].includes(row.human.role) ||
+        block.title!==row.human.title || row.normalized?.role!==row.human.role ||
+        row.normalized.schedule_eligible!==true) return null;
+    const start = calendarInstantMicros(row.normalized.start), end = calendarInstantMicros(row.normalized.end);
+    if (start===null || end===null || start>=end ||
+        calendarInstantMicros(block.start)!==start || calendarInstantMicros(block.end)!==end) return null;
+    fixed.set(block.id,{row,start,end});
   }
   const seen = new Set();
   for (const pair of list.proposal.hard_conflicts) {
     const ids = [...pair].sort();
-    const events = ids.map(id=>list.rows.get(id)?.row);
+    const [a,b] = ids.map(id=>fixed.get(id));
     const pairKey = ids.join("/");
-    if (ids[0] === ids[1] || seen.has(pairKey)) return null;
+    if (!a || !b || a===b || seen.has(pairKey)) return null;
     seen.add(pairKey);
-    if (events.some(row=>!row || !["exam-sitting","fixed-event"].includes(row.human.role) ||
-        row.normalized?.role!==row.human.role || row.normalized.schedule_eligible!==true)) return null;
-    const times = events.map(row=>({
-      start:calendarInstantMicros(row.normalized.start), end:calendarInstantMicros(row.normalized.end),
-    }));
-    if (times.some(({start,end},index) => {
-      const block = fixed.get(ids[index]);
-      return start===null || end===null || start>=end || block?.title!==events[index].human.title ||
-        calendarInstantMicros(block.start)!==start || calendarInstantMicros(block.end)!==end;
-    })) return null;
-    const [a,b] = times;
+    const events = [a.row,b.row];
     const overlapStart = a.start>b.start ? a.start : b.start;
     const overlapEnd = a.end<b.end ? a.end : b.end;
     if (overlapStart>=overlapEnd) return null;
@@ -13478,6 +13485,16 @@ function briefingScheduleConflicts(plan, date = null) {
       end:end === overlapEnd ? events[overlapEnd === a.end ? 0 : 1].normalized.end : window.end,
     });
   }
+  // Every listed pair is unique and valid. Count the overlaps in the fixed blocks
+  // to detect missing pairs before reporting a result.
+  const commitments = [...fixed.values()];
+  let overlaps = 0;
+  for (const [index,left] of commitments.entries()) {
+    for (const right of commitments.slice(index+1)) {
+      if (left.start<right.end && right.start<left.end) overlaps++;
+    }
+  }
+  if (overlaps!==seen.size) return null;
   return new Map([...conflicts].sort(([,left],[,right]) =>
     Number(left.startMicros-right.startMicros) || Number(left.endMicros-right.endMicros)));
 }
@@ -13911,14 +13928,9 @@ async function readPlanningReviewQueue(current, ticket, date = null, displayedCu
   try {
     const plan = await request(date ? {cmd:"reviewed-plan-on-date",...date} : {cmd:"reviewed-day-plan"});
     if (!current() || !sameSetup()) return;
-    if (date) {
-      const window = plan?.data?.selected_day;
-      const from = Date.parse(window?.start), until = Date.parse(window?.end), midnight = Date.parse(window?.day_start);
-      if (window?.day !== date.day || window?.zone !== date.zone || !(midnight <= from && from < until) ||
-          until-midnight > 26*3600000 || window.today_remaining !== (from > midnight)) {
-        addNote("I couldn’t open the review queue for that date. Choose today or one of the next seven days and check the time zone.");
-        return;
-      }
+    if (date && !standardReviewedDateScope(plan?.data,date)) {
+      addNote("I couldn’t open the review queue for that date. Choose today or one of the next seven days and check the time zone.");
+      return;
     }
     return showPlanningReviewQueue(plan,()=>displayedCurrent() && sameSetup(),ticket,date,sourceFilter,communications);
   } catch {
