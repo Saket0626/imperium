@@ -3689,7 +3689,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSString *course = self.canvasAssignment[listing ? @"assignment_course_id" : @"syllabus_course_id"];
     NSString *scope = clue ? @"url:GET|/api/v1/courses" :
         listing ? @"url:GET|/api/v1/courses/:course_id/assignments" : @"url:GET|/api/v1/courses/:id";
-    if (!self.window || self.window.attachedSheet || ![status[@"phase"] isEqual:@"connected"]) {
+    NSString *phase = status[@"phase"];
+    if (clue && canvasProfessorOrigin(self.canvasAssignment).count == 0 &&
+        [@[@"disconnected", @"expired", @"declined", @"reconnect-required"] containsObject:phase ?: @""]) {
+        PageReply *pending = self.canvasPageReply;
+        self.canvasPageReply = nil;
+        [self canvasSettled:@"Connect Canvas for this school before reading courses."];
+        [pending resolve:@{@"status":@"canvas-course-connection-required"}];
+        return;
+    }
+    if (!self.window || self.window.attachedSheet || ![phase isEqual:@"connected"]) {
         [self canvasSettled:@"Canvas discovery is unavailable."];return;
     }
     if (![status[@"requested_scopes"] containsObject:scope]) {

@@ -3907,6 +3907,31 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(invalid["calls"], [])
         self.assertIn("Review local plan inputs", invalid["text"])
 
+    def test_calendar_availability_labels_local_times_and_preserves_exact_utc_window(self):
+        result = self.run_script(r"""
+ process.env.TZ="America/Chicago";
+ const window={start:"2090-11-05T06:00:00Z",end:"2090-11-06T06:00:00Z"};
+ const slot={start:"2090-11-05T06:45:00Z",end:"2090-11-05T07:15:00Z"};
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   return {profile:"calendar-availability-v1",phase:"ready",count:0,...window,
+     ...(q.calendar_action==="availability-suggest"?{suggestion:slot}:{})};
+ }}}},"google-calendar");
+ p.get("account-setup").hidden=true;
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ await say("Check Calendar availability refresh.");
+ await say("Suggest 30 minutes from Calendar availability.");
+ const local=time=>new Intl.DateTimeFormat(undefined,{timeZone:"America/Chicago",
+   year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}).format(new Date(time));
+ process.stdout.write(JSON.stringify({labels:[window.start,window.end,slot.start,slot.end].map(local),
+   text:p.get("chat-transcript").textContent}));
+""")
+        self.assertIn("America/Chicago", result["text"])
+        for label in result["labels"]:
+            self.assertIn(label, result["text"])
+        for exact in ("2090-11-05T06:00:00Z to 2090-11-06T06:00:00Z",
+                      "2090-11-05T06:45:00Z to 2090-11-05T07:15:00Z"):
+            self.assertIn(exact, result["text"])
+
     def test_calendar_availability_first_start_offers_setup_only_for_the_selected_connection(self):
         rows = self.run_script(r"""
  const rows=[];
@@ -6173,6 +6198,35 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result['calls'], [])
         self.assertFalse(result['hidden'])
         self.assertIn('permissions needed to find instructors', result['message'])
+
+    def test_professor_first_lookup_offers_local_canvas_setup_only_for_connection_required(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["required","canceled","extra-field","cleared"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(!q.course_clue||mode==="canceled")return null;
+     return {status:"canvas-course-connection-required",...(mode==="extra-field"?{identity:"fixture"}:{})};
+   }}}},"canvas canvas-instructor-test");
+   p.get("account-setup").hidden=true;
+   p.get("chat-text").value="Email my ACCT professor.";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=node=>[node,...node.children.flatMap(walk)];
+   const button=walk(chat).find(node=>node._text==="Open Canvas setup");
+   const before=calls.slice();
+   if(mode==="cleared")await p.run("clearChat()");
+   if(button)await button.listeners.click();
+   rows.push({mode,before,calls,offered:!!button,visible:!p.get("account-setup").hidden});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["before"], [{"course_clue": "ACCT"}])
+                self.assertEqual(row["offered"], row["mode"] in ("required", "cleared"))
+                self.assertEqual(row["visible"], row["mode"] == "required")
+                self.assertFalse(any(call.get("connect") for call in row["calls"]))
 
     def test_first_launch_instructor_can_restart_after_setup_change(self):
         rows = self.run_script(r"""

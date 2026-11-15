@@ -2851,6 +2851,21 @@ for (const [id, connector, action] of [
     return reviewCalendarChanges({action, connector});
   });
 }
+function calendarAvailabilityTimeRange(start, end) {
+  const exact = start + " to " + end;
+  try {
+    const formatter = new Intl.DateTimeFormat(undefined, {
+      year:"numeric", month:"short", day:"numeric", hour:"numeric",
+      minute:"2-digit", timeZoneName:"short"
+    });
+    const zone = formatter.resolvedOptions().timeZone;
+    return formatter.format(new Date(start)) + " to " + formatter.format(new Date(end)) +
+      " (" + zone + " · exact times " + exact + ")";
+  } catch {
+    return exact;
+  }
+}
+
 async function requestCalendarAvailability(action, workspace, report) {
   const bridge = canvasAssignmentBridge();
   if (!bridge || chatBusy) return;
@@ -2886,7 +2901,7 @@ async function requestCalendarAvailability(action, workspace, report) {
         : "No 30-minute window fits the current Calendar snapshot.");
       else if (localPlanKeys(interval, ["start","end"]) && first !== null && last !== null &&
           start <= first && last <= end && last - first === 1800000000n && first >= BigInt(Date.now()) * 1000n) {
-        const window = interval.start + " to " + interval.end;
+        const window = calendarAvailabilityTimeRange(interval.start, interval.end);
         if (fit) {
           const low = calendarInstantMicros(localPlan.start), high = calendarInstantMicros(localPlan.end);
           if (low <= first && last <= high &&
@@ -2919,7 +2934,7 @@ async function requestCalendarAvailability(action, workspace, report) {
         start !== null && end !== null && start < end &&
         Number.isInteger(result.count) && result.count >= 0 && result.count <= 50) {
       report("Latest check of reviewed primary-calendar event types found " + result.count +
-        " blocking intervals from " + result.start + " to " + result.end + ".");
+        " blocking intervals from " + calendarAvailabilityTimeRange(result.start, result.end) + ".");
     } else {
       const messages = {
         waiting:"Availability refresh is active. No current complete result is available yet.",
@@ -7437,6 +7452,24 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       return;
     }
     if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
+    if (result?.status === "canvas-course-connection-required" && localPlanKeys(result, ["status"])) {
+      if (!canRetryProfessorRead || !canSetUpCanvas) {
+        reportSourceGap("Connect Canvas for this school before looking up courses.");
+        return;
+      }
+      const entry = addEntry("chat-note", "Canvas", "Connect Canvas for this school, then retry the professor request.", "");
+      const setup = document.createElement("button");
+      setup.type = "button";
+      setup.textContent = "Open Canvas setup";
+      localSourceAction(setup, () => {
+        const opened = showAccountSetup();
+        document.querySelector("#setup-canvas").focus?.();
+        return opened;
+      }, () => current() && pendingProfessorLookup === lookup && accountSetup.hidden);
+      rememberProfessorControl(ticket, setup);
+      entry.append(setup);
+      return;
+    }
     if (result?.status === "canvas-course-scope-missing") {
       reportSourceGap("This Canvas connection does not include permission to list courses. Ask your school administrator whether course-list access is available for this connection.");
       return;
