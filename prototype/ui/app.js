@@ -3866,7 +3866,7 @@ function gmailMailboxKey(value) {
 }
 
 function gmailFromMailbox(value) {
-  const wrapped = /^[^<>,:;]*<([^<>]+)>$/.exec(value);
+  const wrapped = /^(?:[^<>,:;"\\()]|"(?:[^"\\]|\\["\\])*")*<([^<>]+)>$/.exec(value);
   return gmailMailboxKey(wrapped?.[1] ?? value);
 }
 

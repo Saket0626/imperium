@@ -1037,12 +1037,18 @@ class RoutingBoundaryTests(unittest.TestCase):
    {from_header:"other@example.test",subject_header:"person@example.test",internal_date:at},
  ];
  const results=[];
- for(const mode of ["active","retired","invalid","malformed"]){
+ for(const mode of ["active","retired","invalid","malformed","quoted"]){
    const native=[];
    const malformed={from_header:"A, B <person@example.test>",subject_header:"Ambiguous",internal_date:at};
+   const quoted=[
+     {from_header:'"Doe, Jane" <person@example.test>',subject_header:"Quoted match",internal_date:at},
+     {from_header:'"Pretend <person@example.test>" <other@example.test>',subject_header:"Lookalike quote",internal_date:at},
+     {from_header:'Group: "Doe, Jane" <person@example.test>;',subject_header:"Group",internal_date:at},
+     {from_header:'"Unclosed name <person@example.test>',subject_header:"Unclosed",internal_date:at},
+   ];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      native.push(q);
-     return {profile:"gmail-inbox-header-preview-v1",account_label:account,rows:mode==="malformed"?[malformed]:items,usable_complete:false};
+     return {profile:"gmail-inbox-header-preview-v1",account_label:account,rows:mode==="malformed"?[malformed]:mode==="quoted"?quoted:items,usable_complete:false};
    }}}},"gmail-inbox");
    await p.get("skip-account-setup").listeners.click();
    const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
@@ -1066,6 +1072,11 @@ class RoutingBoundaryTests(unittest.TestCase):
                     self.assertNotIn("Name only", result["text"])
                     self.assertNotIn("Local differs", result["text"])
                     self.assertIn("2 of 5 returned headers", result["text"])
+                elif result["mode"] == "quoted":
+                    self.assertIn("Quoted match", result["text"])
+                    self.assertIn("1 of 4 returned headers", result["text"])
+                    for false_match in ("Lookalike quote", "Group", "Unclosed"):
+                        self.assertNotIn(false_match, result["text"])
                 elif result["mode"] == "retired":
                     self.assertIn("Review a Gmail inbox or label preview first", result["text"])
                 elif result["mode"] == "invalid":
