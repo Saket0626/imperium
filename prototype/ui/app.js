@@ -6017,7 +6017,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
 
 const professorCourseCode = "[A-Za-z]{2,8}[ -]?[0-9]{3,5}";
 const professorCourseWord = String.raw`\p{L}[\p{L}\p{M}]{1,23}`;
-const professorCoursePattern = "(?:" + professorCourseCode + "|" + professorCourseWord + "(?: " + professorCourseWord + "){0,3})";
+const professorCoursePattern = "(?:" + professorCourseCode + "|" + professorCourseWord + "(?: " + professorCourseWord + "){0,3}?)";
 const professorCourseCluePattern = new RegExp("^(?:" + professorCoursePattern + ")$","u");
 
 function professorCourseClue(value) {
@@ -6036,41 +6036,43 @@ function professorEmailIntent(text) {
   const course = professorCoursePattern;
   const person = "(?:professor|instructor)";
   const addressed = "(?:email|send (?:an )?email to|(?:draft|write) (?:an )?email (?:to|for))";
-  const ending = String.raw`(?:(?:\s*:\s*|\s+(?:that|saying)\s+|(?:\s*,\s*|\s+)and\s+(?:tell them|let them know)(?:\s+that)?\s+)([\s\S]+)|\s+(?:about\s+|for\s+(?=(?:an?|the)\s+))([\s\S]+))?[.!?]?$`;
+  const ending = String.raw`(?:(?:\s*:\s*|\s+(?:that|saying)\s+|(?:\s*,\s*|\s+)and\s+(?:tell them|let them know)(?:\s+that)?\s+)(?<wording>[\s\S]+)|\s+(?:about\s+|for\s+(?=(?:an?|the)\s+))(?<topic>[\s\S]+))?[.!?]?$`;
   const prefixed = new RegExp(
-    `^(?:${addressed} my (?:(${course}) )?${person}|(?:send|draft|write) my (?:(${course}) )?${person} (?:an )?email)` + ending, "iu");
+    `^(?:${addressed} my (?:(?<addressedCourse>${course}) )?${person}|(?:send|draft|write) my (?:(?<directCourse>${course}) )?${person} (?:an )?email)` + ending, "iu");
   const followed = new RegExp(
     `^(?:${addressed} my ${person}|(?:send|draft|write) my ${person} (?:an )?email)` +
-    ` (?:in|for|from) (?:(${professorCourseCode})|my (${course}) class)` + ending, "iu");
+    ` (?:in|for|from) (?:(?<courseCode>${professorCourseCode})|(?:my |the )?(?<className>${course}) class|(?:my |the )?course (?<courseName>${course}))` + ending, "iu");
   let request = stripProfessorRequestAddress(text);
   const assistance=/^help me\s+/i.exec(request);
   const personal=/^i (?:need|want|would like) to\s+/i.exec(request);
   const introduction=assistance || personal;
   if (introduction) request=request.slice(introduction[0].length);
   const informal = new RegExp(
-    `^(?:tell my (?:(${course}) )?${person}|let my (?:(${course}) )?${person} know)` +
-    String.raw`(?:\s*:\s*|\s+that\s+)([\s\S]+)$`, "iu").exec(request);
-  let match = prefixed.exec(request) || followed.exec(request) || informal;
+    `^(?:tell my (?:(?<tellCourse>${course}) )?${person}|let my (?:(?<notifyCourse>${course}) )?${person} know)` +
+    String.raw`(?:\s*:\s*|\s+that\s+)(?<wording>[\s\S]+)$`, "iu").exec(request);
+  let match = followed.exec(request) || prefixed.exec(request) || informal;
   let supplied = null;
   if (!match) {
     const suffix = /[ \t]+with[ \t]+(?:subject|message)\b/i.exec(request);
     if (!suffix) return null;
     const head = request.slice(0,suffix.index);
-    match = prefixed.exec(head) || followed.exec(head);
-    if (!match || match[3] || match[4]) return null;
+    match = followed.exec(head) || prefixed.exec(head);
+    if (!match || match.groups.wording || match.groups.topic) return null;
     const fields = /^[ \t]+with[ \t]+subject[ \t]+(?:"([^"]*)"|“([^”]*)”)[ \t]+and[ \t]+message[ \t]+(?:"([^"]*)"|“([^”]*)”)[.!?]?$/iu.exec(request.slice(suffix.index));
     supplied = fields && copyProfessorWording(fields[1] ?? fields[2],fields[3] ?? fields[4]);
     if (!supplied) return {invalidWording:true};
   }
-  const candidate=match[1] || match[2] || "";
+  const {addressedCourse, directCourse, courseCode, className, courseName, tellCourse, notifyCourse} = match.groups;
+  const namedClass = className && !/^(?:my|the)$/i.test(className) ? className : "";
+  const candidate = addressedCourse || directCourse || courseCode || namedClass || courseName || tellCourse || notifyCourse || "";
   const clue=candidate ? professorCourseClue(candidate) : "";
   if (clue===null) return null;
-  const wording = match[3]?.trim() || "";
+  const wording = match.groups.wording?.trim() || "";
   if (wording && !copyProfessorWording("Class message",wording)) return {invalidWording:true};
   const intent = {clue, wording:supplied?.body ?? wording};
   if (match===informal || ((assistance || personal) && !/^send /i.test(request)) ||
       /^(?:draft|write) /i.test(request)) intent.draftOnly = true;
-  const topic = supplied?.subject ?? (match[4]?.trim() || "");
+  const topic = supplied?.subject ?? (match.groups.topic?.trim() || "");
   const topicSize = utf8Size(topic);
   if (topicSize && topicSize <= 120 && !/[\r\n\x00-\x1f\x7f]/.test(topic)) intent.topic = topic;
   return intent;

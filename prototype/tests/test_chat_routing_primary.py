@@ -645,6 +645,49 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['calls'], [{'course_clue': 'ACCT'}])
                 self.assertFalse(row['busy'])
 
+    def test_typed_professor_accepts_explicit_course_name_after_instructor(self):
+        rows = self.run_script(r"""
+ const out=[];
+ for(const [request,expected,wording] of [
+   ["Email my professor in Organic Chemistry class about office hours","ORGANIC CHEMISTRY"],
+   ["Email my professor for the course Accounting about office hours","ACCOUNTING"],
+   ["Email my professor from the Organic Chemistry class","ORGANIC CHEMISTRY"],
+   ["Email my professor for an extension",null],
+   ["Email my professor from my class", ""],
+   ["Email my professor for the class", ""],
+   ["Email my professor in the course Accounting that class moved.","ACCOUNTING","class moved."],
+   ["Email my professor in the course Accounting and Finance","ACCOUNTING AND FINANCE"],
+   ["Draft an email to my professor in the course Organic Chemistry with subject “Office hours” and message “Could we meet?”","ORGANIC CHEMISTRY"],
+   ["Send my professor an email from ACCT 2301 that I will miss class.","ACCT 2301"],
+   ["Send my accounting professor an email that I can’t make it to class next Wednesday","ACCOUNTING"],
+   ["Email my professor in five minutes",null],
+ ]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return {profile:"canvas-discover-courses-v1",course_clue:q.course_clue,
+       origin:"https://school.example.test",coverage_complete:true,matches:[]};
+   }}}},"canvas gmail");
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value=request;
+   await p.run("sendChat({preventDefault(){}})");
+   out.push({expected,queries:calls,local:p.calls.map(q=>q.cmd),wording,
+     parsed:p.run("professorEmailIntent("+JSON.stringify(request)+")")?.wording,
+     asksForCourse:p.get("chat-transcript").textContent.includes("Which course?")});
+ }
+ process.stdout.write(JSON.stringify(out));
+""")
+        for row in rows:
+            with self.subTest(expected=row["expected"]):
+                if "wording" in row:
+                    self.assertEqual(row["parsed"], row["wording"])
+                expected = row["expected"]
+                self.assertEqual(row["queries"], [{"course_clue": expected}] if expected else [])
+                if expected is not None:
+                    self.assertEqual(row["local"], ["model-status"])
+                if expected == "":
+                    self.assertTrue(row["asksForCourse"])
+
     def test_typed_professor_lookup_discards_course_or_syllabus_from_old_setup(self):
         rows = self.run_script(r"""
  const rows=[];
