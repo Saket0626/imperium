@@ -879,6 +879,8 @@ class RoutingBoundaryTests(unittest.TestCase):
  const rows=[];
  for(const [request,clue,topic,dictated=false] of [
    ["Ask my accounting professor if I can attend office hours","ACCOUNTING","if I can attend office hours"],
+   ["Draft an email to my ACCT 2301 instructor to ask about office hours","ACCT 2301","office hours"],
+   ["Could you draft an email to my professor to ask whether my section has a makeup?","","whether my section has a makeup"],
    ["Could you ask my instructor whether the makeup session is available?","","whether the makeup session is available"],
    ["Ask my ACCT 2301 instructor about office hours","ACCT 2301","office hours",true],
  ]){

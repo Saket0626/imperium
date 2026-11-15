@@ -6617,7 +6617,8 @@ function professorEmailIntent(text,{allowQuestion=false}={}) {
   const course = professorCoursePattern;
   const person = "(?:professor|instructor)";
   const addressed = "(?:email|send (?:an )?email to|(?:draft|write) (?:an )?email (?:to|for))";
-  const ending = String.raw`(?:(?:\s*:\s*|\s+(?:that|saying)\s+|(?:\s*,\s*|\s+)and\s+(?:tell them|let them know)(?:\s+that)?\s+)(?<wording>[\s\S]+)|\s+(?:about\s+|for\s+(?=(?:an?|the)\s+))(?<topic>[\s\S]+))?[.!?]?$`;
+  const askPurpose = allowQuestion ? String.raw`|\s+to\s+ask\s+(?:about\s+)?(?<askTopic>[\s\S]+?)` : "";
+  const ending = String.raw`(?:(?:\s*:\s*|\s+(?:that|saying)\s+|(?:\s*,\s*|\s+)and\s+(?:tell them|let them know)(?:\s+that)?\s+)(?<wording>[\s\S]+)|\s+(?:about\s+|for\s+(?=(?:an?|the)\s+))(?<topic>[\s\S]+)${askPurpose})?[.!?]?$`;
   const prefixed = new RegExp(
     `^(?:${addressed} my (?:(?<addressedCourse>${course}) )?${person}|(?:send|draft|write) my (?:(?<directCourse>${course}) )?${person} (?:an )?email)` + ending, "iu");
   const followed = new RegExp(
@@ -6640,7 +6641,7 @@ function professorEmailIntent(text,{allowQuestion=false}={}) {
     if (!suffix) return null;
     const head = request.slice(0,suffix.index);
     match = followed.exec(head) || prefixed.exec(head);
-    if (!match || match.groups.wording || match.groups.topic) return null;
+    if (!match || match.groups.wording || match.groups.topic || match.groups.askTopic) return null;
     const fields = /^[ \t]+with[ \t]+subject[ \t]+(?:"([^"]*)"|“([^”]*)”)[ \t]+and[ \t]+message[ \t]+(?:"([^"]*)"|“([^”]*)”)[.!?]?$/iu.exec(request.slice(suffix.index));
     supplied = fields && copyProfessorWording(fields[1] ?? fields[2],fields[3] ?? fields[4]);
     if (!supplied) return {invalidWording:true};
@@ -6655,7 +6656,7 @@ function professorEmailIntent(text,{allowQuestion=false}={}) {
   const intent = {clue, wording:supplied?.body ?? wording};
   if (match===informal || match===question || ((assistance || personal) && !/^send /i.test(request)) ||
       /^(?:draft|write) /i.test(request)) intent.draftOnly = true;
-  const topic = supplied?.subject ?? ((match.groups.topic || match.groups.indirectQuestion)?.trim() || "");
+  const topic = supplied?.subject ?? ((match.groups.topic || match.groups.askTopic || match.groups.indirectQuestion)?.trim() || "");
   const topicSize = utf8Size(topic);
   if (topicSize && topicSize <= 120 && !/[\r\n\x00-\x1f\x7f]/.test(topic)) intent.topic = topic;
   return intent;
