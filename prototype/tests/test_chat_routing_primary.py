@@ -5989,6 +5989,68 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn("Current Canvas connection", row["text"])
         self.assertEqual(row["calls"], [{"canvas_action": "status"}] * 2)
 
+    def test_pending_professor_review_preserves_draft_and_recovery_authority(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ El.prototype.isConnected=true;
+ El.prototype.focus=function(){this.focused=true;};
+ for(const mode of ["draft","setup","cleared","canceled","outcome","reuse"]){
+   const calls=[],origin="https://school.example.test";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin,
+       matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+     if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,
+       course_id:"82",contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+       teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+     if(q.message_body)return {profile:"canvas-gmail-send-result-v1",status:mode==="outcome"?"outcome-unknown":"review-cleared"};
+   }}}},"canvas gmail");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),panel=p.get("chat-pending-reviews"),list=p.get("chat-pending-review-list");
+   const walk=n=>[n,...n.children.flatMap(walk)];
+   const button=(root,label)=>walk(root).findLast(n=>n._text===label&&n.listeners.click);
+   await say("Email my ACCT professor with subject “Secret synthetic subject” and message “Secret synthetic wording”");
+   await button(chat,"ACCT · Accounting").listeners.click();
+   panel.open=true;p.run("renderPendingChatReviewPanel()");
+   await button(chat,"Draft to Instructor <teacher@example.test> · Section 3").listeners.click();
+   const draft=button(chat,"Review local draft"), jump=button(list,"Go to professor draft review");
+   const before=calls.slice();
+   if(mode==="cleared")await p.run("clearChat()");
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   jump?.listeners.click();
+   const afterDraftJump=calls.slice();
+   if(["canceled","outcome","reuse"].includes(mode))await draft.listeners.click();
+   const label=mode==="outcome"?"Go to professor outcome check":"Go to professor wording recovery";
+   const target=button(chat,mode==="outcome"?"Recheck saved Gmail outcome":"Reuse wording in a new local draft");
+   const recovery=button(list,label),beforeRecovery=calls.slice();
+   recovery?.listeners.click();
+   const afterRecovery=calls.slice();
+   const leaks=list.textContent.includes("Secret synthetic")||list.textContent.includes("teacher@example.test");
+   if(mode==="reuse")await target?.listeners.click();
+   rows.push({mode,jump:!!jump,draftFocused:draft.focused===true,before,afterDraftJump,
+      recovery:!!recovery,recoveryFocused:target?.focused===true,beforeRecovery,afterRecovery,calls,
+      leaks,draftListed:!!button(list,"Go to professor draft review"),recoveryListed:!!button(list,label),
+      prompt:p.run("pendingProfessorCourse")?.draftOnly??null});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                recovering = mode in ("canceled", "outcome", "reuse")
+                self.assertTrue(row["jump"])
+                self.assertEqual(row["draftFocused"], mode not in ("setup", "cleared"))
+                self.assertEqual(row["afterDraftJump"], row["before"] + ([{"cancel": True}] if mode == "cleared" else []))
+                self.assertEqual(row["recovery"], recovering)
+                self.assertEqual(row["recoveryFocused"], recovering)
+                self.assertEqual(row["beforeRecovery"], row["afterRecovery"])
+                self.assertEqual(row["calls"], row["afterRecovery"])
+                self.assertFalse(row["leaks"])
+                self.assertEqual(row["draftListed"], mode == "draft")
+                self.assertEqual(row["recoveryListed"], mode in ("canceled", "outcome"))
+                self.assertIs(row["prompt"], True if mode == "reuse" else None)
+
     def test_professor_canceled_gmail_review_can_prepare_fresh_exact_approval(self):
         rows = self.run_script(r"""
  const rows=[];

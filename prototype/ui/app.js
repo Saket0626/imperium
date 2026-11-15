@@ -6215,6 +6215,10 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         refreshRecipientEvidence,
         checkConnection,
         review: reviewDraft,
+        reviewButton: review,
+        reviewCurrent: () => pendingProfessorWording === draftView && currentLookup() &&
+          accountSetup.hidden && !lookup?.setupChanged?.() && !review.disabled,
+        outcomeOnly,
         reviewSignoff: () => signoff?.reviewSaved(),
         reviewCompetingSignoffs: outcomeOnly ? null : () => signoff.reviewCompeting(),
         addSignoff: () => signoff?.addReviewed(),
@@ -6430,7 +6434,6 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           field.value = value;
         }, smsOrigin, onCurrentDraft);
       pendingProfessorWording = draftView;
-      if (pendingReviewPanel.open) renderPendingChatReviewPanel();
       discard.addEventListener("click", () => {
         if (ticket !== chatTicket || chatBusy || pendingProfessorWording !== draftView) return;
         return draftView.discard();
@@ -6532,6 +6535,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
         question.append(details,useDeadline);
       }
       question.append(subjectField,field,review);
+      if (pendingReviewPanel.open) renderPendingChatReviewPanel();
     };
     choose.addEventListener("click",pick);
     buttons.push(choose);
@@ -6801,7 +6805,7 @@ function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,
     const mode = outcomeOnly ? Object.freeze({type:"outcome", recipient:outcomeRecipient}) : draftOnly;
     askProfessorCourse(body,mode,subject,smsOrigin);
   };
-  const recovery={ticket,buttons:[reuse],canPrepareGmail,outcomeOnly,run,smsOrigin};
+  const recovery={ticket,buttons:[reuse],reuse,current,canPrepareGmail,outcomeOnly,run,smsOrigin};
   pendingProfessorRecovery=recovery;
   trackSMSReceiptEntry(item, smsOrigin);
   localSourceAction(reuse,()=>run(),current);
@@ -6836,6 +6840,7 @@ function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,
       : "You can also submit ‘Prepare kept professor wording for Gmail review’. You’ll choose the recipient again and review the exact email before sending.";
     item.append(prepare,gmailHint);
   }
+  if (pendingReviewPanel.open) renderPendingChatReviewPanel();
 }
 
 function validCanvasHex(value, length) {
@@ -13458,8 +13463,18 @@ function pendingChatReviewSteps() {
       if (target) add("Choose " + (kind === "course" ? "a " : "an ") + kind + " from the current Canvas results.", target, label);
     }
   }
-  if (pendingProfessorWording?.ticket === chatTicket)
-    add("Review your professor draft. Submit ‘Review my professor draft’ when the wording is ready.");
+  const draft = pendingProfessorWording;
+  if (draft?.ticket === chatTicket) {
+    if (draft.smsOrigin) add("Review your professor draft. Submit ‘Review my professor draft’ when the wording is ready.");
+    else if (draft.reviewCurrent()) add(draft.outcomeOnly ? "Open the current local Gmail outcome check." :
+      "Review the current professor draft.", draft.reviewButton,
+      draft.outcomeOnly ? "Go to professor outcome review" : "Go to professor draft review");
+  }
+  const recovery = pendingProfessorRecovery;
+  if (!draft && !recovery?.smsOrigin && recovery?.current() && !recovery.reuse.disabled && accountSetup.hidden)
+    add(recovery.outcomeOnly ? "Reselect the original recipient to check the recorded Gmail outcome." :
+      "Recover the unsent wording in a fresh professor draft.", recovery.reuse,
+      recovery.outcomeOnly ? "Go to professor outcome check" : "Go to professor wording recovery");
   if (planningDraft)
     add("Finish the planning review in chat. Review its details before you confirm.");
   if (activeCalendarExclusion?.ticket === chatTicket && activeCalendarExclusion.hasSelection?.())

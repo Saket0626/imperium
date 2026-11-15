@@ -440,7 +440,11 @@ control. After connecting and returning to chat, select
 **Resume professor course lookup**, or type or dictate that command and
 submit it. **Show pending chat reviews** can point to the current choice.
 Review the fresh course read for the configured school. The subject and
-message remain available for the draft's separate review.
+message remain available for the draft's separate review. **Show pending
+chat reviews** can point to the current draft review or to recovery after
+that review closes. Unsent wording can enter a fresh local draft. An
+uncertain Gmail outcome requires reselecting the original recipient for the
+saved outcome check.
 
 To use another configured school, stop the service and start again. A choice
 cannot replace an active issuer. Existing Canvas sessions and pending source
