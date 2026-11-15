@@ -918,7 +918,11 @@ WORKSPACE_CALENDAR_AVAILABILITY = frozenset('workspace-' + op for op in _CALENDA
 _ALL_CALENDAR_AVAILABILITY = _CALENDAR_AVAILABILITY | WORKSPACE_CALENDAR_AVAILABILITY
 CALENDAR_OPERATIONS = CALENDAR_CONNECTION_OPERATIONS | _CALENDAR_CHANGES | _CALENDAR_AVAILABILITY | {'calendar-read-primary', CALENDAR_DATE_EXCLUSION}
 INBOX_CONNECTION_OPERATIONS = frozenset(('inbox-status', 'inbox-begin', 'inbox-disconnect', 'inbox-cancel-sign-in'))
-INBOX_READ_OPERATIONS = frozenset(('inbox-read-headers', 'inbox-list-labels', 'inbox-read-label'))
+INBOX_THREAD_READ = 'inbox-read-thread-headers'
+WORKSPACE_THREAD_SAMPLE = 'workspace-inbox-thread-sample'
+WORKSPACE_THREAD_READ = 'workspace-' + INBOX_THREAD_READ
+WORKSPACE_THREAD_OPERATIONS = frozenset((WORKSPACE_THREAD_SAMPLE, WORKSPACE_THREAD_READ))
+INBOX_READ_OPERATIONS = frozenset(('inbox-read-headers', 'inbox-list-labels', 'inbox-read-label', INBOX_THREAD_READ))
 INBOX_LABEL_OPERATIONS = frozenset(('inbox-list-labels', 'inbox-read-label', 'inbox-cancel-label'))
 INBOX_OPERATIONS = INBOX_CONNECTION_OPERATIONS | INBOX_READ_OPERATIONS | INBOX_LABEL_OPERATIONS
 WORKSPACE_LABEL_OPERATIONS = frozenset('workspace-' + op for op in INBOX_LABEL_OPERATIONS)
@@ -1545,11 +1549,21 @@ def _control_request(value, epoch, *, calendar_available=True):
         _assignment_local_fields(value, op, fields)
     elif op in ('gmail-begin', 'gmail-disconnect', 'gmail-cancel-sign-in', 'calendar-begin', 'calendar-disconnect',
               'calendar-cancel-sign-in', 'calendar-read-primary', 'inbox-begin', 'inbox-disconnect',
-              'inbox-cancel-sign-in', 'inbox-read-headers'):
+              'inbox-cancel-sign-in', 'inbox-read-headers', INBOX_THREAD_READ) or op in WORKSPACE_THREAD_OPERATIONS:
         fields.update(('generation', 'human_confirmed'))
         if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
                 or value.get('human_confirmed') is not True):
             raise ValueError()
+        if op in WORKSPACE_THREAD_OPERATIONS | {INBOX_THREAD_READ} or (op == 'inbox-read-headers' and 'thread_review' in value):
+            fields.add('thread_review')
+            if type(value.get('thread_review')) is not str or not re.fullmatch('[a-f0-9]{32}', value['thread_review']):
+                raise ValueError()
+        if op in (INBOX_THREAD_READ, WORKSPACE_THREAD_READ):
+            from .gmail_inbox import MESSAGE_ID
+
+            fields.add('message_id')
+            if type(value.get('message_id')) is not str or not MESSAGE_ID.fullmatch(value['message_id']):
+                raise ValueError()
         if op == 'gmail-begin':
             _professor_origin_fields(value, fields)
         if op == 'calendar-read-primary':
@@ -2152,9 +2166,9 @@ def _control_result(value, op, client):
         return value
     if op in INBOX_CONNECTION_OPERATIONS:
         return _google_control_result(value, op, purpose='inbox')
-    if op in INBOX_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | {'inbox-cancel-label', WORKSPACE_INBOX_READ}:
+    if op in INBOX_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS | {'inbox-cancel-label', WORKSPACE_INBOX_READ}:
         inbox_op = op.removeprefix('workspace-')
-        from .gmail_inbox import LABEL_PREVIEW, check_label_choices, check_inbox_preview
+        from .gmail_inbox import LABEL_PREVIEW, check_label_choices, check_inbox_preview, check_thread_preview
         if type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63:
             raise ValueError()
         packet = {key: item for key, item in value.items() if key != 'generation'}
@@ -2163,6 +2177,8 @@ def _control_result(value, op, client):
                 raise ValueError()
         elif inbox_op == 'inbox-list-labels':
             check_label_choices(packet)
+        elif inbox_op == INBOX_THREAD_READ:
+            check_thread_preview(packet)
         else:
             check_inbox_preview(packet)
             if (packet['profile'] == LABEL_PREVIEW) != (inbox_op == 'inbox-read-label'):
@@ -3727,13 +3743,13 @@ class CanvasAuthControlService:
     def _inbox_read(self, request):
         result = None
         generation, review, op = request['generation'], request.get('review'), request['op']
-        workspace = op in WORKSPACE_LABEL_OPERATIONS
+        workspace = op in WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS
         authorization = self._workspace if workspace else self._inbox
-        op = op.removeprefix('workspace-')
+        op = 'inbox-read-headers' if op == WORKSPACE_THREAD_SAMPLE else op.removeprefix('workspace-')
         try:
             status = authorization.status()
             purpose = {'inbox-read-headers':'inbox-header-preview', 'inbox-list-labels':'label-discovery',
-                       'inbox-read-label':'selected-label-header-preview'}[op]
+                       'inbox-read-label':'selected-label-header-preview', INBOX_THREAD_READ:'selected-thread-headers'}[op]
             def admitted(actual, subject, scope):
                 return (not self._stop.is_set() and not self._auth_quiesced
                         and actual == generation and subject == status['subject'] and scope == purpose
@@ -3744,10 +3760,16 @@ class CanvasAuthControlService:
             elif op == 'inbox-read-label':
                 payload = authorization.read_label_sample(review=review, ticket=request['ticket'],
                                                         index=request['index'], **context)
+            elif op == INBOX_THREAD_READ:
+                payload = authorization.read_thread_headers(thread_review=request['thread_review'],
+                                                            message_id=request['message_id'], **context)
             else:
-                payload = authorization.read_inbox_sample(**context)
+                thread_context = {'thread_review':request['thread_review']} if 'thread_review' in request else {}
+                payload = authorization.read_inbox_sample(**context, **thread_context)
             result = dict(generation=generation, **payload)
             while len(json.dumps(result, ensure_ascii=True)) > 7300 and result.get('rows'):
+                if request.get('thread_review') is not None:
+                    raise ValueError('thread header preview exceeds wire bound')
                 result['rows'].pop()
                 result['omitted_count'] += 1
                 result['usable_complete'] = False
@@ -3766,6 +3788,8 @@ class CanvasAuthControlService:
                         or not current):
                     if review is not None and not current:
                         authorization.retire_label_choice(review)
+                    if op == 'inbox-read-headers' and 'thread_review' in request:
+                        authorization.retire_thread_choices(request['thread_review'])
                     self._reply(request, reason='operation-refused')
                 else:
                     self._reply(request, result)
@@ -4126,7 +4150,7 @@ class CanvasAuthControlService:
                         self._retire_assignment()
                         self._assignment_continuation = None
                     busy = self._worker is not None and self._worker.is_alive()
-                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | WORKSPACE_CALENDAR_CHANGES | WORKSPACE_CALENDAR_AVAILABILITY | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
+                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS | WORKSPACE_CALENDAR_CHANGES | WORKSPACE_CALENDAR_AVAILABILITY | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
                     self._reply(request, reason='operation-refused')
                     continue
                 transport = self._auth.cleanup_status()['transport'] if self._auth is not None else None
@@ -4293,8 +4317,8 @@ class CanvasAuthControlService:
                     except Exception: self._reply(request, reason='operation-refused')
                     else: self._reply(request, result)
                     continue
-                if op in INBOX_READ_OPERATIONS or op in WORKSPACE_LABEL_OPERATIONS:
-                    authorization = self._workspace if op in WORKSPACE_LABEL_OPERATIONS else self._inbox
+                if op in INBOX_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS:
+                    authorization = self._workspace if op in WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS else self._inbox
                     if authorization is None:
                         self._reply(request, reason='operation-refused')
                         continue
@@ -4632,17 +4656,21 @@ class CanvasAuthControlClient:
                                 query = dict(parse_qsl(urlsplit(result['authorization_url']).query))
                                 if query['client_id'] != self._inbox_client_id:
                                     raise ValueError()
-                            if (result['generation'] < self._inbox_generation or
-                                    ('generation' in pending and result['generation'] != pending['generation'])):
+                            if (result['generation'] < self._inbox_generation
+                                    or ('generation' in pending and result['generation'] != pending['generation'])
+                                    or (pending['op'] == INBOX_THREAD_READ
+                                        and result['selected_message_id'] != pending['message_id'])):
                                 pending['fault'] = 'auth-control-stale-result'
                             else:
                                 self._inbox_generation = result['generation']
                                 pending['result'] = result
-                        elif pending['op'] in WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS:
+                        elif pending['op'] in WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS:
                             if (result['generation'] < self._workspace_generation
                                     or ('generation' in pending and result['generation'] != pending['generation'])
                                     or (pending['op'] == WORKSPACE_CALENDAR_READ
-                                        and any(result[key] != pending[key] for key in ('start', 'end')))):
+                                        and any(result[key] != pending[key] for key in ('start', 'end')))
+                                    or (pending['op'] == WORKSPACE_THREAD_READ
+                                        and result['selected_message_id'] != pending['message_id'])):
                                 pending['fault'] = 'auth-control-stale-result'
                             else:
                                 self._workspace_generation = result['generation']
@@ -4804,8 +4832,12 @@ class CanvasAuthControlClient:
                     pending = dict(event=threading.Event(),op=op,result=None,fault=None)
                     if op in INBOX_OPERATIONS and op != 'inbox-status':
                         pending['generation'] = fields['generation'] + (op in INBOX_CONNECTION_OPERATIONS)
-                    if op == WORKSPACE_INBOX_READ or op in WORKSPACE_LABEL_OPERATIONS:
+                        if op == INBOX_THREAD_READ:
+                            pending['message_id'] = fields['message_id']
+                    if op == WORKSPACE_INBOX_READ or op in WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS:
                         pending['generation'] = fields['generation']
+                        if op == WORKSPACE_THREAD_READ:
+                            pending['message_id'] = fields['message_id']
                     if op in WORKSPACE_OPERATIONS and op != 'workspace-status':
                         pending['generation'] = fields['generation'] + 1
                     if op == 'calendar-cancel-sign-in':

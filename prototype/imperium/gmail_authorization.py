@@ -421,15 +421,22 @@ class _GmailLabelReviews:
         super().__init__(*args, **kwargs)
         self._read_slot = Lock()
         self._label_choice = None
+        self._thread_choices = None
 
     def retire_label_choice(self, review=None):
         with self._lock:
             if review is None or (self._label_choice and self._label_choice[5] == review):
                 self._label_choice = None
 
+    def retire_thread_choices(self, review=None):
+        with self._lock:
+            if review is None or (self._thread_choices and self._thread_choices[2] == review):
+                self._thread_choices = None
+
     def disconnect(self):
         super().disconnect()
         self.retire_label_choice()
+        self.retire_thread_choices()
 
     def _mail_read(self, generation, subject, admitted, purpose):
         from .gmail_inbox import _mail_read
@@ -442,6 +449,7 @@ class _GmailLabelReviews:
 
         with self._mail_read(generation, subject, admitted, 'label-discovery') as (get, require_current, account):
             self.retire_label_choice()
+            self.retire_thread_choices()
             labels, limited = _user_labels(get(LABELS + "?fields=labels(id,name,type)"))
             require_current()
             ticket = secrets.token_hex(16)
@@ -456,12 +464,50 @@ class _GmailLabelReviews:
                 self._label_choice = (subject, generation, ticket, self._clock() + 180, labels, review)
             return check_label_choices(view)
 
-    def read_inbox_sample(self, *, generation, subject, admitted):
+    def read_inbox_sample(self, *, generation, subject, admitted, thread_review=None):
         from .gmail_inbox import _sample
 
-        with self._mail_read(generation, subject, admitted, 'inbox-header-preview') as (get, require_current, _):
+        with self._mail_read(generation, subject, admitted, 'inbox-header-preview') as (get, require_current, account):
             self.retire_label_choice()
-            return _sample(get, require_current, 'INBOX')
+            self.retire_thread_choices()
+            if thread_review is not None and (type(thread_review) is not str or not re.fullmatch('[a-f0-9]{32}', thread_review)):
+                raise ValueError()
+            sample = _sample(get, require_current, 'INBOX')
+            if thread_review is not None:
+                rows = {row['message_id']: dict(row) for row in sample['rows']}
+                with self._lock:
+                    if account is not self._account or self._generation != generation:
+                        raise ValueError()
+                    self._thread_choices = (subject, generation, thread_review, self._clock() + 120, rows)
+            return sample
+
+    def read_thread_headers(self, *, generation, subject, admitted, thread_review, message_id):
+        from .gmail_inbox import MESSAGE_ID, thread_header, thread_header_route, thread_headers
+
+        with self._mail_read(generation, subject, admitted, 'selected-thread-headers') as (get, require_current, _):
+            with self._lock:
+                choices = self._thread_choices
+                if (choices is None or choices[:3] != (subject, generation, thread_review)
+                        or self._clock() >= choices[3] or type(message_id) is not str
+                        or message_id not in choices[4]):
+                    raise ValueError()
+                anchor = choices[4][message_id]
+                visible_header = (anchor['internal_date'], anchor['from_header'], anchor['subject_header'])
+                duplicates = sum(
+                    (row['internal_date'], row['from_header'], row['subject_header']) == visible_header
+                    for row in choices[4].values()
+                )
+                if duplicates != 1:
+                    raise ValueError()
+                self._thread_choices = None
+            metadata = get(thread_header_route(message_id, anchor=True))
+            thread = metadata.get('threadId') if type(metadata) is dict else None
+            if (type(thread) is not str or not MESSAGE_ID.fullmatch(thread)
+                    or thread_header(metadata, message_id, thread, label='INBOX') != anchor):
+                raise ValueError()
+            result = thread_headers(get(thread_header_route(thread)), thread, anchor)
+            require_current()
+            return result
 
     def read_label_sample(self, *, generation, subject, admitted, review, ticket, index):
         from .gmail_inbox import LABELS, _sample

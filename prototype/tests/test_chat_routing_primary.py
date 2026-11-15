@@ -953,6 +953,74 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual([cmd for cmd in row["local"] if cmd != "asr-cancel"], expected_commands)
                 self.assertEqual(row["asksForCourse"], not row["clue"])
 
+    def test_gmail_thread_preview_withholds_choices_for_identical_headers(self):
+        result = self.run_script(r"""
+ const calls=[];
+ const header={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Teacher",subject_header:"Office hours"};
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   return {profile:"gmail-inbox-header-preview-v1",account_label:"student@example.test",
+     rows:[header,header],thread_ticket:"a".repeat(32),usable_complete:false};
+ }}}},"gmail-inbox");
+ await p.get("skip-account-setup").listeners.click();
+ p.get("chat-text").value="Preview Gmail inbox for thread review.";
+ await p.run("sendChat({preventDefault(){}})");
+ const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ process.stdout.write(JSON.stringify({calls,text:chat.textContent,
+   buttons:walk(chat).filter(n=>n._text.startsWith("Review thread for ")&&n.listeners.click).length}));
+""")
+        self.assertEqual(result["calls"], [{"inbox_action":"read-for-thread"}])
+        self.assertEqual(result["buttons"], 0)
+        self.assertIn("Identical preview headers cannot be selected", result["text"])
+
+    def test_gmail_thread_headers_require_current_exact_selected_preview(self):
+        rows = self.run_script(r"""
+ const rows=[],account="student@example.test",ticket="a".repeat(32);
+ const chosen={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Teacher",subject_header:"Office hours"};
+ const earlier={internal_date:"2030-03-09T14:00:00+00:00",from_header:"Student",subject_header:"Previous message"};
+ for(const mode of ["current","closed","rejected","account-changed","wrong-selected","body","late-setup","setup-after"]){
+   const reads=[],started=deferred(),release=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(q){
+     reads.push(q);
+     if(q.inbox_action==="read-for-thread")return {profile:"gmail-inbox-header-preview-v1",account_label:account,
+       usable_complete:false,rows:[chosen],thread_ticket:ticket};
+     if(q.inbox_action!=="read-thread")return null;
+     if(mode==="closed")return null;
+     if(mode==="rejected")throw new Error("private native failure");
+     if(mode==="late-setup"){started.resolve();await release.promise;}
+     return {profile:"gmail-thread-header-preview-v1",account_label:mode==="account-changed"?"other@example.test":account,
+       rows:[{...earlier,selected:mode==="wrong-selected"},
+         {...chosen,selected:mode!=="wrong-selected",...(mode==="body"?{body:"BODY NOT ALLOWED"}:{})}]};
+   }}}},"gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   p.get("chat-text").value="Preview Gmail inbox for thread review.";
+   await p.run("sendChat({preventDefault(){}})");
+   const initial=reads.slice(),option=walk(chat).find(n=>n._text.startsWith("Review thread for ")&&n._text.includes("Office hours")&&n.listeners.click);
+   const pending=option.listeners.click();
+   if(mode==="late-setup"){
+     await started.promise;
+     await p.get("open-account-setup").listeners.click();
+     release.resolve();
+   }
+   await pending;
+   if(mode==="setup-after")await p.get("open-account-setup").listeners.click();
+   rows.push({mode,initial,reads:reads.filter(q=>!q.cancel),text:chat.textContent,commands:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["initial"], [{"inbox_action":"read-for-thread"}])
+                self.assertEqual(row["reads"], row["initial"] +
+                                 [{"inbox_action":"read-thread","thread_ticket":"a"*32,"thread_index":0}])
+                self.assertEqual(row["commands"], ["model-status"])
+                self.assertEqual("Selected Gmail thread" in row["text"], row["mode"] == "current")
+                self.assertNotIn("BODY NOT ALLOWED", row["text"])
+                self.assertNotIn("private native failure", row["text"])
+                if row["mode"] == "rejected":
+                    self.assertIn("Start a fresh inbox preview", row["text"])
+
     def test_local_professor_course_prompt_accepts_a_direct_course_reply(self):
         rows = self.run_script(r"""
  const rows=[],origin="https://school.example.test";

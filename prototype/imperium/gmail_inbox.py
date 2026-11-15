@@ -13,6 +13,8 @@ from .gmail_authorization import (EMAIL_SCOPE, _GoogleDesktopAuthorization, _Goo
 METADATA_SCOPE = 'https://www.googleapis.com/auth/gmail.metadata'
 HOST = 'gmail.googleapis.com'
 MESSAGES = '/gmail/v1/users/me/messages'
+THREADS = '/gmail/v1/users/me/threads'
+THREAD_LIMIT = 8
 MESSAGE_ID = re.compile('[A-Za-z0-9_-]{1,128}')
 PAGE_SIZE = 5
 HEADERS = ('From', 'Subject')
@@ -81,6 +83,46 @@ def inbox_header_route(identity):
     return f'{MESSAGES}/{identity}?{query}'
 
 
+def thread_header_route(identity, *, anchor=False):
+    if type(identity) is not str or not MESSAGE_ID.fullmatch(identity):
+        raise ValueError('mail item identity')
+    fields = 'id,threadId,internalDate,labelIds,payload(headers(name,value))'
+    if not anchor:
+        fields = f'id,messages({fields})'
+    query = urlencode(dict(format='metadata', metadataHeaders=HEADERS, fields=fields), doseq=True)
+    return f'{MESSAGES if anchor else THREADS}/{identity}?{query}'
+
+
+def thread_header(payload, identity, thread, *, label=None):
+    if (type(payload) is not dict or set(payload) != {'id','threadId','internalDate','labelIds','payload'}
+            or payload['threadId'] != thread or type(payload['payload']) is not dict
+            or set(payload['payload']) != {'headers'}):
+        raise ValueError('thread header envelope')
+    fields = payload['payload']['headers']
+    if type(fields) is not list or any(type(item) is not dict or set(item) != {'name','value'}
+                                       or type(item['name']) is not str
+                                       or item['name'].casefold() not in ('from','subject') for item in fields):
+        raise ValueError('thread header fields')
+    return inbox_header(payload, identity, label=label)
+
+
+def thread_headers(payload, identity, anchor):
+    if (type(payload) is not dict or set(payload) != {'id','messages'} or payload['id'] != identity
+            or type(payload['messages']) is not list or not 1 <= len(payload['messages']) <= THREAD_LIMIT):
+        raise ValueError('mail thread envelope')
+    rows = {}
+    for item in payload['messages']:
+        item_id = item.get('id') if type(item) is dict else None
+        if type(item_id) is not str or not MESSAGE_ID.fullmatch(item_id) or item_id in rows:
+            raise ValueError('mail thread item')
+        rows[item_id] = thread_header(item, item_id, identity, label='INBOX' if item_id == anchor['message_id'] else None)
+    if rows.get(anchor['message_id']) != anchor:
+        raise ValueError('mail thread anchor changed')
+    ordered = sorted(rows.values(), key=lambda row: (datetime.fromisoformat(row['internal_date']), row['message_id']))
+    return dict(profile='gmail-thread-header-preview-v1', selected_message_id=anchor['message_id'],
+                rows=ordered, scope='selected-thread-headers')
+
+
 def inbox_page_ids(payload):
     if type(payload) is not dict:
         raise ValueError('mail page')
@@ -127,7 +169,7 @@ def inbox_header(payload, identity, label='INBOX'):
     labels = payload.get('labelIds')
     if type(labels) is not list or any(type(label) is not str for label in labels):
         raise ValueError('mail labels')
-    if label not in labels or 'SPAM' in labels or 'TRASH' in labels:
+    if (label is not None and label not in labels) or 'SPAM' in labels or 'TRASH' in labels:
         raise ValueError('mail item moved')
     stamp = payload.get('internalDate')
     if type(stamp) is not str or not re.fullmatch('[0-9]{1,14}', stamp):
@@ -150,6 +192,45 @@ def inbox_header(payload, identity, label='INBOX'):
                 subject_header=present('subject'))
 
 
+def check_thread_preview(value):
+    if (type(value) is not dict or set(value) != {'profile','selected_message_id','rows','scope'}
+            or value['profile'] != 'gmail-thread-header-preview-v1'
+            or value['scope'] != 'selected-thread-headers'
+            or type(value['rows']) is not list or not 1 <= len(value['rows']) <= THREAD_LIMIT):
+        raise ValueError('thread preview')
+    seen = set()
+    previous = None
+    for row in value['rows']:
+        instant = _check_header_row(row, seen)
+        key = (instant, row['message_id'])
+        if previous is not None and key < previous:
+            raise ValueError('thread preview order')
+        previous = key
+    if type(value['selected_message_id']) is not str or value['selected_message_id'] not in seen:
+        raise ValueError('thread preview anchor')
+    return value
+
+
+def _check_header_row(row, seen):
+    if (type(row) is not dict or set(row) != {'message_id','internal_date','from_header','subject_header'}
+            or type(row['message_id']) is not str or not MESSAGE_ID.fullmatch(row['message_id'])
+            or row['message_id'] in seen):
+        raise ValueError('mail sample item')
+    stamp = row['internal_date']
+    if type(stamp) is not str or not stamp.endswith('+00:00'):
+        raise ValueError('mail sample date')
+    instant = datetime.fromisoformat(stamp)
+    if instant.isoformat() != stamp or instant.utcoffset() != timedelta():
+        raise ValueError('mail sample date')
+    for field in ('from_header','subject_header'):
+        text = row[field]
+        if text is not None and (type(text) is not str or not 1 <= len(text.encode('utf-8')) <= 400
+                or text != text.strip() or any(unicodedata.category(char).startswith('C') for char in text)):
+            raise ValueError('mail sample header')
+    seen.add(row['message_id'])
+    return instant
+
+
 def check_inbox_preview(value):
     selected = type(value) is dict and value.get('profile') == LABEL_PREVIEW
     fields = {'profile', 'rows', 'listed_count', 'omitted_count', 'page_complete', 'usable_complete', 'scope'}
@@ -167,24 +248,10 @@ def check_inbox_preview(value):
     seen = set()
     previous = None
     for row in value['rows']:
-        if (type(row) is not dict or set(row) != {'message_id','internal_date','from_header','subject_header'}
-                or type(row['message_id']) is not str or not MESSAGE_ID.fullmatch(row['message_id'])
-                or row['message_id'] in seen):
-            raise ValueError('mail sample item')
-        stamp = row['internal_date']
-        if type(stamp) is not str or not stamp.endswith('+00:00'):
-            raise ValueError('mail sample date')
-        instant = datetime.fromisoformat(stamp)
-        if (instant.isoformat() != stamp or instant.utcoffset() != timedelta()
-                or (previous is not None and instant > previous)):
+        instant = _check_header_row(row, seen)
+        if previous is not None and instant > previous:
             raise ValueError('mail sample order')
-        for field in ('from_header','subject_header'):
-            text = row[field]
-            if text is not None and (type(text) is not str or not 1 <= len(text.encode('utf-8')) <= 400
-                    or text != text.strip() or any(unicodedata.category(char).startswith('C') for char in text)):
-                raise ValueError('mail sample header')
         previous = instant
-        seen.add(row['message_id'])
     return value
 
 

@@ -39,6 +39,9 @@ class InboxControlTests(unittest.TestCase):
         self.fractional_order = False
         self.read_started = threading.Event()
         self.continue_read = None
+        self.thread_shape = "current"
+        self.thread_started = threading.Event()
+        self.thread_release = None
         client = 'inbox-test.apps.googleusercontent.com'
         self.auth = GmailInboxMetadataAuthorization(client, connect=self.connect)
         self.google.token['scope'] = ' '.join(self.auth._scopes)
@@ -73,9 +76,32 @@ class InboxControlTests(unittest.TestCase):
                     label.status = 404 if fixture.delete_label else 200
                     return label
                 if self.path == MESSAGES:
+                    if fixture.thread_shape == 'duplicate-headers':
+                        return google.Response(dict(messages=[dict(id='header-fixture'), dict(id='duplicate')]))
                     if fixture.fractional_order:
                         return google.Response(dict(messages=[dict(id='header-fixture'), dict(id='fraction')]))
                     return google.Response(dict(messages=[dict(id='header-fixture')], nextPageToken='omit'))
+                if self.path == '/gmail/v1/users/me/threads/thread-fixture':
+                    if fixture.thread_release is not None:
+                        fixture.thread_started.set()
+                        if not fixture.thread_release.wait(4):
+                            raise RuntimeError('synthetic thread timeout')
+                    row = dict(id='header-fixture', threadId='thread-fixture', internalDate='1900000000000',
+                               labelIds=['INBOX'], payload={'headers':[{'name':'Subject','value':'Fixture subject'}]})
+                    other = dict(id='earlier', threadId='thread-fixture', internalDate='1899999999000',
+                                 labelIds=['SENT'], payload={'headers':[{'name':'From','value':'sender@example.test'}]})
+                    if fixture.thread_shape == 'body':
+                        other['payload']['body'] = {'data':'DO NOT RENDER'}
+                    if fixture.thread_shape == 'wrong-thread':
+                        other['threadId'] = 'other'
+                    rows = [row, other]
+                    if fixture.thread_shape == 'oversized':
+                        rows.extend(dict(other, id=f'oversized-{index}') for index in range(7))
+                    return google.Response(dict(id='thread-fixture', messages=rows))
+                if self.path == MESSAGES + '/header-fixture' and 'threadId' in self.query.get('fields',[''])[0]:
+                    subject = 'Changed subject' if fixture.thread_shape == 'changed-anchor' else 'Fixture subject'
+                    return google.Response(dict(id='header-fixture',threadId='thread-fixture',internalDate='1900000000000',
+                                                labelIds=['INBOX'],payload={'headers':[{'name':'Subject','value':subject}]}))
                 if fixture.continue_read is not None:
                     fixture.read_started.set()
                     if not fixture.continue_read.wait(4):
@@ -101,6 +127,96 @@ class InboxControlTests(unittest.TestCase):
         self.auth.complete(query['redirect_uri'][0]+'?code=synthetic&state='+query['state'][0],
                            generation=begin['generation'])
         return begin['generation']
+
+    def test_exact_thread_headers_require_current_sample_one_use_and_header_only_format(self):
+        generation = self.authorize()
+        subject = self.auth.status()['subject']
+        context = dict(generation=generation, subject=subject, thread_review='a' * 32)
+        def inbox(g, owner, purpose):
+            return (g, owner, purpose) == (generation, subject, 'inbox-header-preview')
+        def thread(g, owner, purpose):
+            return (g, owner, purpose) == (generation, subject, 'selected-thread-headers')
+        selected = dict(message_id='header-fixture', **context)
+        for shape in ('wrong-thread', 'body', 'oversized', 'changed-anchor', 'current'):
+            with self.subTest(shape=shape):
+                self.thread_shape = shape
+                self.auth.read_inbox_sample(admitted=inbox, **context)
+                before = len(self.calls)
+                for fields in (dict(selected,thread_review='b'*32), dict(selected,message_id='unknown')):
+                    with self.assertRaisesRegex(ValueError, 'mail sample unavailable'):
+                        self.auth.read_thread_headers(admitted=thread, **fields)
+                with self.assertRaisesRegex(ValueError, 'mail sample unavailable'):
+                    self.auth.read_thread_headers(admitted=inbox, **selected)
+                self.assertEqual(len(self.calls), before)
+                if shape != 'current':
+                    with self.assertRaisesRegex(ValueError, 'mail sample unavailable'):
+                        self.auth.read_thread_headers(admitted=thread, **selected)
+                else:
+                    result = self.auth.read_thread_headers(admitted=thread, **selected)
+                    self.assertEqual(result['selected_message_id'],'header-fixture')
+                    self.assertEqual([row['message_id'] for row in result['rows']], ['earlier','header-fixture'])
+                    self.assertEqual([route for _,route,_ in self.calls[before:]],
+                                     [MESSAGES+'/header-fixture','/gmail/v1/users/me/threads/thread-fixture'])
+                    self.assertEqual(self.queries[-1]['format'],['metadata'])
+                    self.assertEqual(self.queries[-1]['metadataHeaders'],['From','Subject'])
+                    self.assertNotIn('body',self.queries[-1]['fields'][0])
+                after = len(self.calls)
+                with self.assertRaisesRegex(ValueError, 'mail sample unavailable'):
+                    self.auth.read_thread_headers(admitted=thread, **selected)
+                self.assertEqual(len(self.calls), after)
+
+    def test_identical_thread_anchors_require_a_distinguishable_header(self):
+        generation = self.authorize()
+        self.thread_shape = 'duplicate-headers'
+        review = dict(generation=generation, human_confirmed=True, thread_review='d' * 32)
+        result = self.channel.request('inbox-read-headers', **review)
+        self.assertEqual(len(result['rows']), 2)
+        calls = list(self.calls)
+        for identity in ('header-fixture', 'duplicate'):
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('inbox-read-thread-headers', message_id=identity, **review)
+        self.assertEqual(self.calls, calls)
+
+    def test_expired_thread_review_refuses_before_provider_read(self):
+        now = [1000]
+        self.auth._clock = lambda: now[0]
+        generation = self.authorize()
+        review = dict(generation=generation, human_confirmed=True, thread_review='d' * 32)
+        self.channel.request('inbox-read-headers', **review)
+        calls = list(self.calls)
+        now[0] += 120
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('inbox-read-thread-headers', message_id='header-fixture', **review)
+        self.assertEqual(self.calls, calls)
+
+    def test_owned_thread_route_requires_review_and_withholds_late_headers(self):
+        generation = self.authorize()
+        review = dict(generation=generation, human_confirmed=True, thread_review='c'*32)
+        request = dict(review,message_id='header-fixture')
+        operation = 'inbox-read-thread-headers'
+        with self.assertRaises((ValueError,CanvasControlFault)):
+            self.channel.request(operation, **dict(request,human_confirmed=False))
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request(operation, **request)
+        self.assertEqual(self.calls, [])
+        self.channel.request('inbox-read-headers', **review)
+        result = self.channel.request(operation, **request)
+        self.assertEqual(result['selected_message_id'],'header-fixture')
+        self.assertEqual(len(self.calls),4)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request(operation, **request)
+        self.assertEqual(len(self.calls),4)
+        self.channel.request('inbox-read-headers', **review)
+        self.thread_release = threading.Event()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.channel.request, operation, **request)
+            try:
+                self.assertTrue(self.thread_started.wait(3))
+                self.auth.disconnect()
+            finally:
+                self.thread_release.set()
+            with self.assertRaises(CanvasControlFault):
+                pending.result(timeout=4)
 
     def test_pending_inbox_cancel_never_disconnects_completed_account(self):
         begin = self.channel.request('inbox-begin', generation=0, human_confirmed=True)
@@ -228,6 +344,29 @@ class InboxControlTests(unittest.TestCase):
                 finally:
                     client.close()
                     service.close()
+
+    def test_workspace_thread_review_cannot_borrow_gmail_send_permission(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
+
+        auth = GoogleWorkspaceAuthorization('workspace-test.apps.googleusercontent.com',
+                purposes=('gmail-send','gmail-inbox'),connect=self.connect)
+        self.google.token['scope'] = ' '.join((*SCOPES[:2], SEND_SCOPE))
+        left, right = socket.socketpair()
+        service = CanvasAuthControlService(left,'b'*32,None,workspace_authorization=auth)
+        client = CanvasAuthControlClient(right,'b'*32,None,gmail_only=True)
+        self.addCleanup(service.close)
+        self.addCleanup(client.close)
+        begin = client.request('workspace-begin', generation=0, human_confirmed=True)
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        auth.complete(query['redirect_uri'][0] + '?' + urlencode(dict(state=query['state'][0],code='synthetic')),
+                      generation=begin['generation'])
+        self.assertEqual(client.request('workspace-status')['granted_purposes'], ['gmail-send'])
+        request = dict(generation=begin['generation'],human_confirmed=True,thread_review='e'*32)
+        for operation, fields in (('workspace-inbox-thread-sample', request),
+                                  ('workspace-inbox-read-thread-headers', dict(request,message_id='header-fixture'))):
+            with self.assertRaises(CanvasControlFault):
+                client.request(operation, **fields)
+        self.assertEqual(self.calls, [])
 
     def test_workspace_inbox_reads_only_with_granted_metadata_scope(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE

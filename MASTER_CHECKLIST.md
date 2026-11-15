@@ -1272,7 +1272,7 @@ Every scenario below must pass before final product release, using real authoriz
 
 - [ ] User requests follow-up with a previously contacted person.
 - [ ] Assistant resolves the correct contact.
-- [ ] Assistant finds the relevant conversation.
+- [~] Assistant finds the relevant conversation.
 - [ ] Assistant checks whether a response already arrived.
 - [ ] Assistant drafts a relevant follow-up.
 - [ ] User approves the message.
@@ -2151,3 +2151,5 @@ Collected prior batch follow-up inspection full regression at 17:43 UTC. Both ru
 2026-11-15 21:30 UTC. Adopted conversational professor course clarification. Both changed files match the stage. A direct The course is or My course is response binds to a current local course prompt. Both exact guarded focused suites passed 363 cases with zero failures, errors or skips in 41.382 and 41.529 seconds. Both compiled renderer and owned controller checks selected the exact local course and drafted its intended wording. Disconnect before review withheld the draft. No Gmail submissions. Exact full handles 71783 are in progress.
 
 2026-11-15 21:36 UTC. The exact conversational professor course reply passed 2917 guarded tests on both Python runtimes with zero failures, errors or skips. Python 3.9.6 took 487.624 seconds and 3.14.7 took 462.619 seconds against 504 stable inputs with inventory 1729535c81780b7bd98cd2344a47086b266f823d64dc834619b33e447d355fa5. The signed professor pilot and live Gmail send remain open.
+
+2026-11-15 21:38 UTC. Adopted standalone and Workspace Gmail thread metadata review. Both guarded focused suites passed 391 tests on stable inputs in 49.932 and 49.800 seconds. Both compiled connector probes confirmed exact approval, decline, expiry with zero extra metadata requests, replacement refusal, replay, indistinguishable-header refusal and renderer account retirement. Scoped output contains only From, Subject and date. The relevant-conversation checklist item moved to partial because a selected thread is locally reviewable with synthetic provider responses. Counts are 3 verified, 172 partial and 815 open. Live conversation discovery, response verification, body review and sending remain open. Full handle 17240 is running.
