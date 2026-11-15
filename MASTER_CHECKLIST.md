@@ -1252,10 +1252,10 @@ Every scenario below must pass before final product release, using real authoriz
 ## Scenario 2: Assignment Management
 
 - [~] User asks what is due tomorrow.
-- [ ] Assistant checks current Canvas courses.
-- [ ] Assistant identifies correct deadlines.
+- [~] Assistant checks current Canvas courses.
+- [~] Assistant identifies correct deadlines.
 - [~] Assistant accounts for time zones.
-- [ ] Assistant presents accurate results with sources.
+- [~] Assistant presents accurate results with sources.
 - [~] User can request reminders.
 - [~] Reminders are created and verified.
 
@@ -2046,3 +2046,5 @@ The local browser/contact draft disables initial Gmail submission after Account 
 2026-11-15 16:44 UTC. Professor date Pending Reviews exact full regression passed 2887 per runtime, zero failures, errors or skips. System took 532.203s and Python 3.14 took 503.739s on stable 504 inputs e223f160ce7205d59eed1315748f7be4bf25c8596b01399554a98eeb47e16153. Both handles terminal. Additional exact synthetic assignment due-tomorrow renderer 13 cases and backend date checks passed on both runtimes, including course selection before read, 23- and 25-hour date bounds, deadline exclusivity and partial coverage. Marked due-tomorrow utterance and time zone handling partial for assignment management. Counts 3 verified, 166 partial, 821 open of 990. No signed or live provider acceptance. Next apply the combined proactive notice dismissal.
 
 2026-11-15 16:46 UTC. Adopted combined proactive dismissal 271e0dd3. Exact focus passed 375 per runtime, zero failures, errors or skips (38.091s and 37.968s). Both owned HTTP probes confirmed local-only dismissal, no effect on reviewed sources, blocked detached controls and late inspection results, no repeats on unchanged refresh and dismissal after opt-out. Stable 504 inputs a971de22fafc07b76bf7568195fdc72105efd6644eccf78a05dfcbb69f944608. Full handles 71779 and 96889 active. Independent compiled assignment deadline review and permission replay are under verification. Counts 3 verified, 166 partial, 821 open.
+
+2026-11-15 16:48 UTC. Fresh compiled native presenter and private Canvas controller receipts joined to the actual due-tomorrow chat renderer on both runtimes and on spring and fall Chicago transition dates. No premature native read; one approved course discovery per attempt, zero assignment reads on cancellation and one exact course-page read on approval. Renderer showed the included local deadline, course and origin, omitted the next-day boundary entry, separated the unresolved assignment and labeled partial coverage. No model or broker effects. Updated course check, deadline identification and source-backed display to partial based on this synthetic integration evidence. Checklist 3 verified, 169 partial, 818 open of 990. Signed and live Canvas acceptance remain open. Exact dismissal full guards are still in progress.
