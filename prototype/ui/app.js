@@ -4374,11 +4374,16 @@ function cancelInstructorLookup() {
 }
 
 function retireProfessorWording({keepDraftText=false}={}) {
-  pendingProfessorCourse = null;
+  const course = pendingProfessorCourse;
   const pending = pendingProfessorWording;
   pendingProfessorWording = null;
   const ownsDraft = pending?.ticket === chatTicket;
-  if (!ownsDraft && pendingProfessorLookup?.ticket !== chatTicket) return;
+  const ownsLookup = pendingProfessorLookup?.ticket === chatTicket;
+  const keepCoursePrompt = keepDraftText && !ownsDraft && !ownsLookup &&
+    course?.ticket === chatTicket && course.setupGeneration === accountSetupGeneration &&
+    course.draftOnly === true && !course.smsOrigin;
+  if (!keepCoursePrompt) pendingProfessorCourse = null;
+  if (!ownsDraft && !ownsLookup) return;
   if (ownsDraft) pending.retire();
   retireProfessorLookup();
   chatTicket++;
