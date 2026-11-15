@@ -667,7 +667,7 @@ static BOOL canvasDiscoveryResult(NSDictionary *value, NSString *operation, NSDi
     return YES;
 }
 static BOOL gmailOperation(NSString *operation) {
-    return [@[@"gmail-status", @"gmail-begin", @"gmail-disconnect", @"gmail-activity"] containsObject:operation ?: @""];
+    return [@[@"gmail-status", @"gmail-begin", @"gmail-disconnect", @"gmail-cancel-sign-in", @"gmail-activity"] containsObject:operation ?: @""];
 }
 
 static BOOL gmailStorageOperation(NSString *operation) {
@@ -719,7 +719,8 @@ static NSDictionary *workspacePurposeScopes(void) {
 }
 
 static BOOL gmailResult(NSDictionary *result, NSString *operation) {
-    return googleResult(result, operation, @"gmail", nil);
+    NSString *resultOperation = [operation isEqual:@"gmail-cancel-sign-in"] ? @"gmail-disconnect" : operation;
+    return googleResult(result, resultOperation, @"gmail", nil);
 }
 
 static BOOL googleCalendarChangeAction(NSString *action) {
@@ -1499,7 +1500,7 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
     if ([op isEqual:@"workspace-inbox-read-headers"]) return gmailInboxReadResult(result, NO);
     if ([op isEqual:@"workspace-calendar-read"])
         return !result[@"calendar_receipt"] && !result[@"messages_reply_available"] && googleCalendarReadResult(result);
-    if ([@[@"workspace-status", @"workspace-begin", @"workspace-disconnect"] containsObject:op]) {
+    if ([@[@"workspace-status", @"workspace-begin", @"workspace-disconnect", @"workspace-cancel-sign-in"] containsObject:op]) {
         NSArray *purposes = result[@"granted_purposes"], *requested = result[@"requested_purposes"];
         NSDictionary *scopeByPurpose = workspacePurposeScopes();
         if (![requested isKindOfClass:NSArray.class] || !requested.count || requested.count > 3 ||
@@ -1521,7 +1522,8 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
             if (![packet[@"requested_scopes"] isEqual:scopes]) return NO;
             [packet removeObjectForKey:@"requested_scopes"];
         }
-        return googleResult(packet, op, @"workspace", scopes);
+        NSString *resultOperation = [op isEqual:@"workspace-cancel-sign-in"] ? @"workspace-disconnect" : op;
+        return googleResult(packet, resultOperation, @"workspace", scopes);
     }
     if (gmailOperation(op)) return gmailResult(result, op);
     if ([op isEqual:@"calendar-plan-date-exclusion"]) return calendarDateExclusionResult(result);
@@ -3017,13 +3019,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     BOOL workspaceDay = keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation", @"day"]) &&
         [@[@"read-calendar-day", @"read-calendar-day-for-plan"] containsObject:body[@"workspace_action"]] &&
         canvasPattern(body[@"day"], @"\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z", 10);
-    BOOL workspacePreview = (workspaceDay || workspaceLabel ||
+    BOOL workspaceBound = (workspaceDay || workspaceLabel ||
         (keys(body, @[@"workspace_action", @"workspace_account", @"workspace_generation"]) &&
-         [@[@"preview-inbox", @"read-calendar", @"read-calendar-for-plan"] containsObject:body[@"workspace_action"]])) &&
+         [@[@"preview-inbox", @"read-calendar", @"read-calendar-for-plan", @"disconnect"] containsObject:body[@"workspace_action"]])) &&
         canvasGeneration(body[@"workspace_generation"]) &&
         canvasPattern(body[@"workspace_account"], @"\\A[!-~]+@[!-~]+\\z", 254);
-    if (workspacePreview || (keys(body, @[@"workspace_action"]) &&
-        [@[@"status", @"connect", @"disconnect"] containsObject:body[@"workspace_action"]])) {
+    if (workspaceBound || (keys(body, @[@"workspace_action"]) &&
+        [@[@"status", @"connect", @"disconnect", @"cancel-sign-in"] containsObject:body[@"workspace_action"]])) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet) {replyHandler(nil,@"Google Workspace is unavailable");return;}
         PageReply *pending = [PageReply new];
@@ -4555,12 +4557,25 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if (disconnect && [phase isEqual:@"disconnected"]) {
         [self canvasSettled:@"Gmail is disconnected."];return;
     }
+    NSNumber *reviewedOwner = self.canvasOwner;
     NSAlert *alert = [NSAlert new];
-    alert.messageText = disconnect ? @"Disconnect Gmail locally?" : @"Connect Gmail for sending?";
-    alert.informativeText = disconnect ? @"VANCE will clear its current Gmail session on this Mac." :
-        @"Google sign-in opens in your browser. VANCE asks to identify the account and send messages you approve. The session stays in memory and can renew when you start a new email review.";
-    [alert addButtonWithTitle:disconnect ? @"Disconnect Gmail" : @"Open Google sign-in"];
-    [alert addButtonWithTitle:@"Cancel"];
+    BOOL pendingConsent = disconnect && [@[@"awaiting-consent", @"exchanging"] containsObject:phase];
+    if (pendingConsent) {
+        alert.messageText = @"Cancel Gmail sign-in?";
+        alert.informativeText = @"VANCE will close the pending sign-in request.";
+        [alert addButtonWithTitle:@"Cancel sign-in"];
+    } else if (disconnect) {
+        alert.messageText = @"Disconnect Gmail locally?";
+        NSString *email = result[@"email"] == NSNull.null ? nil : result[@"email"];
+        alert.informativeText = email ? [NSString stringWithFormat:@"VANCE will clear the Gmail session for %@ on this Mac.", email] :
+            @"VANCE will clear its current Gmail session on this Mac.";
+        [alert addButtonWithTitle:@"Disconnect Gmail"];
+    } else {
+        alert.messageText = @"Connect Gmail for sending?";
+        alert.informativeText = @"Google sign-in opens in your browser. VANCE asks to identify the account and send messages you approve. The session stays in memory and can renew when you start a new email review.";
+        [alert addButtonWithTitle:@"Open Google sign-in"];
+    }
+    [alert addButtonWithTitle:pendingConsent ? @"Keep signing in" : @"Cancel"];
     self.canvasSheet = alert.window;
     __weak Shell *weak = self;
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
@@ -4568,10 +4583,15 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (!owner || owner.canvasSheet != alert.window || !owner.canvasConnectReply) return;
         owner.canvasSheet = nil;
         if (response != NSAlertFirstButtonReturn) { [owner canvasSettled:@"Gmail review canceled."];return; }
+        if (![reviewedOwner isEqual:owner.canvasOwner]) {
+            [owner canvasSettled:@"The Gmail session changed. Review the request again."];
+            return;
+        }
         owner.gmailExpectedGeneration = result[@"generation"];
         NSMutableDictionary *fields = [@{@"generation":result[@"generation"], @"human_confirmed":@YES} mutableCopy];
         if (!disconnect && owner.gmailConnectProfessorOrigin) [fields addEntriesFromDictionary:owner.gmailConnectProfessorOrigin];
-        [owner sendCanvas:disconnect ? @"gmail-disconnect" : @"gmail-begin" fields:fields];
+        NSString *operation = pendingConsent ? @"gmail-cancel-sign-in" : (disconnect ? @"gmail-disconnect" : @"gmail-begin");
+        [owner sendCanvas:operation fields:fields];
     }];
 }
 
@@ -5081,6 +5101,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-unavailable"}];
             return;
         }
+        if ([op isEqual:@"workspace-cancel-sign-in"]) {
+            [self settleIndependentAccountStatus:@"" result:@{@"phase":@"sign-in-changed"}];return;
+        }
         if ([op hasPrefix:@"workspace-"] || ([op isEqual:@"context"] && self.workspaceAction)) {
             [self canvasSettled:@"Google Workspace request is unavailable."];return;
         }
@@ -5089,6 +5112,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                 @"Google Calendar could not complete the reviewed day read. Check the connected account, then review the date again." :
                 @"Google Calendar request unavailable.";
             [self canvasSettled:message];return;
+        }
+        if ([op isEqual:@"gmail-cancel-sign-in"]) {
+            [self canvasSettled:@"Gmail sign-in changed or could not be canceled. Check Gmail status."];return;
         }
         [self canvasSettled:gmailOperation(op) ? @"Gmail connection unavailable." : @"Canvas connection unavailable."];return;
     }
@@ -5164,7 +5190,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self reviewGoogleCalendarChanges:result savedWindow:nil];return;
         }
         NSString *phase = result[@"phase"];
-        if ([self.workspaceAction isEqual:@"status"]) {
+        BOOL cancelSignIn = [self.workspaceAction isEqual:@"cancel-sign-in"];
+        BOOL signInPending = [@[@"awaiting-consent", @"exchanging"] containsObject:phase];
+        if ([self.workspaceAction isEqual:@"status"] || (cancelSignIn && !signInPending)) {
             NSMutableDictionary *view = [@{@"phase":phase, @"granted_purposes":result[@"granted_purposes"],
                                            @"requested_purposes":result[@"requested_purposes"]} mutableCopy];
             if ([phase isEqual:@"connected"]) {
@@ -5262,7 +5290,12 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             }];
             return;
         }
-        BOOL disconnect = [self.workspaceAction isEqual:@"disconnect"];
+        BOOL disconnect = [self.workspaceAction isEqual:@"disconnect"] || cancelSignIn;
+        if (disconnect && self.workspaceExpectedGeneration && (![phase isEqual:@"connected"] ||
+            ![self.workspaceExpectedGeneration isEqual:result[@"generation"]] ||
+            ![self.workspaceExpectedAccount isEqual:result[@"email"]])) {
+            [self settleIndependentAccountStatus:@"" result:@{@"phase":@"account-changed"}];return;
+        }
         if (!disconnect && ![@[@"disconnected", @"consent-declined", @"expired"] containsObject:phase]) {
             [self canvasSettled:@"Check Workspace status or disconnect before starting another sign-in."];return;
         }
@@ -5278,13 +5311,17 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [reviewNotes addObject:reviews[purpose]];
         }
         NSAlert *alert = [NSAlert new];
-        BOOL pendingConsent = disconnect && [@[@"awaiting-consent", @"exchanging"] containsObject:phase];
+        BOOL pendingConsent = disconnect && signInPending;
         alert.messageText = pendingConsent ? @"Cancel Google Workspace sign-in?" :
             disconnect ? @"Disconnect Google Workspace?" : @"Connect Google Workspace?";
         NSString *disconnectNote = pendingConsent ? @"This ends the current sign-in attempt in VANCE." :
             @"This ends this local Workspace session. Manage or revoke VANCE’s access in your Google Account.";
-        if (disconnect && [result[@"email"] isKindOfClass:NSString.class])
-            disconnectNote = [NSString stringWithFormat:@"Account: %@\n%@", result[@"email"], disconnectNote];
+        if (disconnect && [result[@"email"] isKindOfClass:NSString.class]) {
+            NSMutableArray *active = [NSMutableArray array];
+            for (NSString *purpose in result[@"granted_purposes"]) [active addObject:labels[purpose]];
+            disconnectNote = [NSString stringWithFormat:@"Account: %@\nLocal access ending: %@.\n%@",
+                result[@"email"], [active componentsJoinedByString:@", "], disconnectNote];
+        }
         alert.informativeText = disconnect ? disconnectNote :
             [NSString stringWithFormat:@"Google will ask for consent for %@. %@",
              [names componentsJoinedByString:@", "], [reviewNotes componentsJoinedByString:@" "]];
@@ -5305,8 +5342,9 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             }
             owner.workspaceGeneration = result[@"generation"];
             owner.workspacePurposes = result[@"requested_purposes"];
-            [owner sendCanvas:disconnect ? @"workspace-disconnect" : @"workspace-begin"
-                        fields:@{@"generation":owner.workspaceGeneration, @"human_confirmed":@YES}];
+            NSString *operation = pendingConsent ? @"workspace-cancel-sign-in" :
+                disconnect ? @"workspace-disconnect" : @"workspace-begin";
+            [owner sendCanvas:operation fields:@{@"generation":owner.workspaceGeneration, @"human_confirmed":@YES}];
         }];
         return;
     }
@@ -5350,7 +5388,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             @"usable_complete":result[@"usable_complete"], @"account_label":self.workspaceReadEmail}];
         return;
     }
-    if ([@[@"workspace-begin", @"workspace-disconnect"] containsObject:op]) {
+    if ([@[@"workspace-begin", @"workspace-disconnect", @"workspace-cancel-sign-in"] containsObject:op]) {
         if (!self.workspaceGeneration || self.workspaceGeneration.longLongValue == LLONG_MAX ||
             [result[@"generation"] longLongValue] != self.workspaceGeneration.longLongValue + 1 ||
             ![self.workspacePurposes isEqual:result[@"requested_purposes"]]) { [self unavailable];return; }
@@ -5358,7 +5396,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             if (![self openGmailAuthorization:[NSURL URLWithString:result[@"authorization_url"]]]) {
                 self.workspaceGeneration = result[@"generation"];
                 self.workspaceAction = @"browser-open-failed";
-                [self sendCanvas:@"workspace-disconnect" fields:@{@"generation":self.workspaceGeneration, @"human_confirmed":@YES}];
+                [self sendCanvas:@"workspace-cancel-sign-in" fields:@{@"generation":self.workspaceGeneration, @"human_confirmed":@YES}];
                 return;
             }
             [self settleIndependentAccountStatus:@"" result:@{@"phase":@"awaiting-consent"}];
@@ -5743,12 +5781,14 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             if (![self openGmailAuthorization:[NSURL URLWithString:result[@"authorization_url"]]]) {
                 self.gmailExpectedGeneration = result[@"generation"];
                 self.gmailAction = @"browser-open-failed";
-                [self sendCanvas:@"gmail-disconnect" fields:@{@"generation":result[@"generation"], @"human_confirmed":@YES}];
+                [self sendCanvas:@"gmail-cancel-sign-in" fields:@{@"generation":result[@"generation"], @"human_confirmed":@YES}];
                 return;
             }
             [self canvasSettled:@"Finish Gmail sign-in in your browser, then ask for Gmail status."];
         } else if ([self.gmailAction isEqual:@"browser-open-failed"]) {
             [self canvasSettled:@"Could not open Google sign-in. Choose Connect Gmail to try again."];
+        } else if ([op isEqual:@"gmail-cancel-sign-in"]) {
+            [self canvasSettled:@"Gmail sign-in canceled."];
         } else [self canvasSettled:@"Gmail disconnected locally."];
         return;
     }

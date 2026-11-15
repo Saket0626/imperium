@@ -526,6 +526,76 @@ class OwnedReviewTests(unittest.TestCase):
             self.channel.request('gmail-recorded-outcome', **query)
         self.assertFalse(any(call[0] == 'gmail.googleapis.com' for call in self.google.calls))
 
+    def test_pending_gmail_cancel_cannot_disconnect_a_completed_sign_in(self):
+        begin = self.channel.request('gmail-begin', generation=0, human_confirmed=True)
+        generation = begin['generation']
+        with self.assertRaises((ValueError, CanvasControlFault)):
+            self.channel.request('gmail-cancel-sign-in', generation=generation, human_confirmed=False)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-cancel-sign-in', generation=0, human_confirmed=True)
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        self.google.auth.complete(query['redirect_uri'][0] + '?' +
+                                  urlencode(dict(state=query['state'][0], code='synthetic')),
+                                  generation=generation)
+        status = self.channel.request('gmail-status')
+        self.assertEqual(status['phase'], 'connected')
+        self.assertEqual(status['generation'], generation)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('gmail-cancel-sign-in', generation=generation, human_confirmed=True)
+        self.assertEqual(self.channel.request('gmail-status'), status)
+        self.assertEqual(self.channel.request('gmail-disconnect', generation=generation,
+                                              human_confirmed=True)['phase'], 'disconnected')
+
+    def test_pending_gmail_cancel_closes_listener_and_retires_callback(self):
+        begin = self.channel.request('gmail-begin', generation=0, human_confirmed=True)
+        generation = begin['generation']
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        callback = query['redirect_uri'][0] + '?' + urlencode(dict(state=query['state'][0], code='synthetic'))
+        cancelled = self.channel.request('gmail-cancel-sign-in', generation=generation, human_confirmed=True)
+        self.assertEqual(cancelled['phase'], 'disconnected')
+        self.assertEqual(cancelled['generation'], generation + 1)
+        self.assertIsNone(self.service._gmail_listener)
+        with self.assertRaises(ValueError):
+            self.google.auth.complete(callback, generation=generation)
+        self.assertEqual(self.google.calls, [])
+
+    def test_pending_gmail_cancel_during_exchange_prevents_installing_account(self):
+        begin = self.channel.request('gmail-begin', generation=0, human_confirmed=True)
+        generation = begin['generation']
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        callback = query['redirect_uri'][0] + '?' + urlencode(dict(state=query['state'][0], code='synthetic'))
+        requested, release = Event(), Event()
+        connect = self.google.connect
+
+        def hold_token_response(host, **options):
+            connection = connect(host, **options)
+            if host == 'oauth2.googleapis.com':
+                getresponse = connection.getresponse
+
+                def respond():
+                    requested.set()
+                    if not release.wait(5):
+                        raise TimeoutError()
+                    return getresponse()
+
+                connection.getresponse = respond
+            return connection
+
+        self.google.auth._connect = hold_token_response
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            completion = workers.submit(self.google.auth.complete, callback, generation=generation)
+            try:
+                self.assertTrue(requested.wait(5))
+                self.assertEqual(self.channel.request('gmail-status')['phase'], 'exchanging')
+                canceled = self.channel.request('gmail-cancel-sign-in', generation=generation, human_confirmed=True)
+                self.assertEqual(canceled['phase'], 'disconnected')
+            finally:
+                release.set()
+            with self.assertRaises(ValueError):
+                completion.result(timeout=5)
+        self.assertEqual(self.channel.request('gmail-status'), canceled)
+        self.assertEqual([call[0] for call in self.google.calls], ['oauth2.googleapis.com'])
+
     def test_switching_google_accounts_retires_approval_and_keeps_dedup_account_specific(self):
         self.connect_gmail()
         binding = {key: self.fields[key] for key in ('generation', 'connection_id', 'user_id')}

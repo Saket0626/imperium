@@ -1511,6 +1511,7 @@ if (canSetUpWorkspace) {
     ["calendar-read", "Calendar reading"]]);
   let awaitingReturn = false;
   let reviewedGrants = null;
+  let disconnectNeedsStatus = false;
   const readPurposes = new Map([["preview-inbox", "gmail-inbox"], ["read-calendar", "calendar-read"],
     ["read-calendar-day", "calendar-read"]]);
   let workspaceBusy = false;
@@ -1526,6 +1527,7 @@ if (canSetUpWorkspace) {
       control.disabled = workspaceBusy ||
         (awaitingReturn && (actions[index] === "connect" || Boolean(purpose))) ||
         Boolean(actions[index] === "connect" && grants?.length) ||
+        (actions[index] === "disconnect" && disconnectNeedsStatus && !awaitingReturn) ||
         Boolean(purpose && !grants?.includes(purpose));
     });
     dayInput.disabled = dayButton.disabled;
@@ -1553,10 +1555,13 @@ if (canSetUpWorkspace) {
       feedback.textContent = "Choose a valid date first. Nothing was read.";
       return;
     }
-    const reviewedAccount = purpose ? reviewedGrants?.email : null;
+    const binding = reviewedGrants?.generation === generation ? reviewedGrants : null;
+    const bindDisconnect = action === "disconnect" && !awaitingReturn && Boolean(binding?.email);
+    const reviewedAccount = purpose || bindDisconnect ? binding?.email : null;
     const setupCurrent = () => generation === accountSetupGeneration && !accountSetup.hidden;
     const current = () => setupCurrent() && (!dated || dayInput.value === day);
     if (!purpose) reviewedGrants = {generation, purposes: []};
+    if (bindDisconnect) disconnectNeedsStatus = true;
     workspaceBusy = true;
     refreshWorkspaceButtons();
     feedback.textContent = "";
@@ -1565,19 +1570,21 @@ if (canSetUpWorkspace) {
       "Could not confirm Google sign-in. Choose Check Google Workspace connection to retry." :
       "Google Workspace status is unavailable.";
     try {
-      const request = {workspace_action: actions[index]};
-      if (purpose) {
+      const request = {workspace_action: action === "disconnect" && awaitingReturn ? "cancel-sign-in" : action};
+      if (purpose || bindDisconnect) {
         request.workspace_account = reviewedAccount;
-        request.workspace_generation = reviewedGrants.connectionGeneration;
+        request.workspace_generation = binding.connectionGeneration;
       }
       if (dated) request.day = day;
       const result = await canvasAssignmentBridge().postMessage(request);
       const consentPending = !purpose && ["awaiting-consent", "exchanging"].includes(result?.phase);
       if (consentPending) awaitingReturn = true;
-      if (setupCurrent() && purpose && (result?.phase === "account-changed" ||
-          (typeof result?.account_label === "string" && result.account_label !== reviewedAccount))) {
+      if (setupCurrent() && (purpose || bindDisconnect) && (result?.phase === "account-changed" ||
+          (purpose && typeof result?.account_label === "string" && result.account_label !== reviewedAccount))) {
         reviewedGrants = null;
-        feedback.textContent = "The Google Workspace account or connection changed. Check Google Workspace connection before opening a preview.";
+        feedback.textContent = bindDisconnect ?
+          "The Google Workspace connection changed. Check the account before reviewing disconnect again." :
+          "The Google Workspace account or connection changed. Check Google Workspace connection before opening a preview.";
         return;
       }
       if (!current()) return;
@@ -1586,7 +1593,9 @@ if (canSetUpWorkspace) {
           "Finish Google sign-in and authorization in your browser.";
         return;
       }
-      if (purpose && result?.phase === "preview-unavailable") {
+      if (result?.phase === "sign-in-changed") {
+        feedback.textContent = "Google sign-in changed. Check Google Workspace connection for the current status.";
+      } else if (purpose && result?.phase === "preview-unavailable") {
         reviewedGrants = null;
         feedback.textContent = "The Google Workspace preview is unavailable. Check Google Workspace connection before trying again.";
       } else if (dated && result?.phase === "invalid-day") {
@@ -1609,17 +1618,20 @@ if (canSetUpWorkspace) {
             result.granted_purposes.every(grant => result.requested_purposes.includes(grant))))) {
         awaitingReturn = false;
         pendingSetupRefresh = null;
+        disconnectNeedsStatus = false;
         reviewedGrants = {generation, email: result.email, connectionGeneration: result.generation, purposes: result.granted_purposes};
         feedback.textContent = "Connected as " + result.email + " · " +
           result.granted_purposes.map(purpose => labels.get(purpose)).join(", ");
         if (validWorkspacePurposes(result.requested_purposes)) {
           const missing = result.requested_purposes.filter(purpose => !result.granted_purposes.includes(purpose));
           if (missing.length) feedback.textContent += " · Access not granted: " +
-            missing.map(purpose => labels.get(purpose)).join(", ");
+            missing.map(purpose => labels.get(purpose)).join(", ") +
+            ". To review those permissions, disconnect this Workspace session, then connect again. Disconnecting pauses all Workspace access.";
         }
       } else if (["disconnected", "expired", "consent-declined", "browser-unavailable"].includes(result?.phase)) {
         awaitingReturn = false;
         pendingSetupRefresh = null;
+        disconnectNeedsStatus = false;
         reviewedGrants = {generation, purposes: []};
         const recovery = {
           "browser-unavailable": "Could not open Google sign-in. Choose Connect Google Workspace to try again.",

@@ -903,7 +903,7 @@ CANVAS_PROTECTED_OPERATIONS = frozenset(('retain-refresh', 'resume-refresh', 'fo
 WORKSPACE_CALENDAR_READ = 'workspace-calendar-read'
 WORKSPACE_INBOX_READ = 'workspace-inbox-read-headers'
 WORKSPACE_READ_OPERATIONS = {WORKSPACE_CALENDAR_READ, WORKSPACE_INBOX_READ}
-WORKSPACE_OPERATIONS = frozenset(('workspace-status', 'workspace-begin', 'workspace-disconnect'))
+WORKSPACE_OPERATIONS = frozenset(('workspace-status', 'workspace-begin', 'workspace-disconnect', 'workspace-cancel-sign-in'))
 CALENDAR_CONNECTION_OPERATIONS = frozenset(('calendar-status', 'calendar-begin', 'calendar-disconnect'))
 CALENDAR_DATE_EXCLUSION = 'calendar-plan-date-exclusion'
 _CALENDAR_CHANGE_READS = frozenset(('calendar-change-begin', 'calendar-change-refresh'))
@@ -919,7 +919,7 @@ INBOX_READ_OPERATIONS = frozenset(('inbox-read-headers', 'inbox-list-labels', 'i
 INBOX_LABEL_OPERATIONS = frozenset(('inbox-list-labels', 'inbox-read-label', 'inbox-cancel-label'))
 INBOX_OPERATIONS = INBOX_CONNECTION_OPERATIONS | INBOX_READ_OPERATIONS | INBOX_LABEL_OPERATIONS
 WORKSPACE_LABEL_OPERATIONS = frozenset('workspace-' + op for op in INBOX_LABEL_OPERATIONS)
-GMAIL_CONNECTION_OPERATIONS = frozenset(('gmail-status', 'gmail-begin', 'gmail-disconnect', 'gmail-activity'))
+GMAIL_CONNECTION_OPERATIONS = frozenset(('gmail-status', 'gmail-begin', 'gmail-disconnect', 'gmail-cancel-sign-in', 'gmail-activity'))
 GMAIL_PROTECTED_OPERATIONS = frozenset(('gmail-retain-sender', 'gmail-resume-sender', 'gmail-forget-sender'))
 GMAIL_STORAGE_STATUS = 'gmail-storage-status'
 LEAD_REVIEW_OPERATIONS = frozenset(('lead-review-status', 'lead-review-confirm'))
@@ -1052,7 +1052,8 @@ def _gmail_review_result(value, op):
 
 
 def _gmail_control_result(value, op):
-    return _google_control_result(value, op, purpose='gmail')
+    operation = 'gmail-disconnect' if op == 'gmail-cancel-sign-in' else op
+    return _google_control_result(value, operation, purpose='gmail')
 
 
 def _google_control_result(value, op, *, purpose, workspace_scopes=None):
@@ -1515,7 +1516,7 @@ def _control_request(value, epoch, *, calendar_available=True):
         _assignment_retention_fields(value, op, fields)
     elif op in _ASSIGNMENT_LOCAL_OPERATIONS:
         _assignment_local_fields(value, op, fields)
-    elif op in ('gmail-begin', 'gmail-disconnect', 'calendar-begin', 'calendar-disconnect', 'calendar-read-primary',
+    elif op in ('gmail-begin', 'gmail-disconnect', 'gmail-cancel-sign-in', 'calendar-begin', 'calendar-disconnect', 'calendar-read-primary',
               'inbox-begin', 'inbox-disconnect', 'inbox-read-headers'):
         fields.update(('generation', 'human_confirmed'))
         if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
@@ -1959,7 +1960,8 @@ def _control_result(value, op, client):
             from .gmail_authorization import EMAIL_SCOPE
             if scopes != ['openid', EMAIL_SCOPE, *(supported[item] for item in requested)]:
                 raise ValueError()
-        _google_control_result(packet, op, purpose='workspace', workspace_scopes=scopes)
+        result_op = 'workspace-disconnect' if op == 'workspace-cancel-sign-in' else op
+        _google_control_result(packet, result_op, purpose='workspace', workspace_scopes=scopes)
         return value
     if op == 'lead-review-status':
         if set(value) != {'review'}:
@@ -3529,6 +3531,10 @@ class CanvasAuthControlService:
                         self._gmail, human_confirmed=True,
                         source_current=(lambda: self._professor_origin_current(request)) if bound_origin else None)
                     result['authorization_url'] = self._gmail_listener.request['authorization_url']
+                elif op == 'gmail-cancel-sign-in':
+                    if not self._gmail.cancel(generation=request['generation']):
+                        raise ValueError()
+                    self._close_gmail_listener()
                 else:
                     self._cancel_gmail_review(sender_changed=True)
                     self._gmail.disconnect()
@@ -3564,6 +3570,9 @@ class CanvasAuthControlService:
                     self._workspace_listener = GoogleWorkspaceLoopback(authorization, human_confirmed=True)
                     extra = dict(authorization_url=self._workspace_listener.request['authorization_url'],
                                  requested_scopes=list(authorization._scopes))
+                elif op == 'workspace-cancel-sign-in':
+                    if not authorization.cancel(generation=request['generation']):
+                        raise ValueError()
                 else:
                     authorization.disconnect()
                 self._clear_calendar_changes('workspace')
@@ -4572,7 +4581,8 @@ class CanvasAuthControlClient:
                                 self._gmail_generation = result['generation']
                                 pending['result'] = result
                         elif pending['op'] in GMAIL_CONNECTION_OPERATIONS or pending['op'] == GMAIL_STORAGE_STATUS:
-                            if result['generation'] < self._gmail_generation:
+                            if (result['generation'] < self._gmail_generation
+                                    or ('generation' in pending and result['generation'] != pending['generation'])):
                                 pending['fault'] = 'auth-control-stale-result'
                             else:
                                 self._gmail_generation = result['generation']
@@ -4690,7 +4700,7 @@ class CanvasAuthControlClient:
                         pending['generation'] = fields['generation'] + (op in {'inbox-begin', 'inbox-disconnect'})
                     if op == WORKSPACE_INBOX_READ or op in WORKSPACE_LABEL_OPERATIONS:
                         pending['generation'] = fields['generation']
-                    if op in ('workspace-begin', 'workspace-disconnect'):
+                    if op in WORKSPACE_OPERATIONS and op != 'workspace-status':
                         pending['generation'] = fields['generation'] + 1
                     if op in ('calendar-read-primary', WORKSPACE_CALENDAR_READ):
                         pending.update({key: fields[key] for key in ('generation', 'start', 'end')})
@@ -4699,6 +4709,8 @@ class CanvasAuthControlClient:
                         pending.update({key: fields[key] for key in ('generation','start','end') if key in fields})
                     if op == CALENDAR_DATE_EXCLUSION:
                         pending.update({key:fields[key] for key in ('generation','day','zone','calendar_window','work_exclusion')})
+                    if op == 'gmail-cancel-sign-in':
+                        pending['generation'] = fields['generation'] + 1
                     if op in GMAIL_PROTECTED_OPERATIONS:
                         pending['generation'] = fields['generation'] + (op == 'gmail-resume-sender')
                         pending['expected_email'] = fields.get('expected_email')

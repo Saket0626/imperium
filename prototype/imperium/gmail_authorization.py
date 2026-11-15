@@ -349,10 +349,12 @@ class _GoogleDesktopAuthorization:
 
     def cancel(self, *, generation):
         with self._lock:
-            if generation == self._generation and (self._pending or self._exchanging):
-                self._generation += 1
-                self._pending = None
-                self._exchanging = False
+            if generation != self._generation or self._account is not None or not (self._pending or self._exchanging):
+                return False
+            self._generation += 1
+            self._pending = None
+            self._exchanging = False
+            return True
 
     def _exchange_refresh(self, subject, email, refresh_token, started, current):
         def require_current():

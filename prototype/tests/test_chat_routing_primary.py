@@ -3015,12 +3015,59 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertTrue(result['visible'])
         self.assertIn('Choose one Google account for Workspace', result['description'])
         self.assertEqual(result['available'], {'inbox': False, 'calendar': True, 'connect': False})
-        self.assertEqual(result['calls'], [{'workspace_action': action}
-                                          for action in ('status', 'disconnect')])
+        self.assertEqual(result['calls'], [{'workspace_action': 'status'},
+                                          {'workspace_action': 'disconnect', 'workspace_account': 'workspace@example.test',
+                                           'workspace_generation': 3}])
         self.assertTrue(result['readsDisabled'])
         self.assertTrue(result['reconnect'])
         self.assertEqual(result['feedback'], 'Google Workspace is disconnected.')
-        self.assertEqual(result['status'], 'Connected as workspace@example.test · Calendar reading · Access not granted: Gmail inbox previews')
+        self.assertIn('Connected as workspace@example.test · Calendar reading · Access not granted: Gmail inbox previews',
+                      result['status'])
+        self.assertIn('disconnect this Workspace session, then connect again', result['status'])
+
+    def test_workspace_disconnect_rebinds_after_stale_or_canceled_review(self):
+        rows = self.run_script(r"""
+ const out=[];
+ for(const mode of ["changed","canceled","unavailable"]){
+   const calls=[];
+   let generation=3;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",generation,email:"reader@example.test",
+       requested_purposes:["calendar-read","gmail-inbox"],granted_purposes:["calendar-read"]};
+     if(generation===4)return {phase:"disconnected"};
+     if(mode==="changed")return {phase:"account-changed"};
+     if(mode==="canceled")return {profile:"canvas-connection-message-v1",message:"Workspace review canceled."};
+     throw Error("bridge failed");
+   }}}},"google-workspace workspace-calendar-read workspace-gmail-inbox");
+   const status=p.get("setup-workspace-status"), disconnect=p.get("setup-workspace-disconnect");
+   await status.listeners.click();
+   await disconnect.listeners.click();
+   const disabled=disconnect.disabled, feedback=p.get("setup-workspace-feedback").textContent;
+   await disconnect.listeners.click();
+   generation=4;
+   await status.listeners.click();
+   const refreshed=!disconnect.disabled;
+   await disconnect.listeners.click();
+   out.push({mode,calls,disabled,feedback,refreshed,connect:!p.get("setup-workspace-connect").disabled});
+ }
+ process.stdout.write(JSON.stringify(out));
+""")
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["calls"], [
+                    {"workspace_action": "status"},
+                    {"workspace_action": "disconnect", "workspace_account": "reader@example.test",
+                     "workspace_generation": 3},
+                    {"workspace_action": "status"},
+                    {"workspace_action": "disconnect", "workspace_account": "reader@example.test",
+                     "workspace_generation": 4},
+                ])
+                self.assertTrue(row["disabled"])
+                self.assertTrue(row["refreshed"])
+                self.assertTrue(row["connect"])
+                self.assertEqual("connection changed" in row["feedback"], row["mode"] == "changed")
 
     def test_workspace_previews_wait_for_pending_account_switch(self):
         result = self.run_script(r"""
@@ -3069,7 +3116,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    const action=request.workspace_action;
    calls.push(action);
    if(action==="connect") return {phase:"awaiting-consent"};
-   if(action==="disconnect") return {profile:"canvas-connection-message-v1",message:"Workspace review canceled."};
+   if(action==="cancel-sign-in") return {profile:"canvas-connection-message-v1",message:"Workspace review canceled."};
    return {phase:"connected",generation:3,email:"reader@example.test",granted_purposes:["gmail-inbox"]};
  }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
  await p.get("setup-workspace-connect").listeners.click();
@@ -3082,7 +3129,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify({calls,pendingLabel,continuedLabel,connectedLabel:disconnect.textContent,
    text:p.get("setup-workspace-feedback").textContent}));
 """)
-        self.assertEqual(result['calls'], ['connect', 'disconnect', 'status'])
+        self.assertEqual(result['calls'], ['connect', 'cancel-sign-in', 'status'])
         self.assertEqual(result['pendingLabel'], 'Cancel Google Workspace sign-in')
         self.assertEqual(result['continuedLabel'], 'Cancel Google Workspace sign-in')
         self.assertEqual(result['connectedLabel'], 'Disconnect Google Workspace')

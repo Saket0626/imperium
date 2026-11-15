@@ -232,7 +232,7 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(read(current['generation'])['candidates'][0]['title'], 'Office hours')
         self.assertEqual(len(self.calls), 1)
 
-    def test_workspace_disconnect_closes_pending_loopback_without_exchange(self):
+    def test_workspace_cancel_closes_pending_loopback_without_exchange(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization
 
         auth = GoogleWorkspaceAuthorization(CLIENT, purposes=('calendar-read',), connect=self.connect)
@@ -246,7 +246,7 @@ class GoogleCalendarTests(unittest.TestCase):
         query = parse_qs(urlsplit(pending['authorization_url']).query)
         redirect = urlsplit(query['redirect_uri'][0])
         target = redirect.path + '?' + urlencode(dict(state=query['state'][0], code='synthetic-canceled'))
-        canceled = client.request('workspace-disconnect', generation=pending['generation'], human_confirmed=True)
+        canceled = client.request('workspace-cancel-sign-in', generation=pending['generation'], human_confirmed=True)
         self.assertEqual(canceled['phase'], 'disconnected')
         with closing(HTTPConnection(redirect.hostname, redirect.port, timeout=3)) as connection:
             with self.assertRaises(ConnectionRefusedError):
@@ -257,7 +257,7 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(replacement['phase'], 'awaiting-consent')
         self.assertGreater(replacement['generation'], canceled['generation'])
 
-    def test_workspace_disconnect_during_exchange_cannot_publish_old_account(self):
+    def test_workspace_cancel_during_exchange_cannot_publish_old_account(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization
 
         exchanging, release = Event(), Event()
