@@ -6612,7 +6612,7 @@ function stripProfessorRequestAddress(text) {
     .replace(/^(?:(?:could|can|would|will) you(?: please)?|please)\s+/i, "");
 }
 
-function professorEmailIntent(text) {
+function professorEmailIntent(text,{allowQuestion=false}={}) {
   const course = professorCoursePattern;
   const person = "(?:professor|instructor)";
   const addressed = "(?:email|send (?:an )?email to|(?:draft|write) (?:an )?email (?:to|for))";
@@ -6630,7 +6630,9 @@ function professorEmailIntent(text) {
   const informal = new RegExp(
     `^(?:tell my (?:(?<tellCourse>${course}) )?${person}|let my (?:(?<notifyCourse>${course}) )?${person} know)` +
     String.raw`(?:\s*:\s*|\s+that\s+)(?<wording>[\s\S]+)$`, "iu").exec(request);
-  let match = followed.exec(request) || prefixed.exec(request) || informal;
+  const question = allowQuestion && new RegExp(
+    `^ask my (?:(?<questionCourse>${course}) )?${person} (?:about (?<topic>.+?)|(?<indirectQuestion>(?:if|whether|when|where|how) .+?))[.!?]?$`, "iu").exec(request);
+  let match = followed.exec(request) || prefixed.exec(request) || informal || question;
   let supplied = null;
   if (!match) {
     const suffix = /[ \t]+with[ \t]+(?:subject|message)\b/i.exec(request);
@@ -6642,17 +6644,17 @@ function professorEmailIntent(text) {
     supplied = fields && copyProfessorWording(fields[1] ?? fields[2],fields[3] ?? fields[4]);
     if (!supplied) return {invalidWording:true};
   }
-  const {addressedCourse, directCourse, courseCode, className, courseName, tellCourse, notifyCourse} = match.groups;
+  const {addressedCourse, directCourse, courseCode, className, courseName, tellCourse, notifyCourse, questionCourse} = match.groups;
   const namedClass = className && !/^(?:my|the)$/i.test(className) ? className : "";
-  const candidate = addressedCourse || directCourse || courseCode || namedClass || courseName || tellCourse || notifyCourse || "";
+  const candidate = addressedCourse || directCourse || courseCode || namedClass || courseName || tellCourse || notifyCourse || questionCourse || "";
   const clue=candidate ? professorCourseClue(candidate) : "";
   if (clue===null) return null;
   const wording = match.groups.wording?.trim() || "";
   if (wording && !copyProfessorWording("Class message",wording)) return {invalidWording:true};
   const intent = {clue, wording:supplied?.body ?? wording};
-  if (match===informal || ((assistance || personal) && !/^send /i.test(request)) ||
+  if (match===informal || match===question || ((assistance || personal) && !/^send /i.test(request)) ||
       /^(?:draft|write) /i.test(request)) intent.draftOnly = true;
-  const topic = supplied?.subject ?? (match.groups.topic?.trim() || "");
+  const topic = supplied?.subject ?? ((match.groups.topic || match.groups.indirectQuestion)?.trim() || "");
   const topicSize = utf8Size(topic);
   if (topicSize && topicSize <= 120 && !/[\r\n\x00-\x1f\x7f]/.test(topic)) intent.topic = topic;
   return intent;
@@ -10514,7 +10516,7 @@ async function sendChat(event) {
     await startCanvasInstructorLookup(text,instructorLookup);
     return;
   }
-  const professorRequest = professorEmailIntent(text);
+  const professorRequest = professorEmailIntent(text,{allowQuestion:true});
   if (professorRequest) {
     await startProfessorEmailRequest(text, professorRequest);
     return;

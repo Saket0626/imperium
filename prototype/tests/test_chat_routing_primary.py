@@ -874,6 +874,79 @@ class RoutingBoundaryTests(unittest.TestCase):
                 if expected == "":
                     self.assertTrue(row["asksForCourse"])
 
+    def test_plain_professor_question_opens_a_local_draft_review(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const [request,clue,topic,dictated=false] of [
+   ["Ask my accounting professor if I can attend office hours","ACCOUNTING","if I can attend office hours"],
+   ["Could you ask my instructor whether the makeup session is available?","","whether the makeup session is available"],
+   ["Ask my ACCT 2301 instructor about office hours","ACCT 2301","office hours",true],
+ ]){
+   const queries=[],gmail=[];
+   const origin="https://school.example.test";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     queries.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:q.course_clue,origin,
+       coverage_complete:false,matches:[{course_id:"82",code:"ACCT 2301",name:"Accounting"}]};
+     if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",
+       contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),omitted_contacts:0,
+       teachers:[{name:"Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+     if(q.message_body)return {profile:"canvas-local-professor-draft-v1",to:"teacher@example.test",course_id:"82",
+       subject:q.message_subject,body:q.message_body};
+   }},gmailAction:{postMessage(q){gmail.push(q);}}}},"canvas gmail");
+   await p.get("skip-account-setup").listeners.click();
+   p.run("document").createElement=tagName=>Object.assign(new El(),{tagName});
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   if(dictated){
+     const id="00000000-0000-4000-8000-000000000027";
+     p.get("asr-file").files=[{name:"synthetic.wav",size:100,arrayBuffer:async()=>new Uint8Array(100).buffer}];
+     p.handlers["asr-prepare"]=()=>({status:"asr-prepared",id,epoch:7});
+     p.handlers["audio-binary"]=()=>({status:"asr-transcript",id,epoch:7,text:request});
+     p.run("chooseASR()");await p.run("confirmASR()");
+     if(queries.length || gmail.length || p.get("chat-text").value!==request)throw Error("Transcript skipped local input review");
+     await p.run("sendChat({preventDefault(){}})");
+   }else await say(request);
+   const literal=JSON.stringify(request);
+   const intent=p.run("professorEmailIntent("+literal+",{allowQuestion:true})");
+   if(p.run("professorEmailIntent("+literal+")"))throw Error("The local-only wording leaked into the shared default parser");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const asksForCourse=chat.textContent.includes("Which course?");
+   let enteredBody;
+   if(clue){
+     await say("Choose Canvas course ID 82");
+     const teacher=walk(chat).find(n=>n.listeners.click&&n._text?.startsWith("Draft to Instructor"));
+     if(!teacher)throw Error('teacher'+" missing "+chat.textContent+" "+JSON.stringify(queries));
+     await teacher.listeners.click();
+     const editor=walk(chat).find(n=>n.tagName?.toLowerCase()==="textarea");
+     if(!editor)throw Error("The local draft editor is missing");
+     enteredBody=editor.value;
+     await say("Tell them: Could I come to office hours?");
+     const review=walk(chat).find(n=>n.listeners.click&&n._text==="Review local draft");
+     if(!review)throw Error('review'+" missing "+chat.textContent+" "+JSON.stringify(queries));
+     await review.listeners.click();
+   }
+   rows.push({clue,topic,intent,queries,gmail,dictated,local:p.calls.map(q=>q.cmd),asksForCourse,enteredBody});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""", synthetic_audio=True)
+        for row in rows:
+            with self.subTest(topic=row["topic"]):
+                self.assertEqual(row["intent"], {
+                    "clue": row["clue"], "wording": "", "draftOnly": True, "topic": row["topic"],
+                })
+                if row["clue"]:
+                    self.assertEqual(row["queries"][:2], [{"course_clue": row["clue"]}, {"syllabus_course_id": "82"}])
+                    self.assertEqual(len(row["queries"]), 3)
+                    self.assertTrue(row["queries"][2]["draft_local_only"])
+                    self.assertEqual(row["queries"][2]["message_body"], "Could I come to office hours?")
+                    self.assertEqual(row["enteredBody"], "")
+                else:
+                    self.assertEqual(row["queries"], [])
+                self.assertEqual(row["gmail"], [])
+                expected_commands = ["model-status", "asr-prepare", "audio-binary"] if row["dictated"] else ["model-status"]
+                self.assertEqual([cmd for cmd in row["local"] if cmd != "asr-cancel"], expected_commands)
+                self.assertEqual(row["asksForCourse"], not row["clue"])
+
     def test_typed_professor_lookup_discards_course_or_syllabus_from_old_setup(self):
         rows = self.run_script(r"""
  const rows=[];
