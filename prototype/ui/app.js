@@ -1348,18 +1348,22 @@ function validWorkspacePurposes(purposes) {
 
 function validGmailHeaderRow(row) {
   return row && typeof row.internal_date === "string" &&
-    [row.from_header, row.subject_header].every(value => value === null ||
-      (typeof value === "string" && utf8Size(value) <= 400 && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)));
+    [row.from_header, row.subject_header].every(value => {
+      if (value === null) return true;
+      if (typeof value !== "string") return false;
+      const bytes = utf8Size(value);
+      return bytes !== null && bytes <= 400 && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value);
+    });
 }
 
-function validWorkspaceInboxHeaderRows(rows) {
+function validGmailHeaderRows(rows) {
   return Array.isArray(rows) && rows.length <= 5 && rows.every(row =>
     localPlanKeys(row, ["internal_date", "from_header", "subject_header"]) && validGmailHeaderRow(row));
 }
 
 function renderWorkspaceInboxPreview(target, result, account) {
   if (result?.profile !== "gmail-inbox-header-preview-v1" || result.account_label !== account ||
-      typeof result.usable_complete !== "boolean" || !validWorkspaceInboxHeaderRows(result.rows)) return false;
+      typeof result.usable_complete !== "boolean" || !validGmailHeaderRows(result.rows)) return false;
   const summary = document.createElement("p");
   summary.textContent = result.account_label + (result.usable_complete ?
     " · Gmail inbox headers" : " · Partial Gmail inbox preview");
@@ -2209,8 +2213,7 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
           } else if (day && result?.phase === "invalid-day") {
             addNote("Choose a Calendar date from today through the next six days on this Mac.");
           } else if (inboxReview) {
-            const exact = result?.account_label === binding.workspace_account &&
-              typeof result.usable_complete === "boolean" && validWorkspaceInboxHeaderRows(result.rows);
+            const exact = result?.account_label === binding.workspace_account;
             const view = exact && showGmailHeaderPreview(result, inboxReview.label, ticket, generation, null, inboxReview);
             if (!view) addNote("The Workspace Gmail review did not return a confirmed preview.");
             else {
@@ -3467,8 +3470,8 @@ let gmailInboxRevision = 0;
 function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, status = null, workspaceReview = null) {
   if (!(result?.profile ===
                (labelRead ? "gmail-label-header-preview-v1" : "gmail-inbox-header-preview-v1") &&
-               Array.isArray(result.rows) && result.rows.length <= 5 && typeof result.account_label === "string" &&
-               result.rows.every(validGmailHeaderRow) &&
+               typeof result.account_label === "string" && typeof result.usable_complete === "boolean" &&
+               validGmailHeaderRows(result.rows) &&
                (!labelRead || (typeof result.label_name === "string" && result.label_name.length <= 120 && result.label_name.trim())))) return null;
   const coverage = labelRead ?
     (result.usable_complete ? "Selected label only. Headers, no bodies." :

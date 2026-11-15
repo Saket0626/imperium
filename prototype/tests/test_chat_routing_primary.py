@@ -2908,13 +2908,15 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_workspace_inbox_setup_refuses_non_metadata_rows(self):
         rows = self.run_script(r"""
  const rows=[];
- for (const mode of ["headers","body","long-header","control-header"]){
+ for (const mode of ["headers","body","long-header","control-header","lone-high","lone-low"]){
    const calls=[], account="reader@example.test";
    const valid={from_header:"Sender",subject_header:"Synthetic subject",internal_date:"2030-01-01T00:00:00Z"};
    const header={...valid};
    if(mode==="body")header.body="Do not admit synthetic body";
    if(mode==="long-header")header.subject_header="S".repeat(401);
    if(mode==="control-header")header.from_header="Sender\nOther";
+   if(mode==="lone-high")header.subject_header="Malformed\uD800";
+   if(mode==="lone-low")header.from_header="Malformed\uDC00";
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
      if(q.workspace_action==="status")return {phase:"connected",email:account,generation:3,
@@ -2937,7 +2939,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 4)
+        self.assertEqual(len(rows), 6)
         calls = [dict(workspace_action='status'), dict(workspace_action='preview-inbox',
                  workspace_account='reader@example.test', workspace_generation=3)]
         for row in rows:
@@ -6417,6 +6419,42 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertFalse(partial['connect'])
         self.assertIn('No headers were returned on this partial page.', partial['text'])
 
+
+    def test_gmail_header_preview_requires_exact_metadata(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["exact","partial","oversize","lone-high","lone-low","body","bad-coverage"]){
+   const header={internal_date:"2030-01-01T00:00:00Z",from_header:"Fixture sender",
+     subject_header:"📚".repeat(100)};
+   if(mode==="oversize")header.subject_header+="x";
+   if(mode==="lone-high")header.subject_header="Malformed\uD800";
+   if(mode==="lone-low")header.from_header="Malformed\uDC00";
+   if(mode==="body")header.body="Unapproved message body";
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return {profile:"gmail-inbox-header-preview-v1",account_label:"reader@example.test",
+       usable_complete:mode==="bad-coverage"?"false":mode!=="partial",rows:[header]};
+   }}}},"gmail-inbox");
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Preview my Gmail inbox");
+   const preview=p.run("Boolean(currentGmailHeaderPreview())");
+   await say("Find in Gmail preview: Fixture");
+   rows.push({mode,calls,preview,text:p.get("chat-transcript").textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 7)
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                exact = row['mode'] in ('exact', 'partial')
+                self.assertEqual(row['calls'], [{'inbox_action':'read'}])
+                self.assertEqual(row['preview'], exact)
+                self.assertEqual('Fixture sender' in row['text'], exact)
+                self.assertEqual('Matching Gmail headers' in row['text'], exact)
+                self.assertNotIn('Malformed', row['text'])
+                self.assertNotIn('Unapproved message body', row['text'])
+                self.assertEqual('Partial inbox preview' in row['text'], row['mode'] == 'partial')
 
     def test_google_reader_browser_return_does_not_offer_old_review_after_setup_changes(self):
         rows = self.run_script(r"""
