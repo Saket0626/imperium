@@ -15185,12 +15185,14 @@ function renderSelectedTextTutor(payload, selected, expectedPrevious) {
       nextContext={id:selected.id,source_id:selected.source_id,sha256:selected.sha256,turn_id:f.turn_id};
     }
     // Validate every row BEFORE displaying any answer or source text.
-    let text=payload.answer+"\n\nPassages the model cited from "+selected.filename+":\n";
-    for (const row of payload.evidence) text+="["+row.unit_id+"] "+row.quote+"\n";
+    let text = "";
     if (payload.qualifications.length) {
-      text+="\nPassages the model cited as qualifications:\n";
-      for (const row of payload.qualifications) text+="["+row.unit_id+"] "+row.quote+"\n";
+      text = "Source qualifications cited by the model:\n";
+      for (const row of payload.qualifications) text += "["+row.unit_id+"] "+row.quote+"\n";
+      text += "\nModel explanation:\n";
     }
+    text += payload.answer+"\n\nPassages the model cited from "+selected.filename+":\n";
+    for (const row of payload.evidence) text += "["+row.unit_id+"] "+row.quote+"\n";
     const item=addEntry("chat-model","VANCE",text,"UNVERIFIED model explanation · Calculations and dates not host-checked · Source text is untrusted · Nothing scheduled or sent");
     appendEvidence(item,payload,"Exact source units & interpretation limits");
     tutorContext=nextContext;

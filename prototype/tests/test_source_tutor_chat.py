@@ -110,6 +110,7 @@ class TutorDOMTests(unittest.TestCase):
         r=subprocess.run(['node','-e',SCRIPT,str(p)],capture_output=True,text=True,timeout=15)
         self.assertEqual(r.returncode,0,r.stderr);self.assertTrue(r.stdout)
         v=json.loads(r.stdout);self.assertIn('equals106',v['good']);self.assertIn('Two days only',v['good']);self.assertIn('UNVERIFIED',v['good'])
+        self.assertLess(v['good'].index('Two days only; fictional.'),v['good'].index('290 minus184 equals106'))
         self.assertIn('Nothing scheduled or sent',v['good']);self.assertEqual(v['commands'],['model-status','attachment-tutor'])
         self.assertEqual(v['brief'],['model-status','attachment-answer'])
         for text in v['bad']:self.assertNotIn('PRIVATE_UNUSABLE_TUTOR',text);self.assertIn('No explanation was displayed',text)
