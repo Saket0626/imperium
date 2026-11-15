@@ -882,6 +882,8 @@ class RoutingBoundaryTests(unittest.TestCase):
    ["Draft a follow-up email to my Accounting professor about office hours","ACCOUNTING","office hours"],
    ["Write a follow-up email to my instructor to ask whether my section has a makeup?","","whether my section has a makeup"],
    ["Draft an email to my ACCT 2301 instructor to ask about office hours","ACCT 2301","office hours"],
+   ["Draft an email to my Accounting professor asking whether I can attend office hours","ACCOUNTING","whether I can attend office hours"],
+   ["Could you write a follow-up email to my instructor asking about the makeup session?","","the makeup session"],
    ["Could you draft an email to my professor to ask whether my section has a makeup?","","whether my section has a makeup"],
    ["Could you ask my instructor whether the makeup session is available?","","whether the makeup session is available"],
    ["Ask my ACCT 2301 instructor about office hours","ACCT 2301","office hours",true],

@@ -6619,7 +6619,7 @@ function professorEmailIntent(text,{allowQuestion=false}={}) {
   const person = "(?:professor|instructor)";
   const draftArticle = allowQuestion ? "(?:an |a follow[ -]up )?" : "(?:an )?";
   const addressed = "(?:email|send (?:an )?email to|(?:draft|write) " + draftArticle + "email (?:to|for))";
-  const askPurpose = allowQuestion ? String.raw`|\s+to\s+ask\s+(?:about\s+)?(?<askTopic>[\s\S]+?)` : "";
+  const askPurpose = allowQuestion ? String.raw`|\s+(?:to\s+ask|asking)\s+(?:about\s+)?(?<askTopic>[\s\S]+?)` : "";
   const ending = String.raw`(?:(?:\s*:\s*|\s+(?:that|saying)\s+|(?:\s*,\s*|\s+)and\s+(?:tell them|let them know)(?:\s+that)?\s+)(?<wording>[\s\S]+)|\s+(?:about\s+|for\s+(?=(?:an?|the)\s+))(?<topic>[\s\S]+)${askPurpose})?[.!?]?$`;
   const prefixed = new RegExp(
     `^(?:${addressed} my (?:(?<addressedCourse>${course}) )?${person}|(?:send|draft|write) my (?:(?<directCourse>${course}) )?${person} (?:an )?email)` + ending, "iu");
