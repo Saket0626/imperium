@@ -384,10 +384,11 @@ account, primary calendar and exact UTC window. With a current snapshot, select
 with current local reviewed blocks and makes no changes to either source.
 
 For recurring availability, start in chat with **Start Calendar availability
-refresh**. If both connectors are configured, say **Start Workspace Calendar
-availability refresh** or **Start standalone Calendar availability refresh**.
-A disconnected or expired connection leads to the selected Account Setup
-section. After connecting, request Start again for a separate native review of
+refresh**. If both connectors are configured, choose one in chat or say
+**Start Workspace Calendar availability refresh** or **Start standalone Calendar
+availability refresh**. If access is disconnected, expired, or declined, open
+the selected Account Setup section from chat. After connecting, request Start
+again for a separate native review of
 the account, cadence, and one-hour limit. Use **Check Calendar availability
 refresh** or **Pause Calendar availability refresh** with the same connector
 name when needed.

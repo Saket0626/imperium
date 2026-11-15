@@ -2067,6 +2067,7 @@ function retireWorkspacePreviewResume(purpose = null) {
 }
 
 function showAccountSetup() {
+  retireCalendarAvailabilityChoice();
   retireSavedCalendarReviews();
   pendingWorkspacePreviewReturn = null;
   retireWorkspacePreviewResume();
@@ -2613,7 +2614,10 @@ function showChatHelp() {
   const workspaceCalendar = canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read");
   const workspaceInbox = canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-inbox");
   if (hasNativeAccountSetup && (canSetUpGoogleCalendar || workspaceCalendar)) prompts.push(
-    ["Read Google Calendar", "Review a window on your primary calendar."]);
+    ["Read Google Calendar", "Review a window on your primary calendar."],
+    ["Start Calendar availability refresh", "Review one hour of availability checks for your primary calendar."],
+    ["Find 30 minutes that fits Calendar and my reviewed plan",
+      "Look for a slot using the latest complete availability check and your local reviewed plan."]);
   if (workspaceInbox && !canSetUpGmailInbox) prompts.push(
     ["Preview my Gmail inbox", "Review up to five recent inbox headers."],
     ["Choose a Gmail label", "Review label names, then choose whether to preview one label."]);
@@ -4607,36 +4611,62 @@ function calendarAvailabilityIntent(text) {
   return action ? {action:action[1] === "check" ? "status" : action[1], connector:action[2]} : null;
 }
 
+let calendarAvailabilityChoice = null;
+
+function retireCalendarAvailabilityChoice() {
+  const buttons = calendarAvailabilityChoice;
+  calendarAvailabilityChoice = null;
+  for (const button of buttons || []) button.disabled = true;
+}
+
 async function calendarAvailabilityFromChat(text, availability) {
   chatText.value = "";
   addEntry("chat-user", "You", text, "");
   const workspace = canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read");
   const {action, connector} = availability;
-  if ((!connector || connector === "google") && canSetUpGoogleCalendar && workspace) {
-    addNote("Choose Workspace Calendar or standalone Calendar.");
-  } else {
-    const useWorkspace = connector === "workspace" || (connector !== "standalone" && !canSetUpGoogleCalendar);
+  const launch = async useWorkspace => {
     if (!canvasAssignmentBridge() || (useWorkspace ? !workspace : !canSetUpGoogleCalendar)) {
       addNote("Calendar availability refresh is unavailable for this connection.");
-    } else {
-      await requestCalendarAvailability(action, useWorkspace, (message, needsSetup) => {
-        if (!needsSetup) {
-          addNote(message);
-          return;
-        }
-        const ticket = chatTicket, generation = accountSetupGeneration;
-        const entry = addEntry("chat-note", "Calendar availability", message, "");
-        const setup = document.createElement("button");
-        setup.type = "button";
-        setup.textContent = "Open " + (useWorkspace ? "Workspace" : "standalone") + " Calendar setup";
-        localSourceAction(setup, () => {
-          const opened = showAccountSetup();
-          document.querySelector(useWorkspace ? "#setup-workspace-status" : "#calendar-connect").focus?.();
-          return opened;
-        }, () => ticket === chatTicket && generation === accountSetupGeneration && accountSetup.hidden);
-        entry.append(setup);
-      });
+      return;
     }
+    await requestCalendarAvailability(action, useWorkspace, (message, needsSetup) => {
+      if (!needsSetup) {
+        addNote(message);
+        return;
+      }
+      const ticket = chatTicket, generation = accountSetupGeneration;
+      const entry = addEntry("chat-note", "Calendar availability", message, "");
+      const setup = document.createElement("button");
+      setup.type = "button";
+      setup.textContent = "Open " + (useWorkspace ? "Workspace" : "standalone") + " Calendar setup";
+      localSourceAction(setup, () => {
+        const opened = showAccountSetup();
+        document.querySelector(useWorkspace ? "#setup-workspace-status" : "#calendar-connect").focus?.();
+        return opened;
+      }, () => ticket === chatTicket && generation === accountSetupGeneration && accountSetup.hidden);
+      entry.append(setup);
+    });
+  };
+  if ((!connector || connector === "google") && canSetUpGoogleCalendar && workspace && canvasAssignmentBridge()) {
+    const ticket = chatTicket, generation = accountSetupGeneration;
+    const entry = addEntry("chat-note", "Calendar availability", "Choose Workspace Calendar or standalone Calendar.", "");
+    const buttons = [];
+    calendarAvailabilityChoice = buttons;
+    const current = () => calendarAvailabilityChoice === buttons && ticket === chatTicket &&
+      generation === accountSetupGeneration && accountSetup.hidden;
+    for (const [label, useWorkspace] of [["Workspace Calendar", true], ["Standalone Calendar", false]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      localSourceAction(button, async () => {
+        retireCalendarAvailabilityChoice();
+        await launch(useWorkspace);
+      }, current);
+      buttons.push(button);
+      entry.append(button);
+    }
+  } else {
+    await launch(connector === "workspace" || (connector !== "standalone" && !canSetUpGoogleCalendar));
   }
 }
 
@@ -9221,6 +9251,7 @@ async function sendChat(event) {
     addNote("Enter a message within 1024 UTF-8 bytes.");
     return;
   }
+  retireCalendarAvailabilityChoice();
   const smsDraft = pendingSMSChatDraft;
   if (smsDraft) {
     if (await confirmCurrentSMSChatDraft(rawText, smsDraft)) await answerSMSChatDraft(rawText, smsDraft);
@@ -11835,6 +11866,7 @@ function attachTextReply(entry, inbound, ticket, nativeReply = null, {initialBod
 }
 
 async function clearChat() {
+  retireCalendarAvailabilityChoice();
   retireSavedCalendarReviews();
   retireWorkspacePreviewResume();
   retireWorkspacePreviewReview();

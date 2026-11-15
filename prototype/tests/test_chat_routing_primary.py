@@ -3687,6 +3687,83 @@ class RoutingBoundaryTests(unittest.TestCase):
                                                 'calendar_change_workspace':True}])
                 self.assertIn('Choose Workspace Calendar or standalone Calendar.', row['text'])
 
+    def test_calendar_availability_commands_are_discoverable_in_configured_chat_help(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const config of ["canvas","google-calendar","google-workspace workspace-calendar-read",
+                      "google-calendar google-workspace workspace-calendar-read"]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){calls.push(q);}}}},config);
+   p.get("account-setup").hidden=true;
+   p.get("chat-text").value="Show chat commands.";
+   await p.run("sendChat({preventDefault(){}})");
+   rows.push({config,calls,text:p.get("chat-transcript").textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            configured = row["config"] != "canvas"
+            self.assertEqual(row["calls"], [])
+            for command in ("Start Calendar availability refresh",
+                            "Find 30 minutes that fits Calendar and my reviewed plan"):
+                self.assertEqual(command in row["text"], configured)
+
+    def test_calendar_chat_connector_choice_is_explicit_exact_and_one_use(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for (const mode of ["workspace-fit","standalone-start","clear","replace","unrelated","setup"]) {
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     if(!q.cancel)calls.push(q);
+     return {profile:"calendar-availability-v1",phase:"waiting"};
+   }}}},"google-calendar google-workspace workspace-calendar-read");
+   p.get("account-setup").hidden=true;
+   p.handlers["reviewed-calendar-comparison"]=()=>({
+     status:"answered",tool:"day.reviewed",authority:"read-only-tools",reply:"Reviewed",
+     history_scope:"explicit host plan; no model or history mutation",effects:[],data:{effects:[],
+       planning_window:{start:"2090-02-28T06:00:00Z",end:"2090-03-01T06:00:00Z"},
+       proposal:{authority:"proposal-only",blocks:[]}}});
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const transcript=p.get("chat-transcript"),walk=node=>[node,...node.children.flatMap(walk)];
+   const button=label=>walk(transcript).find(node=>node._text===label);
+   await say(mode==="workspace-fit"?"Find 30 minutes that fits Calendar and my reviewed plan.":
+             "Start Calendar availability refresh.");
+   const pair=["Workspace Calendar","Standalone Calendar"].map(button);
+   const before=calls.slice(), beforePlan=p.calls.filter(q=>q.cmd==="reviewed-calendar-comparison").length;
+   if(mode==="clear")await p.run("clearChat()");
+   if(mode==="replace")await say("Check Workspace Calendar availability refresh.");
+   if(mode==="unrelated")await say("Show chat commands.");
+   if(mode==="setup")await p.get("open-account-setup").listeners.click();
+   if(pair.every(Boolean)) {
+     await pair[mode==="workspace-fit"?0:1].listeners.click();
+     await pair[mode==="workspace-fit"?1:0].listeners.click();
+   }
+   rows.push({mode,before,beforePlan,offered:pair.every(Boolean),calls,
+              retired:pair.every(button=>button?.disabled),
+              afterPlan:p.calls.filter(q=>q.cmd==="reviewed-calendar-comparison").length});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertTrue(row["offered"])
+                self.assertTrue(row["retired"])
+                self.assertEqual((row["before"], row["beforePlan"]), ([], 0))
+                self.assertEqual(row["afterPlan"], 1 if row["mode"] == "workspace-fit" else 0)
+                expected = {
+                    "workspace-fit": [{
+                        "calendar_action": "availability-fit", "calendar_change_workspace": True,
+                        "calendar_plan": {
+                            "start": "2090-02-28T06:00:00Z", "end": "2090-03-01T06:00:00Z",
+                            "blocks": [],
+                        },
+                    }],
+                    "standalone-start": [{"calendar_action": "availability-start"}],
+                    "replace": [{"calendar_action": "availability-status", "calendar_change_workspace": True}],
+                    "setup": [{"workspace_action": "status"}],
+                }
+                self.assertEqual(row["calls"], expected.get(row["mode"], []))
+
     def test_calendar_suggestion_chat_is_a_scoped_snapshot_only_request(self):
         outcome = self.run_script(r"""
  const calls=[];
