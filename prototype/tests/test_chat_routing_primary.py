@@ -6232,7 +6232,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_professor_resume_after_canvas_setup_requires_an_exact_fresh_choice(self):
         rows = self.run_script(r"""
  const rows=[],origin="https://school.example.test";
- for(const mode of ["ready","changed","cleared","stopped","new-setup","new-command","composer","foreign"]){
+ for(const mode of ["ready","typed","pending-reviews","typed-stale","changed","cleared","stopped","new-setup","new-command","composer","foreign"]){
    const calls=[];
    let lookups=0;
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
@@ -6260,20 +6260,27 @@ class RoutingBoundaryTests(unittest.TestCase):
    await changed();
    await click("skip-account-setup");
    const resume=button("Resume professor course lookup"),before=calls.slice();
-   if(mode==="changed")await changed();
+   if(mode==="changed"||mode==="typed-stale")await changed();
    if(mode==="cleared")await p.run("clearChat()");
    if(mode==="stopped")await p.run("stopModel()");
    if(mode==="new-setup"){await click("open-account-setup");await click("skip-account-setup");}
    if(mode==="new-command")await send("Show chat commands.");
-   if(mode==="composer")p.get("chat-text").value="Keep my new draft";
+   if(mode==="pending-reviews")await send("Show pending chat reviews.");
+   const registered=p.run('pendingChatReviewSteps().some(step=>step.label==="Go to professor course lookup")');
+   if(mode==="composer"){
+     p.get("chat-text").value="Keep my new draft";
+     p.get("chat-pending-reviews").open=true;
+     p.run("renderPendingChatReviewPanel()");
+   }
+   if(mode.startsWith("typed"))await send("Resume professor course lookup.");
    if(resume){await resume.listeners.click();await resume.listeners.click();}
    const after=calls.slice();
-   if(mode==="ready"){
+   if(["ready","typed","pending-reviews"].includes(mode)){
      await button("ACCT · Accounting")?.listeners.click();
      await button("Draft to Instructor <teacher@example.test> · Section 3")?.listeners.click();
    }
-   rows.push({mode,before,after,offered:!!resume,fields:walk(chat).map(n=>n.value),
-              text:chat.textContent,composer:p.get("chat-text").value,calls});
+   rows.push({mode,before,after,registered,offered:!!resume,fields:walk(chat).map(n=>n.value),
+              panel:p.get("chat-pending-review-list").textContent,text:chat.textContent,composer:p.get("chat-text").value,calls});
  }
  process.stdout.write(JSON.stringify(rows));
 """, canvas_origin="https://school.example.test")
@@ -6281,16 +6288,23 @@ class RoutingBoundaryTests(unittest.TestCase):
             with self.subTest(mode=row["mode"]):
                 self.assertTrue(row["offered"])
                 self.assertEqual(row["before"], [{"course_clue": "ACCT"}, {"connect": True}])
-                expected = 2 if row["mode"] in ("ready", "foreign") else 1
+                expected = 2 if row["mode"] in ("ready", "typed", "pending-reviews", "foreign") else 1
                 self.assertEqual(sum("course_clue" in q for q in row["after"]), expected)
                 self.assertFalse(any("message_body" in q for q in row["calls"]))
-                if row["mode"] == "ready":
+                active = ("ready", "typed", "pending-reviews", "composer", "foreign")
+                self.assertEqual(row["registered"], row["mode"] in active)
+                if row["mode"] == "pending-reviews":
+                    self.assertIn("Resume the professor course lookup after Canvas setup.", row["text"])
+                if row["mode"] in ("ready", "typed", "pending-reviews"):
                     self.assertIn("Office hours", row["fields"])
                     self.assertIn("Can we meet?", row["fields"])
+                if row["mode"] == "typed-stale":
+                    self.assertIn("No professor course lookup is ready to resume", row["text"])
                 if row["mode"] == "foreign":
                     self.assertIn("did not match this window", row["text"])
                 if row["mode"] == "composer":
                     self.assertEqual(row["composer"], "Keep my new draft")
+                    self.assertIn("Go to professor course lookup", row["panel"])
 
     def test_first_launch_instructor_can_restart_after_setup_change(self):
         rows = self.run_script(r"""

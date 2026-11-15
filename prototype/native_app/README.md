@@ -421,9 +421,10 @@ Connect Canvas in chat then opens that school's sign-in review.
 
 If a professor course lookup needs Canvas access, choose **Open Canvas
 setup** from its chat card. After connecting and returning to chat, select
-**Resume professor course lookup**. Review the fresh course read for the
-configured school. The subject and message remain available for the draft's
-separate review.
+**Resume professor course lookup**, or type or dictate that command and
+submit it. **Show pending chat reviews** can point to the current choice.
+Review the fresh course read for the configured school. The subject and
+message remain available for the draft's separate review.
 
 To use another configured school, stop the service and start again. A choice
 cannot replace an active issuer. Existing Canvas sessions and pending source

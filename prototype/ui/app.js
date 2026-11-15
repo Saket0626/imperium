@@ -2048,20 +2048,26 @@ let professorSetupReturn = null;
 let pendingWorkspacePreviewReturn = null;
 
 function retireProfessorSetupReturn() {
-  if (professorSetupReturn?.button) professorSetupReturn.button.disabled = true;
+  const button = professorSetupReturn?.button;
   professorSetupReturn = null;
+  if (button) {
+    button.disabled = true;
+    if (pendingReviewPanel.open) renderPendingChatReviewPanel();
+  }
 }
 
 function offerProfessorSetupReturn(pending) {
   const generation = accountSetupGeneration, connectionRevision = canvasConnectionRevision;
   const card = addEntry("chat-note", "Canvas",
-    "Resume your professor request for " + pending.origin.slice(8) + " when ready.", "");
+    "Resume your professor request for " + pending.origin.slice(8) +
+    " when ready. You can also submit ‘Resume professor course lookup’.", "");
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Resume professor course lookup";
-  const active = {...pending, button};
-  professorSetupReturn = active;
-  localSourceAction(button, async () => {
+  const current = () => professorSetupReturn === active && pending.ticket === chatTicket &&
+    generation === accountSetupGeneration && connectionRevision === canvasConnectionRevision &&
+    pending.origin === selectedCanvasOrigin && accountSetup.hidden;
+  const run = async () => {
     if (chatText.value) {
       addNote("Finish or clear the current chat draft before resuming the professor request.");
       chatText.focus?.();
@@ -2069,10 +2075,12 @@ function offerProfessorSetupReturn(pending) {
     }
     retireProfessorSetupReturn();
     await pending.resume();
-  }, () => professorSetupReturn === active && pending.ticket === chatTicket &&
-    generation === accountSetupGeneration && connectionRevision === canvasConnectionRevision &&
-    pending.origin === selectedCanvasOrigin && accountSetup.hidden);
+  };
+  const active = {...pending, button, current, run};
+  professorSetupReturn = active;
+  localSourceAction(button, run, current);
   card.append(button);
+  if (pendingReviewPanel.open) renderPendingChatReviewPanel();
 }
 let activeWorkspacePreviewResume = null;
 let workspaceCalendarPreviewRequest = 0;
@@ -9333,9 +9341,18 @@ async function sendChat(event) {
     addNote("Enter a message within 1024 UTF-8 bytes.");
     return;
   }
+  const pendingReviewsIntent = /^show (?:my )?pending chat reviews[.!?]?$/i;
   retireCalendarAvailabilityChoice();
-  retireProfessorSetupReturn();
   const smsDraft = pendingSMSChatDraft;
+  if (!smsDraft && /^resume (?:my )?professor course lookup[.!?]?$/i.test(rawText.trim())) {
+    const resume = professorSetupReturn;
+    chatText.value = "";
+    addEntry("chat-user", "You", rawText, "");
+    if (resume?.current?.() && !resume.button.disabled) await resume.run();
+    else addNote("No professor course lookup is ready to resume. Start a fresh professor request.");
+    return;
+  }
+  if (smsDraft || !pendingReviewsIntent.test(rawText.trim())) retireProfessorSetupReturn();
   if (smsDraft) {
     if (await confirmCurrentSMSChatDraft(rawText, smsDraft)) await answerSMSChatDraft(rawText, smsDraft);
     return;
@@ -9514,7 +9531,7 @@ async function sendChat(event) {
     else addNote("Choose a number from the current planning review queue.");
     return;
   }
-  if (/^show (?:my )?pending chat reviews[.!?]?$/i.test(text.trim())) {
+  if (pendingReviewsIntent.test(text.trim())) {
     chatText.value = "";
     addEntry("chat-user","You",text,"");
     showPendingChatReviews();
@@ -13381,6 +13398,9 @@ function pendingChatReviewSteps() {
   const steps = [];
   const add = (text, control = null, label = null) => steps.push({text, control, label});
   if (currentWorkflowDemo()) add("Finish or discard the local workflow demonstration in this chat.");
+  const resume = professorSetupReturn;
+  if (resume?.current?.())
+    add("Resume the professor course lookup after Canvas setup.", resume.button, "Go to professor course lookup");
   const course = pendingProfessorCourse;
   if (course?.ticket === chatTicket && (isCarrierProfessorOrigin(course.smsOrigin) ||
       course.setupGeneration === accountSetupGeneration)) {
