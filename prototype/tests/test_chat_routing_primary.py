@@ -978,7 +978,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const rows=[],account="student@example.test",ticket="a".repeat(32);
  const chosen={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Teacher",subject_header:"Office hours"};
  const earlier={internal_date:"2030-03-09T14:00:00+00:00",from_header:"Student",subject_header:"Previous message"};
- for(const mode of ["current","closed","rejected","account-changed","wrong-selected","body","late-setup","setup-after"]){
+ for(const mode of ["current","closed","rejected","account-changed","wrong-selected","body","bad-label","late-setup","setup-after"]){
    const reads=[],started=deferred(),release=deferred();
    const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(q){
      reads.push(q);
@@ -989,8 +989,9 @@ class RoutingBoundaryTests(unittest.TestCase):
      if(mode==="rejected")throw new Error("private native failure");
      if(mode==="late-setup"){started.resolve();await release.promise;}
      return {profile:"gmail-thread-header-preview-v1",account_label:mode==="account-changed"?"other@example.test":account,
-       rows:[{...earlier,selected:mode==="wrong-selected"},
-         {...chosen,selected:mode!=="wrong-selected",...(mode==="body"?{body:"BODY NOT ALLOWED"}:{})}]};
+       rows:[{...earlier,mailbox_state:"sent",selected:mode==="wrong-selected"},
+         {...chosen,mailbox_state:mode==="bad-label"?"UNKNOWN":"inbox",
+           selected:mode!=="wrong-selected",...(mode==="body"?{body:"BODY NOT ALLOWED"}:{})}]};
    }}}},"gmail-inbox");
    await p.get("skip-account-setup").listeners.click();
    const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
@@ -1017,6 +1018,9 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["commands"], ["model-status"])
                 self.assertEqual("Selected Gmail thread" in row["text"], row["mode"] == "current")
                 self.assertNotIn("BODY NOT ALLOWED", row["text"])
+                if row["mode"] == "current":
+                    self.assertIn("Gmail Sent", row["text"])
+                    self.assertIn("Gmail Inbox", row["text"])
                 self.assertNotIn("private native failure", row["text"])
                 if row["mode"] == "rejected":
                     self.assertIn("Start a fresh inbox preview", row["text"])

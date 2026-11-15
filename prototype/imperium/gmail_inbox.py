@@ -106,6 +106,17 @@ def thread_header(payload, identity, thread, *, label=None):
     return inbox_header(payload, identity, label=label)
 
 
+def _thread_mailbox_state(labels):
+    membership = set(labels) & {'DRAFT', 'INBOX', 'SENT'}
+    if 'DRAFT' in membership:
+        if membership != {'DRAFT'}:
+            raise ValueError('conflicting draft labels')
+        return 'draft'
+    if membership == {'INBOX', 'SENT'}:
+        return 'sent-and-inbox'
+    return {'SENT': 'sent', 'INBOX': 'inbox'}.get(next(iter(membership), None), 'other')
+
+
 def thread_headers(payload, identity, anchor):
     if (type(payload) is not dict or set(payload) != {'id','messages'} or payload['id'] != identity
             or type(payload['messages']) is not list or not 1 <= len(payload['messages']) <= THREAD_LIMIT):
@@ -118,6 +129,8 @@ def thread_headers(payload, identity, anchor):
         rows[item_id] = thread_header(item, item_id, identity, label='INBOX' if item_id == anchor['message_id'] else None)
     if rows.get(anchor['message_id']) != anchor:
         raise ValueError('mail thread anchor changed')
+    for item in payload['messages']:
+        rows[item['id']]['mailbox_state'] = _thread_mailbox_state(item['labelIds'])
     ordered = sorted(rows.values(), key=lambda row: (datetime.fromisoformat(row['internal_date']), row['message_id']))
     return dict(profile='gmail-thread-header-preview-v1', selected_message_id=anchor['message_id'],
                 rows=ordered, scope='selected-thread-headers')
@@ -201,7 +214,10 @@ def check_thread_preview(value):
     seen = set()
     previous = None
     for row in value['rows']:
-        instant = _check_header_row(row, seen)
+        if type(row) is not dict or row.get('mailbox_state') not in ('sent', 'inbox', 'sent-and-inbox', 'draft', 'other'):
+            raise ValueError('mail thread mailbox state')
+        headers = {key: item for key, item in row.items() if key != 'mailbox_state'}
+        instant = _check_header_row(headers, seen)
         key = (instant, row['message_id'])
         if previous is not None and key < previous:
             raise ValueError('thread preview order')

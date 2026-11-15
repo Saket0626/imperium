@@ -894,7 +894,12 @@ static BOOL gmailThreadReadResult(NSDictionary *result) {
     if (!rows.count || rows.count>8) return NO;
     NSMutableSet *seen=[NSMutableSet set];
     for (NSDictionary *row in rows) {
-        if (!gmailMetadataRow(row) || [seen containsObject:row[@"message_id"]]) return NO;
+        if (!keys(row, @[@"message_id", @"internal_date", @"from_header", @"subject_header", @"mailbox_state"]) ||
+            ![@[@"sent", @"inbox", @"sent-and-inbox", @"draft", @"other"] containsObject:row[@"mailbox_state"]] ||
+            [seen containsObject:row[@"message_id"]]) return NO;
+        NSMutableDictionary *headers=[row mutableCopy];
+        [headers removeObjectForKey:@"mailbox_state"];
+        if (!gmailMetadataRow(headers)) return NO;
         [seen addObject:row[@"message_id"]];
     }
     return [seen containsObject:result[@"selected_message_id"]];
@@ -5155,7 +5160,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSAlert *alert=[NSAlert new];
     alert.messageText=@"Read headers in this Gmail thread?";
     alert.informativeText=[NSString stringWithFormat:
-        @"%@\n%@\n%@\n%@\nRequest sender, subject and receipt time from Gmail for the selected thread. Threads with more than eight messages are withheld. No message bodies, attachments or sends.",
+        @"%@\n%@\n%@\n%@\nRequest sender, subject, receipt time and Gmail mailbox labels for the selected thread. Threads with more than eight messages are withheld. No message bodies, attachments or sends.",
         selection[@"email"],row[@"from_header"]==NSNull.null?@"Sender header unavailable":row[@"from_header"],
         row[@"subject_header"]==NSNull.null?@"Subject unavailable":row[@"subject_header"],row[@"internal_date"]];
     [alert addButtonWithTitle:@"Read thread headers"];
@@ -5868,7 +5873,8 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             NSMutableArray *rows=[NSMutableArray array];
             for (NSDictionary *row in result[@"rows"]) {
                 [rows addObject:@{@"from_header":row[@"from_header"],@"subject_header":row[@"subject_header"],
-                    @"internal_date":row[@"internal_date"],@"selected":@([row[@"message_id"] isEqual:result[@"selected_message_id"]])}];
+                    @"internal_date":row[@"internal_date"],@"mailbox_state":row[@"mailbox_state"],
+                    @"selected":@([row[@"message_id"] isEqual:result[@"selected_message_id"]])}];
             }
             PageReply *reply=self.canvasConnectReply;
             self.canvasConnectReply=nil;

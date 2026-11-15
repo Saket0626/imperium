@@ -3938,6 +3938,10 @@ function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, stat
 function offerGmailThreadHeaders(card, preview, view) {
   const current = () => currentGmailHeaderPreview() === preview && Date.now() - preview.observed <= 120000;
   const choices = document.createElement("ul");
+  const mailboxStates = new Map([
+    ["sent", "Gmail Sent"], ["inbox", "Gmail Inbox"], ["sent-and-inbox", "Gmail Sent and Inbox"],
+    ["draft", "Gmail Draft"], ["other", "No Sent, Inbox or Draft label"],
+  ]);
   const headerKey = ({internal_date, from_header, subject_header}) =>
     JSON.stringify([internal_date, from_header, subject_header]);
   const keys = view.rows.map(headerKey);
@@ -3960,21 +3964,22 @@ function offerGmailThreadHeaders(card, preview, view) {
         if (!localPlanKeys(result, ["profile","account_label","rows"]) ||
             result.profile !== "gmail-thread-header-preview-v1" || result.account_label !== view.account_label ||
             !Array.isArray(result.rows) || !result.rows.length || result.rows.length > 8 ||
-            !result.rows.every(row => localPlanKeys(row, ["internal_date","from_header","subject_header","selected"]) &&
-              typeof row.selected === "boolean") || result.rows.filter(row => row.selected).length !== 1) {
+            !result.rows.every(row => localPlanKeys(row, ["internal_date","from_header","subject_header","selected","mailbox_state"]) &&
+              typeof row.selected === "boolean" && mailboxStates.has(row.mailbox_state)) || result.rows.filter(row => row.selected).length !== 1) {
           addNote("The Gmail thread review was unavailable or closed. Start a fresh inbox preview to try again.");
           return;
         }
         const selected = result.rows.find(header => header.selected);
         const reviewed = view.rows[index];
-        const headers = result.rows.map(({selected,...header}) => header).reverse();
+        const headers = result.rows.map(({selected,mailbox_state,...header}) => header).reverse();
         if (!validGmailHeaderRows(headers,8) ||
             ["internal_date","from_header","subject_header"].some(key => selected[key] !== reviewed[key])) {
           addNote("The returned Gmail headers could not be confirmed.");
           return;
         }
         const text = result.rows.map(row => (row.selected ? "Selected header · " : "") +
-          new Date(row.internal_date).toLocaleString() + " · " + (row.from_header || "Sender unavailable") +
+          new Date(row.internal_date).toLocaleString() + " · " + mailboxStates.get(row.mailbox_state) +
+          " · " + (row.from_header || "Sender unavailable") +
           " · " + (row.subject_header || "Subject unavailable")).join("\n");
         preview.threadCard = addEntry("chat-assistant","Selected Gmail thread · " + result.account_label,text,
           "Returned headers only. Body text, reply meaning and sender identity are unverified.");

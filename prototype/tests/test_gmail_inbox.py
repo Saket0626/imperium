@@ -97,6 +97,14 @@ class InboxControlTests(unittest.TestCase):
                     rows = [row, other]
                     if fixture.thread_shape == 'oversized':
                         rows.extend(dict(other, id=f'oversized-{index}') for index in range(7))
+                    mailbox_labels = {
+                        'draft-label': ['DRAFT'],
+                        'both-labels': ['INBOX', 'SENT'],
+                        'custom-label': ['Label_school_1'],
+                        'conflicting-draft': ['DRAFT', 'SENT'],
+                    }
+                    if fixture.thread_shape in mailbox_labels:
+                        other['labelIds'] = mailbox_labels[fixture.thread_shape]
                     return google.Response(dict(id='thread-fixture', messages=rows))
                 if self.path == MESSAGES + '/header-fixture' and 'threadId' in self.query.get('fields',[''])[0]:
                     subject = 'Changed subject' if fixture.thread_shape == 'changed-anchor' else 'Fixture subject'
@@ -155,6 +163,7 @@ class InboxControlTests(unittest.TestCase):
                     result = self.auth.read_thread_headers(admitted=thread, **selected)
                     self.assertEqual(result['selected_message_id'],'header-fixture')
                     self.assertEqual([row['message_id'] for row in result['rows']], ['earlier','header-fixture'])
+                    self.assertEqual([row['mailbox_state'] for row in result['rows']], ['sent', 'inbox'])
                     self.assertEqual([route for _,route,_ in self.calls[before:]],
                                      [MESSAGES+'/header-fixture','/gmail/v1/users/me/threads/thread-fixture'])
                     self.assertEqual(self.queries[-1]['format'],['metadata'])
@@ -164,6 +173,22 @@ class InboxControlTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'mail sample unavailable'):
                     self.auth.read_thread_headers(admitted=thread, **selected)
                 self.assertEqual(len(self.calls), after)
+
+    def test_thread_projects_only_mailbox_labels_without_asserting_a_reply(self):
+        generation = self.authorize()
+        review = dict(generation=generation, human_confirmed=True, thread_review='d' * 32)
+        for shape, state in (('draft-label', 'draft'), ('both-labels', 'sent-and-inbox'),
+                             ('custom-label', 'other'), ('conflicting-draft', None)):
+            with self.subTest(shape=shape):
+                self.thread_shape = shape
+                self.channel.request('inbox-read-headers', **review)
+                if state is None:
+                    with self.assertRaises(CanvasControlFault):
+                        self.channel.request('inbox-read-thread-headers', message_id='header-fixture', **review)
+                else:
+                    result = self.channel.request('inbox-read-thread-headers', message_id='header-fixture', **review)
+                    self.assertEqual([row['mailbox_state'] for row in result['rows']], [state, 'inbox'])
+                    self.assertNotIn('Label_school_1', str(result))
 
     def test_identical_thread_anchors_require_a_distinguishable_header(self):
         generation = self.authorize()
