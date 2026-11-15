@@ -235,6 +235,22 @@ int main(int argc,const char **argv){@autoreleasepool{
             ([v[@"calendarFile"] isEqual:@"current"] ?
                 canvasFileSelection(p.canvasFileEvidence,binding,@"file-ticket",@"91") : !p.canvasFileEvidence) ? 0 : 1;
     }
+    if (v[@"calendarChangeFailure"]) {
+        NSDictionary *packet=v[@"calendarChangeFailure"];
+        p.canvasOperation=packet[@"op"];
+        p.googleCalendarAction=@"change-restore-saved";
+        p.googleCalendarChangeWorkspace=[p.canvasOperation hasPrefix:@"workspace-"];
+        NSDictionary *binding=@{@"owner":v[@"foreignDraft"] ? @8 : @7, @"origin":p.canvasPublisher[@"origin"]};
+        p.canvasDraftEvidence=@{@"ticket":@"fixture-draft", @"binding":binding};
+        __block NSDictionary *published=nil;
+        PageReply *page=[PageReply new];
+        page.reply=^(id result){published=result;};
+        p.canvasConnectReply=page;
+        [p receiveCanvas:packet];
+        if (p.failed || p.sent || p.canvasConnectReply) return 2;
+        return [published isEqual:@{@"phase":@"change-review-unavailable"}] &&
+            (p.canvasDraftEvidence!=nil)==!v[@"foreignDraft"] ? 0 : 1;
+    }
     if (v[@"googleCalendarControl"])
         return canvasResult(v[@"googleCalendarControl"], v[@"calendarOp"], nil) ? 0 : 1;
     if (v[@"googleCalendarStatus"]) {
@@ -585,6 +601,15 @@ int main(int argc,const char **argv){@autoreleasepool{
         packet = dict(profile='owned-canvas-auth-response-v1', id=1, op='calendar-status',
                       owner_generation=7, ok=True, reason=None, result=result)
         self.assertEqual(self.probe(googleCalendarStatus=packet), 0)
+
+    def test_calendar_change_failure_preserves_only_current_native_canvas_draft(self):
+        for operation in ('calendar-change-restore', 'workspace-calendar-change-restore',
+                          'calendar-status', 'workspace-status'):
+            with self.subTest(operation=operation):
+                packet = dict(profile='owned-canvas-auth-response-v1', id=1, op=operation,
+                              owner_generation=7, ok=False, result=None, reason='auth-unavailable')
+                self.assertEqual(self.probe(calendarChangeFailure=packet), 0)
+                self.assertEqual(self.probe(calendarChangeFailure=packet, foreignDraft=True), 0)
 
     def test_google_calendar_day_has_dst_exact_utc_bounds_and_no_invalid_or_past_dates(self):
         zone='America/Chicago'

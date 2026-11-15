@@ -2384,6 +2384,8 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
         await followUp?.();
       });
       entry.append(preview);
+      const focused = document.activeElement;
+      if (expected && (focused === chatText || focused === document.body)) preview.focus?.();
     }
   } finally {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }

@@ -3619,6 +3619,42 @@ class RoutingBoundaryTests(unittest.TestCase):
                     self.assertIn('Workspace inbox connection changed', row['text'])
                     self.assertNotIn('replacement@example.test', row['text'])
 
+    def test_workspace_setup_moves_keyboard_focus_to_new_label_review_without_stealing_it(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["preserved","changed"]){
+   const check=deferred(),entered=deferred(),seen=[];
+   const binding={phase:"connected",email:"reader@example.test",generation:3,requested_purposes:["gmail-inbox"],granted_purposes:["gmail-inbox"]};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     seen.push(q.workspace_action);
+     if(seen.length===2){entered.resolve();return check.promise;}
+     return binding;
+   }}}},"google-workspace workspace-gmail-inbox");
+   const doc=p.run("document"),label=p.get("setup-workspace-preview-label");
+   doc.body=new El();
+   const other=p.get("chat-clear");
+   const priorFocus=El.prototype.focus;
+   El.prototype.focus=function(){doc.activeElement=this;};
+   try {
+     await p.get("setup-workspace-status").listeners.click();
+     label.focus();
+     const handoff=label.listeners.click();
+     await entered.promise;
+     (mode==="changed"?other:doc.body).focus();
+     check.resolve(binding);
+     await handoff;
+     rows.push({mode, seen, focus:doc.activeElement._text, kept:doc.activeElement===other});
+   } finally {
+     El.prototype.focus=priorFocus;
+   }
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(rows, [
+            {"mode":"preserved", "seen":["status","status"], "focus":"Review Gmail label selection", "kept":False},
+            {"mode":"changed", "seen":["status","status"], "focus":"", "kept":True},
+        ])
+
     def test_workspace_setup_preview_states_scope_and_uncertainty_for_empty_results(self):
         rows = self.run_script(r"""
  const rows=[];

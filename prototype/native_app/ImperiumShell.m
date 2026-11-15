@@ -5133,6 +5133,12 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self settleIndependentAccountStatus:@"" result:@{@"phase":@"preview-unavailable"}];
             return;
         }
+        if (googleCalendarChangeOperation(op) ||
+            (googleCalendarChangeAction(self.googleCalendarAction) &&
+             [op isEqual:self.googleCalendarChangeWorkspace ? @"workspace-status" : @"calendar-status"])) {
+            [self settleIndependentAccountStatus:@"" result:@{@"phase":@"change-review-unavailable"}];
+            return;
+        }
         if ([op isEqual:@"workspace-cancel-sign-in"]) {
             [self settleIndependentAccountStatus:@"" result:@{@"phase":@"sign-in-changed"}];return;
         }
