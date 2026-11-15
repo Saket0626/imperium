@@ -6834,4 +6834,68 @@ class RoutingBoundaryTests(unittest.TestCase):
                     self.assertEqual(row["before"], [])
 
 
+    def test_workspace_setup_return_rechecks_exact_requested_preview_on_explicit_resume(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["label","calendar","declined","unrelated","stale-setup","clear-chat","new-calendar"]){
+   const calls=[];
+   let connected=false;
+   const inbox=!["calendar","new-calendar"].includes(mode);
+   const purpose=inbox?"gmail-inbox":"calendar-read";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return connected
+       ? {phase:"connected",email:"student@example.test",generation:9,requested_purposes:[purpose],granted_purposes:[purpose]}
+       : {phase:"disconnected"};
+     if(q.workspace_action==="preview-inbox-label")return {phase:"preview-canceled"};
+     if(q.workspace_action==="read-calendar-day")return {phase:"preview-canceled"};
+   }}}},"google-workspace workspace-"+purpose);
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n.textContent===label&&n.listeners.click);
+   const expectedDay=inbox?null:p.run('resolveGoogleCalendarDay("tomorrow")');
+   await say(inbox?"Find in my Gmail label “Course work”: exam":"Show my Google Calendar tomorrow");
+   const open=button("Open Google Workspace setup");
+   if(mode==="unrelated") await p.get("open-account-setup").listeners.click();
+   else await open.listeners.click();
+   connected=mode!=="declined";
+   await p.get("skip-account-setup").listeners.click();
+   const resume=button(inbox?"Resume Gmail preview":"Resume Calendar preview");
+   if(mode==="stale-setup"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   if(mode==="clear-chat")await p.run("clearChat()");
+   if(mode==="new-calendar") await say("Show my Google Calendar");
+   const before=calls.length;
+   await resume?.listeners.click();
+   const afterResume=calls.slice(before);
+   const review=walk(chat).findLast(n=>n.listeners.click&&
+     (inbox?n.textContent==="Review Gmail label selection":/^Review Calendar for \d{4}-\d{2}-\d{2}$/.test(n.textContent)));
+   await review?.listeners.click();
+   rows.push({mode,expectedDay,offered:Boolean(resume),afterResume,review:Boolean(review),request:calls.at(-1),
+     preApproval:calls.slice(0,before).every(q=>q.workspace_action==="status"||q.cancel===true)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 7)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertTrue(row["preApproval"])
+                self.assertEqual(row["offered"], mode != "unrelated")
+                self.assertEqual(row["afterResume"], [] if mode in ("unrelated", "stale-setup", "clear-chat", "new-calendar") else [{"workspace_action": "status"}])
+                self.assertEqual(row["review"], mode in ("label", "calendar"))
+                if mode == "label":
+                    self.assertEqual(row["request"], dict(workspace_action="preview-inbox-label",
+                        workspace_generation=9, workspace_account="student@example.test", requested_label="Course work"))
+                if mode == "calendar":
+                    self.assertEqual(row["request"]["workspace_action"], "read-calendar-day")
+                    self.assertEqual(row["request"]["workspace_generation"], 9)
+                    self.assertEqual(row["request"]["workspace_account"], "student@example.test")
+                    self.assertEqual(row["request"]["day"], row["expectedDay"])
+                    self.assertRegex(row["expectedDay"], r"^\d{4}-\d{2}-\d{2}$")
+
+
 if __name__=='__main__':unittest.main()

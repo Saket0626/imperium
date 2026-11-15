@@ -1878,7 +1878,11 @@ if (canSetUpSMS) {
 accountSetup.hidden = !hasSourceSetup;
 openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
+let pendingWorkspacePreviewReturn = null;
+let workspaceCalendarPreviewRequest = 0;
+
 function showAccountSetup() {
+  pendingWorkspacePreviewReturn = null;
   accountSetupGeneration++;
   retireWorkspaceLabelReview(true);
   retireCanvasAssignmentPlanning();
@@ -2009,12 +2013,13 @@ async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurr
   } else feedback.textContent = label + " status is unavailable.";
 }
 
-function appendWorkspaceSetupButton(entry, current) {
+function appendWorkspaceSetupButton(entry, current, onOpen = null) {
   const setup = document.createElement("button");
   setup.type = "button";
   setup.textContent = "Open Google Workspace setup";
   localSourceAction(setup, () => {
     const opened = showAccountSetup();
+    onOpen?.(accountSetupGeneration);
     document.querySelector("#setup-workspace-status").focus?.();
     return opened;
   }, current);
@@ -2041,9 +2046,12 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
   const previewLabel = calendar ? "Calendar" : "Gmail inbox";
   const ticket = chatTicket, generation = accountSetupGeneration;
   const inboxRevision = purpose === "gmail-inbox" && requestPreview ? ++gmailInboxRevision : null;
+  const calendarRequest = calendar && requestPreview ? ++workspaceCalendarPreviewRequest : null;
   if (inboxRevision !== null) retireGmailHeaderPreview();
-  const current = () => ticket === chatTicket && generation === accountSetupGeneration &&
-    (inboxRevision === null || inboxRevision === gmailInboxRevision);
+  const currentRequest = () => ticket === chatTicket &&
+    (inboxRevision === null || inboxRevision === gmailInboxRevision) &&
+    (calendarRequest === null || calendarRequest === workspaceCalendarPreviewRequest);
+  const current = () => currentRequest() && generation === accountSetupGeneration;
   chatBusy = true;
   updateCompanionControls();
   try {
@@ -2057,7 +2065,15 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
     const binding = requestPreview ? access : null;
     const entry = addEntry("chat-note", "Status", message, "");
     if (needsConsent) {
-      appendWorkspaceSetupButton(entry, current);
+      const calendarRevision = googleCalendarRevision;
+      appendWorkspaceSetupButton(entry, current, requestPreview ? setupGeneration => {
+        pendingWorkspacePreviewReturn = {
+          setupGeneration,
+          current:() => currentRequest() && (!calendar || calendarRevision === googleCalendarRevision),
+          label:calendar ? "Calendar" : "Gmail",
+          resume:() => checkWorkspacePurposeInChat(purpose,label,true,day,planMode,labelPreview)
+        };
+      } : null);
     } else if (binding) {
       const preview = document.createElement("button");
       preview.type = "button";
@@ -2438,6 +2454,7 @@ function clearSetupConnectorFeedback() {
 }
 
 function closeAccountSetup() {
+  pendingWorkspacePreviewReturn = null;
   accountSetupGeneration++;
   if (pendingProfessorLookup?.assignmentLookup) retireProfessorLookup();
   clearSetupConnectorFeedback();
@@ -2462,8 +2479,23 @@ function closeAccountSetup() {
 }
 
 function continueFromAccountSetup() {
+  const pending = pendingWorkspacePreviewReturn;
+  const canResume = !accountSetup.hidden && pending?.setupGeneration === accountSetupGeneration && pending.current();
   closeAccountSetup();
   chatText.focus?.();
+  if (!canResume) return;
+  const generation = accountSetupGeneration;
+  const item = addEntry("chat-note", "Google Workspace",
+    "Recheck access for your requested preview when ready.", "");
+  const resume = document.createElement("button");
+  resume.type = "button";
+  resume.textContent = "Resume " + pending.label + " preview";
+  let used = false;
+  localSourceAction(resume, () => {
+    used = true;
+    return pending.resume();
+  }, () => !used && pending.current() && generation === accountSetupGeneration);
+  item.append(resume);
 }
 skipAccountSetup.addEventListener("click", continueFromAccountSetup);
 setupBrowserText.addEventListener("click", async () => {
