@@ -1279,7 +1279,10 @@ static BOOL canvasLocalAssignmentResult(NSDictionary *result, NSString *op) {
         !canvasID(result[@"user_id"]) || !canvasPattern(result[@"connection_id"],@"\\A[A-Za-z0-9_-]{32}\\z",32)) return NO;
     NSArray *base=@[@"profile",@"generation",@"user_id",@"connection_id"];
     if ([op isEqual:@"assignment-local-list"]) {
-        if (!keys(result,[base arrayByAddingObjectsFromArray:@[@"items",@"truncated",@"offset"]]) ||
+        NSArray *listKeys=[base arrayByAddingObjectsFromArray:@[@"items",@"truncated",@"offset"]];
+        BOOL scoped=result[@"course_id"] || result[@"assignment_id"];
+        if (scoped) listKeys=[listKeys arrayByAddingObjectsFromArray:@[@"course_id",@"assignment_id"]];
+        if (!keys(result,listKeys) || (scoped && (!canvasID(result[@"course_id"]) || !canvasID(result[@"assignment_id"]))) ||
             !boolean(result[@"truncated"]) || !canvasGeneration(result[@"offset"]) ||
             [result[@"offset"] compare:@1000]==NSOrderedDescending || ![result[@"items"] isKindOfClass:NSArray.class] ||
             [result[@"items"] count]>8) return NO;
@@ -1290,6 +1293,8 @@ static BOOL canvasLocalAssignmentResult(NSDictionary *result, NSString *op) {
             NSDictionary *item=row;
             if (!canvasPattern(item[@"ticket"],@"\\A[a-f0-9]{32}\\z",32) || [seen containsObject:item[@"ticket"]] ||
                 !canvasID(item[@"course_id"]) || !canvasID(item[@"assignment_id"]) ||
+                (scoped && (![item[@"course_id"] isEqual:result[@"course_id"]] ||
+                            ![item[@"assignment_id"] isEqual:result[@"assignment_id"]])) ||
                 !digestString(item[@"resource_sha256"]) || !canvasDraftText(item[@"title"],512,NO) ||
                 !canvasGeneration(item[@"planning_revision"]) || !boolean(item[@"planning_reviewed"]) ||
                 ([item[@"planning_reviewed"] boolValue] && [item[@"planning_revision"] compare:@0]!=NSOrderedDescending) ||
@@ -3188,7 +3193,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         }else replyHandler(nil,@"Canvas sign-in requires macOS 14.4 or later");
         return;
     }
-    BOOL savedList=keys(body,@[@"canvas_action"]) && [body[@"canvas_action"] isEqual:@"saved-assignments"];
+    BOOL savedLookup=keys(body,@[@"canvas_action",@"course_id",@"assignment_id"]) &&
+        canvasID(body[@"course_id"]) && canvasID(body[@"assignment_id"]);
+    BOOL savedList=[body[@"canvas_action"] isEqual:@"saved-assignments"] &&
+        (keys(body,@[@"canvas_action"]) || savedLookup);
     BOOL savedNext=keys(body,@[@"saved_next_ticket"]) &&
         canvasPattern(body[@"saved_next_ticket"],@"\\A[a-f0-9]{32}\\z",32);
     BOOL savedPlan=keys(body,@[@"saved_assignment_ticket",@"saved_action",@"earliest",@"deadline",@"minutes",
@@ -4354,6 +4362,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
                             @"connection_id":status[@"connection_id"]};
     if ([self.canvasAssignment[@"canvas_action"] isEqual:@"saved-assignments"]) {
         NSMutableDictionary *fields=[account mutableCopy];fields[@"offset"]=@0;
+        if (self.canvasAssignment[@"course_id"]) {
+            fields[@"course_id"]=self.canvasAssignment[@"course_id"];
+            fields[@"assignment_id"]=self.canvasAssignment[@"assignment_id"];
+        }
         self.canvasLocalAssignmentRequest=fields;
         [self sendCanvas:@"assignment-local-list" fields:fields];return;
     }
@@ -4370,6 +4382,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     if (next) {
         NSMutableDictionary *fields=[account mutableCopy];fields[@"offset"]=listing[@"next_offset"];
+        if (listing[@"scope"]) [fields addEntriesFromDictionary:listing[@"scope"]];
         self.canvasLocalAssignmentRequest=fields;
         [self sendCanvas:@"assignment-local-list" fields:fields];return;
     }
@@ -4461,9 +4474,20 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (![request[key] isEqual:result[key]]) { [self unavailable];return; }
     PageReply *pending=self.canvasPageReply;self.canvasPageReply=nil;
     if ([op isEqual:@"assignment-local-list"]) {
+        NSDictionary *scope=request[@"course_id"] ?
+            @{@"course_id":request[@"course_id"],@"assignment_id":request[@"assignment_id"]} : nil;
+        if ((scope && (![scope[@"course_id"] isEqual:result[@"course_id"]] ||
+                      ![scope[@"assignment_id"] isEqual:result[@"assignment_id"]])) ||
+            (!scope && (result[@"course_id"] || result[@"assignment_id"]))) {
+            [self unavailable];[pending resolve:nil];return;
+        }
         NSMutableDictionary *rows=[NSMutableDictionary dictionary];
         NSMutableArray *items=[NSMutableArray array];
         for (NSDictionary *row in result[@"items"]) {
+            if (scope && (![scope[@"course_id"] isEqual:row[@"course_id"]] ||
+                          ![scope[@"assignment_id"] isEqual:row[@"assignment_id"]])) {
+                [self unavailable];[pending resolve:nil];return;
+            }
             NSString *ticket=[[NSUUID.UUID.UUIDString lowercaseString] stringByReplacingOccurrencesOfString:@"-" withString:@""];
             rows[ticket]=row;
             NSMutableDictionary *page=[row mutableCopy];
@@ -4475,9 +4499,11 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (![request[@"offset"] isEqual:result[@"offset"]]) {
             [self unavailable];[pending resolve:nil];return;
         }
-        NSMutableDictionary *account=[request mutableCopy];[account removeObjectForKey:@"offset"];
+        NSDictionary *account=@{@"generation":request[@"generation"],@"user_id":request[@"user_id"],
+                                 @"connection_id":request[@"connection_id"]};
         NSMutableDictionary *listing=[@{@"rows":rows,@"account":account,@"owner":self.canvasOwner,
             @"origin":self.canvasPublisher[@"origin"],@"observed":@(NSProcessInfo.processInfo.systemUptime)} mutableCopy];
+        if (scope) listing[@"scope"]=scope;
         id next=NSNull.null;
         if ([result[@"truncated"] boolValue]) {
             next=[[NSUUID.UUID.UUIDString lowercaseString] stringByReplacingOccurrencesOfString:@"-" withString:@""];

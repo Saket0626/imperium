@@ -1155,6 +1155,10 @@ def _assignment_local_fields(value, op, fields):
         fields.add('offset')
         if type(value.get('offset')) is not int or not 0 <= value['offset'] <= 1000:
             raise ValueError()
+        if 'course_id' in value or 'assignment_id' in value:
+            fields.update(('course_id', 'assignment_id'))
+            if any(not _discovery_id(value.get(key)) for key in ('course_id', 'assignment_id')):
+                raise ValueError()
         return
     confirm = _ASSIGNMENT_LOCAL_CONFIRMATIONS.get(op)
     fields.update(('ticket', 'resource_sha256', 'expected_revision'))
@@ -1306,7 +1310,8 @@ def _assignment_local_result(value, op):
     if op == 'assignment-local-list':
         from .canvas_assignment import _field
         from .planning_time import parse_instant
-        if (set(value) != common | {'items', 'truncated', 'offset'} or type(value['truncated']) is not bool
+        scope = {key: value[key] for key in ('course_id', 'assignment_id') if key in value}
+        if (set(value) != common | {'items', 'truncated', 'offset'} | scope.keys() or type(value['truncated']) is not bool
                 or type(value['items']) is not list or len(value['items']) > 8
                 or value['truncated'] and (not value['items'] or value['offset'] + len(value['items']) >= 1000)):
             raise ValueError()
@@ -1317,6 +1322,7 @@ def _assignment_local_result(value, op):
                     or type(row['ticket']) is not str or not re.fullmatch('[a-f0-9]{32}', row['ticket'])
                     or row['ticket'] in seen
                     or any(not _discovery_id(row[k]) for k in ('course_id','assignment_id'))
+                    or any(row[key] != item for key, item in scope.items())
                     or type(row['resource_sha256']) is not str or not re.fullmatch('[a-f0-9]{64}', row['resource_sha256'])
                     or type(row['planning_revision']) is not int or not 0 <= row['planning_revision'] < 2**63
                     or type(row['planning_reviewed']) is not bool
@@ -3057,14 +3063,16 @@ class CanvasAuthControlService:
             store = self._assignment_store
             if op == 'assignment-local-list':
                 import unicodedata
-                listing = store.list_retained(limit=8, offset=request['offset'], include_planning=True, **account)
+                same_account = store.assignment_view_guard()
+                scope = {key: request[key] for key in ('course_id', 'assignment_id') if key in request}
+                listing = store.list_retained(limit=8, offset=request['offset'], include_planning=True, **account, **scope)
                 items = [dict(item, ticket=item['id'].split(':', 1)[1]) for item in listing['items']]
                 for item in items:
                     del item['id']
                     item['title'] = ''.join(
                         ' ' if unicodedata.category(char) in ('Cc','Cf','Zl','Zp') else char
                         for char in item['title']).strip() or 'Untitled Canvas assignment'
-                value.update(items=items, truncated=listing['truncated'], offset=request['offset'])
+                value.update(items=items, truncated=listing['truncated'], offset=request['offset'], **scope)
                 # Keep enough space for the reply envelope even for wide Unicode titles.
                 while len(json.dumps(value, ensure_ascii=True).encode('ascii')) > 7000:
                     items.pop()
@@ -3128,6 +3136,8 @@ class CanvasAuthControlService:
                     store.forget(ticket, **target)
                     value['revision'] = target['expected_revision']
             _assignment_local_result(value, op)
+            if op == 'assignment-local-list':
+                same_account()
         except Exception:
             value = None
         self._reply_completed_read(request, cancel, value)
@@ -4707,7 +4717,9 @@ class CanvasAuthControlClient:
                                 pending['result'] = result
                         elif pending['op'] in _ASSIGNMENT_LOCAL_OPERATIONS:
                             if (result['generation'] < self._generation
-                                    or any(result[k] != v for k,v in pending['expected'].items())
+                                    or any(result.get(k) != v for k,v in pending['expected'].items())
+                                    or (pending['op']=='assignment-local-list' and
+                                        ('course_id' in result) != ('course_id' in pending['expected']))
                                     or (pending['op']=='assignment-local-day' and
                                         result['day_plan'].get('work_exclusion') != pending['work_exclusion'])):
                                 pending['fault'] = 'auth-control-stale-result'
@@ -4819,6 +4831,7 @@ class CanvasAuthControlClient:
                         expected = {key:fields[key] for key in ('generation','connection_id','user_id')}
                         if op == 'assignment-local-list':
                             expected['offset'] = fields['offset']
+                            expected.update({key: fields[key] for key in ('course_id', 'assignment_id') if key in fields})
                         else:
                             expected.update({key:fields[key] for key in ('ticket','resource_sha256')})
                             expected['revision'] = fields['expected_revision'] + (op in ('assignment-local-plan','assignment-local-withdraw'))

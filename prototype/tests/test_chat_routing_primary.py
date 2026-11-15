@@ -8765,7 +8765,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_canvas_reminder_keeps_exact_request_across_explicit_saved_pages(self):
         rows = self.run_script(r"""
  const assert=require("node:assert/strict"), rows=[], origin="https://school.example.test";
- for(const mode of ["later","duplicate","course","earlier","stale","late-setup","late-clear"]){
+ for(const mode of ["later","duplicate","course","earlier","stale","late-setup","late-clear","wrong-scope","scope-duplicate"]){
    const calls=[],opened=deferred(),release=deferred();
    const item=(ticket,course,id)=>({ticket:ticket.repeat(32),course_id:course,assignment_id:id,
      title:"Synthetic course "+course,due_state:"value",due_at:"2031-07-17T15:00:00Z",
@@ -8774,6 +8774,9 @@ class RoutingBoundaryTests(unittest.TestCase):
    const last=item("b","83",mode==="earlier"?"13":"11");
    const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(q){
      calls.push(q);
+     if(mode==="scope-duplicate")return {profile:"canvas-saved-assignments-v1",origin,
+       items:[q.saved_next_ticket?last:item("a","83","11")],next_ticket:q.saved_next_ticket?null:"d".repeat(32)};
+     if(q.course_id) return {profile:"canvas-saved-assignments-v1",origin,items:[mode==="course"?last:first],next_ticket:null};
      const later=Boolean(q.saved_next_ticket);
      if(later&&mode.startsWith("late-")){opened.resolve();await release.promise;}
      return {profile:"canvas-saved-assignments-v1",origin,items:[later?last:first],
@@ -8783,13 +8786,13 @@ class RoutingBoundaryTests(unittest.TestCase):
    const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
    const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
    const button=label=>walk(chat).findLast(n=>n.listeners.click&&n._text===label);
-   await say("Remind me about Canvas assignment 11"+(mode==="course"?" in course 83":"")+" tomorrow in America/Chicago.");
+   await say("Remind me about Canvas assignment 11"+(["course","wrong-scope","scope-duplicate"].includes(mode)?" in course 83":"")+" tomorrow in America/Chicago.");
    await button("Review saved Canvas assignments").listeners.click();
    assert.equal(calls.length,1);
-   assert.equal(walk(chat).find(n=>n.type==="date").value,"");
+   if(!["course","wrong-scope"].includes(mode))assert.equal(walk(chat).find(n=>n.type==="date").value,"");
    const next=button("Show older saved assignments");
    if(mode==="stale")await say("Remind me about Canvas assignment 12 tomorrow in America/Chicago.");
-   const opening=next.listeners.click();
+   const opening=next?.listeners.click();
    if(mode.startsWith("late-")){
      await opened.promise;
      if(mode==="late-clear")await p.run("clearChat()");
@@ -8806,15 +8809,20 @@ class RoutingBoundaryTests(unittest.TestCase):
             with self.subTest(mode=row["mode"]):
                 mode = row["mode"]
                 self.assertEqual(row["value"], "2031-07-16" if mode in ("later", "course") else "")
-                self.assertEqual(row["calls"], [{"canvas_action": "saved-assignments"}] +
-                                 ([] if mode == "stale" else [{"saved_next_ticket": "d"*32}]) +
+                request = {"canvas_action": "saved-assignments"}
+                if mode in ("course", "wrong-scope", "scope-duplicate"):
+                    request.update(course_id="83", assignment_id="11")
+                self.assertEqual(row["calls"], [request] +
+                                 ([] if mode in ("stale", "course", "wrong-scope") else [{"saved_next_ticket": "d"*32}]) +
                                  ([{"cancel": True}] if mode == "late-clear" else []))
                 self.assertEqual(row["local"], ["model-status", "chat-clear"] if mode == "late-clear" else ["model-status"])
                 if mode.startswith("late-"):
                     self.assertNotIn("Synthetic course 83", row["text"])
+                if mode == "wrong-scope":
+                    self.assertNotIn("Synthetic course 82", row["text"])
                 if mode == "earlier":
                     self.assertIn("A matching assignment was on an earlier page.", row["text"])
-                if mode == "duplicate":
+                if mode in ("duplicate", "scope-duplicate"):
                     self.assertIn("More than one saved assignment matched.", row["text"])
 
     def test_typed_canvas_reminder_prefills_only_a_current_exact_saved_assignment(self):
@@ -8830,7 +8838,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      calls.push(q);
      if(q.canvas_action==="saved-assignments")return {profile:"canvas-saved-assignments-v1",origin,
-       next_ticket:mode==="paged"?"d".repeat(32):null,items:[first,second]};
+       next_ticket:mode==="paged"?"d".repeat(32):null,items:q.course_id?[second]:[first,second]};
      return {profile:"canvas-saved-assignment-reminder-v1",ticket:q.saved_assignment_ticket,
        action:q.saved_action,reminder:{day:q.day,zone:q.zone}};
    }}}},"canvas");
@@ -8863,7 +8871,7 @@ class RoutingBoundaryTests(unittest.TestCase):
    }
    const saves=walk(chat).filter(n=>n.listeners.click&&n._text==="Review saving local reminder");
    if(mode==="later-write")await say("Remind me about Canvas assignment 12 tomorrow in America/Chicago.");
-   if(["exact","later-write","course-match","transcript","invalid-edit","expired-after-open"].includes(mode))await saves[mode==="course-match"?1:0].listeners.click();
+   if(["exact","later-write","course-match","transcript","invalid-edit","expired-after-open"].includes(mode))await saves[0].listeners.click();
    rows.push({mode,values,calls,local:p.calls.map(q=>q.cmd),text:chat.textContent});
  }
  process.stdout.write(JSON.stringify(rows));
@@ -8871,7 +8879,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         for row in rows:
             with self.subTest(mode=row["mode"]):
                 mode = row["mode"]
-                expected_days = ["", "2031-07-16"] if mode == "course-match" else (
+                expected_days = ["2031-07-16"] if mode == "course-match" else (
                     ["2031-07-16", ""] if mode in ("exact", "later-write", "transcript", "invalid-edit", "expired-after-open") else ["", ""])
                 self.assertEqual(row["values"], expected_days)
                 feedback = {
@@ -8884,7 +8892,10 @@ class RoutingBoundaryTests(unittest.TestCase):
                 }
                 if mode in feedback:
                     self.assertIn(feedback[mode], row["text"])
-                expected = [{"canvas_action": "saved-assignments"}]
+                request = {"canvas_action": "saved-assignments"}
+                if mode == "course-match":
+                    request.update(course_id="83", assignment_id="11")
+                expected = [request]
                 if mode in ("exact", "course-match", "transcript"):
                     ticket = ("b" if mode == "course-match" else "a")*32
                     expected.append({"saved_assignment_ticket": ticket, "saved_action": "reminder-save",

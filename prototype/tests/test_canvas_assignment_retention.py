@@ -238,6 +238,26 @@ class CanvasAssignmentRetentionTests(unittest.TestCase):
         with self.assertRaises(RuntimeFault):
             self.inspect_history(base)
 
+    def test_owned_list_can_narrow_to_an_exact_saved_course_and_assignment(self):
+        saved = self.save()
+        account = dict(self.account)
+        before = list(self.calls)
+        for course, assignment, expected in (("82", "11", 1), ("82", "12", 0), ("83", "11", 0)):
+            with self.subTest(course=course, assignment=assignment):
+                result = self.store.list_retained(course_id=course, assignment_id=assignment, **account)
+                self.assertFalse(result["truncated"])
+                self.assertEqual(len(result["items"]), expected)
+                if expected:
+                    self.assertEqual(result["items"][0]["id"], saved["id"])
+        for invalid in ({"course_id": "82"}, {"assignment_id": "11"}, {"course_id": "*", "assignment_id": "11"}):
+            with self.assertRaises(Rejected):
+                self.store.list_retained(**invalid, **account)
+        other_auth, other_account = self.connect(user_id=38)
+        other = CanvasAssignmentRetention(self.broker, other_auth)
+        self.assertEqual(other.list_retained(course_id="82", assignment_id="11", **other_account),
+                         {"items": [], "truncated": False})
+        self.assertEqual(self.calls, before)
+
     def test_assignment_reminder_requires_current_source_and_explicit_confirmation(self):
         from datetime import datetime, timezone
 

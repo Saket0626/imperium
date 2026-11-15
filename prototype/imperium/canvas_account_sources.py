@@ -838,8 +838,8 @@ class CanvasAssignmentRetention:
                 return {'reminder': {key: current[key] for key in ('day', 'zone')} if current else None,
                         'effects': []}
 
-    def reminder_view_guard(self):
-        """Recheck the observed owner after a local reminder view is read."""
+    def assignment_view_guard(self):
+        """Recheck the observed owner before publishing a local assignment view."""
         def binding():
             state = self._auth.snapshot()
             return tuple(state[key] for key in ("phase", "origin", "connection_id", "generation", "user_id"))
@@ -848,7 +848,7 @@ class CanvasAssignmentRetention:
 
         def current():
             if binding() != owner:
-                raise Rejected("canvas-reminder-account-changed")
+                raise Rejected("canvas-assignment-account-changed")
 
         return current
 
@@ -884,8 +884,17 @@ class CanvasAssignmentRetention:
                         matching.append(dict(title=self._view(row)['title'], day=reminder['day'], zone=reminder['zone']))
                 return sorted(matching, key=lambda row: (row['day'], row['title'], row['zone']))
 
-    def list_retained(self, *, expected_connection, expected_generation, limit=50, offset=0, include_planning=False):
-        """List only active records belonging to the verified current account."""
+    def list_retained(self, *, expected_connection, expected_generation, limit=50, offset=0,
+                      include_planning=False, course_id=None, assignment_id=None):
+        """List active records in the verified account, optionally for an exact assignment."""
+        from .canvas_assignment import _Invalid
+
+        if course_id is not None or assignment_id is not None:
+            try:
+                if _identity(course_id)[0] != course_id or _identity(assignment_id)[0] != assignment_id:
+                    raise _Invalid("assignment identity")
+            except _Invalid:
+                raise Rejected("canvas retained assignment identity") from None
         if (type(limit) is not int or not 1 <= limit <= 100
                 or type(offset) is not int or not 0 <= offset <= 1000 or type(include_planning) is not bool):
             raise Rejected('canvas retention list limit')
@@ -899,8 +908,10 @@ class CanvasAssignmentRetention:
                 rows = db.execute("""SELECT r.* FROM canvas_assignment_retention AS r
                     JOIN grants AS g ON g.id=r.id WHERE r.epoch=? AND r.account_binding=?
                     AND g.active=1 AND g.generation=1 AND g.capability=?
+                    AND (? IS NULL OR (r.course_id=? AND r.assignment_id=?))
                     ORDER BY r.rowid DESC LIMIT ? OFFSET ?""",
-                    (self._epoch(db), binding, self._CAPABILITY, limit+1, offset)).fetchall()
+                    (self._epoch(db), binding, self._CAPABILITY, course_id, course_id, assignment_id,
+                     limit+1, offset)).fetchall()
                 items = []
                 for row in rows[:limit]:
                     item = dict(self._view(row), planning_revision=row['planning_revision'],

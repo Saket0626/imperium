@@ -8463,10 +8463,12 @@ async function showSavedCanvasAssignments(next = null, previousOrigin = null, re
   chatBusy = true;
   updateCompanionControls();
   try {
-    const view = await bridge.postMessage(next ? {saved_next_ticket:next} : {canvas_action:"saved-assignments"});
+    const scope = reminderDraft?.course ? {course_id:reminderDraft.course,assignment_id:reminderDraft.assignment} : null;
+    const view = await bridge.postMessage(next ? {saved_next_ticket:next} : {canvas_action:"saved-assignments",...scope});
     if (!sameView()) return;
     const expectedOrigin = previousOrigin || selectedCanvasOrigin;
-    if (!validSavedCanvasAssignments(view, expectedOrigin)) {
+    if (!validSavedCanvasAssignments(view, expectedOrigin) ||
+        (scope && view.items.some(row => row.course_id !== scope.course_id || row.assignment_id !== scope.assignment_id))) {
       const message = "Saved assignments are unavailable. Connect the matching Canvas account and try again.";
       if (next || !canSetUpCanvas) { addNote(message); return; }
       const item = addEntry("chat-assistant", "Saved Canvas assignments", message, "");

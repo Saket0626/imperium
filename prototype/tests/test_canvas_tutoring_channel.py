@@ -488,6 +488,32 @@ class TutoringChannelTests(unittest.TestCase):
         self.assertEqual(len(self.reads), 2)
         self.assertEqual(self.model_calls, [])
 
+    def test_saved_assignment_list_withholds_rows_if_account_disconnects_after_read(self):
+        preview = dict(self.fields, confirm_planning_preview=True)
+        del preview['confirm_local_tutoring']
+        scope = {key: preview[key] for key in ('generation','connection_id','user_id','course_id','assignment_id')}
+        with self.client(self.transport):
+            shown = self.channel.request('tutor', **preview)
+            self.channel.request('assignment-retention-confirm', confirm_retention=True,
+                                 ticket=preview['ticket'], resource_sha256=shown['resource_sha256'], **scope)
+        fresh = self.channel.request('assignment-local-list', offset=0, **scope)
+        self.assertEqual([row['title'] for row in fresh['items']], ['Homework'])
+        store = self.service._assignment_store
+        original = store.list_retained
+
+        def read_then_disconnect(**fields):
+            result = original(**fields)
+            self.assertEqual(len(result['items']), 1)
+            self.service._auth.disconnect(expected_generation=scope['generation'])
+            return result
+
+        with patch.object(store, 'list_retained', side_effect=read_then_disconnect):
+            with self.assertRaisesRegex(CanvasControlFault, 'auth-control-operation-refused'):
+                self.channel.request('assignment-local-list', offset=0, **scope)
+        self.assertEqual(self.channel.request('status')['phase'], 'disconnected')
+        self.assertEqual(len(self.reads), 2)
+        self.assertEqual(self.model_calls, [])
+
     def test_retention_cancel_during_provider_read_retires_authority_before_store_commit(self):
         preview = dict(self.fields, confirm_planning_preview=True)
         del preview['confirm_local_tutoring']

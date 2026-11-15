@@ -909,7 +909,7 @@ class ImperiumHandler(BaseHTTPRequestHandler):
                 store = getattr(self.server, "canvas_assignment_store", None)
                 if store is not None:
                     try:
-                        same_account = store.reminder_view_guard()
+                        same_account = store.assignment_view_guard()
                         read_reminders = store.upcoming_reminders if command == "canvas-upcoming-reminders" else store.due_reminders
                         reminders = read_reminders()
                         same_account()
