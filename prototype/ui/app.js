@@ -1620,8 +1620,15 @@ const canvasInstructorUnavailable = canSetUpCanvas &&
   document.querySelector('meta[name="imperium-canvas-instructor"]')?.content === "";
 const canvasInstructorUnavailableMessage =
   "This school's Canvas configuration does not include all permissions needed to find instructors.";
-const selectedCanvasOrigin = document.querySelector('meta[name="imperium-canvas-origin"]')?.content || "";
-if (canSetUpCanvas && selectedCanvasOrigin.length <= 261 && /^https:\/\/[a-z0-9.-]+$/.test(selectedCanvasOrigin)) {
+function validCanvasInstitutionOrigin(value) {
+  if (typeof value !== "string" || value.length > 261 || !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value)) return false;
+  try { return new URL(value).origin === value; }
+  catch { return false; }
+}
+
+const advertisedCanvasOrigin = document.querySelector('meta[name="imperium-canvas-origin"]')?.content;
+const selectedCanvasOrigin = validCanvasInstitutionOrigin(advertisedCanvasOrigin) ? advertisedCanvasOrigin : null;
+if (canSetUpCanvas && selectedCanvasOrigin) {
   setupCanvas.textContent = "Connect Canvas · " + selectedCanvasOrigin.slice(8);
 }
 document.querySelector("#setup-gmail-controls").hidden = !canSetUpGmail;
@@ -6662,16 +6669,14 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       reportSourceGap("Canvas course discovery was unavailable or canceled.");
       return;
     }
-    if (navigationOnly && result.matches.length) {
-      let validOrigin = false;
-      try {
-        const url = new URL(result.origin);
-        validOrigin = url.protocol === "https:" && url.origin === result.origin;
-      } catch {}
-      if (!validOrigin || !/^[a-f0-9]{32}$/.test(result.course_navigation_ticket || "")) {
-        addNote("Opening reviewed Canvas courses is unavailable in this build.");
-        return;
-      }
+    if ((!smsOrigin || navigationOnly) && (!validCanvasInstitutionOrigin(result.origin) ||
+        (selectedCanvasOrigin && result.origin !== selectedCanvasOrigin))) {
+      reportProfessorReadFailure("Canvas course discovery did not match this window’s school. Check the Canvas connection.");
+      return;
+    }
+    if (navigationOnly && result.matches.length && !/^[a-f0-9]{32}$/.test(result.course_navigation_ticket || "")) {
+      addNote("Opening reviewed Canvas courses is unavailable in this build.");
+      return;
     }
     const titles = result.matches.map(row => [row.code.trim(), row.name.trim()].filter(Boolean).join(" · "));
     const identity = title => title.normalize("NFC").toLowerCase().replace(/\s+/g, " ");
@@ -7258,14 +7263,17 @@ function offerCanvasAssignmentSave(entry, source, bridge, chat) {
   entry.append(button);
 }
 
-function validSavedCanvasAssignments(view) {
-  if (view?.profile !== "canvas-saved-assignments-v1" ||
-      typeof view.origin !== "string" || (view.next_ticket !== null &&
-        !/^[a-f0-9]{32}$/.test(view.next_ticket || "")) ||
-      !Array.isArray(view.items) || view.items.length > 8) return false;
+function validSavedCanvasAssignments(view, expectedOrigin) {
+  const validTicket = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+  if (!localPlanKeys(view, ["profile", "origin", "next_ticket", "items"]) ||
+      view.profile !== "canvas-saved-assignments-v1" || !validCanvasInstitutionOrigin(view.origin) ||
+      (expectedOrigin && view.origin !== expectedOrigin) ||
+      !Array.isArray(view.items) || view.items.length > 8 ||
+      (view.next_ticket !== null && (!view.items.length || !validTicket(view.next_ticket)))) return false;
   const seen = new Set();
   return view.items.every(row => {
-    if (!row || Object.keys(row).length !== 8 || !/^[a-f0-9]{32}$/.test(row.ticket || "") ||
+    if (!localPlanKeys(row, ["ticket", "course_id", "assignment_id", "title", "due_state", "due_at",
+        "planning_reviewed", "planning_summary"]) || !validTicket(row.ticket) ||
         seen.has(row.ticket) || typeof row.planning_reviewed !== "boolean" ||
         ![row.course_id, row.assignment_id].every(id => typeof id === "string" && /^[1-9][0-9]{0,18}$/.test(id)) ||
         !validCanvasPlanningClaims({title:row.title,due_state:row.due_state,due_at:row.due_at})) return false;
@@ -7410,7 +7418,7 @@ function validCanvasDayPlan(plan, expectedMinutes, exclusion) {
   return plan.omitted_blocks ? shownMinutes <= placed : shownMinutes === placed;
 }
 
-async function showSavedCanvasAssignments(next = null) {
+async function showSavedCanvasAssignments(next = null, previousOrigin = null) {
   const bridge = canvasAssignmentBridge();
   if (!bridge) { addNote("Open the native VANCE window to review saved Canvas assignments."); return; }
   if (chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
@@ -7424,7 +7432,8 @@ async function showSavedCanvasAssignments(next = null) {
   try {
     const view = await bridge.postMessage(next ? {saved_next_ticket:next} : {canvas_action:"saved-assignments"});
     if (!sameView()) return;
-    if (!validSavedCanvasAssignments(view)) {
+    const expectedOrigin = previousOrigin || selectedCanvasOrigin;
+    if (!validSavedCanvasAssignments(view, expectedOrigin)) {
       const message = "Saved assignments are unavailable. Connect the matching Canvas account and try again.";
       if (next || !canSetUpCanvas) { addNote(message); return; }
       const item = addEntry("chat-assistant", "Saved Canvas assignments", message, "");
@@ -7816,7 +7825,7 @@ async function showSavedCanvasAssignments(next = null) {
       item.append(section);
     }
     if (view.next_ticket) control(item, "Show older saved assignments", () => {
-      if (current()) return showSavedCanvasAssignments(view.next_ticket);
+      if (current()) return showSavedCanvasAssignments(view.next_ticket, view.origin);
     });
   } catch {
     if (sameView()) addNote("Saved Canvas assignments could not be read.");

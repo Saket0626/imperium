@@ -131,6 +131,69 @@ class CanvasSavedAssignmentsChatTests(unittest.TestCase):
         self.assertNotIn('Possible work from', results['proposal-drift']['rendered'])
         self.assertIn('Your planning review: 45 minutes', results['withdraw']['rendered'])
 
+    def test_saved_assignment_pages_require_the_configured_school_and_exact_tickets(self):
+        path = Path(__file__).resolve().parents[1] / "ui/app.js"
+        driver = _DRIVER.split("(async()=>{")[0].replace(
+            "if(s.includes('imperium-setup-accounts'))",
+            "if(s.includes('imperium-canvas-origin'))return {content:configuredOrigin};"
+            "if(s.includes('imperium-setup-accounts'))",
+        ) + r"""
+let configuredOrigin;
+(async()=>{
+ const rows=[];
+ const origin="https://school.example.test", ticket="a".repeat(32), next="b".repeat(32);
+ for(const mode of ["exact","foreign","non-origin","ip-without-metadata","row-ticket-array","page-ticket-array","bad-keys","foreign-page","foreign-page-without-metadata","empty-page-ticket"]){
+   const native=[], foreignPage=mode.startsWith("foreign-page");
+   configuredOrigin=mode.endsWith("-without-metadata")?"":origin;
+   const assignment={ticket,title:"Current saved assignment",course_id:"82",assignment_id:"11",
+     due_state:"null",due_at:null,planning_reviewed:false,planning_summary:null};
+   const listing={profile:"canvas-saved-assignments-v1",origin,items:[assignment],
+     next_ticket:(mode==="exact"||foreignPage)?next:null};
+   if(mode==="foreign")listing.origin="https://foreign.example.test";
+   if(mode==="non-origin")listing.origin=origin+"/courses";
+   if(mode==="ip-without-metadata")listing.origin="https://127.0.0.1";
+   if(mode==="row-ticket-array")assignment.ticket=[ticket];
+   if(mode==="page-ticket-array")listing.next_ticket=[next];
+   if(mode==="empty-page-ticket"){listing.items=[];listing.next_ticket=next;}
+   if(mode==="bad-keys"){delete assignment.due_at;assignment.other_field=null;}
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(q.saved_next_ticket)return {...listing,origin:foreignPage?"https://foreign.example.test":origin,
+       items:[{...assignment,ticket:"c".repeat(32),title:"Older assignment"}],next_ticket:null};
+     return listing;
+   }}}},"canvas");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const active=name=>walk(chat).some(n=>n.textContent===name&&n.listeners.click&&!n.disabled);
+   p.get("chat-text").value="Show my saved Canvas assignments";
+   await p.run("sendChat({preventDefault(){}})");
+   const page=walk(chat).find(n=>n.textContent==="Show older saved assignments"&&n.listeners.click);
+   const first=active("Review for planning");
+   if (page && (mode==="exact"||foreignPage))await page.listeners.click();
+   rows.push({mode,native,first,older:chat.textContent.includes("Older assignment"),
+     current:chat.textContent.includes("Current saved assignment"),page:Boolean(page),action:active("Review for planning"),
+     recovery:chat.textContent.includes("Saved assignments are unavailable"),busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+})().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});
+"""
+        result = subprocess.run(["node", "-e", driver, str(path)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = json.loads(result.stdout)
+        self.assertEqual(len(rows), 10)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                first = mode in ("exact", "foreign-page", "foreign-page-without-metadata")
+                self.assertEqual(row["native"], [{"canvas_action":"saved-assignments"}] +
+                                 ([{"saved_next_ticket":"b"*32}] if first else []))
+                self.assertEqual(row["first"], first)
+                self.assertEqual(row["page"], first)
+                self.assertEqual(row["current"], first)
+                self.assertEqual(row["older"], mode == "exact")
+                self.assertEqual(row["action"], mode == "exact")
+                self.assertEqual(row["recovery"], mode != "exact")
+                self.assertFalse(row["busy"])
+
     def test_canvas_generation_change_retires_saved_controls_and_late_list(self):
         path = Path(__file__).resolve().parents[1] / "ui/app.js"
         driver = _DRIVER.split("(async()=>{")[0].replace(

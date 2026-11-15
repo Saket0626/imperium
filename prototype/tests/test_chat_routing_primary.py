@@ -7,12 +7,13 @@ from tests.test_chat_start import _DRIVER
 
 
 class RoutingBoundaryTests(unittest.TestCase):
-    def run_script(self,scenario):
+    def run_script(self, scenario, *, canvas_origin="fixture-token"):
         prefix = _DRIVER.split('(async()=>{')[0].replace(
             "window:{addEventListener(){},dispatchEvent(){}}",
             'window:{events:new Map(),addEventListener(name, callback){this.events.set(name,callback);if(name==="focus")this.onFocus=callback;},dispatchEvent(event){this.events.get(event.type)?.(event);}}',
         ).replace(
             "if(s.includes('imperium-setup-accounts'))",
+            f"if(s.includes('imperium-canvas-origin'))return {{content:{json.dumps(canvas_origin)}}};"
             "if(s.includes('imperium-canvas-instructor'))return {content:setupAccounts.includes('canvas-instructor-test')?'available':''};if(s.includes('imperium-discord-signed-installation'))return {content:setupAccounts.includes('discord-signed-test')?'available':''};if(s.includes('imperium-discord-oauth'))return {content:setupAccounts.includes('discord-test')?'available':''};if(s.includes('imperium-browser-text') && setupAccounts.includes('browser-test'))return {content:'available'};if(s.includes('imperium-setup-accounts'))",
         )
         prefix = prefix.replace(
@@ -740,6 +741,41 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertFalse(row['after'])
         self.assertEqual(row['calls'], [])
         self.assertIn('Email request canceled.', row['text'])
+
+    def test_canvas_course_choices_require_the_configured_school_before_review(self):
+        rows = self.run_script(r"""
+ const rows=[], school="https://school.example.test";
+ for(const mode of ["exact","foreign","malformed","missing"]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(!q.course_clue)return null;
+     const origin=mode==="foreign"?"https://other.example.test":mode==="malformed"?school+"/courses":school;
+     return {profile:"canvas-discover-courses-v1",course_clue:q.course_clue,
+       ...(mode==="missing"?{}:{origin}),
+       matches:[{course_id:"82",code:"ACCT 2301",name:"Synthetic accounting"}],coverage_complete:false};
+   }}}},"canvas");
+   p.get("chat-text").value="Email my ACCT professor that I will be late";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const course=walk(chat).find(n=>n.textContent==="ACCT 2301 · Synthetic accounting"&&n.listeners.click);
+   const retry=walk(chat).find(n=>n.textContent==="Find Canvas courses again"&&n.listeners.click);
+   if(course)await course.listeners.click();
+   rows.push({mode,calls,course:Boolean(course),retry:Boolean(retry),text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""", canvas_origin="https://school.example.test")
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                exact = row["mode"] == "exact"
+                self.assertEqual(row["calls"][0], {"course_clue":"ACCT"})
+                self.assertEqual(len(row["calls"]), 2 if exact else 1)
+                if exact:
+                    self.assertEqual(row["calls"][1], {"syllabus_course_id":"82"})
+                self.assertEqual(row["course"], exact)
+                self.assertEqual(row["retry"], not exact)
+                self.assertEqual("Synthetic accounting" in row["text"], exact)
 
     def test_scoped_browser_preview_checks_the_reviewed_origin_before_showing_text(self):
         rows = self.run_script(r"""
