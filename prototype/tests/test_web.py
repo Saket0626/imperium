@@ -39,6 +39,79 @@ class WebTests(unittest.TestCase):
         self.server.server_close()
         self.tmp.cleanup()
 
+    def test_idle_server_retires_expired_calendar_fingerprints_only(self):
+        from unittest.mock import patch
+
+        from imperium.broker import CALENDAR_RETAINED_REVIEW_KEY, database
+        from imperium.google_calendar import CalendarRetentionStore
+
+        broker = self.server.broker
+        clock = [100]
+        broker.clock = lambda: clock[0]
+        store = CalendarRetentionStore(broker)
+        window = ('2030-03-10T06:00:00Z', '2030-03-11T05:00:00Z')
+        earlier = store.retain('calendar', 'a' * 64, window, {b'a' * 32: b'b' * 32}, lambda: True)
+        clock[0] += 30
+        later = store.retain('workspace', 'c' * 64, window, {}, lambda: True)
+        clock[0] = earlier['expires']
+
+        def records():
+            with database(broker.task_path) as db:
+                row = db.execute('SELECT value FROM meta WHERE key=?', (CALENDAR_RETAINED_REVIEW_KEY,)).fetchone()
+            return json.loads(row[0]) if row else {}
+
+        self.assertEqual(records(), {'calendar': earlier, 'workspace': later})
+        backup = Path(self.tmp.name) / "calendar-fixture-backup.sqlite3"
+        with database(broker.task_path) as source, contextlib.closing(sqlite3.connect(backup)) as destination:
+            source.backup(destination)
+        original_backup = backup.read_bytes()
+        observed = threading.Event()
+        service = self.server.service_actions
+
+        def tick():
+            service()
+            observed.set()
+
+        self.server._calendar_retention_check_due = 0
+        with patch.object(self.server, 'service_actions', tick):
+            self.assertTrue(observed.wait(3))
+        self.assertEqual(records(), {'workspace': later})
+        self.assertEqual(backup.read_bytes(), original_backup)
+
+    def test_calendar_cleanup_retries_after_contention_and_preserves_quarantine(self):
+        from unittest.mock import patch
+
+        from imperium.broker import CALENDAR_RETAINED_REVIEW_KEY, database
+        from imperium.google_calendar import CalendarRetentionStore
+
+        broker = self.server.broker
+        broker.clock = lambda: 100
+        window = ('2030-03-10T06:00:00Z', '2030-03-11T05:00:00Z')
+        entry = CalendarRetentionStore(broker).retain('calendar', 'a' * 64, window, {}, lambda: True)
+        broker.clock = lambda: entry['expires']
+
+        def stored():
+            with database(broker.task_path) as db:
+                row = db.execute("SELECT value FROM meta WHERE key=?", (CALENDAR_RETAINED_REVIEW_KEY,)).fetchone()
+                return json.loads(row[0]) if row else None
+
+        service = self.server.service_actions
+        with patch.object(self.server, 'service_actions', lambda: None):
+            with broker.ownership():
+                self.server._calendar_retention_check_due = 0
+                service()
+            self.assertGreater(self.server._calendar_retention_check_due, time.monotonic())
+            self.assertEqual(stored(), {'calendar': entry})
+            broker.quarantine_restore()
+            self.server._calendar_retention_check_due = 0
+            service()
+            self.assertEqual(stored(), {'calendar': entry})
+            with database(broker.task_path) as db:
+                db.execute("UPDATE meta SET value='0' WHERE key='recovery_required'")
+            self.server._calendar_retention_check_due = 0
+            service()
+            self.assertIsNone(stored())
+
     def effects(self):
         return Broker(self.tmp.name).effects()
 

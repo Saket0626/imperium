@@ -293,6 +293,9 @@ COMMANDS = {
 }
 
 
+CALENDAR_RETENTION_CHECK_INTERVAL = 60
+
+
 class ImperiumServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -308,6 +311,7 @@ class ImperiumServer(ThreadingHTTPServer):
             raise ValueError('browser selection configuration')
         configured_runtime=LocalRuntime(inference_assets,inference_manifest) if inference_assets is not None or inference_manifest is not None else LocalRuntime()
         self.broker = Broker(state, prune_calendar_retention=True)
+        self._calendar_retention_check_due = time.monotonic() + CALENDAR_RETENTION_CHECK_INTERVAL
         self.browser_selections = (browser_selection_factory(self.broker) if browser_selection_factory is not None else
             BrowserSelectionInbox(self.broker, browser_selection_origin, browser_selection_grant)
             if browser_selection_origin is not None else None)
@@ -392,6 +396,17 @@ class ImperiumServer(ThreadingHTTPServer):
         navigation = ExtensionNavigation(service.bridge)
         self.navigation.close()
         self.native_service, self.navigation = service, navigation
+
+    def service_actions(self):
+        now = time.monotonic()
+        if now >= self._calendar_retention_check_due:
+            self._calendar_retention_check_due = now + CALENDAR_RETENTION_CHECK_INTERVAL
+            try:
+                self.broker.prune_expired_calendar_reviews()
+            except (Busy, OSError, sqlite3.Error):
+                # A busy or unavailable local store can be checked again later.
+                pass
+        super().service_actions()
 
     def server_close(self):
         self.review_conversation.cancel(close=True)

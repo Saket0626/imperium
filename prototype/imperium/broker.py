@@ -199,8 +199,8 @@ def digest(value):
 
 
 @contextmanager
-def database(path):
-    db = sqlite3.connect(path, timeout=1)
+def database(path, *, timeout=1):
+    db = sqlite3.connect(path, timeout=timeout)
     try:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
@@ -307,6 +307,10 @@ class Broker:
             return
         if records != current:
             self._write_calendar_retention_records(db, current)
+
+    def prune_expired_calendar_reviews(self):
+        with self.ownership(), database(self.task_path, timeout=0) as db:
+            self._prune_expired_calendar_reviews(db)
 
     def chat_appearance(self):
         with database(self.task_path) as db:

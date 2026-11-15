@@ -2032,6 +2032,7 @@ function retireWorkspacePreviewResume(purpose = null) {
 }
 
 function showAccountSetup() {
+  retireSavedCalendarReviews();
   pendingWorkspacePreviewReturn = null;
   retireWorkspacePreviewResume();
   retireWorkspacePreviewReview();
@@ -2632,6 +2633,7 @@ function clearSetupConnectorFeedback() {
 }
 
 function closeAccountSetup() {
+  retireSavedCalendarReviews();
   pendingWorkspacePreviewReturn = null;
   clearCombinedBriefing();
   accountSetupGeneration++;
@@ -4408,6 +4410,36 @@ function calendarChangeIntent(text) {
 }
 
 const calendarChangeCardVersions = new Map();
+const savedCalendarReviewCards = new Map();
+
+function retireSavedCalendarReviews() {
+  for (const retire of savedCalendarReviewCards.values()) retire();
+}
+
+function offerSavedCalendarResume(entry, connector, expiresAt, current) {
+  const resume = document.createElement("button");
+  resume.type = "button";
+  resume.textContent = "Resume saved review";
+  let timer;
+  const retire = (expired = false) => {
+    clearTimeout(timer);
+    resume.disabled = true;
+    if (expired) resume.textContent = "Saved review expired";
+    else resume.remove();
+    if (savedCalendarReviewCards.get(connector) === retire) savedCalendarReviewCards.delete(connector);
+  };
+  const checkExpiry = () => {
+    if (savedCalendarReviewCards.get(connector) !== retire) return;
+    const delay = expiresAt - Date.now();
+    if (delay <= 0) retire(true);
+    else timer = setTimeout(checkExpiry, Math.min(delay, 0x7fffffff));
+  };
+  savedCalendarReviewCards.set(connector, retire);
+  localSourceAction(resume, () => reviewCalendarChanges({action:"restore-saved", connector}), () =>
+    current() && accountSetup.hidden && savedCalendarReviewCards.get(connector) === retire && Date.now() < expiresAt);
+  entry.append(resume);
+  checkExpiry();
+}
 
 function offerCalendarChangeControls(entry, phase, connector, current) {
   const compare = ["refresh", "Read this window again and compare"];
@@ -4471,6 +4503,7 @@ async function reviewCalendarChanges(intent) {
         addNote("The saved Calendar review deletion could not be confirmed.");
         return;
       }
+      savedCalendarReviewCards.get(connector)?.();
       addEntry("chat-assistant", "Saved Calendar review",
         packet.existed ? "The saved baseline was removed from active local state." : "There was no saved baseline in this profile.",
         workspace ? "Workspace Calendar" : "Standalone Calendar");
@@ -4491,24 +4524,15 @@ async function reviewCalendarChanges(intent) {
         return;
       }
       const source = workspace ? "Workspace" : "Standalone";
+      const expired = saved && Date.now() >= expiry.getTime();
+      savedCalendarReviewCards.get(connector)?.();
       const entry = addEntry("chat-assistant", "Saved Calendar review",
-        saved ? "Saved window " + new Date(packet.start).toISOString() + " to " +
-          new Date(packet.end).toISOString() + ". Available to resume until " + expiry.toLocaleString() + "." :
-          "No saved baseline is available for this account.",
+        expired ? "Saved review expired. Review Calendar again to create a new baseline." :
+          saved ? "Saved window " + new Date(packet.start).toISOString() + " to " +
+            new Date(packet.end).toISOString() + ". Available to resume until " + expiry.toLocaleString() + "." :
+            "No saved baseline is available for this account.",
         packet.account_label + " · " + source + " primary calendar · Saved status only");
-      if (saved) {
-        const resume = document.createElement("button");
-        resume.type = "button";
-        resume.textContent = "Resume saved review";
-        resume.addEventListener("click", () => {
-          if (!current() || Date.now() >= expiry.getTime()) {
-            resume.disabled = true;
-            return;
-          }
-          if (!chatBusy) return reviewCalendarChanges({action:"restore-saved", connector:workspace ? "workspace" : "standalone"});
-        });
-        entry.append(resume);
-      }
+      if (saved && !expired) offerSavedCalendarResume(entry, connector, expiry.getTime(), current);
       return;
     }
     const phase = packet?.status;
@@ -4540,6 +4564,9 @@ async function reviewCalendarChanges(intent) {
         "The saved Calendar review could not be resumed. Check its current status and approve the saved window again." :
         "The Calendar change review is unavailable. Check the connected account or start a new date review.");
       return;
+    }
+    if (phase === "retained" || (phase === "deleted-retained" && packet.existed)) {
+      savedCalendarReviewCards.get(connector)?.();
     }
     const message = {
       reviewed:phase === "reviewed" ? "Temporary baseline for " + packet.count + " occurrences." : "",
@@ -11542,6 +11569,7 @@ function attachTextReply(entry, inbound, ticket, nativeReply = null, {initialBod
 }
 
 async function clearChat() {
+  retireSavedCalendarReviews();
   retireWorkspacePreviewResume();
   retireWorkspacePreviewReview();
   clearTrackedGoals();

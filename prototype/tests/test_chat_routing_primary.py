@@ -4294,6 +4294,51 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual("Saved window" in row["text"], mode in ("typed","setup"))
                 self.assertEqual("No saved baseline is available" in row["text"], mode == "empty")
 
+    def test_saved_calendar_resume_retires_after_expiry_or_replacement(self):
+        rows = self.run_script(r"""
+ const out=[];
+ for (const mode of ["expired-status","expiry","new-status","delete","foreign","setup","clear"]) {
+   const calls=[];
+   const initial=1899360000000;
+   const expires=initial/1000+(mode==="expired-status"?-1:5);
+   const profile="calendar-change-review-v1", account_label="reader@example.test";
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if (q.calendar_action==="change-delete-saved")
+       return {profile,status:"deleted-retained",account_label:"This local profile",existed:true};
+     if (q.calendar_action==="change-retained-status")
+       return {profile,status:"retained-status",account_label,start:"2030-03-10T06:00:00Z",end:"2030-03-11T05:00:00Z",expires};
+     return {phase:"preview-canceled"};
+   }}}},"google-calendar google-workspace workspace-calendar-read");
+   await p.get("skip-account-setup").listeners.click();
+   p.run("Date.now=()=>"+initial);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   await say("Show saved Workspace Calendar review");
+   const first=walk(transcript).find(n=>n._text==="Resume saved review");
+   if (mode==="expiry") {
+     p.run("Date.now=()=>"+(initial+5000));
+     for (const fire of p.timers.splice(0)) fire();
+   }
+   if (mode==="new-status") await say("Show saved Workspace Calendar review");
+   if (mode==="delete") await say("Delete saved Workspace Calendar review");
+   if (mode==="foreign") await say("Show saved standalone Calendar review");
+   if (mode==="setup") await p.get("open-account-setup").listeners.click();
+   if (mode==="clear") await p.run("clearChat()");
+   const before=calls.length, disabled=first?.disabled===true;
+   await first?.listeners.click();
+   out.push({mode,has:Boolean(first),disabled,restores:calls.slice(before),text:transcript.textContent});
+ }
+ process.stdout.write(JSON.stringify(out));
+""")
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertEqual(row['has'], row['mode'] != 'expired-status')
+                self.assertEqual(row['disabled'], row['mode'] in ('expiry', 'new-status', 'delete', 'setup', 'clear'))
+                self.assertEqual(row['restores'], [{'calendar_action':'change-restore-saved',
+                    'calendar_change_workspace':True}] if row['mode'] == 'foreign' else [])
+                self.assertEqual('Saved review expired' in row['text'], row['mode'] in ('expiry','expired-status'))
+
     def test_resume_saved_calendar_carries_no_page_supplied_window(self):
         rows = self.run_script(r"""
  const out=[];

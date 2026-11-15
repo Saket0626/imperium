@@ -4729,7 +4729,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     else if (remove) alert.messageText = @"Delete the retained Calendar baseline for this date?";
     else alert.messageText = @"Clear this temporary Calendar review?";
     NSString *purpose = retain ?
-        @"Keep only event fingerprints in the app’s local state. No event text or credentials are stored. This action does not read Calendar. Any previous saved baseline for this account is replaced. Expired records are removed when the local runtime reopens or during a later retention operation." :
+        @"Keep only event fingerprints in the app’s local state. No event text or credentials are stored. This action does not read Calendar. Any previous saved baseline for this account is replaced. Expired records are removed from active local storage while VANCE runs or the next time it opens. Existing backups are separate." :
         restore ? @"Use the saved baseline for this account and exact window. Any later Calendar read needs separate approval." :
         remove ? @"Remove the saved baseline for this connector and date from this local profile, even if its account is disconnected. Existing backups are separate." :
         @"Reads require approval. Only event fingerprints are kept in this session for up to five minutes. The comparison shows counts.";
