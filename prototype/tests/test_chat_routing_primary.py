@@ -3049,6 +3049,40 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["allDay"], mode == "current" and row["action"] == "read-calendar")
                 self.assertEqual(row["canceled"], mode == "canceled")
 
+    def test_calendar_suggestion_preserves_submillisecond_busy_boundaries(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ const start="2030-03-10T12:00:00Z", hour="2030-03-10T13:00:00Z";
+ for(const [mode,busyEnd,end,wanted] of [
+   ["exact","2030-03-10T12:05:00Z",hour,"2030-03-10T12:05:00Z"],
+   ["fraction","2030-03-10T12:05:00.000001Z",hour,"2030-03-10T12:10:00Z"],
+   ["short","2030-03-10T12:05:00.000001Z","2030-03-10T12:35:00Z",null],
+ ]){
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return {profile:"calendar-primary-window-v1",calendar_zone:"UTC",usable_complete:true,start,end,
+       candidates:[{title:"Synthetic busy time",status:"confirmed",blocks_time:true,timing:{kind:"instant",start,end:busyEnd}}]};
+   }}}},"google-calendar");
+   p.run('Date.now=()=>Date.parse("2030-03-10T11:55:00Z")');
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value="Show my Google Calendar";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   walk(chat).find(n=>n._text==="Suggest a 30-minute window").listeners.click();
+   const expected=wanted ? p.run("calendarTimeLabel("+JSON.stringify(wanted)+",'UTC')") + " to" :
+     "No 30-minute window fits this snapshot.";
+   const result=walk(chat).find(n=>n._text==="Calendar planning suggestion").parent.textContent;
+   rows.push({mode,calls,matches:result.includes(expected)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual([row['mode'] for row in rows], ['exact', 'fraction', 'short'])
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertEqual(row['calls'], [dict(calendar_action='read')])
+                self.assertTrue(row['matches'])
+
     def test_workspace_calendar_plan_uses_reviewed_window_without_actions(self):
         rows = self.run_script(r"""
  const results=[];

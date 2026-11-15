@@ -3340,25 +3340,29 @@ function calendarTimeLabel(timestamp, zone) {
 }
 
 function suggestCalendarTime(result) {
-  const step = 5 * 60 * 1000;
-  const duration = 30 * 60 * 1000;
-  const lower = Date.parse(result.start);
-  const upper = Date.parse(result.end);
+  const step = 300000000n;
+  const duration = 1800000000n;
+  const lower = calendarInstantMicros(result.start);
+  const upper = calendarInstantMicros(result.end);
   const spans = result.candidates.filter(event => event.blocks_time).map(({timing}) => timing.kind === "all-day" ?
-    [Date.parse(timing.start_instant), Date.parse(timing.end_instant)] :
-    [Date.parse(timing.start), Date.parse(timing.end)]);
-  if (!Number.isFinite(lower) || !Number.isFinite(upper) ||
-      spans.some(([start, end]) => !Number.isFinite(start) || !Number.isFinite(end) || start >= end)) return null;
-  const round = value => Math.ceil(value / step) * step;
-  let cursor = round(Math.max(Date.now(), lower));
-  spans.sort((a, b) => a[0] - b[0]);
+    [calendarInstantMicros(timing.start_instant), calendarInstantMicros(timing.end_instant)] :
+    [calendarInstantMicros(timing.start), calendarInstantMicros(timing.end)]);
+  if (lower === null || upper === null || lower >= upper ||
+      spans.some(([start, end]) => start === null || end === null || start >= end)) return null;
+  const round = value => {
+    const remainder = value % step;
+    return remainder > 0n ? value - remainder + step : value - remainder;
+  };
+  const now = BigInt(Date.now()) * 1000n;
+  let cursor = round(now > lower ? now : lower);
+  spans.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
   for (const [start, end] of spans) {
     if (cursor + duration <= start) break;
     if (end > cursor) cursor = round(end);
   }
   if (cursor + duration > upper) return null;
-  return calendarTimeLabel(cursor, result.calendar_zone) + " to " +
-    calendarTimeLabel(cursor + duration, result.calendar_zone) + " (" + result.calendar_zone + ")";
+  return calendarTimeLabel(Number(cursor / 1000n), result.calendar_zone) + " to " +
+    calendarTimeLabel(Number((cursor + duration) / 1000n), result.calendar_zone) + " (" + result.calendar_zone + ")";
 }
 
 let activeGmailHeaderPreview = null;
