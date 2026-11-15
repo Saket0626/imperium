@@ -1299,7 +1299,7 @@ class ChatStartupTests(unittest.TestCase):
         driver=_DRIVER.split('(async()=>{')[0]+r"""
 (async()=>{
  const output={};
- for (const mode of ["current","typed","expired","retired","untrusted","empty-plan","no-snapshot","approve","decline","stale-review","reselect","wrong-echo","fraction","status-retires","stale-reply","out-of-horizon","typed-exclusion","typed-cancel","typed-unknown","typed-replaces-with-unknown","typed-no-review","typed-expired"]){
+ for (const mode of ["current","typed","expired","retired","untrusted","nested-effect","proposal-effect","empty-plan","no-snapshot","approve","nested-exclusion-effect","decline","stale-review","reselect","wrong-echo","fraction","status-retires","stale-reply","out-of-horizon","typed-exclusion","typed-cancel","typed-unknown","typed-replaces-with-unknown","typed-no-review","typed-expired"]){
   const requests=[],held=deferred();
   const event=(title,blocks_time,start,end)=>({title,blocks_time,status:"confirmed",timing:{kind:"instant",start,end}});
   const snapshot={profile:"calendar-primary-window-v1",calendar_zone:"UTC",account_label:"fixture@example.test",
@@ -1311,7 +1311,8 @@ class ChatStartupTests(unittest.TestCase):
     {start:"2030-01-01T00:00:00Z",end:"2030-01-02T00:00:00Z"};
   const plan={status:"answered",tool:"day.reviewed",authority:"read-only-tools",
     history_scope:"explicit host plan; no model or history mutation",effects:mode==="untrusted"?["write"]:[],
-    data:mode==="empty-plan"?{coverage:"no reviewed rows selected",effects:[]}:{planning_window:horizon,proposal:{authority:"proposal-only",
+    data:mode==="empty-plan"?{coverage:"no reviewed rows selected",effects:[]}:{planning_window:horizon,effects:mode==="nested-effect"?["synthetic effect"]:[],proposal:{authority:"proposal-only",
+      effects:mode==="proposal-effect"?["synthetic effect"]:[],
       blocks:[{id:"only-reviewed",title:"REVIEWED_WORK",kind:"work",start:"2030-01-01T13:30:00Z",end:"2030-01-01T13:45:00Z"}]}}};
   const p=await boot({messageHandlers:{canvasAssignment:{postMessage:async request=>{requests.push(request);return snapshot;}}}},
     "google-calendar");
@@ -1334,10 +1335,11 @@ class ChatStartupTests(unittest.TestCase):
   const option=find("Review exclusion:");
   const window={start:"2030-01-01T13:00:00Z",end:"2030-01-01T14:00:00Z"};
   const response={...plan,reply:"EXCLUDED_WORK",data:{work_exclusion:window,planning_window:horizon,
-    proposal:{authority:"proposal-only",work_exclusion:mode==="wrong-echo"?{...window,end:"2030-01-01T14:01:00Z"}:window,blocks:[]}}};
+    effects:mode==="nested-exclusion-effect"?["synthetic effect"]:[],
+    proposal:{authority:"proposal-only",effects:[],work_exclusion:mode==="wrong-echo"?{...window,end:"2030-01-01T14:01:00Z"}:window,blocks:[]}}};
   const exclusionReply=deferred();
   p.handlers["reviewed-day-exclusion"]=()=>mode==="stale-reply"?exclusionReply.promise:response;
-  if(["approve","decline","stale-review","reselect","wrong-echo","status-retires","stale-reply"].includes(mode)){
+  if(["approve","nested-exclusion-effect","decline","stale-review","reselect","wrong-echo","status-retires","stale-reply"].includes(mode)){
     await option.listeners.click();
     const apply=find("Apply to one proposal");
     if(mode==="decline")await find("Cancel exclusion").listeners.click();
@@ -1376,7 +1378,7 @@ class ChatStartupTests(unittest.TestCase):
                 self.assertEqual(value['before'],0)
                 self.assertEqual(value['planCalls'],[] if mode in ('expired','no-snapshot') else [dict(cmd='reviewed-calendar-comparison')])
                 self.assertEqual(value['exclusions'],[dict(cmd='reviewed-day-exclusion',start='2030-01-01T13:00:00Z',
-                    end='2030-01-01T14:00:00Z',human_confirmed=True)] if mode in ('approve','wrong-echo','stale-reply','typed-exclusion') else [])
+                    end='2030-01-01T14:00:00Z',human_confirmed=True)] if mode in ('approve','nested-exclusion-effect','wrong-echo','stale-reply','typed-exclusion') else [])
                 self.assertEqual('EXCLUDED_WORK' in value['text'],mode in ('approve','typed-exclusion'))
                 if mode in ('typed-cancel','typed-unknown','typed-replaces-with-unknown','typed-no-review'):
                     self.assertIn('Review a current Calendar overlap',value['text'])
@@ -1384,7 +1386,7 @@ class ChatStartupTests(unittest.TestCase):
                     self.assertIn('Read Google Calendar again before applying',value['text'])
                 if mode in ('fraction','out-of-horizon'):
                     self.assertFalse(value['option'])
-                if mode.startswith('typed-') or mode in ('current','typed','approve','decline','stale-review','reselect','wrong-echo','fraction','status-retires','stale-reply','out-of-horizon'):
+                if mode.startswith('typed-') or mode in ('current','typed','approve','nested-exclusion-effect','decline','stale-review','reselect','wrong-echo','fraction','status-retires','stale-reply','out-of-horizon'):
                     self.assertIn('Calendar: BLOCKING',value['result'])
                     self.assertIn('Proposed work: REVIEWED_WORK',value['result'])
                     self.assertIn('Calendar coverage is partial',value['result'])

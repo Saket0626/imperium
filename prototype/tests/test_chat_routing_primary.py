@@ -2863,13 +2863,16 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_workspace_calendar_preview_requires_bounded_event_projection(self):
         rows = self.run_script(r"""
  const rows=[], account="reader@example.test";
- for (const mode of ["instant","all-day","outer-extra","timing-extra","reversed","invalid-day","wrong-midnight","control-title","oversized-title"]){
+ for (const mode of ["instant","all-day","outer-extra","timing-extra","reversed","invalid-day","wrong-midnight","invalid-instant","overflow-clock","unknown-offset","control-title","oversized-title"]){
    const requests=[];
    const base={title:"Synthetic appointment",status:"tentative",
      timing:{kind:"instant",start:"2030-03-10T12:00:00Z",end:"2030-03-10T13:00:00Z"}};
    if(["all-day","reversed","invalid-day","wrong-midnight"].includes(mode))base.timing={kind:"all-day",
      start:mode==="invalid-day"?"2030-02-30":"2030-03-10",end_exclusive:mode==="reversed"?"2030-03-09":"2030-03-11",
      zone:"America/Chicago",start_instant:"2030-03-10T06:00:00Z",end_instant:mode==="wrong-midnight"?"2030-03-11T07:00:00Z":"2030-03-11T05:00:00Z"};
+   if(mode==="invalid-instant")base.timing.start="2030-02-30T12:00:00Z";
+   if(mode==="overflow-clock")base.timing.start="2030-03-09T24:00:00Z";
+   if(mode==="unknown-offset")base.timing.start="2030-03-10T12:00:00-00:00";
    if(mode==="outer-extra")base.description="Unapproved synthetic description";
    if(mode==="timing-extra")base.timing.source_field="Unapproved synthetic timing";
    if(mode==="control-title")base.title="Synthetic\n appointment";
@@ -2893,7 +2896,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 9)
+        self.assertEqual(len(rows), 12)
         expected = [dict(workspace_action='status'), dict(workspace_action='read-calendar',
             workspace_account='reader@example.test', workspace_generation=3)]
         for row in rows:
@@ -3082,6 +3085,39 @@ class RoutingBoundaryTests(unittest.TestCase):
             with self.subTest(mode=row['mode']):
                 self.assertEqual(row['calls'], [dict(calendar_action='read')])
                 self.assertTrue(row['matches'])
+
+    def test_calendar_receipt_offers_only_exact_busy_intervals_inside_read_window(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ const minute="2030-03-10T12:05:00Z", end="2030-03-10T12:35:00Z";
+ for(const [mode,start,blocks,status,receipt] of [
+   ["exact",minute,true,"confirmed","a".repeat(32)],
+   ["fraction","2030-03-10T12:05:00.000001Z",true,"confirmed","a".repeat(32)],
+   ["tentative",minute,true,"tentative","a".repeat(32)],
+   ["transparent",minute,false,"confirmed","a".repeat(32)],
+   ["missing",minute,true,"confirmed",null],
+ ]){
+   const requests=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     requests.push(q);
+     return {profile:"calendar-primary-window-v1",calendar_zone:"UTC",usable_complete:true,start,end,
+       calendar_receipt:receipt,candidates:[{title:"Synthetic busy time",status,blocks_time:blocks,
+         timing:{kind:"instant",start:minute,end}}]};
+   }}}},"google-calendar");
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value="Show my Google Calendar";
+   await p.run("sendChat({preventDefault(){}})");
+   const windows=p.run("activeCalendarComparison.reviewedWindows()");
+   rows.push({mode,requests,windows});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 5)
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertEqual(row['requests'], [dict(calendar_action='read')])
+                expected = [dict(start='2030-03-10T12:05:00Z',end='2030-03-10T12:35:00Z')] if row['mode'] == 'exact' else []
+                self.assertEqual(row['windows'], expected)
 
     def test_workspace_calendar_plan_uses_reviewed_window_without_actions(self):
         rows = self.run_script(r"""

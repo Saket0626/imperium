@@ -3628,8 +3628,10 @@ function reviewedPlanHorizon(plan) {
 function calendarInstantMicros(value) {
   const parts = typeof value === "string" &&
     /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
-  if (!parts) return null;
-  const seconds = Date.parse(parts[1] + parts[3]);
+  if (!parts || parts[3] === "-00:00" || parts[1].startsWith("0000")) return null;
+  const civil = Date.parse(parts[1] + "Z");
+  if (!Number.isSafeInteger(civil) || new Date(civil).toISOString().slice(0, 19) !== parts[1]) return null;
+  const seconds = parts[3] === "Z" ? civil : Date.parse(parts[1] + parts[3]);
   // Retain sub-millisecond precision at half-open overlap boundaries.
   return Number.isSafeInteger(seconds) ?
     BigInt(seconds) * 1000n + BigInt((parts[2] || "").padEnd(6,"0")) : null;
@@ -3653,10 +3655,16 @@ function calendarDayPlanRequest(snapshot, rollingCommand) {
     {cmd:rollingCommand};
 }
 
+function calendarPlanEffectFree(plan) {
+  return Array.isArray(plan.effects) && !plan.effects.length &&
+    [plan.data, plan.data?.proposal].every(value => !value || !Object.hasOwn(value, "effects") ||
+      (Array.isArray(value.effects) && !value.effects.length));
+}
+
 function compareCalendarPlan(snapshot, plan, {readOnly = false} = {}) {
   if (plan?.status !== "answered" || plan.tool !== "day.reviewed" || plan.authority !== "read-only-tools" ||
       plan.history_scope !== "explicit host plan; no model or history mutation" ||
-      !Array.isArray(plan.effects) || plan.effects.length) return null;
+      !calendarPlanEffectFree(plan)) return null;
   const dateScope = snapshot.requested_day ? matchedCalendarDate(snapshot,plan) : null;
   if (snapshot.requested_day && !dateScope) return null;
   if (plan.data?.coverage === "no reviewed rows selected" && !plan.data.proposal)
@@ -3725,7 +3733,7 @@ function matchesReviewedExclusion(plan, window) {
   if (plan?.status !== "answered" || plan.tool !== "day.reviewed" ||
       plan.authority !== "read-only-tools" ||
       plan.history_scope !== "explicit host plan; no model or history mutation" ||
-      !Array.isArray(plan.effects) || plan.effects.length || typeof plan.reply !== "string") return false;
+      !calendarPlanEffectFree(plan) || typeof plan.reply !== "string") return false;
   const matches = value => localPlanKeys(value,["start","end"]) &&
     value.start === window.start && value.end === window.end;
   const proposal = plan.data?.proposal, horizon = reviewedPlanHorizon(plan);
@@ -4121,15 +4129,15 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
     const age = Date.now() - observed;
     if (!availableForAssignment || !current() || age >= 120000 ||
         result.usable_complete !== true || !/^[a-f0-9]{32}$/.test(result.calendar_receipt || "")) return [];
+    const lower = calendarInstantMicros(result.start), upper = calendarInstantMicros(result.end);
+    if (lower === null || upper === null || lower >= upper) return [];
     const windows = new Map();
     for (const row of result.candidates) {
       if (row.status !== "confirmed" || row.blocks_time !== true || row.timing?.kind !== "instant") continue;
-      const wholeMinute = value => typeof value === "string" &&
-        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.0{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value);
-      if (!wholeMinute(row.timing.start) || !wholeMinute(row.timing.end)) continue;
-      const start = Date.parse(row.timing.start), end = Date.parse(row.timing.end);
-      if (!(Date.parse(result.start) <= start && start < end && end <= Date.parse(result.end))) continue;
-      const stamp = t => new Date(t).toISOString().replace(".000Z","Z");
+      const start = calendarInstantMicros(row.timing.start), end = calendarInstantMicros(row.timing.end);
+      if (start === null || end === null || start % 60000000n !== 0n || end % 60000000n !== 0n ||
+          !(lower <= start && start < end && end <= upper)) continue;
+      const stamp = t => new Date(Number(t / 1000n)).toISOString().replace(".000Z","Z");
       const interval = {start:stamp(start),end:stamp(end)};
       windows.set(interval.start+"/"+interval.end,interval);
     }
