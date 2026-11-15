@@ -15203,7 +15203,8 @@ function renderSelectedTextAnswer(payload, selected) {
         !Number.isSafeInteger(c.start) || c.start<0 || !Number.isSafeInteger(c.end) || c.end>5000 || c.end-c.start!==new TextEncoder().encode(payload.quote).length ||
         !Number.isSafeInteger(c.grant_generation) || c.grant_generation<1 || typeof c.store_epoch!=="string" || !c.store_epoch) throw new Error("citation");
     // Plain text only. A verified quote does not verify the model's reasoning.
-    const item=addEntry("chat-model","VANCE",payload.answer+"\n\nSource quote from "+selected.filename+":\n"+payload.quote,
+    const item=addEntry("chat-model","VANCE","Source quote from "+selected.filename+":\n"+payload.quote+
+      "\n\nModel interpretation:\n"+payload.answer,
       "Model interpretation · Not independently verified · Nothing scheduled or sent");
     appendEvidence(item,payload,"Source citation & interpretation limits");
   } catch {

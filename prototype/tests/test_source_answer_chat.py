@@ -39,6 +39,8 @@ class SourceAnswerChatTests(unittest.TestCase):
         self.assertEqual(r.returncode,0,r.stderr);self.assertTrue(r.stdout)
         v=json.loads(r.stdout)
         self.assertIn('The café closes Friday',v['good']);self.assertIn('Not independently verified',v['good'])
+        self.assertLess(v['good'].index('café Friday'),v['good'].index('The café closes Friday'))
+        self.assertIn('Model interpretation:',v['good'])
         self.assertIn('café Friday',v['good']);self.assertIn('Nothing scheduled or sent',v['good'])
         self.assertEqual(v['commands'],['model-status','attachment-answer'])
         for text in v['bad']:
