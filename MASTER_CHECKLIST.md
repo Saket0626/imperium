@@ -1061,7 +1061,7 @@ Synthetic OAuth verification covers refusal of callbacks containing both a code 
 - [ ] Awaiting replies view.
 - [ ] Current projects view.
 - [ ] Goal progress view.
-- [ ] Scheduling conflicts view.
+- [~] Scheduling conflicts view.
 - [ ] Automation status view.
 - [ ] Permission expiration view.
 - [ ] Prioritized task list.
@@ -2034,3 +2034,5 @@ The local browser/contact draft disables initial Gmail submission after Account 
 2026-11-15 16:14 UTC. Opt-in overlap alert c5dfee28 passed the full 2886 tests per runtime with zero failures, errors or skips (517.827s Python 3.9.6, 491.484s Python 3.14.7). Exact 504 stable inputs 70c93d4637b96a7004564cf37ce9a72432c6441b7434c221b54ff88a85c66dff. Both handles 72493 and 93808 terminal. Exact loopback probes passed on both runtimes. Independent date, dismissal, professor date review and paging checks were staged without changing the adopted inputs. Manual conflicts are next. No signed or live acceptance.
 
 2026-11-15 16:15 UTC. Adopted exact manual reviewed conflicts 9fe860f6. Guarded focus passed 373 tests per runtime with zero failures, errors or skips, 37.313 and 37.288 seconds. Inventory 504 stable inputs b4cb3c827b5f599cf3371d15d700df3ed6fb462950da8b2ddc867e0973ff0be4. Both runtimes passed owned local result and exact one-row inspection, Setup and Clear lifecycle, and refusal of an effect-bearing synthetic result. The full pair 80884 and 35311 runs against unchanged inputs. No signed or live acceptance.
+
+2026-11-15 16:23 UTC. Exact manual fixed-conflict view 9fe860f6 passed all 2886 tests per runtime, zero failures, errors or skips. Python 3.9.6 elapsed 518.056s and Python 3.14.7 elapsed 490.441s. Both guards terminal on 504 stable inputs b4cb3c827b5f599cf3371d15d700df3ed6fb462950da8b2ddc867e0973ff0be4. Scheduling conflicts view is now partial based on normal-chat access and exact local reviewed-item inspection. Totals 3 verified, 164 partial and 823 open of 990. Signed application and live source acceptance remain open. Named-date local review is next.
