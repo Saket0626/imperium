@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 from .planning_time import _zone, parse_date, resolve_local
 
 
-from .gmail_authorization import (EMAIL_SCOPE, _GoogleDesktopAuthorization, _GoogleHttpUnauthorized,
+from .gmail_authorization import (EMAIL_SCOPE, GoogleWorkspaceAuthorization, _GoogleDesktopAuthorization, _GoogleHttpUnauthorized,
                                   _GoogleLoopback, _json_request)
 
 
@@ -210,7 +210,11 @@ class CalendarChangeReview:
     """
 
     def __init__(self, authorization, *, clock=time.monotonic):
-        if not isinstance(authorization, GoogleCalendarAuthorization):
+        if isinstance(authorization, GoogleCalendarAuthorization):
+            self._workspace = False
+        elif isinstance(authorization, GoogleWorkspaceAuthorization) and 'calendar-read' in authorization.requested_purposes:
+            self._workspace = True
+        else:
             raise TypeError('calendar authorization required')
         self._authorization = authorization
         self._clock = clock
@@ -252,10 +256,13 @@ class CalendarChangeReview:
                 if self._operation is not None:
                     self._operation.set()
 
+    def connected(self, status):
+        return status['phase'] == 'connected' and (not self._workspace or 'calendar-read' in status['granted_purposes'])
+
     def _baseline_current(self, status):
         if self._baseline is None:
             return False
-        if (self._clock() >= self._baseline.expires or status['phase'] != 'connected' or
+        if (self._clock() >= self._baseline.expires or not self.connected(status) or
                 (status['generation'], status['subject']) != (self._baseline.generation, self._baseline.subject)):
             self._drop_baseline()
             return False
@@ -276,7 +283,7 @@ class CalendarChangeReview:
             if window is None and not self._baseline_current(status):
                 raise GoogleCalendarFault('calendar-change-review-unavailable')
             previous = self._baseline if window is None else None
-            if (status['phase'] != 'connected' or (expected_generation is not None and
+            if (not self.connected(status) or (expected_generation is not None and
                     status['generation'] != expected_generation)):
                 raise GoogleCalendarFault('calendar-change-review-unavailable')
             if previous is None:
@@ -294,8 +301,8 @@ class CalendarChangeReview:
                         (first, last) == window)
 
         try:
-            result = self._authorization.read_primary(*window, generation=generation, subject=subject,
-                                                       admitted=admitted)
+            result = _read_primary(self._authorization, *window, generation=generation, subject=subject,
+                                   admitted=admitted)
             with self._lock:
                 if (operation.is_set() or self._clock() >= expires or
                         self._authorization.status() != status):

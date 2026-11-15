@@ -3795,10 +3795,10 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertTrue(all(command == "model-status" for command in row["other"]))
                 self.assertFalse(row["busy"])
 
-    def test_standalone_calendar_change_commands_require_explicit_native_review(self):
+    def test_calendar_change_commands_require_explicit_native_review(self):
         rows = self.run_script(r"""
  const output=[];
- for(const mode of ["exact","extra","late","wrong-day","workspace-only","canceled","incomplete"]){
+ for(const mode of ["exact","extra","late","wrong-day","workspace-only","workspace-inbox-only","both","explicit-workspace","explicit-unavailable","canceled","incomplete"]){
    const calls=[], entered=deferred(), release=deferred();
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage:async q=>{
      calls.push(q);
@@ -3812,32 +3812,39 @@ class RoutingBoundaryTests(unittest.TestCase):
        ...(status==="reviewed"&&mode!=="incomplete"?{count:2}:{}),
        ...(status==="compared"?{added:1,removed:1,changed:0}:{}),
        ...(mode==="extra"?{events:[{title:"Unapproved provider text"}]}:{})};
-   }}}},mode==="workspace-only"?"google-workspace workspace-calendar-read":"google-calendar");
+   }}}},mode==="workspace-only"?"google-workspace workspace-calendar-read":
+     mode==="workspace-inbox-only"?"google-workspace workspace-gmail-inbox":
+     ["both","explicit-workspace"].includes(mode)?"google-calendar google-workspace workspace-calendar-read":"google-calendar");
    await p.get("skip-account-setup").listeners.click();
    const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
-   const pending=say("Review Calendar changes on 2030-03-10");
+   const named=mode.startsWith("explicit-")?"Workspace ":"";
+   const pending=say("Review "+named+"Calendar changes on 2030-03-10");
    if(mode==="late"){await entered.promise;await p.get("open-account-setup").listeners.click();release.resolve();}
    await pending;
-   if(mode==="exact")for(const action of ["compare","pause","resume","clear"])
-     await say(action+" the Calendar change review");
+   if(["exact","workspace-only","both","explicit-workspace"].includes(mode))for(const action of ["compare","pause","resume","clear"])
+     await say(action+" the "+named+"Calendar change review");
    output.push({mode,calls,local:p.calls.map(q=>q.cmd),
      busy:p.run("chatBusy"),text:p.get("chat-transcript").textContent});
  }
  process.stdout.write(JSON.stringify(output));
 """)
-        self.assertEqual(len(rows), 7)
+        self.assertEqual(len(rows), 11)
         for row in rows:
             with self.subTest(mode=row["mode"]):
                 mode = row["mode"]
                 expected = [{"calendar_action":"change-begin", "day":"2030-03-10"}]
-                if mode == "exact":
+                exact = mode in ("exact", "workspace-only", "both", "explicit-workspace")
+                if exact:
                     expected.extend({"calendar_action":"change-"+op} for op in ("refresh","pause","resume","clear"))
-                self.assertEqual(row["calls"], [] if mode == "workspace-only" else expected)
+                if mode in ("workspace-only", "explicit-workspace"):
+                    for call in expected:
+                        call["calendar_change_workspace"] = True
+                self.assertEqual(row["calls"], [] if mode in ("workspace-inbox-only", "explicit-unavailable") else expected)
                 self.assertEqual(row["local"], ["model-status"])
                 self.assertFalse(row["busy"])
                 self.assertNotIn("Unapproved provider text", row["text"])
-                self.assertEqual("Temporary baseline for 2" in row["text"], mode == "exact")
-                self.assertEqual("1 added, 1 removed, 0 changed" in row["text"], mode == "exact")
+                self.assertEqual("Temporary baseline for 2" in row["text"], exact)
+                self.assertEqual("1 added, 1 removed, 0 changed" in row["text"], exact)
                 self.assertEqual("No changes were inferred" in row["text"], mode == "incomplete")
                 self.assertEqual("review canceled" in row["text"], mode == "canceled")
 

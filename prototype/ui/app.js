@@ -4296,17 +4296,20 @@ function calendarComparisonFromChat() {
 
 function calendarChangeIntent(text) {
   const command = text.trim().replace(/[.!?]$/, "").toLowerCase();
-  const begin = /^review calendar changes on (\d{4}-\d{2}-\d{2}|today|tomorrow)$/.exec(command);
-  if (begin) return {action:"begin", date:begin[1]};
-  const control = /^(compare|pause|resume|clear) (?:(?:my|the) )?calendar change review$/.exec(command);
-  if (control) return {action:control[1] === "compare" ? "refresh" : control[1]};
+  const begin = /^review (?:(workspace|standalone) )?calendar changes on (\d{4}-\d{2}-\d{2}|today|tomorrow)$/.exec(command);
+  if (begin) return {action:"begin", connector:begin[1], date:begin[2]};
+  const control = /^(compare|pause|resume|clear) (?:(?:my|the) )?(?:(workspace|standalone) )?calendar change review$/.exec(command);
+  if (control) return {action:control[1] === "compare" ? "refresh" : control[1], connector:control[2]};
   return null;
 }
 
 async function reviewCalendarChanges(intent) {
   const bridge = canvasAssignmentBridge();
-  if (!bridge || !canSetUpGoogleCalendar) {
-    addNote("The temporary Calendar change review requires a configured standalone Google Calendar connection.");
+  const workspaceAvailable = canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read");
+  const workspace = intent.connector ? intent.connector === "workspace" : !canSetUpGoogleCalendar && workspaceAvailable;
+  if (!bridge || (workspace ? !workspaceAvailable : !canSetUpGoogleCalendar)) {
+    addNote(workspace ? "Workspace Calendar change review is unavailable in this build." :
+      "The temporary Calendar change review requires a configured Google Calendar connection.");
     return;
   }
   const action = intent.action;
@@ -4320,7 +4323,8 @@ async function reviewCalendarChanges(intent) {
   chatBusy = true;
   updateCompanionControls();
   try {
-    const packet = await bridge.postMessage({calendar_action:"change-" + action, ...(day ? {day} : {})});
+    const packet = await bridge.postMessage({calendar_action:"change-" + action,
+      ...(day ? {day} : {}), ...(workspace ? {calendar_change_workspace:true} : {})});
     if (!current()) return;
     if (packet?.phase === "preview-canceled") { addNote("Calendar change review canceled."); return; }
     if (packet?.phase === "invalid-day") { addNote("Choose a Calendar date from today through the next six days."); return; }
@@ -4333,14 +4337,14 @@ async function reviewCalendarChanges(intent) {
         packet.profile !== "calendar-change-review-v1" ||
         !validReviewedDateChoice(packet.requested_day, packet.day_zone) ||
         (day && day !== packet.requested_day) ||
-        typeof packet.account_label !== "string" || !packet.account_label.trim() ||
+        !validWorkspaceAccount(packet.account_label) ||
         counts.some(key => !Number.isInteger(packet[key]) || packet[key] < 0 || packet[key] > 50) ||
         (phase === "compared" && Math.max(packet.added, packet.removed) + packet.changed > 50)) {
       addNote("The Calendar change review is unavailable. Check the connected account or start a new date review.");
       return;
     }
     const message = {
-      reviewed:phase === "reviewed" ? "Temporary baseline for " + packet.count + " occurrences. Ask to compare the Calendar change review to read the same date again." : "",
+      reviewed:phase === "reviewed" ? "Temporary baseline for " + packet.count + " occurrences. Ask to compare the " + (workspace ? "Workspace" : "standalone") + " Calendar change review to read the same date again." : "",
       compared:phase === "compared" ? packet.added + " added, " + packet.removed + " removed, " + packet.changed + " changed." : "",
       incomplete:"This read had incomplete coverage. No changes were inferred.",
       paused:"The Calendar change review is paused.",
@@ -4348,7 +4352,7 @@ async function reviewCalendarChanges(intent) {
       cleared:"The temporary Calendar baseline was cleared.",
     };
     addEntry("chat-assistant", "Calendar change review", message[phase],
-      packet.account_label + " · Primary calendar · " + packet.requested_day + " in " + packet.day_zone);
+      packet.account_label + (workspace ? " · Workspace primary calendar · " : " · Standalone primary calendar · ") + packet.requested_day + " in " + packet.day_zone);
   } catch {
     if (current()) addNote("The Calendar change review is unavailable.");
   } finally {

@@ -1354,6 +1354,53 @@ class GoogleCalendarTests(unittest.TestCase):
             self.channel.request('calendar-change-refresh', **args)
         self.assertEqual(len(self.calls), 2)
 
+    def test_workspace_calendar_change_requires_calendar_grant_and_separate_baseline(self):
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES
+        from imperium.gmail_inbox import METADATA_SCOPE
+
+        self.channel.close()
+        self.server.close()
+        workspace = GoogleWorkspaceAuthorization(CLIENT, purposes=('gmail-inbox','calendar-read'),
+                                                 connect=self.connect)
+        left, right = socket.socketpair()
+        self.server = CanvasAuthControlService(left, 'b'*32, None, calendar_client_id=CLIENT,
+                    _calendar_factory=lambda _client: self.auth, workspace_authorization=workspace)
+        self.channel = CanvasAuthControlClient(right, 'b'*32, None, gmail_only=True)
+        self.addCleanup(self.server.close)
+        self.addCleanup(self.channel.close)
+        generation = self.consent()
+        del self.payload['nextPageToken']
+
+        def sign_in(scopes):
+            self.google.token['scope'] = ' '.join((*SCOPES[:2], *scopes))
+            status = self.channel.request('workspace-status')
+            begin = self.channel.request('workspace-begin', generation=status['generation'], human_confirmed=True)
+            query = parse_qs(urlsplit(begin['authorization_url']).query)
+            workspace.complete(query['redirect_uri'][0] + '?' + urlencode(
+                dict(state=query['state'][0],code='synthetic')),generation=begin['generation'])
+            return self.channel.request('workspace-status')
+
+        standalone = dict(generation=generation,human_confirmed=True)
+        self.channel.request('calendar-change-begin', start=START,end=END,**standalone)
+        inbox = sign_in((METADATA_SCOPE,))
+        self.assertEqual(inbox['granted_purposes'], ['gmail-inbox'])
+        denied = dict(generation=inbox['generation'],human_confirmed=True)
+        for op, fields in [('begin',dict(start=START,end=END)),('pause',{}),('refresh',{})]:
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('workspace-calendar-change-'+op,**denied,**fields)
+        self.assertEqual(len(self.calls),1)
+        self.channel.request('workspace-disconnect',**denied)
+        current = sign_in((OWNED_EVENT_SCOPE,))
+        approved = dict(generation=current['generation'],human_confirmed=True)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('workspace-calendar-change-refresh',**approved)
+        self.assertEqual(len(self.calls),1)
+        self.assertEqual(self.channel.request('workspace-calendar-change-begin',start=START,end=END,**approved)['count'],1)
+        self.channel.request('workspace-disconnect',**approved)
+        self.payload['items']=[]
+        self.assertEqual(self.channel.request('calendar-change-refresh',**standalone)['removed'],1)
+        self.assertEqual(len(self.calls),3)
+
     def test_busy_review_keeps_exact_eligible_intervals_and_checks_receipt(self):
         def event(id, start, end, **fields):
             return dict(id=id, start={'dateTime':start}, end={'dateTime':end}, **fields)
