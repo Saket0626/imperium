@@ -1347,18 +1347,26 @@ function validWorkspacePurposes(purposes) {
 }
 
 function validGmailHeaderRow(row) {
-  return row && typeof row.internal_date === "string" &&
-    [row.from_header, row.subject_header].every(value => {
-      if (value === null) return true;
-      if (typeof value !== "string") return false;
-      const bytes = utf8Size(value);
-      return bytes !== null && bytes <= 400 && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value);
-    });
+  return [row.from_header, row.subject_header].every(value => {
+    if (value === null) return true;
+    if (typeof value !== "string") return false;
+    const bytes = utf8Size(value);
+    return bytes !== null && bytes <= 400 && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value);
+  });
 }
 
 function validGmailHeaderRows(rows) {
-  return Array.isArray(rows) && rows.length <= 5 && rows.every(row =>
-    localPlanKeys(row, ["internal_date", "from_header", "subject_header"]) && validGmailHeaderRow(row));
+  if (!Array.isArray(rows) || rows.length > 5) return false;
+  let previous = null;
+  return rows.every(row => {
+    if (!localPlanKeys(row, ["internal_date", "from_header", "subject_header"]) ||
+        typeof row.internal_date !== "string" || !/(?:Z|\+00:00)$/.test(row.internal_date) ||
+        row.internal_date.trim() !== row.internal_date || !validGmailHeaderRow(row)) return false;
+    const received = calendarInstantMicros(row.internal_date);
+    if (received === null || (previous !== null && received > previous)) return false;
+    previous = received;
+    return true;
+  });
 }
 
 function renderWorkspaceInboxPreview(target, result, account) {

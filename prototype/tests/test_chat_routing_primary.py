@@ -6676,7 +6676,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  await p.get("skip-account-setup").listeners.click();
  response.resolve({profile:fromLabel ? "gmail-label-header-preview-v1" : "gmail-inbox-header-preview-v1",
    ...(fromLabel ? {label_name:"School"} : {}),account_label:"reader@example.test",
-   rows:[{internal_date:"2030-01-01",from_header:"Previous account sender",subject_header:"Previous account subject"}],
+   rows:[{internal_date:"2030-01-01T00:00:00Z",from_header:"Previous account sender",subject_header:"Previous account subject"}],
    usable_complete:true});
  await pending;
  rows.push(p.get("chat-transcript").textContent);
@@ -6699,7 +6699,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const pending=p.run("sendChat({preventDefault(){}})");
  await entered.promise;
  response.resolve({profile:"gmail-inbox-header-preview-v1",account_label:"reader@example.test",
-   rows:[{internal_date:"2030-01-01",from_header:"Previous account sender",subject_header:"Previous account subject"}],
+   rows:[{internal_date:"2030-01-01T00:00:00Z",from_header:"Previous account sender",subject_header:"Previous account subject"}],
    usable_complete:true});
  await pending;
  await p.get("open-account-setup").listeners.click();
@@ -6755,6 +6755,55 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertFalse(partial['connect'])
         self.assertIn('No headers were returned on this partial page.', partial['text'])
 
+
+    def test_gmail_previews_require_actual_utc_receipt_times_in_newest_first_order(self):
+        rows = self.run_script(r"""
+ const rows=[], account="reader@example.test";
+ for(const entry of ["chat","setup"])for(const mode of ["exact","tied","wrong-order","impossible","date-only","unknown-zone","suffix"]){
+   const first={internal_date:"2030-01-01T00:00:00.000002+00:00",from_header:"Fixture sender",subject_header:"First fixture subject"};
+   const second={internal_date:"2030-01-01T00:00:00.000001Z",from_header:null,subject_header:"Second fixture subject"};
+   if(mode==="tied")second.internal_date=first.internal_date;
+   if(mode==="impossible")first.internal_date="2030-02-30T00:00:00Z";
+   if(mode==="date-only")first.internal_date="2030-01-01";
+   if(mode==="unknown-zone")first.internal_date="2030-01-01T00:00:00-00:00";
+   if(mode==="suffix")first.internal_date+="\n";
+   const calls=[];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",generation:3,email:account,
+       requested_purposes:["gmail-inbox"],granted_purposes:["gmail-inbox"]};
+     return {profile:"gmail-inbox-header-preview-v1",account_label:account,usable_complete:true,
+       rows:mode==="wrong-order"?[second,first]:[first,second]};
+   }}}},entry==="setup"?"google-workspace workspace-gmail-inbox":"gmail-inbox");
+   const say=async t=>{p.get("chat-text").value=t;await p.run("sendChat({preventDefault(){}})");};
+   if(entry==="setup"){
+     await p.get("setup-workspace-status").listeners.click();
+     await p.get("setup-workspace-preview-inbox").listeners.click();
+   } else {
+     await p.get("skip-account-setup").listeners.click();
+     await say("Preview my Gmail inbox");
+     await say("Find in Gmail preview: fixture");
+   }
+   const text=entry==="setup"?p.get("setup-workspace-feedback").textContent:p.get("chat-transcript").textContent;
+   rows.push({entry,mode,calls,text,busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 14)
+        for row in rows:
+            with self.subTest(entry=row["entry"], mode=row["mode"]):
+                valid = row["mode"] in ("exact", "tied")
+                self.assertEqual("First fixture subject" in row["text"], valid)
+                self.assertEqual("Second fixture subject" in row["text"], valid)
+                if valid:
+                    self.assertLess(row["text"].index("First fixture subject"), row["text"].index("Second fixture subject"))
+                if row["entry"] == "setup":
+                    self.assertEqual(row["calls"], [dict(workspace_action="status"),dict(workspace_action="preview-inbox",
+                        workspace_account="reader@example.test",workspace_generation=3)])
+                else:
+                    self.assertEqual(row["calls"], [dict(inbox_action="read")])
+                    self.assertEqual("Matching Gmail headers" in row["text"], valid)
+                self.assertFalse(row["busy"])
 
     def test_gmail_header_preview_requires_exact_metadata(self):
         rows = self.run_script(r"""
