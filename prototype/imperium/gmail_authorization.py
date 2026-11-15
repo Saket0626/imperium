@@ -835,7 +835,9 @@ class _CallbackServer(ThreadingHTTPServer):
         super().__init__(*args)
 
     def process_request(self, request, client_address):
-        if not self._request_slot.acquire(blocking=False):
+        # The browser can read a response before its worker finishes closing the socket.
+        # Allow that cleanup to finish without starting a second callback worker.
+        if not self._request_slot.acquire(timeout=0.2):
             self.shutdown_request(request)
             return
         try:

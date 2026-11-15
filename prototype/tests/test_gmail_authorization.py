@@ -163,6 +163,67 @@ class GoogleAuthorizationTests(unittest.TestCase):
         auth.disconnect()
         self.assertEqual(auth.status()['granted_purposes'], ())
 
+    def test_workspace_valid_callback_waits_for_previous_response_cleanup(self):
+        from contextlib import closing
+        from imperium.gmail_authorization import GoogleWorkspaceAuthorization, GoogleWorkspaceLoopback
+
+        auth = GoogleWorkspaceAuthorization('test-client.apps.googleusercontent.com',
+            purposes=('gmail-send', 'calendar-read'), connect=self.connect, clock=lambda: self.now)
+        listener = GoogleWorkspaceLoopback(auth, human_confirmed=True)
+        self.addCleanup(listener.close)
+        server = listener._server
+        cleanup_started = Event()
+        release_cleanup = Event()
+        next_request = Event()
+        callback_finished = Event()
+        shutdown_request = server.shutdown_request
+        process_request = server.process_request
+
+        def hold_first_cleanup(request):
+            if not cleanup_started.is_set():
+                cleanup_started.set()
+                release_cleanup.wait(2)
+            return shutdown_request(request)
+
+        def observe_next_request(request, address):
+            if cleanup_started.is_set():
+                next_request.set()
+            return process_request(request, address)
+
+        def release_after_next_request():
+            next_request.wait(2)
+            callback_finished.wait(.05)
+            release_cleanup.set()
+
+        query = parse_qs(urlsplit(listener.request['authorization_url']).query)
+        redirect = urlsplit(query['redirect_uri'][0])
+        target = redirect.path + '?' + urlencode(dict(state=query['state'][0], code='synthetic'))
+
+        def request(path):
+            with closing(HTTPConnection(redirect.hostname, redirect.port, timeout=3)) as connection:
+                connection.request('GET', path)
+                with closing(connection.getresponse()) as response:
+                    response.read()
+                    return response.status
+
+        with patch.object(server, 'shutdown_request', side_effect=hold_first_cleanup), \
+                patch.object(server, 'process_request', side_effect=observe_next_request):
+            self.assertEqual(request(target + '&error=access_denied'), 400)
+            self.assertTrue(cleanup_started.wait(2))
+            releaser = Thread(target=release_after_next_request)
+            releaser.start()
+            try:
+                self.assertEqual(request(target), 200)
+            finally:
+                callback_finished.set()
+                release_cleanup.set()
+                releaser.join(3)
+            self.assertFalse(releaser.is_alive())
+
+        self.assertEqual(auth.status()['granted_purposes'], ('gmail-send',))
+        self.assertEqual([call[0] for call in self.calls],
+                         ['oauth2.googleapis.com', 'openidconnect.googleapis.com'])
+
     def begin(self):
         start = self.auth.begin(43123, human_confirmed=True)
         url = urlsplit(start['authorization_url'])
