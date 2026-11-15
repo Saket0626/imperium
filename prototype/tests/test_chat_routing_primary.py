@@ -3894,6 +3894,43 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual("ready for another approved" in row["text"], mode in ("exact","named-zone"))
                 self.assertEqual("removed from active local state" in row["text"], mode in ("exact","named-zone"))
 
+    def test_saved_calendar_status_uses_only_scoped_native_metadata(self):
+        rows = self.run_script(r"""
+ const out=[];
+ for(const mode of ["typed","setup","empty","extra","wrong-window","inactive","late"]){
+   const calls=[], entered=deferred(), release=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage:async q=>{
+     if(!q.calendar_action)return {phase:"connected",generation:3,email:"reader@example.test",
+       requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
+     calls.push(q);
+     if(mode==="late"){entered.resolve();await release.promise;}
+     if(mode==="empty")return {profile:"calendar-change-review-v1",status:"not-retained",account_label:"reader@example.test"};
+     return {profile:"calendar-change-review-v1",status:"retained-status",account_label:"reader@example.test",
+       start:"2030-03-10T06:00:00Z",end:mode==="wrong-window"?"2030-03-09T06:00:00Z":"2030-03-11T05:00:00Z",
+       expires:1900000000,...(mode==="extra"?{occurrences:["private synthetic event"]}:{})};
+   }}}},mode==="inactive"?"google-workspace workspace-gmail-inbox":
+       "google-calendar google-workspace workspace-calendar-read");
+   if(mode!=="setup")await p.get("skip-account-setup").listeners.click();
+   const say=async()=>{p.get("chat-text").value="Show retained Workspace Calendar review";await p.run("sendChat({preventDefault(){}})");};
+   const pending=mode==="setup"?p.get("workspace-calendar-retained-status").listeners.click():say();
+   if(mode==="late"){await entered.promise;await p.get("open-account-setup").listeners.click();release.resolve();}
+   await pending;
+   out.push({mode,calls:calls.filter(q=>q.calendar_action),local:p.calls.map(x=>x.cmd),
+     text:p.get("chat-transcript").textContent});
+ }
+ process.stdout.write(JSON.stringify(out));
+""")
+        self.assertEqual(len(rows), 7)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertEqual(row["calls"], [] if mode == "inactive" else
+                    [{"calendar_action":"change-retained-status","calendar_change_workspace":True}])
+                self.assertEqual(row["local"], ["model-status"])
+                self.assertNotIn("private synthetic event", row["text"])
+                self.assertEqual("Saved window" in row["text"], mode in ("typed","setup"))
+                self.assertEqual("No saved baseline is available" in row["text"], mode == "empty")
+
     def test_reviewed_gmail_and_calendar_briefing_does_not_start_a_new_source_read(self):
         results = self.run_script(r"""
  const rows=[];

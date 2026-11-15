@@ -1477,6 +1477,10 @@ class GoogleCalendarTests(unittest.TestCase):
         review.begin(START,END,confirmed=True)
         review.retained_operation('retain',**args)
         clock[0]+=86400
+        self.assertEqual(review.retained_operation('retained-status',confirmed=None,expected_generation=generation),
+                         {'status':'not-retained'})
+        with database(broker.task_path) as db:
+            self.assertIsNotNone(db.execute("SELECT value FROM meta WHERE key='calendar_retained_review'").fetchone())
         with self.assertRaises(GoogleCalendarFault):
             review.retained_operation('restore',window=(START,END),**args)
         with database(broker.task_path) as db:
@@ -1512,6 +1516,11 @@ class GoogleCalendarTests(unittest.TestCase):
         retain=self.channel.request('calendar-change-retain',**args)
         self.assertEqual(set(retain),{'profile','generation','status','expires'})
         self.assertEqual(retain['status'],'retained')
+        status_args = {'generation': generation}
+        saved = self.channel.request('calendar-change-retained-status', **status_args)
+        self.assertEqual(saved, dict(profile='calendar-change-review-v1', generation=generation,
+                                     status='retained-status', start=START, end=END, expires=retain['expires']))
+        self.assertEqual(len(self.calls),1)
         self.channel.request('calendar-change-clear',**args)
         with self.assertRaises(CanvasControlFault):
             self.channel.request('calendar-change-refresh',**args)
@@ -1526,6 +1535,9 @@ class GoogleCalendarTests(unittest.TestCase):
         replacement = dict(args, generation=self.consent())
         with self.assertRaises(CanvasControlFault):
             self.channel.request('calendar-change-restore',**replacement,**window)
+        other = self.channel.request('calendar-change-retained-status', generation=replacement['generation'])
+        self.assertEqual(other, dict(profile='calendar-change-review-v1', generation=replacement['generation'],
+                                     status='not-retained'))
         status = self.channel.request('calendar-disconnect',**replacement)
         current = dict(args,generation=status['generation'])
         with self.assertRaises(CanvasControlFault):

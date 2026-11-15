@@ -723,7 +723,7 @@ static BOOL gmailResult(NSDictionary *result, NSString *operation) {
 }
 
 static BOOL googleCalendarChangeAction(NSString *action) {
-    return [@[@"change-begin", @"change-refresh", @"change-pause", @"change-resume", @"change-clear", @"change-retain", @"change-restore", @"change-delete-retained"]
+    return [@[@"change-begin", @"change-refresh", @"change-pause", @"change-resume", @"change-clear", @"change-retain", @"change-restore", @"change-delete-retained", @"change-retained-status"]
         containsObject:action ?: @""];
 }
 
@@ -755,6 +755,13 @@ static BOOL googleCalendarChangeResult(NSDictionary *result, NSString *operation
         return [phase isEqual:restore ? @"restored" : @"retained"] && keys(result,fields) &&
             canvasGeneration(result[@"expires"]) && [result[@"expires"] unsignedLongLongValue] < 9007199254740992ULL &&
             (!restore || ([result[@"start"] isKindOfClass:NSString.class] && [result[@"end"] isKindOfClass:NSString.class]));
+    } else if ([operation isEqual:@"calendar-change-retained-status"]) {
+        if ([phase isEqual:@"not-retained"]) return keys(result,@[@"profile",@"generation",@"status"]);
+        return [phase isEqual:@"retained-status"] &&
+            keys(result,@[@"profile",@"generation",@"status",@"expires",@"start",@"end"]) &&
+            canvasGeneration(result[@"expires"]) && [result[@"expires"] unsignedLongLongValue] > 0 &&
+            [result[@"expires"] unsignedLongLongValue] < 9007199254740992ULL &&
+            [result[@"start"] isKindOfClass:NSString.class] && [result[@"end"] isKindOfClass:NSString.class];
     } else if ([operation isEqual:@"calendar-change-delete-retained"]) {
         return [phase isEqual:@"deleted-retained"] && keys(result,@[@"profile",@"generation",@"status",@"existed"]) &&
             boolean(result[@"existed"]);
@@ -4620,6 +4627,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     BOOL usesDay = googleCalendarChangeUsesDay(action);
     BOOL connected = [status[@"phase"] isEqual:@"connected"] &&
         (!workspace || [status[@"granted_purposes"] containsObject:@"calendar-read"]);
+    if ([action isEqual:@"change-retained-status"]) {
+        if (!connected || !self.canvasOwner || !self.runtimeURL) {
+            [self settleIndependentAccountStatus:@"" result:@{@"phase":@"change-review-unavailable"}];return;
+        }
+        self.googleCalendarGeneration = generation;
+        self.googleCalendarEmail = email;
+        [self sendCanvas:(workspace ? @"workspace-calendar-change-retained-status" : @"calendar-change-retained-status")
+                  fields:@{@"generation":generation}];
+        return;
+    }
     NSDictionary *previous = workspace ? self.workspaceCalendarChanges : self.googleCalendarChanges;
     BOOL sameOwner = previous && [previous[@"owner"] isEqual:self.canvasOwner] &&
         [previous[@"account"] isEqual:email] && [previous[@"generation"] isEqual:generation] &&
@@ -5537,8 +5554,15 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             NSString *prefix = workspace ? @"workspace-calendar-" : @"calendar-";
             if (![op isEqual:[prefix stringByAppendingString:self.googleCalendarAction ?: @""]] ||
                 ![result[@"generation"] isEqual:self.googleCalendarGeneration] ||
-                !self.googleCalendarWindow || !self.googleCalendarEmail || !self.canvasOwner || !self.runtimeURL) {
+                (![self.googleCalendarAction isEqual:@"change-retained-status"] && !self.googleCalendarWindow) ||
+                !self.googleCalendarEmail || !self.canvasOwner || !self.runtimeURL) {
                 [self unavailable];return;
+            }
+            if ([self.googleCalendarAction isEqual:@"change-retained-status"]) {
+                NSMutableDictionary *view = [result mutableCopy];
+                [view removeObjectForKey:@"generation"];
+                view[@"account_label"] = self.googleCalendarEmail;
+                [self settleIndependentAccountStatus:@"" result:view];return;
             }
             BOOL restored = [result[@"status"] isEqual:@"restored"];
             if (restored && (![result[@"start"] isEqual:self.googleCalendarWindow[@"start"]] ||

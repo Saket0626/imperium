@@ -1511,6 +1511,7 @@ if (canSetUpWorkspace) {
   const readPurposes = new Map([["preview-inbox", "gmail-inbox"], ["read-calendar", "calendar-read"]]);
   let workspaceBusy = false;
   let pendingSetupRefresh = null;
+  document.querySelector("#workspace-calendar-retained-status").hidden = !configuredWorkspacePurposes.has("calendar-read");
   function refreshWorkspaceButtons() {
     buttons[actions.indexOf("disconnect")].textContent = awaitingReturn
       ? "Cancel Google Workspace sign-in" : "Disconnect Google Workspace";
@@ -2725,6 +2726,16 @@ calendarDayButton.addEventListener("click", () => {
       !accountSetup.hidden && generation === accountSetupGeneration && calendarDayInput.value === day),
   "read-day", setupFeedback.calendar);
 });
+for (const [id, connector] of [["#calendar-retained-status","standalone"],["#workspace-calendar-retained-status","workspace"]]) {
+  const button = document.querySelector(id);
+  button.addEventListener("click", () => {
+    const configured = connector === "workspace" ?
+      canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read") : canSetUpGoogleCalendar;
+    if (!configured || accountSetup.hidden || button.disabled || chatBusy) return;
+    continueFromAccountSetup();
+    return reviewCalendarChanges({action:"retained-status", connector});
+  });
+}
 setupCalendar.addEventListener("click", () => {
   if (hasNativeAccountSetup && !accountSetup.hidden && !setupCalendar.disabled) openAttachmentPicker(calendarFile);
 });
@@ -2900,6 +2911,8 @@ function updateCompanionControls() {
   for (const button of Object.values(gmailInboxButtons)) button.disabled = chatSend.disabled;
   setupInboxPreview.disabled = chatSend.disabled;
   for (const button of Object.values(googleCalendarButtons)) button.disabled = chatSend.disabled;
+  document.querySelector("#calendar-retained-status").disabled =
+    document.querySelector("#workspace-calendar-retained-status").disabled = chatSend.disabled;
   document.querySelector("#calendar-read-day").disabled = setupCalendarPlan.disabled = chatSend.disabled;
   skipAccountSetup.disabled = chatBusy;
   document.querySelector("#mic-record").disabled = !microphone || microphone.active || chatBusy || startBusy || attachmentBusy || asrBusy || Boolean(chatText.value.trim());
@@ -4299,6 +4312,8 @@ function calendarChangeIntent(text) {
   const command = raw.toLowerCase();
   const begin = /^review (?:(workspace|standalone) )?calendar changes on (\d{4}-\d{2}-\d{2}|today|tomorrow)$/.exec(command);
   if (begin) return {action:"begin", connector:begin[1], date:begin[2]};
+  const saved = /^(?:show|check) (?:(?:my|the) )?retained (?:(workspace|standalone) )?calendar review$/.exec(command);
+  if (saved) return {action:"retained-status", connector:saved[1]};
   const retained = /^(resume|delete) retained (?:(workspace|standalone) )?calendar review on (\d{4}-\d{2}-\d{2}|today|tomorrow|yesterday)(?: in (.+))?$/i.exec(raw);
   if (retained) return {action:retained[1].toLowerCase() === "resume" ? "restore" : "delete-retained",
     connector:retained[2]?.toLowerCase(), date:retained[3].toLowerCase(), zone:retained[4]};
@@ -4337,6 +4352,28 @@ async function reviewCalendarChanges(intent) {
     if (!current()) return;
     if (packet?.phase === "preview-canceled") { addNote("Calendar change review canceled."); return; }
     if (packet?.phase === "invalid-day") { addNote("Choose a Calendar date from today through the next six days."); return; }
+    if (action === "retained-status") {
+      const saved = packet?.status === "retained-status";
+      const fields = ["profile","status","account_label",...(saved ? ["start","end","expires"] : [])];
+      const start = saved ? calendarInstantMicros(packet.start) : null;
+      const end = saved ? calendarInstantMicros(packet.end) : null;
+      const expiry = new Date(packet?.expires * 1000);
+      if (!localPlanKeys(packet, fields) || packet.profile !== "calendar-change-review-v1" ||
+          !validWorkspaceAccount(packet.account_label) ||
+          (!saved && packet.status !== "not-retained") ||
+          (saved && (start === null || end === null || start >= end || end-start > 604800000000n ||
+            !Number.isSafeInteger(packet.expires) || packet.expires <= 0 || !Number.isFinite(expiry.getTime())))) {
+        addNote("The saved Calendar review status is unavailable. Check the connected account.");
+        return;
+      }
+      const source = workspace ? "Workspace" : "Standalone";
+      addEntry("chat-assistant", "Saved Calendar review",
+        saved ? "Saved window " + new Date(packet.start).toISOString() + " to " +
+          new Date(packet.end).toISOString() + ". Available to resume until " + expiry.toLocaleString() + "." :
+          "No saved baseline is available for this account.",
+        packet.account_label + " · " + source + " primary calendar · Saved status only");
+      return;
+    }
     const phase = packet?.status;
     const expected = {begin:["reviewed","incomplete"],refresh:["compared","incomplete"],
       pause:["paused"],resume:["resumed"],clear:["cleared"],retain:["retained"],
