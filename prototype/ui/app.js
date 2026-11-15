@@ -7905,9 +7905,11 @@ function offerAssignmentProfessorDraft(entry, {professor_ticket: approval, origi
   button.type = "button";
   button.textContent = "Draft a question to this assignment’s instructor";
   const generation = accountSetupGeneration;
+  const connection = canvasConnectionRevision;
+  const setupChanged = () => generation !== accountSetupGeneration || connection !== canvasConnectionRevision;
   const selection = {chat, retire: () => {button.disabled = true;}, open: async (draftOnly = true, question = null, wording = "") => {
     if (chat !== chatTicket || assignmentProfessorDraft !== selection || chatBusy || button.disabled) return;
-    if (generation !== accountSetupGeneration) {
+    if (setupChanged()) {
       selection.retire();
       assignmentProfessorDraft = null;
       addNote("Read the Canvas assignment again before starting an instructor draft.");
@@ -7917,8 +7919,23 @@ function offerAssignmentProfessorDraft(entry, {professor_ticket: approval, origi
     assignmentProfessorDraft = null;
     retireCanvasQuestionReview();
     const ticket = ++chatTicket;
-    const current = () => ticket === chatTicket && generation === accountSetupGeneration;
-    pendingProfessorLookup = {ticket,controls:new Set(),course:[],instructor:[],deadlineReview};
+    const topic = (question ? "Question " + question + " about" : "Question about") +
+      " Canvas assignment " + assignment;
+    const lookup = {ticket,controls:new Set(),course:[],instructor:[],deadlineReview,setupChanged};
+    const current = () => ticket === chatTicket && pendingProfessorLookup === lookup && !setupChanged();
+    lookup.retireOnCanvasChange = () => {
+      if (ticket !== chatTicket || pendingProfessorLookup !== lookup) return;
+      retireProfessorLookup();
+      addNote("Canvas access changed. Read the assignment again to review its instructor.");
+      if (wording) askProfessorCourse(wording,true,topic);
+    };
+    lookup.releaseStaleLookup = async () => {
+      if (setupChanged() && ticket === chatTicket && pendingProfessorLookup === lookup) {
+        retireProfessorLookup();
+        addNote("Read the Canvas assignment again before reviewing its instructor.");
+      }
+    };
+    pendingProfessorLookup = lookup;
     chatBusy = true;
     updateCompanionControls();
     try {
@@ -7932,9 +7949,7 @@ function offerAssignmentProfessorDraft(entry, {professor_ticket: approval, origi
         addNote("The syllabus review was unavailable or canceled. Reopen the assignment to try again.");
         return;
       }
-      showProfessorSyllabus(syllabus, bridge, ticket, {wording,draftOnly,
-        topic:(question ? "Question " + question + " about" : "Question about") +
-          " Canvas assignment " + assignment});
+      showProfessorSyllabus(syllabus, bridge, ticket, {wording,draftOnly,topic});
     } catch {
       if (current()) addNote("The syllabus review was unavailable.");
     } finally {
@@ -13028,6 +13043,8 @@ window.addEventListener("imperium-canvas-connection-changed", event => {
   if (event?.detail?.initial === true) return;
   canvasConnectionRevision++;
   retireCanvasAssignmentPlanning();
+  assignmentProfessorDraft?.retire();
+  assignmentProfessorDraft = null;
   pendingProfessorWording?.retireOnCanvasChange?.();
   pendingProfessorLookup?.retireOnCanvasChange?.();
 });

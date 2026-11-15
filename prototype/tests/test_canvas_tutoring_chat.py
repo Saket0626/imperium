@@ -602,10 +602,14 @@ class CanvasTutoringChatTests(unittest.TestCase):
 
     def test_current_tutoring_result_can_start_a_local_instructor_draft(self):
         path = Path(__file__).resolve().parents[1]/'ui/app.js'
-        driver = _DRIVER.split('(async()=>{')[0] + r'''
+        prefix = _DRIVER.split('(async()=>{')[0].replace(
+            'window:{addEventListener(){},dispatchEvent(){}}',
+            'window:{events:new Map(),addEventListener(k,fn){this.events.set(k,fn);},dispatchEvent(e){this.events.get(e.type)?.(e);}}',
+        )
+        driver = prefix + r'''
 (async()=>{
  const outcomes={};
- for(const mode of ["button","typed","typed-email","no-answer","instructions","foreign","cleared","setup-before","setup-during"]){
+ for(const mode of ["button","typed","typed-email","no-answer","instructions","foreign","cleared","setup-before","setup-during","canvas-before","canvas-during"]){
   const held=deferred(), requests=[],origin="https://school.example.test",ticket="a".repeat(32),draft="d".repeat(32);
   const bridge={messageHandlers:{canvasAssignment:{postMessage:async fields=>{
    requests.push(fields);
@@ -614,7 +618,7 @@ class CanvasTutoringChatTests(unittest.TestCase):
      omitted_link_destinations:0,professor_ticket:ticket,
      ...(fields.explain?{explanation:{answer:mode==="no-answer"?null:"Private explanation",
       evidence_ids:mode==="no-answer"?[]:["u0"],limit_ids:[]}}:{})};
-   if(fields.assignment_professor_ticket && mode==="setup-during")return held.promise;
+   if(fields.assignment_professor_ticket && ["setup-during","canvas-during"].includes(mode))return held.promise;
    if(fields.assignment_professor_ticket)return {profile:"canvas-discover-syllabus-v1",origin,
      course_id:mode==="foreign"?"83":"82",contacts:[],draft_ticket:draft,
      teachers:[{name:"Instructor",section_id:"3",address:"teacher@example.test"}],student_sections:["3"]};
@@ -635,9 +639,12 @@ class CanvasTutoringChatTests(unittest.TestCase):
    await page.get("skip-account-setup").listeners.click();
   };
   if(mode==="setup-before")await visit();
-  if(mode==="setup-during"){
+  const loseAccess=()=>page.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:false}})");
+  if(mode==="canvas-before")loseAccess();
+  if(["setup-during","canvas-during"].includes(mode)){
    const pending=choice.listeners.click();
-   await flush();await visit();
+   await flush();
+   if(mode==="setup-during")await visit();else loseAccess();
    held.resolve({profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[],draft_ticket:draft,
      teachers:[{name:"Old instructor",section_id:"3",address:"old@example.test"}],student_sections:["3"]});
    await pending;
@@ -681,6 +688,9 @@ class CanvasTutoringChatTests(unittest.TestCase):
         self.assertEqual(out['setup-before']['requests'],[read])
         self.assertEqual(out['setup-during']['requests'],[read,review,dict(cancel=True)])
         self.assertNotIn('Old instructor',out['setup-during']['text'])
+        self.assertEqual(out['canvas-before']['requests'], [read])
+        self.assertEqual(out['canvas-during']['requests'], [read, review])
+        self.assertNotIn('Old instructor', out['canvas-during']['text'])
 
     def test_cancel_or_change_instructor_retires_previous_draft_without_dispatch(self):
         path=Path(__file__).resolve().parents[1]/'ui/app.js'
