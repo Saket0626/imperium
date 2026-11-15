@@ -8991,7 +8991,8 @@ async function sendChat(event) {
   const calendarCurrentBriefing = /^show my daily briefing with (?:this |my |google )?calendar[.!?]?$/i.test(text.trim());
   const calendarCurrentComparison = ["compare my calendar with my plan", "compare my google calendar with my reviewed plan",
        "compare calendar and reviewed plan"].includes(text.trim().toLowerCase().replace(/[.!?]+$/, ""));
-  const readerRequest = Boolean(gmailLabelFilter || namedGmailLabel ||
+  const savedCanvasAssignments = /^show (?:my )?saved canvas assignments[.!?]?$/i.test(text.trim());
+  const readerRequest = Boolean(savedCanvasAssignments || gmailLabelFilter || namedGmailLabel ||
     ["read", "read-label"].includes(gmailInboxAction) || datedCalendarPlan || selectedCalendarDay ||
     googleCalendarAction === "read" || calendarCurrentBriefing || calendarCurrentComparison);
   const readerSetup = typeof gmailInboxAction === "string" || typeof googleCalendarAction === "string";
@@ -9307,7 +9308,7 @@ async function sendChat(event) {
     await startProfessorEmailRequest(text, professorRequest);
     return;
   }
-  if (/^show (?:my )?saved canvas assignments[.!?]?$/i.test(text.trim())) {
+  if (savedCanvasAssignments) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     await showSavedCanvasAssignments();

@@ -6558,7 +6558,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(stale['calls'], [lookup])
 
 
-    def test_gmail_and_calendar_readers_recover_unsent_professor_wording_locally(self):
+    def test_gmail_calendar_and_saved_canvas_readers_recover_unsent_professor_wording_locally(self):
         rows = self.run_script(r"""
 
  const rows=[];
@@ -6567,7 +6567,8 @@ class RoutingBoundaryTests(unittest.TestCase):
 "Check Gmail inbox status","Preview Gmail label: Course work","Find in my Gmail label “Course work”: exam",
      "Choose a Gmail label","Preview my Gmail inbox","Show my Google Calendar",
      "Show my Google Calendar tomorrow","Show my daily briefing with Google Calendar tomorrow",
-     "Compare my Google Calendar with my reviewed plan","Show my daily briefing with Google Calendar"];
+     "Compare my Google Calendar with my reviewed plan","Show my daily briefing with Google Calendar",
+     "Show saved Canvas assignments"];
  for(const [index,phrase] of [...phrases,...partial].entries()){
    const origin="https://school.example.test",calls=[];
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
@@ -6604,7 +6605,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 12)
+        self.assertEqual(len(rows), 13)
         for row in rows:
             with self.subTest(phrase=row["phrase"]):
                 self.assertTrue(row["hadDraft"])
@@ -6623,6 +6624,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const scenarios=[
    ["Gmail", "Preview Gmail label: Course work", true],
    ["Calendar", "Show my Google Calendar", true],
+   ["Canvas", "Show saved Canvas assignments", true],
    ["setup", "Show my Google Calendar", false],
    ["cancel", "Show my Google Calendar", false],
  ];
@@ -6672,7 +6674,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 4)
+        self.assertEqual(len(rows), 5)
         for row in rows:
             with self.subTest(scenario=row["scenario"]):
                 self.assertTrue(row["hadDraft"])
@@ -6686,7 +6688,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         rows = self.run_script(r"""
 
  const rows=[];
- for(const mode of ["continue","setup","cancel","disconnect"]){
+ for(const mode of ["continue","canvas","setup","cancel","disconnect"]){
  const origin="https://school.example.test",calls=[];
  const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
    calls.push(q);
@@ -6696,6 +6698,8 @@ class RoutingBoundaryTests(unittest.TestCase):
      resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),teachers:[
         {name:"Instructor",address:"teacher@example.test",section_id:"3"},
         {name:"Alternate",address:"alternate@example.test",section_id:"4"}],student_sections:["3"]};
+   if(q.canvas_action==="saved-assignments")return {
+     profile:"canvas-saved-assignments-v1",origin,items:[],next_ticket:null};
    if(q.message_body)return q.draft_outcome_only
      ? {profile:"canvas-gmail-send-result-v1",status:"gmail-already-accepted",receipt:"synthetic-receipt"}
      : {profile:"canvas-gmail-send-result-v1",status:"outcome-unknown"};
@@ -6726,7 +6730,8 @@ class RoutingBoundaryTests(unittest.TestCase):
    await say("Cancel my professor email");
    if(!chat.textContent.includes("Check Sent for the email outcome"))throw Error("lost uncertain outcome warning");
  }
- await say(mode==="disconnect"?"Disconnect Google Calendar":"Show my Google Calendar");
+ await say(mode==="disconnect"?"Disconnect Google Calendar":
+   mode==="canvas"?"Show saved Canvas assignments":"Show my Google Calendar");
  const afterSwitch=receiptPrompt();
  await say("Course: ACCT");
  if(afterSwitch){
@@ -6741,10 +6746,10 @@ class RoutingBoundaryTests(unittest.TestCase):
  }
  process.stdout.write(JSON.stringify(rows));
 """)
-        self.assertEqual(len(rows), 4)
+        self.assertEqual(len(rows), 5)
         for row in rows:
             with self.subTest(mode=row["mode"]):
-                continuing = row["mode"] == "continue"
+                continuing = row["mode"] in ("continue", "canvas")
                 self.assertTrue(row["outcome"])
                 self.assertTrue(row["beforeSwitch"])
                 self.assertTrue(row["noDispatch"])
