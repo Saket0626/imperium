@@ -741,6 +741,213 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(row['calls'], [])
         self.assertIn('Email request canceled.', row['text'])
 
+    def test_scoped_browser_preview_checks_the_reviewed_origin_before_showing_text(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://class.example.test", id="12345678-1234-4234-8234-123456789012";
+ for(const [mode,url] of [
+  ["exact",origin+"/notes"],["foreign","https://other.example.test/notes"],["query",origin+"/notes?synthetic=1"],
+  ["scheme","http://class.example.test/notes"],["credential","https://fixture@class.example.test/notes"]]){
+   const p=await boot({messageHandlers:{canvasAssignment:{}}},"browser-test");
+   p.handlers["browser-read-status"]=()=>({status:"browser-read-consent",scope:"selected-browser-text",
+     authority:"local-consent-only",phase:"active",origin,generation:7,remaining_seconds:30});
+   p.handlers["browser-read-preview-status"]=()=>({status:"browser-selection-readiness-v1",origin,generation:7,ready:true});
+   p.handlers["browser-selection-pending-current"]=()=>({status:"browser-selection-preview",authority:"preview-only",id,
+     packet:{version:1,kind:"browser-selection",authority:"read-only-source",page:"unverified",
+       source:{url,tab_id:1,received_at_ms:1,document_id:"synthetic"},text:"Synthetic selected text"}});
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value="Show browser text permission";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   await p.timers.at(-1)();
+   const review=walk(chat).find(n=>n._text==="Review waiting selection"&&n.listeners.click);
+   await review.listeners.click();
+   rows.push({mode,text:chat.textContent,offered:walk(chat).some(n=>n._text==="Use selected text"&&n.listeners.click),
+      calls:p.calls.filter(q=>q.cmd.startsWith("browser-"))});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 5)
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                exact = row['mode'] == 'exact'
+                self.assertEqual(row['offered'], exact)
+                self.assertEqual('Synthetic selected text' in row['text'], exact)
+                self.assertEqual(row['calls'], [
+                    dict(cmd='browser-read-status'),
+                    dict(cmd='browser-read-preview-status', origin='https://class.example.test', generation=7),
+                    dict(cmd='browser-selection-pending-current', origin='https://class.example.test', generation=7),
+                ])
+
+    def test_professor_browser_fallback_rechecks_current_site_consent_before_preview(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://class.example.test", id="12345678-1234-4234-8234-123456789012";
+ for(const mode of ["exact","inactive","foreign","prior-setup"]){
+   const native=[], pending=deferred(), started=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,matches:[],coverage_complete:false};
+     return null;
+   }}}},"canvas browser-test");
+   const consent={status:"browser-read-consent",scope:"selected-browser-text",authority:"local-consent-only",
+     phase:mode==="inactive"?"expired":"active",origin,generation:7,remaining_seconds:mode==="inactive"?0:30};
+   p.handlers["browser-read-status"]=()=>{started.resolve();return mode==="prior-setup"?pending.promise:consent;};
+   const preview={status:"browser-selection-preview",authority:"preview-only",id,
+     packet:{version:1,kind:"browser-selection",authority:"read-only-source",page:"unverified",
+       source:{url:(mode==="foreign"?"https://other.example.test":origin)+"/notes",tab_id:1,received_at_ms:1,document_id:"fixture"},
+       text:"Synthetic instructor contact"}};
+   p.handlers["browser-selection-pending"]=()=>{started.resolve();return preview;};
+   p.handlers["browser-selection-pending-current"]=()=>preview;
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value="Email my ACCT professor";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const fallback=walk(chat).find(n=>n._text==="Review selected browser text instead"&&n.listeners.click);
+   const review=fallback.listeners.click();
+   await started.promise;
+   if(mode==="prior-setup"){
+     await p.get("open-account-setup").listeners.click();
+     pending.resolve(consent);
+   }
+   await review;
+   rows.push({mode,native,text:chat.textContent,offered:walk(chat).some(n=>n._text==="Use selected text"&&n.listeners.click),
+      calls:p.calls.filter(q=>q.cmd.startsWith("browser-"))});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                exact = row['mode'] == 'exact'
+                self.assertEqual(row['offered'], exact)
+                self.assertEqual('Synthetic instructor contact' in row['text'], exact)
+                self.assertEqual(row['native'], [dict(course_clue='ACCT'),dict(cancel=True)])
+                calls = [dict(cmd='browser-read-status')]
+                if row['mode'] in ('exact', 'foreign'):
+                    calls.append(dict(cmd='browser-selection-pending-current', origin='https://class.example.test', generation=7))
+                self.assertEqual(row['calls'], calls)
+
+    def test_browser_preview_drops_result_after_observed_scope_expiry(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://class.example.test", id="12345678-1234-4234-8234-123456789012";
+ for(const [entry,expire] of [["readiness",false],["readiness",true],["professor",false],["professor",true]]){
+   const held=deferred(),started=deferred();
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,matches:[],coverage_complete:false};
+     return null;
+   }}}},"canvas browser-test");
+   p.run("Date.now=()=>1000");
+   p.handlers["browser-read-status"]=()=>({status:"browser-read-consent",scope:"selected-browser-text",
+     authority:"local-consent-only",phase:"active",origin,generation:7,remaining_seconds:30});
+   p.handlers["browser-read-preview-status"]=()=>({status:"browser-selection-readiness-v1",origin,generation:7,ready:true});
+   p.handlers["browser-selection-pending-current"]=()=>{started.resolve();return held.promise;};
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value=entry==="readiness"?"Show browser text permission":"Email my ACCT professor";
+   await p.run("sendChat({preventDefault(){}})");
+   const expiry=entry==="readiness"?p.timers.at(-2):null;
+   if(entry==="readiness")await p.timers.at(-1)();
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const label=entry==="readiness"?"Review waiting selection":"Review selected browser text instead";
+   const button=walk(chat).find(n=>n._text===label&&n.listeners.click);
+   const pending=button.listeners.click();
+   await started.promise;
+   if(expire){
+     p.run("Date.now=()=>31000");
+     if(expiry)expiry();
+   }
+   held.resolve({status:"browser-selection-preview",authority:"preview-only",id,
+     packet:{version:1,kind:"browser-selection",authority:"read-only-source",page:"unverified",
+       source:{url:origin+"/notes",tab_id:1,received_at_ms:1,document_id:"fixture"},text:"Synthetic contact source"}});
+   await pending;
+   rows.push({entry,expire,shown:chat.textContent.includes("Synthetic contact source"),busy:p.run("chatBusy"),
+      called:p.calls.filter(q=>q.cmd==="browser-selection-pending-current").length});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            with self.subTest(entry=row['entry'],expire=row['expire']):
+                self.assertEqual(row['shown'], not row['expire'])
+                self.assertEqual(row['called'], 1)
+                self.assertFalse(row['busy'])
+
+    def test_professor_browser_fallback_can_resume_only_authored_wording(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://class.example.test";
+ for(const mode of ["no-course","edited","empty","occupied"]){
+   const native=[];
+   let returnCourse=["edited","occupied"].includes(mode);
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+        matches:returnCourse?[{course_id:"82",code:"ACCT",name:"Accounting"}]:[],coverage_complete:false};
+     if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[],
+       resource_sha256:"a".repeat(64),draft_ticket:"c".repeat(32),student_sections:["3"],
+       teachers:[{name:"Instructor",address:"old@example.test",section_id:"3"}]};
+     return null;
+   }}}},"canvas browser-test");
+   p.handlers["browser-read-status"]=()=>({status:"browser-read-consent",scope:"selected-browser-text",authority:"local-consent-only",
+     phase:"expired",origin,generation:7,remaining_seconds:0});
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).find(n=>n._text===label&&n.listeners.click);
+   await say(mode==="empty"?"Email my ACCT professor":"Email my ACCT professor with subject “Office hours” and message “Can we meet?”");
+   if(["edited","occupied"].includes(mode)){
+     await button("ACCT · Accounting").listeners.click();
+     await button("Draft to Instructor <old@example.test> · Section 3").listeners.click();
+     await say("Professor draft subject: Meeting after class");
+     await say("Professor draft body: May we meet next week?");
+     if(mode==="occupied"){
+       await button("Set this professor draft aside").listeners.click();
+       returnCourse=false;
+       await say("Email my ACCT professor with subject “Other subject” and message “Other message”");
+     }
+   }
+   await button("Review selected browser text instead").listeners.click();
+   const has=Boolean(p.run("setAsideProfessorWording"));
+   if(has)await say("Resume set-aside professor wording");
+   const prompt=p.run("pendingProfessorCourse");
+   rows.push({mode,has,native,wording:prompt?.wording??null,topic:prompt?.topic??null,
+      local:prompt?.draftOnly??null,origin:prompt?.smsOrigin??null});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(rows, [
+            dict(mode='no-course', has=True, native=[dict(course_clue='ACCT'),dict(cancel=True)],
+                 wording='Can we meet?',topic='Office hours',local=True,origin=None),
+            dict(mode='edited', has=True, native=[dict(course_clue='ACCT'),dict(syllabus_course_id='82'),dict(cancel=True)],
+                 wording='May we meet next week?',topic='Meeting after class',local=True,origin=None),
+            dict(mode='empty', has=False, native=[dict(course_clue='ACCT'),dict(cancel=True)],
+                 wording=None,topic=None,local=None,origin=None),
+            dict(mode='occupied', has=True,
+                 native=[dict(course_clue='ACCT'),dict(syllabus_course_id='82'),dict(cancel=True),dict(course_clue='ACCT'),dict(cancel=True)],
+                 wording='May we meet next week?',topic='Meeting after class',local=True,origin=None),
+        ])
+
+    def test_saved_browser_text_list_rejects_noncanonical_projection_urls(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://class.example.test", id="12345678-1234-4234-8234-123456789012";
+ for(const [mode,url] of [["exact",origin+"/notes"],["control",origin+"/note\ns"],["userinfo","https://hidden@class.example.test/notes"]]){
+   const p=await boot();
+   p.handlers["browser-selection-saved"]=()=>({status:"saved-browser-sources-v1",truncated:false,omitted:0,excluded:0,
+     items:[{id,source_id:"selected:"+id,sha256:"a".repeat(64),kind:"text",eligible:true,url}]});
+   p.get("chat-text").value="Show saved browser selections";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   rows.push({mode,offered:walk(chat).some(n=>n._text==="Preview saved text"&&n.listeners.click),text:chat.textContent,
+     calls:p.calls.filter(q=>q.cmd.startsWith("browser-"))});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                exact = row['mode'] == 'exact'
+                self.assertEqual(row['offered'], exact)
+                self.assertEqual(row['calls'], [dict(cmd='browser-selection-saved')])
+                if not exact:
+                    self.assertIn('Saved browser selections could not be checked', row['text'])
+
     def test_canvas_course_preview_does_not_open_chrome_until_selection(self):
         row = self.run_script(r"""
  const calls=[];

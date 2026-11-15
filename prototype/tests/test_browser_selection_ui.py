@@ -81,40 +81,48 @@ function button(page,label){const visit=e=>{if(e.textContent===label&&e.listener
   await currentUse.listeners.click();
   assert.equal(page.run("activeAttachment.id"),id);
  }
- for(const mode of ["web","empty","stale"]){
+ for(const mode of ["web","empty","inactive","stale"]){
   const native=[];
   const bridge={messageHandlers:{canvasAssignment:{postMessage:async q=>{native.push(q);return {
    profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin:"https://canvas.example.test",
    matches:[],coverage_complete:false};}}}};
   const page=mode==="web"?await boot():await boot(bridge,"canvas");
-  page.handlers["browser-selection-pending"]=()=>p;
+  const origin="https://canvas.example.test",generation=7;
+  const statusCall={cmd:"browser-read-status"};
+  const previewCall={cmd:"browser-selection-pending-current",origin,generation};
+  page.handlers["browser-read-status"]=()=>({
+   status:"browser-read-consent",scope:"selected-browser-text",authority:"local-consent-only",
+   origin,generation,phase:mode==="inactive"?"expired":"active",remaining_seconds:mode==="inactive"?0:60});
+  page.handlers["browser-selection-pending-current"]=()=>p;
   page.handlers["browser-selection-confirm"]=()=>r;
   page.get("chat-text").value="Email my ACCT professor that I will be late";
   await page.run("sendChat({preventDefault(){}})");
   const fallback=button(page,"Review selected browser text instead");
+  const browserCalls=()=>page.calls.filter(c=>c.cmd.startsWith("browser-"));
   assert.ok(fallback);
-  assert.ok(!page.calls.some(c=>c.cmd.startsWith("browser-selection")));
+  assert.deepEqual(browserCalls(),[]);
   if(mode==="stale")await page.run("clearChat()");
   await fallback.listeners.click();
-  if(mode==="stale"){
-   assert.ok(!page.calls.some(c=>c.cmd.startsWith("browser-selection")));
+  const use=button(page,"Use selected text");
+  if(mode==="stale"||mode==="inactive"){
+   assert.deepEqual(browserCalls(),mode==="stale"?[]:[statusCall]);
+   assert.equal(use,undefined);
    continue;
   }
-  assert.deepEqual(page.calls.filter(c=>c.cmd.startsWith("browser-selection")),[{cmd:"browser-selection-pending"}]);
-  const use=button(page,"Use selected text");
+  assert.deepEqual(browserCalls(),[statusCall,previewCall]);
   await use.listeners.click();await use.listeners.click();
   assert.equal(page.run("activeAttachment.id"),id);
   assert.ok(page.get("chat-transcript").textContent.includes("Show contact addresses."));
-  assert.deepEqual(page.calls.filter(c=>c.cmd.startsWith("browser-selection")),[{cmd:"browser-selection-pending"},
+  assert.deepEqual(browserCalls(),[statusCall,previewCall,
    {cmd:"browser-selection-confirm",id,human_confirmed:true,acknowledged:true}]);
   assert.ok(!page.calls.some(c=>/send|grant|contact|agent-chat|model-start/.test(c.cmd)));
   assert.deepEqual(JSON.parse(JSON.stringify(native)),mode==="web"?[]:[{course_clue:"ACCT"},{cancel:true}]);
  }
- process.stdout.write(JSON.stringify({scenarios:14,confirmCalls:normal.calls.filter(c=>c.cmd==='browser-selection-confirm').length,noModel:true}));
+ process.stdout.write(JSON.stringify({scenarios:15,confirmCalls:normal.calls.filter(c=>c.cmd==='browser-selection-confirm').length,noModel:true}));
 })().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});
 '''
 class BrowserSelectionUITests(unittest.TestCase):
  def test_preview_confirm_cancel_late_clear_and_source_witness(self):
   path=Path(__file__).resolve().parents[1]/'ui/app.js'
   result=subprocess.run(['node','-e',SCRIPT,str(path)],capture_output=True,text=True,timeout=10)
-  self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(json.loads(result.stdout)['scenarios'],14)
+  self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(json.loads(result.stdout)['scenarios'],15)

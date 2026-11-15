@@ -5469,6 +5469,9 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           addNote("I put your wording in the local email draft. Review the subject and message when you’re ready. Nothing was sent.");
           field.focus?.();
         },
+        copyAuthoredWording() {
+          return outcomeOnly ? null : copyProfessorWording(subjectField.value,field.value,{partial:true});
+        },
         offerWordingRecovery(nextTicket) {
           recover(question,nextTicket,subjectField.value,field.value,{outcomeOnly,outcomeRecipient:teacher.address,partial:!outcomeOnly});
         },
@@ -5479,7 +5482,7 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
             addNote("Resume or discard the wording already set aside before setting another draft aside.");
             return;
           }
-          const wording=copyProfessorWording(subjectField.value,field.value,{partial:true});
+          const wording=draftView.copyAuthoredWording();
           if (!wording) {
             addNote("Enter a valid subject or message before setting the draft wording aside.");
             return;
@@ -5785,7 +5788,7 @@ function professorEmailIntent(text) {
   return intent;
 }
 
-function offerProfessorBrowserFallback(item, ticket) {
+function offerProfessorBrowserFallback(item, ticket, {topic, wording} = {}) {
   const scope = document.createElement("p");
   scope.textContent = "If you already have a syllabus or directory open, select the relevant lines in your browser. " +
     "You can review that exact text and separately decide whether to use it for a local draft. " +
@@ -5806,15 +5809,20 @@ function offerProfessorBrowserFallback(item, ticket) {
     }
     if (!current()) return;
     choose.disabled = true;
-    if (pendingProfessorWording?.ticket === ticket) {
-      pendingProfessorWording.retire();
+    const draft = pendingProfessorWording?.ticket === ticket ? pendingProfessorWording : null;
+    if (!smsOrigin && !setAsideProfessorWording) {
+      const kept = draft ? draft.copyAuthoredWording() : copyProfessorWording(topic ?? "",wording ?? "",{partial:true});
+      if (kept) offerSetAsideProfessorWording(kept);
+    }
+    if (draft) {
+      draft.retire();
       pendingProfessorWording = null;
     }
     if (pendingProfessorLookup?.ticket === ticket) {
       retireProfessorLookup();
       cancelCanvasAssignment();
     }
-    await reviewBrowserSelection({forProfessor:true});
+    await reviewBrowserSelection({forProfessor:true, recheckConsent:!smsOrigin});
   }, current);
   rememberProfessorControl(ticket,choose);
   item.append(scope,choose);
@@ -6137,7 +6145,7 @@ function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, to
         !syllabus.teachers.some(teacher => typeof teacher.address === "string" && teacher.address)) {
       if (draftOnly?.type !== "outcome") {
         addNote("Canvas did not provide an instructor address that can be reviewed for Gmail. Try another course or review selected browser text for a local draft.");
-        offerProfessorBrowserFallback(teachers,ticket);
+        offerProfessorBrowserFallback(teachers,ticket,{wording,topic});
       }
       offerProfessorCourseRetry(teachers,ticket,wording,draftOnly,topic);
       return;
@@ -6146,7 +6154,7 @@ function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, to
   } else {
     const next = addSourceEntry("Instructor review",
       "Canvas did not return instructor records for this review.", "");
-    if (draftOnly?.type !== "outcome") offerProfessorBrowserFallback(next,ticket);
+    if (draftOnly?.type !== "outcome") offerProfessorBrowserFallback(next,ticket,{wording,topic});
     offerProfessorCourseRetry(next,ticket,wording,draftOnly,topic);
   }
 }
@@ -6551,7 +6559,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
     const unavailable = addEntry("chat-assistant", "Canvas course lookup unavailable",
       "Open the native VANCE window to find courses in your connected Canvas account.", "");
     if (draftOnly?.type === "outcome") addNote("Check Sent for the exact email.");
-    else if (!instructorOnly && !assignmentLookup && !navigationOnly) offerProfessorBrowserFallback(unavailable,chatTicket);
+    else if (!instructorOnly && !assignmentLookup && !navigationOnly) offerProfessorBrowserFallback(unavailable,chatTicket,{wording,topic});
     return;
   }
   if (instructorOnly && !canSetUpCanvas) {
@@ -6679,7 +6687,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       "Only one Canvas course page was checked. Other courses may be missing.");
     trackSMSReceiptEntry(item, smsOrigin);
     if (!result.matches.length && !assignmentLookup && !navigationOnly) {
-      if (!instructorOnly && draftOnly?.type !== "outcome") offerProfessorBrowserFallback(item,ticket);
+      if (!instructorOnly && draftOnly?.type !== "outcome") offerProfessorBrowserFallback(item,ticket,{wording,topic});
       offerProfessorCourseRetry(item,ticket,wording,draftOnly,topic);
     }
     const choices = [];
@@ -13357,13 +13365,6 @@ async function showSavedBrowserSources(host = null) {
   try {
     const result = await request({cmd:"browser-selection-saved"});
     if (!sameView()) return;
-    const validURL = value => {
-      if (typeof value !== "string" || utf8Size(value) > 4096 || /[?#\\]/.test(value)) return false;
-      try {
-        const url = new URL(value);
-        return url.protocol === "https:" && !url.username && !url.password;
-      } catch { return false; }
-    };
     if (result?.status !== "saved-browser-sources-v1" || !Array.isArray(result.items) ||
         result.items.length > 25 || typeof result.truncated !== "boolean" ||
         !Number.isInteger(result.omitted) || result.omitted < 0 ||
@@ -13372,7 +13373,7 @@ async function showSavedBrowserSources(host = null) {
         new Set(result.items.map(row => row?.id)).size !== result.items.length ||
         result.items.some(row => !row || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(row.id || "") ||
           row.source_id !== "selected:" + row.id || !/^[0-9a-f]{64}$/.test(row.sha256 || "") ||
-          row.kind !== "text" || row.eligible !== true || !validURL(row.url))) {
+          row.kind !== "text" || row.eligible !== true || !browserSelectionURL(row.url))) {
       addNote("Saved browser selections could not be checked.");
       return;
     }
@@ -15875,6 +15876,16 @@ function clearBrowserSelectionView() {
   browserSelectionView = null;
 }
 
+function browserSelectionURL(value) {
+  if (typeof value !== "string" || value.length > 4096 || /[^\x21-\x7e]|[?#\\]/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && value.startsWith(url.origin + "/") ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 function validBrowserConsent(value) {
   if (!value || value.status !== "browser-read-consent" || value.scope !== "selected-browser-text" ||
       value.authority !== "local-consent-only" || typeof value.origin !== "string" || value.origin.length > 4096 ||
@@ -15885,6 +15896,11 @@ function validBrowserConsent(value) {
   try { if (new URL(value.origin).origin !== value.origin || !value.origin.startsWith("https://")) return false; }
   catch (_) { return false; }
   return value.phase !== "active" || value.remaining_seconds > 0;
+}
+
+function browserConsentWindowOpen(consent, checkedAt) {
+  const elapsed = Date.now() - checkedAt;
+  return consent.phase === "active" && elapsed >= 0 && elapsed < consent.remaining_seconds * 1000;
 }
 
 function clearBrowserConsentView() {
@@ -15920,6 +15936,7 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
     const use = document.createElement("button"); use.type = "button"; use.textContent = "Enable for 5 minutes";
     const cancel = document.createElement("button"); cancel.type = "button";
     let grant = value;
+    let checkedAt = Date.now();
     let expiry = null;
     let readinessTimer = null;
     let readinessVersion = 0;
@@ -15972,6 +15989,7 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
     const display = next => {
       stopReadiness();
       grant = next;
+      checkedAt = Date.now();
       if (expiry !== null) clearTimeout(expiry);
       expiry = null;
       const active = grant.phase === "active";
@@ -16000,7 +16018,11 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
       review.hidden = true;
       review.disabled = true;
       readiness.textContent = "";
-      await reviewBrowserSelection({consent:{origin:grant.origin,generation:grant.generation}});
+      const observed = grant;
+      const observedAt = checkedAt;
+      await reviewBrowserSelection({consent:{origin:observed.origin,generation:observed.generation},
+        consentCurrent:() => browserConsentView === view && grant === observed && expiry !== null &&
+          browserConsentWindowOpen(observed, observedAt)});
     });
     use.addEventListener("click", async () => {
       if (browserConsentView !== view || use.disabled || chatBusy) return;
@@ -16052,7 +16074,7 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }
 }
-async function reviewBrowserSelection({forProfessor = false, consent = null} = {}) {
+async function reviewBrowserSelection({forProfessor = false, consent = null, recheckConsent = false, consentCurrent = null} = {}) {
   clearBrowserSelectionView();
   const ticket = ++chatTicket;
   const setupGeneration = accountSetupGeneration;
@@ -16060,8 +16082,25 @@ async function reviewBrowserSelection({forProfessor = false, consent = null} = {
   const current = () => ticket === chatTicket && (!setupBound || setupGeneration === accountSetupGeneration);
   chatBusy = true; updateCompanionControls();
   try {
+    if (recheckConsent) {
+      const checkedAt = Date.now();
+      const status = await request({cmd:"browser-read-status"});
+      if (!current()) return;
+      if (!validBrowserConsent(status) || status.phase !== "active") {
+        addNote("Enable selected browser text for the configured site before reviewing a selection.");
+        return;
+      }
+      consent = {origin:status.origin,generation:status.generation};
+      consentCurrent = () => browserConsentWindowOpen(status, checkedAt);
+    }
+    const permissionChanged = () => {
+      if (!consentCurrent || consentCurrent()) return false;
+      addNote("Browser text permission changed. Check the current permission before reviewing another selection.");
+      return true;
+    };
+    if (permissionChanged()) return;
     const value = await request(consent ? {cmd:"browser-selection-pending-current",...consent} : {cmd:"browser-selection-pending"});
-    if (!current()) return;
+    if (!current() || permissionChanged()) return;
     if (!value || value.status !== "browser-selection-preview") {
       addNote(value && value.status === "browser-selection-none" ? "No browser selection is waiting." : "The browser text reader is not connected or its read permission is unavailable."); return;
     }
@@ -16070,6 +16109,8 @@ async function reviewBrowserSelection({forProfessor = false, consent = null} = {
         p.version !== 1 || p.kind !== "browser-selection" || p.authority !== "read-only-source" || p.page !== "unverified" ||
         typeof p.text !== "string" || !p.text.trim() || utf8Size(p.text) === null || utf8Size(p.text) > 8192 ||
         !p.source || typeof p.source.url !== "string" || utf8Size(p.source.url) === null || utf8Size(p.source.url) > 4096) throw new Error("browser-preview");
+    const sourceUrl = browserSelectionURL(p.source.url);
+    if (!sourceUrl || (consent && sourceUrl.origin !== consent.origin)) throw new Error("browser-preview-origin");
     const item = addEntry("chat-model", "VANCE", "Use this selected browser text in this chat?", "The page and selection are unverified. This does not verify a professor, email address or account.");
     const source = document.createElement("p"); source.textContent = p.source.url;
     const quote = document.createElement("pre"); quote.textContent = p.text;
@@ -16081,11 +16122,13 @@ async function reviewBrowserSelection({forProfessor = false, consent = null} = {
     const disable = () => {used = true; use.disabled = true; cancel.disabled = true; if (browserSelectionView && browserSelectionView.use === use) browserSelectionView = null;};
     use.addEventListener("click", async () => {
       if (used || !current() || chatBusy || attachmentBusy || browserSelectionView?.use !== use) return;
-      disable(); const operation = ++attachmentTicket; attachmentBusy = true; updateCompanionControls();
+      disable();
+      if (permissionChanged()) return;
+      const operation = ++attachmentTicket; attachmentBusy = true; updateCompanionControls();
       try {
         const bytes = new TextEncoder().encode(p.text);
         const digest = await crypto.subtle.digest("SHA-256", bytes);
-        if (!current()) return;
+        if (!current() || permissionChanged()) return;
         const expected = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
         const saved = await request({cmd:"browser-selection-confirm",id:value.id,human_confirmed:true,acknowledged:true});
         if (!current()) return;
