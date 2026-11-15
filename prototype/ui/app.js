@@ -10743,7 +10743,8 @@ async function sendChat(event) {
   const beforeCommitmentRequest = /^what (?:can|could|should) i work on before my next (?:reviewed meeting|fixed commitment)[.!?]?$/i.test(text.trim());
   const nextCommitmentRequest = beforeCommitmentRequest || /^(?:what(?:'s|’s| is) my next (?:reviewed meeting|fixed commitment)|show my next (?:reviewed meeting|fixed commitment))[.!?]?$/i.test(text.trim());
   const planningGapsRequest = /^(what am i missing from my plan|show planning gaps)[.!?]?$/i.test(text.trim());
-  const reviewPlanRequest = dayPlanningRequest || briefingRequest || planningGapsRequest || nextReviewedStep || nextCommitmentRequest || ["plan reviewed inputs", "plan my reviewed tasks", "show a plan from reviewed inputs"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
+  const fixedConflictsRequest = /^(?:show|review) (?:the )?fixed (?:scheduling )?conflicts in (?:my|the) reviewed plan[.!?]?$/i.test(text.trim());
+  const reviewPlanRequest = dayPlanningRequest || briefingRequest || fixedConflictsRequest || planningGapsRequest || nextReviewedStep || nextCommitmentRequest || ["plan reviewed inputs", "plan my reviewed tasks", "show a plan from reviewed inputs"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const reviewListRequest = ["show reviewed planning", "show saved planning"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const listRequest = ["show saved texts", "list saved texts", "show saved files", "show saved calendars", "list saved calendars", "show saved messages", "list saved messages", "show saved assignments", "list saved assignments"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const messagePreviewRequest = ["show this message", "show this email", "read this email", "read this message", "show the selected email", "what does this message say", "what does this email say"].includes(text.trim().toLowerCase().replace(/[.!?]+$/, ""));
@@ -10758,6 +10759,7 @@ async function sendChat(event) {
   const selected = activeAttachment ? {...activeAttachment} : null;
   if (selected && !planningDraft && !browserRequest && !listRequest && size > 512) { addNote("Questions about the selected text are limited to 512 UTF-8 bytes."); return; }
   const setupGeneration = accountSetupGeneration;
+  const conflictRevision = fixedConflictsRequest ? ++fixedConflictsRevision : null;
   const ownsTurn = () => ticket === chatTicket && modelGeneration === modelTicket;
   const current = () => ownsTurn() && (!reviewPlanRequest || setupGeneration === accountSetupGeneration);
   chatBusy = true;
@@ -10799,7 +10801,7 @@ async function sendChat(event) {
     }
     if (reviewPlanRequest) {
       const reminderRevision = briefingRequest ? retireCanvasBriefingReminders() : null;
-      const plan = await request({cmd:briefingRequest ? "local-day-briefing" : nextReviewedStep || nextCommitmentRequest ? "reviewed-day-briefing" : "reviewed-day-plan"});
+      const plan = await request({cmd:briefingRequest ? "local-day-briefing" : nextReviewedStep || nextCommitmentRequest || fixedConflictsRequest ? "reviewed-day-briefing" : "reviewed-day-plan"});
       if (!current()) return;
       if (!validReviewedDayPlan(plan) || (briefingRequest && !readOnlyBriefing(plan)) ||
           (nextCommitmentRequest && (!Array.isArray(plan.effects) || plan.effects.length))) {
@@ -10807,6 +10809,19 @@ async function sendChat(event) {
         return;
       }
       const scope = "Current reviewed planning inputs only";
+      if (fixedConflictsRequest) {
+        const conflicts = briefingScheduleConflicts(plan);
+        if (!conflicts) addNote("The current fixed overlaps could not be confirmed from the reviewed plan.");
+        else if (conflicts.size) showReviewedFixedConflicts([...conflicts],"Fixed scheduling conflicts",
+          () => current() && conflictRevision === fixedConflictsRevision,ticket);
+        else addEntry("chat-assistant","Fixed scheduling conflicts",
+          "No fixed overlaps were found in the current reviewed window.",scope);
+        if (conflicts && plan.data.omitted?.length)
+          addNote("Some reviewed inputs were unavailable for this conflict check.");
+        if (conflicts && planningDraft)
+          addNote("The review still in progress has not been saved and is not part of this conflict check.");
+        return;
+      }
       const reply = reviewedPlanReply(plan);
       const suggestion = nextReviewedStep || briefingRequest || nextCommitmentRequest ?
         reviewedNextStep(plan.data,{fixedOnly:nextCommitmentRequest}) : null;
@@ -13376,6 +13391,7 @@ function planningAttention(data) {
 }
 
 let briefingRefresh = null;
+let fixedConflictsRevision = 0;
 const shownFollowUps = new Map();
 let activePlanningReviewQueue = null;
 let activeReviewedPlanningSearch = null;
@@ -13408,6 +13424,30 @@ function briefingScheduleConflicts(plan) {
     });
   }
   return conflicts;
+}
+
+function showReviewedFixedConflicts(conflicts, heading, current, ticket, stillPresent = () => true) {
+  const shown = conflicts.slice(0,3);
+  const clock = new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",
+    hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"shortOffset"});
+  const summaries = shown.map(([, {label,start,end}]) => label+
+    " · Overlap from "+clock.format(new Date(start))+" to "+clock.format(new Date(end)));
+  if (conflicts.length>shown.length) summaries.push((conflicts.length-shown.length)+" more overlaps in the reviewed plan.");
+  const notice = addEntry("chat-assistant", heading,
+    summaries.join("\n"), "Overlapping fixed commitments in current reviewed inputs");
+  const controls = new Map();
+  for (const [key, {events}] of shown) {
+    for (const row of events) {
+      const item = controls.get(row.id) ?? {row, keys:[]};
+      item.keys.push(key);
+      controls.set(row.id,item);
+    }
+  }
+  for (const {row,keys} of controls.values()) {
+    const expected = {id:row.id,title:row.human.title,role:row.human.role,citation:{...row.citation}};
+    offerExactPlanningItem(notice,expected,() => current() && keys.some(stillPresent),
+      ticket,"Inspect "+row.human.title);
+  }
 }
 
 function appendOvernightCoverage(item) {
@@ -13514,29 +13554,9 @@ function refreshLocalBriefing(settings, enabled, reason, failure) {
       if (conflicts) {
         const added = settings.conflicts ? [...conflicts].filter(([key])=>!settings.conflicts.has(key)) : [];
         settings.conflicts = conflicts;
-        if (added.length) {
-          const shown = added.slice(0,3);
-          const clock = new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",
-            hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"shortOffset"});
-          const summaries = shown.map(([, {label,start,end}]) => label+
-            " · Overlap from "+clock.format(new Date(start))+" to "+clock.format(new Date(end)));
-          if (added.length>shown.length) summaries.push((added.length-shown.length)+" more overlaps in the reviewed plan.");
-          const notice = addEntry("chat-assistant", "New scheduling "+(added.length===1 ? "conflict" : "conflicts"),
-            summaries.join("\n"), "Overlapping fixed commitments in current reviewed inputs");
-          const controls = new Map();
-          for (const [key, {events}] of shown) {
-            for (const row of events) {
-              const item = controls.get(row.id) ?? {row, keys:[]};
-              item.keys.push(key);
-              controls.set(row.id,item);
-            }
-          }
-          for (const {row,keys} of controls.values()) {
-            const expected = {id:row.id,title:row.human.title,role:row.human.role,citation:{...row.citation}};
-            offerExactPlanningItem(notice,expected,() => current() && keys.some(key => settings.conflicts.has(key)),
-              ticket,"Inspect "+row.human.title);
-          }
-        }
+        if (added.length) showReviewedFixedConflicts(added,
+          "New scheduling "+(added.length===1 ? "conflict" : "conflicts"),
+          current,ticket,key => settings.conflicts.has(key));
       }
       const reviewed = currentReviewedPlanningList(plan);
       if (reviewed) {

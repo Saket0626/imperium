@@ -7613,7 +7613,7 @@ class RoutingBoundaryTests(unittest.TestCase):
                 ]
                 self.assertEqual([q for q in row["native"] if q != {"cancel": True}], expected)
 
-    def test_new_briefing_conflict_offers_exact_current_items(self):
+    def test_briefing_conflict_reviews_offer_exact_current_items(self):
         from datetime import datetime, timezone
         from uuid import uuid4
         from imperium.reviewed_obligations import ReviewedObligations
@@ -7659,6 +7659,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  let reads=0,time=1700000000000;
  p.handlers["local-day-briefing"]=q=>++reads===1?fixture.initial:post(q);
  p.handlers["review-read"]=post;
+ p.handlers["reviewed-day-briefing"]=post;
  const comeBack=async()=>{
    p.run("Date.now=()=>"+time);
    p.run("window.dispatchEvent({type:'blur'})");
@@ -7682,9 +7683,25 @@ class RoutingBoundaryTests(unittest.TestCase):
  assert.ok(!p.calls.some(q=>q.cmd==="review-read"));
  await first.listeners.click();
  assert.match(chat.textContent,/Reviewed planning inputs in this local store/);
+ const askConflicts=async()=>{
+   p.get("chat-text").value="Show fixed scheduling conflicts in my reviewed plan";
+   await p.run("sendChat({preventDefault(){}})");
+ };
+ p.run('planningDraft={id:"unsaved-synthetic-review",version:3};');
+ await askConflicts();
+ assert.equal(p.run("planningDraft.id"),"unsaved-synthetic-review");
+ assert.match(chat.textContent,/review still in progress has not been saved and is not part of this conflict check/);
+ const manual=chat.children.find(n=>n.textContent.startsWith("Fixed scheduling conflicts"));
+ const manualItem=button(manual,"Inspect Synthetic first commitment");
+ assert.ok(manualItem);
  assert.equal((await post({cmd:"review-forget",id:fixture.second})).retrieval,"excluded");
  await second.listeners.click();
  assert.match(chat.textContent,/This planning item is no longer available/);
+ await askConflicts();
+ assert.match(chat.textContent,/No fixed overlaps were found in the current reviewed window/);
+ const expired=p.calls.length;
+ await manualItem.listeners.click();
+ assert.equal(p.calls.length,expired);
  await comeBack();
  await first.listeners.click();
  await second.listeners.click();
@@ -7693,7 +7710,8 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertEqual(result["calls"], [
             {"cmd": "model-status"}, {"cmd": "local-day-briefing"}, {"cmd": "local-day-briefing"},
-            {"cmd": "review-read", "ids": [first]}, {"cmd": "review-read", "ids": [second]},
+            {"cmd": "review-read", "ids": [first]}, {"cmd": "reviewed-day-briefing"},
+            {"cmd": "review-read", "ids": [second]}, {"cmd": "reviewed-day-briefing"},
             {"cmd": "local-day-briefing"},
         ])
         self.assertEqual(result["notices"], 1)
