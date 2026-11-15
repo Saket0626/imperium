@@ -10832,15 +10832,31 @@ async function sendChat(event) {
       if (fixedConflictsRequest) {
         const conflicts = briefingScheduleConflicts(plan,conflictDate);
         const heading = "Fixed scheduling conflicts"+(conflictDate ? " · "+conflictDate.day : "");
-        if (!conflicts) addNote("The current fixed overlaps could not be confirmed from the reviewed plan.");
-        else if (conflicts.size) showReviewedFixedConflicts([...conflicts],heading,
-          () => current() && conflictRevision === fixedConflictsRevision,ticket,{date:conflictDate});
-        else addEntry("chat-assistant",heading,"No fixed overlaps were found in the current reviewed window.",
-          conflictDate ? scope+" · "+conflictDate.zone : scope);
-        if (conflicts && plan.data.omitted?.length)
-          addNote("Some reviewed inputs were unavailable for this conflict check.");
-        if (conflicts && planningDraft)
-          addNote("The review still in progress has not been saved and is not part of this conflict check.");
+        if (!conflicts) {
+          addNote("The current fixed overlaps could not be confirmed from the reviewed plan.");
+          return;
+        }
+        const currentConflicts = () => current() && conflictRevision === fixedConflictsRevision;
+        const card = conflicts.size
+          ? showReviewedFixedConflicts([...conflicts],heading,currentConflicts,ticket,{date:conflictDate,showPages:true})
+          : addEntry("chat-assistant",heading,"No fixed overlaps were found in the current reviewed window.",
+            conflictDate ? scope+" · "+conflictDate.zone : scope);
+        const limits = [];
+        if (conflictDate && plan.data.selected_day.today_remaining)
+          limits.push("This check covers the remaining local day.");
+        if (plan.data.omitted?.length)
+          limits.push("Some reviewed inputs were unavailable for this conflict check.");
+        if (plan.data.conflicts?.length)
+          limits.push("Related reviewed claims need a source selection before they can be used.");
+        if (planningDraft)
+          limits.push("The review still in progress has not been saved and is not part of this conflict check.");
+        for (const limit of limits) {
+          const note = document.createElement("p");
+          note.textContent = limit;
+          card.append(note);
+        }
+        if (plan.data.omitted?.length || plan.data.conflicts?.length)
+          offerPlanningReviewQueue(card,currentConflicts,ticket,conflictDate);
         return;
       }
       const reply = reviewedPlanReply(plan);
@@ -13424,54 +13440,112 @@ function briefingScheduleConflicts(plan, date = null) {
   if (!list.proposal) return conflicts;
   const window = date ? list.data.selected_day : list.data.planning_window;
   const first = calendarInstantMicros(window?.start), last = calendarInstantMicros(window?.end);
-  if (first === null || last === null || first >= last) return null;
+  if (first === null || last === null || first >= last || !Array.isArray(list.proposal.blocks)) return null;
+  const fixed = new Map();
+  for (const block of list.proposal.blocks) {
+    if (block?.kind !== "fixed") continue;
+    if (fixed.has(block.id)) return null;
+    fixed.set(block.id,block);
+  }
+  const seen = new Set();
   for (const pair of list.proposal.hard_conflicts) {
     const ids = [...pair].sort();
     const events = ids.map(id=>list.rows.get(id)?.row);
-    if (ids[0] === ids[1] || events.some(row=>!row || !["exam-sitting","fixed-event"].includes(row.human.role) ||
-        row.normalized?.role!==row.human.role || !row.normalized.schedule_eligible)) continue;
-    const [a,b] = events.map(row=>({
-      start:calendarInstantMicros(row.normalized.start), end:calendarInstantMicros(row.normalized.end)
+    const pairKey = ids.join("/");
+    if (ids[0] === ids[1] || seen.has(pairKey)) return null;
+    seen.add(pairKey);
+    if (events.some(row=>!row || !["exam-sitting","fixed-event"].includes(row.human.role) ||
+        row.normalized?.role!==row.human.role || row.normalized.schedule_eligible!==true)) return null;
+    const times = events.map(row=>({
+      start:calendarInstantMicros(row.normalized.start), end:calendarInstantMicros(row.normalized.end),
     }));
-    if ([a,b].some(event=>event.start===null || event.end===null || event.start>=event.end)) continue;
+    if (times.some(({start,end},index) => {
+      const block = fixed.get(ids[index]);
+      return start===null || end===null || start>=end || block?.title!==events[index].human.title ||
+        calendarInstantMicros(block.start)!==start || calendarInstantMicros(block.end)!==end;
+    })) return null;
+    const [a,b] = times;
     const overlapStart = a.start>b.start ? a.start : b.start;
     const overlapEnd = a.end<b.end ? a.end : b.end;
-    if (overlapStart>=overlapEnd || overlapEnd<=first || overlapStart>=last) continue;
+    if (overlapStart>=overlapEnd) return null;
+    if (overlapEnd<=first || overlapStart>=last) continue;
     const start = date && overlapStart < first ? first : overlapStart;
     const end = date && overlapEnd > last ? last : overlapEnd;
-    const key = ids.join("/")+"@"+start+"/"+end;
+    const key = pairKey+"@"+start+"/"+end;
     conflicts.set(key,{
-      label:events.map(row=>row.human.title).join(" / "), events,
+      label:events.map(row=>row.human.title).join(" / "), events, startMicros:start, endMicros:end,
       start:start === overlapStart ? events[overlapStart === a.start ? 0 : 1].normalized.start : window.start,
       end:end === overlapEnd ? events[overlapEnd === a.end ? 0 : 1].normalized.end : window.end,
     });
   }
-  return conflicts;
+  return new Map([...conflicts].sort(([,left],[,right]) =>
+    Number(left.startMicros-right.startMicros) || Number(left.endMicros-right.endMicros)));
 }
 
-function showReviewedFixedConflicts(conflicts,heading,current,ticket,{stillPresent = () => true,date = null,dismissible = false} = {}) {
+function showReviewedFixedConflicts(conflicts,heading,current,ticket,{
+  stillPresent = () => true,date = null,dismissible = false,showPages = false
+} = {}) {
   let dismissed = false;
   const active = () => !dismissed && current();
-  const shown = conflicts.slice(0,3);
+  const pageSize = 3;
+  const first = conflicts.slice(0,pageSize);
   const clock = new Intl.DateTimeFormat(undefined,{timeZone:date?.zone,year:"numeric",month:"short",day:"numeric",
     hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"shortOffset"});
-  const summaries = shown.map(([, {label,start,end}]) => label+
-    " · Overlap from "+clock.format(new Date(start))+" to "+clock.format(new Date(end)));
-  if (conflicts.length>shown.length) summaries.push((conflicts.length-shown.length)+" more overlaps in the reviewed plan.");
-  const notice = addEntry("chat-assistant", heading,
-    summaries.join("\n"), "Overlapping fixed commitments in current reviewed inputs"+(date ? " · "+date.zone : ""));
-  const controls = new Map();
-  for (const [key, {events}] of shown) {
-    for (const row of events) {
-      const item = controls.get(row.id) ?? {row, keys:[]};
-      item.keys.push(key);
-      controls.set(row.id,item);
+  const summarize = page => page.map(([, {label,start,end}]) => label+
+    " · Overlap from "+clock.format(new Date(start))+" to "+clock.format(new Date(end))).join("\n");
+  const summary = summarize(first);
+  const remaining = conflicts.length-first.length;
+  const extra = remaining && !showPages ? "\n"+remaining+" more overlaps in the reviewed plan." : "";
+  const notice = addEntry("chat-assistant", heading, summary+extra,
+    "Overlapping fixed commitments in current reviewed inputs"+(date ? " · "+date.zone : ""));
+  function addItemControls(container,page) {
+    const controls = new Map();
+    for (const [key, {events}] of page) {
+      for (const row of events) {
+        const item = controls.get(row.id) ?? {row, keys:[]};
+        item.keys.push(key);
+        controls.set(row.id,item);
+      }
+    }
+    for (const {row,keys} of controls.values()) {
+      const expected = {id:row.id,title:row.human.title,role:row.human.role,citation:{...row.citation}};
+      offerExactPlanningItem(container,expected,() => active() && keys.some(stillPresent),
+        ticket,"Inspect "+row.human.title);
     }
   }
-  for (const {row,keys} of controls.values()) {
-    const expected = {id:row.id,title:row.human.title,role:row.human.role,citation:{...row.citation}};
-    offerExactPlanningItem(notice,expected,() => active() && keys.some(stillPresent),
-      ticket,"Inspect "+row.human.title);
+  addItemControls(notice,first);
+  if (showPages && remaining) {
+    let more = null;
+    const offerMore = offset => {
+      const count = Math.min(pageSize,conflicts.length-offset);
+      if (!count) return;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Show "+count+" more "+(count === 1 ? "conflict" : "conflicts");
+      more = button;
+      localSourceAction(button,ownsFocus => {
+        const restoreFocus = ownsFocus();
+        const page = conflicts.slice(offset,offset+count);
+        const group = document.createElement("div");
+        const title = document.createElement("h4");
+        title.tabIndex = -1;
+        const firstNumber = offset+1;
+        const position = count === 1 ? firstNumber : firstNumber+"–"+(offset+count);
+        title.textContent = (count === 1 ? "Overlap " : "Overlaps ")+position+" of "+conflicts.length;
+        const lines = document.createElement("p");
+        lines.className = "bubble";
+        lines.textContent = summarize(page);
+        group.append(title,lines);
+        addItemControls(group,page);
+        more = null;
+        button.remove();
+        notice.append(group);
+        offerMore(offset+count);
+        if (restoreFocus) title.focus();
+      },() => active() && more === button,true);
+      notice.append(button);
+    };
+    offerMore(first.length);
   }
   if (dismissible) {
     const button = document.createElement("button");
@@ -13486,6 +13560,7 @@ function showReviewedFixedConflicts(conflicts,heading,current,ticket,{stillPrese
     });
     notice.append(button);
   }
+  return notice;
 }
 
 function appendOvernightCoverage(item) {
@@ -13772,17 +13847,17 @@ function showPendingChatReviews() {
   }
 }
 
-function offerPlanningReviewQueue(item, current, ticket) {
+function offerPlanningReviewQueue(item, current, ticket, date = null) {
   const generation = accountSetupGeneration;
   const currentView = () => generation === accountSetupGeneration && current();
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Open current planning review queue";
-  localSourceAction(button, () => readPlanningReviewQueue(currentView,ticket),currentView);
+  localSourceAction(button, () => readPlanningReviewQueue(currentView,ticket,date),currentView);
   const coverage=document.createElement("button");
   coverage.type="button";
   coverage.textContent="Check current planning source coverage";
-  localSourceAction(coverage,()=>readReviewedPlanningCoverage(currentView,ticket),currentView);
+  localSourceAction(coverage,()=>readReviewedPlanningCoverage(currentView,ticket,date),currentView);
   item.append(button,coverage);
 }
 

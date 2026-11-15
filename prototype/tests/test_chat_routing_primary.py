@@ -7710,6 +7710,212 @@ class RoutingBoundaryTests(unittest.TestCase):
                 ]
                 self.assertEqual([q for q in row["native"] if q != {"cancel": True}], expected)
 
+    def test_dated_conflict_limits_offer_only_the_same_reviewed_source_window(self):
+        from datetime import datetime, timezone
+        from evidence.run_reviewed_next_step_http import admit
+        from tests.test_local_work_exclusion_peer import HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 14, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+        fixed = dict(role="fixed-event", earliest=None, deadline=None, minutes=None)
+        for key, title, time, work_key in [
+            ("present", "Synthetic reviewed class", "15:00", None),
+            ("revoked", "Withdrawn fixture", "15:30", None),
+            ("claim-first", "Synthetic claim A", "16:00", "related-fixture"),
+            ("claim-second", "Synthetic claim B", "16:30", "related-fixture"),
+        ]:
+            admit(broker, key, title=title, work_key=work_key, **fixed,
+                  start=f"2031-07-15T{time}:00Z", end="2031-07-15T17:00:00Z")
+        broker.revoke("revoked")
+        payload = dict(token=fixture.server.token,
+                       origin=f"http://127.0.0.1:{fixture.server.bound_port}")
+        row = self.run_script("const f="+json.dumps(payload)+";"+r"""
+ const assert=require("node:assert/strict");
+ const p=await boot(),chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ p.handlers["reviewed-plan-on-date"]=async body=>{
+   const response=await fetch(f.origin+"/api",{method:"POST",body:JSON.stringify(body),headers:{
+     "Content-Type":"application/json","Origin":f.origin,"Sec-Fetch-Site":"same-origin","X-Imperium-Session":f.token}});
+   if(!response.ok)throw Error("HTTP "+response.status);
+   return response.json();
+ };
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ await say("Show fixed conflicts in my reviewed plan on 2031-07-15 in America/Chicago");
+ assert.match(chat.textContent,/remaining local day/);
+ assert.match(chat.textContent,/Some reviewed inputs were unavailable/);
+ assert.match(chat.textContent,/Related reviewed claims need a source selection/);
+ const coverage=walk(chat).find(n=>n._text==="Check current planning source coverage"&&n.listeners.click);
+ assert.ok(coverage);
+ assert.equal(p.calls.length,2);
+ await coverage.listeners.click();
+ const card=chat.children.find(n=>n.textContent.startsWith("Reviewed planning coverage"));
+ assert.ok(card?.textContent.includes("2031-07-15 · America/Chicago"));
+ assert.ok(card.textContent.includes("1 unavailable or stale"));
+ const queue=walk(chat).find(n=>n._text==="Open current planning review queue"&&n.listeners.click);
+ assert.ok(queue);
+ await queue.listeners.click();
+ const sources=chat.children.find(n=>n.textContent.startsWith("Planning review queue · 2031-07-15"));
+ assert.match(sources?.textContent,/Synthetic claim A/);
+ assert.match(sources?.textContent,/Synthetic claim B/);
+ assert.match(sources?.textContent,/America\/Chicago/);
+ assert.doesNotMatch(chat.textContent,/Withdrawn fixture/);
+ await say("Show fixed conflicts in my reviewed plan on 2031-07-16 in America/Chicago");
+ const calls=p.calls.length;
+ await coverage.listeners.click();
+ await queue.listeners.click();
+ assert.equal(p.calls.length,calls);
+ process.stdout.write(JSON.stringify({calls:p.calls}));
+""")
+        first = dict(cmd="reviewed-plan-on-date", day="2031-07-15", zone="America/Chicago")
+        self.assertEqual(row["calls"], [{"cmd": "model-status"}, first, first, first, dict(first, day="2031-07-16")])
+        self.assertFalse(broker.effects())
+        self.assertFalse(fixture.predictor.requests)
+
+    def test_manual_conflicts_refuses_inconsistent_local_overlap_claims(self):
+        from datetime import datetime, timezone
+        from evidence.run_reviewed_next_step_http import admit
+        from tests.test_local_work_exclusion_peer import HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 14, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+        fixed = dict(role="fixed-event", earliest=None, deadline=None, minutes=None, work_key=None)
+        first = admit(broker, "first-fixed", title="Synthetic first class", **fixed,
+                      start="2031-07-15T15:00:00Z", end="2031-07-15T16:00:00Z")
+        second = admit(broker, "second-fixed", title="Synthetic second class", **fixed,
+                       start="2031-07-15T15:30:00Z", end="2031-07-15T16:30:00Z")
+        past = admit(broker, "past-fixed", title="Synthetic out-of-window class", **fixed,
+                     start="2031-07-14T15:30:00Z", end="2031-07-14T16:30:00Z")
+        admit(broker, "past-fixed-two", title="Synthetic out-of-window event", **fixed,
+              start="2031-07-14T15:00:00Z", end="2031-07-14T16:00:00Z")
+        payload = dict(first=first, second=second, past=past, token=fixture.server.token,
+                       origin=f"http://127.0.0.1:{fixture.server.bound_port}")
+        rows = self.run_script("const f="+json.dumps(payload)+";"+r"""
+ const rows=[];
+ for(const mode of ["exact","duplicate","self","ineligible","truthy","bad-time","disjoint","block-mismatch"]){
+   const p=await boot(),chat=p.get("chat-transcript");
+   p.handlers["reviewed-day-briefing"]=async body=>{
+     const response=await fetch(f.origin+"/api",{method:"POST",body:JSON.stringify(body),headers:{
+       "Content-Type":"application/json","Origin":f.origin,"Sec-Fetch-Site":"same-origin","X-Imperium-Session":f.token}});
+     if(!response.ok)throw Error("HTTP "+response.status);
+     const result=await response.json(),data=result.data,proposal=data.proposal;
+     const row=data.rows.find(item=>item.id===f.second);
+     if(mode==="duplicate")proposal.hard_conflicts.push([f.second,f.first]);
+     if(mode==="self")proposal.hard_conflicts=[[f.second,f.second]];
+     if(mode==="ineligible")row.normalized.schedule_eligible=false;
+     if(mode==="truthy")row.normalized.schedule_eligible="true";
+     if(mode==="bad-time")row.normalized.end="not a timestamp";
+     if(mode==="disjoint")proposal.hard_conflicts=[[f.second,f.past]];
+     if(mode==="block-mismatch")proposal.blocks.find(block=>block.id===f.second).title="Unbound title";
+     return result;
+   };
+   p.get("chat-text").value="Show fixed conflicts in my reviewed plan";
+   await p.run("sendChat({preventDefault(){}})");
+   rows.push({mode,text:chat.textContent,calls:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["calls"], ["model-status", "reviewed-day-briefing"])
+                if row["mode"] == "exact":
+                    self.assertIn("Synthetic first class", row["text"])
+                    self.assertIn("Synthetic second class", row["text"])
+                    self.assertNotIn("out-of-window", row["text"])
+                else:
+                    self.assertIn("fixed overlaps could not be confirmed", row["text"])
+                    self.assertNotIn("No fixed overlaps", row["text"])
+                    self.assertNotIn("Inspect Synthetic", row["text"])
+        self.assertFalse(broker.effects())
+        self.assertFalse(fixture.predictor.requests)
+
+    def test_manual_fixed_conflicts_pages_existing_local_results_without_rereading(self):
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+        from uuid import UUID
+        from evidence.run_reviewed_next_step_http import admit
+        from tests.test_local_work_exclusion_peer import HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 14, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+        fixed = dict(role="fixed-event", earliest=None, deadline=None, minutes=None, work_key=None)
+        ids = {}
+        for hour in range(15, 22):
+            for index, start in enumerate((0, 10), 1):
+                title = f"Synthetic event {hour}-{index}"
+                with patch("evidence.run_reviewed_next_step_http.uuid4", return_value=UUID(int=(22-hour)*2+index)):
+                    ids[title] = admit(broker, f"fixed-{hour}-{index}", title=title, **fixed,
+                                       start=f"2031-07-15T{hour:02d}:{start:02d}:00Z",
+                                       end=f"2031-07-15T{hour:02d}:30:00Z")
+        payload = dict(ids=ids, token=fixture.server.token,
+                       origin=f"http://127.0.0.1:{fixture.server.bound_port}")
+        row = self.run_script("const f="+json.dumps(payload)+";"+r"""
+ const assert=require("node:assert/strict");
+ const p=await boot(),chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const doc=p.run("document");
+ El.prototype.focus=function(){doc.activeElement=this;};
+ const post=async body=>{
+   const response=await fetch(f.origin+"/api",{method:"POST",body:JSON.stringify(body),headers:{
+     "Content-Type":"application/json","Origin":f.origin,"Sec-Fetch-Site":"same-origin","X-Imperium-Session":f.token}});
+   if(!response.ok)throw Error("HTTP "+response.status);
+   return response.json();
+ };
+ p.handlers["reviewed-day-briefing"]=post;
+ p.handlers["reviewed-plan-on-date"]=post;
+ p.handlers["review-read"]=post;
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ const find=(root,label)=>walk(root).find(n=>n._text.startsWith(label)&&n.listeners.click&&!n.disabled);
+ const inspect=root=>walk(root).filter(n=>n._text.startsWith("Inspect ")&&n.listeners.click);
+ await say("Show fixed conflicts in my reviewed plan");
+ const result=chat.children.find(n=>n.textContent.startsWith("Fixed scheduling conflicts"));
+ assert.deepEqual(inspect(result).map(n=>n._text),[15,16,17].flatMap(hour=>[1,2].map(index=>"Inspect Synthetic event "+hour+"-"+index)));
+ const more=find(result,"Show 3 more conflicts");
+ assert.ok(more);
+ const noRead=p.calls.length;
+ more.focus();await more.listeners.click();
+ assert.notEqual(doc.activeElement,more);
+ assert.match(doc.activeElement._text,/Overlaps 4–6 of 7/);
+ assert.equal(walk(result).find(n=>n.className==="bubble"&&n._text.includes("Synthetic event 18"))._text.split("\n").length,3);
+ assert.equal(inspect(result).length,12);
+ await more.listeners.click();
+ assert.equal(inspect(result).length,12);
+ const last=find(result,"Show 1 more conflict");
+ assert.ok(last);
+ last.focus();await last.listeners.click();
+ assert.equal(doc.activeElement._text,"Overlap 7 of 7");
+ assert.equal(inspect(result).length,14);
+ assert.ok(!find(result,"Show 1 more conflict"));
+ assert.equal(p.calls.length,noRead);
+ const lastInspect=inspect(result).at(-1);
+ assert.equal(lastInspect._text,"Inspect Synthetic event 21-2");
+ await lastInspect.listeners.click();
+ assert.deepEqual(Array.from(p.calls.at(-1).ids),[f.ids[lastInspect._text.slice("Inspect ".length)]]);
+ await say("Show fixed conflicts in my reviewed plan on 2031-07-15 in UTC");
+ const stale=p.calls.length;
+ await more.listeners.click();await lastInspect.listeners.click();
+ assert.equal(p.calls.length,stale);
+ const dated=chat.children.find(n=>n.textContent.startsWith("Fixed scheduling conflicts · 2031-07-15"));
+ const datedMore=find(dated,"Show 3 more conflicts");
+ assert.ok(datedMore);
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ await datedMore.listeners.click();
+ assert.equal(inspect(dated).length,6);
+ assert.equal(p.calls.length,stale);
+ process.stdout.write(JSON.stringify({commands:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertEqual(row["commands"], ["model-status", "reviewed-day-briefing",
+                                           "review-read", "reviewed-plan-on-date"])
+        self.assertFalse(broker.effects())
+        self.assertFalse(fixture.predictor.requests)
+
     def test_dismissed_proactive_conflict_cannot_publish_an_inflight_inspection(self):
         from datetime import datetime, timezone
         from evidence.run_reviewed_next_step_http import admit
