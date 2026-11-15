@@ -21,7 +21,7 @@ class CanvasAssignmentCalendarComparisonTests(unittest.TestCase):
   const bridge={messageHandlers:{canvasAssignment:{postMessage:q=>{
    native.push(q);
    if(q.cancel)return null;
-   if(q.calendar_action==="disconnect")return {profile:"calendar-connection-status-v1",message:"Disconnected."};
+   if(q.calendar_action==="disconnect")return {profile:"calendar-connection-status-v1",phase:"disconnected",message:"Disconnected."};
    if(q.calendar_action)return {profile:"calendar-primary-window-v1",account_label:"calendar@example.test",
      calendar_zone:"UTC",start:mode==="outside"?"2030-12-03T12:45:00Z":start,end,
      usable_complete:mode!=="partial",candidates:mode==="partial"?[]:

@@ -1348,6 +1348,52 @@ class RoutingBoundaryTests(unittest.TestCase):
              "backgroundBriefing":False,"retiredStep":False,"focusCalls":[{"inbox_action":"status"},{"calendar_action":"status"}]},
         ])
 
+    def test_google_reader_recovery_requires_an_exact_status_projection(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const reader of ["gmail","calendar"]){
+ for(const mode of ["disconnected","surrogate","extra","phase","blank","control","generic-extra"]){
+   const gmail=reader==="gmail", key=gmail?"inbox_action":"calendar_action";
+   const profile=gmail?"inbox-connection-status-v1":"calendar-connection-status-v1";
+   const label=gmail?"Connect Gmail inbox":"Connect Google Calendar";
+   const calls=[];
+   const status={profile,phase:"disconnected",message:"Reader needs connection"};
+   if(mode==="surrogate")status.message="Malformed status\uD800";
+   if(mode==="extra")status.account_token="Unexpected synthetic field";
+   if(mode==="phase"){status.phase="unknown";status.message="Malformed status";}
+   if(mode==="blank")status.message=" ";
+   if(mode==="control")status.message="Malformed status\u202e";
+   if(mode==="generic-extra"){status.profile="canvas-connection-message-v1";status.message="Malformed status";}
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q[key]==="connect")return {profile,phase:"browser-unavailable",message:"Browser unavailable"};
+     return status;
+   }}}},gmail?"gmail-inbox":"google-calendar");
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value=gmail?"Preview my Gmail inbox":"Read Google Calendar";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=()=>walk(chat).findLast(n=>n.textContent===label&&n.listeners.click&&!n.disabled);
+   const offered=Boolean(button());
+   if(mode==="disconnected" && offered)await button().listeners.click();
+   rows.push({reader,mode,calls,text:chat.textContent,offered,retry:Boolean(button()),busy:p.run("chatBusy")});
+ }
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 14)
+        for row in rows:
+            with self.subTest(reader=row["reader"], mode=row["mode"]):
+                valid = row["mode"] == "disconnected"
+                key = "inbox_action" if row["reader"] == "gmail" else "calendar_action"
+                self.assertEqual(row["calls"], [{key:"read"}] + ([{key:"connect"}] if valid else []))
+                self.assertEqual(row["offered"], valid)
+                self.assertEqual(row["retry"], valid)
+                self.assertEqual("Browser unavailable" in row["text"], valid)
+                self.assertEqual("Reader needs connection" in row["text"], valid)
+                self.assertNotIn("Malformed status", row["text"])
+                self.assertFalse(row["busy"])
+
     def test_google_reader_status_failures_end_automatic_checks_and_close_retires_visible_steps(self):
         result = self.run_script(r"""
  const assert=require("node:assert/strict");

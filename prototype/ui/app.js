@@ -3297,12 +3297,23 @@ function beginAccountSetup(gmailAction = null) {
 
 const pendingGoogleReaderReturns = new Map();
 
-function validGoogleReaderStatus(result, profile) {
-  if (result?.profile !== profile || typeof result.message !== "string") return false;
-  const size = utf8Size(result.message);
-  return size !== null && size <= 320 &&
-    ["unconfigured", "disconnected", "awaiting-consent", "exchanging", "connected",
-      "expired", "consent-declined"].includes(result.phase);
+function validGoogleReaderMessage(message, limit) {
+  if (typeof message !== "string" || !message.trim() || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(message)) return false;
+  const size = utf8Size(message);
+  return size !== null && size <= limit;
+}
+
+function validGoogleReaderStatus(result, profile, action) {
+  return localPlanKeys(result, ["profile", "phase", "message"]) && result.profile === profile &&
+    validGoogleReaderMessage(result.message, 320) &&
+    (["unconfigured", "disconnected", "awaiting-consent", "exchanging", "connected",
+      "expired", "consent-declined"].includes(result.phase) ||
+      (action === "connect" && result.phase === "browser-unavailable"));
+}
+
+function validGoogleReaderNotice(result) {
+  return localPlanKeys(result, ["profile", "message"]) &&
+    result.profile === "canvas-connection-message-v1" && validGoogleReaderMessage(result.message, 256);
 }
 
 function settleGoogleReaderReturn(reader, pending, manualRetry) {
@@ -3565,13 +3576,13 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
     const result = await bridge.postMessage(labelRead && requestedLabel ?
       {inbox_action:action,requested_label:requestedLabel} : {inbox_action:action});
     if (!viewCurrent()) return;
-    retryStatusManually = scopedStatus && !validGoogleReaderStatus(result, "inbox-connection-status-v1");
+    const inboxStatus = validGoogleReaderStatus(result, "inbox-connection-status-v1", action);
+    retryStatusManually = scopedStatus && !inboxStatus;
     if (retryStatusManually) {
       report("Gmail inbox status could not be confirmed.");
       return;
     }
-    if (["inbox-connection-status-v1", "canvas-connection-message-v1"].includes(result?.profile) &&
-        typeof result.message === "string" && utf8Size(result.message) <= 320) {
+    if (inboxStatus || validGoogleReaderNotice(result)) {
       const connectedInSetup = status === setupFeedback.inbox &&
         result.profile === "inbox-connection-status-v1" && result.phase === "connected";
       report(connectedInSetup ? result.message.trimEnd().replace(/\.$/, "") + ". Choose Preview inbox headers or Preview one Gmail label to review a read." : result.message);
@@ -4242,13 +4253,13 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
     if (readFromMessages) request.messages_calendar_token = messagesToken;
     const result = await bridge.postMessage(request);
     if (!current()) return;
-    retryStatusManually = scopedStatus && !validGoogleReaderStatus(result, "calendar-connection-status-v1");
+    const calendarStatus = validGoogleReaderStatus(result, "calendar-connection-status-v1", action);
+    retryStatusManually = scopedStatus && !calendarStatus;
     if (retryStatusManually) {
       report("Google Calendar status could not be confirmed.");
       return;
     }
-    if (result?.profile === "calendar-connection-status-v1" &&
-        typeof result.message === "string" && utf8Size(result.message) <= 320) {
+    if (calendarStatus) {
       const connectedInSetup = status === setupFeedback.calendar &&
         result.profile === "calendar-connection-status-v1" && result.phase === "connected";
       report(connectedInSetup ? result.message.trimEnd().replace(/\.$/, "") + ". Choose Read next 24 hours or select a day to review a read." : result.message);
@@ -4325,8 +4336,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
             googleCalendarFromChat(operation, feedback, null, isOpen,
               dated ? day : resumeDay, messagesToken, action === "read" || resumeWindow)});
       }
-    } else if (result?.profile === "canvas-connection-message-v1" &&
-               typeof result.message === "string" && utf8Size(result.message) <= 256) {
+    } else if (validGoogleReaderNotice(result)) {
       report(result.message);
     } else if ((action === "read" || dated) && result?.profile === "calendar-primary-window-v1" &&
                Array.isArray(result.candidates) &&

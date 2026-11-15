@@ -1168,7 +1168,7 @@ class ChatStartupTests(unittest.TestCase):
   requests.push(q);
   if(q.calendar_action)return held.promise;
   const profile=q.inbox_action?"inbox-connection-status-v1":"canvas-connection-message-v1";
-  return {profile,message:q.canvas_action?"CANVAS_STATUS":q.gmail_action?"SENDER_STATUS":"INBOX_STATUS"};
+  return {profile,...(q.inbox_action?{phase:"connected"}:{}),message:q.canvas_action?"CANVAS_STATUS":q.gmail_action?"SENDER_STATUS":"INBOX_STATUS"};
  }}}};
  const page=await boot(bridge,"canvas gmail gmail-inbox google-calendar"), transcript=page.get("chat-transcript");
  const walk=n=>[n,...n.children.flatMap(walk)];
@@ -1184,7 +1184,7 @@ class ChatStartupTests(unittest.TestCase):
  const pending=click("Check Google Calendar status");
  await flush();
  await page.run("clearChat()");
- held.resolve({profile:"calendar-connection-status-v1",message:"LATE_CALENDAR_STATUS"});
+ held.resolve({profile:"calendar-connection-status-v1",phase:"connected",message:"LATE_CALENDAR_STATUS"});
  await pending;
  process.stdout.write(JSON.stringify({requests,before,shown,after:transcript.textContent,calls:page.calls.map(q=>q.cmd)}));
 })().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});
@@ -1210,7 +1210,7 @@ class ChatStartupTests(unittest.TestCase):
   const native=[], held=deferred();
   const bridge={messageHandlers:{canvasAssignment:{postMessage:q=>{
    native.push(q);
-   if(q.calendar_action==="status")return {profile:"calendar-connection-status-v1",message:"Status"};
+   if(q.calendar_action==="status")return {profile:"calendar-connection-status-v1",phase:"connected",message:"Status"};
    if(q.cancel)return null;
    return {profile:"calendar-primary-window-v1",calendar_zone:"UTC",usable_complete:false,account_label:"synthetic",
     candidates:[{title:"CALENDAR_FIXTURE",timing:{kind:"instant",start:"2030-01-01T14:00:00Z",end:"2030-01-01T15:00:00Z"},
@@ -1560,7 +1560,7 @@ class ChatStartupTests(unittest.TestCase):
  const bridge={messageHandlers:{canvasAssignment:{postMessage:async request=>{
    requests.push(request);
    if(request.inbox_action==="read") return reading.promise;
-   return {profile:"inbox-connection-status-v1",message:"Fixture connection"};
+   return {profile:"inbox-connection-status-v1",phase:"connected",message:"Fixture connection"};
  }}}};
  const page=await boot(bridge,"gmail-inbox"),sender=await boot(bridge,"gmail");
  await page.get("inbox-connect").listeners.click();
