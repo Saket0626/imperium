@@ -521,6 +521,43 @@ class CanvasTutoringChatTests(unittest.TestCase):
         self.assertIn('No question explanation was returned.',seen['changed']['text'])
         self.assertIn('did not return a supported explanation',seen['foreign-citation']['text'])
 
+    def test_inflight_assignment_read_retires_after_canvas_access_loss(self):
+        path = Path(__file__).resolve().parents[1] / 'ui/app.js'
+        prefix = _DRIVER.split('(async()=>{')[0].replace(
+            'window:{addEventListener(){},dispatchEvent(){}}',
+            'window:{events:new Map(),addEventListener(k,fn){this.events.set(k,fn);},dispatchEvent(e){this.events.get(e.type)?.(e);}}',
+        )
+        scenario = r"""
+        (async()=>{
+         const rows=[];
+         for(const initial of [true,false]){
+          const held=deferred(), requests=[];
+          const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+            requests.push(q); return held.promise;
+          }}}},'canvas');
+          p.get('chat-text').value='Read Canvas assignment 11 in course 82';
+          const pending=p.run('sendChat({preventDefault(){}})');
+          while(!requests.length)await Promise.resolve();
+          p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:"+initial+"}})");
+          held.resolve({profile:'canvas-tutoring-text-v1',origin:'https://school.example.test',
+            course_id:'82',assignment_id:'11',resource_sha256:'a'.repeat(64),locator:'/description',
+            text:'Synthetic expired assignment',omitted_link_destinations:0});
+          await pending;
+          rows.push({initial,requests,text:p.get('chat-transcript').textContent,busy:p.run('chatBusy')});
+         }
+         process.stdout.write(JSON.stringify(rows));
+        })().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1});
+        """
+        ran = subprocess.run(['node', '-e', prefix + scenario, str(path)], capture_output=True, text=True, timeout=8)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        rows = json.loads(ran.stdout)
+        self.assertEqual([row['initial'] for row in rows], [True, False])
+        for row in rows:
+            with self.subTest(initial=row['initial']):
+                self.assertEqual(row['requests'], [dict(course_id='82', assignment_id='11')])
+                self.assertFalse(row['busy'])
+                self.assertEqual('Synthetic expired assignment' in row['text'], row['initial'])
+
     def test_assignment_navigation_and_question_controls_retire_after_setup(self):
         path = Path(__file__).resolve().parents[1]/'ui/app.js'
         driver = _DRIVER.split('(async()=>{')[0] + r"""

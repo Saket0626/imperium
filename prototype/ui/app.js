@@ -8008,7 +8008,9 @@ async function readCanvasAssignment(text, assignmentId, courseId, explain, plann
     return;
   }
   const ticket = chatTicket, generation = accountSetupGeneration;
-  const sameView = () => ticket === chatTicket && generation === accountSetupGeneration;
+  const connection = canvasConnectionRevision;
+  const sameView = () => ticket === chatTicket && generation === accountSetupGeneration &&
+    connection === canvasConnectionRevision;
   chatBusy = true;
   updateCompanionControls();
   try {
