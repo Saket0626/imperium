@@ -4403,7 +4403,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         @"Forget this saved assignment?";
     NSString *detail;
     if (reminder) {
-        detail=saveReminder ? [NSString stringWithFormat:@"Save %@ in %@ on this Mac. Notification delivery is unavailable.",
+        detail=saveReminder ? [NSString stringWithFormat:@"Save %@ in %@ on this Mac. It can appear in your local briefing when due.",
             fields[@"day"],fields[@"zone"]] : @"Remove the saved reminder date from this Mac.";
     } else if (plan) {
         NSString *review=[[NSUUID.UUID.UUIDString lowercaseString] stringByReplacingOccurrencesOfString:@"-" withString:@""];

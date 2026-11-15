@@ -8441,7 +8441,7 @@ function validCanvasDayPlan(plan, expectedMinutes, exclusion) {
   return plan.omitted_blocks ? shownMinutes <= placed : shownMinutes === placed;
 }
 
-async function showSavedCanvasAssignments(next = null, previousOrigin = null) {
+async function showSavedCanvasAssignments(next = null, previousOrigin = null, reminderDraft = null) {
   const bridge = canvasAssignmentBridge();
   if (!bridge) { addNote("Open the native VANCE window to review saved Canvas assignments."); return; }
   if (chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
@@ -8449,7 +8449,7 @@ async function showSavedCanvasAssignments(next = null, previousOrigin = null) {
   const chat = chatTicket, generation = accountSetupGeneration;
   const connection = canvasConnectionRevision;
   const sameView = () => chat === chatTicket && generation === accountSetupGeneration &&
-    connection === canvasConnectionRevision;
+    connection === canvasConnectionRevision && (!reminderDraft || reminderDraft.current());
   chatBusy = true;
   updateCompanionControls();
   try {
@@ -8513,7 +8513,7 @@ async function showSavedCanvasAssignments(next = null, previousOrigin = null) {
             addNote("The reminder change could not be confirmed. Reopen saved assignments to check.");
           } else if (reminder) {
             addNote("Local reminder for " + row.title + " on " + reminder.day + " in " + reminder.zone +
-              ". Notification delivery is unavailable.");
+              ". It can appear in your local briefing when due.");
           } else {
             addNote(action === "reminder-remove" ? "Local reminder removed." : "No local reminder is saved.");
           }
@@ -8641,6 +8641,16 @@ async function showSavedCanvasAssignments(next = null, previousOrigin = null) {
       button.addEventListener("click", handler);
       parent.append(button); controls.push(button);
     };
+    const matches = reminderDraft && !view.next_ticket ? view.items.filter(row =>
+      row.assignment_id === reminderDraft.assignment && (!reminderDraft.course || row.course_id === reminderDraft.course)) : [];
+    const reminderRow = matches.length === 1 ? matches[0] : null;
+    if (reminderDraft && !reminderRow) {
+      const status = document.createElement("p");
+      status.textContent = view.next_ticket ? "The saved list has more pages. Find the assignment and choose its reminder date." :
+        matches.length > 1 ? "More than one saved assignment matched. Choose the exact course and assignment." :
+        "No saved assignment matched the request.";
+      item.append(status);
+    }
     for (const row of view.items) {
       const section = document.createElement("section");
       const title = document.createElement("h3");
@@ -8650,12 +8660,23 @@ async function showSavedCanvasAssignments(next = null, previousOrigin = null) {
         (row.due_state === "value" ? " · Canvas reported " + row.due_at : " · No exact Canvas deadline shown") +
         (row.planning_reviewed ? " · Planning reviewed" : "");
       section.append(title, info);
-      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const zone = row === reminderRow ? reminderDraft.zone : Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (row.due_state === "value" && workFitTimestamp(row.due_at) && zone) {
         const label = document.createElement("label");
         label.textContent = "Local reminder date in " + zone;
         const day = document.createElement("input");
         day.type = "date";
+        if (row === reminderRow) {
+          if (reminderDraft.day >= reviewedDeadlineDay("today",zone) &&
+              reminderDraft.day <= reviewedDeadlineDay("today",zone,new Date(row.due_at)) &&
+              Date.parse(row.due_at) > Date.now()) {
+            day.value = reminderDraft.day;
+          } else {
+            const status = document.createElement("p");
+            status.textContent = "The requested date is outside the reminder window.";
+            section.append(status);
+          }
+        }
         label.append(day);
         section.append(label);
         controls.push(day);
@@ -10450,10 +10471,18 @@ async function sendChat(event) {
     addEntry("chat-user", "You", text, "");
     const ticket = chatTicket, setup = accountSetupGeneration, connection = canvasConnectionRevision;
     const revision = ++canvasReminderPromptRevision;
+    if (!/\bcanvas\b/i.test(text) || /\b(?:gmail|outlook)\b/i.test(text)) {
+      addNote("Name the reviewed source for the assignment before choosing a reminder date. No reminder was scheduled.");
+      return;
+    }
+    const draft = savedCanvasReminderIntent(text);
     const note = addEntry("chat-note","Status",
-      "To save a local Canvas reminder, open “Show saved Canvas assignments” and choose a reminder date for the assignment. No reminder was scheduled.","");
-    offerSavedCanvasAssignmentReview(note,() => ticket === chatTicket && setup === accountSetupGeneration &&
-      connection === canvasConnectionRevision && revision === canvasReminderPromptRevision);
+      (draft ? "Review the saved Canvas assignment before confirming a local reminder. " :
+        "Open “Show saved Canvas assignments” and choose a reminder date for the assignment. ") +
+      "No reminder was scheduled.","");
+    const current = () => ticket === chatTicket && setup === accountSetupGeneration &&
+      connection === canvasConnectionRevision && revision === canvasReminderPromptRevision;
+    offerSavedCanvasAssignmentReview(note,current,draft ? {...draft,current} : null);
     return;
   }
   const agendaCourse = "^(?:review|show) canvas deadlines in (.+?) ";
@@ -14627,12 +14656,22 @@ window.addEventListener("imperium-canvas-connection-changed", event => {
   pendingProfessorLookup?.retireOnCanvasChange?.();
 });
 
-function offerSavedCanvasAssignmentReview(item,current) {
+function savedCanvasReminderIntent(text) {
+  const match = /^(?:remind me about|(?:set|create|schedule) (?:a )?reminder for) canvas assignment ([1-9][0-9]{0,18})(?: in course ([1-9][0-9]{0,18}))? (today|tomorrow|on \d{4}-\d{2}-\d{2})(?: in ([A-Za-z0-9_+/-]{1,80}))?[.!?]?$/i.exec(text.trim());
+  if (!match) return null;
+  const [,assignment,course,when,namedZone] = match;
+  const zone = namedZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const relative = when.toLowerCase();
+  const day = zone && reviewedDeadlineDay(relative.startsWith("on ") ? relative.slice(3) : relative,zone);
+  return day ? {assignment,course,day,zone} : null;
+}
+
+function offerSavedCanvasAssignmentReview(item,current,reminderDraft = null) {
   if (!canSetUpCanvas || !canvasAssignmentBridge()) return;
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Review saved Canvas assignments";
-  localSourceAction(button, () => showSavedCanvasAssignments(), current);
+  localSourceAction(button, () => showSavedCanvasAssignments(null,null,reminderDraft), current);
   item.append(button);
 }
 
@@ -15880,12 +15919,12 @@ function currentDeadlineIntent(text) {
   return /^what(?:['’]s| is) due (today|tomorrow)(?: in ([A-Za-z0-9_+/-]{1,80}))?[.!?]?$/i.exec(text.trim());
 }
 
-function reviewedDeadlineDay(input,zone) {
+function reviewedDeadlineDay(input,zone,now = new Date()) {
   const offsets={yesterday:-1,today:0,tomorrow:1,"seven-days-ago":-7};
   if (!Object.hasOwn(offsets,input)) return validReviewedDateChoice(input,zone) ? input : null;
   try {
     const parts=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"})
-      .formatToParts(new Date());
+      .formatToParts(now);
     const fields=Object.fromEntries(parts.map(part=>[part.type,part.value]));
     const today=fields.year+"-"+fields.month+"-"+fields.day;
     const day=new Date(Date.parse(today+"T00:00:00Z")+offsets[input]*86400000).toISOString().slice(0,10);

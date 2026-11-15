@@ -8679,6 +8679,95 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual("Review assignments saved on this Mac" in row["text"], row["mode"] == "current")
                 self.assertTrue(set(row["local"]) <= {"model-status", "local-day-briefing", "chat-clear"})
 
+    def test_ambiguous_assignment_reminder_requires_a_named_source(self):
+        row = self.run_script(r"""
+ const native=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){native.push(q);}}}},"canvas");
+ const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ for(const text of ["Set a reminder for the assignment in Gmail.","Remind me about assignment 11 tomorrow.",
+     "Remind me about the Canvas assignment mentioned in Gmail."]){
+     p.get("chat-text").value=text;
+     await p.run("sendChat({preventDefault(){}})");
+ }
+ process.stdout.write(JSON.stringify({native,commands:p.calls.map(q=>q.cmd),text:chat.textContent,
+     options:walk(chat).filter(n=>n._text==="Review saved Canvas assignments").length}));
+""")
+        self.assertEqual(row["native"], [])
+        self.assertEqual(row["commands"], ["model-status"])
+        self.assertEqual(row["options"], 0)
+        self.assertEqual(row["text"].count("Name the reviewed source"), 3)
+
+    def test_typed_canvas_reminder_prefills_only_a_current_exact_saved_assignment(self):
+        rows = self.run_script(r"""
+ const assert=require("node:assert/strict"),rows=[],origin="https://school.example.test";
+ for(const mode of ["exact","missing","ambiguous","expired","later-write","course-match","paged","transcript"]){
+   const calls=[];
+   const assignment=(ticket,course,id)=>({ticket:ticket.repeat(32),course_id:course,assignment_id:id,
+     title:"Synthetic course "+course,due_state:"value",due_at:"2031-07-17T15:00:00Z",
+     planning_reviewed:false,planning_summary:null});
+   const first=assignment("a","82",mode==="missing"?"13":"11");
+   const second=assignment("b","83",["ambiguous","course-match"].includes(mode)?"11":"12");
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.canvas_action==="saved-assignments")return {profile:"canvas-saved-assignments-v1",origin,
+       next_ticket:mode==="paged"?"d".repeat(32):null,items:[first,second]};
+     return {profile:"canvas-saved-assignment-reminder-v1",ticket:q.saved_assignment_ticket,
+       action:q.saved_action,reminder:{day:q.day,zone:q.zone}};
+   }}}},"canvas");
+   p.run('Date=class extends Date {constructor(...args){super(...(args.length?args:["2031-07-15T15:00:00Z"]));} static now(){return Date.parse("2031-07-15T15:00:00Z");}}');
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const date=mode==="expired"?"on 2031-07-19":"tomorrow";
+   const wording=mode==="course-match" ? "Set a reminder for Canvas assignment 11 in course 83 on 2031-07-16 in America/Chicago."
+     : "Remind me about Canvas assignment 11 "+date+" in America/Chicago.";
+   if(mode==="transcript"){
+     const id="00000000-0000-4000-8000-000000000027";
+     p.get("asr-file").files=[{name:"synthetic.wav",size:100,arrayBuffer:async()=>new Uint8Array(100).buffer}];
+     p.handlers["asr-prepare"]=()=>({status:"asr-prepared",id,epoch:7});
+     p.handlers["audio-binary"]=()=>({status:"asr-transcript",id,epoch:7,text:wording});
+     p.run("chooseASR()");await p.run("confirmASR()");
+     assert.equal(calls.length,0);
+     assert.equal(p.get("chat-text").value,wording);
+     assert.doesNotMatch(chat.textContent,/No reminder was scheduled/);
+     await p.run("sendChat({preventDefault(){}})");
+   }else await say(wording);
+   const button=label=>walk(chat).find(n=>n.listeners.click&&n._text===label);
+   assert.equal(calls.length,0);
+   await button("Review saved Canvas assignments").listeners.click();
+   assert.equal(calls.length,1);
+   const values=walk(chat).filter(n=>n.type==="date").map(n=>n.value);
+   const saves=walk(chat).filter(n=>n.listeners.click&&n._text==="Review saving local reminder");
+   if(mode==="later-write")await say("Remind me about Canvas assignment 12 tomorrow in America/Chicago.");
+   if(["exact","later-write","course-match","transcript"].includes(mode))await saves[mode==="course-match"?1:0].listeners.click();
+   rows.push({mode,values,calls,local:p.calls.map(q=>q.cmd),text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""", canvas_origin="https://school.example.test", synthetic_audio=True)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                expected_days = ["", "2031-07-16"] if mode == "course-match" else (
+                    ["2031-07-16", ""] if mode in ("exact", "later-write", "transcript") else ["", ""])
+                self.assertEqual(row["values"], expected_days)
+                feedback = {
+                    "missing": "No saved assignment matched the request.",
+                    "ambiguous": "More than one saved assignment matched.",
+                    "paged": "The saved list has more pages.",
+                    "expired": "The requested date is outside the reminder window.",
+                }
+                if mode in feedback:
+                    self.assertIn(feedback[mode], row["text"])
+                expected = [{"canvas_action": "saved-assignments"}]
+                if mode in ("exact", "course-match", "transcript"):
+                    ticket = ("b" if mode == "course-match" else "a")*32
+                    expected.append({"saved_assignment_ticket": ticket, "saved_action": "reminder-save",
+                                     "day": "2031-07-16", "zone": "America/Chicago"})
+                self.assertEqual(row["calls"], expected)
+                self.assertEqual("It can appear in your local briefing when due." in row["text"],
+                                 mode in ("exact", "course-match", "transcript"))
+                expected_local = ["model-status", "asr-prepare", "audio-binary"] if mode == "transcript" else ["model-status"]
+                self.assertEqual([cmd for cmd in row["local"] if cmd != "asr-cancel"], expected_local)
+
     def test_manual_daily_briefing_shows_due_local_followups_once(self):
         from datetime import datetime, timezone
         from evidence.run_reviewed_next_step_http import admit
