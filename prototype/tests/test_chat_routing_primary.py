@@ -7091,4 +7091,57 @@ class RoutingBoundaryTests(unittest.TestCase):
                     self.assertTrue(row["disabled"])
 
 
+    def test_workspace_inflight_preview_requires_the_current_review_after_status(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const source of ["inbox","label","calendar"]) for(const change of ["same","generation","account","grant","disconnected"]){
+   const calendar=source==="calendar",label=source==="label";
+   const statuses=deferred(),release=deferred(),readStarted=deferred();
+   const calls=[],account="student@example.test", purposes=["gmail-inbox","calendar-read"];
+   let holdStatus=false;
+   const status=generation=>({phase:"connected",email:account,generation,requested_purposes:purposes,granted_purposes:purposes});
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return holdStatus?statuses.promise:status(7);
+     readStarted.resolve();
+     return release.promise;
+   }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n.textContent===label&&n.listeners.click);
+   await say(calendar?"Show my Google Calendar":label?"Preview Gmail label: Seminar":"Preview my Gmail inbox");
+   await say("Show account access");
+   holdStatus=true;
+   const check=button(calendar?"Check Gmail inbox status":"Check Google Calendar status").listeners.click();
+   const read=button(calendar?"Review the next 24 hours":label?"Review Gmail label selection":"Review Gmail inbox headers").listeners.click();
+   await readStarted.promise;
+   const other=calendar?"gmail-inbox":"calendar-read";
+   statuses.resolve(change==="disconnected"?{phase:"disconnected"}:{
+     ...status(change==="generation"?8:7),
+     ...(change==="account"?{email:"replacement@example.test"}:{}),
+     ...(change==="grant"?{granted_purposes:[other]}:{})
+   });
+   await check;
+   release.resolve(calendar?{profile:"workspace-calendar-preview-v1",account_label:account,usable_complete:true,
+     rows:[{title:"Late event fixture",timing:{kind:"instant",start:"2030-03-10T15:00:00Z",end:"2030-03-10T16:00:00Z"}}]}:{profile:label?"gmail-label-header-preview-v1":"gmail-inbox-header-preview-v1",
+     account_label:account,usable_complete:true,...(label?{label_name:"Seminar"}:{}),
+     rows:[{internal_date:"2030-03-10T15:00:00Z",from_header:"Synthetic sender",subject_header:"Late header fixture"}]});
+   await read;
+   await say("Find in Gmail preview: fixture");
+   rows.push({source,change,visible:chat.textContent.includes(calendar?"Late event fixture":"Late header fixture"),filter:chat.textContent.includes("Matching Gmail headers"),
+     reads:calls.filter(q=>q.workspace_action?.startsWith("preview")||q.workspace_action==="read-calendar").length,busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 15)
+        for row in rows:
+            with self.subTest(source=row["source"], change=row["change"]):
+                current = row["change"] == "same"
+                self.assertEqual(row["visible"], current)
+                self.assertEqual(row["filter"], current and row["source"] != "calendar")
+                self.assertEqual(row["reads"], 1)
+                self.assertFalse(row["busy"])
+
+
 if __name__=='__main__':unittest.main()

@@ -2011,7 +2011,7 @@ let smsAccountRetentionFeedback = null;
 
 async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurrent = () => true) {
   const inboxReview = workspaceInboxReview;
-  const unapproved = [...workspacePreviewReviews];
+  const previews = [...workspacePreviewReviews];
   const planning = workspaceCalendarPlanning;
   let result;
   try {
@@ -2028,7 +2028,7 @@ async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurr
   if (inboxReview && inboxReview === workspaceInboxReview &&
       (!verified || result.email !== inboxReview.account || result.generation !== inboxReview.generation ||
        !result.granted_purposes.includes("gmail-inbox"))) retireWorkspaceInboxReview();
-  for (const [key, review] of unapproved) {
+  for (const [key, review] of previews) {
     if (workspacePreviewReviews.get(key) === review &&
         (!verified || result.email !== review.account || result.generation !== review.generation ||
          !result.granted_purposes.includes(key))) retireWorkspacePreviewReview(key);
@@ -2135,7 +2135,9 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
       preview.addEventListener("click", async () => {
         if (!current() || chatBusy || preview.disabled || workspacePreviewReviews.get(purpose) !== review ||
             (inboxReview && workspaceInboxReview !== inboxReview)) return;
-        retireWorkspacePreviewReview(purpose);
+        preview.disabled = true;
+        const currentRead = () => current() && workspacePreviewReviews.get(purpose) === review &&
+          (!inboxReview || workspaceInboxReview === inboxReview);
         if (inboxReview) {
           clearTimeout(inboxReview.timer);
           inboxReview.pending = true;
@@ -2152,7 +2154,7 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
           if (day) request.day = day;
           if (labelPreview?.name) request.requested_label = labelPreview.name;
           const result = await canvasAssignmentBridge().postMessage(request);
-          if (!current()) return;
+          if (!currentRead()) return;
           if (result?.phase === "preview-canceled") {
             addNote((calendar ? "Calendar" : "Gmail") + " preview canceled.");
           } else if (day && result?.phase === "invalid-day") {
@@ -2198,9 +2200,10 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
             }
           }
         } catch {
-          if (current()) addNote("The " + previewLabel +
+          if (currentRead()) addNote("The " + previewLabel +
             " preview was unavailable. Check the current Workspace connection.");
         } finally {
+          if (workspacePreviewReviews.get(purpose) === review) retireWorkspacePreviewReview(purpose);
           if (inboxReview) {
             inboxReview.pending = false;
             if (workspaceInboxReview === inboxReview && !inboxReview.preview) retireWorkspaceInboxReview();
