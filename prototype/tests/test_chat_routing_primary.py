@@ -3296,6 +3296,33 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertEqual(result, {'calls': ['connect', 'status', 'status'], 'blocked': True, 'restored': True})
 
+    def test_stale_workspace_status_cannot_create_a_pending_sign_in(self):
+        result = self.run_script(r"""
+ const calls=[], prior=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q.workspace_action);
+   if(calls.length===1)return prior.promise;
+   if(calls.length===2)throw new Error("Current connection status unavailable");
+   return {phase:"connected",generation:8,email:"current@example.test",granted_purposes:["gmail-inbox"]};
+ }}}},"google-workspace workspace-gmail-inbox");
+ const status=p.get("setup-workspace-status"), connect=p.get("setup-workspace-connect");
+ const disconnect=p.get("setup-workspace-disconnect"), inbox=p.get("setup-workspace-preview-inbox");
+ const old=status.listeners.click();
+ p.get("skip-account-setup").listeners.click();
+ await p.get("open-account-setup").listeners.click();
+ prior.resolve({phase:"awaiting-consent"});
+ await old;
+ await p.run("window.onFocus()");
+ const stale={calls:[...calls],connectBlocked:connect.disabled,previewBlocked:inbox.disabled,label:disconnect.textContent,
+              text:p.get("setup-workspace-feedback").textContent};
+ await status.listeners.click();
+ process.stdout.write(JSON.stringify({stale,calls,recovered:!inbox.disabled}));
+""")
+        self.assertEqual(result['stale'], {'calls':['status','status'],'connectBlocked':False,
+            'previewBlocked':True,'label':'Disconnect Google Workspace','text':'Google Workspace status is unavailable.'})
+        self.assertEqual(result['calls'], ['status','status','status'])
+        self.assertTrue(result['recovered'])
+
     def test_workspace_connect_acknowledgment_after_setup_closes(self):
         result = self.run_script(r"""
  const calls=[], started=deferred();
@@ -3495,6 +3522,49 @@ class RoutingBoundaryTests(unittest.TestCase):
  process.stdout.write(JSON.stringify({calls,blocked,restored:!preview.disabled}));
 """)
         self.assertEqual(result, {"calls": ["status", "status"], "blocked": True, "restored": True})
+
+    def test_workspace_setup_preview_states_scope_and_uncertainty_for_empty_results(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const purpose of ["gmail-inbox","calendar-read"]){
+   for(const mode of ["partial","complete","replacement"]){
+     const seen=[];
+     const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+       seen.push(request);
+       if(request.workspace_action==="status")return {phase:"connected",generation:3,
+         email:"reader@example.test",granted_purposes:[purpose]};
+       const account_label=mode==="replacement"?"another@example.test":"reader@example.test";
+       if(purpose==="gmail-inbox")return {profile:"gmail-inbox-header-preview-v1",account_label,
+         usable_complete:mode==="complete",rows:[]};
+       return {profile:"workspace-calendar-preview-v1",account_label,usable_complete:mode==="complete",rows:[]};
+     }}}},"google-workspace workspace-gmail-inbox workspace-calendar-read");
+     const choice=purpose==="gmail-inbox"?"preview-inbox":"read-calendar";
+     await p.get("setup-workspace-status").listeners.click();
+     await p.get("setup-workspace-"+choice).listeners.click();
+     rows.push({purpose,mode,seen,text:p.get("setup-workspace-feedback").textContent});
+   }
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(purpose=row['purpose'], mode=row['mode']):
+                self.assertEqual(len(row['seen']), 2)
+                self.assertEqual(row['seen'][1]['workspace_account'], 'reader@example.test')
+                self.assertEqual(row['seen'][1]['workspace_generation'], 3)
+                self.assertNotIn('another@example.test', row['text'])
+                if row['mode']=='replacement':
+                    self.assertIn('Check Google Workspace connection', row['text'])
+                    continue
+                self.assertIn('reader@example.test', row['text'])
+                if row['purpose']=='gmail-inbox':
+                    self.assertIn('Up to five inbox headers', row['text'])
+                    if row['mode']=='partial':
+                        self.assertIn('No headers were returned on this partial page.', row['text'])
+                else:
+                    self.assertIn('next 24 hours', row['text'])
+                    self.assertIn('Other calendars were outside this review.', row['text'])
+                    if row['mode']=='partial':
+                        self.assertIn('Availability is unconfirmed.', row['text'])
 
     def test_workspace_inbox_preview_clears_when_setup_closes(self):
         result = self.run_script(r"""

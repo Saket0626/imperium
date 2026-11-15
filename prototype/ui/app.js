@@ -1385,8 +1385,11 @@ function renderWorkspaceInboxPreview(target, result, account) {
   if (!validGmailHeaderPreview(result, false) || result.account_label !== account) return false;
   const summary = document.createElement("p");
   summary.textContent = result.account_label + (result.usable_complete ?
-    " · Gmail inbox headers" : " · Partial Gmail inbox preview");
+    " · Gmail inbox preview" : " · Partial Gmail inbox preview");
   target.append(summary);
+  const coverage = document.createElement("p");
+  coverage.textContent = "Up to five inbox headers. Other messages may be present.";
+  target.append(coverage);
   const list = document.createElement("ul");
   for (const row of result.rows) {
     const item = document.createElement("li");
@@ -1398,7 +1401,8 @@ function renderWorkspaceInboxPreview(target, result, account) {
   if (result.rows.length) target.append(list);
   else {
     const empty = document.createElement("p");
-    empty.textContent = "No headers were returned.";
+    empty.textContent = result.usable_complete ?
+      "No headers were returned for this inbox sample." : "No headers were returned on this partial page.";
     target.append(empty);
   }
   return true;
@@ -1475,8 +1479,12 @@ function renderWorkspaceCalendarPreview(target, result, account, day = null, age
   const summary = document.createElement("p");
   summary.textContent = result.account_label + (result.usable_complete ?
     " · Primary calendar" : " · Partial primary calendar preview") +
-    (day ? " · " + day + " in " + result.day_zone : "");
+    (day ? " · " + day + " in " + result.day_zone : " · next 24 hours");
   target.append(summary);
+  const coverage = document.createElement("p");
+  coverage.textContent = (result.usable_complete ? "" : "Availability is unconfirmed. ") +
+    "Other calendars were outside this review.";
+  target.append(coverage);
   const list = document.createElement("ul");
   const formatInstant = timestamp => day ? calendarTimeLabel(timestamp, result.day_zone) :
     new Date(timestamp).toLocaleString();
@@ -1493,7 +1501,8 @@ function renderWorkspaceCalendarPreview(target, result, account, day = null, age
   if (result.rows.length) target.append(list);
   else {
     const empty = document.createElement("p");
-    empty.textContent = "No events were returned for the reviewed window.";
+    empty.textContent = result.usable_complete ?
+      "No events were returned for the reviewed window." : "No events were returned on this partial page.";
     target.append(empty);
   }
   return true;
@@ -1580,7 +1589,9 @@ if (canSetUpWorkspace) {
       if (dated) request.day = day;
       const result = await canvasAssignmentBridge().postMessage(request);
       const consentPending = !purpose && ["awaiting-consent", "exchanging"].includes(result?.phase);
-      if (consentPending) awaitingReturn = true;
+      // Preserve an explicit sign-in acknowledgment across the Setup transition.
+      // A passive status result belongs to the visit that requested it.
+      if (consentPending && (action === "connect" || setupCurrent())) awaitingReturn = true;
       if (setupCurrent() && (purpose || bindDisconnect) && (result?.phase === "account-changed" ||
           (purpose && typeof result?.account_label === "string" && result.account_label !== reviewedAccount))) {
         reviewedGrants = null;
