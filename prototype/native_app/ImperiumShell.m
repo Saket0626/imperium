@@ -319,9 +319,12 @@ static NSString *canvasURLBase(NSURLComponents *parts) {
     if(![parts.scheme isEqual:@"https"] || !parts.host || parts.user || parts.password || parts.port || parts.fragment)return nil;
     return [NSString stringWithFormat:@"https://%@%@",parts.host,parts.percentEncodedPath?:@""];
 }
+static BOOL canvasInstitutionOrigin(id value) {
+    return canvasPattern(value,@"\\Ahttps://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}\\z",261);
+}
 static BOOL canvasPublisher(NSDictionary *p) {
     if(!keys(p,@[@"origin",@"client_id",@"callback",@"scopes"]) ||
-       !canvasPattern(p[@"origin"],@"\\Ahttps://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}\\z",261) ||
+       !canvasInstitutionOrigin(p[@"origin"]) ||
        !canvasPattern(p[@"client_id"],@"\\A[1-9][0-9]{0,18}\\z",19) ||
        !canvasPattern(p[@"callback"],@"\\Ahttps://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}/[A-Za-z0-9/_-]+\\z",512))return NO;
     NSURLComponents *callback=[NSURLComponents componentsWithString:p[@"callback"]];
@@ -1852,6 +1855,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSWindow *foregroundSheet;
 @property PageReply *foregroundReply;
 @property BOOL canvasStatusOnly;
+@property NSString *canvasSignInOrigin;
 @property NSString *canvasStatusDraftTicket;
 @property NSDictionary *canvasTutorBinding, *canvasPlanningReceipt, *canvasRetentionOffer, *canvasRetentionRequest;
 @property NSDictionary *canvasAssignmentProfessorReceipt, *canvasAssignmentNavigationReceipt;
@@ -2491,7 +2495,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.canvasLabel.stringValue=@"";
     PageReply *page=self.canvasPageReply,*connect=self.canvasConnectReply;
     self.canvasConnectReply=nil;self.canvasPageReply=nil;self.canvasAssignment=nil;self.canvasTutorTicket=nil;
-    self.canvasStatusOnly=NO;self.canvasStatusDraftTicket=nil;
+    self.canvasStatusOnly=NO;self.canvasStatusDraftTicket=nil;self.canvasSignInOrigin=nil;
     self.canvasWorkFitCalendarView=nil;self.canvasWorkFitPendingRead=nil;
     self.canvasWorkFitCalendarObserved=0;
     self.pendingCanvasRetentionReopen=nil;
@@ -3132,13 +3136,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [self sendCanvas:@"context" fields:@{}];
         return;
     }
-    if(keys(body,@[@"connect"]) && boolean(body[@"connect"]) && [body[@"connect"] boolValue]){
+    BOOL canvasSignInReview = keys(body, @[@"canvas_sign_in_origin"]) &&
+        canvasInstitutionOrigin(body[@"canvas_sign_in_origin"]);
+    if (canvasSignInReview || (keys(body,@[@"connect"]) && boolean(body[@"connect"]) && [body[@"connect"] boolValue])) {
         if(self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
            self.window.attachedSheet){replyHandler(nil,@"Canvas connection unavailable");return;}
         if(@available(macOS 14.4,*)){
             PageReply *pending=[PageReply new];
             pending.reply=^(id result){replyHandler(result?:NSNull.null,nil);};
             self.canvasConnectReply=pending;
+            self.canvasSignInOrigin=canvasSignInReview ? body[@"canvas_sign_in_origin"] : nil;
             [self sendCanvas:@"context" fields:@{}];
         }else replyHandler(nil,@"Canvas sign-in requires macOS 14.4 or later");
         return;
@@ -5491,6 +5498,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }
     if([op isEqual:@"context"]){
         self.canvasOwner=result[@"owner_generation"];self.canvasPublisher=result[@"publisher"];
+        if (self.canvasSignInOrigin && ![self.canvasSignInOrigin isEqual:self.canvasPublisher[@"origin"]]) {
+            [self canvasSettled:@"The selected Canvas school changed. Open Account Setup to review the current school."];
+            return;
+        }
 #ifdef CANVAS_REVIEWED_PDF
         if(result[@"pdf_epoch"] && !self.canvasPDFMailbox){[self unavailable];return;}
         self.canvasPDFEpoch=result[@"pdf_epoch"];
@@ -6048,8 +6059,10 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if (self.canvasWorkFitPendingRead) {
             [self dispatchCanvasCalendarWorkFit:result];return;
         }
-        if (self.canvasStatusOnly) {
-            NSString *phase = result[@"phase"];
+        NSString *phase = result[@"phase"];
+        BOOL signInAlreadyConnected = self.canvasSignInOrigin &&
+            [@[@"connected", @"refresh-required"] containsObject:phase];
+        if (self.canvasStatusOnly || signInAlreadyConnected) {
             NSString *host = [NSURL URLWithString:self.canvasPublisher[@"origin"]].host;
             NSString *account = [result[@"user_id"] isKindOfClass:NSString.class] ? result[@"user_id"] : nil;
             NSString *message;

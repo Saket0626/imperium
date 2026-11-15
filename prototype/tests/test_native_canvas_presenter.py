@@ -111,8 +111,20 @@ int main(int argc,const char **argv){@autoreleasepool{
         [p receiveCanvas:v[@"connectionNotice"]];
         return !p.failed && !p.sent && [chat.notices isEqual:v[@"notices"]] ? 0 : 1;
     }
+    if (v[@"schoolSignInContext"]) {
+        p.canvasOperation=@"context";
+        p.canvasSignInOrigin=v[@"expectedOrigin"];
+        PageReply *reply=[PageReply new];reply.reply=^(id result){};
+        p.canvasConnectReply=reply;
+        [p receiveCanvas:v[@"schoolSignInContext"]];
+        if (p.failed || p.storageMenu || p.presented) return 2;
+        NSString *feedback=v[@"expectedFeedback"];
+        return feedback ? (!p.sent && [p.settledMessage isEqual:feedback] ? 0 : 1) :
+            (p.sent == 1 && [p.lastOperation isEqual:@"status"] ? 0 : 1);
+    }
     if (v[@"connectedStatus"]) {
         p.canvasOperation=@"status";
+        p.canvasSignInOrigin=v[@"signInOrigin"];
         p.canvasStatusOnly=[v[@"statusOnly"] boolValue];
         PageReply *reply=[PageReply new];
         reply.reply=^(id result){};
@@ -503,6 +515,14 @@ int main(int argc,const char **argv){@autoreleasepool{
             expectedFeedback='Canvas is connected at school.example.test (account ID 8).',
         ), 0)
         self.assertEqual(self.probe(
+            connectedStatus=packet, signInOrigin=PUBLISHER['origin'], storageReady=True,
+            expectedFeedback='Canvas is connected at school.example.test (account ID 8).',
+        ), 0)
+        self.assertEqual(self.probe(
+            connectedStatus=expired, signInOrigin=PUBLISHER['origin'], storageReady=True,
+            expectedFeedback='Canvas access expired at school.example.test (account ID 8). Choose Connect Canvas to review recovery.',
+        ), 0)
+        self.assertEqual(self.probe(
             connectedStatus=dict(packet, result=dict(status, phase='disconnected', connection_id=None, user_id=None)),
             statusOnly=True, expectedFeedback='Canvas is disconnected.',
         ), 0)
@@ -868,6 +888,16 @@ int main(int argc,const char **argv){@autoreleasepool{
         for packet in (begin(redirect_uri='https://other.example.test/oauth/canvas'),
                        begin(scope='write'), duplicate):
             self.assertEqual(self.probe([packet]), 2)
+
+    def test_school_sign_in_review_checks_the_owned_context_before_status(self):
+        context = dict(profile='owned-canvas-auth-context-v1', owner_generation=7, publisher=PUBLISHER)
+        packet = dict(profile='owned-canvas-auth-response-v1', id=1, op='context',
+                      owner_generation=None, ok=True, reason=None, result=context)
+        self.assertEqual(self.probe(schoolSignInContext=packet, expectedOrigin=PUBLISHER['origin']), 0)
+        self.assertEqual(self.probe(
+            schoolSignInContext=packet, expectedOrigin='https://other.example.test',
+            expectedFeedback='The selected Canvas school changed. Open Account Setup to review the current school.',
+        ), 0)
 
     def test_context_rejects_unexpected_fields_and_non_https_publisher(self):
         context = dict(profile='owned-canvas-auth-context-v1',owner_generation=7,publisher=PUBLISHER)

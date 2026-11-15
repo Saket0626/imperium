@@ -1559,6 +1559,31 @@ class GoogleCalendarTests(unittest.TestCase):
             restarted.retained_operation('restore',confirmed=True,expected_generation=generation,window=(START,END))
         self.assertEqual(len(self.calls),2)
 
+    def test_calendar_retained_comparison_can_retry_after_store_contention(self):
+        from tempfile import TemporaryDirectory
+
+        from imperium.broker import Broker
+        from imperium.google_calendar import CalendarChangeReview, CalendarRetentionStore, GoogleCalendarFault
+
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        broker = Broker(directory.name)
+        review = CalendarChangeReview(self.auth, retention=CalendarRetentionStore(broker))
+        self.addCleanup(review.clear)
+        generation = self.consent()
+        del self.payload['nextPageToken']
+        review.begin(START, END, confirmed=True, expected_generation=generation)
+        approval = dict(confirmed=True, expected_generation=generation)
+        review.retained_operation('retain', **approval)
+        review.retained_operation('restore', window=(START, END), **approval)
+        self.assertEqual(len(self.calls), 1)
+        with broker.ownership():
+            with self.assertRaises(GoogleCalendarFault):
+                review.refresh(**approval)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(review.refresh(**approval), {'status':'compared', 'added':0, 'removed':0, 'changed':0})
+        self.assertEqual(len(self.calls), 2)
+
     def test_calendar_retention_expiry_and_known_restore_never_admit_saved_rows(self):
         from tempfile import TemporaryDirectory
         from imperium.broker import Broker, database

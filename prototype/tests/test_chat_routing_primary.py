@@ -835,6 +835,46 @@ class RoutingBoundaryTests(unittest.TestCase):
 """)
         self.assertEqual(row, {'late': 1, 'fresh': 2, 'before': 0, 'statusReads': 1})
 
+    def test_canvas_connection_options_offer_only_the_selected_native_school(self):
+        rows = self.run_script(r"""
+ const out=[],origin="https://school.example.test";
+ for (const mode of ["fresh","setup-stale","wrong-school","unconfigured","browser-only"]) {
+   const calls=[];
+   const bridge={messageHandlers:{canvasAssignment:{postMessage(query){
+     calls.push(query);
+     return {profile:"canvas-connection-message-v1",message:"Review closed."};
+   }}}};
+   const p=await boot(mode==="browser-only"?null:bridge, "canvas");
+   p.handlers["canvas-connection-options"]=()=>({status:"canvas-connection-options",profile:"native-canvas-connection-options-v1",
+     canvas_origin:mode==="unconfigured"?null:mode==="wrong-school"?"https://other.example.test":origin,
+     browser_reader:"unavailable",api_connection:mode==="unconfigured"?"not-configured":"publisher-configured"});
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value="Show Canvas connection options";
+   await p.run("sendChat({preventDefault(){}})");
+   const transcript=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const button=walk(transcript).find(n=>n._text==="Review Canvas sign-in");
+   const before=calls.length;
+   if (mode==="setup-stale") {
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   if (button) {
+     await button.listeners.click();
+     await button.listeners.click();
+   }
+   out.push({mode,offered:Boolean(button),before,calls,local:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(out));
+""", canvas_origin="https://school.example.test")
+        self.assertEqual(len(rows), 5)
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertEqual(row['offered'], row['mode'] in ('fresh','setup-stale'))
+                self.assertEqual(row['before'], 0)
+                self.assertEqual(row['calls'], [{'canvas_sign_in_origin': 'https://school.example.test'}]
+                                 if row['mode'] == 'fresh' else [])
+                self.assertEqual(row['local'], ['model-status', 'canvas-connection-options'])
+
     def test_canvas_permission_review_cannot_issue_from_previous_setup(self):
         row = self.run_script(r"""
  const p=await boot();

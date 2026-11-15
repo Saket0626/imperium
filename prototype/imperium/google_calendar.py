@@ -198,6 +198,10 @@ def _read_primary(authorization, start, end, *, generation, subject, admitted, b
 _REVIEW_FINGERPRINT = re.compile(r'[a-f0-9]{64}')
 
 
+class _CalendarRetentionBusy(GoogleCalendarFault):
+    pass
+
+
 class CalendarRetentionStore:
     """One retained fingerprint baseline per connector in the owned broker."""
 
@@ -240,7 +244,9 @@ class CalendarRetentionStore:
                 if not eligible():
                     raise ValueError()
                 return entry, now
-        except (OSError, ValueError, TypeError, Rejected, Busy, sqlite3.Error, OverflowError):
+        except Busy:
+            raise _CalendarRetentionBusy('calendar-retention-unavailable') from None
+        except (OSError, ValueError, TypeError, Rejected, sqlite3.Error, OverflowError):
             raise GoogleCalendarFault('calendar-retention-unavailable') from None
 
     def retain(self, purpose, binding, window, occurrences, eligible):
@@ -410,6 +416,8 @@ class CalendarChangeReview:
             current = eligible if eligible is not None else lambda: self._authorization.status() == status
             try:
                 saved, _ = self._retention.restore(connector, self._binding(status), baseline.window, current)
+            except _CalendarRetentionBusy:
+                return False
             except GoogleCalendarFault:
                 saved = None
             if saved is None or digest(saved) != baseline.retained_digest:

@@ -4881,7 +4881,7 @@ async function checkCanvasStatus(show = addNote) {
   }
 }
 
-async function connectCanvasFromChat(bridge, gmailAction = null, show = addNote, smsOrigin = null) {
+async function connectCanvasFromChat(bridge, gmailAction = null, show = addNote, smsOrigin = null, canvasSignInOrigin = null) {
   if (!gmailAction) {
     retireCanvasAssignmentPlanning();
     retireCanvasBriefingReminders();
@@ -4894,7 +4894,8 @@ async function connectCanvasFromChat(bridge, gmailAction = null, show = addNote,
   chatBusy = true;
   updateCompanionControls();
   try {
-    const fields = gmailAction ? {gmail_action: gmailAction} : {connect: true};
+    const fields = gmailAction ? {gmail_action: gmailAction} :
+      canvasSignInOrigin ? {canvas_sign_in_origin: canvasSignInOrigin} : {connect: true};
     if (smsOrigin && gmailAction === "connect") Object.assign(fields, professorOriginFields(smsOrigin));
     const result = await bridge.postMessage(fields);
     if (!current()) return;
@@ -17060,15 +17061,39 @@ async function showCanvasConnectionOptions() {
     const browserInfo=document.createElement("p");browserInfo.textContent=v.browser_reader==="configured" ?
       "Selected-page text: a local reader is configured for this Canvas site. Review its local preview permission separately. Chrome’s extension permissions, installation and your school login are not verified here; this does not grant them." :
       "Selected-page text is unavailable for this Canvas site here. The exact extension and separate browser/page permissions must be reviewed before using this option.";
-    const apiInfo=document.createElement("p");apiInfo.textContent=v.api_connection === "publisher-configured" ?
-      "Say ‘connect Canvas’ to review the configured school sign-in in the native window." : "Account connection: an institution-approved sign-in integration is not configured. VANCE will not ask you to paste a password or access token here. No private course information has been read by opening these options.";
+    const configured = v.api_connection === "publisher-configured";
+    const bridge = canSetUpCanvas && configured && v.canvas_origin === selectedCanvasOrigin ?
+      canvasAssignmentBridge() : null;
     const pick=document.createElement("button");pick.type="button";pick.textContent="Choose a course text file";
     const browser=document.createElement("button");browser.type="button";browser.textContent="Review selected-page permissions";browser.disabled=v.browser_reader!=="configured";
-    let used=false;canvasConnectionButtons=[pick,browser];
-    const claim=()=>{if(used || !current() || chatBusy || attachmentBusy || startBusy)return false;used=true;pick.disabled=true;browser.disabled=true;return true;};
+    let used=false;
+    const buttons=[pick,browser];
+    canvasConnectionButtons=buttons;
+    const claim=()=>{
+      if(used || !current() || chatBusy || attachmentBusy || startBusy)return false;
+      used=true;
+      for (const button of buttons) button.disabled=true;
+      return true;
+    };
+    item.append(site);
+    if (bridge) {
+      const review = document.createElement("button");
+      review.type = "button";
+      review.textContent = "Review Canvas sign-in";
+      review.addEventListener("click", () => {
+        if (claim()) return connectCanvasFromChat(bridge, null, addNote, null, v.canvas_origin);
+      });
+      buttons.push(review);
+      item.append(review);
+    } else {
+      const apiInfo = document.createElement("p");
+      apiInfo.textContent = configured ? "Open Account Setup in the native window to review the current school." :
+        "Account connection: an institution-approved sign-in integration is not configured. VANCE will not ask you to paste a password or access token here. No private course information has been read by opening these options.";
+      item.append(apiInfo);
+    }
     pick.addEventListener("click",()=>{if(claim())openAttachmentPicker(attachmentFile);});
     browser.addEventListener("click",async()=>{if(browser.disabled || !claim())return;await showBrowserTextConsent(false,v.canvas_origin);});
-    item.append(site,fileInfo,pick,browserInfo,browser,apiInfo);
+    item.append(fileInfo,pick,browserInfo,browser);
   } catch (_) {
     if(current())addNote("Canvas connection options are unavailable. No sign-in or permission was started.");
   } finally {
