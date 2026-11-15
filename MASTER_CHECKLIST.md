@@ -1273,7 +1273,7 @@ Every scenario below must pass before final product release, using real authoriz
 - [ ] User requests follow-up with a previously contacted person.
 - [ ] Assistant resolves the correct contact.
 - [~] Assistant finds the relevant conversation.
-- [ ] Assistant checks whether a response already arrived.
+- [~] Assistant checks whether a response already arrived.
 - [ ] Assistant drafts a relevant follow-up.
 - [ ] User approves the message.
 - [ ] Correct account sends the message.
@@ -2163,3 +2163,5 @@ Collected prior batch follow-up inspection full regression at 17:43 UTC. Both ru
 2026-11-15 21:59 UTC. Adopted the Gmail Sent thread preview. Both exact guarded focus runs passed 394 tests, in 49.502 and 49.612 seconds. The compiled standalone and Workspace paths approved the Sent sample and one exact current thread, refused stale and declined reviews, and preserved the neighboring Inbox path. Both disposable packaged releases refused ungranted Sent reads and stale owners after restart. The service refuses a selected anchor that lost its Sent label. Exact full handle 63931 is running. No live mailbox or provider submission.
 
 2026-11-15 22:06 UTC. Sent preview system Python passed all 2927 tests in 494.002 seconds. The first Python 3.14 run executed 2927 tests in 471.527 seconds and hit one BrokenPipeError in the protected Canvas startup forget fixture. Both exact neighboring reruns passed 61 tests. Delaying the synthetic reply until its protected peer closed reproduced the same error on both the previous mailbox-label stage and the exact Sent bytes. Eight prompt focused repetitions then passed on each source. The existing protected storage deadline is preserved. A separate Python 3.14 full recheck of the unchanged Sent source inventory is running via handle 82014.
+
+2026-11-15 22:09 UTC. Adopted the local Gmail reply check. Both exact guarded focused suites passed 413 in 73.947 and 61.949 seconds. Both compiled connector paths accepted signed-off synthetic thread selection and then checked already reviewed mailbox labels and timestamps with zero connector calls for the reply command. Both disposable packaged renderer plus actual loopback tests used only model-status, refused the command without an approved thread, counted a later Inbox header in the enabled synthetic case, and removed the result on account setup. The package probe required a resolved temporary directory and browser-style timer stub before passing. The response-check item moved to partial. Counts 3 verified, 173 partial, 814 open. This verifies local header evidence only. Exact full handle 5240 and immutable Sent rerun 82014 remain active.

@@ -2122,6 +2122,7 @@ function showAccountSetup() {
   clearCombinedBriefing();
   accountSetupGeneration++;
   activeGmailHeaderPreview?.threadCard?.remove();
+  activeGmailHeaderPreview?.threadArrivalCard?.remove();
   retireWorkspaceInboxReview(true);
   retireCanvasAssignmentPlanning();
   activeSavedBrowserList?.retire();
@@ -2684,7 +2685,8 @@ function showChatHelp() {
       "Look for a slot using the latest complete availability check and your local reviewed plan."]);
   if (hasNativeAccountSetup && (canSetUpGmailInbox || workspaceInbox)) prompts.push(
     ["Preview Gmail inbox for thread review", "Choose one reviewed header, then approve reading its thread headers."],
-    ["Preview Gmail Sent for thread review", "Choose one sent header, then approve reading its thread headers."]);
+    ["Preview Gmail Sent for thread review", "Choose one sent header, then approve reading its thread headers."],
+    ["Check this Gmail thread for a reply", "Check the reviewed headers for later Gmail Inbox entries."]);
   if (workspaceInbox && !canSetUpGmailInbox) prompts.push(
     ["Preview my Gmail inbox", "Review up to five recent inbox headers."],
     ["Choose a Gmail label", "Review label names, then choose whether to preview one label."]);
@@ -3813,6 +3815,7 @@ function retireWorkspaceInboxReview(cancel = false) {
   if (workspacePreviewReviews.get("gmail-inbox")?.entry === review.entry)
     retireWorkspacePreviewReview("gmail-inbox");
   for (const card of review.cards) card.remove();
+  review.retireThreadArrival?.();
   if (review.preview && activeGmailHeaderPreview === review.preview) {
     for (const control of review.preview.planningControls) control.disabled = true;
     activeGmailHeaderPreview = null;
@@ -3832,6 +3835,7 @@ function retireGmailHeaderPreview() {
   retireWorkspaceInboxReview();
   if (activeGmailHeaderPreview) {
     activeGmailHeaderPreview.threadCard?.remove();
+    activeGmailHeaderPreview.threadArrivalCard?.remove();
     for (const control of activeGmailHeaderPreview.planningControls) control.disabled = true;
     activeGmailHeaderPreview = null;
   }
@@ -3943,6 +3947,11 @@ function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, stat
   return preview;
 }
 
+function checkGmailThreadForReply() {
+  const view = currentGmailHeaderPreview();
+  if (!view?.showThreadArrival?.()) addNote("Review a current Gmail thread first.");
+}
+
 function offerGmailThreadHeaders(card, preview, view) {
   const current = () => currentGmailHeaderPreview() === preview && Date.now() - preview.observed <= 120000;
   const choices = document.createElement("ul");
@@ -3992,6 +4001,24 @@ function offerGmailThreadHeaders(card, preview, view) {
         preview.threadCard = addEntry("chat-assistant","Selected Gmail thread · " + result.account_label,text,
           "Returned headers only. Body text, reply meaning and sender identity are unverified.");
         preview.workspaceReview?.cards.push(preview.threadCard);
+        const selectedTime = calendarInstantMicros(selected.internal_date);
+        const later = result.rows.filter(row => row.mailbox_state === "inbox" &&
+          calendarInstantMicros(row.internal_date) > selectedTime).length;
+        preview.showThreadArrival = () => {
+          if (!current()) return false;
+          let message = "Choose a Gmail Sent header as the anchor to compare later Inbox headers.";
+          if (selected.mailbox_state === "sent") {
+            message = later ? later + " later Gmail Inbox " + (later === 1 ? "header" : "headers") +
+              " in this preview. Header metadata cannot confirm who replied or what they said." :
+              "No later Gmail Inbox headers in this preview. Header metadata cannot confirm whether a reply arrived.";
+          }
+          preview.threadArrivalCard?.remove();
+          preview.threadArrivalCard = addEntry("chat-assistant", "Gmail thread reply check", message, preview.scope);
+          return true;
+        };
+        if (preview.workspaceReview) preview.workspaceReview.retireThreadArrival = () => {
+          preview.threadArrivalCard?.remove();
+        };
       } finally {
         if (preview.ticket === chatTicket) {
           chatBusy = false;
@@ -10270,6 +10297,12 @@ async function sendChat(event) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     pendingProfessorWording.apply(message);
+    return;
+  }
+  if (/^check this gmail thread for a reply[.!?]?$/i.test(text.trim())) {
+    chatText.value = "";
+    addEntry("chat-user", "You", text, "");
+    checkGmailThreadForReply();
     return;
   }
   const gmailHeaderFilter=/^find in (?:my )?gmail preview(?:\s*:\s*([\s\S]*))?[.!?]?$/i.exec(text.trim());
