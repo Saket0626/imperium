@@ -7868,6 +7868,7 @@ let activeCanvasLineInspector = null;
 let activeCanvasAssignmentPreview = null;
 let activeCanvasAssignmentSave = null;
 let activeSavedCanvasAssignments = null;
+let canvasReminderPromptRevision = 0;
 let canvasConnectionRevision = 0;
 let activeSavedCanvasProposal = null;
 let activeCanvasWorkFit = null;
@@ -10447,7 +10448,12 @@ async function sendChat(event) {
   if (/^(?:remind me|(?:set|create|schedule) (?:a )?reminder)\b[^\n]*\b(?:canvas|assignment)\b/i.test(text.trim())) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
-    addNote("To save a local Canvas reminder, open “Show saved Canvas assignments” and choose a reminder date for the assignment. No reminder was scheduled.");
+    const ticket = chatTicket, setup = accountSetupGeneration, connection = canvasConnectionRevision;
+    const revision = ++canvasReminderPromptRevision;
+    const note = addEntry("chat-note","Status",
+      "To save a local Canvas reminder, open “Show saved Canvas assignments” and choose a reminder date for the assignment. No reminder was scheduled.","");
+    offerSavedCanvasAssignmentReview(note,() => ticket === chatTicket && setup === accountSetupGeneration &&
+      connection === canvasConnectionRevision && revision === canvasReminderPromptRevision);
     return;
   }
   const agendaCourse = "^(?:review|show) canvas deadlines in (.+?) ";
@@ -10757,6 +10763,7 @@ async function sendChat(event) {
   if (candidatesRequest && !activeAttachment) { addNote("Select a saved text or attach one first, then ask me to find obligations in this text."); return; }
   const overnightRequest = /^(?:hey vance[, ]+)?(?:can you tell me )?what happened overnight[.!?]*$/i.test(text.trim());
   const briefingRequest = overnightRequest || dailyBriefingIntent(text);
+  const followupRequest = /^(?:show|review) (?:my )?(?:(due|upcoming) )?(?:local )?follow[ -]up reminders[.!?]?$/i.exec(text.trim());
   const nextReviewedStep = /^(?:what(?:'s|’s| is) next in my (?:reviewed )?plan|show my next reviewed step)[.!?]?$/i.test(text.trim());
   const beforeCommitmentRequest = /^what (?:can|could|should) i work on before my next (?:reviewed meeting|fixed commitment)[.!?]?$/i.test(text.trim());
   const nextCommitmentRequest = beforeCommitmentRequest || /^(?:what(?:'s|’s| is) my next (?:reviewed meeting|fixed commitment)|show my next (?:reviewed meeting|fixed commitment))[.!?]?$/i.test(text.trim());
@@ -10769,7 +10776,7 @@ async function sendChat(event) {
   const conflictDate = conflictDay ? {
     day:conflictZone ? reviewedDeadlineDay(conflictDay,conflictZone) : null,zone:conflictZone
   } : null;
-  const reviewPlanRequest = dayPlanningRequest || briefingRequest || fixedConflictsRequest || planningGapsRequest || nextReviewedStep || nextCommitmentRequest || ["plan reviewed inputs", "plan my reviewed tasks", "show a plan from reviewed inputs"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
+  const reviewPlanRequest = dayPlanningRequest || briefingRequest || followupRequest || fixedConflictsRequest || planningGapsRequest || nextReviewedStep || nextCommitmentRequest || ["plan reviewed inputs", "plan my reviewed tasks", "show a plan from reviewed inputs"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const reviewListRequest = ["show reviewed planning", "show saved planning"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const listRequest = ["show saved texts", "list saved texts", "show saved files", "show saved calendars", "list saved calendars", "show saved messages", "list saved messages", "show saved assignments", "list saved assignments"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const messagePreviewRequest = ["show this message", "show this email", "read this email", "read this message", "show the selected email", "what does this message say", "what does this email say"].includes(text.trim().toLowerCase().replace(/[.!?]+$/, ""));
@@ -10832,10 +10839,14 @@ async function sendChat(event) {
         return;
       }
       const query = conflictDate ? {cmd:"reviewed-plan-on-date", ...conflictDate} :
-        {cmd:briefingRequest ? "local-day-briefing" : nextReviewedStep || nextCommitmentRequest || fixedConflictsRequest ?
+        {cmd:(briefingRequest || followupRequest) ? "local-day-briefing" : nextReviewedStep || nextCommitmentRequest || fixedConflictsRequest ?
           "reviewed-day-briefing" : "reviewed-day-plan"};
       const plan = await request(query);
       if (!current()) return;
+      if (followupRequest) {
+        showFollowupReview(plan,current,ticket,followupRequest[1]?.toLowerCase() ?? "all");
+        return;
+      }
       if (fixedConflictsRequest && plan?.status === "rejected" && plan.reason === "agent-context-too-large") {
         const next = conflictDate ? "Open the reviewed planning list to inspect individual commitments." :
           "Ask about a specific date to narrow the check.";
@@ -10910,6 +10921,7 @@ async function sendChat(event) {
         offerBriefingDeadlineWindows(item,current);
         offerPlanningReviewQueue(item,current,ticket);
         offerBriefingRefresh(item, plan, overnightRequest,current,ticket);
+        offerDueFollowupNotices(plan,current,ticket);
       }
       if (planningGapsRequest || nextReviewedStep || nextCommitmentRequest || briefingRequest) offerReviewedPlanningInputs(item, current, ticket);
       else if (hasNativeAccountSetup && canSetUpCanvas) {
@@ -13716,6 +13728,72 @@ function followupReminderKey(row) {
   return JSON.stringify([row.response_store_epoch,reminder.day,reminder.zone]);
 }
 
+function reviewedFollowups(plan) {
+  const reviewed = currentReviewedPlanningList(plan);
+  if (!reviewed) return null;
+  const followups = [];
+  for (const {row} of reviewed.rows.values()) {
+    const binding = followupReminderKey(row);
+    if (!binding) continue;
+    const {day,zone} = row.followup_reminder;
+    const today = reviewedDeadlineDay("today",zone);
+    if (today) followups.push({row,day,zone,binding,due:day<=today});
+  }
+  return followups;
+}
+
+function expectedFollowupReview(row,binding) {
+  return {id:row.id,title:row.human.title,role:row.human.role,citation:{...row.citation},followupBinding:binding};
+}
+
+function showFollowupReview(plan,current,ticket,scope) {
+  const followups = reviewedFollowups(plan);
+  if (!followups) {
+    addNote("Current local follow-up reminders could not be checked.");
+    return;
+  }
+  const options = {
+    due: ["Due local follow-ups","No follow-up reminders are due in the current reviewed inputs."],
+    upcoming: ["Upcoming local follow-ups","There are no upcoming follow-up reminders in the current reviewed inputs."],
+    all: ["Local follow-up reminders","There are no saved follow-up reminders in the current reviewed inputs."],
+  };
+  const [heading,empty] = options[scope];
+  const selected = followups.filter(({due}) => scope === "all" || due === (scope === "due"))
+    .sort((left,right) => left.day.localeCompare(right.day));
+  const item = addEntry("chat-assistant",heading,
+    selected.length ? "Choose a saved follow-up to review." : empty,
+    "Current reviewed local sources only · No inbox check");
+  if (plan.data.omitted?.length) {
+    const coverage = document.createElement("p");
+    coverage.textContent = "Some reviewed inputs are unavailable, so coverage is partial.";
+    item.append(coverage);
+  }
+  if (!selected.length) return;
+  const list = document.createElement("ul");
+  for (const {row,day,zone,binding} of selected) {
+    const entry = document.createElement("li");
+    entry.textContent = row.human.title+" · "+day+" · "+zone;
+    offerExactPlanningItem(entry,expectedFollowupReview(row,binding),current,ticket,"Review "+row.human.title);
+    list.append(entry);
+  }
+  item.append(list);
+}
+
+function offerDueFollowupNotices(plan,current,ticket) {
+  for (const {row,day,zone,binding,due} of reviewedFollowups(plan) ?? []) {
+    if (!due) continue;
+    const key = JSON.stringify([binding,reviewedSourceDigest(row.citation),row.citation.grant_generation]);
+    if (shownFollowUps.get(row.id)?.key === key) continue;
+    const noticeBinding = {key,dismissed:false};
+    shownFollowUps.set(row.id,noticeBinding);
+    const notice = addEntry("chat-assistant", "Follow-up reminder", row.human.title,
+      "Due "+day+" · "+zone+" · Based on your local review. No inbox check.");
+    offerExactPlanningItem(notice,expectedFollowupReview(row,binding),() => current() && !noticeBinding.dismissed &&
+      shownFollowUps.get(row.id) === noticeBinding,ticket,"Review this follow-up");
+    offerChatNoticeDismissal(notice,"Dismiss follow-up notice",ticket,() => { noticeBinding.dismissed = true; });
+  }
+}
+
 function refreshLocalBriefing(settings, enabled, reason, failure, {deferUntilIdle = false} = {}) {
   const ticket = chatTicket;
   const generation = modelTicket;
@@ -13748,27 +13826,7 @@ function refreshLocalBriefing(settings, enabled, reason, failure, {deferUntilIdl
           "New scheduling "+(added.length===1 ? "conflict" : "conflicts"),
           current,ticket,{stillPresent:key => settings.conflicts.has(key),dismissible:true});
       }
-      const reviewed = currentReviewedPlanningList(plan);
-      if (reviewed) {
-        for (const {row} of reviewed.rows.values()) {
-          const binding = followupReminderKey(row);
-          if (!binding) continue;
-          const reminder = row.followup_reminder;
-          const key = JSON.stringify([binding,reviewedSourceDigest(row.citation),row.citation.grant_generation]);
-          const today = reviewedDeadlineDay("today",reminder.zone);
-          if (shownFollowUps.get(row.id)?.key !== key && today && reminder.day <= today) {
-            const noticeBinding = {key,dismissed:false};
-            shownFollowUps.set(row.id,noticeBinding);
-            const notice = addEntry("chat-assistant", "Follow-up reminder", row.human.title,
-              "Due "+reminder.day+" · "+reminder.zone+" · Based on your local review. No inbox check.");
-            const expected = {id:row.id,title:row.human.title,role:row.human.role,
-              citation:{...row.citation},followupBinding:binding};
-            offerExactPlanningItem(notice,expected,() => current() && !noticeBinding.dismissed &&
-              shownFollowUps.get(row.id) === noticeBinding,ticket,"Review this follow-up");
-            offerChatNoticeDismissal(notice,"Dismiss follow-up notice",ticket,() => { noticeBinding.dismissed = true; });
-          }
-        }
-      }
+      offerDueFollowupNotices(plan,current,ticket);
       const suggestion = reviewedNextStep(plan.data);
       const item = addEntry("chat-assistant", "Updated daily briefing",
         dailyBriefing(plan.data, reviewedPlanReply(plan), suggestion),
@@ -14514,6 +14572,15 @@ window.addEventListener("imperium-canvas-connection-changed", event => {
   pendingProfessorLookup?.retireOnCanvasChange?.();
 });
 
+function offerSavedCanvasAssignmentReview(item,current) {
+  if (!canSetUpCanvas || !canvasAssignmentBridge()) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Review saved Canvas assignments";
+  localSourceAction(button, () => showSavedCanvasAssignments(), current);
+  item.append(button);
+}
+
 function appendCanvasBriefingReminders(item, reminders, revision) {
   if (revision !== canvasBriefingReminderRevision || !Array.isArray(reminders) || !reminders.length || reminders.length > 100 ||
       !reminders.every(row => row && typeof row.title === "string" && row.title.length &&
@@ -14529,16 +14596,9 @@ function appendCanvasBriefingReminders(item, reminders, revision) {
     list.append(row);
   }
   section.append(summary, list);
-  if (canSetUpCanvas && canvasAssignmentBridge()) {
-    const ticket = chatTicket, setup = accountSetupGeneration;
-    const current = () => ticket === chatTicket && setup === accountSetupGeneration &&
-      revision === canvasBriefingReminderRevision && canvasBriefingReminderSection === section;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = "Review saved Canvas assignments";
-    localSourceAction(button, () => showSavedCanvasAssignments(), current);
-    section.append(button);
-  }
+  const ticket = chatTicket, setup = accountSetupGeneration;
+  offerSavedCanvasAssignmentReview(section,() => ticket === chatTicket && setup === accountSetupGeneration &&
+    revision === canvasBriefingReminderRevision && canvasBriefingReminderSection === section);
   item.append(section);
   canvasBriefingReminderSection = section;
 }
@@ -16991,7 +17051,7 @@ function offerReviewedResponseResolution(item,row,current) {
     remove.hidden = !reminder;
     reminderDay.value = reminder?.day ?? "";
     reminderStatus.textContent = reminder ?
-      "Saved for "+reminder.day+" · "+reminder.zone+". Enable briefing updates to see due reminders." :
+      "Saved for "+reminder.day+" · "+reminder.zone+". Find it in your daily briefing or ask to show due follow-up reminders." :
       "No follow-up reminder saved.";
   }
   showReminder(row.followup_reminder);

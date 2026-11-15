@@ -8592,6 +8592,47 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row['writes'][0]['generation'], 9)
                 self.assertIs(row['writes'][0]['human_confirmed'], True)
 
+    def test_canvas_reminder_request_offers_local_review_without_saving(self):
+        rows = self.run_script(r"""
+ const assert=require("node:assert/strict"),rows=[],origin="https://school.example.test";
+ for(const mode of ["current","replacement","setup","clear","canvas-change","no-native"]){
+   const native=[];
+   const p=await boot(mode==="no-native"?undefined:{messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(q.canvas_action==="saved-assignments")return {profile:"canvas-saved-assignments-v1",origin,next_ticket:null,items:[]};
+     return null;
+   }}}},mode==="no-native"?"":"canvas");
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const current=()=>walk(chat).findLast(n=>n._text==="Review saved Canvas assignments"&&n.listeners.click);
+   await say("Remind me about Canvas assignment 11 tomorrow.");
+   assert.match(chat.textContent,/No reminder was scheduled/);
+   assert.deepEqual(native.filter(q=>!q.cancel),[]);
+   const first=current();
+   assert.equal(!!first,mode!=="no-native");
+   if(mode==="replacement")await say("Remind me about Canvas assignment 12 tomorrow.");
+   if(mode==="setup"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   if(mode==="clear")await p.run("clearChat()");
+   if(mode==="canvas-change")p.run('window.dispatchEvent({type:"imperium-canvas-connection-changed"})');
+   if(first)await first.listeners.click();
+   if(mode==="replacement"){
+     assert.deepEqual(native.filter(q=>!q.cancel),[]);
+     await current().listeners.click();
+   }
+   rows.push({mode,native:native.filter(q=>!q.cancel),local:p.calls.map(q=>q.cmd),text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""", canvas_origin="https://school.example.test")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                opened = row["mode"] in ("current", "replacement")
+                self.assertEqual(row["native"], [{"canvas_action": "saved-assignments"}] if opened else [])
+                self.assertEqual("There are no saved assignments" in row["text"], opened)
+                self.assertTrue(set(row["local"]) <= {"model-status", "chat-clear"})
+
     def test_due_canvas_reminder_opens_saved_assignments_only_from_current_briefing(self):
         rows = self.run_script(r"""
  const rows=[],origin="https://school.example.test";
@@ -8637,6 +8678,109 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["native"], [{"canvas_action": "saved-assignments"}] if row["mode"] == "current" else [])
                 self.assertEqual("Review assignments saved on this Mac" in row["text"], row["mode"] == "current")
                 self.assertTrue(set(row["local"]) <= {"model-status", "local-day-briefing", "chat-clear"})
+
+    def test_manual_daily_briefing_shows_due_local_followups_once(self):
+        from datetime import datetime, timezone
+        from evidence.run_reviewed_next_step_http import admit
+        from tests.test_local_work_exclusion_peer import HTTPTests
+
+        fixture = HTTPTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.server.agent.clock = lambda: datetime(2031, 7, 15, 4, 30, tzinfo=timezone.utc)
+        broker = fixture.server.broker
+        identifiers = {}
+        for name, title, day, zone in (
+            ("due", "Synthetic follow-up due now", "2031-07-15", "UTC"),
+            ("later-date", "Synthetic follow-up several days out", "2031-07-17", "UTC"),
+            ("not-due", "Synthetic follow-up on a later local day", "2031-07-15", "America/Chicago"),
+            ("withdrawn", "Withdrawn synthetic reminder", "2031-07-14", "UTC"),
+        ):
+            review = admit(broker, name, title=title, role="response-awaited", time_form="unresolved",
+                           start=None,end=None,earliest=None,deadline=None,minutes=None,work_key=None)
+            identifiers[name] = review
+            status, data = fixture.post({"cmd": "review-read", "ids": [review]})
+            self.assertEqual(status, 200)
+            item, = data["rows"]
+            status, _ = fixture.post(dict(cmd="review-followup-set", id=review, day=day, zone=zone,
+                human_confirmed=True, source_sha256=item["citation"]["sha256"],
+                generation=item["citation"]["grant_generation"], store_epoch=item["response_store_epoch"]))
+            self.assertEqual(status, 200)
+        broker.revoke("withdrawn")
+        payload = dict(due=identifiers["due"],token=fixture.server.token,origin=f"http://127.0.0.1:{fixture.server.bound_port}")
+        row = self.run_script("const f="+json.dumps(payload)+";"+r"""
+ const assert=require("node:assert/strict"),p=await boot(),chat=p.get("chat-transcript");
+ const walk=n=>[n,...n.children.flatMap(walk)];
+ p.run('Date=class extends Date {constructor(...args){super(...(args.length?args:["2031-07-15T04:30:00Z"]));}}');
+ const post=async q=>{
+   const response=await fetch(f.origin+"/api",{method:"POST",body:JSON.stringify(q),headers:{
+     "Content-Type":"application/json","Origin":f.origin,"Sec-Fetch-Site":"same-origin","X-Imperium-Session":f.token}});
+   if(!response.ok)throw Error("HTTP "+response.status);
+   return response.json();
+ };
+ p.handlers["local-day-briefing"]=p.handlers["review-read"]=p.handlers["review-followup-remove"]=post;
+ const say=async()=>{p.get("chat-text").value="Show my daily briefing";await p.run("sendChat({preventDefault(){}})");};
+ const notices=()=>chat.children.filter(n=>n.textContent.startsWith("Follow-up reminder"));
+ await say();
+ assert.equal(notices().length,1);
+ const [notice]=notices();
+ assert.match(notice.textContent,/Synthetic follow-up due now/);
+ assert.doesNotMatch(notice.textContent,/later local day/);
+ assert.match(notice.textContent,/No inbox check/);
+ assert.ok(walk(notice).some(n=>n._text==="Review this follow-up"&&n.listeners.click));
+ await say();
+ const toggle=walk(chat).find(n=>n._text==="Refresh briefing when I return after 15 minutes"&&n.listeners.click);
+ await toggle.listeners.click();
+ p.run("Date.now=()=>1700000000000;window.dispatchEvent({type:'blur'});Date.now=()=>1700000901000;");
+ await p.run("window.onFocus()");
+ for(let i=0;i<150&&p.run("chatBusy");i++)await new Promise(resolve=>setTimeout(resolve,5));
+ assert.equal(notices().length,1);
+ const button=(root,label)=>walk(root).find(n=>n._text===label&&n.listeners.click);
+ await button(notice,"Dismiss follow-up notice").listeners.click();
+ assert.equal(notices().length,0);
+ p.get("chat-text").value="Show my due follow-up reminders";
+ await p.run("sendChat({preventDefault(){}})");
+ const list=chat.children.find(n=>n.textContent.startsWith("Due local follow-ups"));
+ assert.ok(list);
+ p.get("chat-text").value="Show my upcoming follow-up reminders";
+ await p.run("sendChat({preventDefault(){}})");
+ const upcoming=chat.children.find(n=>n.textContent.startsWith("Upcoming local follow-ups"));
+ assert.ok(upcoming);
+ assert.match(upcoming.textContent,/later local day/);
+ assert.match(upcoming.textContent,/several days out/);
+ assert.ok(upcoming.textContent.indexOf("later local day")<upcoming.textContent.indexOf("several days out"));
+ assert.doesNotMatch(upcoming.textContent,/due now/);
+ p.get("chat-text").value="Show my local follow-up reminders";
+ await p.run("sendChat({preventDefault(){}})");
+ const all=chat.children.find(n=>n.textContent.startsWith("Local follow-up reminders"));
+ assert.ok(all);
+ assert.match(all.textContent,/later local day/);
+ assert.match(all.textContent,/due now/);
+ assert.match(all.textContent,/Some reviewed inputs are unavailable/);
+ assert.doesNotMatch(all.textContent,/Withdrawn synthetic reminder/);
+ assert.match(list.textContent,/Synthetic follow-up due now/);
+ assert.doesNotMatch(list.textContent,/later local day/);
+ assert.ok(!p.calls.some(q=>q.cmd==="review-read"));
+ await button(list,"Review Synthetic follow-up due now").listeners.click();
+ assert.deepEqual(Array.from(p.calls.at(-1).ids),[f.due]);
+ assert.match(chat.textContent,/Reviewed planning inputs in this local store/);
+ await button(chat,"Remove follow-up reminder").listeners.click();
+ assert.match(chat.textContent,/No follow-up reminder saved/);
+ await button(list,"Review Synthetic follow-up due now").listeners.click();
+ assert.match(chat.textContent,/This follow-up has changed/);
+ assert.equal(chat.children.filter(n=>n.textContent.includes("Reviewed planning inputs in this local store")).length,1);
+ await p.get("open-account-setup").listeners.click();
+ await p.get("skip-account-setup").listeners.click();
+ const before=p.calls.length;
+ await button(list,"Review Synthetic follow-up due now").listeners.click();
+ assert.equal(p.calls.length,before);
+ process.stdout.write(JSON.stringify({commands:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertEqual(row["commands"], ["model-status", "local-day-briefing", "local-day-briefing",
+                                          "local-day-briefing", "local-day-briefing", "local-day-briefing", "local-day-briefing",
+                                          "review-read", "review-followup-remove", "review-read"])
+        self.assertFalse(fixture.predictor.requests)
+        self.assertFalse(broker.effects())
 
     def test_dismissing_followup_notice_keeps_saved_reminder_and_suppresses_late_inspection(self):
         from datetime import datetime, timezone
@@ -8832,7 +8976,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  const transcript=p.get("chat-transcript");
  const walk=n=>[n,...n.children.flatMap(walk)];
  const notices=()=>transcript.children.filter(n=>n.textContent.startsWith("Follow-up reminder")).length;
- p.handlers["local-day-briefing"]=()=>plan;
+ p.handlers["local-day-briefing"]=()=>({...plan,data:{coverage:"no reviewed rows selected",effects:[]}});
  p.get("chat-text").value="Show my daily briefing";
  await p.run("sendChat({preventDefault(){}})");
  await walk(transcript).find(n=>n._text==="Update the briefing when I save or remove reviewed planning inputs").listeners.click();
