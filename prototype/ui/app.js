@@ -1381,53 +1381,72 @@ function renderWorkspaceInboxPreview(target, result, account) {
   return true;
 }
 
+function validCalendarPreviewRow(row, {standalone=false, planning=false} = {}) {
+  if (!row) return false;
+  const keys = ["title", "timing"];
+  if (Object.hasOwn(row, "status")) {
+    if (!["confirmed", "tentative"].includes(row.status)) return false;
+    keys.push("status");
+  }
+  if (standalone && typeof row.blocks_time !== "boolean") return false;
+  if ((standalone || planning) && Object.hasOwn(row, "blocks_time")) {
+    if (typeof row.blocks_time !== "boolean") return false;
+    keys.push("blocks_time");
+  }
+  if (standalone && Object.hasOwn(row, "event_id")) {
+    if (typeof row.event_id !== "string" || !/^[A-Za-z0-9_-]{1,1024}$/.test(row.event_id)) return false;
+    keys.push("event_id");
+  }
+  if (!localPlanKeys(row, keys) || (row.title !== null &&
+      (typeof row.title !== "string" || !row.title.trim() || utf8Size(row.title) > 256 ||
+        /\p{C}/u.test(row.title)))) return false;
+  const timing = row.timing;
+  if (timing?.kind === "all-day") {
+    const dayKeys = ["kind", "start", "end_exclusive", "zone"];
+    const withInstants = localPlanKeys(timing, [...dayKeys, "start_instant", "end_instant"]);
+    if ((!withInstants && (planning || standalone || !localPlanKeys(timing, dayKeys))) ||
+        [timing.start, timing.end_exclusive, timing.zone].some(value => typeof value !== "string") ||
+        !validReviewedDateChoice(timing.start, timing.zone) ||
+        !validReviewedDateChoice(timing.end_exclusive, timing.zone) ||
+        timing.start >= timing.end_exclusive) return false;
+    if (!withInstants) return true;
+    const start = calendarInstantMicros(timing.start_instant), end = calendarInstantMicros(timing.end_instant);
+    if (start === null || end === null || start >= end || start % 1000000n || end % 1000000n) return false;
+    const formatter = new Intl.DateTimeFormat("en-CA", {timeZone:timing.zone, calendar:"gregory",
+      numberingSystem:"latn", year:"numeric", month:"2-digit", day:"2-digit", hourCycle:"h23",
+      hour:"2-digit", minute:"2-digit", second:"2-digit"});
+    const isMidnight = (value, day) => {
+      const parts = Object.fromEntries(formatter.formatToParts(new Date(value)).map(part => [part.type, part.value]));
+      return parts.year.padStart(4,"0") + "-" + parts.month + "-" + parts.day === day &&
+        parts.hour === "00" && parts.minute === "00" && parts.second === "00";
+    };
+    return isMidnight(timing.start_instant, timing.start) && isMidnight(timing.end_instant, timing.end_exclusive);
+  }
+  if (timing?.kind !== "instant" || !localPlanKeys(timing, ["kind", "start", "end"])) return false;
+  const start = calendarInstantMicros(timing.start), end = calendarInstantMicros(timing.end);
+  return start !== null && end !== null && start < end;
+}
+
+function validStandaloneCalendarPreview(result) {
+  if (result.candidates.length > 50 || typeof result.usable_complete !== "boolean" ||
+      !validReviewedTimeZone(result.calendar_zone) ||
+      !result.candidates.every(row => validCalendarPreviewRow(row, {standalone:true}))) return false;
+  if (result.start === undefined && result.end === undefined) return true;
+  const lower = calendarInstantMicros(result.start), upper = calendarInstantMicros(result.end);
+  return lower !== null && upper !== null && lower < upper && result.candidates.every(({timing}) => {
+    const from = calendarInstantMicros(timing.kind === "all-day" ? timing.start_instant : timing.start);
+    const until = calendarInstantMicros(timing.kind === "all-day" ? timing.end_instant : timing.end);
+    return from < upper && until > lower;
+  });
+}
+
 function renderWorkspaceCalendarPreview(target, result, account, day = null, agenda = null) {
   if (result?.profile !== "workspace-calendar-preview-v1" || result.account_label !== account ||
       typeof result.usable_complete !== "boolean" || !Array.isArray(result.rows) || result.rows.length > 50) return false;
   if (day ? result.requested_day !== day || typeof result.day_zone !== "string" ||
       !validReviewedDateChoice(day, result.day_zone) :
       result.requested_day !== undefined || result.day_zone !== undefined) return false;
-  const validRows = result.rows.every(row => {
-    if (!row) return false;
-    const keys = ["title", "timing"];
-    if (Object.hasOwn(row, "status")) {
-      if (!["confirmed", "tentative"].includes(row.status)) return false;
-      keys.push("status");
-    }
-    if (agenda && Object.hasOwn(row, "blocks_time")) {
-      if (typeof row.blocks_time !== "boolean") return false;
-      keys.push("blocks_time");
-    }
-    if (!localPlanKeys(row, keys) || (row.title !== null &&
-        (typeof row.title !== "string" || !row.title.trim() || utf8Size(row.title) > 256 ||
-          /\p{C}/u.test(row.title)))) return false;
-    const timing = row.timing;
-    if (timing?.kind === "all-day") {
-      const dayKeys = ["kind", "start", "end_exclusive", "zone"];
-      const withInstants = localPlanKeys(timing, [...dayKeys, "start_instant", "end_instant"]);
-      if ((!withInstants && (agenda || !localPlanKeys(timing, dayKeys))) ||
-          [timing.start, timing.end_exclusive, timing.zone].some(value => typeof value !== "string") ||
-          !validReviewedDateChoice(timing.start, timing.zone) ||
-          !validReviewedDateChoice(timing.end_exclusive, timing.zone) ||
-          timing.start >= timing.end_exclusive) return false;
-      if (!withInstants) return true;
-      const start = calendarInstantMicros(timing.start_instant), end = calendarInstantMicros(timing.end_instant);
-      if (start === null || end === null || start >= end || start % 1000000n || end % 1000000n) return false;
-      const formatter = new Intl.DateTimeFormat("en-CA", {timeZone:timing.zone, calendar:"gregory",
-        numberingSystem:"latn", year:"numeric", month:"2-digit", day:"2-digit", hourCycle:"h23",
-        hour:"2-digit", minute:"2-digit", second:"2-digit"});
-      const isMidnight = (value, day) => {
-        const parts = Object.fromEntries(formatter.formatToParts(new Date(value)).map(part => [part.type, part.value]));
-        return parts.year.padStart(4,"0") + "-" + parts.month + "-" + parts.day === day &&
-          parts.hour === "00" && parts.minute === "00" && parts.second === "00";
-      };
-      return isMidnight(timing.start_instant, timing.start) && isMidnight(timing.end_instant, timing.end_exclusive);
-    }
-    if (timing?.kind !== "instant" || !localPlanKeys(timing, ["kind", "start", "end"])) return false;
-    const start = calendarInstantMicros(timing.start), end = calendarInstantMicros(timing.end);
-    return start !== null && end !== null && start < end;
-  });
-  if (!validRows) return false;
+  if (!result.rows.every(row => validCalendarPreviewRow(row, {planning:Boolean(agenda)}))) return false;
   const summary = document.createElement("p");
   summary.textContent = result.account_label + (result.usable_complete ?
     " · Primary calendar" : " · Partial primary calendar preview") +
@@ -4300,8 +4319,10 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
                typeof result.message === "string" && utf8Size(result.message) <= 256) {
       report(result.message);
     } else if ((action === "read" || dated) && result?.profile === "calendar-primary-window-v1" &&
-               Array.isArray(result.candidates) && (dated ?
-                 result.requested_day === day && typeof result.day_zone === "string" && result.day_zone.length <= 80 :
+               Array.isArray(result.candidates) &&
+               (messagesToken || validStandaloneCalendarPreview(result)) && (dated ?
+                 result.requested_day === day && (messagesToken ?
+                   typeof result.day_zone === "string" && result.day_zone.length <= 80 : validReviewedTimeZone(result.day_zone)) :
                  result.requested_day === undefined && result.day_zone === undefined)) {
       const account = typeof result.account_label === "string" ? " Account " + result.account_label + "." : "";
       const coverage = (result.usable_complete ? "Returned event types on the primary calendar." :
@@ -11623,13 +11644,18 @@ async function stopSpeech() {
   }
 }
 
-function validReviewedDateChoice(day, zone) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) ||
-      !/^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/.test(zone) || zone.length > 80) return false;
-  const instant = Date.parse(day + "T00:00:00Z");
-  if (!Number.isFinite(instant) || new Date(instant).toISOString().slice(0, 10) !== day) return false;
+function validReviewedTimeZone(zone) {
+  if (typeof zone !== "string" || zone.length > 80 ||
+      !/^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/.test(zone)) return false;
   try { new Intl.DateTimeFormat("en", {timeZone:zone}); } catch { return false; }
   return true;
+}
+
+function validReviewedDateChoice(day, zone) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const instant = Date.parse(day + "T00:00:00Z");
+  return Number.isFinite(instant) && new Date(instant).toISOString().slice(0, 10) === day &&
+    validReviewedTimeZone(zone);
 }
 
 function offerReviewedDatePicker(item, current, {

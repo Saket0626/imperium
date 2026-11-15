@@ -3052,6 +3052,45 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["allDay"], mode == "current" and row["action"] == "read-calendar")
                 self.assertEqual(row["canceled"], mode == "canceled")
 
+    def test_standalone_calendar_view_refuses_malformed_projection(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["exact","all-day","partial","bad-flags","bad-clock","raw-description","invalid-zone","out-of-window","reversed-window"]){
+   const calls=[], begin="2030-03-10T12:00:00Z", end="2030-03-10T13:00:00Z";
+   const event={event_id:"synthetic",title:"Synthetic event",status:"confirmed",blocks_time:true,
+     timing:{kind:"instant",start:begin,end:"2030-03-10T12:05:00Z"}};
+   if(mode==="all-day") event.timing={kind:"all-day",start:"2030-03-10",end_exclusive:"2030-03-11",
+     zone:"America/Chicago",start_instant:"2030-03-10T06:00:00Z",end_instant:"2030-03-11T05:00:00Z"};
+   if(mode==="bad-flags") delete event.blocks_time;
+   if(mode==="bad-clock") event.timing.start="2030-02-30T12:00:00Z";
+   if(mode==="raw-description") event.description="Unapproved synthetic description";
+   if(mode==="out-of-window") event.timing={kind:"instant",start:"2030-03-10T13:00:00Z",end:"2030-03-10T13:05:00Z"};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     return {profile:"calendar-primary-window-v1",calendar_zone:mode==="invalid-zone"?"Unknown/Zone":"UTC",
+       usable_complete:mode!=="partial",start:begin,end:mode==="reversed-window"?begin:end,candidates:[event]};
+   }}}},"google-calendar");
+   await p.get("calendar-read").listeners.click();
+   const setup=p.get("setup-calendar-feedback").textContent;
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value="Show my Google Calendar";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   rows.push({mode,calls,setup,text:chat.textContent,
+     suggestions:walk(chat).filter(n=>n._text==="Suggest a 30-minute window").length});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 9)
+        for row in rows:
+            with self.subTest(mode=row['mode']):
+                self.assertEqual(row['calls'], [dict(calendar_action='read')] * 2)
+                self.assertEqual('Synthetic event' in row['text'], row['mode'] in ('exact', 'all-day', 'partial'))
+                self.assertEqual(row['suggestions'], 2 if row['mode'] in ('exact', 'all-day') else 0)
+                if row['mode'] not in ('exact', 'all-day', 'partial'):
+                    self.assertIn('Google Calendar request did not complete', row['setup'])
+                    self.assertIn('Google Calendar request did not complete', row['text'])
+
     def test_calendar_suggestion_preserves_submillisecond_busy_boundaries(self):
         rows = self.run_script(r"""
  const rows=[];
