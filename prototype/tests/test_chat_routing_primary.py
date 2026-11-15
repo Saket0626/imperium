@@ -114,6 +114,63 @@ class RoutingBoundaryTests(unittest.TestCase):
                     {'boundary': 'current-page', 'calls': 3, 'second': True, 'busy': False, 'retired': True},
                 ])
 
+    def test_canvas_deadline_pagination_preserves_exact_receipts_and_order(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test";
+ const window={start_day:"2030-03-10",end_day:"2030-03-11",zone:"America/Chicago"};
+ for(const mode of ["exact","ticket-array","row-extras","unresolved-date","bad-next"]){
+   const calls=[], ticket="a".repeat(32);
+   const dated={assignment_id:"6",title:"Later reviewed deadline",due_state:"value",due_at:"2030-03-10T09:00:00.000002Z"};
+   const unknown={assignment_id:"7",title:"Unresolved fixture date",due_state:"unknown-offset",due_at:"2030-03-10T09:00:00-00:00"};
+   if(mode==="row-extras")dated.body="Unreviewed payload";
+   if(mode==="unresolved-date")unknown.due_at="2030-02-30T09:00:00-00:00";
+   const first={profile:"canvas-discover-assignment-deadlines-v1",origin,course_id:"82",deadline_window:window,
+      coverage_complete:false,assignment_list_ticket:mode==="ticket-array"?[ticket]:ticket,
+      next_page_available:true,in_window:[dated],unresolved:[unknown],outside_window_count:0};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+       matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+     if(q.assignment_course_id)return first;
+     const {next_page_available,...more}=first;
+     return {...more,assignment_list_ticket:mode==="bad-next"?["b".repeat(32)]:"b".repeat(32),
+       in_window:[{assignment_id:"8",title:"Earlier reviewed deadline",due_state:"value",due_at:"2030-03-10T09:00:00.000001Z"}],
+       unresolved:[]};
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Review Canvas deadlines in ACCT from 2030-03-10 to 2030-03-11 in America/Chicago.");
+   await say("Choose Canvas course one.");
+   const next=walk(chat).find(n=>n._text==="Review next Canvas deadline page"&&n.listeners.click);
+   if(next){await next.listeners.click();await next.listeners.click();}
+   const panel=walk(chat).find(n=>n.children[0]?._text==="Deadlines from 2 reviewed pages");
+   rows.push({mode,calls,combined:panel?.textContent??"",text:chat.textContent,
+     next:Boolean(next),retired:next?.disabled??false,busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 5)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                first_valid = mode in ("exact", "bad-next")
+                self.assertEqual(row["calls"], [dict(course_clue="ACCT"), dict(
+                    assignment_course_id="82", deadline_window=dict(
+                        start_day="2030-03-10", end_day="2030-03-11", zone="America/Chicago"))] +
+                    ([dict(assignment_list_ticket="a"*32)] if first_valid else []))
+                self.assertEqual(row["next"], first_valid)
+                self.assertEqual(row["retired"], first_valid)
+                self.assertEqual("Unresolved fixture date" in row["text"], first_valid)
+                self.assertEqual("Earlier reviewed deadline" in row["text"], mode == "exact")
+                if mode == "exact":
+                    self.assertLess(row["combined"].index("Earlier reviewed deadline"),
+                                    row["combined"].index("Later reviewed deadline"))
+                else:
+                    self.assertIn("The assignment list was unavailable or canceled.", row["text"])
+                    self.assertEqual(row["combined"], "")
+                self.assertFalse(row["busy"])
+
     def test_canvas_deadline_choices_require_the_selected_civil_window(self):
         rows = self.run_script(r"""
  const rows=[], origin="https://school.example.test";
@@ -793,6 +850,44 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertFalse(row['after'])
         self.assertEqual(row['calls'], [])
         self.assertIn('Email request canceled.', row['text'])
+
+    def test_canvas_instructor_lookup_rejects_invalid_names_and_digest(self):
+        rows = self.run_script(r"""
+ const rows=[], origin="https://school.example.test";
+ for(const mode of ["exact","unknown-name","unpaired","digest-array","extra","contradiction"]){
+   const calls=[];
+   const teacher={name:mode==="unknown-name"?"":"Fixture Instructor",section_id:"3",matches_section:true};
+   if(mode==="unpaired")teacher.name="Invalid name\uD800";
+   if(mode==="extra")teacher.address="Should stay private";
+   if(mode==="contradiction")teacher.section_id=null;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue)return {profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+       matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+     return {profile:"canvas-instructor-names-v1",origin,course_id:"82",
+       resource_sha256:mode==="digest-array"?["b".repeat(64)]:"b".repeat(64),teachers:[teacher]};
+   }}}},"canvas");
+   const say=async text=>{p.get("chat-text").value=text;return p.run("sendChat({preventDefault(){}})");};
+   await say("Who teaches my ACCT class?");
+   await say("Choose Canvas course one.");
+   const text=p.get("chat-transcript").textContent;
+   rows.push({mode,calls,text,busy:p.run("chatBusy"),local:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 6)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                valid = row["mode"] in ("exact", "unknown-name")
+                self.assertEqual(row["calls"], [{"course_clue":"ACCT"}, {"syllabus_course_id":"82","instructor_only":True}])
+                self.assertEqual("Matches one of your returned sections" in row["text"], valid)
+                self.assertEqual("The instructor records were unavailable or canceled." in row["text"], not valid)
+                self.assertEqual("Name unavailable" in row["text"], row["mode"] == "unknown-name")
+                self.assertNotIn("Invalid name", row["text"])
+                self.assertNotIn("Should stay private", row["text"])
+                self.assertNotIn("Draft to", row["text"])
+                self.assertEqual(row["local"], ["model-status"])
+                self.assertFalse(row["busy"])
 
     def test_professor_rejects_invalid_syllabus_evidence_before_offering_a_recipient(self):
         rows = self.run_script(r"""

@@ -6032,30 +6032,33 @@ function offerProfessorDraftRecovery(item,ticket,subject,body,{keptInChat=false,
   }
 }
 
+function validCanvasHex(value, length) {
+  return typeof value === "string" && value.length === length && !/[^a-f0-9]/.test(value);
+}
+
+function validCanvasText(value, limit) {
+  const bytes = typeof value === "string" ? utf8Size(value) : null;
+  return bytes !== null && bytes <= limit;
+}
+
 function validProfessorSyllabus(syllabus, origin, course) {
-  const opaque = (value, length) => typeof value === "string" && value.length === length && !/[^a-f0-9]/.test(value);
   const identifier = value => typeof value === "string" && value.length <= 19 && /^[1-9]/.test(value) && !/[^0-9]/.test(value);
   const address = value => typeof value === "string" && value.length <= 254 &&
     !/[^!-~]/.test(value) && /^[^@]+@[^@]+\.[^@]+$/.test(value);
-  const boundedText = (value, limit) => {
-    if (typeof value !== "string") return false;
-    const bytes = utf8Size(value);
-    return bytes !== null && bytes <= limit;
-  };
   if (syllabus?.profile !== "canvas-discover-syllabus-v1" || syllabus.origin !== origin ||
-      syllabus.course_id !== course || !opaque(syllabus.resource_sha256, 64) ||
+      syllabus.course_id !== course || !validCanvasHex(syllabus.resource_sha256, 64) ||
       (syllabus.omitted_contacts !== undefined &&
         (!Number.isSafeInteger(syllabus.omitted_contacts) || syllabus.omitted_contacts < 0)) ||
       !Array.isArray(syllabus.contacts) || syllabus.contacts.length > 16 ||
       syllabus.contacts.some(row => !localPlanKeys(row, ["address", "line", "excerpt"]) ||
         !address(row.address) || !Number.isInteger(row.line) || row.line < 1 || row.line > 16384 ||
-        (row.excerpt !== null && (!boundedText(row.excerpt, 256) || !row.excerpt.includes(row.address))))) return false;
+        (row.excerpt !== null && (!validCanvasText(row.excerpt, 256) || !row.excerpt.includes(row.address))))) return false;
   if (syllabus.teachers !== undefined || syllabus.student_sections !== undefined) {
     if (!Array.isArray(syllabus.teachers) || syllabus.teachers.length > 16 ||
         !Array.isArray(syllabus.student_sections) || syllabus.student_sections.length > 128 ||
         !syllabus.student_sections.every(identifier) ||
         syllabus.teachers.some(row => !localPlanKeys(row, ["name", "section_id", "address"]) ||
-          !boundedText(row.name, 256) || !(row.section_id === null || identifier(row.section_id)) ||
+          !validCanvasText(row.name, 256) || !(row.section_id === null || identifier(row.section_id)) ||
           !(row.address === null || address(row.address)))) return false;
   }
   if (syllabus.syllabus_unavailable !== undefined &&
@@ -6064,8 +6067,8 @@ function validProfessorSyllabus(syllabus, origin, course) {
       (!Array.isArray(syllabus.file_references) || syllabus.file_references.length > 8 ||
         !syllabus.file_references.every(identifier) ||
         new Set(syllabus.file_references).size !== syllabus.file_references.length)) return false;
-  return (syllabus.draft_ticket === undefined || opaque(syllabus.draft_ticket, 32)) &&
-    (syllabus.file_ticket === undefined || opaque(syllabus.file_ticket, 32));
+  return (syllabus.draft_ticket === undefined || validCanvasHex(syllabus.draft_ticket, 32)) &&
+    (syllabus.file_ticket === undefined || validCanvasHex(syllabus.file_ticket, 32));
 }
 
 function showProfessorSyllabus(syllabus, bridge, ticket, {wording, draftOnly, topic, refreshWording}) {
@@ -6299,10 +6302,11 @@ function addCanvasAgendaPageSummary(item, lookup, rows, format, zone) {
   limits.textContent = "Canvas reports from the pages you reviewed. The list may be incomplete. Assignment buttons use the current page.";
   details.append(heading,limits);
   const sorted = [...summary.rows.values()].filter(row => !row.changed && row.due_state === "value")
-    .sort((a,b) => Date.parse(a.due_at) - Date.parse(b.due_at));
+    .map(row => ({row, instant:calendarInstantMicros(row.due_at)}));
+  sorted.sort((a,b) => a.instant < b.instant ? -1 : a.instant > b.instant ? 1 : 0);
   if (sorted.length) {
     const list = document.createElement("ul");
-    for (const row of sorted) {
+    for (const {row} of sorted) {
       const entry = document.createElement("li");
       entry.textContent = row.title + " · " + format.format(Date.parse(row.due_at)) + " in " + zone;
       entry.title = "Canvas reported " + row.due_at;
@@ -6391,6 +6395,20 @@ function showCanvasAssignmentChoices(result, course, origin, ticket, bridge, ass
     const day = parts.year.padStart(4, "0") + "-" + parts.month + "-" + parts.day;
     return agenda.start_day <= day && day < agenda.end_day;
   };
+  const ticketValid = typeof result?.assignment_list_ticket === "string" &&
+    result.assignment_list_ticket.length === 32 && !/[^a-f0-9]/.test(result.assignment_list_ticket);
+  const rowKeys = ["assignment_id", "title"];
+  const agendaKeys = [...rowKeys, "due_state"];
+  const agendaDateKeys = [...agendaKeys, "due_at"];
+  const validTitle = row => typeof row.title === "string" && row.title.trim() &&
+    row.title.length <= 256 && utf8Size(row.title) !== null && !/\p{Cc}/u.test(row.title);
+  const validUnresolved = row => {
+    if (row?.due_state === "unknown-offset") {
+      return localPlanKeys(row, agendaDateKeys) && typeof row.due_at === "string" &&
+        row.due_at.endsWith("-00:00") && calendarInstantMicros(row.due_at.slice(0, -6) + "Z") !== null;
+    }
+    return localPlanKeys(row, agendaKeys) && ["missing","null","invalid"].includes(row.due_state);
+  };
   const validId = value => typeof value === "string" && /^[1-9][0-9]{0,18}$/.test(value);
   const matches = agenda ? result?.in_window : result?.matches;
   const unresolved = agenda ? result?.unresolved : [];
@@ -6402,15 +6420,13 @@ function showCanvasAssignmentChoices(result, course, origin, ticket, bridge, ass
       result.course_id !== course || result.coverage_complete !== false ||
       !Array.isArray(matches) || matches.length > 10 ||
       (result.next_page_available !== undefined && result.next_page_available !== true) ||
-      (matches.length || unresolved.length || result.next_page_available ? !/^[a-f0-9]{32}$/.test(result.assignment_list_ticket || "") :
+      (matches.length || unresolved.length || result.next_page_available ? !ticketValid :
         result.assignment_list_ticket !== undefined) ||
-      matches.some(row => !row || !validId(row.assignment_id) ||
-        typeof row.title !== "string" || !row.title.trim() || row.title.length > 256) ||
+      matches.some(row => !localPlanKeys(row, agenda ? agendaDateKeys : rowKeys) ||
+        !validId(row.assignment_id) || !validTitle(row)) ||
       (agenda && (matches.length + unresolved.length + result.outside_window_count > 10 ||
         matches.some(row => row.due_state !== "value" || !withinAgenda(row.due_at)) ||
-        unresolved.some(row => !row || !validId(row.assignment_id) || typeof row.title !== "string" ||
-          !row.title.trim() || row.title.length > 256 ||
-          !["missing","null","invalid","unknown-offset"].includes(row.due_state)))) ||
+        unresolved.some(row => !validUnresolved(row) || !validId(row.assignment_id) || !validTitle(row)))) ||
       new Set([...matches,...unresolved].map(row => row.assignment_id)).size !== matches.length + unresolved.length) {
     addNote("The assignment list was unavailable or canceled.");
     return;
@@ -6834,10 +6850,10 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
             }
             if (!localPlanKeys(view,["profile","origin","course_id","teachers","resource_sha256"]) ||
                 view.profile!=="canvas-instructor-names-v1" || view.origin!==result.origin ||
-                view.course_id!==row.course_id || !/^[a-f0-9]{64}$/.test(view.resource_sha256) ||
+                view.course_id!==row.course_id || !validCanvasHex(view.resource_sha256, 64) ||
                 !Array.isArray(view.teachers) || view.teachers.length>16 || view.teachers.some(teacher=>
                   !localPlanKeys(teacher,["name","section_id","matches_section"]) ||
-                  typeof teacher.name!=="string" || utf8Size(teacher.name)>256 || /[@\p{Cc}\p{Cf}\u2028\u2029]/u.test(teacher.name) ||
+                  !validCanvasText(teacher.name, 256) || /[@\p{Cc}\p{Cf}\u2028\u2029]/u.test(teacher.name) ||
                   !(teacher.section_id===null || (typeof teacher.section_id==="string" && /^[1-9][0-9]{0,18}$/.test(teacher.section_id))) ||
                   typeof teacher.matches_section!=="boolean" || (teacher.matches_section && teacher.section_id===null))) {
               addNote("The instructor records were unavailable or canceled.");
