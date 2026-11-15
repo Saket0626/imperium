@@ -10743,7 +10743,11 @@ async function sendChat(event) {
   const beforeCommitmentRequest = /^what (?:can|could|should) i work on before my next (?:reviewed meeting|fixed commitment)[.!?]?$/i.test(text.trim());
   const nextCommitmentRequest = beforeCommitmentRequest || /^(?:what(?:'s|’s| is) my next (?:reviewed meeting|fixed commitment)|show my next (?:reviewed meeting|fixed commitment))[.!?]?$/i.test(text.trim());
   const planningGapsRequest = /^(what am i missing from my plan|show planning gaps)[.!?]?$/i.test(text.trim());
-  const fixedConflictsRequest = /^(?:show|review) (?:the )?fixed (?:scheduling )?conflicts in (?:my|the) reviewed plan[.!?]?$/i.test(text.trim());
+  const fixedConflictsRequest = /^(?:show|review) (?:the )?fixed (?:scheduling )?conflicts in (?:my|the) reviewed plan(?: on (\d{4}-\d{2}-\d{2}|today|tomorrow) in ([A-Za-z0-9_+/-]{1,80}))?[.!?]?$/i.exec(text.trim());
+  const conflictZone = fixedConflictsRequest?.[2];
+  const conflictDate = conflictZone ? {
+    day:reviewedDeadlineDay(fixedConflictsRequest[1].toLowerCase(),conflictZone),zone:conflictZone
+  } : null;
   const reviewPlanRequest = dayPlanningRequest || briefingRequest || fixedConflictsRequest || planningGapsRequest || nextReviewedStep || nextCommitmentRequest || ["plan reviewed inputs", "plan my reviewed tasks", "show a plan from reviewed inputs"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const reviewListRequest = ["show reviewed planning", "show saved planning"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
   const listRequest = ["show saved texts", "list saved texts", "show saved files", "show saved calendars", "list saved calendars", "show saved messages", "list saved messages", "show saved assignments", "list saved assignments"].includes(text.trim().toLowerCase().replace(/[.!]+$/, ""));
@@ -10801,7 +10805,14 @@ async function sendChat(event) {
     }
     if (reviewPlanRequest) {
       const reminderRevision = briefingRequest ? retireCanvasBriefingReminders() : null;
-      const plan = await request({cmd:briefingRequest ? "local-day-briefing" : nextReviewedStep || nextCommitmentRequest || fixedConflictsRequest ? "reviewed-day-briefing" : "reviewed-day-plan"});
+      if (conflictDate && !validReviewedDateChoice(conflictDate.day,conflictDate.zone)) {
+        addNote("Choose a valid date and time zone for the fixed conflict review.");
+        return;
+      }
+      const query = conflictDate ? {cmd:"reviewed-plan-on-date", ...conflictDate} :
+        {cmd:briefingRequest ? "local-day-briefing" : nextReviewedStep || nextCommitmentRequest || fixedConflictsRequest ?
+          "reviewed-day-briefing" : "reviewed-day-plan"};
+      const plan = await request(query);
       if (!current()) return;
       if (!validReviewedDayPlan(plan) || (briefingRequest && !readOnlyBriefing(plan)) ||
           (nextCommitmentRequest && (!Array.isArray(plan.effects) || plan.effects.length))) {
@@ -10810,12 +10821,13 @@ async function sendChat(event) {
       }
       const scope = "Current reviewed planning inputs only";
       if (fixedConflictsRequest) {
-        const conflicts = briefingScheduleConflicts(plan);
+        const conflicts = briefingScheduleConflicts(plan,conflictDate);
+        const heading = "Fixed scheduling conflicts"+(conflictDate ? " · "+conflictDate.day : "");
         if (!conflicts) addNote("The current fixed overlaps could not be confirmed from the reviewed plan.");
-        else if (conflicts.size) showReviewedFixedConflicts([...conflicts],"Fixed scheduling conflicts",
-          () => current() && conflictRevision === fixedConflictsRevision,ticket);
-        else addEntry("chat-assistant","Fixed scheduling conflicts",
-          "No fixed overlaps were found in the current reviewed window.",scope);
+        else if (conflicts.size) showReviewedFixedConflicts([...conflicts],heading,
+          () => current() && conflictRevision === fixedConflictsRevision,ticket,{date:conflictDate});
+        else addEntry("chat-assistant",heading,"No fixed overlaps were found in the current reviewed window.",
+          conflictDate ? scope+" · "+conflictDate.zone : scope);
         if (conflicts && plan.data.omitted?.length)
           addNote("Some reviewed inputs were unavailable for this conflict check.");
         if (conflicts && planningDraft)
@@ -13396,12 +13408,12 @@ const shownFollowUps = new Map();
 let activePlanningReviewQueue = null;
 let activeReviewedPlanningSearch = null;
 
-function briefingScheduleConflicts(plan) {
-  const list = currentReviewedPlanningList(plan);
-  if (!list) return null;
+function briefingScheduleConflicts(plan, date = null) {
+  const list = currentReviewedPlanningList(plan,date);
+  if (!list || date && !standardReviewedDateScope(list.data,date)) return null;
   const conflicts = new Map();
   if (!list.proposal) return conflicts;
-  const window = list.data.planning_window;
+  const window = date ? list.data.selected_day : list.data.planning_window;
   const first = calendarInstantMicros(window?.start), last = calendarInstantMicros(window?.end);
   if (first === null || last === null || first >= last) return null;
   for (const pair of list.proposal.hard_conflicts) {
@@ -13413,28 +13425,30 @@ function briefingScheduleConflicts(plan) {
       start:calendarInstantMicros(row.normalized.start), end:calendarInstantMicros(row.normalized.end)
     }));
     if ([a,b].some(event=>event.start===null || event.end===null || event.start>=event.end)) continue;
-    const start = a.start>b.start ? a.start : b.start;
-    const end = a.end<b.end ? a.end : b.end;
-    if (start>=end || end<=first || start>=last) continue;
+    const overlapStart = a.start>b.start ? a.start : b.start;
+    const overlapEnd = a.end<b.end ? a.end : b.end;
+    if (overlapStart>=overlapEnd || overlapEnd<=first || overlapStart>=last) continue;
+    const start = date && overlapStart < first ? first : overlapStart;
+    const end = date && overlapEnd > last ? last : overlapEnd;
     const key = ids.join("/")+"@"+start+"/"+end;
     conflicts.set(key,{
       label:events.map(row=>row.human.title).join(" / "), events,
-      start:events[start === a.start ? 0 : 1].normalized.start,
-      end:events[end === a.end ? 0 : 1].normalized.end,
+      start:start === overlapStart ? events[overlapStart === a.start ? 0 : 1].normalized.start : window.start,
+      end:end === overlapEnd ? events[overlapEnd === a.end ? 0 : 1].normalized.end : window.end,
     });
   }
   return conflicts;
 }
 
-function showReviewedFixedConflicts(conflicts, heading, current, ticket, stillPresent = () => true) {
+function showReviewedFixedConflicts(conflicts,heading,current,ticket,{stillPresent = () => true,date = null} = {}) {
   const shown = conflicts.slice(0,3);
-  const clock = new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",
+  const clock = new Intl.DateTimeFormat(undefined,{timeZone:date?.zone,year:"numeric",month:"short",day:"numeric",
     hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"shortOffset"});
   const summaries = shown.map(([, {label,start,end}]) => label+
     " · Overlap from "+clock.format(new Date(start))+" to "+clock.format(new Date(end)));
   if (conflicts.length>shown.length) summaries.push((conflicts.length-shown.length)+" more overlaps in the reviewed plan.");
   const notice = addEntry("chat-assistant", heading,
-    summaries.join("\n"), "Overlapping fixed commitments in current reviewed inputs");
+    summaries.join("\n"), "Overlapping fixed commitments in current reviewed inputs"+(date ? " · "+date.zone : ""));
   const controls = new Map();
   for (const [key, {events}] of shown) {
     for (const row of events) {
@@ -13556,7 +13570,7 @@ function refreshLocalBriefing(settings, enabled, reason, failure) {
         settings.conflicts = conflicts;
         if (added.length) showReviewedFixedConflicts(added,
           "New scheduling "+(added.length===1 ? "conflict" : "conflicts"),
-          current,ticket,key => settings.conflicts.has(key));
+          current,ticket,{stillPresent:key => settings.conflicts.has(key)});
       }
       const reviewed = currentReviewedPlanningList(plan);
       if (reviewed) {

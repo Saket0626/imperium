@@ -7660,6 +7660,7 @@ class RoutingBoundaryTests(unittest.TestCase):
  p.handlers["local-day-briefing"]=q=>++reads===1?fixture.initial:post(q);
  p.handlers["review-read"]=post;
  p.handlers["reviewed-day-briefing"]=post;
+ p.handlers["reviewed-plan-on-date"]=post;
  const comeBack=async()=>{
    p.run("Date.now=()=>"+time);
    p.run("window.dispatchEvent({type:'blur'})");
@@ -7694,6 +7695,13 @@ class RoutingBoundaryTests(unittest.TestCase):
  const manual=chat.children.find(n=>n.textContent.startsWith("Fixed scheduling conflicts"));
  const manualItem=button(manual,"Inspect Synthetic first commitment");
  assert.ok(manualItem);
+ p.get("chat-text").value="Show fixed conflicts in my reviewed plan on 2031-07-15 in America/Chicago";
+ await p.run("sendChat({preventDefault(){}})");
+ const dated=chat.children.find(n=>n.textContent.startsWith("Fixed scheduling conflicts · 2031-07-15"));
+ assert.ok(dated?.textContent.includes("America/Chicago"));
+ const callsAfterDated=p.calls.length;
+ await manualItem.listeners.click();
+ assert.equal(p.calls.length,callsAfterDated);
  assert.equal((await post({cmd:"review-forget",id:fixture.second})).retrieval,"excluded");
  await second.listeners.click();
  assert.match(chat.textContent,/This planning item is no longer available/);
@@ -7711,6 +7719,7 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertEqual(result["calls"], [
             {"cmd": "model-status"}, {"cmd": "local-day-briefing"}, {"cmd": "local-day-briefing"},
             {"cmd": "review-read", "ids": [first]}, {"cmd": "reviewed-day-briefing"},
+            {"cmd": "reviewed-plan-on-date", "day": "2031-07-15", "zone": "America/Chicago"},
             {"cmd": "review-read", "ids": [second]}, {"cmd": "reviewed-day-briefing"},
             {"cmd": "local-day-briefing"},
         ])
