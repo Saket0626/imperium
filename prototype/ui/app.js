@@ -7489,6 +7489,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
   const canvasConnection = canvasConnectionRevision;
   const setupChanged = () => ((!smsOrigin || smsOrigin.messagesOrigin) && setupGeneration !== accountSetupGeneration) ||
     (canvasBoundLookup && canvasConnection !== canvasConnectionRevision);
+  let interruptedCourse = null;
   if (canvasBoundLookup) {
     lookup.retireOnCanvasChange = () => {
       if (ticket !== chatTicket || pendingProfessorLookup !== lookup) return;
@@ -7496,6 +7497,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       if (localProfessorLookup) {
         reportSourceGap("Canvas access changed.");
         askProfessorCourse(wording,draftOnly,topic);
+        interruptedCourse = {prompt:pendingProfessorCourse, revision:canvasConnectionRevision};
       } else {
         const search = assignmentLookup ? "assignment" : "Canvas course";
         addNote("Canvas access changed. Start a new " + search + " search to continue.");
@@ -7514,6 +7516,32 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
     }
   };
   const canRetryProfessorRead = localProfessorLookup && !outcomeOnly;
+  const offerCanvasSetup = (message, ownsReturn = () => current() && pendingProfessorLookup === lookup) => {
+    if (!canRetryProfessorRead || !canSetUpCanvas) {
+      reportSourceGap(message);
+      return;
+    }
+    const entry = addEntry("chat-note", "Canvas", selectedCanvasOrigin ?
+      "Connect Canvas for this school. You can resume the professor request after setup." :
+      "Connect Canvas for this school, then retry the professor request.", "");
+    const setup = document.createElement("button");
+    setup.type = "button";
+    setup.textContent = "Open Canvas setup";
+    localSourceAction(setup, () => {
+      if (pendingProfessorCourse === interruptedCourse?.prompt) pendingProfessorCourse = null;
+      retireProfessorLookup();
+      const opened = showAccountSetup();
+      if (selectedCanvasOrigin) professorSetupReturn = {
+        ticket, generation:accountSetupGeneration, origin:selectedCanvasOrigin,
+        resume:() => findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, showRequest:false})
+      };
+      document.querySelector("#setup-canvas").focus?.();
+      return opened;
+    }, () => ownsReturn() && accountSetup.hidden);
+    rememberProfessorControl(ticket, setup);
+    lookup.connectionSetup = setup;
+    entry.append(setup);
+  };
   const reportProfessorReadFailure = message => {
     if (!canRetryProfessorRead) return reportSourceGap(message);
     const failure = addEntry("chat-note", "Status", message, "");
@@ -7548,29 +7576,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
     }
     if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
     if (result?.status === "canvas-course-connection-required" && localPlanKeys(result, ["status"])) {
-      if (!canRetryProfessorRead || !canSetUpCanvas) {
-        reportSourceGap("Connect Canvas for this school before looking up courses.");
-        return;
-      }
-      const entry = addEntry("chat-note", "Canvas", selectedCanvasOrigin ?
-        "Connect Canvas for this school. You can resume the professor request after setup." :
-        "Connect Canvas for this school, then retry the professor request.", "");
-      const setup = document.createElement("button");
-      setup.type = "button";
-      setup.textContent = "Open Canvas setup";
-      localSourceAction(setup, () => {
-        retireProfessorLookup();
-        const opened = showAccountSetup();
-        if (selectedCanvasOrigin) professorSetupReturn = {
-          ticket, generation:accountSetupGeneration, origin:selectedCanvasOrigin,
-          resume:() => findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, showRequest:false})
-        };
-        document.querySelector("#setup-canvas").focus?.();
-        return opened;
-      }, () => current() && pendingProfessorLookup === lookup && accountSetup.hidden);
-      rememberProfessorControl(ticket, setup);
-      lookup.connectionSetup = setup;
-      entry.append(setup);
+      offerCanvasSetup("Connect Canvas for this school before looking up courses.");
       return;
     }
     if (result?.status === "canvas-course-scope-missing") {
@@ -7728,7 +7734,17 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
           }
           const syllabus = await withChatActivity("Checking the Canvas syllabus…", current,
             () => bridge.postMessage(request));
-          if (!current()) return;
+          const needsSetup = !smsOrigin && syllabus?.status === "canvas-syllabus-connection-required" &&
+            localPlanKeys(syllabus, ["status"]);
+          if (!current()) {
+            // Native status can retire the lookup before its page reply arrives.
+            const sameRecovery = () => interruptedCourse && pendingProfessorCourse === interruptedCourse.prompt &&
+              ticket === chatTicket && setupGeneration === accountSetupGeneration &&
+              interruptedCourse.revision === canvasConnectionRevision;
+            if (needsSetup && sameRecovery())
+              offerCanvasSetup("Connect Canvas for this school before reviewing the syllabus.", sameRecovery);
+            return;
+          }
           if (smsOrigin?.messagesOrigin && syllabus?.status === "canvas-read-declined") {
             retireProfessorLookup();
             reportSourceGap(syllabus.request_available === true
@@ -7737,6 +7753,10 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
             return;
           }
           if (smsOrigin && (!await confirmProfessorSMSOrigin(smsOrigin, current) || !current())) return;
+          if (needsSetup) {
+            offerCanvasSetup("Connect Canvas for this school before reviewing the syllabus.");
+            return;
+          }
           if (!validProfessorSyllabus(syllabus, result.origin, row.course_id)) {
             reportProfessorReadFailure("The syllabus read was unavailable or canceled.");
             return;

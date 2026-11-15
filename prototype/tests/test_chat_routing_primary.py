@@ -6518,6 +6518,76 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertFalse(result['hidden'])
         self.assertIn('permissions needed to find instructors', result['message'])
 
+    def test_professor_syllabus_connection_loss_preserves_only_authored_wording_for_fresh_lookup(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["resume","event","superseded-event","late-event","retired","extra","canceled"]){
+   const calls=[],origin="https://school.example.test";
+   let lookup=0;
+   const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(q){
+     calls.push(q);
+     if(q.course_clue){
+       const id=++lookup===1?"82":"83";
+       return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin,
+         coverage_complete:false,matches:[{course_id:id,code:"ACCT 2301",name:"Accounting"}]};
+     }
+     if(q.syllabus_course_id==="82"){
+       if(mode==="canceled")return null;
+       if(["event","late-event","superseded-event"].includes(mode)){
+         const change="window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:false}})";
+         p.run(change);
+         if(mode==="superseded-event")p.run(change);
+       }
+       if(mode==="late-event")await p.run("clearChat()");
+       return {status:"canvas-syllabus-connection-required",...(mode==="extra"?{course_id:"82"}:{})};
+     }
+     if(q.syllabus_course_id==="83")return {profile:"canvas-discover-syllabus-v1",origin,course_id:"83",
+       contacts:[],resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),
+       teachers:[{name:"New current instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+     if(q.message_body)return {profile:"canvas-local-professor-draft-v1",to:"teacher@example.test",
+       course_id:"83",subject:q.message_subject,body:q.message_body};
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=prefix=>walk(chat).findLast(n=>n.listeners.click&&n._text?.startsWith(prefix));
+   p.get("chat-text").value="Draft an email to my ACCT professor with subject “Office hours” and message “Could we meet?”";
+   await p.run("sendChat({preventDefault(){}})");
+   const oldCourse=button("ACCT 2301 · Accounting");
+   await oldCourse.listeners.click();
+   const setup=button("Open Canvas setup"),before=calls.slice();
+   if(mode==="retired")await p.run("clearChat()");
+   await setup?.listeners.click();
+   await oldCourse.listeners.click();
+   const afterSetup=calls.slice();
+   await p.get("skip-account-setup").listeners.click();
+   const resume=button("Resume professor course lookup");
+   await resume?.listeners.click();
+   const beforeChoice=calls.slice();
+   if(["resume","event"].includes(mode)&&resume){
+     await button("ACCT 2301 · Accounting").listeners.click();
+     await button("Draft to New current instructor").listeners.click();
+     await button("Review local draft").listeners.click();
+   }
+   rows.push({mode,setup:!!setup,resume:!!resume,before,afterSetup,beforeChoice,calls});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""", canvas_origin="https://school.example.test")
+        initial = [{"course_clue": "ACCT"}, {"syllabus_course_id": "82"}]
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                self.assertEqual(row["before"], initial + ([{"cancel": True}] if mode == "late-event" else []))
+                self.assertEqual(row["setup"], mode in ("resume", "event", "retired"))
+                self.assertEqual(row["afterSetup"], initial + ([{"cancel": True}] if mode in ("retired", "late-event") else []))
+                self.assertEqual(row["resume"], mode in ("resume", "event"))
+                after_lookup = row["afterSetup"] + ([{"course_clue": "ACCT"}] if mode in ("resume", "event") else [])
+                self.assertEqual(row["beforeChoice"], after_lookup)
+                self.assertEqual(row["calls"], after_lookup + ([
+                    {"syllabus_course_id": "83"},
+                    {"draft_ticket": "c"*32, "teacher_index": 0, "message_subject": "Office hours",
+                     "message_body": "Could we meet?", "draft_local_only": True},
+                ] if mode in ("resume", "event") else []))
+
     def test_professor_first_lookup_offers_local_canvas_setup_only_for_connection_required(self):
         rows = self.run_script(r"""
  const rows=[];

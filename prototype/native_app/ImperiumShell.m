@@ -3690,12 +3690,16 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     NSString *scope = clue ? @"url:GET|/api/v1/courses" :
         listing ? @"url:GET|/api/v1/courses/:course_id/assignments" : @"url:GET|/api/v1/courses/:id";
     NSString *phase = status[@"phase"];
-    if (clue && canvasProfessorOrigin(self.canvasAssignment).count == 0 &&
+    BOOL professorSyllabus = course && !listing && ![self.canvasAssignment[@"instructor_only"] boolValue] &&
+                              ![self.canvasAssignment[@"refresh_instructor"] boolValue];
+    if ((clue || professorSyllabus) && canvasProfessorOrigin(self.canvasAssignment).count == 0 &&
         [@[@"disconnected", @"expired", @"declined", @"reconnect-required"] containsObject:phase ?: @""]) {
         PageReply *pending = self.canvasPageReply;
         self.canvasPageReply = nil;
-        [self canvasSettled:@"Connect Canvas for this school before reading courses."];
-        [pending resolve:@{@"status":@"canvas-course-connection-required"}];
+        self.canvasDiscoveryChoice = nil;
+        [self canvasSettled:clue ? @"Connect Canvas for this school before reading courses." :
+                                  @"Connect Canvas for this school before reviewing the syllabus."];
+        [pending resolve:@{@"status":clue ? @"canvas-course-connection-required" : @"canvas-syllabus-connection-required"}];
         return;
     }
     if (!self.window || self.window.attachedSheet || ![phase isEqual:@"connected"]) {
