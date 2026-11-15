@@ -9572,6 +9572,12 @@ async function sendChat(event) {
     showChatHelp();
     return;
   }
+  if (/^(?:show|review) (?:the )?complete selected text[.!?]?$/i.test(text.trim())) {
+    chatText.value = "";
+    addEntry("chat-user", "You", text, "");
+    await reviewCompleteSelectedText();
+    return;
+  }
   if (/^(what local sources can you access|show local source access)[.!?]?$/i.test(text.trim())) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
@@ -15297,6 +15303,54 @@ function renderSelectedTextTutor(payload, selected, expectedPrevious) {
   }
 }
 
+async function completeSelectedTextPreview(selected, current) {
+  const response = await request({cmd:"attachment-text-preview",id:selected.id,sha256:selected.sha256});
+  if (!current()) return null;
+  const source = response?.attachment;
+  const bytes = typeof response?.text === "string" ? utf8Size(response.text) : null;
+  if (response?.status !== "attachment-text-preview" || !Array.isArray(response.effects) ||
+      response.effects.length || source?.eligible !== true || source.kind !== "text" ||
+      source.id !== selected.id || source.source_id !== selected.source_id || source.sha256 !== selected.sha256 ||
+      bytes === null || bytes > 5000 || !response.text.trim() || response.text.includes("\0")) {
+    throw new Error("preview");
+  }
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(response.text));
+  if (!current()) return null;
+  const sha256 = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2,"0")).join("");
+  if (sha256 !== selected.sha256) throw new Error("preview");
+  const exact = document.createElement("pre");
+  exact.setAttribute("tabindex", "0");
+  exact.setAttribute("aria-label", "Complete selected text from " + selected.filename);
+  exact.textContent = response.text;
+  return exact;
+}
+
+async function reviewCompleteSelectedText() {
+  const selected = activeAttachment;
+  if (selected?.kind !== "text") {
+    addNote("Select an eligible text before requesting its complete contents.");
+    return;
+  }
+  const ticket = chatTicket, sourceTicket = attachmentTicket;
+  const current = () => ticket === chatTicket && sourceTicket === attachmentTicket && selected === activeAttachment;
+  chatBusy = true;
+  updateCompanionControls();
+  try {
+    const exact = await completeSelectedTextPreview(selected, current);
+    if (!current() || !exact) return;
+    retireTutorSourcePreview?.();
+    const item = addEntry("chat-assistant", "Selected text", "", "Read from the local selection");
+    item.append(exact);
+  } catch {
+    if (current()) addNote("The complete selected text could not be confirmed.");
+  } finally {
+    if (ticket === chatTicket) {
+      chatBusy = false;
+      updateCompanionControls();
+    }
+  }
+}
+
 function offerTutorSourcePreview(item, selected) {
   retireTutorSourcePreview?.();
   const ticket = chatTicket, sourceTicket = attachmentTicket;
@@ -15313,24 +15367,8 @@ function offerTutorSourcePreview(item, selected) {
   retireTutorSourcePreview = retire;
   localSourceAction(button, async ownsFocus => {
     try {
-      const response = await request({cmd:"attachment-text-preview",id:selected.id,sha256:selected.sha256});
-      if (!current()) return;
-      const source = response?.attachment;
-      const bytes = typeof response?.text === "string" ? utf8Size(response.text) : null;
-      if (response?.status !== "attachment-text-preview" || !Array.isArray(response.effects) ||
-          response.effects.length || source?.eligible !== true || source.kind !== "text" ||
-          source.id !== selected.id || source.source_id !== selected.source_id || source.sha256 !== selected.sha256 ||
-          bytes === null || bytes > 5000 || !response.text.trim() || response.text.includes("\0")) {
-        throw new Error("preview");
-      }
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(response.text));
-      if (!current()) return;
-      const sha256 = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2,"0")).join("");
-      if (sha256 !== selected.sha256) throw new Error("preview");
-      const exact = document.createElement("pre");
-      exact.setAttribute("tabindex", "0");
-      exact.setAttribute("aria-label", "Complete selected text from " + selected.filename);
-      exact.textContent = response.text;
+      const exact = await completeSelectedTextPreview(selected, current);
+      if (!current() || !exact) return;
       status.replaceChildren(exact);
       if (ownsFocus()) exact.focus();
       retire();

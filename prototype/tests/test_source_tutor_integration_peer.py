@@ -293,6 +293,29 @@ SCRIPT = _DRIVER.split('(async()=>{')[0].replace(
    out.preview.push({mode,before,beforeCalls,remaining,after:root.textContent,requests:p.calls.filter(q=>q.cmd==='attachment-text-preview')});
   }
  }
+
+ {
+  out.typedPreview=[];
+  for(const mode of ['current','wrong-kind','none','late-reselection']){
+   const p=mode==='none'?await boot():await page(mode==='wrong-kind'?{...row,kind:'message'}:row);
+   const transcript=p.get('chat-transcript'),entered=deferred(),release=deferred();
+   p.run('modelState="stopped"');
+   p.handlers['attachment-text-preview']=async ()=>{
+    entered.resolve();
+    if(mode==='late-reselection')await release.promise;
+    return {status:'attachment-text-preview',effects:[],text:raw,attachment:{...row,status:'attachment-stored'}};
+   };
+   p.get('chat-text').value='Show the complete selected text.';
+   const pending=p.run('sendChat({preventDefault(){}})');
+   if(mode==='late-reselection'){
+    await Promise.race([entered.promise,pending]);
+    p.run('selectAttachment('+JSON.stringify({...row,id:'replacement'})+')');
+    release.resolve();
+   }
+   await pending;
+   out.typedPreview.push({mode,body:transcript.textContent,calls:cmds(p),busy:p.run('chatBusy')});
+  }
+ }
  process.stdout.write(JSON.stringify(out));
 })().catch(e=>{process.stderr.write(String(e&&e.stack||e));process.exitCode=1;});
 '''
@@ -348,6 +371,17 @@ class AppTests(unittest.TestCase):
                 else:
                     self.assertTrue(row["remaining"])
                     self.assertIn("complete selected text could not be confirmed", row["after"])
+
+    def test_typed_complete_preview_is_read_only_and_requires_current_selected_text(self):
+        for row in self.v["typedPreview"]:
+            mode = row["mode"]
+            with self.subTest(mode=mode):
+                current = mode in ("current", "late-reselection")
+                self.assertEqual(row["calls"], ["attachment-text-preview"] if current else [])
+                self.assertFalse(row["busy"])
+                self.assertEqual("SOURCE NOT CITED" in row["body"], mode == "current")
+                if not current:
+                    self.assertIn("Select an eligible text", row["body"])
 
     def test_recorded_semantic_and_presentation_limits(self):
         s = self.v['semantic']
