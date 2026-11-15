@@ -2847,47 +2847,68 @@ for (const [id, connector, action] of [
     return reviewCalendarChanges({action, connector});
   });
 }
-for (const [prefix, configured] of [
-  ["calendar", canSetUpGoogleCalendar],
-  ["workspace-calendar", canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read")],
+async function requestCalendarAvailability(action, workspace, report) {
+  const bridge = canvasAssignmentBridge();
+  if (!bridge || chatBusy) return;
+  const generation = accountSetupGeneration, ticket = chatTicket, inSetup = !accountSetup.hidden;
+  const current = () => ticket === chatTicket && generation === accountSetupGeneration &&
+    inSetup === !accountSetup.hidden;
+  chatBusy = true;
+  updateCompanionControls();
+  try {
+    const result = await bridge.postMessage({calendar_action:"availability-" + action,
+      ...(workspace ? {calendar_change_workspace:true} : {})});
+    if (!current()) return;
+    const phase = result?.phase;
+    const start = calendarInstantMicros(result?.start), end = calendarInstantMicros(result?.end);
+    if (action === "suggest" && result?.profile === "calendar-availability-v1" && phase === "ready" &&
+        localPlanKeys(result, ["profile","phase","start","end","count","suggestion"]) &&
+        start !== null && end !== null && start < end) {
+      const interval = result.suggestion;
+      const first = calendarInstantMicros(interval?.start), last = calendarInstantMicros(interval?.end);
+      if (interval === null) report("No 30-minute window fits the current Calendar snapshot.");
+      else if (localPlanKeys(interval, ["start","end"]) && first !== null && last !== null &&
+          start <= first && last <= end && last - first === 1800000000n && first >= BigInt(Date.now()) * 1000n) {
+        report("Calendar-only suggestion for the reviewed event types: " + interval.start + " to " + interval.end +
+          ". Check your other commitments before using it.");
+      } else report("A current Calendar suggestion is unavailable.");
+    } else if (phase === "preview-canceled") {
+      report("Availability approval canceled.");
+    } else if (action !== "suggest" && result?.profile === "calendar-availability-v1" && phase === "ready" &&
+        localPlanKeys(result, ["profile","phase","start","end","count"]) &&
+        start !== null && end !== null && start < end &&
+        Number.isInteger(result.count) && result.count >= 0 && result.count <= 50) {
+      report("Latest check of reviewed primary-calendar event types found " + result.count +
+        " blocking intervals from " + result.start + " to " + result.end + ".");
+    } else {
+      const messages = {
+        waiting:"Availability refresh is active. No current complete result is available yet.",
+        paused:"Availability refresh is paused.",
+        partial:"The latest Calendar read had partial coverage. Availability is unconfirmed.",
+        "read-unavailable":"The latest Calendar read could not complete. Availability is unconfirmed.",
+      };
+      const message = localPlanKeys(result, ["profile","phase"]) && result.profile === "calendar-availability-v1" &&
+        Object.hasOwn(messages, phase) ? messages[phase] : null;
+      report(message || "Availability refresh is unavailable. Check the current Calendar connection.");
+    }
+  } catch {
+    if (current()) report("Availability refresh is unavailable.");
+  } finally {
+    if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
+  }
+}
+for (const [workspace, configured] of [
+  [false, canSetUpGoogleCalendar],
+  [true, canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read")],
 ]) {
+  const prefix = workspace ? "workspace-calendar" : "calendar";
   for (const action of ["start", "status", "pause"]) {
     const button = document.querySelector("#" + prefix + "-availability-" + action);
     button.hidden = !configured;
-    button.addEventListener("click", async () => {
+    button.addEventListener("click", () => {
       if (!configured || accountSetup.hidden || chatBusy) return;
-      const generation = accountSetupGeneration, ticket = chatTicket;
-      const current = () => ticket === chatTicket && !accountSetup.hidden && generation === accountSetupGeneration;
-      const feedback = prefix === "calendar" ? setupFeedback.calendar :
-        document.querySelector("#setup-workspace-feedback");
-      chatBusy = true;
-      updateCompanionControls();
-      try {
-        const result = await canvasAssignmentBridge().postMessage({calendar_action:"availability-" + action,
-          ...(prefix === "workspace-calendar" ? {calendar_change_workspace:true} : {})});
-        if (!current()) return;
-        const phase = result?.phase;
-        const start = calendarInstantMicros(result?.start), end = calendarInstantMicros(result?.end);
-        if (phase === "preview-canceled") {
-          feedback.textContent = "Availability approval canceled.";
-        } else if (result?.profile === "calendar-availability-v1" && phase === "ready" &&
-            localPlanKeys(result, ["profile","phase","start","end","count"]) &&
-            start !== null && end !== null && start < end &&
-            Number.isInteger(result.count) && result.count >= 0 && result.count <= 50) {
-          feedback.textContent = "Latest check of reviewed primary-calendar event types found " + result.count +
-            " blocking intervals from " + result.start + " to " + result.end + ".";
-        } else if (localPlanKeys(result, ["profile","phase"]) && result.profile === "calendar-availability-v1" && phase === "waiting") {
-          feedback.textContent = "Availability refresh is active. No current complete result is available yet.";
-        } else if (localPlanKeys(result, ["profile","phase"]) && result.profile === "calendar-availability-v1" && phase === "paused") {
-          feedback.textContent = "Availability refresh is paused.";
-        } else {
-          feedback.textContent = "Availability refresh is unavailable. Check the current Calendar connection.";
-        }
-      } catch {
-        if (current()) feedback.textContent = "Availability refresh is unavailable.";
-      } finally {
-        if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
-      }
+      const feedback = workspace ? document.querySelector("#setup-workspace-feedback") : setupFeedback.calendar;
+      return requestCalendarAvailability(action, workspace, value => { feedback.textContent = value; });
     });
   }
 }
@@ -4487,6 +4508,16 @@ function calendarComparisonFromChat() {
   const comparison = activeCalendarComparison;
   if (comparison?.ticket !== chatTicket || (comparison.readOnly && !comparison.current())) return null;
   return comparison;
+}
+
+function calendarAvailabilityIntent(text) {
+  const command = text.trim().replace(/[.!?]$/, "").toLowerCase();
+  const start = /^review recurring (?:(workspace|standalone|google) )?calendar availability$/.exec(command);
+  if (start) return {action:"start", connector:start[1]};
+  const suggest = /^suggest 30 minutes from (?:(workspace|standalone|google) )?calendar availability$/.exec(command);
+  if (suggest) return {action:"suggest", connector:suggest[1]};
+  const action = /^(check|start|pause) (?:(workspace|standalone|google) )?calendar availability refresh$/.exec(command);
+  return action ? {action:action[1] === "check" ? "status" : "pause", connector:action[2]} : null;
 }
 
 function calendarChangeIntent(text) {
@@ -9726,6 +9757,7 @@ async function sendChat(event) {
     "disconnect google calendar": "disconnect"}
     [text.trim().toLowerCase().replaceAll("’", "\u0027").replace(/[.!?]+$/, "")];
   const calendarChange = calendarChangeIntent(text);
+  const availability = calendarAvailabilityIntent(text);
   const combinedReviewBriefing = /^show my daily briefing with reviewed gmail and calendar previews[.!?]?$/i.test(text.trim());
   const calendarCurrentBriefing = /^show my daily briefing with (?:this |my |google )?calendar[.!?]?$/i.test(text.trim());
   const calendarCurrentComparison = ["compare my calendar with my plan", "compare my google calendar with my reviewed plan",
@@ -9733,7 +9765,7 @@ async function sendChat(event) {
   const savedCanvasAssignments = /^show (?:my )?saved canvas assignments[.!?]?$/i.test(text.trim());
   const readerRequest = Boolean(savedCanvasAssignments || gmailLabelFilter || namedGmailLabel ||
     ["read", "read-label"].includes(gmailInboxAction) || datedCalendarPlan || selectedCalendarDay ||
-    googleCalendarAction === "read" || calendarCurrentBriefing || calendarCurrentComparison || combinedReviewBriefing || calendarChange);
+    googleCalendarAction === "read" || calendarCurrentBriefing || calendarCurrentComparison || combinedReviewBriefing || calendarChange || availability);
   const readerSetup = typeof gmailInboxAction === "string" || typeof googleCalendarAction === "string";
   retireProfessorWording({
     keepDraftText:typeof gmailAction === "string" || readerSetup || readerRequest,
@@ -9822,6 +9854,23 @@ async function sendChat(event) {
     if (ticket===chatTicket && activeCalendarComparison?.ticket===ticket) {
       if (datedCalendarComparison) await activeCalendarComparison.compare();
       else await activeCalendarComparison.briefing();
+    }
+    return;
+  }
+  if (availability) {
+    chatText.value = "";
+    addEntry("chat-user", "You", text, "");
+    const workspace = canSetUpWorkspace && configuredWorkspacePurposes.has("calendar-read");
+    const {action, connector} = availability;
+    if ((!connector || connector === "google") && canSetUpGoogleCalendar && workspace) {
+      addNote("Choose Workspace Calendar or standalone Calendar.");
+    } else {
+      const useWorkspace = connector === "workspace" || (connector !== "standalone" && !canSetUpGoogleCalendar);
+      if (!canvasAssignmentBridge() || (useWorkspace ? !workspace : !canSetUpGoogleCalendar)) {
+        addNote("Calendar availability refresh is unavailable for this connection.");
+      } else {
+        await requestCalendarAvailability(action, useWorkspace, addNote);
+      }
     }
     return;
   }

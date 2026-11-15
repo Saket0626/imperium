@@ -3646,6 +3646,89 @@ class RoutingBoundaryTests(unittest.TestCase):
                                            for action in ('status', 'start', 'pause')])
             self.assertEqual(row['feedback'], 'Availability refresh is paused.')
 
+    def test_calendar_refresh_chat_commands_use_only_the_explicit_connector(self):
+        rows = self.run_script(r"""
+ const out=[];
+ for(const mode of ["workspace","standalone","ambiguous","unavailable"]){
+   const calls=[];
+   const features={workspace:"google-workspace workspace-calendar-read",
+     standalone:"google-calendar",ambiguous:"google-calendar google-workspace workspace-calendar-read",
+     unavailable:"google-workspace workspace-gmail-inbox"}[mode];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+      calls.push(q);
+      return {profile:"calendar-availability-v1",phase:q.calendar_action.endsWith("pause")?"paused":q.calendar_action.endsWith("status")?"partial":"waiting"};
+   }}}},features);
+   p.get("account-setup").hidden=true;
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Check Calendar availability refresh.");
+   if(mode==="ambiguous")await say("Check Workspace Calendar availability refresh.");
+   if(mode==="workspace"||mode==="standalone"){
+     await say("Review recurring Calendar availability.");
+     await say("Pause Calendar availability refresh.");
+   }
+   out.push({mode,calls,text:p.get("chat-transcript").textContent,commands:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(out));
+""")
+        for row in rows:
+            mode = row['mode']
+            self.assertNotIn('agent-chat', row['commands'])
+            if mode in ('workspace','standalone'):
+                suffix = {'calendar_change_workspace': True} if mode == 'workspace' else {}
+                self.assertEqual(row['calls'], [dict(calendar_action='availability-' + action, **suffix)
+                                               for action in ('status', 'start', 'pause')])
+                self.assertIn('Availability refresh is paused.', row['text'])
+                self.assertIn('Availability is unconfirmed.', row['text'])
+            elif mode == 'unavailable':
+                self.assertEqual(row['calls'], [])
+                self.assertIn('Calendar availability refresh is unavailable', row['text'])
+            else:
+                self.assertEqual(row['calls'], [{'calendar_action':'availability-status',
+                                                'calendar_change_workspace':True}])
+                self.assertIn('Choose Workspace Calendar or standalone Calendar.', row['text'])
+
+    def test_calendar_suggestion_chat_is_a_scoped_snapshot_only_request(self):
+        outcome = self.run_script(r"""
+ const calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   return {profile:"calendar-availability-v1",phase:"ready",count:0,
+     start:"2090-02-28T06:00:00Z",end:"2090-03-01T06:00:00Z",
+     suggestion:{start:"2090-02-28T06:05:00Z",end:"2090-02-28T06:35:00Z"}};
+ }}}},"google-workspace workspace-calendar-read");
+ p.get("account-setup").hidden=true;
+ p.get("chat-text").value="Suggest 30 minutes from Workspace Calendar availability.";
+ await p.run("sendChat({preventDefault(){}})");
+ process.stdout.write(JSON.stringify({calls,text:p.get("chat-transcript").textContent,commands:p.calls.map(q=>q.cmd)}));
+""")
+        self.assertEqual(outcome['calls'], [{'calendar_action':'availability-suggest','calendar_change_workspace':True}])
+        self.assertNotIn('agent-chat', outcome['commands'])
+        self.assertIn('Calendar-only suggestion for the reviewed event types', outcome['text'])
+        self.assertIn('Check your other commitments', outcome['text'])
+
+    def test_calendar_refresh_chat_discards_status_after_clear(self):
+        outcome = self.run_script(r"""
+ const calls=[], entered=deferred(), held=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   if(q.cancel)return null;
+   entered.resolve();
+   return held.promise;
+ }}}},"google-calendar");
+ p.get("account-setup").hidden=true;
+ p.get("chat-text").value="Check Calendar availability refresh";
+ const pending=p.run("sendChat({preventDefault(){}})");
+ await entered.promise;
+ await p.run("clearChat()");
+ held.resolve({profile:"calendar-availability-v1",phase:"ready",start:"2030-03-10T06:00:00Z",
+  end:"2030-03-11T06:00:00Z",count:1});
+ await pending;
+ process.stdout.write(JSON.stringify({calls,text:p.get("chat-transcript").textContent,busy:p.run("chatBusy")}));
+""")
+        self.assertEqual(outcome['calls'][0], {'calendar_action':'availability-status'})
+        self.assertNotIn('blocking intervals', outcome['text'])
+        self.assertFalse(outcome['busy'])
+
     def test_workspace_setup_moves_keyboard_focus_to_new_label_review_without_stealing_it(self):
         rows = self.run_script(r"""
  const rows=[];

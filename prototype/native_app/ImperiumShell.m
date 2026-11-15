@@ -728,7 +728,7 @@ static BOOL gmailResult(NSDictionary *result, NSString *operation) {
 }
 
 static BOOL googleCalendarAvailabilityAction(NSString *action) {
-    return [@[@"availability-start", @"availability-pause", @"availability-status"] containsObject:action ?: @""];
+    return [@[@"availability-start", @"availability-pause", @"availability-status", @"availability-suggest"] containsObject:action ?: @""];
 }
 
 static BOOL googleCalendarAvailabilityOperation(NSString *op) {
@@ -1543,9 +1543,15 @@ static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publi
         if (![result[@"profile"] isEqual:@"calendar-availability-v1"]) return NO;
         NSString *phase = result[@"phase"];
         if (![phase isEqual:@"ready"])
-            return keys(result,@[@"profile",@"phase"]) && [@[@"paused",@"waiting"] containsObject:phase ?: @""];
-        return keys(result,@[@"profile",@"phase",@"start",@"end",@"count"]) &&
-            calendarSavedWindow(result[@"start"],result[@"end"]) && integer(result[@"count"]) &&
+            return keys(result,@[@"profile",@"phase"]) && [@[@"paused",@"waiting",@"partial",@"read-unavailable"] containsObject:phase ?: @""];
+        NSArray *fields=@[@"profile",@"phase",@"start",@"end",@"count"];
+        if ([op hasSuffix:@"-suggest"]) {
+            fields=[fields arrayByAddingObject:@"suggestion"];
+            id interval=result[@"suggestion"];
+            if (interval != NSNull.null && (!keys(interval,@[@"start",@"end"]) ||
+                !calendarSavedWindow(interval[@"start"],interval[@"end"]))) return NO;
+        }
+        return keys(result,fields) && calendarSavedWindow(result[@"start"],result[@"end"]) && integer(result[@"count"]) &&
             [result[@"count"] compare:@0] != NSOrderedAscending && [result[@"count"] compare:@50] != NSOrderedDescending;
     }
     if (googleCalendarChangeOperation(op)) return googleCalendarChangeResult(result, op);

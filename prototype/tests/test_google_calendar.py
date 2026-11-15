@@ -87,6 +87,7 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         refresh.refresh_due(now)
         self.assertIsNone(refresh.snapshot())
+        self.assertEqual(refresh.view(), {'phase':'partial'})
         refresh.refresh_due(now)
         self.assertEqual(len(self.calls), 1)
         self.payload.pop('nextPageToken')
@@ -98,12 +99,39 @@ class GoogleCalendarTests(unittest.TestCase):
         self.assertEqual(intervals, frozenset())
         clock[0] += 10
         self.assertIsNone(refresh.snapshot())
+        self.provider_status = 503
         refresh.refresh_due(now + timedelta(seconds=20))
         self.assertEqual(len(self.calls), 3)
+        self.assertIsNone(refresh.snapshot())
+        self.assertEqual(refresh.view(), {'phase':'read-unavailable'})
         clock[0] += 10
         refresh.refresh_due(now + timedelta(seconds=30))
         self.assertIsNone(refresh.snapshot())
         self.assertEqual(len(self.calls), 3)
+
+    def test_calendar_availability_suggestion_uses_only_the_current_complete_snapshot(self):
+        from imperium.google_calendar import CalendarAvailabilityRefresh
+
+        generation = self.consent()
+        subject = self.auth.status()['subject']
+        now = datetime.fromisoformat(START.replace('Z', '+00:00'))
+        refresh = CalendarAvailabilityRefresh(self.auth, clock=lambda: 100)
+        self.assertEqual(refresh.view(suggest_at=now), {'phase':'paused'})
+        refresh.authorize(approved=True, generation=generation, subject=subject, horizon=7200,
+                          cadence=30, duration=60)
+        self.payload.pop('nextPageToken')
+        self.payload['items'] = [
+            dict(id='block',status='tentative',start={'dateTime':'2030-03-10T06:05:00Z'},
+                 end={'dateTime':'2030-03-10T07:06:00Z'}),
+        ]
+        refresh.refresh_due(now)
+        found = refresh.view(suggest_at=now)
+        self.assertEqual(found['suggestion'], {'start':'2030-03-10T07:10:00Z','end':'2030-03-10T07:40:00Z'})
+        self.assertIsNone(refresh.view(suggest_at=now + timedelta(minutes=100))['suggestion'])
+        self.assertEqual(len(self.calls), 1)
+        refresh.pause()
+        self.assertEqual(refresh.view(suggest_at=now), {'phase':'paused'})
+        self.assertEqual(len(self.calls), 1)
 
     def test_calendar_availability_refresh_pause_retires_an_in_flight_read(self):
         from unittest.mock import patch
@@ -255,6 +283,10 @@ class GoogleCalendarTests(unittest.TestCase):
             self.assertEqual(self.calls, [])
             timers[0].fire()
             self.assertEqual(self.channel.request('calendar-availability-status')['phase'], 'ready')
+            suggestion = self.channel.request('calendar-availability-suggest')
+            self.assertEqual(suggestion['phase'], 'ready')
+            self.assertEqual(set(suggestion['suggestion']), {'start', 'end'})
+            self.assertEqual(len(self.calls), 1)
             self.assertEqual([t.delay for t in timers], [0, 900])
             now[0] += 900
             self.assertEqual(self.channel.request('calendar-availability-status')['phase'], 'waiting')

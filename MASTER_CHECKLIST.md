@@ -889,7 +889,7 @@ Synthetic OAuth verification covers refusal of callbacks containing both a code 
 
 # PART 18: INTELLIGENT SCHEDULING
 
-- [ ] Calendar availability analysis.
+- [~] Calendar availability analysis.
 - [ ] Deadline-based schedule planning.
 - [ ] Meeting conflict detection.
 - [ ] Academic schedule integration.
@@ -902,7 +902,7 @@ Synthetic OAuth verification covers refusal of callbacks containing both a code 
 - [ ] Adaptive rescheduling.
 - [ ] Deadline changes reflected in plans.
 - [ ] Event update verification.
-- [ ] Calendar synchronization.
+- [~] Calendar synchronization.
 - [ ] Time zone conversion.
 - [ ] Recurring event edge cases handled.
 - [ ] No unauthorized cancellation of other people's meetings.
@@ -1920,3 +1920,5 @@ The local browser/contact draft disables initial Gmail submission after Account 
 2026-11-15 10:16 UTC — Adopted opt-in recurring Calendar availability for Workspace and standalone. The Setup action opens native approval displaying the exact current account and proposed 24-hour horizon, 15-minute cadence and one-hour session limit. The owned controller rechecks account and generation before arming a title-free read. Pause, disconnect and quiesce retire pending publication. An incomplete provider page cannot supply availability. Complete reads consider all-day, tentative and boundary-crossing blocking intervals in the reviewed event types. Both adopted focused guards passed 507 tests each on 504 stable inputs 1090feb816aa4522da66e8c6d8d8dfcea2f907c7892dc4f74f01987a1e9a4224. Both compiled native probes verified denial, stale exact account, approved read and pause through the owned synthetic service. An initial staged build failed Canvas-only, inbox-only and historical synthetic bootstrap checks because it imported an optional Calendar module before connector selection. Lazy loading fixed the regression. Exact adopted full handles 31324 and 67634 are running. Signed and live acceptance remain open.
 
 2026-11-15 10:22 UTC — Both exact recurring Calendar full guards passed 2841 tests with zero failures, errors or skips across 504 stable inputs 1090feb816aa4522da66e8c6d8d8dfcea2f907c7892dc4f74f01987a1e9a4224. System Python took 524.556s and Python 3.14 took 501.941s. The disposable Workspace package used the protected owned bootstrap and synthetic provider to refuse a stale approval, approve one read, and retire refresh on Stop and new owner startup. The combined staged chat, partial/outage and current-snapshot suggestion revision passed 511 focused cases on each runtime and passed the compiled joined and disposable package probes. No signed or live acceptance.
+
+2026-11-15 10:25 UTC — Adopted the explicit Calendar refresh commands in chat, distinct partial and failed read status, and a local 30-minute suggestion from the newest complete snapshot. The suggestion performs no new provider read and never creates or changes an event. Both adopted focused guards passed 511 each on stable inventory 99a5e634b2c30351abc9cf77e9b21c5c62eb806f53ac0325411346c65b9b21a7 in 144.623s system and 131.117s Python 3.14. Both compiled native probes and a disposable owned package confirmed snapshot-only suggestion, exact account approval, no counts on partial or outage, and paused state after owner restart. Dual 750-case timing oracles and canceled timer lineage probes passed. Checklist marks Calendar availability analysis and Calendar synchronization partial. Totals are 3 verified, 163 partial and 824 open. Full handles 64898 and 51303 are active. Signed and live acceptance remain open.

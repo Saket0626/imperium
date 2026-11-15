@@ -215,6 +215,7 @@ class CalendarAvailabilityRefresh:
         self._in_flight = False
         self._next_refresh = 0
         self._snapshot = None
+        self._read_phase = "waiting"
         self._timer = None
 
     def authorize(self, *, approved, generation, subject, horizon, cadence, duration, schedule=False):
@@ -231,6 +232,7 @@ class CalendarAvailabilityRefresh:
             self._grant = _CalendarRefreshGrant(generation, subject, horizon, cadence, now + duration)
             self._next_refresh = now
             self._snapshot = None
+            self._read_phase = "waiting"
             self._cancel_timer()
             if schedule:
                 self._schedule(self._grant, 0)
@@ -256,14 +258,37 @@ class CalendarAvailabilityRefresh:
                     delay = min(grant.deadline - now, max(1, self._next_refresh - now))
                     self._schedule(grant, max(0, delay))
 
-    def view(self):
+    def view(self, *, suggest_at=None):
         with self._lock:
             if self._current() is None:
                 return {'phase': 'paused'}
-            if self._snapshot is None or self._clock() >= self._next_refresh:
+            if self._clock() >= self._next_refresh:
                 return {'phase': 'waiting'}
+            if self._snapshot is None:
+                return {'phase': self._read_phase}
             (start, end), intervals = self._snapshot
-            return dict(phase='ready', start=start, end=end, count=len(intervals))
+            result = dict(phase='ready', start=start, end=end, count=len(intervals))
+            if suggest_at is not None:
+                result['suggestion'] = self._suggestion(start, end, intervals, suggest_at)
+            return result
+
+    @staticmethod
+    def _suggestion(start, end, intervals, now):
+        from .day_plan import _gaps
+        low, high = _window(start, end)
+        first = max(low, now)
+        if first >= high:
+            return None
+        busy = sorted((_instant(left), _instant(right)) for left, right in intervals)
+        for left, right in _gaps(first, high, busy):
+            rounded = left.replace(second=0, microsecond=0)
+            delay = (-rounded.minute) % 5 or (5 if rounded < left else 0)
+            rounded += timedelta(minutes=delay)
+            finish = rounded + timedelta(minutes=30)
+            if finish <= right:
+                return dict(start=rounded.isoformat().replace('+00:00', 'Z'),
+                            end=finish.isoformat().replace('+00:00', 'Z'))
+        return None
 
     def operation_finished(self):
         with self._lock:
@@ -332,6 +357,7 @@ class CalendarAvailabilityRefresh:
             self._in_flight = True
             self._next_refresh = self._clock() + grant.cadence
             self._snapshot = None
+            self._read_phase = "waiting"
 
         def admitted(read_generation, read_subject, start, end):
             with self._lock:
@@ -342,11 +368,15 @@ class CalendarAvailabilityRefresh:
             result = _read_primary(self._authorization, *window, generation=generation, subject=subject,
                                    admitted=admitted, busy_only=True)
             with self._lock:
-                if self._current() is grant and result['usable_complete']:
-                    self._snapshot = (window, self._blocking_intervals(window, result['candidates']))
+                if self._current() is grant:
+                    if result['usable_complete']:
+                        self._snapshot = (window, self._blocking_intervals(window, result['candidates']))
+                    else:
+                        self._read_phase = "partial"
         except GoogleCalendarFault:
-            # A refused read leaves the window unavailable until the next eligible refresh.
-            pass
+            with self._lock:
+                if self._current() is grant:
+                    self._read_phase = "read-unavailable"
         finally:
             with self._lock:
                 self._in_flight = False

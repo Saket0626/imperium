@@ -913,7 +913,7 @@ _CALENDAR_CHANGE_CONTROLS = _CALENDAR_RETAINED_CONTROLS | frozenset((
 _CALENDAR_CHANGES = _CALENDAR_CHANGE_READS | _CALENDAR_CHANGE_CONTROLS
 WORKSPACE_CALENDAR_CHANGES = frozenset('workspace-' + op for op in _CALENDAR_CHANGES)
 _ALL_CALENDAR_CHANGES = _CALENDAR_CHANGES | WORKSPACE_CALENDAR_CHANGES
-_CALENDAR_AVAILABILITY = frozenset('calendar-availability-' + action for action in ('start', 'pause', 'status'))
+_CALENDAR_AVAILABILITY = frozenset('calendar-availability-' + action for action in ('start', 'pause', 'status', 'suggest'))
 WORKSPACE_CALENDAR_AVAILABILITY = frozenset('workspace-' + op for op in _CALENDAR_AVAILABILITY)
 _ALL_CALENDAR_AVAILABILITY = _CALENDAR_AVAILABILITY | WORKSPACE_CALENDAR_AVAILABILITY
 CALENDAR_OPERATIONS = CALENDAR_CONNECTION_OPERATIONS | _CALENDAR_CHANGES | _CALENDAR_AVAILABILITY | {'calendar-read-primary', CALENDAR_DATE_EXCLUSION}
@@ -2157,11 +2157,22 @@ def _control_result(value, op, client):
             raise ValueError()
         if phase == 'ready':
             from .google_calendar import primary_events_route
-            if (set(value) != base | {'start', 'end', 'count'} or
+            from .google_calendar import _instant
+            suggestion = {'suggestion'} if op.endswith('-suggest') else set()
+            if (set(value) != base | {'start', 'end', 'count'} | suggestion or
                     type(value['count']) is not int or not 0 <= value['count'] <= 50):
                 raise ValueError()
             primary_events_route(value['start'], value['end'])
-        elif phase not in ('paused', 'waiting') or set(value) != base:
+            interval = value.get('suggestion')
+            if interval is not None:
+                from datetime import timedelta
+                if type(interval) is not dict or set(interval) != {'start', 'end'}:
+                    raise ValueError()
+                start, end = _instant(interval['start']), _instant(interval['end'])
+                if not (_instant(value['start']) <= start < end <= _instant(value['end'])
+                        and end - start == timedelta(minutes=30)):
+                    raise ValueError()
+        elif phase not in ('paused', 'waiting', 'partial', 'read-unavailable') or set(value) != base:
             raise ValueError()
         return value
     if op in _ALL_CALENDAR_CHANGES:
@@ -3947,6 +3958,9 @@ class CanvasAuthControlService:
                               schedule=True)
         elif op.endswith('-pause'):
             refresh.pause()
+        if op.endswith('-suggest'):
+            from datetime import datetime, timezone
+            return dict(profile='calendar-availability-v1', **refresh.view(suggest_at=datetime.now(timezone.utc)))
         return dict(profile='calendar-availability-v1', **refresh.view())
 
     def _calendar_change_read(self, request, purpose, revision):
