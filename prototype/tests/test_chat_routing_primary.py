@@ -10,7 +10,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def run_script(self,scenario):
         prefix = _DRIVER.split('(async()=>{')[0].replace(
             "window:{addEventListener(){},dispatchEvent(){}}",
-            'window:{addEventListener(name, callback){if(name==="focus")this.onFocus=callback;},dispatchEvent(){}}',
+            'window:{events:new Map(),addEventListener(name, callback){this.events.set(name,callback);if(name==="focus")this.onFocus=callback;},dispatchEvent(event){this.events.get(event.type)?.(event);}}',
         ).replace(
             "if(s.includes('imperium-setup-accounts'))",
             "if(s.includes('imperium-canvas-instructor'))return {content:setupAccounts.includes('canvas-instructor-test')?'available':''};if(s.includes('imperium-discord-signed-installation'))return {content:setupAccounts.includes('discord-signed-test')?'available':''};if(s.includes('imperium-discord-oauth'))return {content:setupAccounts.includes('discord-test')?'available':''};if(s.includes('imperium-browser-text') && setupAccounts.includes('browser-test'))return {content:'available'};if(s.includes('imperium-setup-accounts'))",
@@ -7196,6 +7196,201 @@ class RoutingBoundaryTests(unittest.TestCase):
                 if row["change"] == "replacement":
                     self.assertTrue(row["olderDisabled"])
                 self.assertFalse(row["busy"])
+
+
+    def test_canvas_transition_retires_local_professor_recipient_and_keeps_wording(self):
+        rows = self.run_script(r"""
+
+ const results=[];
+ for(const mode of ["initial","transition"]){
+   const origin="https://school.example.test", calls=[];
+   const oldTicket="a".repeat(32), freshTicket="b".repeat(32);
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(request){
+     calls.push(request);
+     if(request.course_clue){
+       const fresh=request.course_clue==="BUS";
+       return {profile:"canvas-discover-courses-v1",origin,course_clue:request.course_clue,coverage_complete:false,
+         matches:[fresh ? {course_id:"41",code:"BUS",name:"Business"}:{course_id:"82",code:"ACCT",name:"Accounting"}]};
+     }
+     if(request.syllabus_course_id){
+       const fresh=request.syllabus_course_id==="41";
+       return {profile:"canvas-discover-syllabus-v1",origin,course_id:request.syllabus_course_id,contacts:[],
+         resource_sha256:"e".repeat(64),draft_ticket:fresh?freshTicket:oldTicket,student_sections:["3"],
+         teachers:[{name:fresh?"New Instructor":"Old Instructor",address:fresh?"new@example.test":"old@example.test",section_id:"3"}]};
+     }
+     if(request.message_body && request.draft_local_only && request.draft_ticket===freshTicket){
+       return {profile:"canvas-local-professor-draft-v1",to:"new@example.test",subject:request.message_subject,
+         body:request.message_body,course_id:"41"};
+     }
+     if(request.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:4,
+       requested_purposes:["gmail-inbox","gmail-send","calendar-read"],granted_purposes:["gmail-inbox","gmail-send","calendar-read"]};
+     return null;
+   }}}},"canvas google-workspace workspace-gmail-inbox workspace-gmail-send workspace-calendar-read");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n.textContent===label&&n.listeners.click);
+   await say("Email my ACCT professor with subject “Initial subject” and message “Initial body”");
+   await button("ACCT · Accounting").listeners.click();
+   await button("Draft to Old Instructor <old@example.test> · Section 3").listeners.click();
+   const oldReview=button("Review local draft");
+   await say("Professor draft subject: Revised subject");
+   await say("Professor draft body: Body reviewed after switching.");
+   const before=calls.length;
+   p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:"+(mode==="initial")+"}})");
+   const retired=oldReview.disabled;
+   const reusable=button("Reuse wording in a new local draft");
+   if(mode==="transition")await oldReview.listeners.click();
+   await reusable?.listeners.click();
+   results.push({mode,retired,reusable:Boolean(reusable),calls:calls.slice(before),prompt:p.run("pendingProfessorCourse")});
+
+ }
+ process.stdout.write(JSON.stringify(results));
+""")
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                changed = row["mode"] == "transition"
+                self.assertEqual(row["retired"], changed)
+                self.assertEqual(row["reusable"], changed)
+                self.assertEqual(row["calls"], [])
+                if changed:
+                    self.assertEqual(row["prompt"]["topic"], "Revised subject")
+                    self.assertEqual(row["prompt"]["wording"], "Body reviewed after switching.")
+                    self.assertIs(row["prompt"]["draftOnly"], True)
+                else:
+                    self.assertIsNone(row["prompt"])
+
+
+    def test_canvas_expiry_preserves_only_the_exact_uncertain_professor_receipt(self):
+        rows = self.run_script(r"""
+
+
+ const rows=[];
+ for(const mode of ["initial","transition"]){
+ const origin="https://school.example.test",calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   if(q.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin,
+     matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+   if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[],
+     resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),teachers:[
+        {name:"Instructor",address:"teacher@example.test",section_id:"3"},
+        {name:"Alternate",address:"alternate@example.test",section_id:"4"}],student_sections:["3"]};
+   if(q.canvas_action==="saved-assignments")return {
+     profile:"canvas-saved-assignments-v1",origin,items:[],next_ticket:null};
+   if(q.message_body)return q.draft_outcome_only
+     ? {profile:"canvas-gmail-send-result-v1",status:"gmail-already-accepted",receipt:"synthetic-receipt"}
+     : {profile:"canvas-gmail-send-result-v1",status:"outcome-unknown"};
+   if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:9,
+     requested_purposes:["gmail-inbox","gmail-send"],granted_purposes:["gmail-inbox","gmail-send"]};
+ }}}},"canvas google-workspace workspace-gmail-inbox workspace-gmail-send");
+ await p.get("skip-account-setup").listeners.click();
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const button=name=>walk(chat).findLast(n=>n._text===name&&n.listeners.click);
+ const course="ACCT · Accounting",teacher="Instructor <teacher@example.test> · Section 3";
+ await say("Email my ACCT professor with subject “Office hours” and message “Can we meet?”");
+ await button(course).listeners.click();await button("Draft to "+teacher).listeners.click();
+ await say("Review my professor draft");
+ await say("Recheck saved Gmail outcome");await say("Course: ACCT");
+ await button(course).listeners.click();await button("Check outcome for "+teacher).listeners.click();
+ await button("Recheck saved Gmail outcome").listeners.click();
+ await say("Course: ACCT");
+ await button(course).listeners.click();
+ await button("Check outcome for "+teacher).listeners.click();
+ const old=button("Review saved Gmail outcome");
+ const before=calls.length;
+ p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:"+(mode==="initial")+"}})");
+ const changed=mode==="transition";
+ if(changed)await old.listeners.click();
+ const status=p.run("pendingProfessorRecovery?.outcomeOnly===true");
+ if(changed)await button("Recheck saved Gmail outcome").listeners.click();
+ const final=p.run("pendingProfessorCourse?.draftOnly")??null;
+ rows.push({mode,disabled:old.disabled,status,final,review:calls.filter(q=>q.message_body).length,dispatch:calls.slice(before)});
+
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                changed = row["mode"] == "transition"
+                self.assertEqual(row["disabled"], changed)
+                self.assertEqual(row["status"], changed)
+                self.assertEqual(row["final"], {"type": "outcome", "recipient": "teacher@example.test"} if changed else None)
+                self.assertEqual(row["review"], 1)
+                self.assertEqual(row["dispatch"], [])
+
+
+    def test_canvas_access_notice_retires_local_professor_lookups_without_redoing_them(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["initial","course","visible","syllabus"]){
+   const origin="https://school.example.test", calls=[];
+   const nativeStarted=deferred(),nativeResult=deferred();
+   const course=q=>({profile:"canvas-discover-courses-v1",origin,course_clue:q.course_clue,
+     coverage_complete:false,matches:[{course_id:q.course_clue==="BUS"?"41":"82",code:q.course_clue,name:"Fixture course"}]});
+   const syllabus={profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[],draft_ticket:"b".repeat(32),
+     resource_sha256:"c".repeat(64),teachers:[{name:"Fixture Instructor",address:"teacher@example.test",section_id:"3"}],student_sections:["3"]};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.course_clue==="ACCT"&&["initial","course"].includes(mode)){nativeStarted.resolve();return nativeResult.promise;}
+     if(q.course_clue)return course(q);
+     if(q.syllabus_course_id && mode==="syllabus"){nativeStarted.resolve();return nativeResult.promise;}
+     if(q.syllabus_course_id)return syllabus;
+   }}}},"canvas");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n.textContent===label&&n.listeners.click);
+   const signal=initial=>p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:"+initial+"}})");
+   const first=say("Email my ACCT professor with subject “Hours” and message “Could we meet?”");
+   if(["initial","course"].includes(mode)){
+     await nativeStarted.promise;
+     signal(mode==="initial");
+     nativeResult.resolve(course({course_clue:"ACCT"}));
+   }
+   await first;
+   const oldChoice=button("ACCT · Fixture course");
+   if(mode==="visible"){
+     signal(false);
+     await oldChoice.listeners.click();
+   }
+   if(mode==="syllabus"){
+     const pending=oldChoice.listeners.click();
+     await nativeStarted.promise;
+     signal(false);
+     nativeResult.resolve(syllabus);
+     await pending;
+   }
+   const already=calls.slice();
+   const teacherBefore=Boolean(button("Draft to Fixture Instructor <teacher@example.test> · Section 3"));
+   const oldDisabled=Boolean(oldChoice?.disabled);
+   const prompt=p.run("pendingProfessorCourse");
+   if(mode!=="initial")await say("Course: BUS");
+   rows.push({mode,already,teacherBefore,prompt,oldDisabled,calls,fresh:Boolean(button("BUS · Fixture course"))});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                first = [{"course_clue": "ACCT"}]
+                if mode == "syllabus":
+                    first.append({"syllabus_course_id": "82"})
+                self.assertEqual(row["already"], first)
+                self.assertFalse(row["teacherBefore"])
+                self.assertEqual(row["oldDisabled"], mode in ("visible", "syllabus"))
+                if mode == "initial":
+                    self.assertIsNone(row["prompt"])
+                    self.assertFalse(row["fresh"])
+                else:
+                    self.assertEqual(row["prompt"]["topic"], "Hours")
+                    self.assertEqual(row["prompt"]["wording"], "Could we meet?")
+                    self.assertEqual(row["calls"], first + [{"course_clue": "BUS"}])
+                    self.assertTrue(row["fresh"])
 
 
 if __name__=='__main__':unittest.main()

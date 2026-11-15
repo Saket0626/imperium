@@ -4873,16 +4873,17 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
           if (ticket===chatTicket){chatBusy=false;updateCompanionControls();}
         }
       };
-      const retireStaleDraft = async () => {
-        if (!lookup?.setupChanged?.() || pendingProfessorWording !== draftView) return false;
+      const retireStaleDraft = async (canvasChanged = false) => {
+        if ((!canvasChanged && !lookup?.setupChanged?.()) || pendingProfessorWording !== draftView) return false;
         draftView.retire();
         pendingProfessorWording = null;
         retireProfessorLookup();
         if (smsOrigin?.messagesOrigin) {
           await releaseCanceledMessagesProfessorReview(smsOrigin.messagesOrigin, null, outcomeOnly);
         } else {
-          addNote(outcomeOnly ? "Account setup changed. Check Sent or reselect the original recipient." :
-            "Account setup changed. Choose the course and instructor again before reviewing your wording.");
+          const change = canvasChanged ? "Canvas access changed." : "Account setup changed.";
+          addNote(change + (outcomeOnly ? " Check Sent or reselect the original recipient." :
+            " Choose the course and instructor again before reviewing your wording."));
           recover(question,ticket,subjectField.value,field.value,
             {outcomeOnly,outcomeRecipient:teacher.address,partial:!outcomeOnly});
         }
@@ -5302,6 +5303,9 @@ function offerProfessorDraft(item, syllabus, bridge, ticket, wording, getReviewe
       refreshInstructor.textContent = "Refresh Canvas instructor records";
       let assignmentDeadlineControl = null, gmailSenderControl = null;
       const draftView = {
+        retireOnCanvasChange() {
+          if (!smsOrigin) void retireStaleDraft(true);
+        },
         ticket,
         smsOrigin,
         revokeSMS() {
@@ -6490,8 +6494,18 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
   const setupGeneration = accountSetupGeneration;
   const lookup={ticket,controls:new Set(),course:[],instructor:[],assignment:[],assignmentLookup,navigationOnly,instructorOnly,smsOrigin,outcomeOnly,busy:true};
   pendingProfessorLookup=lookup;
-  const setupChanged = () => (!smsOrigin || smsOrigin.messagesOrigin) &&
-    setupGeneration !== accountSetupGeneration;
+  const localProfessorLookup = !smsOrigin && !navigationOnly && !assignmentLookup && !instructorOnly;
+  const canvasConnection = canvasConnectionRevision;
+  const setupChanged = () => ((!smsOrigin || smsOrigin.messagesOrigin) && setupGeneration !== accountSetupGeneration) ||
+    (localProfessorLookup && canvasConnection !== canvasConnectionRevision);
+  if (localProfessorLookup) {
+    lookup.retireOnCanvasChange = () => {
+      if (ticket !== chatTicket || pendingProfessorLookup !== lookup) return;
+      retireProfessorLookup();
+      reportSourceGap("Canvas access changed.");
+      askProfessorCourse(wording,draftOnly,topic);
+    };
+  }
   const current=()=>ticket===chatTicket && (!smsOrigin || pendingProfessorLookup===lookup) && !setupChanged();
   const releaseStaleLookup = async () => {
     if (setupChanged() && ticket === chatTicket && pendingProfessorLookup === lookup) {
@@ -6503,7 +6517,7 @@ async function findProfessorFromCanvas(text, {clue, wording, draftOnly, topic, a
       }
     }
   };
-  const canRetryProfessorRead = !smsOrigin && !outcomeOnly && !navigationOnly && !assignmentLookup && !instructorOnly;
+  const canRetryProfessorRead = localProfessorLookup && !outcomeOnly;
   const reportProfessorReadFailure = message => {
     if (!canRetryProfessorRead) return reportSourceGap(message);
     const failure = addEntry("chat-note", "Status", message, "");
@@ -6728,7 +6742,7 @@ let activeCanvasLineInspector = null;
 let activeCanvasAssignmentPreview = null;
 let activeCanvasAssignmentSave = null;
 let activeSavedCanvasAssignments = null;
-let savedCanvasConnectionRevision = 0;
+let canvasConnectionRevision = 0;
 let activeSavedCanvasProposal = null;
 let activeCanvasWorkFit = null;
 
@@ -7303,9 +7317,9 @@ async function showSavedCanvasAssignments(next = null) {
   if (chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
   retireCanvasAssignmentPlanning();
   const chat = chatTicket, generation = accountSetupGeneration;
-  const connection = savedCanvasConnectionRevision;
+  const connection = canvasConnectionRevision;
   const sameView = () => chat === chatTicket && generation === accountSetupGeneration &&
-    connection === savedCanvasConnectionRevision;
+    connection === canvasConnectionRevision;
   chatBusy = true;
   updateCompanionControls();
   try {
@@ -13010,8 +13024,10 @@ function retireCanvasBriefingReminders() {
 window.addEventListener("imperium-canvas-connection-changed", event => {
   retireCanvasBriefingReminders();
   if (event?.detail?.initial === true) return;
-  savedCanvasConnectionRevision++;
+  canvasConnectionRevision++;
   retireCanvasAssignmentPlanning();
+  pendingProfessorWording?.retireOnCanvasChange?.();
+  pendingProfessorLookup?.retireOnCanvasChange?.();
 });
 
 function appendCanvasBriefingReminders(item, reminders, revision) {
