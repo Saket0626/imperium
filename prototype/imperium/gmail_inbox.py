@@ -23,6 +23,8 @@ LABEL_ID = re.compile(r'[A-Za-z0-9_-]{1,128}')
 LABEL_LIMIT = 20
 LABEL_CHOICES = 'gmail-label-choices-v1'
 LABEL_PREVIEW = 'gmail-label-header-preview-v1'
+SENT_PREVIEW = 'gmail-sent-header-preview-v1'
+SENT_SCOPE = 'sent-thread-header-preview'
 
 
 def _label_name(value):
@@ -117,7 +119,7 @@ def _thread_mailbox_state(labels):
     return {'SENT': 'sent', 'INBOX': 'inbox'}.get(next(iter(membership), None), 'other')
 
 
-def thread_headers(payload, identity, anchor):
+def thread_headers(payload, identity, anchor, *, anchor_label="INBOX"):
     if (type(payload) is not dict or set(payload) != {'id','messages'} or payload['id'] != identity
             or type(payload['messages']) is not list or not 1 <= len(payload['messages']) <= THREAD_LIMIT):
         raise ValueError('mail thread envelope')
@@ -126,7 +128,7 @@ def thread_headers(payload, identity, anchor):
         item_id = item.get('id') if type(item) is dict else None
         if type(item_id) is not str or not MESSAGE_ID.fullmatch(item_id) or item_id in rows:
             raise ValueError('mail thread item')
-        rows[item_id] = thread_header(item, item_id, identity, label='INBOX' if item_id == anchor['message_id'] else None)
+        rows[item_id] = thread_header(item, item_id, identity, label=anchor_label if item_id == anchor['message_id'] else None)
     if rows.get(anchor['message_id']) != anchor:
         raise ValueError('mail thread anchor changed')
     for item in payload['messages']:
@@ -254,8 +256,11 @@ def check_inbox_preview(value):
         fields |= {'label_name'}
         if not _label_name(value.get('label_name')):
             raise ValueError('mail sample label')
-    if (type(value) is not dict or set(value) != fields or value['profile'] != (LABEL_PREVIEW if selected else 'gmail-inbox-header-preview-v1')
-            or value['scope'] != ('selected-label-header-preview' if selected else 'inbox-header-preview') or type(value['listed_count']) is not int
+    sent = type(value) is dict and value.get('profile') == SENT_PREVIEW
+    profile = LABEL_PREVIEW if selected else SENT_PREVIEW if sent else 'gmail-inbox-header-preview-v1'
+    scope = 'selected-label-header-preview' if selected else SENT_SCOPE if sent else 'inbox-header-preview'
+    if (type(value) is not dict or set(value) != fields or value['profile'] != profile
+            or value['scope'] != scope or type(value['listed_count']) is not int
             or type(value['omitted_count']) is not int or type(value['page_complete']) is not bool
             or type(value['rows']) is not list or not 0 <= value['omitted_count'] <= value['listed_count'] <= PAGE_SIZE
             or len(value['rows']) + value['omitted_count'] != value['listed_count']
@@ -321,10 +326,15 @@ def _sample(get, require_current, label, name=None):
             require_current()
     require_current()
     headers.sort(key=lambda row: datetime.fromisoformat(row['internal_date']), reverse=True)
-    result = dict(profile=LABEL_PREVIEW if name is not None else 'gmail-inbox-header-preview-v1',
-                  rows=headers, listed_count=len(identities), omitted_count=len(identities)-len(headers),
-                  page_complete=page_complete, usable_complete=page_complete and len(identities)==len(headers),
-                  scope='selected-label-header-preview' if name is not None else 'inbox-header-preview')
+    if name is not None:
+        profile, scope = LABEL_PREVIEW, 'selected-label-header-preview'
+    elif label == 'SENT':
+        profile, scope = SENT_PREVIEW, SENT_SCOPE
+    else:
+        profile, scope = 'gmail-inbox-header-preview-v1', 'inbox-header-preview'
+    result = dict(profile=profile, rows=headers, listed_count=len(identities),
+                  omitted_count=len(identities)-len(headers), page_complete=page_complete,
+                  usable_complete=page_complete and len(identities)==len(headers), scope=scope)
     if name is not None:
         result['label_name'] = name
     return check_inbox_preview(result)

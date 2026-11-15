@@ -1025,6 +1025,55 @@ class RoutingBoundaryTests(unittest.TestCase):
                 if row["mode"] == "rejected":
                     self.assertIn("Start a fresh inbox preview", row["text"])
 
+    def test_gmail_sent_thread_preview_accepts_only_the_requested_folder(self):
+        rows = self.run_script(r"""
+ const account="student@example.test", roles=["standalone","workspace","wrong-folder"], observed=[];
+ for(const role of roles){
+   const native=[],workspace=role==="workspace",valid=role!=="wrong-folder";
+   const selected={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Student",subject_header:"Office hours"};
+   const view={profile:valid?"gmail-sent-header-preview-v1":"gmail-inbox-header-preview-v1", account_label:account,
+       rows:[selected],thread_ticket:"f".repeat(32),usable_complete:false};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(q.workspace_action==="status") return {phase:"connected",email:account,generation:5,
+       granted_purposes:["gmail-inbox"],requested_purposes:["gmail-inbox"]};
+     if(q.inbox_action==="read-sent-for-thread"||q.workspace_action==="preview-sent-thread")return view;
+     if(q.inbox_action==="read-thread")return {profile:"gmail-thread-header-preview-v1",account_label:account,
+       rows:[{...selected,mailbox_state:"sent",selected:true}]};
+     throw new Error("wrong Gmail action");
+   }}}}, workspace?"google-workspace workspace-gmail-inbox":"gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   p.get("chat-text").value="Preview Gmail Sent for thread review.";
+   await p.run("sendChat({preventDefault(){}})");
+   const chat=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const first=native.slice();
+   if(workspace)await walk(chat).find(n=>n._text==="Review Gmail Sent for a thread").listeners.click();
+   const choice=walk(chat).find(n=>n._text.startsWith("Review thread for ")&&n._text.includes("Office hours"));
+   const before=native.slice();
+   if(choice)await choice.listeners.click();
+   observed.push({role,first,before,native,valid,choice:Boolean(choice),text:chat.textContent,
+     localCommands:p.calls.map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(observed));
+""")
+        for row in rows:
+            with self.subTest(role=row["role"]):
+                workspace = row["role"] == "workspace"
+                first = ([{"workspace_action": "status"}] if workspace else
+                         [{"inbox_action": "read-sent-for-thread"}])
+                before = first + ([{"workspace_action": "preview-sent-thread", "workspace_generation": 5,
+                                    "workspace_account": "student@example.test"}] if workspace else [])
+                self.assertEqual(row["first"], first)
+                self.assertEqual(row["before"], before)
+                self.assertEqual(row["choice"], row["valid"])
+                self.assertEqual(row["native"], before + ([{"inbox_action": "read-thread",
+                    "thread_ticket": "f" * 32, "thread_index": 0}] if row["valid"] else []))
+                self.assertEqual("Selected Gmail thread" in row["text"], row["valid"])
+                self.assertEqual(row["localCommands"], ["model-status"])
+                if row["valid"]:
+                    self.assertIn("Gmail Sent preview", row["text"])
+                    self.assertIn("reply meaning and sender identity are unverified", row["text"])
+
     def test_local_professor_course_prompt_accepts_a_direct_course_reply(self):
         rows = self.run_script(r"""
  const rows=[],origin="https://school.example.test";

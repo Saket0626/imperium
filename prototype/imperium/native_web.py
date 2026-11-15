@@ -1558,6 +1558,10 @@ def _control_request(value, epoch, *, calendar_available=True):
             fields.add('thread_review')
             if type(value.get('thread_review')) is not str or not re.fullmatch('[a-f0-9]{32}', value['thread_review']):
                 raise ValueError()
+        if 'thread_folder' in value and op in ('inbox-read-headers', WORKSPACE_THREAD_SAMPLE):
+            if value['thread_folder'] != 'sent' or 'thread_review' not in value:
+                raise ValueError()
+            fields.add('thread_folder')
         if op in (INBOX_THREAD_READ, WORKSPACE_THREAD_READ):
             from .gmail_inbox import MESSAGE_ID
 
@@ -3750,6 +3754,9 @@ class CanvasAuthControlService:
             status = authorization.status()
             purpose = {'inbox-read-headers':'inbox-header-preview', 'inbox-list-labels':'label-discovery',
                        'inbox-read-label':'selected-label-header-preview', INBOX_THREAD_READ:'selected-thread-headers'}[op]
+            if request.get('thread_folder') == 'sent':
+                from .gmail_inbox import SENT_SCOPE
+                purpose = SENT_SCOPE
             def admitted(actual, subject, scope):
                 return (not self._stop.is_set() and not self._auth_quiesced
                         and actual == generation and subject == status['subject'] and scope == purpose
@@ -3765,6 +3772,8 @@ class CanvasAuthControlService:
                                                             message_id=request['message_id'], **context)
             else:
                 thread_context = {'thread_review':request['thread_review']} if 'thread_review' in request else {}
+                if 'thread_folder' in request:
+                    thread_context['thread_folder'] = request['thread_folder']
                 payload = authorization.read_inbox_sample(**context, **thread_context)
             result = dict(generation=generation, **payload)
             while len(json.dumps(result, ensure_ascii=True)) > 7300 and result.get('rows'):
@@ -4651,7 +4660,9 @@ class CanvasAuthControlClient:
                     if packet['ok']:
                         if packet['reason'] is not None: raise ValueError()
                         result = _control_result(packet['result'],pending['op'],self._client)
-                        if pending['op'] in INBOX_OPERATIONS:
+                        if 'expected_profile' in pending and result['profile'] != pending['expected_profile']:
+                            pending['fault'] = 'auth-control-stale-result'
+                        elif pending['op'] in INBOX_OPERATIONS:
                             if pending['op'] == 'inbox-begin' and self._inbox_client_id is not None:
                                 query = dict(parse_qsl(urlsplit(result['authorization_url']).query))
                                 if query['client_id'] != self._inbox_client_id:
@@ -4830,6 +4841,10 @@ class CanvasAuthControlClient:
                             self._draining.add(old_id)
                             old['fault']='auth-control-quiesced';old['event'].set()
                     pending = dict(event=threading.Event(),op=op,result=None,fault=None)
+                    if op in ('inbox-read-headers', WORKSPACE_THREAD_SAMPLE, WORKSPACE_INBOX_READ):
+                        from .gmail_inbox import SENT_PREVIEW
+                        pending['expected_profile'] = (SENT_PREVIEW if fields.get('thread_folder') == 'sent'
+                                                       else 'gmail-inbox-header-preview-v1')
                     if op in INBOX_OPERATIONS and op != 'inbox-status':
                         pending['generation'] = fields['generation'] + (op in INBOX_CONNECTION_OPERATIONS)
                         if op == INBOX_THREAD_READ:

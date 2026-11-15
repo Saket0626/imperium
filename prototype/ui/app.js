@@ -1373,15 +1373,16 @@ function validGmailHeaderRows(rows, limit = 5) {
   });
 }
 
-function validGmailHeaderPreview(result, labelRead, forThread = false) {
+function validGmailHeaderPreview(result, labelRead, threadFolder = null) {
   const fields = ["profile", "account_label", "usable_complete", "rows"];
   if (labelRead) fields.push("label_name");
-  if (forThread && result?.thread_ticket !== undefined) {
+  if (threadFolder && result?.thread_ticket !== undefined) {
     if (typeof result.thread_ticket !== "string" || !/^[a-f0-9]{32}$/.test(result.thread_ticket)) return false;
     fields.push("thread_ticket");
   }
-  return localPlanKeys(result, fields) &&
-    result.profile === (labelRead ? "gmail-label-header-preview-v1" : "gmail-inbox-header-preview-v1") &&
+  const profile = labelRead ? "gmail-label-header-preview-v1" :
+    threadFolder === "sent" ? "gmail-sent-header-preview-v1" : "gmail-inbox-header-preview-v1";
+  return localPlanKeys(result, fields) && result.profile === profile &&
     typeof result.account_label === "string" && typeof result.usable_complete === "boolean" &&
     validGmailHeaderRows(result.rows) &&
     (!labelRead || (typeof result.label_name === "string" && result.label_name.length <= 120 && result.label_name.trim()));
@@ -2289,7 +2290,7 @@ function showWorkspaceConnectionReview(purpose, label, operation) {
 async function checkWorkspacePurposeInChat(purpose, label, requestPreview = false, day = null, planMode = null,
     labelPreview = null, focusNext = () => {}) {
   const calendar = purpose === "calendar-read";
-  const forThread = labelPreview?.thread === true;
+  const threadFolder = labelPreview?.thread ?? null;
   const previewLabel = calendar ? "Calendar" : "Gmail inbox";
   if (requestPreview) {
     retireWorkspacePreviewResume(purpose);
@@ -2343,11 +2344,12 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
       preview.type = "button";
       preview.textContent = day ? "Review Calendar for " + day :
         calendar ? "Review the next 24 hours" :
-        forThread ? "Review Gmail inbox for a thread" : labelPreview ? "Review Gmail label selection" : "Review Gmail inbox headers";
+        threadFolder === "sent" ? "Review Gmail Sent for a thread" :
+        threadFolder ? "Review Gmail inbox for a thread" : labelPreview ? "Review Gmail label selection" : "Review Gmail inbox headers";
       let inboxReview;
       if (!calendar) {
         inboxReview = {entry, account:binding.workspace_account, generation:binding.workspace_generation,
-          cards:[], pending:false, label:Boolean(labelPreview && !forThread)};
+          cards:[], pending:false, label:Boolean(labelPreview && !threadFolder)};
         workspaceInboxReview = inboxReview;
         expireWorkspaceInboxReview(inboxReview);
       }
@@ -2373,7 +2375,8 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
         const revision = calendar ? ++googleCalendarRevision : null;
         try {
           const action = calendar ? (day ? "read-calendar-day" : "read-calendar") :
-            forThread ? "preview-inbox-thread" : labelPreview ? "preview-inbox-label" : "preview-inbox";
+            threadFolder === "sent" ? "preview-sent-thread" :
+            threadFolder ? "preview-inbox-thread" : labelPreview ? "preview-inbox-label" : "preview-inbox";
           const request = {...binding, workspace_action: planMode ? action + "-for-plan" : action};
           if (day) request.day = day;
           if (labelPreview?.name) request.requested_label = labelPreview.name;
@@ -2385,7 +2388,7 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
             addNote("Choose a Calendar date from today through the next six days on this Mac.");
           } else if (inboxReview) {
             const exact = result?.account_label === binding.workspace_account;
-            const view = exact && showGmailHeaderPreview(result, inboxReview.label, ticket, generation, null, inboxReview, forThread);
+            const view = exact && showGmailHeaderPreview(result, inboxReview.label, ticket, generation, null, inboxReview, threadFolder);
             if (!view) addNote("The Workspace Gmail review did not return a confirmed preview.");
             else {
               inboxReview.preview = view;
@@ -2680,7 +2683,8 @@ function showChatHelp() {
     ["Find 30 minutes that fits Calendar and my reviewed plan",
       "Look for a slot using the latest complete availability check and your local reviewed plan."]);
   if (hasNativeAccountSetup && (canSetUpGmailInbox || workspaceInbox)) prompts.push(
-    ["Preview Gmail inbox for thread review", "Choose one reviewed header, then approve reading its thread headers."]);
+    ["Preview Gmail inbox for thread review", "Choose one reviewed header, then approve reading its thread headers."],
+    ["Preview Gmail Sent for thread review", "Choose one sent header, then approve reading its thread headers."]);
   if (workspaceInbox && !canSetUpGmailInbox) prompts.push(
     ["Preview my Gmail inbox", "Review up to five recent inbox headers."],
     ["Choose a Gmail label", "Review label names, then choose whether to preview one label."]);
@@ -3869,12 +3873,16 @@ let gmailInboxRevision = 0;
 let gmailPreviewResume = null;
 
 function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, status = null, workspaceReview = null,
-  forThread = false) {
-  if (!validGmailHeaderPreview(result, labelRead, forThread)) return null;
+  threadFolder = null) {
+  if (!validGmailHeaderPreview(result, labelRead, threadFolder)) return null;
+  const folder = threadFolder === "sent" ? "Sent" : "inbox";
   const coverage = labelRead ?
     (result.usable_complete ? "Selected label only. Headers, no bodies." :
       "Partial preview of the selected label. More messages or omitted headers may exist.") :
-    (result.usable_complete ? "Inbox metadata only." : "Partial inbox preview. More messages or omitted headers may exist.");
+    folder === "Sent" ?
+      (result.usable_complete ? "Gmail Sent metadata only." :
+        "Partial Gmail Sent preview. More messages or omitted headers may exist.") :
+      (result.usable_complete ? "Inbox metadata only." : "Partial inbox preview. More messages or omitted headers may exist.");
   const headers = result.rows.map(row => {
     const received = new Date(row.internal_date);
     const time = Number.isFinite(received.getTime()) ? received.toLocaleString() : "Receipt time unavailable";
@@ -3883,7 +3891,7 @@ function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, stat
     return {from,subject,display:time+" · "+(from || "Sender header unavailable")+
       " · "+(subject || "Subject unavailable")};
   });
-  const scope=(labelRead ? "Gmail label: "+result.label_name : "Gmail inbox preview")+" · "+result.account_label;
+  const scope=(labelRead ? "Gmail label: "+result.label_name : "Gmail " + folder + " preview")+" · "+result.account_label;
   const preview = {ticket, setupGeneration, observed:Date.now(), scope, rows:headers,
     label:labelRead ? result.label_name : null, coverage, planningControls:[], workspaceReview};
   activeGmailHeaderPreview=preview;
@@ -3891,7 +3899,7 @@ function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, stat
     (result.usable_complete === true ? "No headers were returned." :
       "No headers were returned on this partial page."),coverage);
   workspaceReview?.cards.push(card);
-  if (forThread && result.thread_ticket) offerGmailThreadHeaders(card, preview, result);
+  if (threadFolder && result.thread_ticket) offerGmailThreadHeaders(card, preview, result);
   if (headers.length) {
     const hint=document.createElement("p");
     hint.textContent="To filter these returned headers, submit ‘Find in Gmail preview:’ and a sender or subject phrase.";
@@ -4017,8 +4025,8 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
   if (action !== "status" && action !== "cancel-sign-in") pendingGoogleReaderReturns.delete("Gmail inbox");
   const report = message => { if (status) status.textContent = message; else addNote(message); };
   const labelRead = action === "read-label";
-  const forThread = action === "read-for-thread";
-  const reading = action === "read" || labelRead || forThread;
+  const threadFolder = action === "read-sent-for-thread" ? "sent" : action === "read-for-thread" ? "inbox" : null;
+  const reading = action === "read" || labelRead || Boolean(threadFolder);
   const nextReview = reading ? {label:requestedLabel, action, filter} : continuation;
   const viewIsOpen = () => isOpen() && setupGeneration === accountSetupGeneration;
   const viewCurrent = () => ticket === chatTicket && viewIsOpen();
@@ -4075,7 +4083,8 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
         const preview = document.createElement("button");
         preview.type = "button";
         preview.textContent = resumeLabel ? "Review Gmail label “" + resumeLabel + "”" :
-          nextAction === "read-label" ? "Choose a Gmail label" : "Preview inbox headers";
+          nextAction === "read-label" ? "Choose a Gmail label" :
+          nextAction === "read-sent-for-thread" ? "Preview Gmail Sent headers" : "Preview inbox headers";
         preview.addEventListener("click", () => {
           if (preview.disabled || chatBusy || ticket !== chatTicket || revision !== gmailInboxRevision || !isOpen()) return;
           if (setupGeneration !== accountSetupGeneration) {
@@ -4098,7 +4107,7 @@ async function gmailInboxFromChat(action, status = null, requestedLabel = null, 
             gmailInboxFromChat(operation, feedback, null, isOpen, nextReview)});
       }
     } else if (reading) {
-      const preview = showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, status, null, forThread);
+      const preview = showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, status, null, threadFolder);
       if (preview) {
         if (filter && currentGmailHeaderPreview() === preview) {
           if (preview.label === requestedLabel) filterCurrentGmailHeaders(filter);
@@ -10289,6 +10298,7 @@ async function sendChat(event) {
   const gmailInboxAction = gmailInboxReadIntent(text) ? "read" : {"connect gmail inbox": "connect",
     "preview one gmail label": "read-label", "choose a gmail label": "read-label",
     "preview gmail inbox for thread review": "read-for-thread",
+    "preview gmail sent for thread review": "read-sent-for-thread",
     "disconnect gmail inbox": "disconnect"}
     [text.trim().toLowerCase().replace(/[.!?]+$/, "")];
   const datedCalendarBriefing=/^show my (?:daily |morning )?briefing with (?:my )?google calendar (?:on )?(\d{4}-\d{2}-\d{2}|today|tomorrow)[.!?]?$/i.exec(text.trim());
@@ -10365,9 +10375,10 @@ async function sendChat(event) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     if (!canSetUpGmailInbox && canvasAssignmentBridge() && workspaceInbox &&
-        ["read","read-label","read-for-thread"].includes(gmailInboxAction))
+        ["read","read-label","read-for-thread","read-sent-for-thread"].includes(gmailInboxAction))
       await checkWorkspacePurposeInChat("gmail-inbox", "Gmail inbox", true, null, null,
-        gmailInboxAction === "read-for-thread" ? {thread:true} : gmailInboxAction === "read-label" ? {} : null);
+        gmailInboxAction === "read-sent-for-thread" ? {thread:"sent"} :
+          gmailInboxAction === "read-for-thread" ? {thread:"inbox"} : gmailInboxAction === "read-label" ? {} : null);
     else if (!canSetUpGmailInbox && canvasAssignmentBridge() && canSetUpWorkspace &&
         (gmailInboxAction === "connect" || gmailInboxAction === "disconnect"))
       showWorkspaceConnectionReview("gmail-inbox", "Gmail inbox", gmailInboxAction);

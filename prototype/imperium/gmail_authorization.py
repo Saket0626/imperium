@@ -464,21 +464,26 @@ class _GmailLabelReviews:
                 self._label_choice = (subject, generation, ticket, self._clock() + 180, labels, review)
             return check_label_choices(view)
 
-    def read_inbox_sample(self, *, generation, subject, admitted, thread_review=None):
-        from .gmail_inbox import _sample
+    def read_inbox_sample(self, *, generation, subject, admitted, thread_review=None, thread_folder=None):
+        from .gmail_inbox import SENT_SCOPE, _sample
 
-        with self._mail_read(generation, subject, admitted, 'inbox-header-preview') as (get, require_current, account):
+        if thread_folder is not None and (thread_folder != 'sent' or thread_review is None):
+            raise ValueError('mail sample unavailable')
+        sent = thread_folder == 'sent'
+        purpose = SENT_SCOPE if sent else 'inbox-header-preview'
+        label = 'SENT' if sent else 'INBOX'
+        with self._mail_read(generation, subject, admitted, purpose) as (get, require_current, account):
             self.retire_label_choice()
             self.retire_thread_choices()
             if thread_review is not None and (type(thread_review) is not str or not re.fullmatch('[a-f0-9]{32}', thread_review)):
                 raise ValueError()
-            sample = _sample(get, require_current, 'INBOX')
+            sample = _sample(get, require_current, label)
             if thread_review is not None:
                 rows = {row['message_id']: dict(row) for row in sample['rows']}
                 with self._lock:
                     if account is not self._account or self._generation != generation:
                         raise ValueError()
-                    self._thread_choices = (subject, generation, thread_review, self._clock() + 120, rows)
+                    self._thread_choices = (subject, generation, thread_review, self._clock() + 120, rows, label)
             return sample
 
     def read_thread_headers(self, *, generation, subject, admitted, thread_review, message_id):
@@ -491,7 +496,7 @@ class _GmailLabelReviews:
                         or self._clock() >= choices[3] or type(message_id) is not str
                         or message_id not in choices[4]):
                     raise ValueError()
-                anchor = choices[4][message_id]
+                anchor, anchor_label = choices[4][message_id], choices[5]
                 visible_header = (anchor['internal_date'], anchor['from_header'], anchor['subject_header'])
                 duplicates = sum(
                     (row['internal_date'], row['from_header'], row['subject_header']) == visible_header
@@ -503,9 +508,9 @@ class _GmailLabelReviews:
             metadata = get(thread_header_route(message_id, anchor=True))
             thread = metadata.get('threadId') if type(metadata) is dict else None
             if (type(thread) is not str or not MESSAGE_ID.fullmatch(thread)
-                    or thread_header(metadata, message_id, thread, label='INBOX') != anchor):
+                    or thread_header(metadata, message_id, thread, label=anchor_label) != anchor):
                 raise ValueError()
-            result = thread_headers(get(thread_header_route(thread)), thread, anchor)
+            result = thread_headers(get(thread_header_route(thread)), thread, anchor, anchor_label=anchor_label)
             require_current()
             return result
 

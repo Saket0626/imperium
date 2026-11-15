@@ -90,6 +90,8 @@ class InboxControlTests(unittest.TestCase):
                                labelIds=['INBOX'], payload={'headers':[{'name':'Subject','value':'Fixture subject'}]})
                     other = dict(id='earlier', threadId='thread-fixture', internalDate='1899999999000',
                                  labelIds=['SENT'], payload={'headers':[{'name':'From','value':'sender@example.test'}]})
+                    if fixture.thread_shape == 'sent-anchor':
+                        row['labelIds'] = ['SENT']
                     if fixture.thread_shape == 'body':
                         other['payload']['body'] = {'data':'DO NOT RENDER'}
                     if fixture.thread_shape == 'wrong-thread':
@@ -106,10 +108,14 @@ class InboxControlTests(unittest.TestCase):
                     if fixture.thread_shape in mailbox_labels:
                         other['labelIds'] = mailbox_labels[fixture.thread_shape]
                     return google.Response(dict(id='thread-fixture', messages=rows))
+                if self.path == MESSAGES + '/header-fixture' and fixture.thread_shape == 'sent-anchor' and 'threadId' not in self.query.get('fields',[''])[0]:
+                    return google.Response(dict(id='header-fixture', internalDate='1900000000000',
+                                                labelIds=['SENT'], payload={'headers':[{'name':'Subject','value':'Fixture subject'}]}))
                 if self.path == MESSAGES + '/header-fixture' and 'threadId' in self.query.get('fields',[''])[0]:
                     subject = 'Changed subject' if fixture.thread_shape == 'changed-anchor' else 'Fixture subject'
                     return google.Response(dict(id='header-fixture',threadId='thread-fixture',internalDate='1900000000000',
-                                                labelIds=['INBOX'],payload={'headers':[{'name':'Subject','value':subject}]}))
+                                                labelIds=['SENT' if fixture.thread_shape == 'sent-anchor' else 'INBOX'],
+                                                payload={'headers':[{'name':'Subject','value':subject}]}))
                 if fixture.continue_read is not None:
                     fixture.read_started.set()
                     if not fixture.continue_read.wait(4):
@@ -189,6 +195,33 @@ class InboxControlTests(unittest.TestCase):
                     result = self.channel.request('inbox-read-thread-headers', message_id='header-fixture', **review)
                     self.assertEqual([row['mailbox_state'] for row in result['rows']], [state, 'inbox'])
                     self.assertNotIn('Label_school_1', str(result))
+
+    def test_sent_thread_review_uses_exact_folder_and_rechecks_anchor_label(self):
+        generation = self.authorize()
+        sample = dict(generation=generation, human_confirmed=True, thread_review='d' * 32)
+        self.thread_shape = 'sent-anchor'
+        for fields in (
+            dict(generation=generation, human_confirmed=True, thread_folder='sent'),
+            dict(sample, thread_folder='DRAFT'),
+            dict(sample, thread_folder='Inbox'),
+        ):
+            with self.assertRaises(CanvasControlFault):
+                self.channel.request('inbox-read-headers', **fields)
+        self.assertEqual(self.calls, [])
+        result = self.channel.request('inbox-read-headers', **sample, thread_folder='sent')
+        self.assertEqual(result['profile'], 'gmail-sent-header-preview-v1')
+        self.assertEqual(self.queries[-2]['labelIds'], ['SENT'])
+        self.assertEqual([row['message_id'] for row in result['rows']], ['header-fixture'])
+        self.thread_shape = 'current'
+        before = len(self.calls)
+        with self.assertRaises(CanvasControlFault):
+            self.channel.request('inbox-read-thread-headers', message_id='header-fixture', **sample)
+        self.assertEqual(len(self.calls), before + 1)
+        self.assertFalse(any('/threads/' in route for _, route, _ in self.calls))
+        self.thread_shape = 'sent-anchor'
+        self.channel.request('inbox-read-headers', **sample, thread_folder='sent')
+        result = self.channel.request('inbox-read-thread-headers', message_id='header-fixture', **sample)
+        self.assertEqual(result['rows'][-1]['mailbox_state'], 'sent')
 
     def test_identical_thread_anchors_require_a_distinguishable_header(self):
         generation = self.authorize()
