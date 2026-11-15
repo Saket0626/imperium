@@ -4374,16 +4374,16 @@ function cancelInstructorLookup() {
   return true;
 }
 
-function retireProfessorWording({keepDraftText=false}={}) {
+function retireProfessorWording({keepDraftText=false, keepCoursePrompt=false}={}) {
   const course = pendingProfessorCourse;
   const pending = pendingProfessorWording;
   pendingProfessorWording = null;
   const ownsDraft = pending?.ticket === chatTicket;
   const ownsLookup = pendingProfessorLookup?.ticket === chatTicket;
-  const keepCoursePrompt = keepDraftText && !ownsDraft && !ownsLookup &&
+  const retainPrompt = keepCoursePrompt && !ownsDraft && !ownsLookup &&
     course?.ticket === chatTicket && course.setupGeneration === accountSetupGeneration &&
-    course.draftOnly === true && !course.smsOrigin;
-  if (!keepCoursePrompt) pendingProfessorCourse = null;
+    !course.smsOrigin && (course.draftOnly === true || course.draftOnly?.type === "outcome");
+  if (!retainPrompt) pendingProfessorCourse = null;
   if (!ownsDraft && !ownsLookup) return;
   if (ownsDraft) pending.retire();
   retireProfessorLookup();
@@ -8891,10 +8891,14 @@ async function sendChat(event) {
   const calendarCurrentBriefing = /^show my daily briefing with (?:this |my |google )?calendar[.!?]?$/i.test(text.trim());
   const calendarCurrentComparison = ["compare my calendar with my plan", "compare my google calendar with my reviewed plan",
        "compare calendar and reviewed plan"].includes(text.trim().toLowerCase().replace(/[.!?]+$/, ""));
-  const readerRequest = gmailLabelFilter || namedGmailLabel || typeof gmailInboxAction === "string" ||
-    datedCalendarPlan || selectedCalendarDay || typeof googleCalendarAction === "string" ||
-    calendarCurrentBriefing || calendarCurrentComparison;
-  retireProfessorWording({keepDraftText:typeof gmailAction === "string" || Boolean(readerRequest)});
+  const readerRequest = Boolean(gmailLabelFilter || namedGmailLabel ||
+    ["read", "read-label"].includes(gmailInboxAction) || datedCalendarPlan || selectedCalendarDay ||
+    googleCalendarAction === "read" || calendarCurrentBriefing || calendarCurrentComparison);
+  const readerSetup = typeof gmailInboxAction === "string" || typeof googleCalendarAction === "string";
+  retireProfessorWording({
+    keepDraftText:typeof gmailAction === "string" || readerSetup || readerRequest,
+    keepCoursePrompt:readerRequest
+  });
   const selectedMemoryEdit=localMemoryEdit && localMemoryEdit.ticket===chatTicket && localMemoryEdit.view===localMemoryView ? {...localMemoryEdit} : null;
   localMemoryEdit=null;
   localMemoryView += 1;

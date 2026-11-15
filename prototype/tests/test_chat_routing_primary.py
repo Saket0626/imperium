@@ -6657,7 +6657,10 @@ class RoutingBoundaryTests(unittest.TestCase):
      await p.get("open-account-setup").listeners.click();
      await p.get("skip-account-setup").listeners.click();
    }
-   if(scenario==="cancel") await say("Cancel professor draft");
+   if(scenario==="cancel"){
+     await say("Cancel my professor email");
+     if(!chat.textContent.includes("Email request canceled. Nothing was read or sent."))throw Error("typed cancellation did not complete");
+   }
    await say(phrase);
    const fresh=p.run("pendingProfessorCourse?.draftOnly===true && pendingProfessorCourse?.topic==="+
      JSON.stringify(subject)+" && pendingProfessorCourse?.wording==="+JSON.stringify(body));
@@ -6678,5 +6681,82 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["fresh"], row["expected"])
                 self.assertEqual(row["lookedUp"], int(row["expected"]))
                 self.assertFalse(row["sent"])
+
+    def test_uncertain_professor_receipt_remains_read_only_after_another_reader_request(self):
+        rows = self.run_script(r"""
+
+ const rows=[];
+ for(const mode of ["continue","setup","cancel","disconnect"]){
+ const origin="https://school.example.test",calls=[];
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   if(q.course_clue)return {profile:"canvas-discover-courses-v1",course_clue:"ACCT",origin,
+     matches:[{course_id:"82",code:"ACCT",name:"Accounting"}],coverage_complete:false};
+   if(q.syllabus_course_id)return {profile:"canvas-discover-syllabus-v1",origin,course_id:"82",contacts:[],
+     resource_sha256:"e".repeat(64),draft_ticket:"c".repeat(32),teachers:[
+        {name:"Instructor",address:"teacher@example.test",section_id:"3"},
+        {name:"Alternate",address:"alternate@example.test",section_id:"4"}],student_sections:["3"]};
+   if(q.message_body)return q.draft_outcome_only
+     ? {profile:"canvas-gmail-send-result-v1",status:"gmail-already-accepted",receipt:"synthetic-receipt"}
+     : {profile:"canvas-gmail-send-result-v1",status:"outcome-unknown"};
+   if(q.workspace_action==="status")return {phase:"connected",email:"reader@example.test",generation:9,
+     requested_purposes:["gmail-inbox","gmail-send"],granted_purposes:["gmail-inbox","gmail-send"]};
+ }}}},"canvas google-workspace workspace-gmail-inbox workspace-gmail-send");
+ await p.get("skip-account-setup").listeners.click();
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const button=name=>walk(chat).findLast(n=>n._text===name&&n.listeners.click);
+ const course="ACCT · Accounting",teacher="Instructor <teacher@example.test> · Section 3";
+ await say("Email my ACCT professor with subject “Office hours” and message “Can we meet?”");
+ await button(course).listeners.click();await button("Draft to "+teacher).listeners.click();
+ await say("Review my professor draft");
+ await say("Recheck saved Gmail outcome");await say("Course: ACCT");
+ await button(course).listeners.click();await button("Check outcome for "+teacher).listeners.click();
+ await say("Preview Gmail label: Course work");
+ const outcome=p.run("pendingProfessorRecovery?.outcomeOnly===true");
+ const prior=calls.length;
+ await button("Recheck saved Gmail outcome").listeners.click();
+ const receiptPrompt=()=>p.run('pendingProfessorCourse?.draftOnly?.type==="outcome" && pendingProfessorCourse?.draftOnly?.recipient==="teacher@example.test"');
+ const beforeSwitch=receiptPrompt();
+ const noDispatch=calls.length===prior;
+ if(mode==="setup"){
+   await p.get("open-account-setup").listeners.click();
+   await p.get("skip-account-setup").listeners.click();
+ }else if(mode==="cancel"){
+   await say("Cancel my professor email");
+   if(!chat.textContent.includes("Check Sent for the email outcome"))throw Error("lost uncertain outcome warning");
+ }
+ await say(mode==="disconnect"?"Disconnect Google Calendar":"Show my Google Calendar");
+ const afterSwitch=receiptPrompt();
+ await say("Course: ACCT");
+ if(afterSwitch){
+   await button(course).listeners.click();
+   if(button("Check outcome for Alternate <alternate@example.test> · Section 4"))
+     throw Error("receipt recheck allowed a different recipient");
+   await button("Check outcome for "+teacher).listeners.click();
+   await say("Review my professor draft");
+ }
+ rows.push({mode,outcome,beforeSwitch,afterSwitch,noDispatch,messages:calls.filter(q=>q.message_body),
+   recovered:chat.textContent.includes("synthetic-receipt"),reprepare:Boolean(button("Prepare this wording for Gmail review"))});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                continuing = row["mode"] == "continue"
+                self.assertTrue(row["outcome"])
+                self.assertTrue(row["beforeSwitch"])
+                self.assertTrue(row["noDispatch"])
+                self.assertEqual(row["afterSwitch"], continuing)
+                self.assertEqual(row["recovered"], continuing)
+                self.assertFalse(row["reprepare"])
+                original, *receipts = row["messages"]
+                self.assertNotIn("draft_outcome_only", original)
+                if continuing:
+                    self.assertEqual(receipts, [dict(original, draft_outcome_only=True)])
+                else:
+                    self.assertEqual(receipts, [])
+
 
 if __name__=='__main__':unittest.main()
