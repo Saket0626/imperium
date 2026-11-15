@@ -8819,6 +8819,59 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertEqual(row["before"], row["calls"])
                 self.assertFalse(any(q["cmd"] == "browser-selection-confirm" for q in row["calls"]))
 
+    def test_browser_expired_preview_closes_controls_without_request(self):
+        rows = self.run_script(r"""
+ const rows=[],origin="https://example.test",id="11111111-1111-4111-8111-111111111111";
+ for(const mode of ["direct","readiness","early","replaced"]){
+   const p=await boot(null,"browser-test");
+   await p.get("skip-account-setup").listeners.click();
+   p.run("globalThis.fixtureNow=1000;Date.now=()=>fixtureNow");
+   p.handlers["browser-read-status"]=()=>({status:"browser-read-consent",scope:"selected-browser-text",
+     authority:"local-consent-only",origin,phase:"active",generation:4,remaining_seconds:1});
+   p.handlers["browser-read-preview-status"]=()=>({status:"browser-selection-readiness-v1",origin,generation:4,ready:true});
+   p.handlers["browser-selection-pending-current"]=()=>({status:"browser-selection-preview",id,authority:"preview-only",
+     packet:{version:1,kind:"browser-selection",authority:"read-only-source",page:"unverified",text:"Synthetic text",
+       source:{url:origin+"/preview"}}});
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const find=(label)=>walk(chat).findLast(n=>n._text===label&&n.listeners.click);
+   if(mode==="readiness"){
+     p.get("chat-text").value="Show browser text permission";
+     await p.run("sendChat({preventDefault(){}})");
+     await p.timers.at(-1)();
+     await find("Review waiting selection").listeners.click();
+   } else await p.run("reviewBrowserSelection({recheckConsent:true})");
+   const use=find("Use selected text"),cancel=find("Cancel");
+   let timers=p.timers.slice();
+   if(mode==="early"){
+     p.run("fixtureNow=1750");
+     const ticks=p.timers.splice(0);
+     for(const tick of ticks)await tick();
+     if(use.disabled||cancel.disabled)throw Error("The preview retired before the approved display interval ended");
+     timers=p.timers.slice();
+   }
+   if(mode==="replaced"){
+     p.run("fixtureNow=1500");
+     await p.run("reviewBrowserSelection({recheckConsent:true})");
+   }
+   const before=p.calls.length;
+   p.run("fixtureNow=2000");
+   for(const tick of timers)await tick();
+   const active=find("Use selected text"), disabled=use.disabled&&cancel.disabled;
+   await use.listeners.click();
+   await cancel.listeners.click();
+   rows.push({mode,disabled,replacementEnabled:active!==use&&!active.disabled,
+     expired:use.parent.textContent.includes("Browser preview permission ended"),
+     laterRequests:p.calls.slice(before)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertTrue(row["disabled"])
+                self.assertEqual(row["replacementEnabled"], row["mode"] == "replaced")
+                self.assertEqual(row["expired"], row["mode"] != "replaced")
+                self.assertEqual(row["laterRequests"], [])
+
     def test_direct_browser_preview_pending_link_disappears_on_consent_deadline(self):
         result = self.run_script(r"""
  El.prototype.isConnected=true;

@@ -17037,6 +17037,7 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
       const observed = grant;
       const observedAt = checkedAt;
       await reviewBrowserSelection({consent:{origin:observed.origin,generation:observed.generation},
+        expiresAt:observedAt + observed.remaining_seconds * 1000,
         consentCurrent:() => browserConsentView === view && grant === observed && expiry !== null &&
           browserConsentWindowOpen(observed, observedAt)});
     });
@@ -17090,13 +17091,13 @@ async function showBrowserTextConsent(revoke = false, expectedOrigin = null) {
     if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
   }
 }
-async function reviewBrowserSelection({forProfessor = false, consent = null, recheckConsent = false, consentCurrent = null} = {}) {
+async function reviewBrowserSelection({forProfessor = false, consent = null, recheckConsent = false,
+    consentCurrent = null, expiresAt = null} = {}) {
   clearBrowserSelectionView();
   const ticket = ++chatTicket;
   const setupGeneration = accountSetupGeneration;
   const setupBound = forProfessor || consent !== null;
   const current = () => ticket === chatTicket && (!setupBound || setupGeneration === accountSetupGeneration);
-  let expiresAt = null;
   chatBusy = true; updateCompanionControls();
   try {
     if (recheckConsent) {
@@ -17141,9 +17142,18 @@ async function reviewBrowserSelection({forProfessor = false, consent = null, rec
     const view = {use,cancel,setupBound, preview:quote, expiry:null,
       current:() => current() && (!consentCurrent || consentCurrent())};
     browserSelectionView = view;
-    if (expiresAt !== null) view.expiry = setTimeout(() => {
-      if (browserSelectionView === view && pendingReviewPanel.open) renderPendingChatReviewPanel();
-    }, Math.max(0, Math.ceil(expiresAt - Date.now())));
+    const scheduleExpiry = () => {
+      view.expiry = setTimeout(() => {
+        if (browserSelectionView !== view) return;
+        if (view.current()) {
+          scheduleExpiry();
+          return;
+        }
+        scope.textContent = "Browser preview permission ended. Check permission before reviewing another selection.";
+        clearBrowserSelectionView();
+      }, Math.max(0, Math.ceil(expiresAt - Date.now())));
+    };
+    if (expiresAt !== null) scheduleExpiry();
     const disable = () => {
       used = true;
       clearBrowserSelectionView();
