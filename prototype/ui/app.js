@@ -1968,6 +1968,7 @@ if (canSetUpSMS) {
 accountSetup.hidden = !hasSourceSetup;
 openAccountSetup.hidden = !hasSourceSetup;
 if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
+let retireCombinedBriefing = null;
 let pendingWorkspacePreviewReturn = null;
 let activeWorkspacePreviewResume = null;
 let workspaceCalendarPreviewRequest = 0;
@@ -1994,6 +1995,7 @@ function showAccountSetup() {
   pendingWorkspacePreviewReturn = null;
   retireWorkspacePreviewResume();
   retireWorkspacePreviewReview();
+  retireCombinedBriefing?.();
   accountSetupGeneration++;
   retireWorkspaceInboxReview(true);
   retireCanvasAssignmentPlanning();
@@ -2224,7 +2226,10 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
         chatBusy = true;
         updateCompanionControls();
         let followUp;
-        if (calendar) activeCalendarComparison = null;
+        if (calendar) {
+          retireCombinedBriefing?.();
+          activeCalendarComparison = null;
+        }
         const revision = calendar ? ++googleCalendarRevision : null;
         try {
           const action = calendar ? (day ? "read-calendar-day" : "read-calendar") :
@@ -2581,6 +2586,7 @@ function clearSetupConnectorFeedback() {
 
 function closeAccountSetup() {
   pendingWorkspacePreviewReturn = null;
+  retireCombinedBriefing?.();
   accountSetupGeneration++;
   if (pendingProfessorLookup?.assignmentLookup) retireProfessorLookup();
   clearSetupConnectorFeedback();
@@ -3442,6 +3448,7 @@ function expireWorkspaceInboxReview(review) {
 function retireWorkspaceInboxReview(cancel = false) {
   const review = workspaceInboxReview;
   if (!review) return;
+  if (review.preview === activeGmailHeaderPreview) retireCombinedBriefing?.();
   workspaceInboxReview = null;
   clearTimeout(review.timer);
   review.entry.remove();
@@ -3463,6 +3470,7 @@ function retireWorkspaceInboxReview(cancel = false) {
 }
 
 function retireGmailHeaderPreview() {
+  retireCombinedBriefing?.();
   retireWorkspaceInboxReview();
   if (activeGmailHeaderPreview) {
     for (const control of activeGmailHeaderPreview.planningControls) control.disabled = true;
@@ -3520,7 +3528,7 @@ function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, stat
   });
   const scope=(labelRead ? "Gmail label: "+result.label_name : "Gmail inbox preview")+" · "+result.account_label;
   const preview = {ticket, setupGeneration, observed:Date.now(), scope, rows:headers,
-    label:labelRead ? result.label_name : null, planningControls:[], workspaceReview};
+    label:labelRead ? result.label_name : null, coverage, planningControls:[], workspaceReview};
   activeGmailHeaderPreview=preview;
   const card=addEntry("chat-assistant",scope,headers.map(row=>row.display).join("\n") ||
     (result.usable_complete === true ? "No headers were returned." :
@@ -4065,6 +4073,7 @@ function assignmentOverlapWithCalendar(snapshot, blocks) {
 }
 
 function offerCalendarComparison(item, result, agenda, coverage, ticket, revision, observed, setupGeneration, {readOnly = false} = {}) {
+  let retirePairedView = null;
   const compare = document.createElement("button");
   compare.type = "button";
   compare.textContent = "Compare with my reviewed plan";
@@ -4125,23 +4134,27 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
   const briefing = document.createElement("button");
   briefing.type = "button";
   briefing.textContent = "Show beside my daily briefing";
-  const showBriefing = async () => {
+  const showBriefing = async (gmail = null) => {
     if (ticket !== chatTicket || chatBusy || startBusy || attachmentBusy || asrBusy || microphone?.active) return;
     if (!current()) { addNote("Read Google Calendar again before using its window in a briefing."); return; }
+    const sourcesCurrent = () => current() && (!gmail || currentGmailHeaderPreview() === gmail);
+    if (!sourcesCurrent()) { addNote("Review Gmail headers again before using them in the briefing."); return; }
     chatBusy = true;
     updateCompanionControls();
     try {
       const plan = await request(calendarDayPlanRequest(result,"reviewed-day-plan"));
-      if (!current()) return;
+      if (!sourcesCurrent()) return;
       const dated = Boolean(result.requested_day);
       if (!readOnlyBriefing(plan) || (dated && !matchedCalendarDate(result,plan))) {
         addNote("A current reviewed briefing was not available for this Calendar window.");
         return;
       }
-      const entry = addEntry("chat-assistant", dated ?
+      const entry = addEntry("chat-assistant", gmail ?
+        "Daily briefing with reviewed Gmail and Calendar" : dated ?
         "Briefing with Google Calendar · " + result.requested_day : "Daily briefing with Google Calendar",
         dailyBriefing(plan.data, reviewedPlanReply(plan)),
-        "Plan based on current reviewed planning inputs. Calendar is shown alongside for context.");
+        gmail ? "The plan uses current saved planning inputs. Reviewed Gmail headers and Calendar events are displayed alongside." :
+          "Plan based on current reviewed planning inputs. Calendar is shown alongside for context.");
       const events = document.createElement("p");
       events.textContent = "Previously reviewed Calendar window · " +
         (result.requested_day || "next 24 hours as of " + new Date(observed).toISOString()) + ". " + coverage;
@@ -4162,6 +4175,35 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
           remaining === 1 ? "One more event is in the original review." : "No eligible events were returned.";
         entry.append(note);
       }
+      if (gmail) {
+        retireCombinedBriefing?.();
+        const expires = Math.min(observed, gmail.observed) + 5 * 60 * 1000;
+        const retire = () => {
+          clearTimeout(timer);
+          entry.remove();
+          if (retireCombinedBriefing === retire) retireCombinedBriefing = null;
+          if (retirePairedView === retire) retirePairedView = null;
+        };
+        const timer = setTimeout(retire, Math.max(0, expires - Date.now()));
+        retireCombinedBriefing = retire;
+        retirePairedView = retire;
+        const source = document.createElement("p");
+        source.textContent = "Previously reviewed " + gmail.scope + " · " + gmail.coverage;
+        entry.append(source);
+        if (gmail.rows.length) {
+          const list = document.createElement("ul");
+          for (const row of gmail.rows) {
+            const item = document.createElement("li");
+            item.textContent = row.display;
+            list.append(item);
+          }
+          entry.append(list);
+        } else {
+          const empty = document.createElement("p");
+          empty.textContent = "No headers were returned in the selected Gmail preview.";
+          entry.append(empty);
+        }
+      }
       appendEvidence(entry, plan.data, "Reviewed plan inputs & evidence");
       if (dated) {
         if (!compared) {
@@ -4174,7 +4216,7 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
         }
       } else if (!readOnly) offerSavedPlanningWindows(entry, current);
     } catch {
-      if (current()) addNote("A current reviewed briefing was not available.");
+      if (sourcesCurrent()) addNote("A current reviewed briefing was not available.");
     } finally {
       if (ticket === chatTicket) { chatBusy = false; updateCompanionControls(); }
     }
@@ -4202,12 +4244,13 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
     reviewedWindows, receipt:result.calendar_receipt,
     retireAssignmentReview() { availableForAssignment = false; },
     assignmentOverlap:blocks => !readOnly && current() ? assignmentOverlapWithCalendar(result, blocks) : null};
-  briefing.addEventListener("click", showBriefing);
+  briefing.addEventListener("click", () => showBriefing());
   compare.addEventListener("click", compareCurrent);
   item.append(compare, briefing);
   const comparison = activeCalendarComparison;
   return {compare, current, returnToChat() { setupGeneration = accountSetupGeneration; }, retire() {
     retired = true;
+    retirePairedView?.();
     briefing.disabled = true;
     for (const control of comparisonControls) control.disabled = true;
     if (activeCalendarComparison === comparison) activeCalendarComparison = null;
@@ -4241,6 +4284,7 @@ async function googleCalendarFromChat(action, status = null, day = null, isOpen 
   clearSetupCalendarComparison();
   const ticket = chatTicket;
   const setupGeneration = accountSetupGeneration;
+  retireCombinedBriefing?.();
   const revision = ++googleCalendarRevision;
   activeCalendarComparison = null;
   activeCalendarExclusion?.dismiss();
@@ -9225,13 +9269,14 @@ async function sendChat(event) {
     "what's on my google calendar": "read", "what is on my google calendar": "read",
     "disconnect google calendar": "disconnect"}
     [text.trim().toLowerCase().replaceAll("’", "\u0027").replace(/[.!?]+$/, "")];
+  const combinedReviewBriefing = /^show my daily briefing with reviewed gmail and calendar previews[.!?]?$/i.test(text.trim());
   const calendarCurrentBriefing = /^show my daily briefing with (?:this |my |google )?calendar[.!?]?$/i.test(text.trim());
   const calendarCurrentComparison = ["compare my calendar with my plan", "compare my google calendar with my reviewed plan",
        "compare calendar and reviewed plan"].includes(text.trim().toLowerCase().replace(/[.!?]+$/, ""));
   const savedCanvasAssignments = /^show (?:my )?saved canvas assignments[.!?]?$/i.test(text.trim());
   const readerRequest = Boolean(savedCanvasAssignments || gmailLabelFilter || namedGmailLabel ||
     ["read", "read-label"].includes(gmailInboxAction) || datedCalendarPlan || selectedCalendarDay ||
-    googleCalendarAction === "read" || calendarCurrentBriefing || calendarCurrentComparison);
+    googleCalendarAction === "read" || calendarCurrentBriefing || calendarCurrentComparison || combinedReviewBriefing);
   const readerSetup = typeof gmailInboxAction === "string" || typeof googleCalendarAction === "string";
   retireProfessorWording({
     keepDraftText:typeof gmailAction === "string" || readerSetup || readerRequest,
@@ -9321,6 +9366,16 @@ async function sendChat(event) {
       if (datedCalendarComparison) await activeCalendarComparison.compare();
       else await activeCalendarComparison.briefing();
     }
+    return;
+  }
+  if (combinedReviewBriefing) {
+    chatText.value = "";
+    addEntry("chat-user", "You", text, "");
+    const calendar = calendarComparisonFromChat();
+    const gmail = currentGmailHeaderPreview();
+    if (!gmail || !calendar?.current())
+      addNote("Review Gmail headers and a Google Calendar window before using them together in a briefing.");
+    else await calendar.briefing(gmail);
     return;
   }
   if (calendarCurrentBriefing) {

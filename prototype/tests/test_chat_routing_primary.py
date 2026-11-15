@@ -7,7 +7,7 @@ from tests.test_chat_start import _DRIVER
 
 
 class RoutingBoundaryTests(unittest.TestCase):
-    def run_script(self, scenario, *, canvas_origin="fixture-token"):
+    def run_script(self, scenario, *, canvas_origin="fixture-token", synthetic_audio=False):
         prefix = _DRIVER.split('(async()=>{')[0].replace(
             "window:{addEventListener(){},dispatchEvent(){}}",
             'window:{events:new Map(),addEventListener(name, callback){this.events.set(name,callback);if(name==="focus")this.onFocus=callback;},dispatchEvent(event){this.events.get(event.type)?.(event);}}',
@@ -20,6 +20,11 @@ class RoutingBoundaryTests(unittest.TestCase):
             'setTimeout(f){timers.push(f);}',
             'setTimeout(f){timers.push(f);return f;},clearTimeout(f){const i=timers.indexOf(f);if(i>=0)timers.splice(i,1);}',
         )
+        if synthetic_audio:
+            prefix = prefix.replace(' setAttribute(){}', ' focus(){} setAttribute(){}').replace(
+                'const b=JSON.parse(o.body);',
+                "const b=url==='/api/asr-file'?{cmd:'audio-binary'}:JSON.parse(o.body);",
+            ).replace('return {json:async()=>result};', 'return {ok:true,json:async()=>result};')
         script=prefix+'\n(async()=>{'+scenario+"\n})().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});"
         result=subprocess.run(['node','-e',script,str(Path(__file__).resolve().parents[1]/'ui/app.js')],capture_output=True,text=True,timeout=10)
         self.assertEqual(result.returncode,0,result.stderr);self.assertTrue(result.stdout)
@@ -3789,6 +3794,87 @@ class RoutingBoundaryTests(unittest.TestCase):
                 self.assertFalse(row["option"])
                 self.assertTrue(all(command == "model-status" for command in row["other"]))
                 self.assertFalse(row["busy"])
+
+    def test_reviewed_gmail_and_calendar_briefing_does_not_start_a_new_source_read(self):
+        results = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["exact","transcript","missing","expired","late-setup","late-expiry","retire","retire-gmail","timeout"]){
+ const calls=[], account="reader@example.test";
+ const entered=deferred(), resume=deferred();
+ const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+   calls.push(q);
+   if(q.inbox_action==="read")return {profile:"gmail-inbox-header-preview-v1",account_label:account,
+     usable_complete:true,rows:[{internal_date:"2030-03-10T09:00:00Z",from_header:"Fixture sender",subject_header:"Fixture header"}]};
+   if(q.workspace_action==="status")return {phase:"connected",email:account,generation:3,
+     requested_purposes:["calendar-read"],granted_purposes:["calendar-read"]};
+   if(q.workspace_action==="read-calendar-for-plan")return {profile:"workspace-calendar-preview-v1",
+     account_label:account,usable_complete:true,start:"2030-03-10T06:00:00Z",end:"2030-03-11T06:00:00Z",
+     rows:[{title:"Fixture event",status:"confirmed",blocks_time:true,
+       timing:{kind:"instant",start:"2030-03-10T12:00:00Z",end:"2030-03-10T13:00:00Z"}}]};
+   throw Error("Unexpected source operation");
+ }}}},"gmail-inbox google-workspace workspace-calendar-read");
+ p.handlers["reviewed-day-plan"]=async ()=>{
+   if(mode.startsWith("late-")){entered.resolve();await resume.promise;}
+   return {status:"answered",tool:"day.reviewed",authority:"read-only-tools",
+   reply:"Fixture plan",history_scope:"explicit host plan; no model or history mutation",effects:[],
+   data:{coverage:"no reviewed rows selected",effects:[]}};
+ };
+ p.handlers["reviewed-calendar-comparison"]=()=>({status:"answered",tool:"day.reviewed",authority:"read-only-tools",
+   history_scope:"explicit host plan; no model or history mutation",effects:[],
+   data:{coverage:"no reviewed rows selected",effects:[]}});
+ await p.get("skip-account-setup").listeners.click();
+ const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+ if(mode!=="missing")await say("Preview my Gmail inbox");
+ await say("Compare my Google Calendar with my reviewed plan");
+ const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+ const approval=walk(chat).find(n=>n._text==="Review the next 24 hours"&&n.listeners.click);
+ await approval?.listeners.click();
+ const command="Show my daily briefing with reviewed Gmail and Calendar previews";
+ let reviewedTranscript=false;
+ if(mode==="transcript"){
+   const id="00000000-0000-4000-8000-000000000027", previous=calls.length;
+   p.get("asr-file").files=[{name:"synthetic.wav",size:100,arrayBuffer:async()=>new Uint8Array(100).buffer}];
+   p.handlers["asr-prepare"]=()=>({status:"asr-prepared",id,epoch:7});
+   p.handlers["audio-binary"]=()=>({status:"asr-transcript",id,epoch:7,text:command});
+   p.run("chooseASR()");await p.run("confirmASR()");
+   reviewedTranscript=p.get("chat-text").value===command && calls.length===previous &&
+     !chat.textContent.includes("Daily briefing with reviewed Gmail and Calendar");
+ }
+ const before={native:calls.length,local:p.calls.length};
+ if(mode==="expired")p.run("const previousTime=Date.now(); Date.now=()=>previousTime+300001;");
+ const done=mode==="transcript"?p.run("sendChat({preventDefault(){}})"):say(command);
+ if(mode.startsWith("late-")){
+   await entered.promise;
+   if(mode==="late-setup")await p.get("open-account-setup").listeners.click();
+   else p.run("const delayedTime=Date.now(); Date.now=()=>delayedTime+300001;");
+   resume.resolve();
+ }
+ await done;
+ const getCombined=()=>walk(chat).find(n=>n._text==="Daily briefing with reviewed Gmail and Calendar");
+ const body=getCombined()?.parent?.textContent||"";
+ const native=calls.slice(before.native), local=p.calls.slice(before.local);
+ if(mode==="retire")await p.get("open-account-setup").listeners.click();
+ if(mode==="retire-gmail")await say("Preview my Gmail inbox");
+ if(mode==="timeout")await p.timers.at(-1)();
+ rows.push({mode,before,native,local,body,reviewedTranscript,visible:!!getCombined()});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""", synthetic_audio=True)
+        self.assertEqual(len(results), 9)
+        for result in results:
+            with self.subTest(mode=result["mode"]):
+                mode = result["mode"]
+                self.assertEqual(result["before"]["native"], 2 if mode == "missing" else 3)
+                self.assertFalse(any(row.get("workspace_action") != "status" for row in result["native"]))
+                self.assertEqual(result["local"], [] if mode in ("missing", "expired") else [{"cmd":"reviewed-day-plan"}], result)
+                self.assertEqual(result["visible"], mode in ("exact", "transcript"))
+                self.assertEqual(result["reviewedTranscript"], mode == "transcript")
+                if mode in ("exact", "transcript", "retire", "retire-gmail", "timeout"):
+                    for value in ("no current reviewed items", "Fixture header", "Fixture event", "reader@example.test"):
+                        self.assertIn(value, result["body"])
+                else:
+                    self.assertFalse(result["body"])
+
 
     def test_stale_workspace_plan_snapshot_prompts_for_current_review(self):
         rows = self.run_script(r"""
