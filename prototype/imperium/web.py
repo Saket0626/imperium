@@ -198,6 +198,7 @@ COMMANDS = {
     "calendar-project": {"id":"str","start":"str","end":"str"},
     "attachment-forget": {"id":"str"},
     "attachment-answer": {"id":"str","question":"str"},
+    "attachment-text-preview": {"id":"str","sha256":"str"},
     "attachment-tutor": {"id":"str","question":"str"},
     "contact-preview": {"id":"str","kind":"str"},
     "contact-bind": {"id":"str","kind":"str","review_id":"str","index":"int","human_selected":"bool","acknowledged":"bool"},
@@ -976,6 +977,8 @@ class ImperiumHandler(BaseHTTPRequestHandler):
                 result = self.server.uploads.candidates(fields["id"])
             elif command == "attachment-answer":
                 result = self.server.uploads.answer(fields["id"],fields["question"])
+            elif command == "attachment-text-preview":
+                result = self.server.uploads.text_preview(fields["id"], fields["sha256"])
             elif command == "contact-preview":
                 result = self.server.uploads.contact_preview(fields["id"],fields["kind"])
             elif command == "contact-bind":

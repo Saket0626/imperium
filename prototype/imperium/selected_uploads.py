@@ -227,6 +227,22 @@ class UploadSession:
             self._generation+=1;self._prepared.clear();self._candidate_result=None;self._projection_result=None
             return result
 
+    def text_preview(self, identity, sha256):
+        """Return the complete, explicitly selected text for local inspection."""
+        def read(source_id):
+            snapshot = self.answers.broker.source_snapshot(source_id)
+            if snapshot.sha256 != sha256:
+                raise RuntimeFault("attachment-text-changed")
+            if len(snapshot.content) > 5000:
+                raise RuntimeFault("source-too-large-for-complete-context")
+            try:
+                text = snapshot.content.decode("utf-8")
+            except UnicodeError:
+                raise RuntimeFault("source-encoding") from None
+            self.answers.broker.validate_source_snapshot(snapshot)
+            return {"status": "attachment-text-preview", "text": text, "effects": []}
+        return self._read(identity, read)
+
     def answer(self, identity, question):
         return self._text_turn(identity, question, self.answers)
 

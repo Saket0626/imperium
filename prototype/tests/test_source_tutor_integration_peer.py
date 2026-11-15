@@ -5,12 +5,13 @@ account or install. Host freshness is authoritative; the client checks only the
 selected receipt and cross-citation consistency, never OS identity. Model-selected
 evidence, dates and calculations may be wrong even when every citation is exact.
 """
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import threading
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from imperium.local_model import FixtureCompletion
 from tests.test_chat_start import _DRIVER
@@ -77,6 +78,64 @@ class OverlapTests(Base):
 
 
 class BoundTests(Base):
+    def test_exact_text_preview_has_no_model_or_history_and_withholds_invalid_source(self):
+        self.predictor.complete = Mock(return_value=completion())
+        exact = self.admit(1, ["  <b>synthetic</b> café.\r\n", SOURCE[-1]])
+        large = self.admit(2, ['x' * 1000] * 5 + [CANARY])
+        def preview(row, **overrides):
+            return self.post({**dict(cmd="attachment-text-preview", id=row["id"], sha256=row["sha256"]), **overrides})
+        status, body = preview(exact)
+        self.assertEqual(status, 200)
+        self.assertEqual(body, dict(status="attachment-text-preview", text="  <b>synthetic</b> café.\r\n" + SOURCE[-1],
+                                    effects=[], attachment=exact))
+        for row, override, reason in (
+            (exact, {"sha256": large["sha256"]}, "attachment-text-changed"),
+            (large, {}, "source-too-large-for-complete-context"),
+            (exact, {"id": ID % 99}, "attachment-unknown"),
+        ):
+            status, body = preview(row, **override)
+            self.assertEqual((status, body["status"], body["reason"]), (200, "rejected", reason))
+            self.assertNotIn(CANARY, json.dumps(body))
+        self.assertEqual(preview(exact, email="synthetic@example.test")[0], 400)
+        self.post(dict(cmd="attachment-forget", id=exact["id"]))
+        self.assertEqual(preview(exact)[1]["reason"], "attachment-excluded")
+        self.predictor.complete.assert_not_called()
+        self.assertEqual(self.server.broker.effects(), [])
+        self.assertEqual(self.server.companion._history, [])
+
+    def test_preview_does_not_return_text_after_concurrent_forget(self):
+        self.predictor.complete = Mock(return_value=completion())
+        exact = self.admit()
+        broker = self.server.broker
+        validate = broker.validate_source_snapshot
+        entered, release = threading.Event(), threading.Event()
+        replies = []
+
+        def held(snapshot):
+            if not entered.is_set():
+                entered.set()
+                if not release.wait(4):
+                    raise RuntimeError("preview boundary timed out")
+            return validate(snapshot)
+
+        with patch.object(broker, "validate_source_snapshot", side_effect=held):
+            worker = threading.Thread(target=lambda: replies.append(self.post(
+                dict(cmd="attachment-text-preview", id=exact["id"], sha256=exact["sha256"]))))
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(3))
+                self.assertEqual(self.post(dict(cmd="attachment-forget", id=exact["id"]))[1]["status"],
+                                 "attachment-forgotten")
+            finally:
+                release.set()
+                worker.join(4)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(replies), 1)
+        self.assertEqual(replies[0][1]["status"], "rejected")
+        self.assertNotIn(CANARY, json.dumps(replies[0]))
+        self.predictor.complete.assert_not_called()
+        self.assertEqual(self.server.broker.effects(), [])
+
     def test_unsupported_ids_questions_and_sources_refuse_before_inference_without_echo(self):
         self.predictor.complete = Mock(return_value=completion())
         good = self.admit(1)
@@ -132,9 +191,12 @@ class ReplyTests(Base):
         self.assertEqual((body['effects'], self.server.broker.effects(), self.server.companion._history), ([], [], []))
 
 
-SCRIPT = _DRIVER.split('(async()=>{')[0] + r'''
+SCRIPT = _DRIVER.split('(async()=>{')[0].replace(
+    ' vm.createContext(context);', " context.crypto=require('node:crypto').webcrypto; vm.createContext(context);"
+) + r'''
 (async()=>{
- const sha='a'.repeat(64), row={id:'selection',filename:'Synthetic.txt',kind:'text',eligible:true,source_id:'selected:selection',sha256:sha};
+ const raw='  <script>synthetic literal</script>\r\nSOURCE NOT CITED\n';
+ const sha=require('node:crypto').createHash('sha256').update(raw).digest('hex'), row={id:'selection',filename:'Synthetic.txt',kind:'text',eligible:true,source_id:'selected:selection',sha256:sha};
  const enc=s=>new TextEncoder().encode(s).length;
  const cite=(id,text,start,extra={})=>({unit_id:id,quote:text,citation:{source_id:row.source_id,sha256:sha,revision:'selected-text-v1',start,end:start+enc(text),offset_basis:'utf8-bytes',grant_generation:1,store_epoch:'epoch',...extra}});
  const Q0='PRIVATE_Q0 Revenue290.\n', Q1='PRIVATE_Q1 two days.\n';
@@ -185,6 +247,52 @@ SCRIPT = _DRIVER.split('(async()=>{')[0] + r'''
   const z=base();z.answer='​';out.semantic.zeroWidth=await send(await page(),z);
   const f=base();f.answer='x﻿'.repeat(151);out.semantic.bomWords=await send(await page(),f);
  }
+
+ {
+  const walk=node=>[node,...node.children.flatMap(walk)];
+  const preview={status:'attachment-text-preview',effects:[],text:raw,attachment:{...row,status:'attachment-stored'}};
+  out.preview=[];
+  for (const mode of ['current','wrong-hash','tampered-text','effects','late-reselection','late-digest']) {
+   const p=await page(),hold=deferred(),entered=deferred();
+   const hashStarted=deferred(),hashRelease=deferred();
+   if(mode==='late-digest'){
+    const original=p.run('crypto.subtle.digest.bind(crypto.subtle)');
+    p.run('crypto={subtle:{}}');
+    p.run('crypto.subtle').digest=async (...args)=>{
+     hashStarted.resolve();
+     await hashRelease.promise;
+     return original(...args);
+    };
+   }
+   const before=await send(p,base());
+   const root=p.get('chat-transcript');
+   const button=walk(root).find(n=>n.textContent==='Review complete selected text'&&n.listeners.click);
+   const beforeCalls=cmds(p);
+   let payload=preview;
+   if(mode==='wrong-hash')payload={...preview,attachment:{...preview.attachment,sha256:'b'.repeat(64)}};
+   if(mode==='tampered-text')payload={...preview,text:raw+'altered'};
+   if(mode==='effects')payload={...preview,effects:['unexpected']};
+   p.handlers['attachment-text-preview']=async()=>{
+    entered.resolve();
+    if(mode==='late-reselection')await hold.promise;
+    return payload;
+   };
+   const done=button.listeners.click();
+   if(mode==='late-reselection'){
+    await entered.promise;
+    p.run('selectAttachment('+JSON.stringify({...row,id:'replacement'})+')');
+    hold.resolve();
+   }
+   if(mode==='late-digest'){
+    await hashStarted.promise;
+    p.run('selectAttachment('+JSON.stringify({...row,id:'replacement'})+')');
+    hashRelease.resolve();
+   }
+   await done;
+   const remaining=walk(root).some(n=>n.textContent==='Review complete selected text'&&n.listeners.click);
+   out.preview.push({mode,before,beforeCalls,remaining,after:root.textContent,requests:p.calls.filter(q=>q.cmd==='attachment-text-preview')});
+  }
+ }
  process.stdout.write(JSON.stringify(out));
 })().catch(e=>{process.stderr.write(String(e&&e.stack||e));process.exitCode=1;});
 '''
@@ -222,6 +330,24 @@ class AppTests(unittest.TestCase):
         self.assertEqual(race['freshCommands'], ['attachment-tutor', 'attachment-tutor'])
         self.assertNotIn('STALE_OTHER_FORGET', race['otherForget'])
         self.assertEqual(race['otherForgetSelected'], 'selection')
+
+    def test_complete_preview_requires_click_and_exact_current_receipt(self):
+        raw = "  <script>synthetic literal</script>\r\nSOURCE NOT CITED\n"
+        sha256 = hashlib.sha256(raw.encode()).hexdigest()
+        for row in self.v["preview"]:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["beforeCalls"], ["attachment-tutor"])
+                self.assertNotIn("SOURCE NOT CITED", row["before"])
+                self.assertEqual(row["requests"], [{"cmd": "attachment-text-preview", "id": "selection",
+                                                     "sha256": sha256}])
+                self.assertEqual("SOURCE NOT CITED" in row["after"], row["mode"] == "current")
+                if row["mode"] == "current":
+                    self.assertIn(raw, row["after"])
+                elif row["mode"] in ("late-reselection", "late-digest"):
+                    self.assertFalse(row["remaining"])
+                else:
+                    self.assertTrue(row["remaining"])
+                    self.assertIn("complete selected text could not be confirmed", row["after"])
 
     def test_recorded_semantic_and_presentation_limits(self):
         s = self.v['semantic']

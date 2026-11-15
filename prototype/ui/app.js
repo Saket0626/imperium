@@ -197,6 +197,7 @@ let courseFlow = null, rosterStaging = null, courseSerial = 0;
 let courseButtons = [];
 let activeAttachment = null;
 let tutorContext = null; // metadata only; host owns expiry, source freshness and one-shot consumption
+let retireTutorSourcePreview = null;
 document.querySelector("#mic-record").addEventListener("click", () => { composerAdd.open = false; });
 const conversationFile = document.querySelector("#conversation-preview-file");
 const conversationPreview = document.querySelector("#conversation-preview-start");
@@ -12337,6 +12338,7 @@ async function clearChat() {
 }
 
 function clearTranscript() {
+  retireTutorSourcePreview?.();
   pendingComposerPicker = null;
   pendingReviewFocus = null;
   chatWork = null;
@@ -14811,6 +14813,7 @@ function paintAttachment() {
   document.querySelector("#attachment-label").textContent = activeAttachment ? (activeAttachment.kind === "canvas" ? "Reading Canvas snapshot " : activeAttachment.kind === "message" ? "Reading email snapshot " : activeAttachment.kind === "calendar" ? "Reviewing calendar " : "Answering from ") + activeAttachment.filename : "";
 }
 function clearAttachmentView(detach) {
+  retireTutorSourcePreview?.();
   clearCourseFlow();
   clearContactView();
   tutorContext = null;
@@ -14823,6 +14826,7 @@ function clearAttachmentView(detach) {
   paintAttachment(); updateCompanionControls();
 }
 async function chooseAttachment(kind = "text") {
+  retireTutorSourcePreview?.();
   const input = kind === "canvas-courses" ? canvasCoursesFile : kind === "canvas" ? canvasFile : kind === "message" ? messageFile : kind === "calendar" ? calendarFile : attachmentFile;
   clearCourseFlow();
   const ticket = ++attachmentTicket;
@@ -14899,6 +14903,7 @@ function selectAttachment(row, fromCommit = false, preserveCourse = false) {
   clearBrowserSelectionView();
   if (attachmentBusy && !fromCommit) return;
   if (!row || row.eligible !== true || typeof row.id !== "string" || typeof row.filename !== "string") return;
+  retireTutorSourcePreview?.();
   discardPlanningReview();
   if(!preserveCourse || row.kind!=="canvas-roster")clearCourseFlow();
   tutorContext = null;clearContactView();
@@ -14907,6 +14912,7 @@ function selectAttachment(row, fromCommit = false, preserveCourse = false) {
   paintAttachment(); updateCompanionControls();
 }
 async function forgetAttachment(row) {
+  retireTutorSourcePreview?.();
   clearCourseFlow();
   clearContactView();
   tutorContext = null;
@@ -15283,11 +15289,58 @@ function renderSelectedTextTutor(payload, selected, expectedPrevious) {
     for (const row of payload.evidence) text += "["+row.unit_id+"] "+row.quote+"\n";
     const item=addEntry("chat-model","VANCE",text,"UNVERIFIED model explanation · Calculations and dates not host-checked · Source text is untrusted · Nothing scheduled or sent");
     appendEvidence(item,payload,"Exact source units & interpretation limits");
+    offerTutorSourcePreview(item, selected);
     tutorContext=nextContext;
     if (nextContext) addNote((payload.previous_turn_used ? "Used one previous UNVERIFIED explanation as context. " : "")+"You can ask ‘explain again’ or ‘why is that?’ about this text. One previous question and UNVERIFIED explanation is kept in volatile memory; follow-up eligibility lasts up to five minutes. Expiry is checked on use and does not erase memory. Stop, New chat, forgetting or starting another text turn drops the cached reference; returned text is not physically erased.");
   } catch {
     addNote("The tutoring response did not match the current source and bounded evidence contract. No explanation was displayed.");
   }
+}
+
+function offerTutorSourcePreview(item, selected) {
+  retireTutorSourcePreview?.();
+  const ticket = chatTicket, sourceTicket = attachmentTicket;
+  const current = () => retireTutorSourcePreview === retire && ticket === chatTicket && sourceTicket === attachmentTicket &&
+    activeAttachment?.id === selected.id && activeAttachment?.source_id === selected.source_id &&
+    activeAttachment?.sha256 === selected.sha256;
+  const button = document.createElement("button"), status = document.createElement("div");
+  button.type = "button";
+  button.textContent = "Review complete selected text";
+  const retire = () => {
+    button.remove();
+    if (retireTutorSourcePreview === retire) retireTutorSourcePreview = null;
+  };
+  retireTutorSourcePreview = retire;
+  localSourceAction(button, async ownsFocus => {
+    try {
+      const response = await request({cmd:"attachment-text-preview",id:selected.id,sha256:selected.sha256});
+      if (!current()) return;
+      const source = response?.attachment;
+      const bytes = typeof response?.text === "string" ? utf8Size(response.text) : null;
+      if (response?.status !== "attachment-text-preview" || !Array.isArray(response.effects) ||
+          response.effects.length || source?.eligible !== true || source.kind !== "text" ||
+          source.id !== selected.id || source.source_id !== selected.source_id || source.sha256 !== selected.sha256 ||
+          bytes === null || bytes > 5000 || !response.text.trim() || response.text.includes("\0")) {
+        throw new Error("preview");
+      }
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(response.text));
+      if (!current()) return;
+      const sha256 = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2,"0")).join("");
+      if (sha256 !== selected.sha256) throw new Error("preview");
+      const exact = document.createElement("pre");
+      exact.setAttribute("tabindex", "0");
+      exact.setAttribute("aria-label", "Complete selected text from " + selected.filename);
+      exact.textContent = response.text;
+      status.replaceChildren(exact);
+      if (ownsFocus()) exact.focus();
+      retire();
+    } catch {
+      if (current()) {
+        status.textContent = "The complete selected text could not be confirmed.";
+      }
+    }
+  }, current, true);
+  item.append(button, status);
 }
 
 function renderMessageTurn(payload, filename) {
