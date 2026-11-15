@@ -1881,6 +1881,22 @@ if (canSetUpBrowserText) openAccountSetup.textContent = "Set up sources";
 let pendingWorkspacePreviewReturn = null;
 let activeWorkspacePreviewResume = null;
 let workspaceCalendarPreviewRequest = 0;
+const workspacePreviewReviews = new Map();
+let workspaceCalendarPlanning = null;
+
+function retireWorkspaceCalendarPlanning() {
+  workspaceCalendarPlanning?.retire();
+  workspaceCalendarPlanning = null;
+}
+
+function retireWorkspacePreviewReview(purpose = null) {
+  for (const [key, review] of workspacePreviewReviews) {
+    if (purpose === null || purpose === key) {
+      review.button.disabled = true;
+      workspacePreviewReviews.delete(key);
+    }
+  }
+}
 
 function retireWorkspacePreviewResume(purpose = null) {
   const resume = activeWorkspacePreviewResume;
@@ -1892,6 +1908,8 @@ function retireWorkspacePreviewResume(purpose = null) {
 function showAccountSetup() {
   pendingWorkspacePreviewReturn = null;
   retireWorkspacePreviewResume();
+  retireWorkspacePreviewReview();
+  retireWorkspaceCalendarPlanning();
   accountSetupGeneration++;
   retireWorkspaceLabelReview(true);
   retireCanvasAssignmentPlanning();
@@ -1993,6 +2011,8 @@ let smsAccountRetentionFeedback = null;
 
 async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurrent = () => true) {
   const labelReview = workspaceLabelReview;
+  const unapproved = [...workspacePreviewReviews];
+  const planning = workspaceCalendarPlanning;
   let result;
   try {
     result = await canvasAssignmentBridge().postMessage({workspace_action: "status"});
@@ -2008,6 +2028,14 @@ async function checkWorkspacePurpose(purpose, label, feedback, onGranted, isCurr
   if (labelReview && labelReview === workspaceLabelReview &&
       (!verified || result.email !== labelReview.account || result.generation !== labelReview.generation ||
        !result.granted_purposes.includes("gmail-inbox"))) retireWorkspaceLabelReview();
+  for (const [key, review] of unapproved) {
+    if (workspacePreviewReviews.get(key) === review &&
+        (!verified || result.email !== review.account || result.generation !== review.generation ||
+         !result.granted_purposes.includes(key))) retireWorkspacePreviewReview(key);
+  }
+  if (planning && planning === workspaceCalendarPlanning &&
+      (!verified || result.email !== planning.account || result.generation !== planning.generation ||
+       !result.granted_purposes.includes("calendar-read"))) retireWorkspaceCalendarPlanning();
   if (verified && result.requested_purposes.includes(purpose)) {
     const granted = result.granted_purposes.includes(purpose);
     if (granted) onGranted?.(result.email, result.generation);
@@ -2053,7 +2081,11 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
     labelPreview = null) {
   const calendar = purpose === "calendar-read";
   const previewLabel = calendar ? "Calendar" : "Gmail inbox";
-  if (requestPreview) retireWorkspacePreviewResume(purpose);
+  if (requestPreview) {
+    retireWorkspacePreviewResume(purpose);
+    retireWorkspacePreviewReview(purpose);
+    if (calendar) retireWorkspaceCalendarPlanning();
+  }
   const ticket = chatTicket, generation = accountSetupGeneration;
   const inboxRevision = purpose === "gmail-inbox" && requestPreview ? ++gmailInboxRevision : null;
   const calendarRequest = calendar && requestPreview ? ++workspaceCalendarPreviewRequest : null;
@@ -2097,10 +2129,13 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
         workspaceLabelReview = labelReview;
         expireWorkspaceLabelReview(labelReview);
       }
+      const review = {button:preview, entry, account:binding.workspace_account,
+        generation:binding.workspace_generation};
+      workspacePreviewReviews.set(purpose, review);
       preview.addEventListener("click", async () => {
-        if (!current() || chatBusy || preview.disabled ||
+        if (!current() || chatBusy || preview.disabled || workspacePreviewReviews.get(purpose) !== review ||
             (labelReview && workspaceLabelReview !== labelReview)) return;
-        preview.disabled = true;
+        retireWorkspacePreviewReview(purpose);
         if (labelReview) {
           clearTimeout(labelReview.timer);
           labelReview.pending = true;
@@ -2154,9 +2189,11 @@ async function checkWorkspacePurposeInChat(purpose, label, requestPreview = fals
                   candidates: result.rows, calendar_zone: result.day_zone || "UTC",
                   usable_complete: result.usable_complete, account_label: binding.workspace_account,
                 };
-                offerCalendarComparison(entry, snapshot, agenda,
+                const comparison = offerCalendarComparison(entry, snapshot, agenda,
                   (result.usable_complete ? "Returned events from the primary calendar. " : "Partial primary calendar coverage. ") +
                   "Account " + binding.workspace_account + ".", ticket, revision, Date.now(), generation, {readOnly:true});
+                workspaceCalendarPlanning = {account:binding.workspace_account, generation:binding.workspace_generation,
+                  retire:comparison.retire};
                 followUp = activeCalendarComparison[planMode];
               }
             }
@@ -3314,6 +3351,8 @@ function retireWorkspaceLabelReview(cancel = false) {
   workspaceLabelReview = null;
   clearTimeout(review.timer);
   review.entry.remove();
+  if (workspacePreviewReviews.get("gmail-inbox")?.entry === review.entry)
+    retireWorkspacePreviewReview("gmail-inbox");
   for (const card of review.cards) card.remove();
   if (review.preview && activeGmailHeaderPreview === review.preview) {
     for (const control of review.preview.planningControls) control.disabled = true;
@@ -3934,10 +3973,10 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
   compare.type = "button";
   compare.textContent = "Compare with my reviewed plan";
   const comparisonControls = [compare];
-  let compared = false;
+  let compared = false, retired = false;
   const current = () => {
     const age = Date.now() - observed;
-    return ticket === chatTicket && setupGeneration === accountSetupGeneration && revision === googleCalendarRevision && age >= 0 && age <= 5 * 60 * 1000;
+    return !retired && ticket === chatTicket && setupGeneration === accountSetupGeneration && revision === googleCalendarRevision && age >= 0 && age <= 5 * 60 * 1000;
   };
   const compareCurrent = async () => {
     if (ticket !== chatTicket || chatBusy || startBusy || attachmentBusy ||
@@ -4070,7 +4109,13 @@ function offerCalendarComparison(item, result, agenda, coverage, ticket, revisio
   briefing.addEventListener("click", showBriefing);
   compare.addEventListener("click", compareCurrent);
   item.append(compare, briefing);
-  return {compare, current, returnToChat() { setupGeneration = accountSetupGeneration; }};
+  const comparison = activeCalendarComparison;
+  return {compare, current, returnToChat() { setupGeneration = accountSetupGeneration; }, retire() {
+    retired = true;
+    briefing.disabled = true;
+    for (const control of comparisonControls) control.disabled = true;
+    if (activeCalendarComparison === comparison) activeCalendarComparison = null;
+  }};
 }
 
 function calendarComparisonFromChat() {
@@ -10873,6 +10918,8 @@ function attachTextReply(entry, inbound, ticket, nativeReply = null, {initialBod
 
 async function clearChat() {
   retireWorkspacePreviewResume();
+  retireWorkspacePreviewReview();
+  retireWorkspaceCalendarPlanning();
   clearTrackedGoals();
   personalMemory.open = false;
   clearPersonalMemory();

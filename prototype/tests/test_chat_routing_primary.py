@@ -6901,4 +6901,134 @@ class RoutingBoundaryTests(unittest.TestCase):
                     self.assertRegex(row["expectedDay"], r"^\d{4}-\d{2}-\d{2}$")
 
 
+    def test_workspace_unapproved_preview_control_retires_when_its_review_is_replaced(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["calendar","inbox","setup","clear","other-purpose","same-status","account-change","generation-change","missing-grant","label-expired"]){
+   const calls=[];
+   let email="student@example.test",generation=6,calendarGrant=true;
+   const purposes=["calendar-read","gmail-inbox"];
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.workspace_action==="status")return {phase:"connected",email,generation,
+       requested_purposes:purposes,granted_purposes:calendarGrant?purposes:["gmail-inbox"]};
+     if(q.workspace_action)return {phase:"preview-canceled"};
+   }}}},"google-workspace workspace-calendar-read workspace-gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n.textContent===label&&n.listeners.click);
+   const inbox=mode==="inbox",expired=mode==="label-expired";
+   await say(expired?"Preview Gmail label: Course work":inbox?"Preview my Gmail inbox":"Show my Google Calendar");
+   const previous=button(expired?"Review Gmail label selection":inbox?"Review Gmail inbox headers":"Review the next 24 hours");
+   if(expired)p.timers.at(-1)();
+   if(mode==="calendar")await say("Show my Google Calendar tomorrow");
+   if(mode==="inbox"||mode==="other-purpose")await say("Preview Gmail label: Course work");
+   if(mode==="setup"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   if(mode==="clear")await p.run("clearChat()");
+   if(mode==="account-change")email="replacement@example.test";
+   if(mode==="generation-change")generation++;
+   if(mode==="missing-grant")calendarGrant=false;
+   if(["same-status","account-change","generation-change","missing-grant"].includes(mode))
+     await say("Check Gmail inbox status");
+   const disabled=previous.disabled;
+   const before=calls.length;
+   await previous.listeners.click();
+   const past=calls.slice(before);
+   const current=mode==="calendar"?walk(chat).findLast(n=>n.listeners.click&&n.textContent.startsWith("Review Calendar for ")):
+     inbox?button("Review Gmail label selection"):null;
+   await current?.listeners.click();
+   await current?.listeners.click();
+   rows.push({mode,disabled,past,current:Boolean(current),currentCalls:calls.slice(before+past.length)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 10)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                stays_current = mode in ("other-purpose", "same-status")
+                self.assertEqual(row["disabled"], not stays_current)
+                if stays_current:
+                    self.assertEqual([call["workspace_action"] for call in row["past"]], ["read-calendar"])
+                else:
+                    self.assertEqual(row["past"], [])
+                self.assertEqual(row["current"], mode in ("calendar", "inbox"))
+                if mode in ("calendar", "inbox"):
+                    action, = row["currentCalls"]
+                    self.assertEqual(action["workspace_action"], "read-calendar-day" if mode == "calendar" else "preview-inbox-label")
+                    self.assertEqual(action["workspace_account"], "student@example.test")
+                    self.assertEqual(action["workspace_generation"], 6)
+
+
+    def test_workspace_calendar_briefing_controls_retire_after_observed_account_drift(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["same","generation","account","grant","unknown","new-calendar","setup","clear","in-flight"]){
+   let email="student@example.test",generation=6,granted=true,available=true;
+   const day="2030-03-10";
+   const statusReply=deferred(),planReply=deferred(),started=deferred();
+   let holdStatus=false;
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     if(q.workspace_action==="status")return holdStatus?statusReply.promise:available ?
+       {phase:"connected",email,generation,requested_purposes:["calendar-read","gmail-inbox"],
+        granted_purposes:granted?["calendar-read","gmail-inbox"]:["gmail-inbox"]} : {phase:"disconnected"};
+     if(q.workspace_action==="read-calendar-day-for-plan")return {
+       profile:"workspace-calendar-preview-v1", account_label:email,usable_complete:true,requested_day:day,
+       day_zone:"America/Chicago", start:day+"T06:00:00Z",end:"2030-03-11T05:00:00Z",
+       rows:[{title:"Window fixture",blocks_time:true,timing:{kind:"instant",start:day+"T15:00:00Z",end:day+"T16:00:00Z"}}]};
+   }}}},"google-workspace workspace-calendar-read workspace-gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).findLast(n=>n.textContent===label&&n.listeners.click);
+   await say("Show my daily briefing with Google Calendar "+day);
+   await button("Review Calendar for "+day).listeners.click();
+   const briefing=button("Show beside my daily briefing");
+   const comparison=button("Compare with my reviewed plan");
+   if(mode==="generation")generation++;
+   if(mode==="account")email="replacement@example.test";
+   if(mode==="grant")granted=false;
+   if(mode==="unknown")available=false;
+   if(["same","generation","account","grant","unknown"].includes(mode)) await say("Check Gmail inbox status");
+   if(mode==="new-calendar")await say("Show my Google Calendar");
+   if(mode==="setup"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   if(mode==="clear")await p.run("clearChat()");
+   if(mode==="in-flight"){
+     await say("Show account access");
+     holdStatus=true;
+     const checking=button("Check Gmail inbox status").listeners.click();
+     p.handlers["reviewed-plan-on-date"]=()=>{started.resolve();return planReply.promise;};
+     const building=briefing.listeners.click();
+     await started.promise;
+     statusReply.resolve({phase:"connected",email,generation:generation+1,
+       requested_purposes:["calendar-read","gmail-inbox"],granted_purposes:["calendar-read","gmail-inbox"]});
+     await checking;
+     const transcriptBefore=chat.textContent;
+     planReply.resolve({});
+     await building;
+     if(chat.textContent!==transcriptBefore)throw Error("late plan published after its Calendar binding changed");
+   }
+   const disabled=briefing.disabled&&comparison.disabled;
+   const before=p.calls.length;
+   await briefing.listeners.click();
+   await comparison.listeners.click();
+   rows.push({mode,disabled,commands:p.calls.slice(before).map(q=>q.cmd)});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 9)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                current = row["mode"] == "same"
+                self.assertEqual(row["disabled"], not current)
+                self.assertEqual(row["commands"], ["reviewed-plan-on-date"] * 2 if current else [])
+
+
 if __name__=='__main__':unittest.main()
