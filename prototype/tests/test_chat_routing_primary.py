@@ -6759,4 +6759,79 @@ class RoutingBoundaryTests(unittest.TestCase):
                     self.assertEqual(receipts, [])
 
 
+    def test_saved_canvas_example_inserts_without_access_and_opens_local_list_only_on_submit(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["canvas","empty","unavailable","stale","late-valid","late-unavailable","workspace","web"]){
+   const calls=[], started=deferred(), pending=deferred();
+   const listing={profile:"canvas-saved-assignments-v1",origin:"https://school.example.test",
+     items:[{ticket:"a".repeat(32),title:"Reviewed assignment",course_id:"82",assignment_id:"11",
+       due_state:"value",due_at:"2030-12-03T14:30:00Z",planning_reviewed:false,planning_summary:null}],
+     next_ticket:null};
+   const bridge={messageHandlers:{canvasAssignment:{postMessage(q){
+     calls.push(q);
+     if(q.canvas_action!=="saved-assignments")return null;
+     if(mode.startsWith("late-")){started.resolve();return pending.promise;}
+     if(mode==="unavailable"||mode==="stale")return null;
+     return mode==="empty"?{...listing,items:[]}:listing;
+   }}}};
+   const p=await boot(mode==="web"?null:bridge,mode==="workspace"?"google-workspace workspace-gmail-inbox":"canvas");
+   if(mode!=="web") await p.get("skip-account-setup").listeners.click();
+   const field=p.get("chat-text"), chat=p.get("chat-transcript"), walk=n=>[n,...n.children.flatMap(walk)];
+   field.value="What can you do?";
+   await p.run("sendChat({preventDefault(){}})");
+   p.handlers["canvas-connection-options"]=()=>({status:"canvas-connection-options",
+     profile:"native-canvas-connection-options-v1",canvas_origin:"https://school.example.test",
+     browser_reader:"unavailable",api_connection:"publisher-configured"});
+   const insert=walk(chat).find(n=>n.textContent==="Insert saved Canvas assignments example"&&n.listeners.click);
+   let kept=null,inserted=null,before=null;
+   if(insert){
+     field.value="Keep this unfinished request";
+     await insert.listeners.click();
+     kept=field.value;
+     field.value="";
+     await insert.listeners.click();
+     inserted=field.value;
+     before=calls.slice();
+     const review=p.run("sendChat({preventDefault(){}})");
+     if(mode.startsWith("late-")){
+       await started.promise;
+       await p.get("open-account-setup").listeners.click();
+       await p.get("skip-account-setup").listeners.click();
+       pending.resolve(mode==="late-valid"?listing:null);
+     }
+     await review;
+   }
+   const options=walk(chat).find(n=>n.textContent==="Show Canvas connection options"&&n.listeners.click);
+   const beforeOptions=p.calls.filter(q=>q.cmd==="canvas-connection-options").length;
+   if(mode==="stale"){
+     await p.get("open-account-setup").listeners.click();
+     await p.get("skip-account-setup").listeners.click();
+   }
+   await options?.listeners.click();
+   rows.push({mode,offered:Boolean(insert),kept,inserted,before,calls,shown:chat.textContent.includes("Reviewed assignment"),
+     empty:chat.textContent.includes("There are no saved assignments"),options:Boolean(options),beforeOptions,
+     afterOptions:p.calls.filter(q=>q.cmd==="canvas-connection-options").length,
+     site:chat.textContent.includes("Configured Canvas site: https://school.example.test")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        self.assertEqual(len(rows), 8)
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                available = row["mode"] not in ("workspace", "web")
+                self.assertEqual(row["offered"], available)
+                self.assertEqual(row["shown"], row["mode"] == "canvas")
+                self.assertEqual(row["empty"], row["mode"] == "empty")
+                self.assertEqual(row["options"], row["mode"] in ("unavailable", "stale"))
+                self.assertEqual(row["beforeOptions"], 0)
+                self.assertEqual(row["afterOptions"], int(row["mode"] == "unavailable"))
+                self.assertEqual(row["site"], row["mode"] == "unavailable")
+                self.assertEqual(row["calls"], [{"canvas_action": "saved-assignments"}] if available else [])
+                if available:
+                    self.assertEqual(row["kept"], "Keep this unfinished request")
+                    self.assertEqual(row["inserted"], "Show saved Canvas assignments")
+                    self.assertEqual(row["before"], [])
+
+
 if __name__=='__main__':unittest.main()

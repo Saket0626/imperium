@@ -2394,6 +2394,7 @@ function showChatHelp() {
   const examples = [
     [canSetUpCanvas, "Insert professor draft example",
       "Draft an email to my professor with subject “Office hours” and message “Could we meet to discuss class?”"],
+    [canSetUpCanvas, "Insert saved Canvas assignments example", "Show saved Canvas assignments"],
     [canSetUpGmailInbox || workspaceInbox, "Insert Gmail label search example", "Find in my Gmail label “Course work”: exam"],
     [canSetUpGoogleCalendar, "Insert Calendar briefing example", "Show my daily briefing with Google Calendar tomorrow"],
     [workspaceInbox && !canSetUpGmailInbox, "Insert Gmail inbox preview example", "Preview my Gmail inbox"],
@@ -7229,7 +7230,18 @@ async function showSavedCanvasAssignments(next = null) {
     const view = await bridge.postMessage(next ? {saved_next_ticket:next} : {canvas_action:"saved-assignments"});
     if (!sameView()) return;
     if (!validSavedCanvasAssignments(view)) {
-      addNote("Saved assignments are unavailable. Connect the matching Canvas account and try again."); return;
+      const message = "Saved assignments are unavailable. Connect the matching Canvas account and try again.";
+      if (next || !canSetUpCanvas) { addNote(message); return; }
+      const item = addEntry("chat-assistant", "Saved Canvas assignments", message, "");
+      const setup = document.createElement("button");
+      setup.type = "button";
+      setup.textContent = "Show Canvas connection options";
+      const selection = {retire() { setup.disabled = true; }};
+      activeSavedCanvasAssignments = selection;
+      localSourceAction(setup, showCanvasConnectionOptions,
+        () => sameView() && activeSavedCanvasAssignments === selection);
+      item.append(setup);
+      return;
     }
     const item = addEntry("chat-assistant", "Saved Canvas assignments",
       view.items.length ? "Review assignments saved on this Mac for the current Canvas account." :
