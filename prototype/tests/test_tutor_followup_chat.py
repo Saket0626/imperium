@@ -107,12 +107,22 @@ SCRIPT=_DRIVER.split('(async()=>{')[0]+r'''
  }
  const routes=[];
  for(const text of ['Why is revenue included?','I still need the date','Do not explain again','What is this?']){const q=await page();await ask(q,text,base);routes.push(q.calls.at(-1).cmd);}
+ const natural=[];
+ for(const question of ["Explain that differently.","Could you explain it differently?","Rephrase that.","I’m still confused."]){
+   const q=await page();
+   await ask(q,question,{...base,previous_turn_used:true,answer:"NATURAL_FOLLOWUP",
+     followup:{...base.followup,turn_id:"00000000-0000-4000-8000-000000000002"}});
+   natural.push({command:q.calls.at(-1),visible:q.get("chat-transcript").textContent.includes("NATURAL_FOLLOWUP"),question});
+ }
+ const changed=await page();
+ changed.run('selectAttachment({...activeAttachment,id:"other",source_id:"selected:other",eligible:true})');
+ await ask(changed,"Rephrase that.",base);
  const late=[];
  for(const action of ['clearChat()','stopModel()','forgetAttachment(activeAttachment)','selectAttachment({...activeAttachment,id:"other",eligible:true})']){
   const q=await page(),hold=deferred();q.handlers['attachment-tutor-followup']=()=>hold.promise;q.get('chat-text').value='Explain again';const pending=q.run('sendChat({preventDefault(){}})');await flush();await q.run(action);hold.resolve({...base,previous_turn_used:true,answer:'LATE_FOLLOWUP'});await pending;late.push({text:q.get('chat-transcript').textContent,context:q.run('tutorContext')});
  }
  const rejected=await page();await ask(rejected,'Explain again',{status:'rejected',reason:'PRIVATE_UNKNOWN'});await ask(rejected,'Explain again',base);
- process.stdout.write(JSON.stringify({good,commands,bad,routes,late,rejected:rejected.get('chat-transcript').textContent,last:rejected.calls.at(-1).cmd}));
+ process.stdout.write(JSON.stringify({good,commands,bad,routes,natural,changed:changed.calls.at(-1),late,rejected:rejected.get('chat-transcript').textContent,last:rejected.calls.at(-1).cmd}));
 })().catch(e=>{process.stderr.write(e.stack);process.exitCode=1;});
 '''
 class FollowupDOMTests(unittest.TestCase):
@@ -122,5 +132,11 @@ class FollowupDOMTests(unittest.TestCase):
         self.assertIn('FOLLOWUP_VISIBLE',v['good']);self.assertIn('previous UNVERIFIED',v['good']);self.assertEqual(v['commands'],['model-status','attachment-tutor','attachment-tutor-followup'])
         for text in v['bad']:self.assertNotIn('INVALID_CONTEXT_PROSE',text)
         self.assertEqual(v['routes'],['attachment-answer']*4)
+        for case in v['natural']:
+            self.assertTrue(case['visible'])
+            self.assertEqual(case['command'], {'cmd':'attachment-tutor-followup','id':'file',
+                'turn_id':'00000000-0000-4000-8000-000000000001','question':case['question']})
+        self.assertEqual(v['changed']['cmd'],'attachment-answer')
+        self.assertEqual(v['changed']['id'],'other')
         for row in v['late']:self.assertNotIn('LATE_FOLLOWUP',row['text']);self.assertIsNone(row['context'])
         self.assertNotIn('PRIVATE_UNKNOWN',v['rejected']);self.assertEqual(v['last'],'attachment-answer')

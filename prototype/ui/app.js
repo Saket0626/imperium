@@ -11121,7 +11121,7 @@ async function sendChat(event) {
       const tutorNegated=/\b(?:do not|don't|dont|avoid|skip|without|no)\s+(?:(?:go|explain|use|a|any|need|to)\s+){0,3}(?:step[ -]by[ -]step|walk me through|tutor me)\b/i.test(text);
       const followup = selected.kind === "text" && !tutorNegated && savedTutorContext && savedTutorContext.id===selected.id &&
         savedTutorContext.source_id===selected.source_id && savedTutorContext.sha256===selected.sha256 &&
-        /^(?:explain (?:that |it )?again|why is that|i still (?:don't|do not|don’t) understand|can you explain that differently)[.!?]*$/i.test(text.trim());
+        /^(?:explain (?:that |it )?again|why is that|i still (?:don't|do not|don’t) understand|i(?:'m|’m| am) still confused|(?:(?:can|could) you )?explain (?:that|it) differently|rephrase (?:that|it))[.!?]*$/i.test(text.trim());
       const previous = followup ? savedTutorContext : null;
       const tutoring = selected.kind === "text" && (followup || tutorCue && !tutorNegated);
       tutorContext = null; // no automatic replay, including lost or refused replies
