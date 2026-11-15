@@ -5669,11 +5669,14 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             [self unavailable];return;
         }
     }
+    BOOL initialCanvasConnectionStatus = self.canvasGeneration == nil;
     BOOL canvasConnectionChanged = ![self.canvasGeneration isEqual:result[@"generation"]];
     self.canvasGeneration=result[@"generation"];
     if (canvasConnectionChanged) {
-        [self.chat evaluateJavaScript:@"window.dispatchEvent(new Event('imperium-canvas-connection-changed'))"
-                    completionHandler:nil];
+        NSString *notice = [NSString stringWithFormat:
+            @"window.dispatchEvent(new CustomEvent('imperium-canvas-connection-changed',{detail:{initial:%@}}))",
+            initialCanvasConnectionStatus ? @"true" : @"false"];
+        [self.chat evaluateJavaScript:notice completionHandler:nil];
     }
 #ifdef CANVAS_SIGNED_STORAGE
     if (canvasStorageOperation(op)) {

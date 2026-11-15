@@ -130,3 +130,58 @@ class CanvasSavedAssignmentsChatTests(unittest.TestCase):
         self.assertIn('Does not check your calendar', results['proposal']['rendered'])
         self.assertNotIn('Possible work from', results['proposal-drift']['rendered'])
         self.assertIn('Your planning review: 45 minutes', results['withdraw']['rendered'])
+
+    def test_canvas_generation_change_retires_saved_controls_and_late_list(self):
+        path = Path(__file__).resolve().parents[1] / "ui/app.js"
+        driver = _DRIVER.split("(async()=>{")[0].replace(
+            "window:{addEventListener(){},dispatchEvent(){}}",
+            "window:{events:new Map(),addEventListener(k,f){this.events.set(k,f);},dispatchEvent(e){this.events.get(e.type)?.(e);}}",
+        ) + r"""
+(async()=>{
+ const rows=[];
+ for(const mode of ["initial","visible","pending"]){
+   const native=[], ready=deferred(), late=deferred();
+   let reads=0;
+   const list=fresh=>({profile:"canvas-saved-assignments-v1",origin:fresh?"https://new.example.test":"https://prior.example.test",
+     items:[{ticket:(fresh?"c":"a").repeat(32),title:fresh?"Current assignment":"Prior assignment",course_id:"82",
+       assignment_id:"11",due_state:"value",due_at:"2030-12-03T14:30:00Z",planning_reviewed:false,planning_summary:null}],
+     next_ticket:(fresh?"d":"b").repeat(32)});
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(!q.canvas_action)return null;
+     reads++;
+     if(reads===1&&mode!=="visible"){ready.resolve();return late.promise;}
+     return list(reads>1);
+   }}}},"canvas");
+   const t=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const control=name=>walk(t).findLast(n=>n.textContent===name&&n.listeners.click);
+   const show=()=>{p.get("chat-text").value="Show saved Canvas assignments";return p.run("sendChat({preventDefault(){}})");};
+   const first=show();
+   if(mode!=="visible"){
+     await ready.promise;
+     p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:"+(mode==="initial")+"}})");
+     late.resolve(list(false));
+   }
+   await first;
+   const previous=control("Show older saved assignments");
+   if(mode==="visible"){
+     p.run("window.dispatchEvent({type:'imperium-canvas-connection-changed',detail:{initial:false}})");
+     await previous.listeners.click();
+   }
+   const seen=t.textContent.includes("Prior assignment");
+   const disabled=Boolean(previous?.disabled);
+   if(mode!=="initial")await show();
+   rows.push({mode,seen,disabled,reads,native,fresh:t.textContent.includes("Current assignment"),busy:p.run("chatBusy")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+})().catch(e=>{process.stderr.write(String(e.stack));process.exitCode=1;});
+"""
+        result = subprocess.run(["node", "-e", driver, str(path)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for row in json.loads(result.stdout):
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["seen"], row["mode"] != "pending")
+                self.assertEqual(row["disabled"], row["mode"] == "visible")
+                self.assertEqual(row["fresh"], row["mode"] != "initial")
+                self.assertEqual(row["native"], [{"canvas_action": "saved-assignments"}] * row["reads"])
+                self.assertFalse(row["busy"])

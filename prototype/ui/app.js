@@ -6739,6 +6739,7 @@ let activeCanvasLineInspector = null;
 let activeCanvasAssignmentPreview = null;
 let activeCanvasAssignmentSave = null;
 let activeSavedCanvasAssignments = null;
+let savedCanvasConnectionRevision = 0;
 let activeSavedCanvasProposal = null;
 let activeCanvasWorkFit = null;
 
@@ -7313,7 +7314,9 @@ async function showSavedCanvasAssignments(next = null) {
   if (chatBusy || startBusy || obligationBusy || attachmentBusy || asrBusy || microphone?.active) return;
   retireCanvasAssignmentPlanning();
   const chat = chatTicket, generation = accountSetupGeneration;
-  const sameView = () => chat === chatTicket && generation === accountSetupGeneration;
+  const connection = savedCanvasConnectionRevision;
+  const sameView = () => chat === chatTicket && generation === accountSetupGeneration &&
+    connection === savedCanvasConnectionRevision;
   chatBusy = true;
   updateCompanionControls();
   try {
@@ -13016,7 +13019,12 @@ function retireCanvasBriefingReminders() {
   return ++canvasBriefingReminderRevision;
 }
 
-window.addEventListener("imperium-canvas-connection-changed", retireCanvasBriefingReminders);
+window.addEventListener("imperium-canvas-connection-changed", event => {
+  retireCanvasBriefingReminders();
+  if (event?.detail?.initial === true) return;
+  savedCanvasConnectionRevision++;
+  retireCanvasAssignmentPlanning();
+});
 
 function appendCanvasBriefingReminders(item, reminders, revision) {
   if (revision !== canvasBriefingReminderRevision || !Array.isArray(reminders) || !reminders.length || reminders.length > 100 ||

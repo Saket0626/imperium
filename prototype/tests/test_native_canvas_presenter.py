@@ -58,6 +58,14 @@ class NativeCanvasPresenterTests(unittest.TestCase):
 @implementation LookupWindow
 - (NSWindow *)attachedSheet { return nil; }
 @end
+@interface CanvasNoticeProbe : NSObject
+@property NSMutableArray<NSString *> *notices;
+@end
+@implementation CanvasNoticeProbe
+- (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))completion {
+    if ([script containsString:@"imperium-canvas-connection-changed"]) [self.notices addObject:script];
+}
+@end
 int main(int argc,const char **argv){@autoreleasepool{
     NSData *raw=[NSFileHandle.fileHandleWithStandardInput readDataToEndOfFile];
     NSDictionary *v=[NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
@@ -91,6 +99,16 @@ int main(int argc,const char **argv){@autoreleasepool{
         BOOL current=[published[@"current"] boolValue];
         return [published isEqual:v[@"messagesCheck"][@"result"]] && !p.messagesProfessorCheckToken &&
             ((p.canvasDraftEvidence!=nil)==current) && ((p.canvasDiscoveryChoice!=nil)==current) ? 0 : 1;
+    }
+    if (v[@"connectionNotice"]) {
+        CanvasNoticeProbe *chat=[CanvasNoticeProbe new];
+        chat.notices=[NSMutableArray array];
+        p.chat=(WKWebView *)chat;
+        p.canvasGeneration=v[@"previousGeneration"]==NSNull.null ? nil : v[@"previousGeneration"];
+        p.canvasOperation=@"status";
+        p.canvasStatusOnly=YES;
+        [p receiveCanvas:v[@"connectionNotice"]];
+        return !p.failed && !p.sent && [chat.notices isEqual:v[@"notices"]] ? 0 : 1;
     }
     if (v[@"connectedStatus"]) {
         p.canvasOperation=@"status";
@@ -435,6 +453,22 @@ int main(int argc,const char **argv){@autoreleasepool{
             capture_output=True, timeout=3)
         self.assertEqual(result.stderr, b'')
         return result.returncode
+
+    def test_canvas_generation_notice_distinguishes_initial_status_from_a_transition(self):
+        status = dict(profile='canvas-public-auth-state-v1', origin=PUBLISHER['origin'],
+                      generation=2, phase='connected', connection_id='c'*32, user_id='8',
+                      authority='technical OAuth lifecycle only; no local processing grant',
+                      identity='provider token-response user ID; real-world person unverified',
+                      credential_retention='process memory only; no secure-erasure claim',
+                      requested_scopes=PUBLISHER['scopes'],
+                      scope_evidence='requested scopes only; provider-effective scope unverified',
+                      account_read=False, processing=False, learning=False, action_authority=False)
+        packet = dict(profile='owned-canvas-auth-response-v1', id=1, op='status',
+                      owner_generation=7, ok=True, reason=None, result=status)
+        template = "window.dispatchEvent(new CustomEvent('imperium-canvas-connection-changed',{detail:{initial:%s}}))"
+        for before, notices in ((None, [template % "true"]), (2, []), (1, [template % "false"])):
+            with self.subTest(before=before):
+                self.assertEqual(self.probe(connectionNotice=packet, previousGeneration=before, notices=notices), 0)
 
     def test_connected_canvas_chat_can_open_protected_storage_menu(self):
         status = dict(profile='canvas-public-auth-state-v1', origin=PUBLISHER['origin'],
