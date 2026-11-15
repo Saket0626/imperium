@@ -7397,6 +7397,64 @@ class RoutingBoundaryTests(unittest.TestCase):
         self.assertIn('I haven’t checked overnight news, markets, business records or completed work.', row['text'])
         self.assertIn('I haven’t checked overnight news, markets, business records or completed work.', row['refreshed'])
 
+    def test_local_briefing_return_is_independent_of_connector_status_only(self):
+        rows = self.run_script(r"""
+ const rows=[];
+ for(const mode of ["ordinary","calendar","gmail","off","short","late-short","setup","clear","blur-again"]){
+   const native=[],entered=deferred(),release=deferred(),gmail=mode==="gmail";
+   const hold=["late-short","setup","clear","blur-again"].includes(mode);
+   let clock=1700000000000, checks=0;
+   const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(q){
+     native.push(q);
+     const action=q.inbox_action||q.calendar_action;
+     if(action==="status"&&++checks===1&&hold){entered.resolve();await release.promise;}
+     return {profile:gmail?"inbox-connection-status-v1":"calendar-connection-status-v1",
+       phase:action==="status"?"connected":"exchanging",message:"Synthetic status"};
+   }}}},gmail?"gmail-inbox":"google-calendar");
+   await p.get("skip-account-setup").listeners.click();
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   const button=label=>walk(chat).find(n=>n._text===label&&n.listeners.click);
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   p.handlers["local-day-briefing"]=()=>({status:"answered",tool:"day.reviewed",authority:"read-only-tools",
+     reply:"Reviewed local briefing only",effects:[],data:{effects:[]}});
+   await say("Show my daily briefing");
+   await button("Refresh briefing when I return after 15 minutes").listeners.click();
+   if(!["ordinary","short"].includes(mode))await say(gmail?"Preview my Gmail inbox":"Read Google Calendar");
+   if(mode==="off")await button("Turn off briefing refresh on return").listeners.click();
+   const setClock=()=>p.run("Date.now=()=>"+clock);
+   setClock();p.run("window.dispatchEvent({type:'blur'})");
+   clock+=["short","late-short"].includes(mode)?899000:901000;
+   setClock();
+   const returned=p.run("window.onFocus()");
+   if(hold){
+     await entered.promise;
+     if(mode==="late-short"){clock+=2000;setClock();}
+     if(mode==="setup")await p.get("open-account-setup").listeners.click();
+     if(mode==="clear")await p.run("clearChat()");
+     if(mode==="blur-again")p.run("window.dispatchEvent({type:'blur'})");
+     release.resolve();
+   }
+   await returned;
+   await flush();
+   if(!["setup","clear","blur-again"].includes(mode))await p.run("window.onFocus()");
+   await flush();
+   rows.push({mode,native,reads:p.calls.filter(q=>q.cmd==="local-day-briefing").length,
+     published:chat.textContent.includes("Updated daily briefing")});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                mode = row["mode"]
+                updated = mode in ("ordinary", "calendar", "gmail")
+                self.assertEqual(row["reads"], 2 if updated else 1)
+                self.assertEqual(row["published"], updated)
+                field = "inbox_action" if mode == "gmail" else "calendar_action"
+                expected = [] if mode in ("ordinary", "short") else [
+                    {field: "read"}, {field: "status"},
+                ]
+                self.assertEqual([q for q in row["native"] if q != {"cancel": True}], expected)
+
     def test_manual_briefing_discards_response_after_account_setup_changes(self):
         row = self.run_script(r"""
  const p=await boot();

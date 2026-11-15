@@ -3699,19 +3699,18 @@ function retireClosedGoogleReaderReturns() {
 }
 
 window.addEventListener("focus", async () => {
-  const checkedWorkspace = await refreshWorkspaceOnFocus?.();
+  const refreshBriefing = captureLocalBriefingReturn();
+  await refreshWorkspaceOnFocus?.();
   await refreshDiscordOnFocus?.();
   retireClosedGoogleReaderReturns();
-  let checkedReader = checkedWorkspace === true;
   for (const [reader, pending] of [...pendingGoogleReaderReturns]) {
     if (chatBusy) break;
     if (pendingGoogleReaderReturns.get(reader) === pending && !pending.manualOnly &&
         pending.ticket === chatTicket && pending.isOpen()) {
-      checkedReader = true;
       await pending.refresh("status", pending.status);
     }
   }
-  refreshBriefingOnFocus(checkedReader);
+  refreshBriefing?.();
 });
 
 let googleCalendarRevision = 0;
@@ -13442,14 +13441,17 @@ window.addEventListener("blur", () => {
   const settings = briefingRefresh;
   if (settings?.refreshOnReturn && settings.awaySince === null) settings.awaySince = Date.now();
 });
-function refreshBriefingOnFocus(checkedReader) {
+function captureLocalBriefingReturn() {
   const settings = briefingRefresh;
   if (!settings?.refreshOnReturn || settings.awaySince === null) return;
   const awayFor = Date.now() - settings.awaySince;
   settings.awaySince = null;
-  if (checkedReader || awayFor < 15 * 60 * 1000) return;
-  const revision = settings.returnRevision;
-  refreshLocalBriefing(settings, () => settings.refreshOnReturn && settings.returnRevision === revision,
+  if (!accountSetup.hidden || awayFor < 15 * 60 * 1000) return;
+  const ticket = chatTicket, generation = accountSetupGeneration, revision = settings.returnRevision;
+  const current = () => ticket === chatTicket && generation === accountSetupGeneration &&
+    accountSetup.hidden && settings.awaySince === null && settings.refreshOnReturn &&
+    settings.returnRevision === revision;
+  return () => refreshLocalBriefing(settings, current,
     "After you returned to VANCE", "The local briefing could not be refreshed.");
 }
 
