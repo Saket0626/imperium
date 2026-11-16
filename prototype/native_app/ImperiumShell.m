@@ -2990,10 +2990,13 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
 }
 - (void)previewLocalGmailFollowup:(NSDictionary *)draft identifier:(NSNumber *)identifier
                            reply:(void (^)(id, NSString *))replyHandler {
+    NSCharacterSet *lineSeparators = [NSCharacterSet characterSetWithCharactersInString:@"\u2028\u2029"];
     if (!canvasGeneration(identifier) || identifier.longLongValue < 1 ||
         !keys(draft,@[@"to",@"subject",@"body"]) ||
         !canvasPattern(draft[@"to"],@"\\A(?=[^@]{1,64}@)[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+\\z",254) ||
         !canvasDraftText(draft[@"subject"],120,NO) || !canvasDraftText(draft[@"body"],512,YES) ||
+        [draft[@"subject"] rangeOfCharacterFromSet:lineSeparators].location != NSNotFound ||
+        [draft[@"body"] rangeOfCharacterFromSet:lineSeparators].location != NSNotFound ||
         !self.runtimeURL || !self.window || self.window.attachedSheet || self.quitting || self.failed ||
         self.canvasRequest || self.canvasSession || self.canvasConnectReply || self.canvasPageReply || self.pageReply) {
         replyHandler(nil,@"Local draft preview unavailable.");return;
