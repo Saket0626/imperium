@@ -36,7 +36,7 @@ def _lead_command(args, config, store):
         return {"workflow_id": workflow.workflow_id, "configuration": "saved", "external_action": False}
     connector = None
     if args.command in {"lead-discover", "lead-availability", "lead-meeting"}:
-        connector = build(config).connector
+        connector = build(config, with_reasoning=False).connector
     workflow = LeadWorkflow.load(store, args.account, args.workflow, connector)
     if args.command == "lead-list":
         return [workflow.sync(lead["id"]) for lead in workflow.records()]
@@ -233,7 +233,7 @@ def main(argv=None):
                 store.set_preferences(args.account, update)
             print(json.dumps(store.account(args.account)["preferences"], indent=2))
         elif args.command == "grant":
-            capabilities = VOICE_PERMISSIONS | set(build(config).capabilities)
+            capabilities = VOICE_PERMISSIONS | set(build(config, with_reasoning=False).capabilities)
             if args.capability not in capabilities or not 0 < args.hours <= 8760:
                 raise ValueError("invalid-grant")
             store.grant(
@@ -246,7 +246,7 @@ def main(argv=None):
         elif args.command == "reconcile":
             from .contracts import Evidence, ProviderError
 
-            pilot = build(config)
+            pilot = build(config, with_reasoning=False)
             task = store.task(args.task)
             account = store.account(args.account)
             if task["account_id"] != args.account or task["state"] != "uncertain" or task["kind"] != "action":
@@ -303,7 +303,7 @@ def main(argv=None):
         elif args.command.startswith("voice-"):
             from .voice_service import build_voice_services
 
-            voices = build_voice_services(build(config), config)
+            voices = build_voice_services(build(config, with_reasoning=False), config)
             try:
                 if args.command == "voice-pin":
                     print("One-use voice PIN (keep private; no call has been placed):")

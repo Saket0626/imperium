@@ -13,6 +13,8 @@ Build one continuously available assistant for Aarav across personal life, busin
 
 ## Current checkpoint — 2026-11-16: free resources only
 
+- SMS resource review found a credible new candidate: Bandwidth Build now documents owner-only SMS, an included US number and a no-card trial. The signup page is open in Chrome; owner authentication/terms and actual account eligibility remain pending. General documentation supports authenticated callbacks, but the Build account's controls, number and Messaging Application must be checked before implementation or public exposure. No account, credential or number is yet verified. Cloudflare Quick Tunnels are a free temporary ingress candidate, not launched. See [resource decision and concrete acceptance sequence](docs/sms-resource-decision.md).
+- Review caught and fixed an actual management regression: `grant`, reconciliation and lead/voice management eagerly constructed the model client and required its private supervisor key. They now explicitly build without inference and with zero model allowance; normal runtime startup still requires the key. Three new regressions cover persisted constrained grants, required Google credentials and unchanged inference authentication. Affected management/voice and model-supervision coordination tests pass: 47 in total. No live provider actions were repeated.
 - Current Sol batch integrates the existing pinned local model into Windows background supervision. The owner configuration now launches model/web/worker together; full readiness requires authenticated model health with the expected alias, matching web instance and a current worker heartbeat. Model requests use a child-only per-run key; native inference receives no Google/Twilio credentials. Hashes are checked before launch, resource limits are explicit, and wrapper death kills its native descendant through a Windows job. Normal stop drains web/worker before cancelling inference. Provider configuration and live verification remain separately labeled.
 - An actual temporary empty-account stack passed seven checks: full-stack readiness, unauthenticated model rejection, real arithmetic inference (`84`), ownership verification, model-wrapper crash/recovery without restarting web/worker, clean complete stop, and supervisor exit 0. No provider effects occurred. The owner's actual Scheduled Task then reached ready with all three roles. Detailed sanitized results remain ignored in `.vance/model-stack-evidence.json`. This adds operational evidence without repeating Gmail/Calendar writes or claiming real SMS acceptance.
 - Final default regression run: **187 tests passed, two opt-in scheduler tests skipped** (189 collected). The two opt-in actual scheduler tests also passed separately after integration. Seven new model tests cover strict configuration/hashes, sanitized environments, actual Windows descendant cleanup and supervisor key/readiness behavior, including shutdown order. Existing readiness assertions were updated to recognize explicitly unmanaged model status. Ruff, formatting, compilation, dependency checks and the wheel build pass. Mypy remains host-policy blocked; no bypass attempted.
@@ -32,17 +34,15 @@ Build one continuously available assistant for Aarav across personal life, busin
 
 ### Model-batch handoff
 
-The Astra integration batch and following Sol local-model runtime batch are
-complete. Pause after the verified commit as requested. The SMS-first pilot
-still needs a genuine dedicated number, approved ingress and phone acceptance.
-Do not repeat completed Google setup or sends. Keep spending at $0.
-
-The next substantial step is to resolve the transport/deployment constraints
-against available free resources and prepare the concrete phone acceptance run.
-Use **Astra High** for that decision-heavy batch if switching; it may require
-owner/provider resources that are not available yet. More implementation should
-follow an identified gap rather than add unrelated features to avoid the SMS
-blocker. Record provider evidence and any exact external requirement.
+The local-model supervision batch is complete. The following resource/acceptance
+review identified Bandwidth Build and repaired management's model-key dependency.
+Finish the pending owner signup, then inspect actual free messaging eligibility,
+number/application linkage and callback credentials. Keep the current model for
+that remaining decision. Once verified, a substantial Sol High implementation
+batch can add the provider boundary, durable message segmentation/pacing, protected
+credentials and authenticated ingress together. Avoid tiny switches and do not
+claim a working phone route from documentation. No repeated Google consent or
+diagnostic sends; spending remains $0.
 
 ### Alternative free SMS resource check
 
@@ -90,7 +90,14 @@ Committed and pushed to confirmed `origin/main`: `07fae07768c398403611707bbd2344
 
 ## Next executable action
 
-When the owner is ready to resume browser sign-in, start a fresh local authorization flow and complete Google account consent. The previous attempt is terminal, so its URL is expired. Verify the expected identity and granted scopes, then run owner-only Gmail read/reply and Calendar availability/create-or-update acceptance with private provider evidence. The local key/client and console prerequisites are ready; do not repeat those setup steps. A consent listener times out after 180 seconds: check its actual process/result before starting another session. The generic connector can be tested independently of phone provisioning; the full service still requires a genuine dedicated-number account mapping. Billing must remain unlinked. No public HTTPS ingress is selected or configured. The current Twilio trial cannot meet the dedicated conversational SMS criterion within the approved $0 budget, and no alternative qualifying free resource has been established. The full pilot remains incomplete.
+Complete the open Bandwidth Build signup with owner phone/email verification,
+then verify actual no-card trial access, dedicated number, messaging application
+and callback credential support. No payment, recharge or paid upgrade. General
+provider docs establish a candidate, not this owner's eligibility. Inspect before
+building the replacement adapter. If eligible, implement the complete provider
+boundary and obtain the required explicit ingress authorization before a bounded
+real-phone run. Reuse local account ID `aarav` for the already-verified Google
+connection; renewed consent is unnecessary. The full pilot remains incomplete.
 
 ## Portable adapters checkpoint
 

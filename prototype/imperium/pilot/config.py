@@ -107,12 +107,17 @@ class Adapters:
         return adapter
 
 
-def build(config):
+def build(config, *, with_reasoning=True):
+    """Build runtime services or an explicit management-only instance.
+
+    Local management does not need the supervisor's private inference key.
+    Runtime callers keep the default and must supply every configured secret.
+    """
     state = Path(config["state_directory"])
     store = Store(state / "pilot.sqlite3")
     reasoning = config.get("reasoning", {})
     reasoner = UnconfiguredReasoner()
-    if reasoning.get("endpoint") and reasoning.get("model"):
+    if with_reasoning and reasoning.get("endpoint") and reasoning.get("model"):
         reasoner = ChatReasoner(
             reasoning["endpoint"],
             reasoning["model"],
@@ -136,7 +141,7 @@ def build(config):
         sms_adapter=Adapters(store, config),
         connector=connector,
         capabilities=capabilities,
-        daily_model_calls=int(reasoning.get("daily_call_limit", 0)),
+        daily_model_calls=int(reasoning.get("daily_call_limit", 0)) if with_reasoning else 0,
     )
 
 

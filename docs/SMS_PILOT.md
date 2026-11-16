@@ -35,7 +35,7 @@ In a second terminal, run the worker independently:
 .\.venv\Scripts\python -m imperium.pilot.cli --config pilot.example.json worker
 ```
 
-`GET http://127.0.0.1:8787/health` checks the webhook process and reports the worker's last recorded heartbeat. A recent heartbeat is not proof that a worker is still alive, provider connections work, or live acceptance passed. `worker --once` performs one queue pass. Both startup paths and the actual loopback HTTP health response were exercised on Windows. No public listener/tunnel or persistent service was installed.
+`GET http://127.0.0.1:8787/health` checks the webhook process and reports the worker's last recorded heartbeat. A recent heartbeat is not proof that a worker is still alive, provider connections work, or live acceptance passed. `worker --once` performs one queue pass. Both startup paths and the actual loopback HTTP health response were exercised on Windows. The owner now uses the supervised runtime described below; no public tunnel is installed.
 
 For actual local reasoning, use the verified asset launch in [local-model evidence](local-model-evidence.md). Real model probes demonstrated persisted conversation and the action/approval path with synthetic transports. The measured CPU responses took approximately 5–32 seconds in the final integrated sample; this is not a real-time expressive voice result.
 
@@ -106,7 +106,7 @@ SQLite WAL/FULL transactions retain events, conversations, approvals, outbox and
 
 `reconcile aarav TASK_ID` performs **read-only** Google reconciliation for an uncertain action. It refuses an absent operation journal and never starts a new send or booking. An uncertain SMS with no provider SID waits for its signed operation callback or manual provider investigation; it is never blindly retried. Accepted SMS and delivered SMS remain different observations. A provider callback that arrives before the send response cannot be overwritten by that late response.
 
-On Windows, `ops/vance-background.ps1 -Action start` runs the loopback web server and worker through a current-user Scheduled Task and the protected-key launcher. `status`, `stop` and `remove` inspect, drain or remove that registration. Actual process/job tests verify editor-process independence, crash recovery and clean shutdown. This requires the user to remain signed in and the PC awake; the local model is separate. See [Windows operation and recovery](windows-runtime.md).
+On Windows, `ops/vance-background.ps1 -Action start` runs the loopback web server, worker and explicitly configured local model through a current-user Scheduled Task and the protected-key launcher. `status`, `stop` and `remove` inspect, drain or remove that registration. Actual process/job tests verify editor-process independence, crash recovery and clean shutdown. This requires the user to remain signed in and the PC awake. Management commands omit inference construction, so permissions and reconciliation do not require the private per-run model key; provider credential requirements remain enforced. See [Windows operation and recovery](windows-runtime.md).
 
 The `ops/vance-web.service` and `ops/vance-worker.service` templates target a future approved Linux host under `/opt/vance`, with state under `/var/lib/vance` and secret environment under `/etc/vance`. Configure TLS reverse proxy to loopback port 8787, restricted filesystem ownership/backups and both supervised services. Their 90-second stop allowance covers the bounded drain. Templates are prepared, not installed/deployed or reboot-tested. Keep Google encryption keys separate from encrypted backups; protect plaintext conversation/task state with OS access controls and disk encryption.
 
@@ -125,6 +125,11 @@ The native Mac launcher still has its original asset/security requirements. Do n
 Windows Application Control blocked the installed Mypy extension. Type checking is unverified; no policy bypass was attempted. Historical Mac/Unix tests remain separate baseline limitations. The pure-Python wheel builds successfully. All synthetic transports are explicitly test-only; no test result substitutes for real phone/provider acceptance.
 
 ## Acceptance and blockers
+
+The latest free-resource review identified Bandwidth Build as a candidate pending
+owner signup and actual account verification. It needs a different provider
+adapter, protected callbacks and durable trial-sized messages; none is claimed
+implemented. See [SMS resource decision](sms-resource-decision.md).
 
 See [project state](../PROJECT_STATE.md) for current evidence. Twilio sign-in succeeded on November 16, but the observed free trial cannot supply the required dedicated conversational SMS route. Actual spending requires separate approval; the approved budget remains $0. Vance Pilot's separate Google Cloud project has no billing account; both APIs, the owner tester, scope definitions and private Desktop client are configured. Owner OAuth consent and provider workflow evidence are tracked in the current project checkpoint. Dedicated SMS credentials/number and approved HTTPS ingress remain missing. The existing local model is hash-verified and tested. Runtime configuration and the confirmed owner phone stay outside Git. America/Chicago is recorded from available context; it is not a global default or a separate timezone confirmation.
 
