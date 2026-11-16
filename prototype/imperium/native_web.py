@@ -925,6 +925,8 @@ WORKSPACE_THREAD_OPERATIONS = frozenset((WORKSPACE_THREAD_SAMPLE, WORKSPACE_THRE
 INBOX_FOLLOWUP_SOURCE = 'inbox-followup-source-check'
 WORKSPACE_FOLLOWUP_SOURCE = 'workspace-' + INBOX_FOLLOWUP_SOURCE
 GMAIL_FOLLOWUP_SOURCE_CHECKS = frozenset((INBOX_FOLLOWUP_SOURCE, WORKSPACE_FOLLOWUP_SOURCE))
+GMAIL_FOLLOWUP_DRAFT_REVIEW = 'gmail-followup-draft-review'
+GMAIL_FOLLOWUP_OPERATIONS = GMAIL_FOLLOWUP_SOURCE_CHECKS | {GMAIL_FOLLOWUP_DRAFT_REVIEW}
 INBOX_READ_OPERATIONS = frozenset(('inbox-read-headers', 'inbox-list-labels', 'inbox-read-label', INBOX_THREAD_READ))
 INBOX_LABEL_OPERATIONS = frozenset(('inbox-list-labels', 'inbox-read-label', 'inbox-cancel-label'))
 INBOX_OPERATIONS = INBOX_CONNECTION_OPERATIONS | INBOX_READ_OPERATIONS | INBOX_LABEL_OPERATIONS
@@ -1018,6 +1020,30 @@ def _gmail_review_fields(value, *, reviewed):
         raise ValueError()
     _review_text(value['subject'], 120)
     _review_text(value['body'], 512, multiline=True)
+
+
+_FOLLOWUP_SOURCE_FIELDS = frozenset(('generation', 'thread_review', 'message_id', 'source_receipt'))
+
+
+def _followup_source_fields(value):
+    from .gmail_inbox import MESSAGE_ID
+
+    if (type(value) is not dict or set(value) != _FOLLOWUP_SOURCE_FIELDS
+            or type(value['generation']) is not int or not 0 <= value['generation'] < 2**63
+            or any(type(value[key]) is not str or not re.fullmatch('[a-f0-9]{32}', value[key])
+                   for key in ('thread_review', 'source_receipt'))
+            or type(value['message_id']) is not str or not MESSAGE_ID.fullmatch(value['message_id'])):
+        raise ValueError()
+
+
+def _followup_sender_fields(value):
+    from .source_contacts import _address
+
+    if (type(value) is not dict or set(value) != {'provider', 'generation', 'email'}
+            or value['provider'] not in ('standalone', 'workspace')
+            or type(value['generation']) is not int or not 0 <= value['generation'] < 2**63
+            or type(value['email']) is not str or not _address(value['email'])):
+        raise ValueError()
 
 
 def _professor_origin_fields(value, fields):
@@ -1551,15 +1577,15 @@ def _control_request(value, epoch, *, calendar_available=True):
     elif op in _ASSIGNMENT_LOCAL_OPERATIONS:
         _assignment_local_fields(value, op, fields)
     elif op in GMAIL_FOLLOWUP_SOURCE_CHECKS:
-        from .gmail_inbox import MESSAGE_ID
-
-        receipt_fields = ('thread_review', 'source_receipt')
-        fields.update(('generation', 'message_id', *receipt_fields))
-        if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
-                or any(type(value.get(key)) is not str or not re.fullmatch('[a-f0-9]{32}', value[key])
-                       for key in receipt_fields)
-                or type(value.get('message_id')) is not str or not MESSAGE_ID.fullmatch(value['message_id'])):
+        fields.update(_FOLLOWUP_SOURCE_FIELDS)
+        _followup_source_fields({key: value.get(key) for key in _FOLLOWUP_SOURCE_FIELDS})
+    elif op == GMAIL_FOLLOWUP_DRAFT_REVIEW:
+        fields.update(('reader', 'source', 'sender', 'draft'))
+        if value.get('reader') not in ('standalone', 'workspace'):
             raise ValueError()
+        _followup_source_fields(value.get('source'))
+        _followup_sender_fields(value.get('sender'))
+        _gmail_review_fields(value.get('draft'), reviewed=False)
     elif op in ('gmail-begin', 'gmail-disconnect', 'gmail-cancel-sign-in', 'calendar-begin', 'calendar-disconnect',
               'calendar-cancel-sign-in', 'calendar-read-primary', 'inbox-begin', 'inbox-disconnect',
               'inbox-cancel-sign-in', 'inbox-read-headers', INBOX_THREAD_READ) or op in WORKSPACE_THREAD_OPERATIONS:
@@ -2000,6 +2026,12 @@ def _lead_review(value):
 
 def _control_result(value, op, client):
     if type(value) is not dict: raise ValueError()
+    if op == GMAIL_FOLLOWUP_DRAFT_REVIEW:
+        if set(value) != {'profile', 'sender', 'draft'} or value['profile'] != 'gmail-followup-draft-review-v1':
+            raise ValueError()
+        _followup_sender_fields(value['sender'])
+        _gmail_review_fields(value['draft'], reviewed=False)
+        return value
     if op in GMAIL_FOLLOWUP_SOURCE_CHECKS:
         if set(value) != {'current'} or type(value['current']) is not bool:
             raise ValueError()
@@ -3492,6 +3524,20 @@ class CanvasAuthControlService:
         return {"status": "texting-refused"}
 
 
+    def _gmail_followup_draft_review(self, request):
+        reader = self._workspace if request['reader'] == 'workspace' else self._inbox
+        binding = request['sender']
+        sender = self._workspace if binding['provider'] == 'workspace' else self._gmail
+        if reader is None or sender is None:
+            raise ValueError()
+        status = sender.send_status()
+        if (status['phase'] != 'connected'
+                or status['email'] != binding['email'] or status['generation'] != binding['generation']
+                or not reader.followup_source_current(**request['source'])
+                or sender.send_status() != status):
+            raise ValueError()
+        return dict(profile='gmail-followup-draft-review-v1', sender=binding, draft=request['draft'])
+
     def _gmail_review_operation(self, request):
         service = self._gmail_review
         if service is None or self._stop.is_set() or self._auth_quiesced:
@@ -4180,7 +4226,7 @@ class CanvasAuthControlService:
                         self._retire_assignment()
                         self._assignment_continuation = None
                     busy = self._worker is not None and self._worker.is_alive()
-                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS | GMAIL_FOLLOWUP_SOURCE_CHECKS | WORKSPACE_CALENDAR_CHANGES | WORKSPACE_CALENDAR_AVAILABILITY | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
+                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS | GMAIL_FOLLOWUP_OPERATIONS | WORKSPACE_CALENDAR_CHANGES | WORKSPACE_CALENDAR_AVAILABILITY | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
                     self._reply(request, reason='operation-refused')
                     continue
                 transport = self._auth.cleanup_status()['transport'] if self._auth is not None else None
@@ -4346,6 +4392,17 @@ class CanvasAuthControlService:
                             result = self._inbox_cancel_label(request)
                     except Exception: self._reply(request, reason='operation-refused')
                     else: self._reply(request, result)
+                    continue
+                if op == GMAIL_FOLLOWUP_DRAFT_REVIEW:
+                    with self._close_lock:
+                        try:
+                            if busy or self._stop.is_set() or self._auth_quiesced:
+                                raise ValueError()
+                            result = self._gmail_followup_draft_review(request)
+                        except ValueError:
+                            self._reply(request, reason='operation-refused')
+                        else:
+                            self._reply(request, result)
                     continue
                 if op in GMAIL_FOLLOWUP_SOURCE_CHECKS:
                     workspace = op == WORKSPACE_FOLLOWUP_SOURCE
@@ -4761,6 +4818,11 @@ class CanvasAuthControlClient:
                             else:
                                 self._gmail_generation = result['generation']
                                 pending['result'] = result
+                        elif pending['op'] == GMAIL_FOLLOWUP_DRAFT_REVIEW:
+                            if any(result[key] != pending[key] for key in ('sender', 'draft')):
+                                pending['fault'] = 'auth-control-stale-result'
+                            else:
+                                pending['result'] = result
                         elif pending['op'] == 'gmail-review':
                             if (result != {'status': 'workspace-send-unavailable'}
                                     and any(result[key] != value for key, value in pending['draft'].items())):
@@ -4903,8 +4965,10 @@ class CanvasAuthControlClient:
                     if op in CANVAS_PROTECTED_OPERATIONS:
                         pending.update(generation=fields['generation'] + (op == 'resume-refresh'),
                                        user_id=fields['user_id'], connection_id=fields.get('connection_id'))
-                    if op in ('gmail-review', 'sms-review'):
+                    if op in ('gmail-review', 'sms-review', GMAIL_FOLLOWUP_DRAFT_REVIEW):
                         pending['draft'] = dict(fields['draft'])
+                    if op == GMAIL_FOLLOWUP_DRAFT_REVIEW:
+                        pending['sender'] = dict(fields['sender'])
                     if op in _ASSIGNMENT_LOCAL_OPERATIONS:
                         expected = {key:fields[key] for key in ('generation','connection_id','user_id')}
                         if op == 'assignment-local-list':

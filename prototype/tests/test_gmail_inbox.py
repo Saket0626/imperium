@@ -525,6 +525,72 @@ class InboxControlTests(unittest.TestCase):
             self.assertEqual(client.request(operation, **invalid), {'current': False})
         self.assertEqual(self.calls, calls)
 
+    def test_exact_followup_draft_review_requires_separately_selected_sender(self):
+        from imperium.gmail_authorization import GmailAuthorization, GoogleWorkspaceAuthorization
+
+        workspace = GoogleWorkspaceAuthorization('workspace-review.apps.googleusercontent.com',
+                                                  purposes=('gmail-inbox',), connect=self.connect)
+        sender_id = 'gmail-review.apps.googleusercontent.com'
+        standalone = GmailAuthorization(sender_id, connect=self.connect)
+        left, right = socket.socketpair()
+        owner = CanvasAuthControlService(left, 'b' * 32, None, workspace_authorization=workspace,
+                                         gmail_client_id=sender_id, _gmail_factory=lambda _: standalone)
+        client = CanvasAuthControlClient(right, 'b' * 32, None, gmail_only=True)
+        self.addCleanup(owner.close)
+        self.addCleanup(client.close)
+
+        def connect(prefix, authorization, generation):
+            self.google.token['scope'] = ' '.join(authorization._scopes)
+            begin = client.request(prefix + '-begin', generation=generation, human_confirmed=True)
+            query = parse_qs(urlsplit(begin['authorization_url']).query)
+            authorization.complete(query['redirect_uri'][0] + '?' +
+                                   urlencode(dict(state=query['state'][0], code='synthetic')),
+                                   generation=begin['generation'])
+            return authorization.status()
+
+        reader = connect('workspace', workspace, 0)
+        sender = connect('gmail', standalone, 0)
+        self.assertEqual(reader['email'], sender['email'])
+        self.thread_shape = 'sent-anchor'
+        sample = dict(generation=reader['generation'], thread_review='a' * 32, human_confirmed=True)
+        client.request('workspace-inbox-thread-sample', **sample, thread_folder='sent')
+        read = client.request('workspace-inbox-read-thread-headers', **sample, message_id='header-fixture')
+        source = dict(generation=reader['generation'], thread_review='a' * 32,
+                      message_id='header-fixture', source_receipt=read['followup_source_receipt'])
+        binding = dict(provider='standalone', generation=sender['generation'], email=sender['email'])
+        draft = dict(recipient='person@example.test', subject='  Follow-up  ', body='Hi there.\nThanks.  ')
+        fields = dict(reader='workspace', source=source, sender=binding, draft=draft)
+        op = 'gmail-followup-draft-review'
+        calls = list(self.calls), list(self.google.calls)
+        review = client.request(op, **fields)
+        self.assertEqual(review, dict(profile='gmail-followup-draft-review-v1', sender=binding, draft=draft))
+        for changed in (
+            dict(reader='standalone'),
+            dict(source=dict(source, source_receipt='0' * 32)),
+            dict(sender=dict(binding, provider='workspace')),
+            dict(sender=dict(binding, generation=0)),
+            dict(sender=dict(binding, email='other@example.test')),
+            dict(human_confirmed=True),
+        ):
+            with self.subTest(changed=changed), self.assertRaises(CanvasControlFault):
+                client.request(op, **dict(fields, **changed))
+        with self.assertRaises(CanvasControlFault):
+            client.request('gmail-send', review=review, human_confirmed=True)
+        self.assertEqual((self.calls, self.google.calls), calls)
+
+        disconnected = client.request('gmail-disconnect', generation=sender['generation'], human_confirmed=True)
+        replacement = connect('gmail', standalone, disconnected['generation'])
+        self.assertEqual(replacement['email'], sender['email'])
+        calls = list(self.calls), list(self.google.calls)
+        with self.assertRaises(CanvasControlFault):
+            client.request(op, **fields)
+        fields['sender'] = dict(binding, generation=replacement['generation'])
+        self.assertEqual(client.request(op, **fields)['draft'], draft)
+        workspace.retire_thread_choices()
+        with self.assertRaises(CanvasControlFault):
+            client.request(op, **fields)
+        self.assertEqual((self.calls, self.google.calls), calls)
+
     def test_workspace_thread_review_cannot_borrow_gmail_send_permission(self):
         from imperium.gmail_authorization import GoogleWorkspaceAuthorization, SCOPES, SEND_SCOPE
 
