@@ -286,8 +286,14 @@ class InboxControlTests(unittest.TestCase):
         self.channel.request('inbox-read-headers', **sample, thread_folder='sent')
         receipt = review_sent()
         check(True)
-        self.channel.request('inbox-disconnect', generation=generation, human_confirmed=True)
+        disconnected = self.channel.request('inbox-disconnect', generation=generation, human_confirmed=True)
         check(False)
+        self.google.identity.update(email='replacement@example.test', sub='replacement-subject')
+        begin = self.channel.request('inbox-begin', generation=disconnected['generation'], human_confirmed=True)
+        query = parse_qs(urlsplit(begin['authorization_url']).query)
+        self.auth.complete(query['redirect_uri'][0] + '?' + urlencode(dict(state=query['state'][0], code='synthetic')),
+                           generation=begin['generation'])
+        check(False, generation=begin['generation'])
 
     def test_identical_thread_anchors_require_a_distinguishable_header(self):
         generation = self.authorize()
@@ -475,16 +481,22 @@ class InboxControlTests(unittest.TestCase):
         auth = GoogleWorkspaceAuthorization('workspace-test.apps.googleusercontent.com',
                                             purposes=('gmail-inbox',), connect=self.connect)
         self.google.token['scope'] = ' '.join(auth._scopes)
+        inbox_id = 'inbox-followup-test.apps.googleusercontent.com'
+        inbox = GmailInboxMetadataAuthorization(inbox_id, connect=self.connect)
         left, right = socket.socketpair()
-        service = CanvasAuthControlService(left, 'b' * 32, None, workspace_authorization=auth)
-        client = CanvasAuthControlClient(right, 'b' * 32, None, gmail_only=True)
+        service = CanvasAuthControlService(left, 'b' * 32, None, workspace_authorization=auth,
+                                           inbox_client_id=inbox_id, _inbox_factory=lambda _: inbox)
+        client = CanvasAuthControlClient(right, 'b' * 32, None, gmail_only=True, inbox_client_id=inbox_id)
         self.addCleanup(service.close)
         self.addCleanup(client.close)
-        begin = client.request('workspace-begin', generation=0, human_confirmed=True)
-        query = parse_qs(urlsplit(begin['authorization_url']).query)
-        auth.complete(query['redirect_uri'][0] + '?' + urlencode(dict(state=query['state'][0], code='synthetic')),
-                      generation=begin['generation'])
+        for prefix, authorization in (('workspace', auth), ('inbox', inbox)):
+            begin = client.request(prefix + '-begin', generation=0, human_confirmed=True)
+            query = parse_qs(urlsplit(begin['authorization_url']).query)
+            authorization.complete(query['redirect_uri'][0] + '?' + urlencode(dict(state=query['state'][0], code='synthetic')),
+                                   generation=begin['generation'])
         self.assertEqual(client.request('workspace-status')['granted_purposes'], ['gmail-inbox'])
+        self.assertEqual(auth.status()['email'], inbox.status()['email'])
+        self.assertEqual(auth.status()['generation'], inbox.status()['generation'])
         self.thread_shape = 'sent-anchor'
         fields = dict(generation=begin['generation'], thread_review='e' * 32)
         source = dict(fields, message_id='header-fixture')
@@ -500,10 +512,17 @@ class InboxControlTests(unittest.TestCase):
                 self.thread_release.set()
             result = read.result(timeout=3)
             self.assertEqual(result['selected_message_id'], 'header-fixture')
-        check = dict(source, source_receipt=result['followup_source_receipt'])
+        workspace_check = dict(source, source_receipt=result['followup_source_receipt'])
+        self.thread_release = None
+        client.request('inbox-read-headers', **fields, thread_folder='sent', human_confirmed=True)
+        result = client.request('inbox-read-thread-headers', **source, human_confirmed=True)
+        inbox_check = dict(source, source_receipt=result['followup_source_receipt'])
         calls = list(self.calls)
-        self.assertEqual(client.request('workspace-inbox-followup-source-check', **check), {'current': True})
-        self.assertEqual(client.request('inbox-followup-source-check', **check), {'current': False})
+        for prefix, valid, invalid in (('workspace-inbox', workspace_check, inbox_check),
+                                       ('inbox', inbox_check, workspace_check)):
+            operation = prefix + '-followup-source-check'
+            self.assertEqual(client.request(operation, **valid), {'current': True})
+            self.assertEqual(client.request(operation, **invalid), {'current': False})
         self.assertEqual(self.calls, calls)
 
     def test_workspace_thread_review_cannot_borrow_gmail_send_permission(self):

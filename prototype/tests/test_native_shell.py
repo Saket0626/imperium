@@ -26,7 +26,7 @@ class NativeShellTests(unittest.TestCase):
         cls.record=build(cls.app,cls.release,cls.digest,cls.state,build_tests.pins())
         cls.resources=cls.app/'Contents/Resources'
         cls.driver=cls.root/'validator'
-        source=cls.root/'validator.m';source.write_text('#define main imperium_app_main\n#include '+json.dumps(str(ROOT/'native_app/ImperiumShell.m'))+'\n#undef main\n@interface FakeView:NSObject @property id navigationDelegate; @property id UIDelegate; @property BOOL stopped,removed,hidden; @end\n@implementation FakeView -(void)stopLoading{self.stopped=YES;} -(void)removeFromSuperview{self.removed=YES;} @end\nint main(int argc,const char **argv){@autoreleasepool{NSData *raw=[NSFileHandle.fileHandleWithStandardInput readDataToEndOfFile];if(argc==7)return completeBuild([NSString stringWithUTF8String:argv[1]])?0:1;if(argc==6){Shell *shell=[Shell new];shell.latest=1;shell.quitting=YES;shell.buffer=[NSMutableData data];[shell receive:raw];return shell.failed && !shell.quitting && !shell.approvedQuit?0:1;}if(argc==5){Shell *shell=[Shell new];FakeView *view=[FakeView new];view.navigationDelegate=[NSObject new];view.UIDelegate=[NSObject new];shell.chat=(WKWebView *)view;[shell stop:nil];return !shell.chat && !view.navigationDelegate && !view.UIDelegate && view.stopped && view.removed?0:1;}if(argc==3){Shell *shell=[Shell new];shell.quitting=YES;[shell unavailable];return shell.failed && !shell.quitting?0:1;}if(argc==2){Shell *shell=[Shell new];shell.latest=2;shell.buffer=[NSMutableData data];[shell receive:raw];return shell.failed?1:0;}id packet=[NSJSONSerialization JSONObjectWithData:raw options:NSJSONReadingFragmentsAllowed error:nil];if(argc==4)return validSetup(packet)?0:1;return validPacket(packet)?0:1;}}\n')
+        source=cls.root/'validator.m';source.write_text('#define main imperium_app_main\n#include '+json.dumps(str(ROOT/'native_app/ImperiumShell.m'))+'\n#undef main\n@interface FakeView:NSObject @property id navigationDelegate; @property id UIDelegate; @property BOOL stopped,removed,hidden; @end\n@implementation FakeView -(void)stopLoading{self.stopped=YES;} -(void)removeFromSuperview{self.removed=YES;} @end\nint main(int argc,const char **argv){@autoreleasepool{NSData *raw=[NSFileHandle.fileHandleWithStandardInput readDataToEndOfFile];if(argc==7)return completeBuild([NSString stringWithUTF8String:argv[1]])?0:1;if(argc==6){Shell *shell=[Shell new];shell.latest=1;shell.quitting=YES;shell.buffer=[NSMutableData data];[shell receive:raw];return shell.failed && !shell.quitting && !shell.approvedQuit?0:1;}if(argc==5){Shell *shell=[Shell new];FakeView *view=[FakeView new];view.navigationDelegate=[NSObject new];view.UIDelegate=[NSObject new];shell.chat=(WKWebView *)view;[shell stop:nil];return !shell.chat && !view.navigationDelegate && !view.UIDelegate && view.stopped && view.removed?0:1;}if(argc==3){Shell *shell=[Shell new];shell.quitting=YES;[shell unavailable];return shell.failed && !shell.quitting?0:1;}if(argc==2 && strcmp(argv[1],"gmail-thread-result")==0){id result=[NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];return gmailThreadReadResult(result)?0:1;}if(argc==2){Shell *shell=[Shell new];shell.latest=2;shell.buffer=[NSMutableData data];[shell receive:raw];return shell.failed?1:0;}id packet=[NSJSONSerialization JSONObjectWithData:raw options:NSJSONReadingFragmentsAllowed error:nil];if(argc==4)return validSetup(packet)?0:1;return validPacket(packet)?0:1;}}\n')
         subprocess.run(['/usr/bin/xcrun','clang','-fobjc-arc','-fblocks','-Werror','-DREVIEW_SHA="synthetic"','-DBOOT_SHA="synthetic"','-DCOMPLETE_SHA="'+cls.record['completion_sha256']+'"','-framework','Cocoa','-framework','WebKit','-framework','AuthenticationServices',str(source),'-o',str(cls.driver)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
     def controller(self):
         p=subprocess.Popen(['/usr/bin/python3','-I','-S','-B',str(self.resources/'bootstrap.py'),self.record['review_sha256'],self.record['completion_sha256']],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env={},cwd='/')
@@ -62,6 +62,29 @@ class NativeShellTests(unittest.TestCase):
         for key,value in [('id',True),('id',1.5),('id',-1),('id',2147483648),('ok',1),('reason','PRIVATE_CANARY'),('extra',True)]:
             with self.subTest(key=key,value=value):self.assertFalse(self.native(dict(packet,**{key:value})))
         self.assertFalse(self.native(['wrong-type']))
+    def test_native_gmail_source_receipt_requires_selected_sent_header(self):
+        def valid(value):
+            result = subprocess.run([str(self.driver), 'gmail-thread-result'],
+                                    input=json.dumps(value).encode(), capture_output=True, timeout=3)
+            self.assertIn(result.returncode, (0, 1), result.stderr)
+            return result.returncode == 0
+
+        selected = dict(message_id='selected', internal_date='2030-01-01T12:00:00+00:00',
+                        from_header=None, subject_header='Synthetic Sent message', mailbox_state='sent')
+        other = dict(selected, message_id='other', mailbox_state='inbox')
+        thread = dict(profile='gmail-thread-header-preview-v1', generation=1, selected_message_id='selected',
+                      scope='selected-thread-headers', rows=[selected, other])
+        self.assertTrue(valid(thread))
+        self.assertTrue(valid(dict(thread, followup_source_receipt='a' * 32)))
+        for receipt in (None, 'a' * 31, 'z' * 32):
+            with self.subTest(receipt=receipt):
+                self.assertFalse(valid(dict(thread, followup_source_receipt=receipt)))
+        for state in ('sent-and-inbox', 'inbox', 'other'):
+            with self.subTest(state=state):
+                self.assertFalse(valid(dict(thread, followup_source_receipt='a' * 32,
+                                            rows=[dict(selected, mailbox_state=state), other])))
+        self.assertFalse(valid(dict(thread, followup_source_receipt='a' * 32, selected_message_id='other')))
+
     def test_native_setup_review_uses_only_closed_literal_paths_and_hash(self):
         config=json.loads((self.resources/'review.json').read_text())
         def valid(value):
