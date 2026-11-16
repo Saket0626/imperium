@@ -1,0 +1,471 @@
+"""Owner contact rules and source-grounded briefing formatting.
+
+These functions do not grant permissions or contact providers. Apply rules again
+at dispatch, and only apply parsed preference changes from authenticated owner
+messages. Urgency evidence must come from an authorized workflow, not source text
+or an unchecked model flag.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta, timezone as dt_timezone
+from decimal import Decimal, InvalidOperation
+import math
+import re
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+UTC = dt_timezone.utc
+CHANNELS = frozenset({"sms", "voice"})
+_CLOCK = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])")
+_CATEGORY = re.compile(r"[a-z][a-z0-9_-]{0,63}")
+_CURRENCY = re.compile(r"[A-Z]{3}")
+_SOURCE_ORDER = ("news", "markets", "meetings", "business")
+_MAX_AGE = {"news": 4 * 3600, "markets": 30 * 60, "meetings": 12 * 3600, "business": 86400}
+
+
+def _epoch(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError("invalid time")
+    datetime.fromtimestamp(value, UTC)
+    return float(value)
+
+
+def _zone(value: Any) -> ZoneInfo:
+    if not isinstance(value, str) or not value or len(value) > 128:
+        raise ValueError("explicit timezone required")
+    try:
+        return ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError("invalid timezone") from exc
+
+
+def _clock(value: Any) -> time:
+    if not isinstance(value, str) or not _CLOCK.fullmatch(value):
+        raise ValueError("clock must be HH:MM")
+    return time(int(value[:2]), int(value[3:]))
+
+
+def _wall_instants(day: date, clock: time, zone: ZoneInfo) -> list[float]:
+    """Return valid folds; a nonexistent time moves to the first valid minute."""
+    wall = datetime.combine(day, clock)
+    # Includes skipped civil dates such as Pacific/Apia's 2011 transition.
+    for _ in range(26 * 60 + 1):
+        candidates = []
+        for fold in (0, 1):
+            instant = wall.replace(tzinfo=zone, fold=fold).timestamp()
+            returned = datetime.fromtimestamp(instant, zone)
+            if returned.replace(tzinfo=None) == wall and returned.fold == fold:
+                candidates.append(instant)
+        if candidates:
+            return sorted(set(candidates))
+        wall += timedelta(minutes=1)
+    raise ValueError("unresolvable local time")
+
+
+def next_occurrence(local_time: str, timezone: str, after: float) -> float:
+    """Next daily local occurrence strictly after ``after``.
+
+    Only the first fold is scheduled on a repeated-clock day. A spring gap moves
+    forward to its first valid minute. Durable deduplication still belongs to the
+    scheduler; this helper does not create or run a task.
+    """
+    zone, clock, instant = _zone(timezone), _clock(local_time), _epoch(after)
+    day = datetime.fromtimestamp(instant, zone).date()
+    for offset in range(4):
+        candidate = _wall_instants(day + timedelta(days=offset), clock, zone)[0]
+        if candidate > instant:
+            return candidate
+    raise ValueError("no next occurrence")
+
+
+def _categories(value: Any) -> set[str]:
+    if not isinstance(value, list) or len(value) > 50:
+        raise ValueError("invalid urgent categories")
+    if any(not isinstance(item, str) or not _CATEGORY.fullmatch(item) for item in value):
+        raise ValueError("invalid urgent category")
+    return set(value)
+
+
+def _channels(value: Any) -> set[str]:
+    if not isinstance(value, list) or not value or any(item not in CHANNELS for item in value):
+        raise ValueError("invalid channels")
+    return set(value)
+
+
+def _money(value: Any, *, signed: bool = False) -> Decimal:
+    if not isinstance(value, (str, int, float, Decimal)) or isinstance(value, bool):
+        raise ValueError("invalid amount")
+    if len(str(value)) > 40:
+        raise ValueError("invalid amount")
+    try:
+        amount = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ValueError("invalid amount") from exc
+    if not amount.is_finite() or (amount < 0 and not signed):
+        raise ValueError("invalid amount")
+    return amount
+
+
+def _urgent(preferences: dict[str, Any], urgency: str, category: Any) -> bool:
+    categories = _categories(preferences.get("urgent_categories", []))
+    thresholds = preferences.get("urgent_value_thresholds", {})
+    if not isinstance(thresholds, dict) or len(thresholds) > 50:
+        raise ValueError("invalid urgency thresholds")
+    checked = {}
+    for name, rule in thresholds.items():
+        if not isinstance(name, str) or not _CATEGORY.fullmatch(name) or not isinstance(rule, dict):
+            raise ValueError("invalid urgency threshold")
+        currency = rule.get("currency")
+        if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
+            raise ValueError("invalid currency")
+        checked[name] = (_money(rule.get("minimum")), currency)
+    if urgency not in {"routine", "urgent"}:
+        raise ValueError("invalid urgency")
+    if urgency != "urgent":
+        return False
+    name = category.get("name") if isinstance(category, dict) else category
+    if not isinstance(name, str) or not _CATEGORY.fullmatch(name):
+        return False
+    if name in categories:
+        return True
+    if name not in checked or not isinstance(category, dict):
+        return False
+    minimum, currency = checked[name]
+    try:
+        value = _money(category.get("value"))
+    except ValueError:
+        return False
+    return category.get("currency") == currency and value >= minimum
+
+
+def contact_decision(
+    preferences: dict[str, Any],
+    now: float,
+    *,
+    channel: str = "sms",
+    urgency: str = "routine",
+    category: Any = None,
+) -> dict[str, Any]:
+    """Evaluate current rules. An invalid policy refuses dispatch.
+
+    ``next_at`` is the next possible re-evaluation, not a grant or a promise to
+    send. A preferred-channel exclusion is never bypassed by urgency. Temporary
+    restrictions permit an urgent exception only when ``allow_urgent`` is true.
+    Quiet hours permit a configured urgent exception. Equal quiet endpoints mean
+    all-day quiet, not silently disabled quiet hours.
+    """
+    refused = dict(allowed=False, reason="invalid-policy", next_at=None)
+    try:
+        if not isinstance(preferences, dict) or channel not in CHANNELS:
+            return refused
+        instant = _epoch(now)
+        zone = _zone(preferences.get("timezone"))
+        preferred = _channels(preferences.get("preferred_channels", ["sms", "voice"]))
+        urgent = _urgent(preferences, urgency, category)
+        quiet_start, quiet_end = preferences.get("quiet_start"), preferences.get("quiet_end")
+        if (quiet_start is None) != (quiet_end is None):
+            return refused
+        start = end = None
+        if quiet_start is not None:
+            start, end = _clock(quiet_start), _clock(quiet_end)
+        temporary = preferences.get("temporary_restriction")
+        if temporary is not None:
+            if not isinstance(temporary, dict):
+                return refused
+            until = _epoch(temporary.get("until"))
+            restricted = _channels(temporary.get("channels", ["sms", "voice"]))
+            allow_urgent = temporary.get("allow_urgent", False)
+            if type(allow_urgent) is not bool:
+                return refused
+        else:
+            until, restricted, allow_urgent = instant, set(), False
+        if channel not in preferred:
+            return dict(allowed=False, reason="channel-not-preferred", next_at=None)
+        if channel in restricted and instant < until and not (urgent and allow_urgent):
+            return dict(allowed=False, reason="temporary-restriction", next_at=until)
+        if start is not None and end is not None and not urgent:
+            local = datetime.fromtimestamp(instant, zone)
+            clock = local.time()
+            quiet = start == end or (start <= clock < end if start < end else clock >= start or clock < end)
+            if quiet:
+                if start == end:
+                    return dict(allowed=False, reason="quiet-hours", next_at=None)
+                end_day = local.date()
+                if start > end and clock >= start:
+                    end_day += timedelta(days=1)
+                candidates = _wall_instants(end_day, end, zone)
+                future = [value for value in candidates if value > instant]
+                resume = future[0] if future else _wall_instants(end_day + timedelta(days=1), end, zone)[0]
+                return dict(allowed=False, reason="quiet-hours", next_at=resume)
+        return dict(allowed=True, reason="urgent-exception" if urgent else "allowed", next_at=None)
+    except (ValueError, TypeError, OverflowError, OSError):
+        return refused
+
+
+def _natural_clock(value: str) -> str:
+    match = re.fullmatch(r"([0-9]{1,2})(?::([0-9]{2}))?\s*(am|pm)?", value.strip())
+    if not match:
+        raise ValueError("invalid clock")
+    hour, minute, period = int(match[1]), int(match[2] or "0"), match[3]
+    if minute > 59:
+        raise ValueError("invalid clock")
+    if period:
+        if not 1 <= hour <= 12:
+            raise ValueError("invalid clock")
+        hour = hour % 12 + (12 if period == "pm" else 0)
+    elif hour > 23:
+        raise ValueError("invalid clock")
+    return f"{hour:02}:{minute:02}"
+
+
+def parse_contact_request(text: str, now: float, timezone: str) -> dict[str, Any] | None:
+    """Parse a small, explicit owner-language grammar into a preference patch.
+
+    Unknown or ambiguous language returns None. The caller merges the patch into
+    that owner's preferences and acknowledges the exact interpreted settings.
+    This is not an unrestricted natural-language policy interpreter.
+    """
+    if not isinstance(text, str) or len(text) > 1600:
+        return None
+    try:
+        zone, instant = _zone(timezone), _epoch(now)
+        normalized = " ".join(text.casefold().replace("’", "'").split()).strip(" .!")
+        if normalized in {
+            "resume texts and calls",
+            "resume texting and calls",
+            "resume contact",
+            "you can text and call me again",
+            "resume notifications",
+        }:
+            return {"temporary_restriction": None}
+        if normalized in {"disable quiet hours", "turn off quiet hours", "remove quiet hours"}:
+            return {"quiet_start": None, "quiet_end": None}
+        if normalized in {"only text me", "prefer texts", "use sms only"}:
+            return {"preferred_channels": ["sms"]}
+        if normalized in {"only call me", "prefer calls", "use calls only"}:
+            return {"preferred_channels": ["voice"]}
+        if normalized in {"text or call me", "allow texts and calls"}:
+            return {"preferred_channels": ["sms", "voice"]}
+        temporary = re.fullmatch(
+            r"(?:please )?(?:don't|do not) (text(?: or call)?|call(?: or text)?|contact)"
+            r"(?: me)? today(?: unless (?:something important happens|it'?s important|it is urgent))?",
+            normalized,
+        )
+        if temporary:
+            today = datetime.fromtimestamp(instant, zone).date()
+            until = _wall_instants(today + timedelta(days=1), time(0), zone)[0]
+            scope = temporary[1]
+            channels = ["sms"] if scope == "text" else ["voice"] if scope == "call" else ["sms", "voice"]
+            allow_urgent = " unless " in normalized
+            update: dict[str, Any] = {
+                "temporary_restriction": dict(until=until, channels=channels, allow_urgent=allow_urgent)
+            }
+            if allow_urgent:
+                update["urgent_categories"] = ["important"]
+            return update
+        quiet = re.fullmatch(r"(?:set )?quiet hours (?:from )?(.+?) (?:to|until) (.+)", normalized)
+        if quiet:
+            return {"quiet_start": _natural_clock(quiet[1]), "quiet_end": _natural_clock(quiet[2])}
+        category = re.fullmatch(r"(?:treat|mark) ([a-z][a-z0-9_-]{0,63}) (?:as )?urgent", normalized)
+        if category:
+            return {"urgent_categories": [category[1]]}
+        threshold = re.fullmatch(
+            r"(?:treat|mark) leads? worth at least ([0-9]+(?:\.[0-9]{1,2})?) ([a-z]{3}) (?:as )?urgent",
+            normalized,
+        )
+        if threshold:
+            amount = _money(threshold[1])
+            return {
+                "urgent_value_thresholds": {
+                    "lead": {"minimum": str(amount), "currency": threshold[2].upper()}
+                }
+            }
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+    return None
+
+
+def _timestamp(value: Any) -> float:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return _epoch(value)
+    if not isinstance(value, str) or len(value) > 64:
+        raise ValueError("missing retrieval timestamp")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("invalid retrieval timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("retrieval timestamp needs timezone")
+    return _epoch(parsed.timestamp())
+
+
+def _stamp(value: float) -> str:
+    return datetime.fromtimestamp(value, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _text(value: Any, maximum: int = 120) -> str:
+    if not isinstance(value, str):
+        return ""
+    clean = " ".join("".join(char for char in value if char.isprintable() or char.isspace()).split())
+    return clean if len(clean) <= maximum else clean[: maximum - 1] + "…"
+
+
+def _record_text(category: str, record: Any, source: dict[str, Any]) -> str:
+    if not isinstance(record, dict):
+        return ""
+    title = _text(record.get("title") or record.get("summary") or record.get("headline"))
+    if category == "business":
+        kind = record.get("kind")
+        if kind is not None and not isinstance(kind, str):
+            return ""
+        if kind == "lead":
+            result = "Lead: " + (title or "intake recorded")
+            if "value" in record and source.get("authorized") is True and source.get("verified") is True:
+                try:
+                    value, currency = _money(record["value"]), record.get("currency")
+                    if isinstance(currency, str) and _CURRENCY.fullmatch(currency):
+                        result += f"; estimated opportunity {currency} {value} (not revenue)"
+                except ValueError:
+                    pass
+            return result
+        if kind in {"realized_revenue", "realized_profit"}:
+            if (
+                source.get("authorized") is not True
+                or source.get("verified") is not True
+                or not record.get("record_id")
+            ):
+                return "Financial record unavailable: authorization or verification missing"
+            try:
+                amount, currency = _money(record.get("amount"), signed=True), record.get("currency")
+                if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
+                    return "Financial record unavailable: amount or currency invalid"
+            except ValueError:
+                return "Financial record unavailable: amount or currency invalid"
+            label = "Recorded revenue" if kind == "realized_revenue" else "Recorded profit"
+            return f"{label}: {currency} {amount}" + (f" ({title})" if title else "")
+        # A pipeline/estimate number is never promoted to earned revenue/profit.
+        return "Activity: " + title if title else ""
+    if category == "markets" and "value" in record:
+        try:
+            value, currency = _money(record["value"], signed=True), record.get("currency")
+            if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
+                return ""
+            symbol = _text(record.get("symbol"), 20)
+            return f"{symbol or title or 'Quoted value'}: {currency} {value}"
+        except ValueError:
+            return ""
+    if category == "meetings" and title:
+        start = _text(record.get("start"), 45)
+        return title + (f" at {start}" if start else " (time unavailable)")
+    return title
+
+
+def render_briefing(
+    sources: list[dict[str, Any]],
+    activity: list[dict[str, Any]],
+    now: float,
+    *,
+    categories: list[str] | None = None,
+) -> str:
+    """Format actual retrieved records, disclose gaps, and separate task states.
+
+    Sources are already authorized by the connector boundary. Every usable source
+    needs status='ok', a timezone-aware retrieved_at, and a list of records. This
+    function never fetches data or infers business financials from leads. It does
+    not describe a configured wake-up schedule as a phone alarm integration.
+    """
+    instant = _epoch(now)
+    if not isinstance(sources, list) or not isinstance(activity, list):
+        raise ValueError("invalid briefing input")
+    chosen = list(_SOURCE_ORDER) + ["completed"] if categories is None else categories
+    if (
+        not isinstance(chosen, list)
+        or not chosen
+        or any(category not in (*_SOURCE_ORDER, "completed") for category in chosen)
+    ):
+        raise ValueError("invalid briefing categories")
+    chosen = list(dict.fromkeys(chosen))
+    lines = [f"VANCE briefing — {_stamp(instant)}"]
+    for category in chosen:
+        if category == "completed":
+            continue
+        candidates = []
+        diagnostic = "unavailable; no source retrieved"
+        for source in sources[:100]:
+            if not isinstance(source, dict) or source.get("category") != category:
+                continue
+            try:
+                retrieved = _timestamp(source.get("retrieved_at"))
+            except (ValueError, OverflowError, OSError):
+                diagnostic = "unavailable; retrieval time missing or invalid"
+                continue
+            if source.get("status") != "ok":
+                diagnostic = f"unavailable; last attempt {_stamp(retrieved)}"
+                continue
+            if retrieved > instant + 60:
+                diagnostic = "unavailable; source timestamp is in the future"
+                continue
+            max_age = source.get("max_age_seconds", _MAX_AGE[category])
+            if (
+                isinstance(max_age, bool)
+                or not isinstance(max_age, (int, float))
+                or not 0 < max_age <= 604800
+            ):
+                diagnostic = "unavailable; invalid freshness rule"
+                continue
+            if instant - retrieved > max_age:
+                diagnostic = f"stale (retrieved {_stamp(retrieved)}); refresh needed"
+                continue
+            if not isinstance(source.get("records"), list):
+                diagnostic = f"unavailable; invalid records from {_stamp(retrieved)}"
+                continue
+            candidates.append((retrieved, source))
+        if not candidates:
+            lines.append(f"{category.capitalize()}: {diagnostic}.")
+            continue
+        retrieved, source = max(candidates, key=lambda item: item[0])
+        records = [_record_text(category, item, source) for item in source["records"][:20]]
+        usable = [item for item in records if item]
+        detail = "; ".join(usable[:3]) if usable else "No matching usable records in this source's scope"
+        if len(source["records"]) > 3:
+            detail += "; additional records omitted"
+        coverage = _text(source.get("coverage"), 80)
+        if coverage:
+            detail += f". Coverage: {coverage}"
+        lines.append(f"{category.capitalize()} (retrieved {_stamp(retrieved)}): {detail}.")
+    completions, pending, failed = [], 0, 0
+    for item in activity[:100]:
+        if not isinstance(item, dict):
+            continue
+        status = item.get("status")
+        if not isinstance(status, str):
+            continue
+        if status in {"verified-complete", "verified_complete"}:
+            label = _text(item.get("summary") or item.get("operation") or item.get("kind"), 90)
+            try:
+                completed = _timestamp(item.get("completed_at") or item.get("updated_at"))
+            except (ValueError, OverflowError, OSError):
+                continue
+            if label and instant - 86400 <= completed <= instant + 60:
+                completions.append(f"{label} ({_stamp(completed)})")
+        elif status in {"proposed", "waiting", "pending", "running", "uncertain"}:
+            pending += 1
+        elif status in {"failed", "cancelled"}:
+            failed += 1
+    if "completed" in chosen:
+        lines.append(
+            "Completed work in the last day: "
+            + ("; ".join(completions[:3]) or "no verified completions recorded")
+            + "."
+        )
+        if len(completions) > 3:
+            lines.append("Additional verified completions omitted from this briefing.")
+        if pending or failed:
+            lines.append(
+                f"Activity still open: {pending}; failed or cancelled: {failed}. These are not completed work."
+            )
+    if len(activity) > 100 or len(sources) > 100:
+        lines.append("Coverage limited to the first 100 supplied records per input.")
+    return "\n".join(lines)

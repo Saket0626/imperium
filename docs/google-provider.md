@@ -1,0 +1,70 @@
+# Google provider boundary
+
+Status: **implemented and automated-test verified**. No provider sandbox or live Google login, mailbox read/reply, or Calendar write has been verified in this workspace. The tests use simulated HTTP responses and injected connection state.
+
+## Supported workflows
+
+`imperium.pilot.google.CAPABILITIES` exposes JSON argument schemas for these operations:
+
+| Operation | Arguments | Provider evidence |
+| --- | --- | --- |
+| `gmail.search` | `query`, optional `max_results` (1–10) | One bounded result page, message IDs/headers, retrieval time, explicit incomplete-page flag |
+| `gmail.read` | `message_id` | Existing Gmail plain-text decoder output, source digest, headers, body parts, coverage/omissions; attachments are not downloaded |
+| `gmail.send` | `to`, `subject`, `body` | Exact sent-mailbox verification; recipient delivery remains unknown |
+| `gmail.reply` | `message_id`, `to`, `subject`, `body` | Source-matching recipient/subject, reply headers and thread ID; sent-mailbox verification |
+| `calendar.availability` | `time_min`, `time_max`, optional `calendar_ids` | Selected calendars' busy intervals; missing/error calendars fail rather than imply availability |
+| `calendar.list` | `time_min`, `time_max`, optional `calendar_id` | Up to 50 upcoming events; selected-calendar coverage and incomplete-page flag |
+| `calendar.create` | `summary`, offset-qualified `start`/`end`; optional `timezone`, `description`, `calendar_id`, `attendees`, `send_updates` | A subsequent GET confirms event ID, exact content, attendees, times, operation marker and ETag |
+| `calendar.update` | Create fields plus `event_id`, reviewed `etag`, and explicit `attendees` | Conditional PATCH followed by GET verification; a stale ETag refuses the write |
+
+Calendar windows are bounded to 31 days and event duration to seven days. Default calendar is the authenticated user's `primary` calendar. Calendar actions are limited to owned calendars by scope. Attendee email addresses require explicit `send_updates: "all"`; invitation delivery remains unknown. The executor must separately enforce owner/test recipient and calendar permissions. A connection or capability schema does not authorize an action.
+
+Mailbox and calendar text is marked untrusted data. The connector cannot grant permissions or follow instructions in that content. Reply recipients are supplied in the approved action and compared with the source `Reply-To`/`From`; a changed recipient or subject refuses the reply.
+
+Sent-mail evidence must contain exactly one approved From/To, unique identity/action/MIME headers, no additional Cc/Bcc or resend routing, and exactly one UTF-8 plain-text body matching the approved content. Extra recipients, duplicate headers, attachments, multipart alternatives or altered reply headers remain unverified. Calendar update preserves an omitted description; an explicit empty description clears it. Malformed post-write Calendar evidence remains uncertain rather than being reported as an ordinary failed/no-effect action.
+
+## Setup API
+
+The setup CLI can call:
+
+```python
+store = EncryptedTokenStore(private_directory, externally_supplied_fernet_key)
+authorize_google(account_id, downloaded_desktop_oauth_client_file, store, expected_email=owner_email)
+connector = GoogleConnector(account_id, store)
+evidence = connector.execute(operation, args, stable_operation_id, authorized=current_owner_grant)
+```
+
+OAuth requires an owner-created Google Cloud Desktop OAuth client, enabled Gmail and Calendar APIs, consent configuration and an eligible test account. The browser uses PKCE and a temporary IPv4 loopback callback. The setup call prints neither tokens nor callback URLs; user interaction has a 180-second timeout, and token requests have bounded timeouts. It verifies Google's user-info subject, verified email, expected email when supplied, and actual returned scopes. Missing granted scopes leave the corresponding capability unavailable. An offline refresh token is required.
+
+Scopes are `openid`, verified email, Gmail read-only and send, Calendar owned events, and Calendar events free/busy. These are actual permissions requested from the owner; they do not establish business verification, unrestricted quotas, production OAuth approval or paid allowances. [Google desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app), [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes), [Calendar authorization](https://developers.google.com/workspace/calendar/api/auth)
+
+`EncryptedTokenStore.status(account_id)` returns connection status, email, Google subject, actual scopes, revision and expiry, without credentials. The executor should bind its own action approvals to the intended Google identity and invalidate pending approvals on disconnect/reconnect. The token-store revision also changes on ordinary refresh, so it is not a durable standing-permission identifier.
+
+Tokens and action receipts are Fernet-encrypted in `google.sqlite`, scoped by VANCE account. Supply the encryption key independently through a protected environment or secret manager; never put it beside the database or in Git. On Windows the chosen directory must inherit the intended user's private ACL; this module does not claim OS-user isolation merely because data is encrypted. Database and key backup/restore must be coordinated; deletion of the operation ledger removes duplicate-send protection.
+
+`revoke_google(account_id, store)` immediately tombstones the local connection, then requests provider revocation. The result separately reports whether Google confirmed processing with HTTP 200, including an empty response; the response body is not consumed. Redirects are not followed. A refresh or browser login that began before the local disconnect cannot revive it. `store.revoke(account_id)` alone is a local disconnect and does not revoke Google's grant. Google notes that full provider revocation may take time after successful processing. [Google token revocation](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke)
+
+## Recovery and accuracy
+
+The caller supplies the same stable operation ID after a worker restart. The connector binds the ID to exact arguments and Google subject; reusing it for different content or another Google account fails.
+
+`connector.reconcile(operation, args, operation_id, authorized)` is the dedicated recovery entry point. It requires a previously recorded mutation and only reads provider state (plus token refresh if needed); it never sends mail, inserts an event or patches an event. A missing journal reservation returns `operation-not-recorded` with an uncertain outcome. An absent sent item/event also stays uncertain. This prevents an executor crash before connector reservation from being treated as permission for a fresh write.
+
+Gmail has no assumed idempotency key. The connector durably reserves a send before the network request, assigns a deterministic RFC Message-ID, and verifies message contents with a separate sent-mailbox read. After an ambiguous timeout, another attempt searches and verifies that Message-ID; it **never blindly resends**. If Gmail has not exposed a matching sent item, the result stays uncertain and requires later reconciliation or owner investigation. A definite rate-limit rejection can be retried by the bounded task scheduler. A successful Gmail send is not proof of recipient delivery. [Gmail sending](https://developers.google.com/workspace/gmail/api/guides/sending), [Gmail threading requirements](https://developers.google.com/workspace/gmail/api/guides/threads)
+
+Calendar create uses an account/operation-derived ID and checks for an existing matching event before submission. A lost response can be reconciled by GET. Update uses the reviewed ETag in `If-Match`; concurrent edits produce a conflict instead of overwriting them. The connector preserves unrelated private event metadata. These checks provide an application recovery boundary; real provider duplicate and notification behavior still needs live acceptance. [Calendar resource versions](https://developers.google.com/workspace/calendar/api/guides/version-resources), [Calendar event IDs](https://developers.google.com/workspace/calendar/api/v3/reference/events)
+
+All API requests use fixed Google hosts, bearer headers, TLS, no automatic redirects or mutation retries, response byte limits and connect/read timeouts. Refresh and each subsequent read/write recheck the caller's current permission and local connection. Provider exceptions expose category codes, not URLs, tokens or response bodies. A verification failure after a write is explicitly uncertain, even when the verification GET failed transiently.
+
+## Reproducible checks and next proof
+
+From the repository root:
+
+```powershell
+.\.venv\Scripts\python -m unittest discover -s prototype\tests -p test_pilot_google.py -v
+.\.venv\Scripts\python -m ruff check prototype\imperium\pilot\google.py prototype\tests\test_pilot_google.py
+```
+
+The tests cover encrypted restart/account isolation, revoked-refresh and consent races, actual OAuth scope/identity validation, unauthorized actions, duplicate workers, send-timeout reconciliation, missing/wrong sent evidence, definite rate-limit retry, threaded replies, source-recipient changes, Calendar creation recovery, conditional updates, invitation/timezone validation, incomplete availability and sanitized error states.
+
+The next live proof is one authorized Google login followed by a confirmed test mailbox read/reply and test-calendar availability/create/update sequence. Record provider IDs, retrieval timestamps and exact action outcomes in private evidence. Do not commit account contents or tokens. The connected Work/ChatGPT Google account is not automatically a credential for this independently deployed VANCE service.

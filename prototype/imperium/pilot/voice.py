@@ -1,0 +1,727 @@
+"""Account-bound Twilio turn-taking calls, with durable dispatch and turn fencing.
+
+This adapter emits real TwiML and calls injected Twilio SDK methods. It does not
+provision numbers, choose credentials, open a listener, or claim live acceptance.
+The owner supplies bounded SDK transports, current permissions/contact policy,
+one-time PIN verification, and the same assistant callback used by SMS.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from urllib.parse import urlsplit
+from xml.etree import ElementTree as ET
+
+from .contracts import Evidence, ProviderError
+
+_ACCOUNT = re.compile(r"AC[0-9a-fA-F]{32}")
+_CALL = re.compile(r"CA[0-9a-fA-F]{32}")
+_PHONE = re.compile(r"\+[1-9][0-9]{7,14}")
+_OPERATION = re.compile(r"[a-f0-9]{32}")
+_SIGNATURE = re.compile(r"[A-Za-z0-9+/=]{1,128}")
+_TERMINAL = {"completed", "busy", "failed", "no-answer", "canceled"}
+_STATUSES = _TERMINAL | {"queued", "initiated", "ringing", "in-progress"}
+
+
+def _xml(root):
+    return ET.tostring(root, encoding="unicode", short_empty_elements=True)
+
+
+def _hangup(message=None):
+    root = ET.Element("Response")
+    if message:
+        ET.SubElement(root, "Say", voice="woman", language="en-US").text = message
+    ET.SubElement(root, "Hangup")
+    return _xml(root)
+
+
+def _field(value, name):
+    return value.get(name) if isinstance(value, dict) else getattr(value, name, None)
+
+
+class TwilioVoiceAdapter:
+    """One account/owner/service-number binding, suitable for a pilot service.
+
+    ``authorized(identity, operation)`` must return True for current permissions
+    and contact policy. Before dialing, identity is the dispatch operation ID;
+    thereafter it is CallSid. Operations: voice.outbound, voice.inbound,
+    voice.authenticate, voice.turn, voice.reply.
+
+    ``verify_pin(call_sid, digits)`` must atomically consume an unexpired,
+    account-bound challenge. It must not accept a static global PIN.
+
+    ``handle_turn(text, event_id, current)`` returns reply text. Its shared task
+    executor must check current() before any tool effect, not merely the prompt.
+    Threads are bounded; no transcript or PIN is written to this journal.
+    """
+
+    def __init__(
+        self,
+        database,
+        *,
+        account_sid,
+        owner_number,
+        service_number,
+        public_base_url,
+        validate,
+        create,
+        fetch,
+        authorized,
+        verify_pin,
+        handle_turn,
+        clock=time.time,
+        turn_timeout=45,
+        max_call_seconds=300,
+        max_parallel_turns=2,
+    ):
+        parsed = urlsplit(public_base_url)
+        if (
+            not _ACCOUNT.fullmatch(account_sid)
+            or not _PHONE.fullmatch(owner_number)
+            or not _PHONE.fullmatch(service_number)
+            or owner_number == service_number
+            or parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+            or parsed.path not in ("", "/")
+            or not all(
+                callable(fn) for fn in (validate, create, fetch, authorized, verify_pin, handle_turn, clock)
+            )
+            or not 1 <= turn_timeout <= 120
+            or not 30 <= max_call_seconds <= 3600
+            or not 1 <= max_parallel_turns <= 8
+        ):
+            raise ValueError("invalid voice configuration")
+        self.account_sid = account_sid
+        self.owner_number, self.service_number = owner_number, service_number
+        self.base_url = public_base_url.rstrip("/")
+        self.database = Path(database)
+        self.database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.validate, self.create, self.fetch = validate, create, fetch
+        self.authorized, self.verify_pin, self.handle_turn = authorized, verify_pin, handle_turn
+        self.clock = clock
+        self.turn_timeout, self.max_call_seconds = turn_timeout, max_call_seconds
+        self._instance = secrets.token_hex(16)
+        self._slots = threading.BoundedSemaphore(max_parallel_turns)
+        self._closed = threading.Event()
+        self._threads_lock = threading.Lock()
+        self._threads = set()
+        binding = hashlib.sha256(
+            json.dumps([account_sid, owner_number, service_number, self.base_url]).encode()
+        ).hexdigest()
+        with self._db() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS voice_binding (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS voice_dispatch (
+                    operation TEXT PRIMARY KEY, state TEXT NOT NULL, call_sid TEXT UNIQUE,
+                    attempts INTEGER NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS voice_calls (
+                    call_sid TEXT PRIMARY KEY, direction TEXT NOT NULL, operation TEXT,
+                    state TEXT NOT NULL, authenticated INTEGER NOT NULL DEFAULT 0,
+                    auth_attempted INTEGER NOT NULL DEFAULT 0, sequence INTEGER NOT NULL DEFAULT 0,
+                    epoch INTEGER NOT NULL DEFAULT 0, expires REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS voice_turns (
+                    call_sid TEXT NOT NULL, sequence INTEGER NOT NULL, fingerprint TEXT NOT NULL,
+                    state TEXT NOT NULL, worker TEXT NOT NULL, epoch INTEGER NOT NULL,
+                    deadline REAL NOT NULL, reply TEXT, PRIMARY KEY(call_sid, sequence));
+            """)
+            db.execute("INSERT OR IGNORE INTO voice_binding VALUES (1, ?)", (binding,))
+            if db.execute("SELECT value FROM voice_binding WHERE id=1").fetchone()[0] != binding:
+                raise ValueError("voice journal belongs to a different route")
+
+    @contextmanager
+    def _db(self):
+        db = sqlite3.connect(self.database, timeout=5)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("PRAGMA busy_timeout=5000")
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    def _permit(self, identity, operation):
+        if self._closed.is_set():
+            return False
+        try:
+            return self.authorized(identity, operation) is True
+        except Exception:
+            return False
+
+    def _timestamp(self):
+        return datetime.fromtimestamp(self.clock(), timezone.utc).isoformat()
+
+    def _verify(self, url, params, signature, *, expected_url, direction=None):
+        if (
+            url != expected_url
+            or not isinstance(signature, str)
+            or not _SIGNATURE.fullmatch(signature)
+            or type(params) is not dict
+            or len(params) > 64
+            or any(
+                type(k) is not str
+                or type(v) is not str
+                or len(k) > 128
+                or len(v) > 4096
+                or "\x00" in k
+                or "\x00" in v
+                for k, v in params.items()
+            )
+            or params.get("AccountSid") != self.account_sid
+            or not _CALL.fullmatch(params.get("CallSid", ""))
+        ):
+            raise ProviderError("voice-invalid-request")
+        try:
+            valid = self.validate(expected_url, params, signature) is True
+        except Exception:
+            valid = False
+        if not valid:
+            raise ProviderError("voice-invalid-signature")
+        direction = direction or params.get("Direction")
+        pair = (
+            (self.owner_number, self.service_number)
+            if direction == "inbound"
+            else (self.service_number, self.owner_number)
+            if direction == "outbound-api"
+            else None
+        )
+        if (
+            pair is None
+            or (params.get("From"), params.get("To")) != pair
+            or params.get("Direction", direction) != direction
+        ):
+            raise ProviderError("voice-invalid-route")
+        return params["CallSid"]
+
+    def _bound_request(self, url, params, signature, endpoint, *, with_turn=False):
+        query = r"call=(CA[0-9a-fA-F]{32})" + (r"&turn=([1-9][0-9]{0,2})" if with_turn else "")
+        match = re.fullmatch(re.escape(self.base_url + endpoint + "?") + query, url)
+        if match is None:
+            raise ProviderError("voice-invalid-route")
+        call_sid = match[1]
+        with self._db() as db:
+            call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_sid,)).fetchone()
+        if call is None:
+            raise ProviderError("voice-unknown-call")
+        verified = self._verify(url, params, signature, expected_url=url, direction=call["direction"])
+        if verified != call_sid:
+            raise ProviderError("voice-invalid-route")
+        return call, int(match[2]) if with_turn else None
+
+    def _live(self, call):
+        return call["state"] == "open" and self.clock() < call["expires"]
+
+    def _pin_prompt(self, call_sid):
+        root = ET.Element("Response")
+        gather = ET.SubElement(
+            root,
+            "Gather",
+            input="dtmf",
+            numDigits="6",
+            timeout="12",
+            action=self.base_url + "/voice/auth?call=" + call_sid,
+            method="POST",
+            actionOnEmptyResult="true",
+        )
+        ET.SubElement(
+            gather, "Say", voice="woman", language="en-US"
+        ).text = "I'm Vance, your AI assistant. Enter your current six digit call code."
+        ET.SubElement(root, "Hangup")
+        return _xml(root)
+
+    def _gather(self, call_sid, sequence, text):
+        root = ET.Element("Response")
+        gather = ET.SubElement(
+            root,
+            "Gather",
+            input="speech",
+            timeout="10",
+            speechTimeout="auto",
+            action=f"{self.base_url}/voice/turn?call={call_sid}&turn={sequence}",
+            method="POST",
+            actionOnEmptyResult="true",
+            language="en-US",
+        )
+        ET.SubElement(gather, "Say", voice="woman", language="en-US").text = text
+        ET.SubElement(root, "Hangup")
+        return _xml(root)
+
+    def _waiting(self, call_sid, sequence):
+        root = ET.Element("Response")
+        ET.SubElement(root, "Pause", length="1")
+        ET.SubElement(
+            root, "Redirect", method="POST"
+        ).text = f"{self.base_url}/voice/result?call={call_sid}&turn={sequence}"
+        return _xml(root)
+
+    def inbound(self, url, params, signature):
+        operation = None
+        if url == self.base_url + "/voice/inbound":
+            direction = "inbound"
+        else:
+            match = re.fullmatch(
+                re.escape(self.base_url + "/voice/inbound?operation=") + r"([a-f0-9]{32})", url
+            )
+            if match is None:
+                raise ProviderError("voice-invalid-route")
+            operation, direction = match[1], "outbound-api"
+        call_sid = self._verify(url, params, signature, expected_url=url, direction=direction)
+        if not self._permit(call_sid, "voice.inbound" if operation is None else "voice.outbound"):
+            return _hangup()
+        with self._db() as db:
+            if operation:
+                dispatch = db.execute(
+                    "SELECT * FROM voice_dispatch WHERE operation=?", (operation,)
+                ).fetchone()
+                if (
+                    dispatch is None
+                    or dispatch["state"]
+                    not in ({"running", "uncertain", "accepted"} | (_STATUSES - _TERMINAL))
+                    or dispatch["call_sid"] not in (None, call_sid)
+                ):
+                    raise ProviderError("voice-unknown-dispatch")
+                db.execute(
+                    "UPDATE voice_dispatch SET call_sid=?,state='accepted',updated=? WHERE operation=?",
+                    (call_sid, self.clock(), operation),
+                )
+            db.execute(
+                "INSERT OR IGNORE INTO voice_calls(call_sid,direction,operation,state,expires) "
+                "VALUES (?,?,?,'open',?)",
+                (call_sid, direction, operation, self.clock() + self.max_call_seconds),
+            )
+            call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_sid,)).fetchone()
+        if (
+            not self._live(call)
+            or call["direction"] != direction
+            or call["operation"] != operation
+            or call["auth_attempted"]
+        ):
+            return _hangup()
+        return self._pin_prompt(call_sid)
+
+    def authenticate(self, url, params, signature):
+        call, _ = self._bound_request(url, params, signature, "/voice/auth")
+        sid = call["call_sid"]
+        if not self._live(call) or not self._permit(sid, "voice.authenticate"):
+            self.close_call(sid)
+            return _hangup()
+        with self._db() as db:
+            # Reserve before invoking the one-time verifier. A crash fails closed.
+            changed = db.execute(
+                "UPDATE voice_calls SET auth_attempted=1 WHERE call_sid=? "
+                "AND auth_attempted=0 AND state='open'",
+                (sid,),
+            ).rowcount
+            if not changed:
+                current = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (sid,)).fetchone()
+                if current["authenticated"] and current["sequence"] == 0:
+                    return self._gather(sid, 1, "How can I help?")
+                return _hangup()
+        digits = params.get("Digits", "")
+        try:
+            passed = bool(re.fullmatch(r"[0-9]{6}", digits)) and self.verify_pin(sid, digits) is True
+        except Exception:
+            passed = False
+        if not passed or not self._permit(sid, "voice.authenticate"):
+            self.close_call(sid)
+            return _hangup("I couldn't verify the call code.")
+        with self._db() as db:
+            changed = db.execute(
+                "UPDATE voice_calls SET authenticated=1 WHERE call_sid=? AND state='open' AND expires>?",
+                (sid, self.clock()),
+            ).rowcount
+        return self._gather(sid, 1, "How can I help?") if changed else _hangup()
+
+    def turn(self, url, params, signature):
+        call, sequence = self._bound_request(url, params, signature, "/voice/turn", with_turn=True)
+        sid = call["call_sid"]
+        if not self._live(call) or not call["authenticated"] or not self._permit(sid, "voice.turn"):
+            self.close_call(sid)
+            return _hangup()
+        text = params.get("SpeechResult", "").strip()
+        if not text or len(text) > 2000 or sequence > 100:
+            self.close_call(sid)
+            return _hangup()
+        fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        with self._db() as db:
+            existing = db.execute(
+                "SELECT * FROM voice_turns WHERE call_sid=? AND sequence=?", (sid, sequence)
+            ).fetchone()
+            current = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (sid,)).fetchone()
+            if existing:
+                if existing["fingerprint"] != fingerprint:
+                    raise ProviderError("voice-turn-conflict")
+                return self._waiting(sid, sequence)
+            if current["sequence"] + 1 != sequence or not self._live(current):
+                raise ProviderError("voice-stale-turn")
+            if not self._slots.acquire(blocking=False):
+                return _hangup("I'm busy right now. Please try again later.")
+            try:
+                db.execute(
+                    "INSERT INTO voice_turns VALUES (?,?,?,'running',?,?,?,NULL)",
+                    (
+                        sid,
+                        sequence,
+                        fingerprint,
+                        self._instance,
+                        current["epoch"],
+                        self.clock() + self.turn_timeout,
+                    ),
+                )
+                db.execute("UPDATE voice_calls SET sequence=? WHERE call_sid=?", (sequence, sid))
+            except BaseException:
+                self._slots.release()
+                raise
+        thread = threading.Thread(target=self._run_turn, args=(sid, sequence, text), daemon=True)
+        with self._threads_lock:
+            self._threads.add(thread)
+        try:
+            thread.start()
+        except BaseException:
+            with self._threads_lock:
+                self._threads.discard(thread)
+            self._slots.release()
+            with self._db() as db:
+                db.execute(
+                    "UPDATE voice_turns SET state='failed' WHERE call_sid=? AND sequence=?", (sid, sequence)
+                )
+            raise
+        return self._waiting(sid, sequence)
+
+    def _current(self, sid, sequence):
+        if not self._permit(sid, "voice.turn"):
+            return False
+        with self._db() as db:
+            row = db.execute(
+                "SELECT t.state,t.worker,t.deadline,t.epoch,c.epoch AS call_epoch,"
+                "c.sequence,c.state AS call_state,c.expires,c.authenticated "
+                "FROM voice_turns t JOIN voice_calls c USING(call_sid) "
+                "WHERE t.call_sid=? AND t.sequence=?",
+                (sid, sequence),
+            ).fetchone()
+        return bool(
+            row
+            and row["state"] == "running"
+            and row["worker"] == self._instance
+            and row["call_state"] == "open"
+            and row["authenticated"]
+            and row["sequence"] == sequence
+            and row["epoch"] == row["call_epoch"]
+            and self.clock() < min(row["deadline"], row["expires"])
+        )
+
+    def _run_turn(self, sid, sequence, text):
+        try:
+
+            def current():
+                return self._current(sid, sequence)
+
+            if not current():
+                return
+            # The event identity is stable across HTTP redelivery and process restarts.
+            event_id = "voice:" + hashlib.sha256(f"{self.account_sid}:{sid}:{sequence}".encode()).hexdigest()
+            reply = self.handle_turn(text, event_id, current)
+            if (
+                type(reply) is not str
+                or not reply.strip()
+                or len(reply) > 3000
+                or "\x00" in reply
+                or not current()
+                or not self._permit(sid, "voice.reply")
+            ):
+                raise ProviderError("voice-turn-unavailable")
+            with self._db() as db:
+                db.execute(
+                    "UPDATE voice_turns SET state='ready',reply=? WHERE call_sid=? AND sequence=? "
+                    "AND state='running' AND worker=? AND deadline>? AND epoch=(SELECT epoch "
+                    "FROM voice_calls WHERE call_sid=? AND state='open' AND sequence=?)",
+                    (reply, sid, sequence, self._instance, self.clock(), sid, sequence),
+                )
+        except Exception:
+            with self._db() as db:
+                db.execute(
+                    "UPDATE voice_turns SET state='failed',reply=NULL WHERE call_sid=? AND sequence=? "
+                    "AND state='running' AND worker=?",
+                    (sid, sequence, self._instance),
+                )
+        finally:
+            self._slots.release()
+            with self._threads_lock:
+                self._threads.discard(threading.current_thread())
+
+    def result(self, url, params, signature):
+        call, sequence = self._bound_request(url, params, signature, "/voice/result", with_turn=True)
+        sid = call["call_sid"]
+        if not self._live(call) or not call["authenticated"] or not self._permit(sid, "voice.reply"):
+            self.close_call(sid)
+            return _hangup()
+        with self._db() as db:
+            turn = db.execute(
+                "SELECT * FROM voice_turns WHERE call_sid=? AND sequence=?", (sid, sequence)
+            ).fetchone()
+            if turn is None or call["sequence"] != sequence:
+                return _hangup()
+            if turn["state"] == "running":
+                if (
+                    turn["deadline"] <= self.clock()
+                    or turn["worker"] != self._instance
+                    or turn["epoch"] != call["epoch"]
+                ):
+                    db.execute(
+                        "UPDATE voice_turns SET state='interrupted',reply=NULL "
+                        "WHERE call_sid=? AND sequence=?",
+                        (sid, sequence),
+                    )
+                    state = "interrupted"
+                else:
+                    return self._waiting(sid, sequence)
+            else:
+                state = turn["state"]
+        if state == "ready" and turn["epoch"] == call["epoch"]:
+            # A ready result is still checked against current permission immediately before emission.
+            if self._reply_current(sid, sequence):
+                return self._gather(sid, sequence + 1, turn["reply"])
+            return _hangup()
+        return self._gather(
+            sid,
+            sequence + 1,
+            "That turn did not complete. Check activity before repeating an action. What next?",
+        )
+
+    def _reply_current(self, sid, sequence):
+        if not self._permit(sid, "voice.reply"):
+            return False
+        with self._db() as db:
+            row = db.execute(
+                "SELECT t.state,t.epoch,c.epoch AS call_epoch,c.sequence,c.state AS call_state,"
+                "c.authenticated,c.expires FROM voice_turns t JOIN voice_calls c USING(call_sid) "
+                "WHERE t.call_sid=? AND t.sequence=?",
+                (sid, sequence),
+            ).fetchone()
+        return bool(
+            row
+            and row["state"] == "ready"
+            and row["epoch"] == row["call_epoch"]
+            and row["sequence"] == sequence
+            and row["call_state"] == "open"
+            and row["authenticated"]
+            and self.clock() < row["expires"]
+        )
+
+    def interrupt(self, call_sid):
+        """Invalidate pending replies; this cannot retract audio already submitted to Twilio."""
+        with self._db() as db:
+            changed = db.execute(
+                "UPDATE voice_calls SET epoch=epoch+1 WHERE call_sid=? AND state='open'", (call_sid,)
+            ).rowcount
+            db.execute(
+                "UPDATE voice_turns SET state='cancelled',reply=NULL "
+                "WHERE call_sid=? AND state IN ('running','ready')",
+                (call_sid,),
+            )
+        return bool(changed)
+
+    def close_call(self, call_sid):
+        with self._db() as db:
+            db.execute("UPDATE voice_calls SET state='closed',epoch=epoch+1 WHERE call_sid=?", (call_sid,))
+            db.execute(
+                "UPDATE voice_turns SET state='cancelled',reply=NULL "
+                "WHERE call_sid=? AND state IN ('running','ready')",
+                (call_sid,),
+            )
+
+    def _matches_provider_call(self, call):
+        return (
+            _CALL.fullmatch(_field(call, "sid") or "")
+            and _field(call, "account_sid") == self.account_sid
+            and _field(call, "from_") == self.service_number
+            and _field(call, "to") == self.owner_number
+            and _field(call, "direction") == "outbound-api"
+        )
+
+    def _evidence(self, operation_id, call_sid, state, **extra):
+        return Evidence(
+            "twilio",
+            "voice.call",
+            call_sid,
+            self._timestamp(),
+            {"operation_id": operation_id, "status": state, "conversation_verified": False, **extra},
+        )
+
+    def outbound(self, operation_id):
+        """Dial only the configured owner; uncertain dispatches are never redialed."""
+        if type(operation_id) is not str or not _OPERATION.fullmatch(operation_id):
+            raise ValueError("invalid voice operation")
+        if not self._permit(operation_id, "voice.outbound"):
+            raise ProviderError("voice-permission-denied")
+        with self._db() as db:
+            row = db.execute("SELECT * FROM voice_dispatch WHERE operation=?", (operation_id,)).fetchone()
+            if row and row["call_sid"]:
+                return self._evidence(operation_id, row["call_sid"], row["state"])
+            if row and row["state"] in ("running", "uncertain"):
+                raise ProviderError("voice-outcome-unknown", uncertain=True)
+            if row and (row["state"] != "retryable" or row["attempts"] >= 3):
+                raise ProviderError("voice-dispatch-failed")
+            if row:
+                db.execute(
+                    "UPDATE voice_dispatch SET state='running',attempts=attempts+1,updated=? "
+                    "WHERE operation=?",
+                    (self.clock(), operation_id),
+                )
+            else:
+                db.execute(
+                    "INSERT INTO voice_dispatch VALUES (?,'running',NULL,1,?,?)",
+                    (operation_id, self.clock(), self.clock()),
+                )
+        if not self._permit(operation_id, "voice.outbound"):
+            self._dispatch_state(operation_id, "cancelled")
+            raise ProviderError("voice-permission-denied")
+        try:
+            call = self.create(
+                to=self.owner_number,
+                from_=self.service_number,
+                url=f"{self.base_url}/voice/inbound?operation={operation_id}",
+                method="POST",
+                status_callback=f"{self.base_url}/voice/status?operation={operation_id}",
+                status_callback_method="POST",
+                status_callback_event=["initiated", "ringing", "answered", "completed"],
+                timeout=20,
+                time_limit=self.max_call_seconds,
+            )
+        except Exception as error:
+            status = getattr(error, "status", None)
+            if status == 429:
+                self._dispatch_state(operation_id, "retryable")
+                raise ProviderError("voice-rate-limited", retryable=True) from None
+            if isinstance(status, int) and 400 <= status < 500:
+                self._dispatch_state(operation_id, "failed")
+                raise ProviderError("voice-provider-refused") from None
+            self._dispatch_state(operation_id, "uncertain")
+            raise ProviderError("voice-outcome-unknown", uncertain=True) from None
+        if not self._matches_provider_call(call):
+            self._dispatch_state(operation_id, "uncertain")
+            raise ProviderError("voice-outcome-unknown", uncertain=True)
+        sid = _field(call, "sid")
+        with self._db() as db:
+            row = db.execute("SELECT * FROM voice_dispatch WHERE operation=?", (operation_id,)).fetchone()
+            if row["call_sid"] not in (None, sid):
+                raise ProviderError("voice-receipt-conflict", uncertain=True)
+            # A callback may have arrived before the REST response; never downgrade its terminal state.
+            state = row["state"] if row["state"] in _TERMINAL else "accepted"
+            db.execute(
+                "UPDATE voice_dispatch SET state=?,call_sid=?,updated=? WHERE operation=?",
+                (state, sid, self.clock(), operation_id),
+            )
+        return self._evidence(operation_id, sid, state)
+
+    def _dispatch_state(self, operation_id, state):
+        with self._db() as db:
+            db.execute(
+                "UPDATE voice_dispatch SET state=?,updated=? WHERE operation=? AND call_sid IS NULL",
+                (state, self.clock(), operation_id),
+            )
+
+    def status(self, url, params, signature):
+        """Reconcile signed provider state even after revocation; never initiate work."""
+        operation = None
+        if url == self.base_url + "/voice/status":
+            sid = params.get("CallSid", "")
+            with self._db() as db:
+                call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (sid,)).fetchone()
+            if call is None or call["direction"] != "inbound":
+                raise ProviderError("voice-unknown-call")
+            self._verify(url, params, signature, expected_url=url, direction="inbound")
+        else:
+            match = re.fullmatch(
+                re.escape(self.base_url + "/voice/status?operation=") + r"([a-f0-9]{32})", url
+            )
+            if match is None:
+                raise ProviderError("voice-invalid-route")
+            operation = match[1]
+            sid = self._verify(url, params, signature, expected_url=url, direction="outbound-api")
+        state = params.get("CallStatus")
+        if state not in _STATUSES:
+            raise ProviderError("voice-invalid-status")
+        if operation:
+            with self._db() as db:
+                row = db.execute("SELECT * FROM voice_dispatch WHERE operation=?", (operation,)).fetchone()
+                if (
+                    row is None
+                    or row["call_sid"] not in (None, sid)
+                    or (row["call_sid"] is None and row["state"] in ("failed", "cancelled"))
+                ):
+                    raise ProviderError("voice-unknown-dispatch")
+                # First terminal receipt wins; later nonterminal callbacks cannot reopen the call.
+                stored = row["state"] if row["state"] in _TERMINAL else state
+                db.execute(
+                    "UPDATE voice_dispatch SET call_sid=?,state=?,updated=? WHERE operation=?",
+                    (sid, stored, self.clock(), operation),
+                )
+        if state in _TERMINAL:
+            self.close_call(sid)
+        return self._evidence(operation, sid, state)
+
+    def reconcile(self, operation_id):
+        """Fetch an already known CallSid; no guessed lookup or replacement dial."""
+        with self._db() as db:
+            row = db.execute("SELECT * FROM voice_dispatch WHERE operation=?", (operation_id,)).fetchone()
+        if row is None or not row["call_sid"]:
+            raise ProviderError("voice-outcome-unknown", uncertain=True)
+        if not self._permit(row["call_sid"], "voice.reply"):
+            raise ProviderError("voice-permission-denied")
+        try:
+            call = self.fetch(row["call_sid"])
+        except Exception:
+            raise ProviderError("voice-status-unavailable", retryable=True) from None
+        if not self._matches_provider_call(call) or _field(call, "sid") != row["call_sid"]:
+            raise ProviderError("voice-receipt-conflict", uncertain=True)
+        state = _field(call, "status")
+        if state not in _STATUSES:
+            raise ProviderError("voice-invalid-status")
+        with self._db() as db:
+            db.execute(
+                "UPDATE voice_dispatch SET state=?,updated=? WHERE operation=?",
+                (state, self.clock(), operation_id),
+            )
+        if state in _TERMINAL:
+            self.close_call(row["call_sid"])
+        return self._evidence(
+            operation_id,
+            row["call_sid"],
+            state,
+            duration_seconds=_field(call, "duration"),
+            provider_price=_field(call, "price"),
+            provider_price_unit=_field(call, "price_unit"),
+        )
+
+    def close(self):
+        """Invalidate local pending work. No claim that provider audio has stopped."""
+        self._closed.set()
+        with self._db() as db:
+            db.execute(
+                "UPDATE voice_turns SET state='cancelled',reply=NULL WHERE worker=? "
+                "AND state IN ('running','ready')",
+                (self._instance,),
+            )
+        with self._threads_lock:
+            threads = tuple(self._threads)
+        deadline = time.monotonic() + 2
+        for thread in threads:
+            if thread is not threading.current_thread():
+                thread.join(max(0, deadline - time.monotonic()))

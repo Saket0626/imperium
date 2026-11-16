@@ -1,0 +1,614 @@
+"""Behavioral Google API boundary tests. No provider credentials or live calls."""
+
+import base64
+import copy
+from email import policy
+from email.parser import BytesParser
+import json
+from pathlib import Path
+import tempfile
+import threading
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from urllib.parse import unquote
+
+from cryptography.fernet import Fernet
+import requests
+
+from imperium.pilot.contracts import ProviderError
+from imperium.pilot.google import (
+    CALENDAR_URL,
+    GMAIL_URL,
+    SCOPES,
+    TOKEN_URL,
+    EncryptedTokenStore,
+    GoogleConnector,
+    authorize_google,
+    revoke_google,
+)
+
+
+class Response:
+    def __init__(self, value=None, status=200):
+        self.status_code = status
+        self.headers = {"Content-Type": "application/json; charset=UTF-8"}
+        self.body = json.dumps(value or {}).encode()
+        self.closed = False
+
+    def iter_content(self, size):
+        for offset in range(0, len(self.body), size):
+            yield self.body[offset : offset + size]
+
+    def close(self):
+        self.closed = True
+
+
+class GoogleHTTP:
+    """In-memory remote state with failures on either side of the commit boundary."""
+
+    def __init__(self):
+        self.calls = []
+        self.messages = {}
+        self.events = {}
+        self.send_count = 0
+        self.create_count = 0
+        self.patch_count = 0
+        self.fail_send = None
+        self.fail_create = None
+        self.fail_verify = False
+        self.before = None
+        self.override = None
+        self.busy_error = False
+        self.refresh_callback = None
+
+    def request(self, method, url, **kwargs):
+        self.calls.append((method, url, kwargs))
+        assert kwargs["timeout"] == (5, 15)
+        assert kwargs["allow_redirects"] is False
+        assert kwargs["stream"] is True
+        if self.before:
+            callback, self.before = self.before, None
+            callback()
+        if self.override:
+            callback, self.override = self.override, None
+            return callback(method, url, kwargs)
+        if url == TOKEN_URL:
+            if self.refresh_callback:
+                self.refresh_callback()
+            return Response({"access_token": "fresh-test-token", "expires_in": 3600})
+        if url == GMAIL_URL + "/messages/send":
+            if self.fail_send == "before":
+                raise requests.Timeout("private provider detail")
+            if self.fail_send == "429":
+                self.fail_send = None
+                return Response(status=429)
+            payload = kwargs["json"]
+            self.send_count += 1
+            message_id = f"sent{self.send_count}"
+            item = {
+                "id": message_id,
+                "threadId": payload.get("threadId", "thread1"),
+                "labelIds": ["SENT"],
+                "raw": payload["raw"],
+            }
+            self.messages[message_id] = item
+            if self.fail_send == "after":
+                self.fail_send = None
+                raise requests.Timeout("secret response")
+            return Response({"id": message_id, "threadId": item["threadId"]})
+        if url == GMAIL_URL + "/messages":
+            query = kwargs.get("params", {}).get("q", "")
+            ids = list(self.messages)
+            if query.startswith("rfc822msgid:"):
+                ids = [
+                    key
+                    for key in ids
+                    if "raw" in self.messages[key]
+                    and str(self.parsed(key)["Message-ID"]).strip("<>") == query.split(":", 1)[1]
+                ]
+            return Response({"messages": [{"id": item} for item in ids]})
+        if url.startswith(GMAIL_URL + "/messages/"):
+            if self.fail_verify:
+                self.fail_verify = False
+                return Response(status=503)
+            message_id = url.rsplit("/", 1)[1]
+            if message_id not in self.messages:
+                return Response(status=404)
+            return Response(self.messages[message_id])
+        if url == CALENDAR_URL + "/freeBusy":
+            items = kwargs["json"]["items"]
+            return Response(
+                {
+                    "calendars": {
+                        item["id"]: {"errors": [{"reason": "notFound"}]}
+                        if self.busy_error
+                        else {"busy": [{"start": "2026-11-17T15:00:00Z", "end": "2026-11-17T16:00:00Z"}]}
+                        for item in items
+                    }
+                }
+            )
+        if "/calendars/" in url and "/events" in url:
+            calendar, tail = url.split("/calendars/", 1)[1].split("/events", 1)
+            calendar = unquote(calendar)
+            event_id = tail.lstrip("/")
+            if method == "GET" and not event_id:
+                return Response(
+                    {
+                        "items": [item for (key, _), item in self.events.items() if key == calendar],
+                        "timeZone": "America/Chicago",
+                    }
+                )
+            if method == "GET":
+                if (calendar, event_id) not in self.events:
+                    return Response(status=404)
+                return Response(self.events[(calendar, event_id)])
+            if method == "POST":
+                event = copy.deepcopy(kwargs["json"])
+                event_id = event["id"]
+                if (calendar, event_id) in self.events:
+                    return Response(status=409)
+                self.create_count += 1
+                event.update(etag='"v1"', status="confirmed")
+                self.events[(calendar, event_id)] = event
+                if self.fail_create == "after":
+                    self.fail_create = None
+                    raise requests.Timeout("lost after creation")
+                return Response(event)
+            if method == "PATCH":
+                event = self.events[(calendar, event_id)]
+                if kwargs["headers"]["If-Match"] != event["etag"]:
+                    return Response(status=412)
+                self.patch_count += 1
+                event.update(copy.deepcopy(kwargs["json"]))
+                event["etag"] = '"v2"'
+                return Response(event)
+        raise AssertionError((method, url))
+
+    def parsed(self, message_id):
+        raw = self.messages[message_id]["raw"]
+        return BytesParser(policy=policy.default).parsebytes(base64.urlsafe_b64decode(raw))
+
+
+class GoogleTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.key = Fernet.generate_key()
+        self.tokens = EncryptedTokenStore(self.temp.name, self.key)
+        self.record = {
+            "access_token": "test-access-secret",
+            "refresh_token": "test-refresh-secret",
+            "client_id": "test-client",
+            "client_secret": "test-client-secret",
+            "expires_at": 5000,
+            "scopes": list(SCOPES),
+            "email": "owner@example.test",
+            "subject": "google-subject",
+        }
+        self.tokens.save("owner", self.record)
+        self.http = GoogleHTTP()
+        self.connector = GoogleConnector("owner", self.tokens, session=self.http, clock=lambda: 1000)
+        self.allowed = True
+
+    def execute(self, operation, args, operation_id="task1"):
+        return self.connector.execute(operation, args, operation_id, lambda: self.allowed)
+
+    @staticmethod
+    def email_args():
+        return {
+            "to": "test-recipient@example.test",
+            "subject": "Pilot check",
+            "body": "Hello from the pilot.",
+        }
+
+    @staticmethod
+    def event_args():
+        return {
+            "summary": "Pilot meeting",
+            "start": "2026-11-17T09:00:00-06:00",
+            "end": "2026-11-17T09:30:00-06:00",
+            "timezone": "America/Chicago",
+        }
+
+    def test_encryption_isolation_and_revocation_survive_restart(self):
+        raw = Path(self.tokens.path).read_bytes()
+        self.assertNotIn(b"test-access-secret", raw)
+        self.assertNotIn(b"owner@example.test", raw)
+        reopened = EncryptedTokenStore(self.temp.name, self.key)
+        self.assertEqual(reopened.load("owner")["subject"], "google-subject")
+        with self.assertRaisesRegex(ProviderError, "not-connected"):
+            reopened.load("other")
+        stale = reopened.load("owner")
+        reopened.revoke("owner")
+        with self.assertRaisesRegex(ProviderError, "connection-changed"):
+            self.tokens.save("owner", stale, expected_revision=stale["_revision"])
+        self.assertFalse(self.tokens.status("owner")["connected"])
+        wrong = EncryptedTokenStore(self.temp.name, Fernet.generate_key())
+        self.tokens.save("second", self.record)
+        with self.assertRaisesRegex(ProviderError, "token-store-locked"):
+            wrong.load("second")
+
+    def test_refresh_cannot_revive_revoked_connection(self):
+        self.record["expires_at"] = 900
+        self.tokens.save("owner", self.record)
+        self.http.refresh_callback = lambda: self.tokens.revoke("owner")
+        with self.assertRaisesRegex(ProviderError, "connection-changed"):
+            self.execute("gmail.search", {"query": "in:inbox"})
+        self.assertEqual(len(self.http.calls), 1)
+        self.assertFalse(self.tokens.status("owner")["connected"])
+
+    def test_missing_permission_scope_revocation_and_wrong_account_send_nothing(self):
+        self.allowed = False
+        with self.assertRaisesRegex(ProviderError, "permission-revoked"):
+            self.execute("gmail.send", self.email_args())
+        self.allowed = True
+        self.record["scopes"] = [SCOPES[0]]
+        self.tokens.save("owner", self.record)
+        with self.assertRaisesRegex(ProviderError, "google-scope-missing"):
+            self.execute("gmail.send", self.email_args())
+        self.tokens.revoke("owner")
+        with self.assertRaisesRegex(ProviderError, "google-revoked"):
+            self.execute("gmail.search", {"query": "in:inbox"})
+        self.assertEqual(self.http.calls, [])
+
+    def test_send_verifies_exact_mail_and_replay_never_resends(self):
+        result = self.execute("gmail.send", self.email_args())
+        self.assertTrue(result.verified)
+        self.assertEqual(result.data["status"], "verified-in-sent-mailbox")
+        self.assertEqual(result.data["recipient_delivery"], "unknown")
+        self.assertEqual(result.retrieved_at, "1970-01-01T00:16:40+00:00")
+        second = GoogleConnector(
+            "owner", EncryptedTokenStore(self.temp.name, self.key), session=self.http, clock=lambda: 2000
+        )
+        replay = second.execute("gmail.send", self.email_args(), "task1", lambda: True)
+        self.assertEqual(replay.as_dict(), result.as_dict())
+        self.assertEqual(self.http.send_count, 1)
+        changed = self.email_args() | {"to": "different@example.test"}
+        with self.assertRaisesRegex(ProviderError, "operation-id-reused"):
+            self.execute("gmail.send", changed)
+
+    def test_timeout_after_send_reconciles_without_resending(self):
+        self.http.fail_send = "after"
+        with self.assertRaises(ProviderError) as caught:
+            self.execute("gmail.send", self.email_args())
+        self.assertTrue(caught.exception.uncertain)
+        result = self.execute("gmail.send", self.email_args())
+        self.assertTrue(result.verified)
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_unknown_send_without_mailbox_evidence_is_never_retried(self):
+        self.http.fail_send = "before"
+        with self.assertRaises(ProviderError):
+            self.execute("gmail.send", self.email_args())
+        with self.assertRaisesRegex(ProviderError, "gmail-outcome-unknown"):
+            self.execute("gmail.send", self.email_args())
+        send_requests = [row for row in self.http.calls if row[1].endswith("/messages/send")]
+        self.assertEqual(len(send_requests), 1)
+
+    def test_explicit_rate_limit_can_retry_but_verification_failure_is_uncertain(self):
+        self.http.fail_send = "429"
+        with self.assertRaises(ProviderError) as caught:
+            self.execute("gmail.send", self.email_args())
+        self.assertTrue(caught.exception.retryable)
+        self.assertFalse(caught.exception.uncertain)
+        self.http.fail_verify = True
+        with self.assertRaises(ProviderError) as caught:
+            self.execute("gmail.send", self.email_args())
+        self.assertTrue(caught.exception.uncertain)
+        self.execute("gmail.send", self.email_args())
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_wrong_verification_content_does_not_invent_success(self):
+        self.http.fail_send = "after"
+        with self.assertRaises(ProviderError):
+            self.execute("gmail.send", self.email_args())
+        parsed = self.http.parsed("sent1")
+        parsed.replace_header("To", "other@example.test")
+        self.http.messages["sent1"]["raw"] = base64.urlsafe_b64encode(parsed.as_bytes()).decode()
+        with self.assertRaises(ProviderError) as caught:
+            self.execute("gmail.send", self.email_args())
+        self.assertTrue(caught.exception.uncertain)
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_reply_preserves_thread_and_approved_recipient(self):
+        self.http.messages["source1"] = {
+            "id": "source1",
+            "threadId": "thread-source",
+            "payload": {
+                "headers": [
+                    {"name": "From", "value": "Source <sender@example.test>"},
+                    {"name": "Reply-To", "value": "reply@example.test"},
+                    {"name": "Subject", "value": "Exact source subject"},
+                    {"name": "Message-ID", "value": "<source@example.test>"},
+                    {"name": "References", "value": "<ancestor@example.test>"},
+                ]
+            },
+        }
+        args = {
+            "message_id": "source1",
+            "to": "reply@example.test",
+            "subject": "Exact source subject",
+            "body": "Approved reply",
+        }
+        result = self.execute("gmail.reply", args)
+        parsed = self.http.parsed(result.external_id)
+        self.assertEqual(parsed["In-Reply-To"], "<source@example.test>")
+        self.assertEqual(parsed["References"], "<ancestor@example.test> <source@example.test>")
+        self.assertEqual(result.data["thread_id"], "thread-source")
+        with self.assertRaisesRegex(ProviderError, "reply-source-changed"):
+            self.execute("gmail.reply", args | {"to": "different@example.test"}, "task2")
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_revocation_between_reply_source_read_and_send_prevents_write(self):
+        self.http.messages["source1"] = {
+            "id": "source1",
+            "threadId": "thread-source",
+            "payload": {
+                "headers": [
+                    {"name": "From", "value": "reply@example.test"},
+                    {"name": "Subject", "value": "Subject"},
+                    {"name": "Message-ID", "value": "<source@example.test>"},
+                ]
+            },
+        }
+        self.http.before = lambda: setattr(self, "allowed", False)
+        with self.assertRaisesRegex(ProviderError, "permission-revoked"):
+            self.execute(
+                "gmail.reply",
+                {
+                    "message_id": "source1",
+                    "to": "reply@example.test",
+                    "subject": "Subject",
+                    "body": "Do not send",
+                },
+            )
+        self.assertEqual(self.http.send_count, 0)
+
+    def test_gmail_read_uses_existing_decoder_and_marks_untrusted_coverage(self):
+        fixture = Path(__file__).resolve().parents[1] / "fixtures" / "gmail-message.json"
+        message = json.loads(fixture.read_text())
+        self.http.messages[message["id"]] = message
+        result = self.execute("gmail.read", {"message_id": message["id"]})
+        self.assertTrue(result.data["untrusted_content"])
+        self.assertTrue(result.data["message"]["texts"])
+        self.assertEqual(result.data["coverage"], "partial")
+        self.assertFalse(result.data["attachments_retrieved"])
+
+    def test_calendar_creation_recovers_committed_timeout_without_duplicate(self):
+        self.http.fail_create = "after"
+        with self.assertRaises(ProviderError) as caught:
+            self.execute("calendar.create", self.event_args())
+        self.assertTrue(caught.exception.uncertain)
+        result = self.execute("calendar.create", self.event_args())
+        self.assertTrue(result.verified)
+        self.assertEqual(self.http.create_count, 1)
+        self.assertEqual(result.data["invitation_delivery"], "unknown")
+        other = self.execute("calendar.create", self.event_args(), "task2")
+        self.assertNotEqual(result.external_id, other.external_id)
+
+    def test_calendar_updates_are_conditional_and_preserve_other_metadata(self):
+        event = self.event_args()
+        created = self.execute("calendar.create", event)
+        key = ("primary", created.external_id)
+        self.http.events[key]["extendedProperties"]["private"]["someoneElse"] = "preserve"
+        update = event | {
+            "event_id": created.external_id,
+            "etag": '"v1"',
+            "attendees": [],
+            "summary": "Updated meeting",
+        }
+        result = self.execute("calendar.update", update, "update1")
+        self.assertEqual(result.data["summary"], "Updated meeting")
+        self.assertEqual(self.http.events[key]["extendedProperties"]["private"]["someoneElse"], "preserve")
+        with self.assertRaisesRegex(ProviderError, "calendar-version-changed"):
+            self.execute("calendar.update", update | {"summary": "Stale overwrite"}, "update2")
+        self.assertEqual(self.http.patch_count, 1)
+
+    def test_calendar_invites_and_timezones_need_exact_approval(self):
+        with self.assertRaisesRegex(ProviderError, "attendee-notification-approval-required"):
+            self.execute("calendar.create", self.event_args() | {"attendees": ["guest@example.test"]})
+        with self.assertRaisesRegex(ProviderError, "calendar-timezone-mismatch"):
+            self.execute("calendar.create", self.event_args() | {"timezone": "Europe/London"})
+        self.assertEqual(self.http.create_count, 0)
+        result = self.execute(
+            "calendar.create",
+            self.event_args() | {"attendees": ["guest@example.test"], "send_updates": "all"},
+        )
+        self.assertTrue(result.verified)
+
+    def test_freebusy_with_missing_calendar_does_not_claim_available(self):
+        args = {"time_min": "2026-11-17T00:00:00Z", "time_max": "2026-11-18T00:00:00Z"}
+        result = self.execute("calendar.availability", args)
+        self.assertEqual(len(result.data["calendars"]["primary"]["busy"]), 1)
+        self.http.busy_error = True
+        with self.assertRaisesRegex(ProviderError, "calendar-coverage-incomplete"):
+            self.execute("calendar.availability", args)
+
+    def test_invalid_inputs_do_not_reach_provider(self):
+        cases = [
+            ("gmail.send", self.email_args() | {"to": "first@example.test,second@example.test"}),
+            ("gmail.send", self.email_args() | {"subject": "Injected\nBcc: secret@example.test"}),
+            ("gmail.send", self.email_args() | {"unapproved": True}),
+            ("gmail.read", {"message_id": "../../secrets"}),
+            ("calendar.create", self.event_args() | {"start": "2026-11-17T09:00:00"}),
+        ]
+        for operation, args in cases:
+            with self.subTest(operation=operation, args=args):
+                with self.assertRaises(ProviderError):
+                    self.execute(operation, args)
+        self.assertEqual(self.http.calls, [])
+
+    def test_provider_unauthorized_revokes_connection_without_logging_body(self):
+        self.http.override = lambda *args: Response({"error": "private-secret"}, status=401)
+        with self.assertRaises(ProviderError) as caught:
+            self.execute("gmail.search", {"query": "in:inbox"})
+        self.assertNotIn("private-secret", str(caught.exception))
+        self.assertEqual(self.tokens.status("owner")["reason"], "google-revoked")
+
+    def test_same_task_in_two_workers_sends_at_most_once(self):
+        entered, release = threading.Event(), threading.Event()
+        original = self.http.request
+        outcome = []
+
+        def block_send(method, url, **kwargs):
+            if url.endswith("/messages/send"):
+                entered.set()
+                if not release.wait(5):
+                    raise AssertionError("send gate timed out")
+            return original(method, url, **kwargs)
+
+        self.http.request = block_send
+
+        def first_worker():
+            try:
+                outcome.append(self.execute("gmail.send", self.email_args()))
+            except Exception as error:
+                outcome.append(error)
+
+        thread = threading.Thread(target=first_worker)
+        thread.start()
+        try:
+            self.assertTrue(entered.wait(5))
+            with self.assertRaisesRegex(ProviderError, "gmail-outcome-unknown"):
+                self.execute("gmail.send", self.email_args())
+        finally:
+            release.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(outcome[0].verified)
+        self.assertEqual(self.http.send_count, 1)
+
+    def oauth_fixture(self, identity, *, scope=None, during_login=None):
+        client = Path(self.temp.name) / "test-oauth-client.json"
+        client.write_text(
+            json.dumps(
+                {
+                    "installed": {
+                        "client_id": "test-client",
+                        "client_secret": "test-secret",
+                        "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                        "token_uri": TOKEN_URL,
+                    }
+                }
+            )
+        )
+        credentials = SimpleNamespace(
+            token="login-token",
+            refresh_token="login-refresh",
+            expiry=__import__("datetime").datetime(2030, 1, 1),
+        )
+
+        def login(**kwargs):
+            self.assertEqual(kwargs["host"], "127.0.0.1")
+            self.assertEqual(kwargs["port"], 0)
+            self.assertEqual(kwargs["timeout_seconds"], 180)
+            self.assertIsNone(kwargs["authorization_prompt_message"])
+            if during_login:
+                during_login()
+            return credentials
+
+        fake = SimpleNamespace(
+            oauth2session=SimpleNamespace(token={"scope": scope or " ".join(SCOPES)}), run_local_server=login
+        )
+        with patch(
+            "google_auth_oauthlib.flow.InstalledAppFlow.from_client_config", return_value=fake
+        ) as factory:
+            with patch("imperium.pilot.google._request", return_value=identity):
+                result = authorize_google("owner", client, self.tokens, expected_email="owner@example.test")
+            self.assertTrue(factory.call_args.kwargs["autogenerate_code_verifier"])
+        return result
+
+    def test_oauth_identity_and_actual_scopes_are_checked(self):
+        identity = {"sub": "verified-subject", "email": "owner@example.test", "email_verified": True}
+        result = self.oauth_fixture(identity, scope="openid https://www.googleapis.com/auth/userinfo.email")
+        self.assertEqual(result["subject"], "verified-subject")
+        with self.assertRaisesRegex(ProviderError, "google-scope-missing"):
+            self.execute("gmail.send", self.email_args())
+        with self.assertRaisesRegex(ProviderError, "google-account-mismatch"):
+            self.oauth_fixture(identity | {"email": "someone-else@example.test"})
+        with self.assertRaisesRegex(ProviderError, "google-identity-unverified"):
+            self.oauth_fixture(identity | {"email_verified": False})
+
+    def test_oauth_cannot_override_a_disconnect_during_consent(self):
+        with self.assertRaisesRegex(ProviderError, "connection-changed"):
+            self.oauth_fixture(
+                {"sub": "verified-subject", "email": "owner@example.test", "email_verified": True},
+                during_login=lambda: self.tokens.revoke("owner"),
+            )
+        self.assertFalse(self.tokens.status("owner")["connected"])
+
+    def test_disconnect_stays_local_even_when_provider_revocation_fails(self):
+        self.http.override = lambda *args: Response(status=503)
+        result = revoke_google("owner", self.tokens, session=self.http)
+        self.assertEqual(result, {"locally_revoked": True, "provider_revocation": "unconfirmed"})
+        self.assertFalse(self.tokens.status("owner")["connected"])
+
+    def test_reconnecting_a_different_google_account_does_not_reuse_old_send(self):
+        self.execute("gmail.send", self.email_args())
+        self.tokens.save("owner", self.record | {"subject": "different-google-subject"})
+        with self.assertRaisesRegex(ProviderError, "operation-id-reused"):
+            self.execute("gmail.send", self.email_args())
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_reconcile_missing_journal_never_submits(self):
+        for operation, args in (("gmail.send", self.email_args()), ("calendar.create", self.event_args())):
+            with self.subTest(operation=operation):
+                with self.assertRaisesRegex(ProviderError, "operation-not-recorded"):
+                    self.connector.reconcile(operation, args, "missing-task", lambda: True)
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.http.create_count, 0)
+
+    def test_reconcile_accepted_send_and_event_are_read_only(self):
+        self.http.fail_send = "after"
+        with self.assertRaises(ProviderError):
+            self.execute("gmail.send", self.email_args(), "sent-task")
+        count = len(self.http.calls)
+        result = self.connector.reconcile("gmail.send", self.email_args(), "sent-task", lambda: True)
+        self.assertTrue(result.verified)
+        self.assertTrue(all(row[0] == "GET" for row in self.http.calls[count:]))
+        self.assertEqual(self.http.send_count, 1)
+        self.http.fail_create = "after"
+        with self.assertRaises(ProviderError):
+            self.execute("calendar.create", self.event_args(), "event-task")
+        count = len(self.http.calls)
+        result = self.connector.reconcile("calendar.create", self.event_args(), "event-task", lambda: True)
+        self.assertTrue(result.verified)
+        self.assertTrue(all(row[0] == "GET" for row in self.http.calls[count:]))
+        self.assertEqual(self.http.create_count, 1)
+
+    def test_reconcile_absent_remote_outcome_never_resubmits_recorded_intent(self):
+        self.http.fail_send = "before"
+        with self.assertRaises(ProviderError):
+            self.execute("gmail.send", self.email_args())
+        count = len(self.http.calls)
+        with self.assertRaisesRegex(ProviderError, "gmail-outcome-unknown"):
+            self.connector.reconcile("gmail.send", self.email_args(), "task1", lambda: True)
+        self.assertTrue(all(row[0] == "GET" for row in self.http.calls[count:]))
+
+    def test_unicode_mail_and_intentional_trailing_newlines_verify_exactly(self):
+        args = self.email_args() | {"subject": "Réunion 🌎", "body": "Bonjour 🌎\n\n"}
+        result = self.execute("gmail.send", args)
+        self.assertTrue(result.verified)
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_calendar_update_preserves_unspecified_description(self):
+        args = self.event_args() | {"description": "Keep this existing context"}
+        created = self.execute("calendar.create", args)
+        update = self.event_args() | {
+            "event_id": created.external_id,
+            "etag": created.data["etag"],
+            "attendees": [],
+            "summary": "New title",
+        }
+        changed = self.execute("calendar.update", update, "update1")
+        self.assertEqual(
+            self.http.events[("primary", created.external_id)]["description"], "Keep this existing context"
+        )
+        self.execute("calendar.update", update | {"etag": changed.data["etag"], "description": ""}, "update2")
+        self.assertEqual(self.http.events[("primary", created.external_id)]["description"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()

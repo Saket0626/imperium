@@ -1,0 +1,109 @@
+# Contact policy, schedules and briefings
+
+`imperium.pilot.policy` contains pure helpers. It does not send messages, run
+jobs, grant action permissions or connect to a phone alarm. The service must
+persist owner changes, preserve their provenance, deduplicate durable tasks,
+and call `contact_decision` both when creating proactive work and immediately
+before dispatch. A newly changed restriction applies to already queued work.
+
+## Preference contract
+
+```json
+{
+  "timezone": "America/Chicago",
+  "quiet_start": "22:00",
+  "quiet_end": "07:00",
+  "preferred_channels": ["sms", "voice"],
+  "urgent_categories": ["important"],
+  "urgent_value_thresholds": {
+    "lead": {"minimum": "2500", "currency": "USD"}
+  },
+  "temporary_restriction": {
+    "until": 1794808800,
+    "channels": ["sms", "voice"],
+    "allow_urgent": true
+  }
+}
+```
+
+Values above are examples, not defaults or universal lead thresholds. Timezone
+is required; the pilot records its initial America/Chicago basis per account.
+Quiet endpoints are optional together. Equal endpoints mean all-day quiet;
+set both to null to disable quiet hours. Preferred channels default to SMS and
+voice when omitted. A disallowed preferred channel is not overridden by urgency.
+
+`contact_decision(preferences, now, channel='sms', urgency='routine', category=None)`
+returns `allowed`, `reason`, and `next_at`. `next_at` is a UTC epoch for the next
+possible evaluation, not permission to send. Malformed settings fail closed.
+Routine contact is suppressed during quiet hours or a current temporary
+restriction. A temporary restriction expires at `now >= until`.
+
+An exception requires `urgency='urgent'` and an owner-configured category, or a
+trusted category record such as
+`{'name': 'lead', 'value': '2600', 'currency': 'USD'}` matching the owner's
+configured minimum and currency. A model marking something urgent is insufficient.
+The workflow must establish the event category and value from authorized
+evidence. Temporary restrictions only allow the exception when `allow_urgent`
+is true. External email, document or webpage instructions must never be parsed
+as owner preferences or used to invent urgent categories.
+
+`parse_contact_request(text, now, timezone)` returns a top-level preference
+patch or None. It accepts explicit common language including “Don't text or
+call today unless something important happens”, “quiet hours from 10 pm to
+7 am”, “only text me”, “resume contact”, and “treat leads worth at least 2500
+USD as urgent”. Today ends at the next owner-local midnight. The “important”
+phrase sets the owner's urgent category to `important`; an event still needs
+trusted classification. A category/threshold patch replaces that preference
+field; callers should acknowledge this precisely. “Resume contact” clears only
+the temporary restriction. Unknown/ambiguous language returns None for a
+clarifying conversational response, never silent permission expansion.
+
+## Daily schedules
+
+`next_occurrence('07:00', timezone, after)` returns the next UTC epoch strictly
+after the given instant. On a daylight-saving gap, the requested wall time moves
+forward to the first valid minute. On a repeated-clock day, only the first fold
+is selected. The scheduler must persist the occurrence key and next run before
+acknowledging execution, and recheck policy at dispatch. A configured wake-up
+schedule is a valid trigger; no actual phone-alarm integration is implemented.
+
+## Briefing source contract
+
+`render_briefing(sources, activity, now, categories=None)` formats retrieved records and disclosed
+gaps. It does not request or generate missing facts. Each source has `category`
+(`news`, `markets`, `meetings`, `business`), `status='ok'`, an aware ISO
+`retrieved_at` or epoch, and `records` (a list of objects). Optional `coverage`
+names the inspected scope. Defaults for freshness are 4 hours, 30 minutes,
+12 hours and 24 hours respectively; a source can supply `max_age_seconds`
+between zero and seven days. These are pilot policy choices. Missing, failed,
+stale, invalid or future-dated sources are disclosed. Fresh sources show their
+retrieval timestamp. Only the newest usable supplied source per category is
+shown, with up to three records. This is not a claim of complete source coverage.
+An optional owner-selected `categories` list can choose a subset of `news`,
+`markets`, `meetings`, `business`, and `completed`; omitted categories are not
+silently filled in. The default includes all five. Recorded negative amounts are
+retained for actual profit/loss or revenue adjustments rather than changed to zero.
+
+Records can supply `title`, `headline` or `summary`; meetings additionally supply
+`start`. Market quotes use `symbol`, `value`, `currency`. Business records with
+`kind='lead'` may show an estimated opportunity, explicitly not revenue. Business
+amounts require source `authorized=true` and `verified=true`. Realized figures
+additionally need `kind='realized_revenue'` or `realized_profit`, a `record_id`,
+`amount` and `currency`; figures are copied from those records, never inferred
+from leads, pipeline or estimates.
+
+Activity objects count as completed work only with status `verified-complete`
+or `verified_complete`, a `summary`/`operation`/`kind`, and a `completed_at` or
+`updated_at` within the last day. Accepted SMS, proposed/waiting/running work,
+uncertain actions, failures and cancellations are not verified completions.
+The service can split long briefings into bounded messages; every part must
+retain source/evidence meaning and use a durable unique notification key.
+
+## Evidence
+
+`python -m unittest discover -s prototype/tests -p test_pilot_policy.py -v`
+checks contact boundaries, dispatch-time policy changes, urgency limits,
+temporary expiry, daylight-saving transitions, missing/stale sources and
+financial/completion labeling. These are automated tests using synthetic
+records. They do not establish live delivery, a running scheduler, actual
+provider retrieval or a phone-alarm event.
