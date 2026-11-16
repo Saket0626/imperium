@@ -1200,12 +1200,14 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_gmail_reply_check_uses_only_current_approved_thread_headers(self):
         rows = self.run_script(r"""
  const account="student@example.test", ticket="a".repeat(32), observed=[];
- for(const mode of ["later","tied","earlier","inbox-anchor","retired","retired-after","expired","unselected"]){
+ for(const mode of ["later","tied","earlier","inbox-anchor","retired","retired-after","expired","unselected",
+   "exact-later","exact-wrong","exact-tied","exact-invalid","exact-transcript"]){
    const native=[], chosen={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Student",subject_header:"Office hours"};
    const anchor={...chosen,mailbox_state:mode==="inbox-anchor"?"inbox":"sent",selected:true};
-   const candidate={...chosen,internal_date:mode==="later"?"2030-03-10T15:00:01+00:00":
+   const candidate={...chosen,internal_date:["later","exact-later","exact-wrong","exact-transcript"].includes(mode)?"2030-03-10T15:00:01+00:00":
      mode==="earlier"?"2030-03-10T14:59:59+00:00":chosen.internal_date,
-     from_header:"Teacher",mailbox_state:"inbox",selected:false};
+     from_header:mode==="exact-wrong"?"teacher@example.test <someone@example.test>":"Teacher <teacher@EXAMPLE.test>",
+     mailbox_state:"inbox",selected:false};
    const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
      native.push(q);
      if(q.inbox_action==="read-for-thread")return {profile:"gmail-inbox-header-preview-v1",account_label:account,
@@ -1221,7 +1223,19 @@ class RoutingBoundaryTests(unittest.TestCase):
    if(mode==="retired"){await p.get("open-account-setup").listeners.click();await p.get("skip-account-setup").listeners.click();}
    if(mode==="expired")p.run('Date=class extends Date{static now(){return new this().getTime()+120001;}}');
    const before=native.length;
-   await say("Check this Gmail thread for a reply.");
+   if(mode.startsWith("exact-")){
+     const address=mode==="exact-invalid"?"bad..address@example.test":"teacher@example.test";
+     const wording="Check this Gmail thread for a reply from: "+address;
+     if(mode==="exact-transcript"){
+       const id="00000000-0000-4000-8000-000000000027";
+       p.get("asr-file").files=[{name:"synthetic.wav",size:100,arrayBuffer:async()=>new Uint8Array(100).buffer}];
+       p.handlers["asr-prepare"]=()=>({status:"asr-prepared",id,epoch:7});
+       p.handlers["audio-binary"]=()=>({status:"asr-transcript",id,epoch:7,text:wording});
+       p.run("chooseASR()");await p.run("confirmASR()");
+       if(native.length!==before||p.get("chat-text").value!==wording)throw Error("Transcript bypassed review");
+       await p.run("sendChat({preventDefault(){}})");
+     }else await say(wording);
+   }else await say("Check this Gmail thread for a reply.");
    const beforeRetirement=chat.textContent;
    if(mode==="retired-after") {
      await p.get("open-account-setup").listeners.click();
@@ -1231,11 +1245,14 @@ class RoutingBoundaryTests(unittest.TestCase):
    observed.push({mode,before,after:native.length,beforeRetirement,commands:p.calls.map(q=>q.cmd),text:chat.textContent});
  }
  process.stdout.write(JSON.stringify(observed));
-""")
+""", synthetic_audio=True)
         for row in rows:
             with self.subTest(mode=row["mode"]):
                 self.assertEqual(row["before"], row["after"])
-                self.assertEqual(row["commands"], ["model-status"])
+                commands = ["model-status"]
+                if row["mode"] == "exact-transcript":
+                    commands += ["asr-prepare", "audio-binary"]
+                self.assertEqual([cmd for cmd in row["commands"] if cmd != "asr-cancel"], commands)
                 if row["mode"] == "later":
                     self.assertIn("1 later Gmail Inbox header", row["text"])
                     self.assertIn("cannot confirm who replied", row["text"])
@@ -1244,6 +1261,14 @@ class RoutingBoundaryTests(unittest.TestCase):
                     self.assertIn("cannot confirm whether a reply arrived", row["text"])
                 elif row["mode"] == "inbox-anchor":
                     self.assertIn("Choose a Gmail Sent header as the anchor", row["text"])
+                elif row["mode"] in ("exact-later", "exact-transcript"):
+                    self.assertIn("1 later Gmail Inbox header matches that From address", row["text"])
+                    self.assertIn("cannot confirm who replied", row["text"])
+                elif row["mode"] in ("exact-wrong", "exact-tied"):
+                    self.assertIn("No later Gmail Inbox header matches that From address", row["text"])
+                    self.assertIn("cannot confirm whether a reply arrived", row["text"])
+                elif row["mode"] == "exact-invalid":
+                    self.assertIn("Use one complete sender address", row["text"])
                 else:
                     self.assertIn("Review a current Gmail thread first", row["text"])
                     if row["mode"] == "retired-after":

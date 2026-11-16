@@ -3976,9 +3976,9 @@ function showGmailHeaderPreview(result, labelRead, ticket, setupGeneration, stat
   return preview;
 }
 
-function checkGmailThreadForReply() {
+function checkGmailThreadForReply(address = null) {
   const view = currentGmailHeaderPreview();
-  if (!view?.showThreadArrival?.()) addNote("Review a current Gmail thread first.");
+  if (!view?.showThreadArrival?.(address)) addNote("Review a current Gmail thread first.");
 }
 
 function renderGmailFollowupDraft(preview, selected, wording, current) {
@@ -4095,14 +4095,23 @@ function offerGmailThreadHeaders(card, preview, view) {
         preview.workspaceReview?.cards.push(preview.threadCard);
         const selectedTime = calendarInstantMicros(selected.internal_date);
         const later = result.rows.filter(row => row.mailbox_state === "inbox" &&
-          calendarInstantMicros(row.internal_date) > selectedTime).length;
-        preview.showThreadArrival = () => {
+          calendarInstantMicros(row.internal_date) > selectedTime);
+        preview.showThreadArrival = address => {
           if (!current()) return false;
           let message = "Choose a Gmail Sent header as the anchor to compare later Inbox headers.";
           if (selected.mailbox_state === "sent") {
-            message = later ? later + " later Gmail Inbox " + (later === 1 ? "header" : "headers") +
-              " in this preview. Header metadata cannot confirm who replied or what they said." :
-              "No later Gmail Inbox headers in this preview. Header metadata cannot confirm whether a reply arrived.";
+            const count = address ? later.filter(row => gmailFromMailbox(row.from_header ?? "") === address).length : later.length;
+            if (count) {
+              const label = count === 1 ? "header" : "headers";
+              const evidence = address ? (count === 1 ? " matches" : " match") + " that From address in this preview." :
+                " in this preview.";
+              message = count + " later Gmail Inbox " + label + evidence +
+                " Header metadata cannot confirm who replied or what they said.";
+            } else {
+              const evidence = address ? "No later Gmail Inbox header matches that From address in this preview." :
+                "No later Gmail Inbox headers in this preview.";
+              message = evidence + " Header metadata cannot confirm whether a reply arrived.";
+            }
           }
           preview.threadArrivalCard?.remove();
           preview.threadArrivalCard = addEntry("chat-assistant", "Gmail thread reply check", message, preview.scope);
@@ -10412,10 +10421,14 @@ async function sendChat(event) {
       addNote("Review a current Gmail thread first.");
     return;
   }
-  if (/^check this gmail thread for a reply[.!?]?$/i.test(text.trim())) {
+  const gmailThreadReply = /^check this gmail thread for a reply(?:[.!?]?| from\s*:\s*([\s\S]*))$/i.exec(text.trim());
+  if (gmailThreadReply) {
     chatText.value = "";
-    addEntry("chat-user", "You", text, "");
-    checkGmailThreadForReply();
+    addEntry("chat-user", "You", "Check this Gmail thread for a reply", "");
+    const address = gmailThreadReply[1];
+    const sender = address === undefined ? null : gmailMailboxKey(address);
+    if (address !== undefined && !sender) addNote("Use one complete sender address.");
+    else checkGmailThreadForReply(sender);
     return;
   }
   const exactGmailFrom = /^find in (?:my )?gmail preview from\s*:\s*([\s\S]*)$/i.exec(text.trim());
