@@ -1553,9 +1553,11 @@ def _control_request(value, epoch, *, calendar_available=True):
     elif op in GMAIL_FOLLOWUP_SOURCE_CHECKS:
         from .gmail_inbox import MESSAGE_ID
 
-        fields.update(('generation', 'thread_review', 'message_id'))
+        receipt_fields = ('thread_review', 'source_receipt')
+        fields.update(('generation', 'message_id', *receipt_fields))
         if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
-                or type(value.get('thread_review')) is not str or not re.fullmatch('[a-f0-9]{32}', value['thread_review'])
+                or any(type(value.get(key)) is not str or not re.fullmatch('[a-f0-9]{32}', value[key])
+                       for key in receipt_fields)
                 or type(value.get('message_id')) is not str or not MESSAGE_ID.fullmatch(value['message_id'])):
             raise ValueError()
     elif op in ('gmail-begin', 'gmail-disconnect', 'gmail-cancel-sign-in', 'calendar-begin', 'calendar-disconnect',
@@ -2197,7 +2199,13 @@ def _control_result(value, op, client):
         elif inbox_op == 'inbox-list-labels':
             check_label_choices(packet)
         elif inbox_op == INBOX_THREAD_READ:
+            has_receipt = 'followup_source_receipt' in packet
+            receipt = packet.pop('followup_source_receipt', None)
             check_thread_preview(packet)
+            if has_receipt and (type(receipt) is not str or not re.fullmatch('[a-f0-9]{32}', receipt)
+                                or not any(row['message_id'] == packet['selected_message_id'] and row['mailbox_state'] == 'sent'
+                                           for row in packet['rows'])):
+                raise ValueError()
         else:
             check_inbox_preview(packet)
             if (packet['profile'] == LABEL_PREVIEW) != (inbox_op == 'inbox-read-label'):
@@ -4342,7 +4350,7 @@ class CanvasAuthControlService:
                 if op in GMAIL_FOLLOWUP_SOURCE_CHECKS:
                     workspace = op == WORKSPACE_FOLLOWUP_SOURCE
                     authorization = self._workspace if workspace else self._inbox
-                    binding = {key: request[key] for key in ('generation', 'thread_review', 'message_id')}
+                    binding = {key: request[key] for key in ('generation', 'thread_review', 'message_id', 'source_receipt')}
                     with self._close_lock:
                         current = (not busy and not self._stop.is_set() and not self._auth_quiesced
                                    and authorization is not None

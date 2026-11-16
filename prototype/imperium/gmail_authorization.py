@@ -436,16 +436,16 @@ class _GmailLabelReviews:
             if review is None or (self._followup_source and self._followup_source[2] == review):
                 self._followup_source = None
 
-    def followup_source_current(self, *, generation, thread_review, message_id):
+    def followup_source_current(self, *, generation, thread_review, message_id, source_receipt):
         from .gmail_inbox import METADATA_SCOPE
 
         with self._lock:
             account, source = self._account, self._followup_source
             return (source is not None and account is not None
                     and generation == self._generation
-                    and source[:4] == (account.subject, generation, thread_review, message_id)
+                    and source[:5] == (account.subject, generation, thread_review, message_id, source_receipt)
                     and METADATA_SCOPE in account.granted_scopes
-                    and self._clock() < min(source[4], account.expires_at))
+                    and self._clock() < min(source[5], account.expires_at))
 
     def disconnect(self):
         super().disconnect()
@@ -531,7 +531,9 @@ class _GmailLabelReviews:
                 with self._lock:
                     if self._account is not account or self._generation != generation:
                         raise ValueError()
-                    self._followup_source = (subject, generation, thread_review, message_id, choices[3])
+                    receipt = secrets.token_hex(16)
+                    self._followup_source = (subject, generation, thread_review, message_id, receipt, choices[3])
+                result['followup_source_receipt'] = receipt
             return result
 
     def read_label_sample(self, *, generation, subject, admitted, review, ticket, index):

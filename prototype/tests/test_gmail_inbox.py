@@ -231,11 +231,18 @@ class InboxControlTests(unittest.TestCase):
         source = dict(generation=generation, thread_review='f' * 32, message_id='header-fixture')
         sample = dict(generation=generation, thread_review=source['thread_review'], human_confirmed=True)
         operation = 'inbox-followup-source-check'
+        receipt = '0' * 32
 
         def check(expected, **overrides):
             calls = list(self.calls)
-            self.assertEqual(self.channel.request(operation, **dict(source, **overrides)), {'current': expected})
+            fields = dict(source, source_receipt=receipt)
+            fields.update(overrides)
+            self.assertEqual(self.channel.request(operation, **fields), {'current': expected})
             self.assertEqual(self.calls, calls)
+
+        def review_sent():
+            result = self.channel.request('inbox-read-thread-headers', **source, human_confirmed=True)
+            return result['followup_source_receipt']
 
         check(False)
         self.channel.request('inbox-read-headers', **sample)
@@ -246,19 +253,23 @@ class InboxControlTests(unittest.TestCase):
         self.channel.request('inbox-read-headers', **sample, thread_folder='sent')
         check(False)
         now[0] += 119
-        self.channel.request('inbox-read-thread-headers', **source, human_confirmed=True)
+        receipt = review_sent()
         check(True)
         check(False, generation=generation + 1)
         check(False, thread_review='d' * 32)
         check(False, message_id='another-message')
         calls = list(self.calls)
-        self.assertEqual(self.channel.request('workspace-inbox-followup-source-check', **source), {'current': False})
+        self.assertEqual(self.channel.request('workspace-inbox-followup-source-check', **source, source_receipt=receipt),
+                         {'current': False})
         self.assertEqual(self.calls, calls)
         now[0] += 1
         check(False)
 
+        previous_receipt = receipt
         self.channel.request('inbox-read-headers', **sample, thread_folder='sent')
-        self.channel.request('inbox-read-thread-headers', **source, human_confirmed=True)
+        receipt = review_sent()
+        self.assertNotEqual(receipt, previous_receipt)
+        check(False, source_receipt=previous_receipt)
         check(True)
         calls = list(self.calls)
         with self.assertRaises(CanvasControlFault):
@@ -267,13 +278,13 @@ class InboxControlTests(unittest.TestCase):
         check(False)
 
         self.channel.request('inbox-read-headers', **sample, thread_folder='sent')
-        self.channel.request('inbox-read-thread-headers', **source, human_confirmed=True)
+        receipt = review_sent()
         check(True)
         self.channel.request('inbox-read-headers', **dict(sample, thread_review='e' * 32), thread_folder='sent')
         check(False)
 
         self.channel.request('inbox-read-headers', **sample, thread_folder='sent')
-        self.channel.request('inbox-read-thread-headers', **source, human_confirmed=True)
+        receipt = review_sent()
         check(True)
         self.channel.request('inbox-disconnect', generation=generation, human_confirmed=True)
         check(False)
@@ -483,13 +494,16 @@ class InboxControlTests(unittest.TestCase):
             read = pool.submit(client.request, 'workspace-inbox-read-thread-headers', **source, human_confirmed=True)
             try:
                 self.assertTrue(self.thread_started.wait(2))
-                self.assertEqual(client.request('workspace-inbox-followup-source-check', **source), {'current': False})
+                self.assertEqual(client.request('workspace-inbox-followup-source-check', **source,
+                                                source_receipt='0' * 32), {'current': False})
             finally:
                 self.thread_release.set()
-            self.assertEqual(read.result(timeout=3)['selected_message_id'], 'header-fixture')
+            result = read.result(timeout=3)
+            self.assertEqual(result['selected_message_id'], 'header-fixture')
+        check = dict(source, source_receipt=result['followup_source_receipt'])
         calls = list(self.calls)
-        self.assertEqual(client.request('workspace-inbox-followup-source-check', **source), {'current': True})
-        self.assertEqual(client.request('inbox-followup-source-check', **source), {'current': False})
+        self.assertEqual(client.request('workspace-inbox-followup-source-check', **check), {'current': True})
+        self.assertEqual(client.request('inbox-followup-source-check', **check), {'current': False})
         self.assertEqual(self.calls, calls)
 
     def test_workspace_thread_review_cannot_borrow_gmail_send_permission(self):

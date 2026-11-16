@@ -887,13 +887,17 @@ static BOOL gmailInboxReadResult(NSDictionary *result, BOOL label) {
 }
 
 static BOOL gmailThreadReadResult(NSDictionary *result) {
-    if (!keys(result,@[@"profile",@"generation",@"selected_message_id",@"scope",@"rows"]) ||
+    NSArray *fields = @[@"profile",@"generation",@"selected_message_id",@"scope",@"rows"];
+    id receipt = result[@"followup_source_receipt"];
+    if (receipt) fields = [fields arrayByAddingObject:@"followup_source_receipt"];
+    if (!keys(result,fields) || (receipt && !canvasPattern(receipt,@"\\A[a-f0-9]{32}\\z",32)) ||
         ![result[@"profile"] isEqual:@"gmail-thread-header-preview-v1"] ||
         ![result[@"scope"] isEqual:@"selected-thread-headers"] || !canvasGeneration(result[@"generation"]) ||
         ![result[@"rows"] isKindOfClass:NSArray.class]) return NO;
     NSArray *rows=result[@"rows"];
     if (!rows.count || rows.count>8) return NO;
     NSMutableSet *seen=[NSMutableSet set];
+    BOOL selectedSent = NO;
     for (NSDictionary *row in rows) {
         if (!keys(row, @[@"message_id", @"internal_date", @"from_header", @"subject_header", @"mailbox_state"]) ||
             ![@[@"sent", @"inbox", @"sent-and-inbox", @"draft", @"other"] containsObject:row[@"mailbox_state"]] ||
@@ -902,8 +906,10 @@ static BOOL gmailThreadReadResult(NSDictionary *result) {
         [headers removeObjectForKey:@"mailbox_state"];
         if (!gmailMetadataRow(headers)) return NO;
         [seen addObject:row[@"message_id"]];
+        if ([row[@"message_id"] isEqual:result[@"selected_message_id"]])
+            selectedSent = [row[@"mailbox_state"] isEqual:@"sent"];
     }
-    return [seen containsObject:result[@"selected_message_id"]];
+    return [seen containsObject:result[@"selected_message_id"]] && (!receipt || selectedSent);
 }
 
 static NSDictionary *googleCalendarCivilDay(NSString *day, NSTimeZone *zone, NSDate *now) {
