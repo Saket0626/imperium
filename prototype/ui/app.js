@@ -3981,6 +3981,8 @@ function checkGmailThreadForReply(address = null) {
   if (!view?.showThreadArrival?.(address)) addNote("Review a current Gmail thread first.");
 }
 
+let gmailFollowupPreviewSequence = 0;
+
 function renderGmailFollowupDraft(preview, selected, wording, current) {
   if (!current()) return false;
   if (selected.mailbox_state !== "sent") {
@@ -4023,7 +4025,16 @@ function renderGmailFollowupDraft(preview, selected, wording, current) {
   discard.textContent = "Discard local draft";
   const review = document.createElement("div");
   review.setAttribute("role", "status");
-  const clearReview = () => review.replaceChildren();
+  const bridge = canvasAssignmentBridge();
+  let nativePreviewID = null;
+  const clearReview = () => {
+    review.replaceChildren();
+    if (nativePreviewID === null) return;
+    const id = nativePreviewID;
+    nativePreviewID = null;
+    try { Promise.resolve(bridge.postMessage({cancel_gmail_followup_local_preview:id})).catch(() => {}); }
+    catch { /* The local draft review is already retired. */ }
+  };
   const retire = () => {
     card.remove();
     clearReview();
@@ -4033,6 +4044,7 @@ function renderGmailFollowupDraft(preview, selected, wording, current) {
       preview.focusThreadDraft = null;
       preview.setThreadRecipient = null;
       preview.reviewThreadDraft = null;
+      preview.previewThreadDraft = null;
     }
   };
   const draftCurrent = () => current() && preview.retireThreadDraft === retire;
@@ -4045,19 +4057,27 @@ function renderGmailFollowupDraft(preview, selected, wording, current) {
     recipient.focus?.();
     return true;
   };
-  preview.reviewThreadDraft = () => {
-    if (!draftCurrent()) return false;
-    clearReview();
+  const exactDraft = () => {
     const to = recipient.value;
     const wording = copyProfessorWording(subjectField.value, body.value, {preserveWhitespace:true});
     if (to.trim() !== to || !gmailMailboxKey(to)) {
       review.textContent = "Enter one complete recipient address.";
-    } else if (!wording) {
+      return null;
+    }
+    if (!wording) {
       review.textContent = "Use a subject up to 120 UTF-8 bytes and a message up to 512 UTF-8 bytes.";
-    } else {
+      return null;
+    }
+    return {to, ...wording};
+  };
+  preview.reviewThreadDraft = () => {
+    if (!draftCurrent()) return false;
+    clearReview();
+    const value = exactDraft();
+    if (value) {
       const details = document.createElement("p");
       details.className = "bubble";
-      details.textContent = "To: " + to + "\nSubject: " + wording.subject + "\n\n" + wording.body;
+      details.textContent = "To: " + value.to + "\nSubject: " + value.subject + "\n\n" + value.body;
       review.append(details);
     }
     return true;
@@ -4069,7 +4089,41 @@ function renderGmailFollowupDraft(preview, selected, wording, current) {
   localSourceAction(reviewDraft, () => preview.reviewThreadDraft(), draftCurrent);
   discard.addEventListener("click", retire);
   card.append(recipient, subjectField, body, reviewDraft, review, discard);
-  const bridge = canvasAssignmentBridge();
+  if (bridge) {
+    preview.previewThreadDraft = async () => {
+      if (!draftCurrent() || chatBusy) return false;
+      clearReview();
+      const value = exactDraft();
+      if (!value) return true;
+      const id = ++gmailFollowupPreviewSequence;
+      nativePreviewID = id;
+      const unchanged = () => nativePreviewID === id && draftCurrent() && recipient.value === value.to &&
+        subjectField.value === value.subject && body.value === value.body;
+      chatBusy = true;
+      updateCompanionControls();
+      try {
+        const result = await bridge.postMessage({gmail_followup_local_preview:value,preview_id:id});
+        if (unchanged()) review.textContent =
+          localPlanKeys(result, ["profile","status"]) &&
+          result.profile === "gmail-followup-local-native-preview-v1" &&
+          ["viewed","closed"].includes(result.status) ? "Local preview closed." : "Native draft preview is unavailable.";
+      } catch {
+        if (unchanged()) review.textContent = "Native draft preview is unavailable.";
+      } finally {
+        if (nativePreviewID === id) nativePreviewID = null;
+        if (preview.ticket === chatTicket) {
+          chatBusy = false;
+          updateCompanionControls();
+        }
+      }
+      return true;
+    };
+    const nativePreview = document.createElement("button");
+    nativePreview.type = "button";
+    nativePreview.textContent = "Preview draft in the native app";
+    localSourceAction(nativePreview, () => preview.previewThreadDraft(), draftCurrent);
+    card.append(nativePreview);
+  }
   const standalone = bridge && canSetUpGmail;
   const workspace = bridge && canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-send");
   const senderChoices = [standalone && "standalone", workspace && "Workspace"].filter(Boolean);
@@ -10483,6 +10537,13 @@ async function sendChat(event) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     pendingProfessorWording.apply(message);
+    return;
+  }
+  if (/^preview (?:my |the )?local gmail follow[- ]up draft in the native app[.!?]?$/i.test(text.trim())) {
+    chatText.value = "";
+    addEntry("chat-user", "You", text, "");
+    if (!await currentGmailHeaderPreview()?.previewThreadDraft?.())
+      addNote("Open a current local Gmail follow-up draft in the native app first.");
     return;
   }
   if (/^review (?:my |the )?local gmail follow[- ]up draft[.!?]?$/i.test(text.trim())) {

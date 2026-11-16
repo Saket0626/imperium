@@ -1122,6 +1122,67 @@ class RoutingBoundaryTests(unittest.TestCase):
                 else:
                     self.assertIn("No matching From header", result["text"])
 
+    def test_gmail_followup_native_preview_is_exact_explicit_and_edit_bound(self):
+        rows = self.run_script(r"""
+ const account="reader@example.test", ticket="a".repeat(32), rows=[];
+ for(const mode of ["exact","edited","retired","invalid","declined","absent"]){
+   const native=[], started=deferred(), released=deferred();
+   const selected={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Student",subject_header:"Office hours"};
+   const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(q){
+     native.push(q);
+     if(q.inbox_action==="read-sent-for-thread")return {profile:"gmail-sent-header-preview-v1",account_label:account,
+       rows:[selected],thread_ticket:ticket,usable_complete:false};
+     if(q.inbox_action==="read-thread")return {profile:"gmail-thread-header-preview-v1",account_label:account,
+       rows:[{...selected,mailbox_state:"sent",selected:true}]};
+     if(q.cancel_gmail_followup_local_preview)return null;
+     if(q.gmail_followup_local_preview){
+       if(mode==="edited"||mode==="retired"){started.resolve();await released.promise;}
+       return {profile:"gmail-followup-local-native-preview-v1",status:mode==="declined"?"closed":"viewed"};
+     }
+     throw Error("unexpected "+JSON.stringify(q));
+   }}}},"gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Preview Gmail Sent for thread review");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   await walk(chat).find(n=>n._text.startsWith("Review thread for ")&&n.listeners.click).listeners.click();
+   if(mode!=="absent"){
+     await say("Draft a follow-up for this Gmail thread.");
+     const body=walk(chat).find(n=>n.maxLength===512);
+     body.value="  <literal>.\nNext line.  ";
+     if(mode!=="invalid")await say("Follow-up recipient: someone@example.test");
+   }
+   const before=native.length;
+   const action=say("Preview my local Gmail follow-up draft in the native app.");
+   if(mode==="retired"||mode==="edited"){
+     await started.promise;
+     if(mode==="retired")await p.get("open-account-setup").listeners.click();
+     else{
+       const body=walk(chat).find(n=>n.maxLength===512);
+       body.value="Changed.";body.listeners.input();
+     }
+     released.resolve();
+   }
+   await action;
+   rows.push({mode,before,native:native.filter(q=>!q.cancel),commands:p.calls.map(q=>q.cmd),text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["commands"], ["model-status"])
+                self.assertEqual(row["before"], 2)
+                active = row["mode"] not in ("invalid", "absent")
+                canceled = row["mode"] in ("edited", "retired")
+                self.assertEqual(len(row["native"]), 2 + int(active) + int(canceled))
+                if active:
+                    self.assertEqual(row["native"][2], {"gmail_followup_local_preview": {
+                        "to": "someone@example.test", "subject": "Re: Office hours",
+                        "body": "  <literal>.\nNext line.  "}, "preview_id": 1})
+                if canceled:
+                    self.assertEqual(row["native"][3], {"cancel_gmail_followup_local_preview": 1})
+                self.assertEqual("Local preview closed." in row["text"], row["mode"] in ("exact", "declined"))
+
     def test_gmail_followup_local_review_displays_exact_bytes_and_retires_on_edit(self):
         rows = self.run_script(r"""
  const account="reader@example.test", ticket="a".repeat(32), rows=[];

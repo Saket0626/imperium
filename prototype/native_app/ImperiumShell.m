@@ -1920,6 +1920,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSInteger canvasRequest;
 @property NSString *canvasOperation;
 @property PageReply *canvasPageReply,*canvasConnectReply;
+@property NSNumber *gmailFollowupPreviewID;
 @property ForegroundContext *foregroundContext;
 @property NSArray *foregroundObservers;
 @property NSWindow *foregroundSheet;
@@ -2566,6 +2567,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.canvasLabel.stringValue=@"";
     PageReply *page=self.canvasPageReply,*connect=self.canvasConnectReply;
     self.canvasConnectReply=nil;self.canvasPageReply=nil;self.canvasAssignment=nil;self.canvasTutorTicket=nil;
+    self.gmailFollowupPreviewID=nil;
     self.canvasStatusOnly=NO;self.canvasStatusDraftTicket=nil;self.canvasSignInOrigin=nil;
     self.canvasWorkFitCalendarView=nil;self.canvasWorkFitPendingRead=nil;
     self.canvasWorkFitCalendarObserved=0;
@@ -2986,6 +2988,37 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         [pending resolve:[owner foregroundStatus]];
     }];
 }
+- (void)previewLocalGmailFollowup:(NSDictionary *)draft identifier:(NSNumber *)identifier
+                           reply:(void (^)(id, NSString *))replyHandler {
+    if (!canvasGeneration(identifier) || identifier.longLongValue < 1 ||
+        !keys(draft,@[@"to",@"subject",@"body"]) ||
+        !canvasPattern(draft[@"to"],@"\\A(?=[^@]{1,64}@)[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+\\z",254) ||
+        !canvasDraftText(draft[@"subject"],120,NO) || !canvasDraftText(draft[@"body"],512,YES) ||
+        !self.runtimeURL || !self.window || self.window.attachedSheet || self.quitting || self.failed ||
+        self.canvasRequest || self.canvasSession || self.canvasConnectReply || self.canvasPageReply || self.pageReply) {
+        replyHandler(nil,@"Local draft preview unavailable.");return;
+    }
+    PageReply *pending=[PageReply new];
+    pending.reply=^(id result){replyHandler(result ?: NSNull.null,nil);};
+    self.canvasConnectReply=pending;
+    self.gmailFollowupPreviewID=identifier;
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=@"Local Gmail follow-up draft";
+    alert.informativeText=[NSString stringWithFormat:
+        @"To: %@\nSubject: %@\n\n%@\n\nThis is a local preview.",draft[@"to"],draft[@"subject"],draft[@"body"]];
+    [alert addButtonWithTitle:@"Close preview"];
+    self.canvasSheet=alert.window;
+    __weak Shell *weak=self;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        Shell *owner=weak;
+        if (!owner || owner.canvasConnectReply!=pending || owner.canvasSheet!=alert.window) return;
+        owner.canvasConnectReply=nil;
+        owner.canvasSheet=nil;
+        owner.gmailFollowupPreviewID=nil;
+        [pending resolve:@{@"profile":@"gmail-followup-local-native-preview-v1",
+            @"status":response==NSAlertFirstButtonReturn?@"viewed":@"closed"}];
+    }];
+}
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message replyHandler:(void (^)(id, NSString *))replyHandler {
     if(![message.name isEqual:@"canvasAssignment"] || !message.frameInfo.isMainFrame ||
        ![self currentPage:message.webView frame:message.frameInfo]){
@@ -3014,6 +3047,25 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         return;
     }
 #endif
+    if (keys(body,@[@"gmail_followup_local_preview",@"preview_id"])) {
+        [self previewLocalGmailFollowup:body[@"gmail_followup_local_preview"] identifier:body[@"preview_id"]
+                                 reply:replyHandler];
+        return;
+    }
+    if (keys(body,@[@"cancel_gmail_followup_local_preview"]) &&
+        canvasGeneration(body[@"cancel_gmail_followup_local_preview"])) {
+        if ([self.gmailFollowupPreviewID isEqual:body[@"cancel_gmail_followup_local_preview"]]) {
+            PageReply *pending=self.canvasConnectReply;
+            NSWindow *sheet=self.canvasSheet;
+            self.canvasConnectReply=nil;
+            self.canvasSheet=nil;
+            self.gmailFollowupPreviewID=nil;
+            if (sheet.sheetParent) [sheet.sheetParent endSheet:sheet returnCode:NSModalResponseCancel];
+            [pending resolve:nil];
+        }
+        replyHandler(NSNull.null,nil);
+        return;
+    }
     BOOL messagesClaim=keys(body,@[@"messages_professor"]) && [body[@"messages_professor"] isEqual:@"claim"];
     BOOL messagesCheck=keys(body,@[@"messages_professor",@"messages_origin"]) &&
         [@[@"check",@"release"] containsObject:body[@"messages_professor"] ?: @""] &&
