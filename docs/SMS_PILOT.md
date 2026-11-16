@@ -70,7 +70,7 @@ Copy the example to ignored `pilot.local.json`. Configuration references environ
 }
 ```
 
-The model and SMS request caps start at zero; set approved limits explicitly. A request count is not a guaranteed dollar cap because provider rates, segmentation and fees differ. Billing observations retain actual provider price/currency where returned; missing prices remain unknown. Nothing here sets final product pricing or free-tier allowances. For Aarav's current pilot, upgrades and real-money spending are forbidden. Use the existing local model and verified free resources only; outbound SMS/call allowances remain zero until a compatible free route is established. Do not enable billing or buy a number to complete these setup instructions.
+The model and SMS request caps start at zero; set approved limits explicitly. A request count is not a guaranteed dollar cap because provider rates, segmentation and fees differ. Billing observations retain actual provider price/currency where returned; missing prices remain unknown. Nothing here sets final product pricing or free-tier allowances. Aarav's latest instruction authorizes autonomous setup but requires specific approval before actual spending; the current approved budget remains $0. Use the existing local model and verified free resources only; outbound SMS/call allowances remain zero until a compatible free route is established or a concrete paid route is approved. No billing activation, paid upgrade or number purchase is authorized by these setup instructions.
 
 The CLI is the minimal local owner management interface. It is not published through the webhook. Setup operations:
 
