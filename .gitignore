@@ -17,5 +17,6 @@ dist/
 credentials*.json
 client_secret*.json
 token*.json
+*.dpapi
 secrets/
 pilot.local.json

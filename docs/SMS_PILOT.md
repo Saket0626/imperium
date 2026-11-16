@@ -39,6 +39,16 @@ In a second terminal, run the worker independently:
 
 For actual local reasoning, use the verified asset launch in [local-model evidence](local-model-evidence.md). Real model probes demonstrated persisted conversation and the action/approval path with synthetic transports. The measured CPU responses took approximately 5–32 seconds in the final integrated sample; this is not a real-time expressive voice result.
 
+On Windows, PowerShell 7.2 or later can supply the Google token-encryption key without putting it in a command, configuration file or persistent environment variable. After setting `google.encryption_key_env` to `VANCE_GOOGLE_ENCRYPTION_KEY` in the private configuration, initialize it once and use the launcher for subsequent commands:
+
+```powershell
+.\ops\vance-local.ps1 -InitializeGoogleKey -PilotArguments doctor
+.\ops\vance-local.ps1 -PilotArguments @('worker', '--once')
+.\ops\vance-local.ps1 -PilotArguments @('google-connect', 'aarav')
+```
+
+The last command still requires the account, OAuth client and owner consent described below. The launcher defaults to `pilot.local.json`; use `-Config` for another configuration. It protects the key with Windows CurrentUser DPAPI at `%LOCALAPPDATA%\Vance\secrets\google-token-key.dpapi`, outside the checkout and runtime state, and supplies it only to the child process. An already supplied `VANCE_...` secret environment variable takes precedence. Use a consistent `-KeyName` if separating local installations. Repeating initialization reuses the existing key; a corrupt key or a missing key alongside Google database/recovery files fails instead of generating a replacement. Restore the original key/profile to recover existing records. This local key is not a provider credential, and the launcher does not connect Google, install a service or establish a portable backup. See [key storage and recovery](google-provider.md#setup-api).
+
 ## Account and provider setup
 
 Copy the example to ignored `pilot.local.json`. Configuration references environment-variable names, never literal secrets. A configured account entry has this shape (replace placeholders only during authorized setup):
@@ -70,7 +80,7 @@ The CLI is the minimal local owner management interface. It is not published thr
 4. `google-connect aarav` opens Google's desktop OAuth consent with PKCE and saves encrypted credentials. Consent scopes and mailbox identity are verified. Use the authorized test account; no password/token belongs in chat or Git. See [Google provider details](google-provider.md). Reconnecting invalidates pending grants/approvals before switching accounts.
 5. `grant aarav CAPABILITY --hours 24 --constraints '{"FIELD":"VALUE"}'` authorizes a named capability and exact/allow-list field constraints. Grant read capabilities for useful routine reads. Sending/booking can remain exact SMS approvals. `revoke aarav CAPABILITY` cancels eligibility at the next execution fence; `google-revoke aarav` disconnects locally first and requests provider revocation, reporting confirmed/unconfirmed. `preferences aarav` inspects settings; `preferences aarav --set JSON` applies an owner preference patch (including `briefing_categories`).
 
-Run all subcommands with the same `--config pilot.local.json` prefix. The example's `AC...` and phone placeholders are intentionally unusable. OAuth registration, SMS number/regulatory readiness, owner/test contacts and approved hosting are live prerequisites; none are inferred from a GitHub or ChatGPT connection.
+Run all direct Python subcommands with the same `--config pilot.local.json` prefix; the Windows launcher supplies that prefix and the protected key for you. The example's `AC...` and phone placeholders are intentionally unusable. OAuth registration, SMS number/regulatory readiness, owner/test contacts and approved hosting are live prerequisites; none are inferred from a GitHub or ChatGPT connection.
 
 ## Conversation and work
 
