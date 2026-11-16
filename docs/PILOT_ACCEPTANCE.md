@@ -1,11 +1,13 @@
 # Pilot acceptance evidence
 
-Checkpoint: 2026-11-15. The full live pilot remains incomplete. These labels distinguish **implemented**, **automated-test verified**, **provider-sandbox verified**, **live verified**, and **blocked**. No provider-sandbox or live claim is made from mocked HTTP or adapter responses.
+Checkpoint: 2026-11-16. The full live pilot remains incomplete. These labels distinguish **implemented**, **automated-test verified**, **provider-sandbox verified**, **live verified**, and **blocked**. No provider-sandbox or live claim is made from mocked HTTP or adapter responses.
+
+Aarav prohibits upgrades and all real-money spending. Twilio sign-in is confirmed, but the observed trial cannot meet the dedicated conversational SMS requirement. Browser control was stopped with Escape; resumption needs the owner's explicit instruction. The next independent free path is Google OAuth setup with billing disabled. See [current resource evidence](../PROJECT_STATE.md#current-checkpoint--2026-11-16-free-resources-only).
 
 | Handoff criterion | Current evidence | Remaining proof/input |
 | --- | --- | --- |
-| 1. Owner SMS, dedicated number, response and follow-up | Implemented; signed webhook/phone-link/account uniqueness and persistent-context tests pass; owner test number privately confirmed | Blocked: provisioned Twilio number/credentials, approved HTTPS host, actual two-turn phone test |
-| 2. Gmail read/reply and Calendar availability/write | Implemented; provider-shaped HTTP tests verify read/write, sent content, event identity/ETag, scopes and revocation | Blocked: OAuth client and authorized test account/recipients/calendar; actual provider results |
+| 1. Owner SMS, dedicated number, response and follow-up | Implemented; signed webhook/phone-link/account uniqueness and persistent-context tests pass; owner test number privately confirmed | Blocked: no compatible free dedicated route/credentials, approved HTTPS ingress or actual two-turn phone test; current trial is insufficient |
+| 2. Gmail read/reply and Calendar availability/write | Implemented; provider-shaped HTTP tests verify read/write, sent content, event identity/ETag, scopes and revocation | Blocked: OAuth client in a project with billing disabled, owner consent and authorized test account/recipients/calendar; actual provider results |
 | 3. Work without fresh chat | Implemented; durable reminder occurrence, scheduled lead follow-up, worker restart and independent worker process tested | Deployed supervised worker and live scheduled delivery still required |
 | 4. Quiet/urgent/temporary contact policy | Automated-test verified, including DST and intake-to-dispatch races | Live suppression/urgent notification on owner phone pending |
 | 5. Restart, duplicates, transient failure | Automated-test verified for transactional queue, bounded retry, uncertain writes, exact proposal, Calendar ID and Gmail reconciliation | Real provider fault/restart acceptance and deployed storage persistence pending |

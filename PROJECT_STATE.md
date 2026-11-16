@@ -11,7 +11,16 @@ Build one continuously available assistant for Aarav across personal life, busin
 5. Progress voice boundaries and operations; run acceptance.
 6. Commit/push each verified logical change and maintain vault continuity.
 
-## Current checkpoint — 2026-11-15
+## Current checkpoint — 2026-11-16: free resources only
+
+- Aarav explicitly prohibits account upgrades and all real-money spending. Use existing local resources and verified free allowances only; no payment methods, billing activation, auto-recharge, number purchases or paid hosting/model services. Earlier plans to seek spending approval are superseded.
+- Twilio sign-in succeeded. The account home and free-units tracker showed an active trial with 100/100 SMS units and 75/75 voice minutes remaining. The number inventory showed no owned number; obtaining one was gated behind Upgrade. An upgrade details screen was viewed, but no details, payment or upgrade were submitted. Browser control was then stopped with Escape; do not resume without the owner's explicit instruction. The attempted navigation away was interrupted, so the final browser screen is unknown.
+- Current Twilio trials use shared numbers rather than dedicated account numbers. Preset outbound SMS and restricted inbound webhook support cannot satisfy the required dedicated, conversational SMS acceptance path. Do not register a shared trial number as an owned Vance number or count a template exchange as completion. [Trial rules](https://www.twilio.com/docs/usage/trials), [SMS trial API limits](https://www.twilio.com/docs/usage/trials/try-out-sms)
+- Free voice trials support restricted custom TwiML, including Gather/Say, with a five-second fetch timeout and ten action/redirect hops. This is a possible component test, not verified compatibility with Vance's signed routes, polling, account mapping or SMS approvals. No call has occurred. [Voice trial reference](https://www.twilio.com/docs/usage/trials/try-out-voice)
+- The pinned local reasoning runtime is already available without a paid API. Google OAuth client/consent is still missing; a filename-only search of Downloads/Documents found no matching client file. Standard Gmail/Calendar API use is documented as free within quotas. Continue with a project verified to have billing disabled, without paid quota increases; see [Google setup and limits](docs/google-provider.md). No Google account has been connected to this service.
+- No provider credentials were exported or configured, and no live messages, calls, purchases, public tunnel or deployment have occurred. Outbound SMS/call allowances remain zero. The prior implementation evidence remains 152 passing portable tests plus the actual local-model probes; this checkpoint changes documentation only.
+
+## Initial checkpoint — 2026-11-15
 
 - Cloned existing private team repository into `C:/Users/Aarav/V.A.N.C.E/imperium`; initial clean head `a660393f3e1d1709ef9c8f1405efae73975eff96` (newer than handoff).
 - Aarav explicitly confirmed existing `main`. Fetch/push target is `Saket0626/imperium`; upstream `origin/main`. Terminal clone/fetch authentication works. Git author recovered from the connected authenticated GitHub profile, Aarav Potdar.
@@ -45,7 +54,7 @@ Committed and pushed to confirmed `origin/main`: `07fae07768c398403611707bbd2344
 
 ## Next executable action
 
-Continue live setup after the owner completes Twilio sign-in in Chrome. A fresh read of the browser after the implementation push still showed the Twilio sign-in form. Inspect account/owned-number availability without exposing credentials or purchasing anything. Prepare a concrete number/hosting/cost choice for approval only if needed. Google OAuth client/consent and confirmed test mailbox/calendar remain necessary for the two live Google workflows. The local model can be started with the documented command when testing resumes. The independent core increment is implemented, tested and pushed; the next required acceptance evidence depends on those external resources. No full-pilot or goal completion claim is made.
+The next useful free integration step is Google Desktop OAuth setup in a project with billing disabled, followed by owner consent and authorized test mailbox/calendar verification. Browser control remains stopped; resume browser-based setup only after the owner explicitly requests it. No matching OAuth client was found locally. Public HTTPS exposure is separately unapproved. The currently available Twilio trial cannot meet the dedicated conversational SMS criterion under the no-upgrade restriction, and no alternative qualifying free resource has been established. Keep that live criterion open. The local model and diagnostic commands are ready; no further synthetic test run would supply the missing live evidence. The full pilot remains incomplete.
 
 ## Portable adapters checkpoint
 

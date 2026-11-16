@@ -60,7 +60,7 @@ Copy the example to ignored `pilot.local.json`. Configuration references environ
 }
 ```
 
-The model and SMS request caps start at zero; set approved limits explicitly. A request count is not a guaranteed dollar cap because provider rates, segmentation and fees differ. Billing observations retain actual provider price/currency where returned; missing prices remain unknown. Nothing here sets final product pricing or free-tier allowances.
+The model and SMS request caps start at zero; set approved limits explicitly. A request count is not a guaranteed dollar cap because provider rates, segmentation and fees differ. Billing observations retain actual provider price/currency where returned; missing prices remain unknown. Nothing here sets final product pricing or free-tier allowances. For Aarav's current pilot, upgrades and real-money spending are forbidden. Use the existing local model and verified free resources only; outbound SMS/call allowances remain zero until a compatible free route is established. Do not enable billing or buy a number to complete these setup instructions.
 
 The CLI is the minimal local owner management interface. It is not published through the webhook. Setup operations:
 
@@ -114,7 +114,7 @@ Windows Application Control blocked the installed Mypy extension. Type checking 
 
 ## Acceptance and blockers
 
-See `PROJECT_STATE.md` for current evidence. The owner test phone is privately confirmed, and the pinned local reasoning runtime is downloaded, hash-verified and tested. Provider credentials, a dedicated number, authorized Google OAuth client/test account and an approved always-on HTTPS host remain missing. Twilio sign-in is awaiting the owner. No purchases or live provider messages have been made. Runtime configuration stays outside Git. America/Chicago is recorded from Aarav's available context and was stated to the owner; it is not a global default or a separate timezone confirmation.
+See [project state](../PROJECT_STATE.md) for current evidence. Twilio sign-in succeeded on November 16, but the current free trial cannot supply the required dedicated conversational SMS route. Upgrades and real-money spending are prohibited. Browser control was stopped with Escape and needs an explicit owner instruction to resume. Provider credentials, a dedicated compatible number, authorized Google OAuth client/test account and approved HTTPS ingress remain missing. The existing local model is hash-verified and tested; Google setup within free quotas is the next independent integration step. No purchases or live provider messages have been made. Runtime configuration and the confirmed owner phone stay outside Git. America/Chicago is recorded from available context and was stated to the owner; it is not a global default or a separate timezone confirmation.
 
 Voice now shares the account and conversation, and remains live-unverified until real call evidence exists. Hume's two supplied voice URLs redirect to its Audio Decisions documentation in the recorded November 15 review, which returns audio-rating probabilities, not a conversational reply. Do not treat this as an available conversational voice engine. [Hume overview](https://dev.hume.ai/audio-decisions/docs/overview)
 
