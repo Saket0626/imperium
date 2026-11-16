@@ -1084,6 +1084,49 @@ class RoutingBoundaryTests(unittest.TestCase):
                 else:
                     self.assertIn("No matching From header", result["text"])
 
+    def test_gmail_followup_recipient_requires_explicit_address_and_current_draft(self):
+        rows = self.run_script(r"""
+ const account="student@example.test", ticket="f".repeat(32), rows=[];
+ for(const mode of ["current","invalid","missing-draft","retired","expired"]){
+   const native=[];
+   const selected={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Untrusted <untrusted@example.test>",subject_header:"Office hours"};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(q.inbox_action==="read-for-thread")return {profile:"gmail-inbox-header-preview-v1",account_label:account,
+       rows:[selected],thread_ticket:ticket,usable_complete:false};
+     if(q.inbox_action==="read-thread")return {profile:"gmail-thread-header-preview-v1",account_label:account,
+       rows:[{...selected,mailbox_state:"sent",selected:true}]};
+   }}}},"gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Preview Gmail inbox for thread review");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   await walk(chat).find(n=>n._text.startsWith("Review thread for ")&&n.listeners.click).listeners.click();
+   if(mode!=="missing-draft")await say("Draft a follow-up for this Gmail thread.");
+   const to=()=>walk(chat).find(n=>n.type==="email"&&n.maxLength===254);
+   const first=to()?.value ?? null, before=native.length;
+   if(mode==="retired"){await p.get("open-account-setup").listeners.click();await p.get("skip-account-setup").listeners.click();}
+   if(mode==="expired")p.run('Date=class extends Date{static now(){return new this().getTime()+120001;}}');
+   await say("Follow-up recipient: "+(mode==="invalid"?"Bad Name <bad@example.test>":"MyContact@EXAMPLE.test"));
+   const kept=to()?.value ?? null, after=native.length;
+   if(mode==="current")await p.get("open-account-setup").listeners.click();
+   rows.push({mode,first,kept,before,after,cleared:to()?.value ?? null,commands:p.calls.map(q=>q.cmd),text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["before"], row["after"])
+                self.assertEqual(row["commands"], ["model-status"])
+                self.assertEqual(row["first"], None if row["mode"] == "missing-draft" else "")
+                if row["mode"] == "current":
+                    self.assertEqual(row["kept"], "MyContact@EXAMPLE.test")
+                    self.assertIsNone(row["cleared"])
+                elif row["mode"] in ("invalid", "expired"):
+                    self.assertEqual(row["kept"], "")
+                else:
+                    self.assertIsNone(row["kept"])
+
     def test_gmail_followup_draft_requires_a_current_sent_anchor(self):
         rows = self.run_script(r"""
  const account="student@example.test", ticket="f".repeat(32), samples=[];
@@ -1143,7 +1186,7 @@ class RoutingBoundaryTests(unittest.TestCase):
                         "Edited draft wording" if row["mode"] == "reopened" else "Thanks for your time.\nI am following up.",
                     ])
                     if row["mode"] == "current":
-                        self.assertIn("The recipient is unset", row["text"])
+                        self.assertIn("Enter a recipient", row["text"])
                 else:
                     self.assertEqual(row["draft"], [])
                 if row["mode"] in ("retired", "discard"):

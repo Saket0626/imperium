@@ -4003,7 +4003,12 @@ function renderGmailFollowupDraft(preview, selected, wording, current) {
   }
   preview.retireThreadDraft?.();
   const card = addEntry("chat-assistant", "Local Gmail follow-up draft",
-    "Edit the subject and message here. The recipient is unset. This draft stays in this chat.", preview.scope);
+    "Enter a recipient and edit the subject and message. This draft stays in this chat.", preview.scope);
+  const recipient = document.createElement("input");
+  recipient.type = "email";
+  recipient.maxLength = 254;
+  recipient.setAttribute("aria-label", "Follow-up recipient");
+  recipient.value = "";
   const subjectField = document.createElement("input");
   subjectField.type = "text";
   subjectField.maxLength = 120;
@@ -4018,16 +4023,23 @@ function renderGmailFollowupDraft(preview, selected, wording, current) {
   discard.textContent = "Discard local draft";
   const retire = () => {
     card.remove();
-    subjectField.value = body.value = "";
+    recipient.value = subjectField.value = body.value = "";
     if (preview.retireThreadDraft === retire) {
       preview.retireThreadDraft = null;
       preview.focusThreadDraft = null;
+      preview.setThreadRecipient = null;
     }
   };
   preview.retireThreadDraft = retire;
   preview.focusThreadDraft = () => (subjectField.value ? body : subjectField).focus?.();
+  preview.setThreadRecipient = address => {
+    if (!current()) return false;
+    recipient.value = address;
+    recipient.focus?.();
+    return true;
+  };
   discard.addEventListener("click", retire);
-  card.append(subjectField, body, discard);
+  card.append(recipient, subjectField, body, discard);
   preview.focusThreadDraft();
   return true;
 }
@@ -10380,6 +10392,16 @@ async function sendChat(event) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     pendingProfessorWording.apply(message);
+    return;
+  }
+  const gmailFollowupRecipient = /^follow[- ]up recipient\s*:\s*([\s\S]*)$/i.exec(text.trim());
+  if (gmailFollowupRecipient) {
+    chatText.value = "";
+    addEntry("chat-user", "You", "Set follow-up recipient", "");
+    const address = gmailFollowupRecipient[1].trim();
+    if (!gmailMailboxKey(address)) addNote("Use one complete recipient address.");
+    else if (!currentGmailHeaderPreview()?.setThreadRecipient?.(address))
+      addNote("Open a current local Gmail follow-up draft first.");
     return;
   }
   const gmailFollowupDraft = /^draft (?:a )?follow[- ]up for this gmail thread(?:[.!?]?|:\s*([\s\S]*))$/i.exec(text.trim());
