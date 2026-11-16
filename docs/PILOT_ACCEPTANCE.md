@@ -13,7 +13,7 @@ Checkpoint: 2026-11-15. The full live pilot remains incomplete. These labels dis
 | 7. Grounded briefing | Implemented formatter and permitted Calendar/activity retrieval; tests preserve timestamps/coverage and reject invented finance | Live retrieved sources; news, markets and business source configuration absent |
 | 8. Voice/calling | Shared account/history/memory, one-use PIN, signed voice routes, exact SMS approval and billing audit implemented; 36 voice tests pass | Voice-capable account/number, actual calls, expressive streaming and prospect transport remain unverified |
 | 9. Runnable pilot, diagnostics and checks | Venv/lock/CLI, real loopback HTTP startup and worker pass; isolated wheel build succeeds; 152 pilot tests pass; actual local-model service probe passes 13 assertions with synthetic transports | Mypy blocked by Windows Application Control; Mac-only baseline checks unavailable; deployed supervision still pending |
-| 10. Commit/push and continuity | Existing `main` explicitly confirmed; published adapter and SMS/model milestones verified remotely; next shared voice/lead increment reviewed | See `PROJECT_STATE.md` for verified implementation commit; keep repository and personal vault current |
+| 10. Commit/push and continuity | Existing `main` explicitly confirmed; shared voice/lead implementation `f40b067c12b851d0d3475ad1d61c10b65f5764b7` pushed and verified remotely, following SMS/model and adapter milestones | This documentation checkpoint records the implementation; personal vault continuity is maintained separately |
 
 ## Remaining scope and proof
 

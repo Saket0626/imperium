@@ -23,7 +23,7 @@ Build one continuously available assistant for Aarav across personal life, busin
 
 ## Shared voice and lead checkpoint
 
-The next implementation increment has passed local review and checks; the preceding verified remote implementation is `07fae07768c398403611707bbd2344eef41ed26f`. Its push will be recorded after remote verification.
+Implementation committed and pushed to confirmed `origin/main`: `f40b067c12b851d0d3475ad1d61c10b65f5764b7`. `git ls-remote origin refs/heads/main` matched the local commit after push. This documentation checkpoint records that verified implementation; the preceding SMS/model milestone is `07fae07768c398403611707bbd2344eef41ed26f`.
 
 - **152 portable tests pass**. This includes 36 voice adapter/service tests, 20 configurable lead tests and 6 management/executor integration tests, alongside the SMS, Google, policy and reasoning suites. All provider transports in this suite are synthetic.
 - Voice now shares account identity, conversation/memory, model allowance and action queue. Optional signed WSGI routes require the fixed owner and a one-use PIN. Tool proposals require an unexpired exact SMS approval even if standing permission exists. Revocation, interruption and memory deletion fence stale speech/proposals. Separate read-only audit permission retrieves a recorded call's provider duration/price after the session ends; repeated audits do not count a second charge.
@@ -45,7 +45,7 @@ Committed and pushed to confirmed `origin/main`: `07fae07768c398403611707bbd2344
 
 ## Next executable action
 
-Finish the reviewed voice/lead push and record it, then continue live setup after the owner completes Twilio sign-in in Chrome. Inspect account/owned-number availability without exposing credentials or purchasing anything. Prepare a concrete number/hosting/cost choice for approval only if needed. Google OAuth client/consent and confirmed test mailbox/calendar remain necessary for the two live Google workflows. The local model can be started with the documented command when testing resumes. No independent core implementation is being held for those external inputs, and no goal completion claim is made.
+Continue live setup after the owner completes Twilio sign-in in Chrome. A fresh read of the browser after the implementation push still showed the Twilio sign-in form. Inspect account/owned-number availability without exposing credentials or purchasing anything. Prepare a concrete number/hosting/cost choice for approval only if needed. Google OAuth client/consent and confirmed test mailbox/calendar remain necessary for the two live Google workflows. The local model can be started with the documented command when testing resumes. The independent core increment is implemented, tested and pushed; the next required acceptance evidence depends on those external resources. No full-pilot or goal completion claim is made.
 
 ## Portable adapters checkpoint
 
