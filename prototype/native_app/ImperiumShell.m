@@ -1390,7 +1390,14 @@ static BOOL canvasCalendarReplyReceipt(NSDictionary *receipt) {
         (![receipt[@"submission"] isEqual:@"refused"] || [receipt[@"delivery"] isEqual:@"unconfirmed"]);
 }
 
+static BOOL gmailFollowupSourceOperation(NSString *operation) {
+    return [operation isEqual:@"inbox-followup-source-check"] ||
+        [operation isEqual:@"workspace-inbox-followup-source-check"];
+}
+
 static BOOL canvasResult(NSDictionary *result, NSString *op, NSDictionary *publisher) {
+    if (gmailFollowupSourceOperation(op))
+        return keys(result,@[@"current"]) && boolean(result[@"current"]);
     if ([op isEqual:@"lead-review-status"]) {
         if (!keys(result,@[@"review"])) return NO;
         id review=result[@"review"];
@@ -1854,7 +1861,7 @@ static NSDictionary *foregroundApplications(void) {
 @property NSNumber *gmailInboxGeneration;
 @property NSString *gmailInboxEmail;
 @property NSString *gmailThreadReview;
-@property NSDictionary *gmailThreadOffer, *gmailThreadPending;
+@property NSDictionary *gmailThreadOffer, *gmailThreadPending, *gmailFollowupThreadResult;
 @property NSString *gmailLabelReview, *gmailLabelName, *gmailRequestedLabel;
 @property NSString *googleCalendarAction, *googleCalendarDay, *googleCalendarChangeZone;
 @property NSDictionary *googleCalendarChanges, *workspaceCalendarChanges, *googleCalendarAvailabilityPlan;
@@ -2558,7 +2565,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     self.canvasCourseNavigationApproved=NO;
     self.canvasDiscoveryChoice=nil;self.canvasDiscoveryPending=nil;self.canvasDraftEvidence=nil;self.canvasFileEvidence=nil;
     self.gmailInboxAction=nil;self.gmailInboxGeneration=nil;self.gmailInboxEmail=nil;
-    self.gmailThreadReview=nil;self.gmailThreadOffer=nil;self.gmailThreadPending=nil;
+    self.gmailThreadReview=nil;self.gmailThreadOffer=nil;self.gmailThreadPending=nil;self.gmailFollowupThreadResult=nil;
     self.gmailLabelReview=nil;self.gmailLabelName=nil;self.gmailRequestedLabel=nil;
     self.calendarDateReview=nil;self.calendarDatePending=nil;
     self.workspaceAction=nil;self.workspaceExpectedAccount=nil;self.workspaceExpectedGeneration=nil;self.workspaceReadEmail=nil;self.workspaceCalendarDay=nil;self.workspaceCalendarWindow=nil;self.workspaceGeneration=nil;self.workspacePurposes=nil;
@@ -2767,7 +2774,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }];
 }
 - (void)cancelCanvasPage {
-    self.gmailThreadOffer=nil;self.gmailThreadPending=nil;
+    self.gmailThreadOffer=nil;self.gmailThreadPending=nil;self.gmailFollowupThreadResult=nil;
     self.calendarDateReview=nil;
     self.canvasTutorBinding=nil;
     self.canvasAssignmentProfessorReceipt=nil;
@@ -5254,6 +5261,20 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     }];
 }
 
+- (void)publishGmailThreadHeaders:(NSDictionary *)result selection:(NSDictionary *)selection {
+    NSMutableArray *rows=[NSMutableArray array];
+    for (NSDictionary *row in result[@"rows"]) {
+        [rows addObject:@{@"from_header":row[@"from_header"],@"subject_header":row[@"subject_header"],
+            @"internal_date":row[@"internal_date"],@"mailbox_state":row[@"mailbox_state"],
+            @"selected":@([row[@"message_id"] isEqual:result[@"selected_message_id"]])}];
+    }
+    PageReply *reply=self.canvasConnectReply;
+    self.canvasConnectReply=nil;
+    if ([selection[@"workspace"] boolValue]) [self settleIndependentAccountStatus:@"" result:nil];
+    else [self canvasSettled:@""];
+    [reply resolve:@{@"profile":@"gmail-thread-header-preview-v1",@"account_label":selection[@"email"],@"rows":rows}];
+}
+
 - (void)receiveGmailInboxStatus:(NSDictionary *)result {
     NSString *phase = result[@"phase"], *action = self.gmailInboxAction;
     if ([action isEqual:@"read-thread"]) {[self confirmGmailThreadHeaders:result];return;}
@@ -5918,6 +5939,19 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
         if ([status isEqual:@"gmail-not-submitted"]) message = @"This approval expired or its connection changed before Gmail submission.";
         [self settleGmailDraft:status message:message receipt:result[@"receipt"]];return;
     }
+    if (gmailFollowupSourceOperation(op)) {
+        NSDictionary *selection=self.gmailThreadPending, *thread=self.gmailFollowupThreadResult;
+        NSTimeInterval age=NSProcessInfo.processInfo.systemUptime-[selection[@"observed"] doubleValue];
+        if (!self.canvasConnectReply || !thread || !selection ||
+            ![selection[@"owner"] isEqual:self.canvasOwner] || age<0 || age>=120 ||
+            [selection[@"workspace"] boolValue] != [op hasPrefix:@"workspace-"] || ![result[@"current"] boolValue]) {
+            if ([op hasPrefix:@"workspace-"]) [self settleIndependentAccountStatus:@"" result:nil];
+            else [self canvasSettled:@"Review a fresh Gmail Sent preview for this account."];
+            return;
+        }
+        [self publishGmailThreadHeaders:thread selection:selection];
+        return;
+    }
     if (gmailInboxOperation(op)) {
         BOOL workspaceLabel = workspaceLabelOperation(op), workspaceThread = workspaceThreadOperation(op);
         if ([op isEqual:@"workspace-inbox-thread-sample"]) op=@"inbox-read-headers";
@@ -5943,17 +5977,14 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
             if (!selection || ![result[@"generation"] isEqual:selection[@"generation"]] ||
                 ![result[@"selected_message_id"] isEqual:selection[@"row"][@"message_id"]] ||
                 ![self.canvasOwner isEqual:selection[@"owner"]]) {[self unavailable];return;}
-            NSMutableArray *rows=[NSMutableArray array];
-            for (NSDictionary *row in result[@"rows"]) {
-                [rows addObject:@{@"from_header":row[@"from_header"],@"subject_header":row[@"subject_header"],
-                    @"internal_date":row[@"internal_date"],@"mailbox_state":row[@"mailbox_state"],
-                    @"selected":@([row[@"message_id"] isEqual:result[@"selected_message_id"]])}];
+            if (result[@"followup_source_receipt"]) {
+                self.gmailFollowupThreadResult=result;
+                NSString *check = workspaceThread ? @"workspace-inbox-followup-source-check" : @"inbox-followup-source-check";
+                [self sendCanvas:check fields:@{@"generation":selection[@"generation"],@"thread_review":selection[@"review"],
+                    @"message_id":result[@"selected_message_id"],@"source_receipt":result[@"followup_source_receipt"]}];
+                return;
             }
-            PageReply *reply=self.canvasConnectReply;
-            self.canvasConnectReply=nil;
-            if (workspaceThread) [self settleIndependentAccountStatus:@"" result:nil];
-            else [self canvasSettled:@""];
-            [reply resolve:@{@"profile":@"gmail-thread-header-preview-v1",@"account_label":selection[@"email"],@"rows":rows}];
+            [self publishGmailThreadHeaders:result selection:selection];
             return;
         }
         if (read) {
