@@ -209,9 +209,16 @@ class Pilot:
 
     def _action_authorized(self, task):
         args = task["args"]
+        approved = task["approved_until"] is not None and task["approved_until"] > self.store.clock()
+        if args.get("approval_required") and not approved:
+            return False
+        if "lead_workflow" in args:
+            from .leads import workflow_dispatch_allowed
+
+            if not workflow_dispatch_allowed(self.store, task):
+                return False
         return self.store.current(task) and (
-            (task["approved_until"] is not None and task["approved_until"] > self.store.clock())
-            or self.store.permitted(task["account_id"], args["name"], args["arguments"])
+            approved or self.store.permitted(task["account_id"], args["name"], args["arguments"])
         )
 
     def _action(self, task):

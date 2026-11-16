@@ -18,10 +18,24 @@ Build one continuously available assistant for Aarav across personal life, busin
 - Read current repository guides, checklist and required implementation files; read Vance/shared/NASA vault context and lunar handoff. No prior project-state file or repository AGENTS existed.
 - Existing local model transport: 6 focused tests pass on Python 3.11.9. Broader voice/lead/model baseline: 61 tests, 9 pass, 52 errors (missing tzdata and Unix-only filesystem APIs). SMS/Gmail/Calendar collection requires unavailable `fcntl`. macOS UI/build checks are not runnable here. These are baseline failures, not new-pilot results.
 - Reuse existing `TwilioTextAdapter` for exact signed route and delivery checks. Desktop runtime, approval UI and local Mac asset launcher are not suitable always-on Windows service dependencies. Add a small Python/SQLite pilot package alongside them.
-- At initial inspection, no provider credentials, model assets or hosted endpoint were found. Aarav does not know which provider resources already exist. Provider credentials/host remain absent. The pinned historical model and a Windows llama.cpp runtime have since been downloaded/hash-verified under ignored `.vance/assets`; actual local reasoning probes are underway. No live sends, purchases, public tunnels, or deployment have occurred.
+- At initial inspection, no provider credentials, model assets or hosted endpoint were found. Aarav does not know which provider resources already exist. Provider credentials/host remain absent. The pinned historical model and a Windows llama.cpp runtime have since been downloaded/hash-verified under ignored `.vance/assets`; actual local reasoning probes passed as described below. No live sends, purchases, public tunnels, or deployment have occurred.
 - Live SMS, Gmail, Calendar, calling and deployed restart acceptance remain **blocked/unverified**, not complete.
 
+## Shared voice and lead checkpoint
+
+The next implementation increment has passed local review and checks; the preceding verified remote implementation is `07fae07768c398403611707bbd2344eef41ed26f`. Its push will be recorded after remote verification.
+
+- **152 portable tests pass**. This includes 36 voice adapter/service tests, 20 configurable lead tests and 6 management/executor integration tests, alongside the SMS, Google, policy and reasoning suites. All provider transports in this suite are synthetic.
+- Voice now shares account identity, conversation/memory, model allowance and action queue. Optional signed WSGI routes require the fixed owner and a one-use PIN. Tool proposals require an unexpired exact SMS approval even if standing permission exists. Revocation, interruption and memory deletion fence stale speech/proposals. Separate read-only audit permission retrieves a recorded call's provider duration/price after the session ends; repeated audits do not count a second charge.
+- Configurable lead intake/discovery, qualification, exact follow-up and fresh-availability meeting proposals persist source evidence and configuration revisions. Recipient/calendar allowlists and scoped grants are rechecked at dispatch; source content cannot change permissions. Queued/replayed work cannot refresh an expired approval or reuse changed configuration. Stages advance only from matching provider evidence; estimates are never revenue.
+- Local CLI commands configure these paths, while public HTTP remains limited to signed callbacks and health. Status exposes structured action/activity evidence and bounded cost/latency observations. Read-only Google reconciliation records verified activity and rejects revocation that arrives with a response.
+- Ruff, formatting, compilation and dependency checks pass. A fresh loopback HTTP probe verified worker startup, health, mounted voice routing and absent public management routes; its process was stopped. The normal isolated wheel build succeeds. An attempted `--no-build-isolation` wheel build failed because the base venv lacked `bdist_wheel`; the supported isolated build installed declared build dependencies. Mypy remains blocked by host Application Control; no bypass attempted.
+- The first combined management test run exposed mixed real/test clocks in its new harness; sharing the injected Store clock fixed those two scheduling failures. The final full suite passed. Independent review also fixed stale qualification after refreshed source coverage and configuration changes during provider reads/proposals.
+- See `docs/voice-service.md` and `docs/lead-workflows.md` for configuration and verification boundaries. Actual calling, expressive streaming, live contacts, provider authentication and hosted deployment remain open.
+
 ## Integrated service and local-model checkpoint
+
+Committed and pushed to confirmed `origin/main`: `07fae07768c398403611707bbd2344eef41ed26f`; remote head matched immediately after push. No credentials, private phone configuration, model assets or vault files were staged.
 
 - Portable suite: **111 tests passed** across service, adversarial recovery/authorization, Google, policy, voice boundary and reasoning. Ruff, format, compilation and dependency checks pass; Mypy remains blocked by host Application Control.
 - Actual pinned local Qwen inference works on the Windows CPU runtime. The first unconstrained output run failed; strict JSON Schema and action semantics fixed the observed omissions/false work promise. Five real-model probes passed. A signed synthetic-transport + real-model service probe passed 13 assertions, including context after Store/Pilot restart and exact SMS approval before one synthetic connector execution. Final observed model-call latencies: 32.234 s, 5.141 s, 19.906 s. See `docs/local-model-evidence.md` for hashes, failed baseline, scope and reproduction.
@@ -31,7 +45,7 @@ Build one continuously available assistant for Aarav across personal life, busin
 
 ## Next executable action
 
-Commit/push this integrated service checkpoint after final diff/secret checks, then integrate the independent voice-service and lead-workflow modules currently in progress. Complete remaining independent operations work while awaiting Twilio sign-in. Live SMS/Google/calling and deployed acceptance stay open; no goal completion claim.
+Finish the reviewed voice/lead push and record it, then continue live setup after the owner completes Twilio sign-in in Chrome. Inspect account/owned-number availability without exposing credentials or purchasing anything. Prepare a concrete number/hosting/cost choice for approval only if needed. Google OAuth client/consent and confirmed test mailbox/calendar remain necessary for the two live Google workflows. The local model can be started with the documented command when testing resumes. No independent core implementation is being held for those external inputs, and no goal completion claim is made.
 
 ## Portable adapters checkpoint
 

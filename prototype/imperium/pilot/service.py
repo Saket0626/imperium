@@ -30,9 +30,10 @@ class PilotWebhook(TwilioWebhook):
 
 
 class Application:
-    def __init__(self, pilot):
+    def __init__(self, pilot, *, voice=None):
         self.routes = {}
         self.store = pilot.store
+        self.voice = voice
         for account in pilot.store.accounts():
             adapter = pilot.sms_adapter(account["id"])
             webhook = PilotWebhook(adapter, pilot, account["id"])
@@ -63,5 +64,7 @@ class Application:
             return [body]
         if path in self.routes:
             return self.routes[path](environ, start_response)
+        if path.startswith("/voice/") and self.voice is not None:
+            return self.voice.application(environ, start_response)
         start_response("404 Not Found", [("Content-Length", "0")])
         return []

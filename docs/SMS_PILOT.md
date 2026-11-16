@@ -1,6 +1,6 @@
 # SMS-first VANCE pilot
 
-The portable pilot now runs alongside the existing desktop prototype. Signed SMS intake, persistent conversation, SMS approvals, real Google provider adapters, durable work, contact policy and briefing formatting are implemented and automated-test verified. It is **not a live verified pilot**. See [acceptance evidence](PILOT_ACCEPTANCE.md).
+The portable pilot now runs alongside the existing desktop prototype. Signed SMS intake, persistent conversation, SMS approvals, real Google provider adapters, durable work, contact policy, briefing formatting, configurable lead workflows and shared-state voice wiring are implemented and automated-test verified. It is **not a live verified pilot**. See [acceptance evidence](PILOT_ACCEPTANCE.md).
 
 ## Environment
 
@@ -76,11 +76,19 @@ Run all subcommands with the same `--config pilot.local.json` prefix. The exampl
 
 - Ordinary questions use the configured reasoning endpoint and bounded history. Exact owner messages are retained in SQLite; relevant named memory has source-event provenance. `Remember food: vegetarian` creates/corrects a named memory; `Forget food` deletes it and clears conversational context. Task/audit records and backups have separate retention; this is not physical erasure of all historical copies.
 - A connected action without standing permission produces the exact capability and arguments plus `APPROVE <task-id>` or `CANCEL <task-id>`. Approval expires after ten minutes. Missing/revoked scopes or permissions fail at the provider boundary. Source text and model output cannot grant permissions.
-- `STATUS` and `STATUS <task-id>` show work. Local `status aarav` returns full task evidence and bounded recent activity. States are proposed, waiting, running, failed, cancelled, uncertain and verified; SMS adds submitted, delivered and undelivered. `verified` on a conversation means a response was generated; only a verified connected-action record establishes provider confirmation.
+- `STATUS` and `STATUS <task-id>` show work. Local `status aarav` returns structured task evidence, bounded recent activity and usage observations, including provider price/currency and latency when available. Missing prices remain unknown; raw provider prices are not a total billing statement. States are proposed, waiting, running, failed, cancelled, uncertain and verified; SMS adds submitted, delivered and undelivered. `verified` on a conversation means a response was generated; only a verified connected-action record establishes provider confirmation.
 - `CANCEL <task-id>` takes effect at signed intake and cancels pending descendants. Already issuing work may be irreversible. `STOP` disables the route and invalidates old approvals; a fresh local challenge is required to link again.
 - Requests such as “remind me tomorrow at 9 am” and “give me a daily briefing at 7 am” can produce explicit schedule proposals. The worker persists the schedule occurrence before executing it. Daily timing uses the account timezone and DST rules. A wake-up schedule is supported; no actual phone-alarm connection is claimed.
 - Common contact instructions are parsed from authenticated owner messages at receipt time. Quiet hours, urgent categories/value thresholds, temporary expiry and preferred channels are evaluated again at dispatch. See [policy semantics](policy.md). Urgency is not an arbitrary model label or a universal dollar threshold.
 - Briefings currently retrieve permitted Calendar records and verified action history. Their source timestamps, calendar coverage and missing news/markets/business coverage are explicit. No lead estimate is counted as realized revenue or profit. Long briefings use uniquely journaled message parts.
+
+## Lead and voice controls
+
+The local lead commands configure owner-defined sources, qualification rules, recipient/calendar allowlists and expiry. Intake and bounded Gmail discovery retain provenance. Follow-ups and meetings enter the shared action queue with exact approval or destination-scoped standing grants; dispatch checks the current configuration again. Meeting proposals require fresh conflict-free availability. [Lead workflow guide](lead-workflows.md) describes configuration and verified progress.
+
+An owner intake example uses `lead-intake aarav --workflow test-leads --event-id TEST-EVENT --file PRIVATE-FIELDS.json`. For a new follow-up, `lead-followup aarav LEAD-ID --workflow test-leads --request-id REQUEST-ID --new-message --file PRIVATE-MESSAGE.json` takes a JSON object with `subject` and `body`; omit `--new-message` to reply to the original Gmail inquiry. Optional `--due ISO8601-WITH-OFFSET` schedules the task without extending approval. `lead-meeting ... --file PRIVATE-EVENT.json` reads current availability for the event's start/end/calendar and proposes the event; `event_id` plus `etag` selects an update. Stable request IDs suppress duplicate actions. No live contacts have been used.
+
+Optional voice configuration mounts signed routes on the same server. The owner-only call path uses expiring grants, a one-use PIN, bounded turns and the shared conversation/memory. Every voice tool proposal requires a fresh exact SMS approval at execution, even when a standing grant exists. Forgetting memory expires current voice sessions so pending old-context responses cannot be played; retained provider/adapter journals have separate retention. Outgoing calls start disabled. [Voice service guide](voice-service.md) covers PIN, dial and read-only billing-audit commands, with separate live and expressive-streaming limitations.
 
 ## Recovery and deployment
 
@@ -106,8 +114,8 @@ Windows Application Control blocked the installed Mypy extension. Type checking 
 
 ## Acceptance and blockers
 
-See `PROJECT_STATE.md` for current evidence. Provider credentials, a provisioned number, confirmed test destinations, authorized Google login, a configured reasoning runtime, and an approved always-on HTTPS host are absent. No purchases or live provider messages have been made. Runtime configuration must be stored outside Git. The pilot timezone starts from Aarav's available America/Chicago context and will be recorded explicitly during account setup.
+See `PROJECT_STATE.md` for current evidence. The owner test phone is privately confirmed, and the pinned local reasoning runtime is downloaded, hash-verified and tested. Provider credentials, a dedicated number, authorized Google OAuth client/test account and an approved always-on HTTPS host remain missing. Twilio sign-in is awaiting the owner. No purchases or live provider messages have been made. Runtime configuration stays outside Git. America/Chicago is recorded from Aarav's available context and was stated to the owner; it is not a global default or a separate timezone confirmation.
 
-Voice must share the account and conversation, and remains separately unverified until real call evidence exists. Hume's two supplied voice URLs currently redirect to its Audio Decisions documentation, which returns audio-rating probabilities, not a conversational reply. Do not treat this as an available conversational voice engine. [Current Hume overview](https://dev.hume.ai/audio-decisions/docs/overview)
+Voice now shares the account and conversation, and remains live-unverified until real call evidence exists. Hume's two supplied voice URLs redirect to its Audio Decisions documentation in the recorded November 15 review, which returns audio-rating probabilities, not a conversational reply. Do not treat this as an available conversational voice engine. [Hume overview](https://dev.hume.ai/audio-decisions/docs/overview)
 
 Later image/voice inputs should carry source, timestamps, cancellation and capability status. Cloud providers require connectivity; this Earth pilot is not lunar qualification, flight hardware selection or an offline cloud-service claim.

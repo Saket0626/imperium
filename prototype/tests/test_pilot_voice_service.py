@@ -1,0 +1,549 @@
+"""Shared voice service behavior; every carrier/model effect here is synthetic."""
+
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import threading
+import time
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlencode
+
+from twilio.request_validator import RequestValidator
+
+from imperium.pilot.contracts import ProviderError
+from imperium.pilot.engine import Pilot
+from imperium.pilot.store import Store
+from imperium.pilot.voice_service import VoiceRuntime, VoiceServices, build_voice_services, voice_event_id
+
+
+ACCOUNT, CALL, CALL2 = "AC" + "1" * 32, "CA" + "2" * 32, "CA" + "3" * 32
+OWNER, SERVICE = "+13125550101", "+13125550102"
+BASE = "https://voice.example.test"
+CAPABILITIES = {
+    "calendar.create": {
+        "mutation": True,
+        "parameters": {"properties": {"summary": {"type": "string"}}, "required": ["summary"]},
+    }
+}
+
+
+class Model:
+    def __init__(self):
+        self.contexts = []
+        self.plan = {"reply": "The project is called Iris.", "action": None}
+        self.entered, self.release = threading.Event(), threading.Event()
+        self.block = False
+
+    def respond(self, **context):
+        self.contexts.append(context)
+        self.entered.set()
+        if self.block and not self.release.wait(3):
+            raise AssertionError("test model was not released")
+        return self.plan, {"total_tokens": 12}
+
+
+class VoiceServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.now = 1794844800.0
+        self.store = Store(Path(self.temp.name) / "pilot.sqlite3", clock=lambda: self.now)
+        self.store.register("owner", OWNER, SERVICE, ACCOUNT, "America/Chicago")
+        self.store.set_provisioned("owner", verified=True)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.store.grant("owner", "voice.inbound", {}, self.now + 86400)
+        self.model = Model()
+        self.addCleanup(self.model.release.set)
+        self.pilot = Pilot(
+            self.store,
+            reasoner=self.model,
+            sms_adapter=lambda _: None,
+            capabilities=CAPABILITIES,
+            daily_model_calls=20,
+        )
+        self.validator = RequestValidator("synthetic-voice-secret")
+        self.calls = []
+
+        def create(**kwargs):
+            self.calls.append(kwargs)
+            return SimpleNamespace(
+                sid=CALL,
+                account_sid=ACCOUNT,
+                from_=SERVICE,
+                to=OWNER,
+                direction="outbound-api",
+                status="queued",
+            )
+
+        self.runtime = VoiceRuntime(
+            self.pilot,
+            "owner",
+            Path(self.temp.name) / "voice.sqlite3",
+            public_base_url=BASE,
+            validate=self.validator.validate,
+            create=create,
+            fetch=lambda _: None,
+            calls_per_24h=1,
+        )
+        self.services = VoiceServices(self.pilot, [self.runtime])
+        self.addCleanup(self.services.close)
+
+    def request(
+        self,
+        path,
+        *,
+        call_sid=CALL,
+        direction="inbound",
+        fields=None,
+        overrides=None,
+        raw=None,
+        signed_origin=BASE,
+    ):
+        params = {
+            "AccountSid": ACCOUNT,
+            "CallSid": call_sid,
+            "Direction": direction,
+            "From": OWNER if direction == "inbound" else SERVICE,
+            "To": SERVICE if direction == "inbound" else OWNER,
+        } | (fields or {})
+        encoded = urlencode(params).encode() if raw is None else raw
+        split = path.split("?", 1)
+        environ = {
+            "PATH_INFO": split[0],
+            "QUERY_STRING": split[1] if len(split) == 2 else "",
+            "REQUEST_METHOD": "POST",
+            "CONTENT_TYPE": "application/x-www-form-urlencoded",
+            "CONTENT_LENGTH": str(len(encoded)),
+            "wsgi.input": BytesIO(encoded),
+            "HTTP_X_TWILIO_SIGNATURE": self.validator.compute_signature(signed_origin + path, params),
+        } | (overrides or {})
+        result = []
+        body = b"".join(
+            self.services(environ, lambda status, headers: result.append((status, dict(headers))))
+        )
+        return result[0][0], body.decode()
+
+    def authenticate(self, *, call_sid=CALL, pin=None):
+        pin = pin or self.services.issue_pin("owner")
+        status, body = self.request("/voice/inbound", call_sid=call_sid)
+        self.assertEqual(status, "200 OK")
+        self.assertIn("call code", body)
+        status, body = self.request("/voice/auth?call=" + call_sid, call_sid=call_sid, fields={"Digits": pin})
+        self.assertEqual(status, "200 OK")
+        self.assertIn("How can I help?", body)
+        return pin
+
+    def turn(self, text, *, call_sid=CALL, sequence=1):
+        return self.request(
+            f"/voice/turn?call={call_sid}&turn={sequence}", call_sid=call_sid, fields={"SpeechResult": text}
+        )
+
+    def wait_turn(self, *, call_sid=CALL, sequence=1, runtime=None):
+        runtime = runtime or self.runtime
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            with runtime.adapter._db() as db:
+                row = db.execute(
+                    "SELECT state FROM voice_turns WHERE call_sid=? AND sequence=?", (call_sid, sequence)
+                ).fetchone()
+            if row and row[0] != "running":
+                return row[0]
+            time.sleep(0.005)
+        self.fail("synthetic voice turn did not finish")
+
+    def tasks(self):
+        with self.store.db() as db:
+            return [dict(row) for row in db.execute("SELECT * FROM tasks ORDER BY rowid")]
+
+    def test_spoken_answer_uses_sms_history_memory_and_persists_once_without_sms_echo(self):
+        self.store.remember("owner", "project", "Iris", "owner-sms")
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,?,?,?)",
+                ("owner", "SMS-history", "user", "We are working on Iris.", self.now - 10),
+            )
+        self.authenticate()
+        request = "What project did we discuss?"
+        self.assertEqual(self.turn(request)[0], "200 OK")
+        self.assertEqual(self.wait_turn(), "ready")
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertEqual(status, "200 OK")
+        self.assertIn("The project is called Iris.", body)
+        self.assertEqual(self.turn(request)[0], "200 OK")
+        self.assertEqual(len(self.model.contexts), 1)
+        context = self.model.contexts[0]
+        self.assertEqual(context["history"][-1]["content"], request)
+        self.assertIn("We are working on Iris.", [row["content"] for row in context["history"]])
+        self.assertEqual(context["memories"][0]["content"], "Iris")
+        self.assertEqual(self.tasks(), [])
+        event_id = voice_event_id(ACCOUNT, CALL, 1)
+        with self.store.db() as db:
+            messages = db.execute(
+                "SELECT role FROM messages WHERE event_id=? ORDER BY id", (event_id,)
+            ).fetchall()
+            provenance = db.execute(
+                "SELECT call_sid,sequence FROM voice_events WHERE event_id=?", (event_id,)
+            ).fetchone()
+        self.assertEqual([row[0] for row in messages], ["user", "assistant"])
+        self.assertEqual(tuple(provenance), (CALL, 1))
+        self.assertIn("The project is called Iris.", [row["content"] for row in self.store.history("owner")])
+
+    def test_voice_action_requires_exact_sms_approval_even_with_standing_grant(self):
+        self.store.grant("owner", "calendar.create", {}, self.now + 86400)
+        self.model.plan = {
+            "reply": "Done; the meeting was created.",
+            "action": {"name": "calendar.create", "arguments": {"summary": "Iris review"}},
+        }
+        self.authenticate()
+        self.turn("Create the Iris review meeting")
+        self.assertEqual(self.wait_turn(), "ready")
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertEqual(status, "200 OK")
+        self.assertIn("It has not run", body)
+        self.assertNotIn("Done", body)
+        tasks = self.tasks()
+        self.assertEqual([row["kind"] for row in tasks], ["action", "sms"])
+        self.assertEqual(tasks[0]["state"], "proposed")
+        self.assertIn("Iris review", tasks[1]["args"])
+        self.assertIn("APPROVE " + tasks[0]["id"], tasks[1]["args"])
+        self.runtime.adapter.close_call(CALL)
+        self.assertEqual(self.store.task(tasks[0]["id"])["state"], "proposed")
+        self.assertTrue(self.store.approve("owner", tasks[0]["id"]))
+
+    def test_interrupted_and_revoked_turns_never_publish_actions(self):
+        for interrupt in ("hangup", "revoke"):
+            with self.subTest(interrupt=interrupt):
+                sid = CALL if interrupt == "hangup" else CALL2
+                self.model.block = True
+                self.model.entered.clear()
+                self.model.release.clear()
+                self.model.plan = {
+                    "reply": "Done",
+                    "action": {"name": "calendar.create", "arguments": {"summary": "test"}},
+                }
+                self.authenticate(call_sid=sid)
+                self.turn("Create a meeting", call_sid=sid)
+                self.assertTrue(self.model.entered.wait(2))
+                if interrupt == "hangup":
+                    status, _ = self.request(
+                        "/voice/status", call_sid=sid, fields={"CallStatus": "completed"}
+                    )
+                    self.assertEqual(status, "204 No Content")
+                else:
+                    self.store.revoke("owner", "voice.inbound")
+                self.model.release.set()
+                self.wait_turn(call_sid=sid)
+                # close_call marks the adapter before the bridge worker exits.
+                deadline = time.monotonic() + 2
+                while self.runtime.adapter._threads and time.monotonic() < deadline:
+                    time.sleep(0.005)
+                self.assertEqual(self.tasks(), [])
+                self.assertNotIn("Done", self.request(f"/voice/result?call={sid}&turn=1", call_sid=sid)[1])
+
+    def test_bridge_durable_replay_does_not_call_model_again(self):
+        self.authenticate()
+        self.turn("What project?")
+        self.wait_turn()
+        event_id = voice_event_id(ACCOUNT, CALL, 1)
+        reply = self.runtime.handle_turn("What project?", event_id, lambda: True)
+        self.assertEqual(reply, "The project is called Iris.")
+        self.assertEqual(len(self.model.contexts), 1)
+        with self.assertRaisesRegex(ProviderError, "conflict"):
+            self.runtime.handle_turn("Different request", event_id, lambda: True)
+        event2 = self.runtime.note_turn(CALL, 2)
+        with self.store.db() as db:
+            import hashlib
+
+            db.execute(
+                "INSERT INTO voice_bridge_turns VALUES(?,?,?,'running',NULL,NULL,?)",
+                ("owner", event2, hashlib.sha256(b"Interrupted").hexdigest(), self.now),
+            )
+        with self.assertRaisesRegex(ProviderError, "already-started"):
+            self.runtime.handle_turn("Interrupted", event2, lambda: True)
+        self.assertEqual(len(self.model.contexts), 1)
+
+    def test_interrupt_at_proposal_transaction_boundary_creates_no_review(self):
+        self.model.plan = {
+            "reply": "Done",
+            "action": {"name": "calendar.create", "arguments": {"summary": "test"}},
+        }
+        self.authenticate()
+        propose = self.store.propose_from_channel
+
+        def interrupt_before_commit(*args, **kwargs):
+            self.runtime.adapter.interrupt(CALL)
+            return propose(*args, **kwargs)
+
+        with patch.object(self.store, "propose_from_channel", side_effect=interrupt_before_commit):
+            self.turn("Create a meeting")
+            self.wait_turn()
+            for thread in tuple(self.runtime.adapter._threads):
+                thread.join(2)
+        self.assertEqual(self.tasks(), [])
+        self.assertEqual(len(self.model.contexts), 1)
+
+    def test_forget_invalidates_running_and_ready_voice_context(self):
+        for stage, sid in (("ready", CALL), ("running", CALL2)):
+            with self.subTest(stage=stage):
+                self.store.remember("owner", "private", "private account detail", "owner-sms")
+                self.model.entered.clear()
+                self.model.release.clear()
+                self.model.block = stage == "running"
+                self.model.plan = {
+                    "reply": "private account detail",
+                    "action": {"name": "calendar.create", "arguments": {"summary": "test"}}
+                    if stage == "running"
+                    else None,
+                }
+                self.authenticate(call_sid=sid)
+                self.turn("What do you remember?", call_sid=sid)
+                self.assertTrue(self.model.entered.wait(2))
+                if stage == "ready":
+                    self.assertEqual(self.wait_turn(call_sid=sid), "ready")
+                self.store.forget("owner", "private")
+                self.model.release.set()
+                self.wait_turn(call_sid=sid)
+                for thread in tuple(self.runtime.adapter._threads):
+                    thread.join(2)
+                _, body = self.request(f"/voice/result?call={sid}&turn=1", call_sid=sid)
+                self.assertIn("Hangup", body)
+                self.assertNotIn("private account detail", body)
+                self.assertEqual(self.store.history("owner"), [])
+                self.assertEqual(self.tasks(), [])
+                with self.store.db() as db:
+                    replies = db.execute(
+                        "SELECT reply FROM voice_bridge_turns WHERE account_id='owner'"
+                    ).fetchall()
+                self.assertTrue(all(row[0] is None for row in replies))
+
+    def test_second_account_cannot_use_first_pin_or_read_first_context(self):
+        other_owner, other_service = "+13125550103", "+13125550104"
+        self.store.register("other", other_owner, other_service, ACCOUNT, "America/Chicago")
+        self.store.set_provisioned("other", verified=True)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='other'")
+        self.store.grant("other", "voice.inbound", {}, self.now + 86400)
+        self.store.remember("owner", "private", "Owner-only memory", "SMS")
+        other = VoiceRuntime(
+            self.pilot,
+            "other",
+            Path(self.temp.name) / "other-voice.sqlite3",
+            public_base_url=BASE,
+            validate=self.validator.validate,
+            create=lambda **_: None,
+            fetch=lambda _: None,
+        )
+        self.addCleanup(other.close)
+        self.services = VoiceServices(self.pilot, [self.runtime, other])
+        pair = {"From": other_owner, "To": other_service}
+        first_pin = self.services.issue_pin("owner")
+        self.request("/voice/inbound", call_sid=CALL2, fields=pair)
+        _, refused = self.request(
+            f"/voice/auth?call={CALL2}", call_sid=CALL2, fields=pair | {"Digits": first_pin}
+        )
+        self.assertIn("couldn't verify", refused)
+        self.authenticate(pin=first_pin)
+        other_sid = "CA" + "4" * 32
+        other_pin = self.services.issue_pin("other")
+        self.request("/voice/inbound", call_sid=other_sid, fields=pair)
+        self.request(f"/voice/auth?call={other_sid}", call_sid=other_sid, fields=pair | {"Digits": other_pin})
+        self.request(
+            f"/voice/turn?call={other_sid}&turn=1",
+            call_sid=other_sid,
+            fields=pair | {"SpeechResult": "What is in my memory?"},
+        )
+        self.assertEqual(self.wait_turn(call_sid=other_sid, runtime=other), "ready")
+        context = self.model.contexts[-1]
+        self.assertEqual(context["memories"], [])
+        self.assertEqual([row["content"] for row in context["history"]], ["What is in my memory?"])
+
+    def test_pin_is_one_time_call_bound_epoch_bound_and_expiring(self):
+        pin = self.services.issue_pin("owner", lifetime=30)
+        with self.store.db() as db:
+            row = dict(db.execute("SELECT * FROM voice_pins").fetchone())
+        self.assertNotIn(pin, row.values())
+        self.assertTrue(self.runtime.authorized(CALL, "voice.inbound"))
+        self.assertTrue(self.runtime.authorized(CALL2, "voice.inbound"))
+        self.assertTrue(self.runtime.verify_pin(CALL, pin))
+        self.assertFalse(self.runtime.verify_pin(CALL, pin))
+        self.assertFalse(self.runtime.verify_pin(CALL2, pin))
+        pin = self.services.issue_pin("owner", call_sid=CALL, lifetime=30)
+        self.assertFalse(self.runtime.verify_pin(CALL2, pin))
+        self.now += 30
+        self.assertFalse(self.runtime.verify_pin(CALL, pin))
+        pin = self.services.issue_pin("owner", call_sid=CALL)
+        self.store.revoke("owner", "voice.inbound")
+        self.store.grant("owner", "voice.inbound", {}, self.now + 86400)
+        self.assertFalse(self.runtime.verify_pin(CALL, pin))
+        self.assertFalse(self.runtime.authorized(CALL, "voice.turn"))
+
+    def test_pin_attempt_limit_applies_across_calls_and_account_isolation(self):
+        pin = self.services.issue_pin("owner")
+        wrong = "000000" if pin != "000000" else "999999"
+        for index in range(5):
+            sid = "CA" + f"{index + 10:032x}"
+            self.assertTrue(self.runtime.authorized(sid, "voice.inbound"))
+            self.assertFalse(self.runtime.verify_pin(sid, wrong))
+        self.assertTrue(self.runtime.authorized(CALL, "voice.inbound"))
+        self.assertFalse(self.runtime.verify_pin(CALL, pin))
+        self.store.register("other", "+13125550103", "+13125550104", ACCOUNT, "America/Chicago")
+        with self.assertRaises(KeyError):
+            self.services.issue_pin("other")
+
+    def test_signed_owner_route_pin_and_bounded_form_are_required(self):
+        self.assertEqual(self.request("/voice/inbound", fields={"From": "+13125550109"})[0], "403 Forbidden")
+        self.assertEqual(
+            self.request("/voice/inbound", signed_origin="https://attacker.invalid")[0], "403 Forbidden"
+        )
+        self.assertEqual(
+            self.request("/voice/inbound", overrides={"CONTENT_LENGTH": "24577"})[0], "413 Payload Too Large"
+        )
+        self.assertEqual(
+            self.request("/voice/inbound", raw=b"AccountSid=a&AccountSid=b")[0], "400 Bad Request"
+        )
+        self.assertEqual(
+            self.request("/voice/inbound", overrides={"REQUEST_METHOD": "GET"})[0], "405 Method Not Allowed"
+        )
+        self.assertEqual(self.request(f"/voice/turn?turn=1&call={CALL}")[0], "404 Not Found")
+        self.assertEqual(
+            self.request("/voice/inbound", overrides={"HTTP_HOST": "attacker.invalid"})[0], "200 OK"
+        )
+        self.assertIn("Hangup", self.turn("Read my private memory")[1])
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.store.history("owner"), [])
+
+    def test_outbound_grant_policy_budget_and_fixed_destination(self):
+        operation = "a" * 32
+        with self.assertRaises(ProviderError):
+            self.services.dial("owner", operation)
+        self.store.grant("owner", "voice.outbound", {"to": OWNER}, self.now + 86400)
+        self.store.set_preferences(
+            "owner",
+            {
+                "temporary_restriction": {
+                    "until": self.now + 60,
+                    "channels": ["voice"],
+                    "allow_urgent": False,
+                }
+            },
+        )
+        with self.assertRaises(ProviderError):
+            self.services.dial("owner", operation)
+        self.assertEqual(self.calls, [])
+        self.now += 60
+        evidence = self.services.dial("owner", operation)
+        self.assertFalse(evidence.data["conversation_verified"])
+        self.assertEqual(self.calls[0]["to"], OWNER)
+        self.assertEqual(self.calls[0]["from_"], SERVICE)
+        self.assertEqual(self.calls[0]["time_limit"], 300)
+        self.services.dial("owner", operation)
+        self.assertEqual(len(self.calls), 1)
+        with self.assertRaises(ProviderError):
+            self.services.dial("owner", "b" * 32)
+        self.runtime.calls_per_24h = 0
+        self.now += 86400
+        self.store.grant("owner", "voice.outbound", {}, self.now + 86400)
+        with self.assertRaises(ProviderError):
+            self.services.dial("owner", "c" * 32)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_signed_status_remains_reconcilable_after_revoke_without_reopening_call(self):
+        self.authenticate()
+        self.store.revoke("owner", "voice.inbound")
+        for _ in range(2):
+            self.assertEqual(
+                self.request("/voice/status", fields={"CallStatus": "completed"})[0], "204 No Content"
+            )
+        with self.store.db() as db:
+            count = db.execute(
+                "SELECT COUNT(*) FROM activity WHERE event='voice-provider-status'"
+            ).fetchone()[0]
+        self.assertEqual(count, 1)
+        self.assertIn("Hangup", self.request(f"/voice/result?call={CALL}&turn=1")[1])
+        self.assertEqual(self.calls, [])
+
+    def test_billing_audit_after_session_expiry_needs_its_own_grant_and_is_idempotent(self):
+        self.store.grant("owner", "voice.outbound", {}, self.now + 86400)
+        self.services.dial("owner", "a" * 32)
+        fetched = []
+
+        def fetch(sid):
+            fetched.append(sid)
+            return SimpleNamespace(
+                sid=CALL,
+                account_sid=ACCOUNT,
+                from_=SERVICE,
+                to=OWNER,
+                direction="outbound-api",
+                status="completed",
+                duration="123",
+                price="-0.0123",
+                price_unit="USD",
+            )
+
+        self.runtime.adapter.fetch = fetch
+        self.now += 301
+        self.assertFalse(self.runtime.authorized(CALL, "voice.reply"))
+        with self.assertRaisesRegex(ProviderError, "permission-denied"):
+            self.services.reconcile("owner", "a" * 32)
+        self.assertEqual(fetched, [])
+        self.store.revoke("owner", "voice.outbound")
+        self.store.grant("owner", "voice.audit", {}, self.now + 3600)
+        for _ in range(2):
+            evidence = self.services.reconcile("owner", "a" * 32)
+            self.assertEqual(evidence.data["provider_price"], "-0.0123")
+        with self.store.db() as db:
+            usage = db.execute("SELECT * FROM usage WHERE provider='twilio-voice'").fetchall()
+        self.assertEqual(len(usage), 1)
+        self.assertEqual((usage[0]["units"], usage[0]["cost"], usage[0]["currency"]), (123, "-0.0123", "USD"))
+        self.assertEqual(len(self.calls), 1)
+        self.store.revoke("owner", "voice.audit")
+        with self.assertRaisesRegex(ProviderError, "permission-denied"):
+            self.services.reconcile("owner", "a" * 32)
+
+    def test_shared_reasoning_allowance_and_controls_make_no_false_success(self):
+        self.pilot.daily_model_calls = 1
+        self.assertTrue(self.store.reserve_reasoning("owner", "prior-sms", 1))
+        self.authenticate()
+        self.turn("What project?")
+        self.assertEqual(self.wait_turn(), "failed")
+        self.assertEqual(self.model.contexts, [])
+        self.turn("Remember project: Iris", sequence=2)
+        self.assertEqual(self.wait_turn(sequence=2), "ready")
+        _, body = self.request(f"/voice/result?call={CALL}&turn=2")
+        self.assertIn("send Remember", body)
+        self.assertEqual(self.store.memories("owner"), [])
+
+    def test_factory_is_opt_in_reuses_fixed_binding_and_closes_transport(self):
+        closed = []
+        client = SimpleNamespace(
+            calls=SimpleNamespace(create=lambda **_: None),
+            http_client=SimpleNamespace(session=SimpleNamespace(close=lambda: closed.append(True))),
+        )
+        config = {
+            "state_directory": self.temp.name,
+            "public_base_url": BASE,
+            "twilio": {"owner": {"account_sid": ACCOUNT, "auth_token_env": "TEST_VOICE_TOKEN"}},
+        }
+        with (
+            patch("imperium.pilot.config.twilio_client", return_value=client) as make,
+            patch("imperium.pilot.config.secret", return_value="synthetic-voice-secret"),
+        ):
+            empty = build_voice_services(self.pilot, config)
+            self.assertEqual(empty.runtimes, {})
+            make.assert_not_called()
+            config["voice"] = {"accounts": {"owner": {"enabled": True}}}
+            service = build_voice_services(self.pilot, config)
+            self.assertEqual(service.runtimes["owner"].calls_per_24h, 0)
+            service.close()
+            self.assertEqual(closed, [True])
+            config["twilio"]["owner"]["account_sid"] = "AC" + "f" * 32
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                build_voice_services(self.pilot, config)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -54,7 +54,8 @@ class TwilioVoiceAdapter:
     ``authorized(identity, operation)`` must return True for current permissions
     and contact policy. Before dialing, identity is the dispatch operation ID;
     thereafter it is CallSid. Operations: voice.outbound, voice.inbound,
-    voice.authenticate, voice.turn, voice.reply.
+    voice.authenticate, voice.turn, voice.reply, voice.audit. The read-only audit
+    grant need not require an unexpired conversation session.
 
     ``verify_pin(call_sid, digits)`` must atomically consume an unexpired,
     account-bound challenge. It must not accept a static global PIN.
@@ -683,7 +684,7 @@ class TwilioVoiceAdapter:
             row = db.execute("SELECT * FROM voice_dispatch WHERE operation=?", (operation_id,)).fetchone()
         if row is None or not row["call_sid"]:
             raise ProviderError("voice-outcome-unknown", uncertain=True)
-        if not self._permit(row["call_sid"], "voice.reply"):
+        if not self._permit(row["call_sid"], "voice.audit"):
             raise ProviderError("voice-permission-denied")
         try:
             call = self.fetch(row["call_sid"])

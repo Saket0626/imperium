@@ -5,6 +5,7 @@
   "allow_public_bind": false,
   "twilio": {},
   "google": {},
+  "voice": {"accounts": {}},
   "limits": {"sms_per_24h": 0},
   "reasoning": {
     "endpoint": "",

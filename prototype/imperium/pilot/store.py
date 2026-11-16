@@ -316,6 +316,13 @@ class Store:
             db.execute("DELETE FROM memories WHERE account_id=? AND name=?", (account_id, name))
             # Remove copies from context; backups still need their retention policy.
             db.execute("DELETE FROM messages WHERE account_id=?", (account_id,))
+            # Voice reasoning can run concurrently with the serialized SMS worker.
+            # Expire those sessions so a pre-deletion response cannot be spoken.
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='voice_sessions'"
+            ).fetchone():
+                db.execute("UPDATE voice_sessions SET expires=0 WHERE account_id=?", (account_id,))
+                db.execute("UPDATE voice_bridge_turns SET reply=NULL WHERE account_id=?", (account_id,))
 
     def memories(self, account_id):
         with self.db() as db:
@@ -345,6 +352,8 @@ class Store:
             )
 
     def grant(self, account_id, capability, constraints, expires):
+        if type(constraints) is not dict:
+            raise ValueError("grant-constraints-must-be-an-object")
         if expires <= self.clock():
             raise ValueError("expired-grant")
         with self.db() as db:
@@ -433,7 +442,7 @@ class Store:
                 db,
                 account_id,
                 "action",
-                {"name": name, "arguments": args},
+                {"name": name, "arguments": args, "approval_required": True},
                 source + ":" + event_id,
                 state="proposed",
             )
@@ -709,8 +718,26 @@ class Store:
             activity = [
                 dict(r)
                 for r in db.execute(
-                    "SELECT task_id,event,created FROM activity WHERE account_id=? ORDER BY id DESC LIMIT ?",
+                    "SELECT task_id,event,detail,created FROM activity WHERE account_id=? ORDER BY id DESC LIMIT ?",
                     (account_id, limit),
                 )
             ]
-        return {"tasks": tasks, "usage": usage, "activity": activity, "worker": self.worker_status()}
+            usage_recent = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT task_id,provider,units,unit,cost,currency,latency_ms,outcome,created "
+                    "FROM usage WHERE account_id=? ORDER BY id DESC LIMIT ?",
+                    (account_id, limit),
+                )
+            ]
+        for task in tasks:
+            task["result"] = json.loads(task["result"]) if task["result"] is not None else None
+        for event in activity:
+            event["detail"] = json.loads(event["detail"])
+        return {
+            "tasks": tasks,
+            "usage": usage,
+            "usage_recent": usage_recent,
+            "activity": activity,
+            "worker": self.worker_status(),
+        }

@@ -1,16 +1,97 @@
 """Local owner management and independently supervised service entry points."""
 
 import argparse
+from datetime import datetime
 import json
 from pathlib import Path
 import signal
 import sys
 import threading
-import time
 
 from .config import build, diagnostics, read_config, secret, twilio_client
 from .service import Application
 from .store import Store
+
+
+VOICE_PERMISSIONS = {"voice.inbound", "voice.outbound", "voice.audit"}
+
+
+def _json_file(path):
+    """Owner-only local input; bound the file and reject non-object documents."""
+    with Path(path).open("rb") as stream:
+        raw = stream.read(65537)
+    if len(raw) > 65536:
+        raise ValueError("management-input-too-large")
+    value = json.loads(raw.decode("utf-8-sig"))
+    if type(value) is not dict:
+        raise ValueError("management-object-required")
+    return value
+
+
+def _lead_command(args, config, store):
+    from .contracts import Evidence
+    from .leads import LeadWorkflow
+    from .store import utc
+
+    if args.command == "lead-configure":
+        workflow = LeadWorkflow(store, args.account, _json_file(args.file), None)
+        return {"workflow_id": workflow.workflow_id, "configuration": "saved", "external_action": False}
+    connector = None
+    if args.command in {"lead-discover", "lead-availability", "lead-meeting"}:
+        connector = build(config).connector
+    workflow = LeadWorkflow.load(store, args.account, args.workflow, connector)
+    if args.command == "lead-list":
+        return [workflow.sync(lead["id"]) for lead in workflow.records()]
+    if args.command == "lead-intake":
+        return workflow.intake(
+            "owner",
+            args.event_id,
+            _json_file(args.file),
+            Evidence(
+                "owner", "lead.intake", args.event_id, utc(store.clock()), {"source": "local-owner-input"}
+            ),
+        )
+    if args.command == "lead-discover":
+        return workflow.discover(args.request_id)
+    if args.command == "lead-followup":
+        content = _json_file(args.file)
+        if set(content) != {"subject", "body"}:
+            raise ValueError("followup-subject-and-body-required")
+        due = None
+        if args.due:
+            at = datetime.fromisoformat(args.due.replace("Z", "+00:00"))
+            if at.tzinfo is None or at.utcoffset() is None:
+                raise ValueError("schedule-offset-required")
+            due = at.timestamp()
+        return workflow.propose_followup(
+            args.lead,
+            content["subject"],
+            content["body"],
+            args.request_id,
+            due=due,
+            reply=not args.new_message,
+        )
+    if args.command == "lead-availability":
+        return workflow.check_availability(
+            args.lead,
+            args.start,
+            args.end,
+            calendar_ids=args.calendars,
+            request_id=args.request_id,
+        ).as_dict()
+    if args.command == "lead-meeting":
+        event = _json_file(args.file)
+        evidence = workflow.check_availability(
+            args.lead,
+            event["start"],
+            event["end"],
+            calendar_ids=[event.get("calendar_id", "primary")],
+            request_id=args.request_id + ":availability",
+        )
+        return workflow.propose_meeting(args.lead, event, args.request_id, availability=evidence)
+    if args.command == "lead-sync":
+        return workflow.sync(args.lead)
+    raise ValueError("unknown-lead-operation")
 
 
 def parser():
@@ -45,6 +126,48 @@ def parser():
     serve.add_argument("--port", type=int, default=8787)
     worker = sub.add_parser("worker")
     worker.add_argument("--once", action="store_true")
+    pin = sub.add_parser("voice-pin")
+    pin.add_argument("account")
+    pin.add_argument("--call-sid")
+    pin.add_argument("--lifetime", type=int, default=300)
+    for name in ("voice-dial", "voice-reconcile"):
+        voice = sub.add_parser(name)
+        voice.add_argument("account")
+        voice.add_argument(
+            "--operation-id", required=True, help="Stable 32-character lowercase hex operation ID"
+        )
+    lead_config = sub.add_parser("lead-configure")
+    lead_config.add_argument("account")
+    lead_config.add_argument("--file", required=True, help="Private JSON workflow configuration")
+    for name in (
+        "lead-list",
+        "lead-intake",
+        "lead-discover",
+        "lead-followup",
+        "lead-availability",
+        "lead-meeting",
+        "lead-sync",
+    ):
+        lead = sub.add_parser(name)
+        lead.add_argument("account")
+        lead.add_argument("--workflow", default="default")
+        if name in {"lead-followup", "lead-availability", "lead-meeting", "lead-sync"}:
+            lead.add_argument("lead")
+        if name in {"lead-intake", "lead-followup", "lead-meeting"}:
+            lead.add_argument("--file", required=True)
+        if name == "lead-intake":
+            lead.add_argument("--event-id", required=True)
+        if name in {"lead-discover", "lead-followup", "lead-availability", "lead-meeting"}:
+            lead.add_argument("--request-id", required=True)
+        if name == "lead-followup":
+            lead.add_argument(
+                "--new-message", action="store_true", help="Use send instead of replying to a Gmail source"
+            )
+            lead.add_argument("--due", help="ISO8601 time including UTC offset")
+        if name == "lead-availability":
+            lead.add_argument("--start", required=True)
+            lead.add_argument("--end", required=True)
+            lead.add_argument("--calendars", nargs="+", default=["primary"])
     return command
 
 
@@ -96,23 +219,25 @@ def main(argv=None):
 
                 update = json.loads(args.update)
                 prefs = store.account(args.account)["preferences"] | update
-                decision = contact_decision(prefs, time.time())
+                decision = contact_decision(prefs, store.clock())
                 if decision["reason"] == "invalid-policy":
                     raise ValueError("invalid-preferences")
                 store.set_preferences(args.account, update)
             print(json.dumps(store.account(args.account)["preferences"], indent=2))
         elif args.command == "grant":
-            pilot = build(config)
-            if args.capability not in pilot.capabilities or not 0 < args.hours <= 8760:
+            capabilities = VOICE_PERMISSIONS | set(build(config).capabilities)
+            if args.capability not in capabilities or not 0 < args.hours <= 8760:
                 raise ValueError("invalid-grant")
             store.grant(
-                args.account, args.capability, json.loads(args.constraints), time.time() + args.hours * 3600
+                args.account, args.capability, json.loads(args.constraints), store.clock() + args.hours * 3600
             )
             print("Standing permission recorded for the specified capability and constraints.")
         elif args.command == "revoke":
             store.revoke(args.account, args.capability)
             print("Permission revoked; pending work must satisfy the new permission revision.")
         elif args.command == "reconcile":
+            from .contracts import Evidence, ProviderError
+
             pilot = build(config)
             task = store.task(args.task)
             account = store.account(args.account)
@@ -129,10 +254,26 @@ def main(argv=None):
                 evidence = connector.reconcile(
                     task["args"]["name"], task["args"]["arguments"], task["id"], current
                 )
+            if (
+                not isinstance(evidence, Evidence)
+                or not evidence.verified
+                or evidence.provider != "google"
+                or evidence.operation != task["args"]["name"]
+            ):
+                raise ProviderError("reconciliation-result-unverified")
             with store.db() as db:
-                db.execute(
+                db.execute("BEGIN IMMEDIATE")
+                if not current():
+                    raise ProviderError("reconciliation-permission-revoked")
+                changed = db.execute(
                     "UPDATE tasks SET state='verified',result=?,error=NULL WHERE id=? AND state='uncertain'",
                     (json.dumps(evidence.as_dict()), task["id"]),
+                ).rowcount
+                if not changed:
+                    raise ProviderError("reconciliation-task-changed")
+                db.execute(
+                    "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'verified',?,?)",
+                    (args.account, task["id"], json.dumps({"reconciled": True}), store.clock()),
                 )
             print(json.dumps(evidence.as_dict(), indent=2))
         elif args.command in ("google-connect", "google-revoke"):
@@ -149,21 +290,44 @@ def main(argv=None):
             else:
                 store.revoke(args.account, "google")
                 print(json.dumps(revoke_google(args.account, token_store)))
+        elif args.command.startswith("lead-"):
+            print(json.dumps(_lead_command(args, config, store), indent=2))
+        elif args.command.startswith("voice-"):
+            from .voice_service import build_voice_services
+
+            voices = build_voice_services(build(config), config)
+            try:
+                if args.command == "voice-pin":
+                    print("One-use voice PIN (keep private; no call has been placed):")
+                    print(voices.issue_pin(args.account, call_sid=args.call_sid, lifetime=args.lifetime))
+                elif args.command == "voice-dial":
+                    print(json.dumps(voices.dial(args.account, args.operation_id).as_dict(), indent=2))
+                else:
+                    evidence = voices.reconcile(args.account, args.operation_id)
+                    print(json.dumps(evidence.as_dict(), indent=2))
+            finally:
+                voices.close()
         elif args.command == "serve":
             if args.host not in ("127.0.0.1", "::1", "localhost") and not config.get(
                 "allow_public_bind", False
             ):
                 raise ValueError("public-bind-not-authorized-in-config")
             from waitress import serve
+            from .voice_service import build_voice_services
 
-            serve(
-                Application(build(config)),
-                host=args.host,
-                port=args.port,
-                threads=4,
-                max_request_body_size=24576,
-                channel_timeout=30,
-            )
+            pilot = build(config)
+            voices = build_voice_services(pilot, config)
+            try:
+                serve(
+                    Application(pilot, voice=voices),
+                    host=args.host,
+                    port=args.port,
+                    threads=4,
+                    max_request_body_size=24576,
+                    channel_timeout=30,
+                )
+            finally:
+                voices.close()
         elif args.command == "worker":
             pilot = build(config)
             stop = threading.Event()
