@@ -922,6 +922,9 @@ INBOX_THREAD_READ = 'inbox-read-thread-headers'
 WORKSPACE_THREAD_SAMPLE = 'workspace-inbox-thread-sample'
 WORKSPACE_THREAD_READ = 'workspace-' + INBOX_THREAD_READ
 WORKSPACE_THREAD_OPERATIONS = frozenset((WORKSPACE_THREAD_SAMPLE, WORKSPACE_THREAD_READ))
+INBOX_FOLLOWUP_SOURCE = 'inbox-followup-source-check'
+WORKSPACE_FOLLOWUP_SOURCE = 'workspace-' + INBOX_FOLLOWUP_SOURCE
+GMAIL_FOLLOWUP_SOURCE_CHECKS = frozenset((INBOX_FOLLOWUP_SOURCE, WORKSPACE_FOLLOWUP_SOURCE))
 INBOX_READ_OPERATIONS = frozenset(('inbox-read-headers', 'inbox-list-labels', 'inbox-read-label', INBOX_THREAD_READ))
 INBOX_LABEL_OPERATIONS = frozenset(('inbox-list-labels', 'inbox-read-label', 'inbox-cancel-label'))
 INBOX_OPERATIONS = INBOX_CONNECTION_OPERATIONS | INBOX_READ_OPERATIONS | INBOX_LABEL_OPERATIONS
@@ -1547,6 +1550,14 @@ def _control_request(value, epoch, *, calendar_available=True):
         _assignment_retention_fields(value, op, fields)
     elif op in _ASSIGNMENT_LOCAL_OPERATIONS:
         _assignment_local_fields(value, op, fields)
+    elif op in GMAIL_FOLLOWUP_SOURCE_CHECKS:
+        from .gmail_inbox import MESSAGE_ID
+
+        fields.update(('generation', 'thread_review', 'message_id'))
+        if (type(value.get('generation')) is not int or not 0 <= value['generation'] < 2**63
+                or type(value.get('thread_review')) is not str or not re.fullmatch('[a-f0-9]{32}', value['thread_review'])
+                or type(value.get('message_id')) is not str or not MESSAGE_ID.fullmatch(value['message_id'])):
+            raise ValueError()
     elif op in ('gmail-begin', 'gmail-disconnect', 'gmail-cancel-sign-in', 'calendar-begin', 'calendar-disconnect',
               'calendar-cancel-sign-in', 'calendar-read-primary', 'inbox-begin', 'inbox-disconnect',
               'inbox-cancel-sign-in', 'inbox-read-headers', INBOX_THREAD_READ) or op in WORKSPACE_THREAD_OPERATIONS:
@@ -1987,6 +1998,10 @@ def _lead_review(value):
 
 def _control_result(value, op, client):
     if type(value) is not dict: raise ValueError()
+    if op in GMAIL_FOLLOWUP_SOURCE_CHECKS:
+        if set(value) != {'current'} or type(value['current']) is not bool:
+            raise ValueError()
+        return value
     if op in WORKSPACE_OPERATIONS:
         from .gmail_authorization import GoogleWorkspaceAuthorization
 
@@ -3784,11 +3799,9 @@ class CanvasAuthControlService:
                 result['usable_complete'] = False
         except Exception:
             result = None
-        with self._lock:
-            if self._worker is threading.current_thread():
-                self._worker = None
         try:
             with self._close_lock:
+                self._release_finished_worker()
                 if self._stop.is_set() or self._auth_quiesced:
                     return
                 status = authorization.status()
@@ -3797,7 +3810,7 @@ class CanvasAuthControlService:
                         or not current):
                     if review is not None and not current:
                         authorization.retire_label_choice(review)
-                    if op == 'inbox-read-headers' and 'thread_review' in request:
+                    if 'thread_review' in request:
                         authorization.retire_thread_choices(request['thread_review'])
                     self._reply(request, reason='operation-refused')
                 else:
@@ -4159,7 +4172,7 @@ class CanvasAuthControlService:
                         self._retire_assignment()
                         self._assignment_continuation = None
                     busy = self._worker is not None and self._worker.is_alive()
-                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS | WORKSPACE_CALENDAR_CHANGES | WORKSPACE_CALENDAR_AVAILABILITY | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
+                if self._auth is None and op not in (GMAIL_CONTROL_OPERATIONS - GMAIL_REVIEW_OPERATIONS) | WORKSPACE_OPERATIONS | WORKSPACE_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS | GMAIL_FOLLOWUP_SOURCE_CHECKS | WORKSPACE_CALENDAR_CHANGES | WORKSPACE_CALENDAR_AVAILABILITY | CALENDAR_OPERATIONS | INBOX_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS and op != 'quiesce':
                     self._reply(request, reason='operation-refused')
                     continue
                 transport = self._auth.cleanup_status()['transport'] if self._auth is not None else None
@@ -4325,6 +4338,16 @@ class CanvasAuthControlService:
                             result = self._inbox_cancel_label(request)
                     except Exception: self._reply(request, reason='operation-refused')
                     else: self._reply(request, result)
+                    continue
+                if op in GMAIL_FOLLOWUP_SOURCE_CHECKS:
+                    workspace = op == WORKSPACE_FOLLOWUP_SOURCE
+                    authorization = self._workspace if workspace else self._inbox
+                    binding = {key: request[key] for key in ('generation', 'thread_review', 'message_id')}
+                    with self._close_lock:
+                        current = (not busy and not self._stop.is_set() and not self._auth_quiesced
+                                   and authorization is not None
+                                   and authorization.followup_source_current(**binding))
+                        self._reply(request, {'current': current})
                     continue
                 if op in INBOX_READ_OPERATIONS | WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS:
                     authorization = self._workspace if op in WORKSPACE_LABEL_OPERATIONS | WORKSPACE_THREAD_OPERATIONS else self._inbox
@@ -4741,7 +4764,7 @@ class CanvasAuthControlClient:
                                 pending["fault"] = "auth-control-stale-result"
                             else:
                                 pending["result"] = result
-                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel', 'messages-professor-claim', 'messages-professor-check', 'messages-professor-release'):
+                        elif pending['op'] in GMAIL_REVIEW_OPERATIONS | GMAIL_FOLLOWUP_SOURCE_CHECKS | SMS_OPERATIONS | MESSAGES_ROUTE_OPERATIONS | MESSAGES_VOICE_OPERATIONS | MESSAGES_CALENDAR_REPLY_OPERATIONS | LEAD_REVIEW_OPERATIONS or pending['op'] in ('quiesce', 'tutor-cancel', 'messages-professor-claim', 'messages-professor-check', 'messages-professor-release'):
                             pending['result'] = result
                         elif pending['op'] in CANVAS_PROTECTED_OPERATIONS:
                             if (result['generation'] != pending['generation']

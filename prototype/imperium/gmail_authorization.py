@@ -422,6 +422,7 @@ class _GmailLabelReviews:
         self._read_slot = Lock()
         self._label_choice = None
         self._thread_choices = None
+        self._followup_source = None
 
     def retire_label_choice(self, review=None):
         with self._lock:
@@ -432,6 +433,19 @@ class _GmailLabelReviews:
         with self._lock:
             if review is None or (self._thread_choices and self._thread_choices[2] == review):
                 self._thread_choices = None
+            if review is None or (self._followup_source and self._followup_source[2] == review):
+                self._followup_source = None
+
+    def followup_source_current(self, *, generation, thread_review, message_id):
+        from .gmail_inbox import METADATA_SCOPE
+
+        with self._lock:
+            account, source = self._account, self._followup_source
+            return (source is not None and account is not None
+                    and generation == self._generation
+                    and source[:4] == (account.subject, generation, thread_review, message_id)
+                    and METADATA_SCOPE in account.granted_scopes
+                    and self._clock() < min(source[4], account.expires_at))
 
     def disconnect(self):
         super().disconnect()
@@ -489,7 +503,7 @@ class _GmailLabelReviews:
     def read_thread_headers(self, *, generation, subject, admitted, thread_review, message_id):
         from .gmail_inbox import MESSAGE_ID, thread_header, thread_header_route, thread_headers
 
-        with self._mail_read(generation, subject, admitted, 'selected-thread-headers') as (get, require_current, _):
+        with self._mail_read(generation, subject, admitted, 'selected-thread-headers') as (get, require_current, account):
             with self._lock:
                 choices = self._thread_choices
                 if (choices is None or choices[:3] != (subject, generation, thread_review)
@@ -512,6 +526,12 @@ class _GmailLabelReviews:
                 raise ValueError()
             result = thread_headers(get(thread_header_route(thread)), thread, anchor, anchor_label=anchor_label)
             require_current()
+            if anchor_label == 'SENT' and any(row['message_id'] == message_id and row['mailbox_state'] == 'sent'
+                                             for row in result['rows']):
+                with self._lock:
+                    if self._account is not account or self._generation != generation:
+                        raise ValueError()
+                    self._followup_source = (subject, generation, thread_review, message_id, choices[3])
             return result
 
     def read_label_sample(self, *, generation, subject, admitted, review, ticket, index):
