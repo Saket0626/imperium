@@ -4021,25 +4021,54 @@ function renderGmailFollowupDraft(preview, selected, wording, current) {
   const discard = document.createElement("button");
   discard.type = "button";
   discard.textContent = "Discard local draft";
+  const review = document.createElement("div");
+  review.setAttribute("role", "status");
+  const clearReview = () => review.replaceChildren();
   const retire = () => {
     card.remove();
+    clearReview();
     recipient.value = subjectField.value = body.value = "";
     if (preview.retireThreadDraft === retire) {
       preview.retireThreadDraft = null;
       preview.focusThreadDraft = null;
       preview.setThreadRecipient = null;
+      preview.reviewThreadDraft = null;
     }
   };
+  const draftCurrent = () => current() && preview.retireThreadDraft === retire;
   preview.retireThreadDraft = retire;
   preview.focusThreadDraft = () => (subjectField.value ? body : subjectField).focus?.();
   preview.setThreadRecipient = address => {
     if (!current()) return false;
     recipient.value = address;
+    clearReview();
     recipient.focus?.();
     return true;
   };
+  preview.reviewThreadDraft = () => {
+    if (!draftCurrent()) return false;
+    clearReview();
+    const to = recipient.value;
+    const wording = copyProfessorWording(subjectField.value, body.value, {preserveWhitespace:true});
+    if (to.trim() !== to || !gmailMailboxKey(to)) {
+      review.textContent = "Enter one complete recipient address.";
+    } else if (!wording) {
+      review.textContent = "Use a subject up to 120 UTF-8 bytes and a message up to 512 UTF-8 bytes.";
+    } else {
+      const details = document.createElement("p");
+      details.className = "bubble";
+      details.textContent = "To: " + to + "\nSubject: " + wording.subject + "\n\n" + wording.body;
+      review.append(details);
+    }
+    return true;
+  };
+  for (const field of [recipient, subjectField, body]) field.addEventListener("input", clearReview);
+  const reviewDraft = document.createElement("button");
+  reviewDraft.type = "button";
+  reviewDraft.textContent = "Review local follow-up draft";
+  localSourceAction(reviewDraft, () => preview.reviewThreadDraft(), draftCurrent);
   discard.addEventListener("click", retire);
-  card.append(recipient, subjectField, body, discard);
+  card.append(recipient, subjectField, body, reviewDraft, review, discard);
   const bridge = canvasAssignmentBridge();
   const standalone = bridge && canSetUpGmail;
   const workspace = bridge && canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-send");
@@ -4051,7 +4080,6 @@ function renderGmailFollowupDraft(preview, selected, wording, current) {
       "Check " + provider + " Gmail sending account";
     const status = document.createElement("p");
     status.setAttribute("role", "status");
-    const draftCurrent = () => current() && preview.retireThreadDraft === retire;
     localSourceAction(checkSender, async () => {
       status.textContent = "";
       if (provider === "standalone") {
@@ -7034,15 +7062,17 @@ function retireProfessorDraftRecovery() {
   pendingProfessorRecovery=null;
 }
 
-function copyProfessorWording(subject,body,{partial=false}={}) {
+function copyProfessorWording(subject,body,{partial=false, preserveWhitespace=false}={}) {
   const valid=(value,max,allowLines=false)=>{
     const length=utf8Size(value);
     const checked=allowLines ? value.replace(/[\n\t]/g,"") : value;
-    return (partial || value) && length!==null && length<=max && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(checked);
+    return (partial || value.trim()) && length!==null && length<=max && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(checked);
   };
-  subject=subject.trim();
-  body=body.trim();
-  return (subject || body) && valid(subject,120) && valid(body,512,true) ? {subject,body} : null;
+  if (!preserveWhitespace) {
+    subject=subject.trim();
+    body=body.trim();
+  }
+  return (subject.trim() || body.trim()) && valid(subject,120) && valid(body,512,true) ? {subject,body} : null;
 }
 
 function retireSetAsideProfessorWording() {
@@ -10453,6 +10483,13 @@ async function sendChat(event) {
     chatText.value = "";
     addEntry("chat-user", "You", text, "");
     pendingProfessorWording.apply(message);
+    return;
+  }
+  if (/^review (?:my |the )?local gmail follow[- ]up draft[.!?]?$/i.test(text.trim())) {
+    chatText.value = "";
+    addEntry("chat-user", "You", text, "");
+    if (!currentGmailHeaderPreview()?.reviewThreadDraft?.())
+      addNote("Open a current local Gmail follow-up draft first.");
     return;
   }
   const gmailFollowupRecipient = /^follow[- ]up recipient\s*:\s*([\s\S]*)$/i.exec(text.trim());

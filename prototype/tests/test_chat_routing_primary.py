@@ -1122,6 +1122,59 @@ class RoutingBoundaryTests(unittest.TestCase):
                 else:
                     self.assertIn("No matching From header", result["text"])
 
+    def test_gmail_followup_local_review_displays_exact_bytes_and_retires_on_edit(self):
+        rows = self.run_script(r"""
+ const account="reader@example.test", ticket="a".repeat(32), rows=[];
+ for(const mode of ["ready","edit","unset","bad-recipient","too-large","retired","whitespace"]){
+   const native=[];
+   const selected={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Student",subject_header:"Office hours"};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(q.inbox_action==="read-sent-for-thread")return {profile:"gmail-sent-header-preview-v1",account_label:account,
+       rows:[selected],thread_ticket:ticket,usable_complete:false};
+     if(q.inbox_action==="read-thread")return {profile:"gmail-thread-header-preview-v1",account_label:account,
+       rows:[{...selected,mailbox_state:"sent",selected:true}]};
+     throw Error("unexpected "+JSON.stringify(q));
+   }}}},"gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Preview Gmail Sent for thread review");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   await walk(chat).find(n=>n._text.startsWith("Review thread for ")&&n.listeners.click).listeners.click();
+   await say("Draft a follow-up for this Gmail thread: <literal>.\nNext line.");
+   const body=walk(chat).find(n=>n.maxLength===512);
+   const recipient=walk(chat).find(n=>n.type==="email"&&n.maxLength===254);
+   if(mode!=="unset")recipient.value=mode==="bad-recipient"?"Name <someone@example.test>":"Someone@EXAMPLE.test";
+   if(mode==="too-large")body.value="界".repeat(171);
+   if(mode==="whitespace")body.value="  Exact body.  ";
+   const before=native.length;
+   await say("Review my local Gmail follow-up draft.");
+   const reviewed=chat.textContent;
+   if(mode==="edit"){
+     body.value="Changed.";
+     body.listeners.input?.();
+   }
+   if(mode==="retired")await p.get("open-account-setup").listeners.click();
+   rows.push({mode,before,after:native.length,commands:p.calls.map(q=>q.cmd),reviewed,text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["before"], row["after"])
+                self.assertEqual(row["commands"], ["model-status"])
+                if row["mode"] in ("ready", "edit", "retired"):
+                    for literal in ("Someone@EXAMPLE.test", "Re: Office hours", "<literal>.\nNext line."):
+                        self.assertIn(literal, row["reviewed"])
+                        if row["mode"] != "ready":
+                            self.assertNotIn(literal if literal != "Re: Office hours" else "<literal>.", row["text"])
+                elif row["mode"] in ("unset", "bad-recipient"):
+                    self.assertIn("Enter one complete recipient address", row["reviewed"])
+                elif row["mode"] == "too-large":
+                    self.assertIn("512 UTF-8 bytes", row["reviewed"])
+                elif row["mode"] == "whitespace":
+                    self.assertIn("  Exact body.  ", row["reviewed"])
+
     def test_gmail_followup_sender_check_is_separate_explicit_and_current(self):
         rows = self.run_script(r"""
  const account="reader@example.test", sender="sender@example.test", ticket="a".repeat(32), rows=[];
