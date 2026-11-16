@@ -1122,6 +1122,69 @@ class RoutingBoundaryTests(unittest.TestCase):
                 else:
                     self.assertIn("No matching From header", result["text"])
 
+    def test_gmail_followup_sender_check_is_separate_explicit_and_current(self):
+        rows = self.run_script(r"""
+ const account="reader@example.test", sender="sender@example.test", ticket="a".repeat(32), rows=[];
+ for(const mode of ["standalone","workspace","ungranted","retired","unconfigured","both"]){
+   const native=[],entered=deferred(),release=deferred(), workspace=["workspace","ungranted","both"].includes(mode);
+   const selected={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Student",subject_header:"Office hours"};
+   const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(q){
+     native.push(q);
+     if(q.inbox_action==="read-sent-for-thread")return {profile:"gmail-sent-header-preview-v1",account_label:account,
+       rows:[selected],thread_ticket:ticket,usable_complete:false};
+     if(q.inbox_action==="read-thread")return {profile:"gmail-thread-header-preview-v1",account_label:account,
+       rows:[{...selected,mailbox_state:"sent",selected:true}]};
+     if(q.workspace_action==="status")return {phase:"connected",email:sender,generation:3,
+       requested_purposes:["gmail-inbox","gmail-send"],
+       granted_purposes:mode==="ungranted"?["gmail-inbox"]:["gmail-inbox","gmail-send"]};
+     if(q.gmail_action==="status"){
+       if(mode==="retired"){entered.resolve();await release.promise;}
+       return {profile:"canvas-connection-message-v1",phase:"connected",message:"Gmail sender is "+sender+"."};
+     }
+     throw Error("unexpected "+JSON.stringify(q));
+   }}}}, workspace?"gmail-inbox google-workspace workspace-gmail-inbox workspace-gmail-send"+(mode==="both"?" gmail":""):
+       mode==="unconfigured"?"gmail-inbox":"gmail-inbox gmail");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say("Preview Gmail Sent for thread review");
+   const chat=p.get("chat-transcript"),walk=n=>[n,...n.children.flatMap(walk)];
+   await walk(chat).find(n=>n._text.startsWith("Review thread for ")&&n.listeners.click).listeners.click();
+   await say("Draft a follow-up for this Gmail thread: Hello.");
+   const choices=walk(chat).filter(n=>/^Check (?:standalone |Workspace )?Gmail sending account$/.test(n._text));
+   const before=native.slice();
+   for(const choice of choices){
+     const pending=choice.listeners.click();
+     if(mode==="retired"){await entered.promise;await p.get("open-account-setup").listeners.click();release.resolve();}
+     await pending;
+   }
+   rows.push({mode,choices:choices.map(n=>n._text),before,native,commands:p.calls.map(q=>q.cmd),text:chat.textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["commands"], ["model-status"])
+                self.assertEqual(row["before"], [{"inbox_action": "read-sent-for-thread"},
+                    {"inbox_action": "read-thread", "thread_ticket": "a" * 32, "thread_index": 0}])
+                expected = {
+                    "both": ["Check standalone Gmail sending account", "Check Workspace Gmail sending account"],
+                    "unconfigured": [],
+                }.get(row["mode"], ["Check Gmail sending account"])
+                self.assertEqual(row["choices"], expected)
+                if row["mode"] == "both":
+                    status = [{"gmail_action": "status"}, {"workspace_action": "status"}]
+                elif row["mode"] in ("workspace", "ungranted"):
+                    status = [{"workspace_action": "status"}]
+                else:
+                    status = [{"gmail_action": "status"}] if expected else []
+                self.assertEqual([call for call in row["native"] if not call.get("cancel")], row["before"] + status)
+                sending = row["mode"] in ("standalone", "workspace", "both")
+                self.assertEqual("Gmail sending access granted" in row["text"] or "Gmail sender is" in row["text"], sending)
+                if row["mode"] == "ungranted":
+                    self.assertIn("Gmail sending access was not granted", row["text"])
+                if row["mode"] == "retired":
+                    self.assertNotIn("sender@example.test", row["text"])
+
     def test_gmail_followup_recipient_requires_explicit_address_and_current_draft(self):
         rows = self.run_script(r"""
  const account="student@example.test", ticket="f".repeat(32), rows=[];

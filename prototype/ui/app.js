@@ -4040,6 +4040,41 @@ function renderGmailFollowupDraft(preview, selected, wording, current) {
   };
   discard.addEventListener("click", retire);
   card.append(recipient, subjectField, body, discard);
+  const bridge = canvasAssignmentBridge();
+  const standalone = bridge && canSetUpGmail;
+  const workspace = bridge && canSetUpWorkspace && configuredWorkspacePurposes.has("gmail-send");
+  const senderChoices = [standalone && "standalone", workspace && "Workspace"].filter(Boolean);
+  for (const provider of senderChoices) {
+    const checkSender = document.createElement("button");
+    checkSender.type = "button";
+    checkSender.textContent = senderChoices.length === 1 ? "Check Gmail sending account" :
+      "Check " + provider + " Gmail sending account";
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    const draftCurrent = () => current() && preview.retireThreadDraft === retire;
+    localSourceAction(checkSender, async () => {
+      status.textContent = "";
+      if (provider === "standalone") {
+        await connectCanvasFromChat(bridge, "status", message => {
+          if (draftCurrent()) status.textContent = message;
+        });
+        return;
+      }
+      chatBusy = true;
+      updateCompanionControls();
+      try {
+        await checkWorkspacePurpose("gmail-send", "Gmail sending", {
+          set textContent(message) { if (draftCurrent()) status.textContent = message; },
+        }, null, draftCurrent);
+      } finally {
+        if (preview.ticket === chatTicket) {
+          chatBusy = false;
+          updateCompanionControls();
+        }
+      }
+    }, draftCurrent);
+    card.append(checkSender, status);
+  }
   preview.focusThreadDraft();
   return true;
 }
