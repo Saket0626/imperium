@@ -19,7 +19,7 @@ Aarav authorizes autonomous project work; any actual spending requires separate 
 
 ## Remaining scope and proof
 
-- The latest resource review identified Bandwidth Build's documented free owner-only SMS trial. Signup/actual eligibility, number ownership and callback credentials remain pending. The current adapter is Twilio-specific; no Bandwidth implementation or live SMS is claimed. See [resource decision and acceptance sequence](sms-resource-decision.md).
+- Bandwidth signup is complete. Actual UI shows 3,000 credits, included in-service number, verified owner, Messaging Application and callback authentication controls; no payment method or auto-recharge. Credential setup, API ownership/application binding, adapter implementation and real SMS remain pending. The current adapter is Twilio-specific; no Bandwidth delivery is claimed. See [resource decision and acceptance sequence](sms-resource-decision.md).
 - Management's dependency on the private model runtime key is repaired. Three new configuration regressions and the affected management/voice/model-supervision checks pass (47 tests). The prior complete-suite result above retains its original scope; it was not rerun for this small construction change.
 - Perform the live owner SMS, Gmail, Calendar, scheduled contact and calling scenarios on authorized resources. Gather/Say is turn-taking; natural expressive streaming, transport audio interruption and prospect handoff remain separate unverified work.
 - Exercise configurable lead discovery/intake, qualification, follow-up and meeting progression with confirmed test contacts. The workflow core has 20 automated tests, plus shared executor/management checks; no live lead outreach or CRM integration is claimed.

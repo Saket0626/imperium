@@ -5,12 +5,20 @@ local code evidence, not a provisioned or live-tested SMS connection.
 
 ## Current decision
 
-Pursue **Bandwidth Build eligibility** before buying anything or replacing the
-transport. Its October messaging release describes owner-phone exchanges on an
-included Build number using trial credits. The signup page advertises 3,000
-credits, one US number and no card requirement. The owner signup page is open;
-authentication and terms acceptance are pending. No account, number or API
-credential has yet been verified by Vance.
+Proceed to a **Bandwidth Build implementation batch**. The owner completed signup
+and authenticated dashboard inspection on November 16 confirmed 3,000 credits,
+the included number and the verified owner phone. My Numbers lists that number
+as in service. The dashboard's SMS card shows the same number, and an existing
+Messaging Application exposes a custom callback URL plus username/password
+callback authentication. Billing shows no payment method and auto-recharge
+disabled. The credential inventory is empty. No SMS/call was sent, callback
+changed, API key created, purchase made or public tunnel started.
+
+These are actual account UI observations. Provider API ownership/application
+verification, credential setup and delivery remain pending. Detailed identifiers
+are in ignored `.vance/bandwidth-resource-evidence.json`. The billing page shows
+the credits expiring November 16, 2027; that is not evidence that the documented
+30-day SMS trial lasts a year.
 
 Sources: [messaging release](https://www.bandwidth.com/release-notes/messaging-is-live-on-bandwidth-build/),
 [signup offering](https://www.bandwidth.com/build-sign-up/).
@@ -26,8 +34,8 @@ or enabling a replacement. Do not shorten an approval by dropping action details
 Source: [Build messaging contract](https://dev.bandwidth.com/docs/messaging/build-free-trial/).
 
 The general Messaging Application supports separate inbound/outbound Basic
-callback credentials. Whether this Build account exposes those controls remains
-unverified. Configure them before publishing intake; reject unauthenticated or
+callback credentials. This Build account's actual application shows the
+username/password callback control. Configure it before publishing intake; reject unauthenticated or
 wrong-route/account/application/phone callbacks. Generic message retrieval exists,
 but Build access is also unverified. Preserve accepted IDs and callback tags;
 absence of a retrieval endpoint must never trigger a blind resend.
@@ -95,9 +103,10 @@ in JSON, Git, process arguments or documentation.
 
 ## Concrete acceptance sequence once resources exist
 
-1. Verify the actual account's free balance, expiry, included dedicated number,
-   owner-only destination, callback authentication and messaging access. Keep
-   billing and automatic recharge off. Record identifiers privately.
+1. Retain the observed free balance, included number, owner-only destination and
+   callback authentication controls. Create narrowly scoped provider credentials
+   when required, then verify number/application binding and trial API access.
+   Keep billing and automatic recharge off. Record identifiers privately.
 2. Implement the eligible provider boundary, preserving the existing queue,
    account identity, replay protection, uncertain-write handling and permissions.
    Add provider-specific payload/authentication and failure tests. For Bandwidth,

@@ -13,7 +13,7 @@ Build one continuously available assistant for Aarav across personal life, busin
 
 ## Current checkpoint — 2026-11-16: free resources only
 
-- SMS resource review found a credible new candidate: Bandwidth Build now documents owner-only SMS, an included US number and a no-card trial. The signup page is open in Chrome; owner authentication/terms and actual account eligibility remain pending. General documentation supports authenticated callbacks, but the Build account's controls, number and Messaging Application must be checked before implementation or public exposure. No account, credential or number is yet verified. Cloudflare Quick Tunnels are a free temporary ingress candidate, not launched. See [resource decision and concrete acceptance sequence](docs/sms-resource-decision.md).
+- Bandwidth signup is now complete. Actual authenticated UI inspection verified 3,000 credits, the included in-service number, the confirmed owner phone on the SMS card, an existing Messaging Application and username/password callback controls. Billing shows no payment method and auto-recharge disabled; API credential inventory is empty. The displayed November 16, 2027 credit expiration does not establish a year-long SMS trial. Detailed identifiers/evidence stay ignored in `.vance/bandwidth-resource-evidence.json`. No SMS/call, key creation, callback change, purchase or public tunnel occurred. Provider API binding and delivery remain unverified. Cloudflare Quick Tunnels are a free temporary ingress candidate, not launched. See [resource decision and concrete acceptance sequence](docs/sms-resource-decision.md).
 - Review caught and fixed an actual management regression: `grant`, reconciliation and lead/voice management eagerly constructed the model client and required its private supervisor key. They now explicitly build without inference and with zero model allowance; normal runtime startup still requires the key. Three new regressions cover persisted constrained grants, required Google credentials and unchanged inference authentication. Affected management/voice and model-supervision coordination tests pass: 47 in total. No live provider actions were repeated.
 - Current Sol batch integrates the existing pinned local model into Windows background supervision. The owner configuration now launches model/web/worker together; full readiness requires authenticated model health with the expected alias, matching web instance and a current worker heartbeat. Model requests use a child-only per-run key; native inference receives no Google/Twilio credentials. Hashes are checked before launch, resource limits are explicit, and wrapper death kills its native descendant through a Windows job. Normal stop drains web/worker before cancelling inference. Provider configuration and live verification remain separately labeled.
 - An actual temporary empty-account stack passed seven checks: full-stack readiness, unauthenticated model rejection, real arithmetic inference (`84`), ownership verification, model-wrapper crash/recovery without restarting web/worker, clean complete stop, and supervisor exit 0. No provider effects occurred. The owner's actual Scheduled Task then reached ready with all three roles. Detailed sanitized results remain ignored in `.vance/model-stack-evidence.json`. This adds operational evidence without repeating Gmail/Calendar writes or claiming real SMS acceptance.
@@ -36,12 +36,13 @@ Build one continuously available assistant for Aarav across personal life, busin
 
 The local-model supervision batch is complete. The following resource/acceptance
 review identified Bandwidth Build and repaired management's model-key dependency.
-Finish the pending owner signup, then inspect actual free messaging eligibility,
-number/application linkage and callback credentials. Keep the current model for
-that remaining decision. Once verified, a substantial Sol High implementation
-batch can add the provider boundary, durable message segmentation/pacing, protected
-credentials and authenticated ingress together. Avoid tiny switches and do not
-claim a working phone route from documentation. No repeated Google consent or
+Owner signup and authenticated account-resource inspection are now complete.
+Pause at this verified boundary for the requested switch to **GPT-6.1 Sol High**.
+The next substantial implementation batch adds the native Bandwidth provider
+boundary, durable message segmentation/pacing, protected credentials and
+authenticated ingress together, then progresses phone acceptance. API ownership/
+application binding and real delivery remain to be verified. Do not claim a
+working phone route from dashboard presence. No repeated Google consent or
 diagnostic sends; spending remains $0.
 
 ### Alternative free SMS resource check
@@ -90,14 +91,14 @@ Committed and pushed to confirmed `origin/main`: `07fae07768c398403611707bbd2344
 
 ## Next executable action
 
-Complete the open Bandwidth Build signup with owner phone/email verification,
-then verify actual no-card trial access, dedicated number, messaging application
-and callback credential support. No payment, recharge or paid upgrade. General
-provider docs establish a candidate, not this owner's eligibility. Inspect before
-building the replacement adapter. If eligible, implement the complete provider
-boundary and obtain the required explicit ingress authorization before a bounded
-real-phone run. Reuse local account ID `aarav` for the already-verified Google
-connection; renewed consent is unnecessary. The full pilot remains incomplete.
+After the requested model switch, stop the runtime and implement the reviewed
+Bandwidth boundary and durable per-part output path. Protect provider secrets
+outside Git and inject them into scheduled children; obtain credentials through
+the actual provider flow, verify native number/application binding and configure
+authenticated callbacks. No payment, recharge or paid upgrade. Obtain the required
+explicit ingress authorization before a bounded real-phone run. Reuse local
+account ID `aarav` for the already-verified Google connection; renewed consent is
+unnecessary. The full pilot remains incomplete.
 
 ## Portable adapters checkpoint
 

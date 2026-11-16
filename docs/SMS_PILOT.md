@@ -126,10 +126,11 @@ Windows Application Control blocked the installed Mypy extension. Type checking 
 
 ## Acceptance and blockers
 
-The latest free-resource review identified Bandwidth Build as a candidate pending
-owner signup and actual account verification. It needs a different provider
-adapter, protected callbacks and durable trial-sized messages; none is claimed
-implemented. See [SMS resource decision](sms-resource-decision.md).
+Bandwidth Build signup and account inspection are complete: the UI shows trial
+credits, the included in-service number, owner destination and callback
+authentication controls. It needs a different provider adapter, protected
+credentials/callbacks and durable trial-sized messages; API binding and delivery
+remain unverified. See [SMS resource decision](sms-resource-decision.md).
 
 See [project state](../PROJECT_STATE.md) for current evidence. Twilio sign-in succeeded on November 16, but the observed free trial cannot supply the required dedicated conversational SMS route. Actual spending requires separate approval; the approved budget remains $0. Vance Pilot's separate Google Cloud project has no billing account; both APIs, the owner tester, scope definitions and private Desktop client are configured. Owner OAuth consent and provider workflow evidence are tracked in the current project checkpoint. Dedicated SMS credentials/number and approved HTTPS ingress remain missing. The existing local model is hash-verified and tested. Runtime configuration and the confirmed owner phone stay outside Git. America/Chicago is recorded from available context; it is not a global default or a separate timezone confirmation.
 
