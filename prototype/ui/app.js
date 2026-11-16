@@ -4054,80 +4054,97 @@ function offerGmailThreadHeaders(card, preview, view) {
   const headerKey = ({internal_date, from_header, subject_header}) =>
     JSON.stringify([internal_date, from_header, subject_header]);
   const keys = view.rows.map(headerKey);
+  const distinguishable = index => keys.indexOf(keys[index]) === keys.lastIndexOf(keys[index]);
+  let offered = true;
+  const available = () => current() && offered;
+  const review = async index => {
+    if (!available() || !distinguishable(index) || chatBusy) return;
+    offered = false;
+    choices.remove();
+    chatBusy = true;
+    updateCompanionControls();
+    try {
+      let result;
+      try {
+        result = await canvasAssignmentBridge().postMessage({inbox_action:"read-thread",
+          thread_ticket:view.thread_ticket,thread_index:index});
+      } catch { result = null; }
+      if (!current()) return;
+      if (!localPlanKeys(result, ["profile","account_label","rows"]) ||
+          result.profile !== "gmail-thread-header-preview-v1" || result.account_label !== view.account_label ||
+          !Array.isArray(result.rows) || !result.rows.length || result.rows.length > 8 ||
+          !result.rows.every(row => localPlanKeys(row, ["internal_date","from_header","subject_header","selected","mailbox_state"]) &&
+            typeof row.selected === "boolean" && mailboxStates.has(row.mailbox_state)) || result.rows.filter(row => row.selected).length !== 1) {
+        addNote("The Gmail thread review was unavailable or closed. Start a fresh inbox preview to try again.");
+        return;
+      }
+      const selected = result.rows.find(header => header.selected);
+      const reviewed = view.rows[index];
+      const headers = result.rows.map(({selected,mailbox_state,...header}) => header).reverse();
+      if (!validGmailHeaderRows(headers,8) ||
+          ["internal_date","from_header","subject_header"].some(key => selected[key] !== reviewed[key])) {
+        addNote("The returned Gmail headers could not be confirmed.");
+        return;
+      }
+      const text = result.rows.map(row => (row.selected ? "Selected header · " : "") +
+        new Date(row.internal_date).toLocaleString() + " · " + mailboxStates.get(row.mailbox_state) +
+        " · " + (row.from_header || "Sender unavailable") +
+        " · " + (row.subject_header || "Subject unavailable")).join("\n");
+      preview.threadCard = addEntry("chat-assistant","Selected Gmail thread · " + result.account_label,text,
+        "Returned headers only. Body text, reply meaning and sender identity are unverified.");
+      preview.workspaceReview?.cards.push(preview.threadCard);
+      const selectedTime = calendarInstantMicros(selected.internal_date);
+      const later = result.rows.filter(row => row.mailbox_state === "inbox" &&
+        calendarInstantMicros(row.internal_date) > selectedTime);
+      preview.showThreadArrival = address => {
+        if (!current()) return false;
+        let message = "Choose a Gmail Sent header as the anchor to compare later Inbox headers.";
+        if (selected.mailbox_state === "sent") {
+          const count = address ? later.filter(row => gmailFromMailbox(row.from_header ?? "") === address).length : later.length;
+          if (count) {
+            const label = count === 1 ? "header" : "headers";
+            const evidence = address ? (count === 1 ? " matches" : " match") + " that From address in this preview." :
+              " in this preview.";
+            message = count + " later Gmail Inbox " + label + evidence +
+              " Header metadata cannot confirm who replied or what they said.";
+          } else {
+            const evidence = address ? "No later Gmail Inbox header matches that From address in this preview." :
+              "No later Gmail Inbox headers in this preview.";
+            message = evidence + " Header metadata cannot confirm whether a reply arrived.";
+          }
+        }
+        preview.threadArrivalCard?.remove();
+        preview.threadArrivalCard = addEntry("chat-assistant", "Gmail thread reply check", message, preview.scope);
+        return true;
+      };
+      preview.draftThreadFollowup = wording => renderGmailFollowupDraft(preview, selected, wording, current);
+      if (preview.workspaceReview) preview.workspaceReview.retireThreadArrival = () => {
+        preview.threadArrivalCard?.remove();
+      };
+    } finally {
+      if (preview.ticket === chatTicket) {
+        chatBusy = false;
+        updateCompanionControls();
+      }
+    }
+  };
+  preview.reviewThreadFrom = async address => {
+    if (!available()) return false;
+    const matches = preview.rows.reduce((indices, row, index) => {
+      if (gmailFromMailbox(row.from) === address) indices.push(index);
+      return indices;
+    }, []);
+    if (matches.length === 1 && distinguishable(matches[0])) await review(matches[0]);
+    else if (matches.length) addNote("More than one header matches. Choose a distinguishable header from this preview.");
+    else addNote("No matching From header in this preview.");
+    return true;
+  };
   for (const [index, row] of preview.rows.entries()) {
-    if (keys.indexOf(keys[index]) !== keys.lastIndexOf(keys[index])) continue;
+    if (!distinguishable(index)) continue;
     const item = document.createElement("li"), button = document.createElement("button");
     button.type = "button";
     button.textContent = "Review thread for " + row.display;
-    localSourceAction(button, async () => {
-      choices.remove();
-      chatBusy = true;
-      updateCompanionControls();
-      try {
-        let result;
-        try {
-          result = await canvasAssignmentBridge().postMessage({inbox_action:"read-thread",
-            thread_ticket:view.thread_ticket,thread_index:index});
-        } catch { result = null; }
-        if (!current()) return;
-        if (!localPlanKeys(result, ["profile","account_label","rows"]) ||
-            result.profile !== "gmail-thread-header-preview-v1" || result.account_label !== view.account_label ||
-            !Array.isArray(result.rows) || !result.rows.length || result.rows.length > 8 ||
-            !result.rows.every(row => localPlanKeys(row, ["internal_date","from_header","subject_header","selected","mailbox_state"]) &&
-              typeof row.selected === "boolean" && mailboxStates.has(row.mailbox_state)) || result.rows.filter(row => row.selected).length !== 1) {
-          addNote("The Gmail thread review was unavailable or closed. Start a fresh inbox preview to try again.");
-          return;
-        }
-        const selected = result.rows.find(header => header.selected);
-        const reviewed = view.rows[index];
-        const headers = result.rows.map(({selected,mailbox_state,...header}) => header).reverse();
-        if (!validGmailHeaderRows(headers,8) ||
-            ["internal_date","from_header","subject_header"].some(key => selected[key] !== reviewed[key])) {
-          addNote("The returned Gmail headers could not be confirmed.");
-          return;
-        }
-        const text = result.rows.map(row => (row.selected ? "Selected header · " : "") +
-          new Date(row.internal_date).toLocaleString() + " · " + mailboxStates.get(row.mailbox_state) +
-          " · " + (row.from_header || "Sender unavailable") +
-          " · " + (row.subject_header || "Subject unavailable")).join("\n");
-        preview.threadCard = addEntry("chat-assistant","Selected Gmail thread · " + result.account_label,text,
-          "Returned headers only. Body text, reply meaning and sender identity are unverified.");
-        preview.workspaceReview?.cards.push(preview.threadCard);
-        const selectedTime = calendarInstantMicros(selected.internal_date);
-        const later = result.rows.filter(row => row.mailbox_state === "inbox" &&
-          calendarInstantMicros(row.internal_date) > selectedTime);
-        preview.showThreadArrival = address => {
-          if (!current()) return false;
-          let message = "Choose a Gmail Sent header as the anchor to compare later Inbox headers.";
-          if (selected.mailbox_state === "sent") {
-            const count = address ? later.filter(row => gmailFromMailbox(row.from_header ?? "") === address).length : later.length;
-            if (count) {
-              const label = count === 1 ? "header" : "headers";
-              const evidence = address ? (count === 1 ? " matches" : " match") + " that From address in this preview." :
-                " in this preview.";
-              message = count + " later Gmail Inbox " + label + evidence +
-                " Header metadata cannot confirm who replied or what they said.";
-            } else {
-              const evidence = address ? "No later Gmail Inbox header matches that From address in this preview." :
-                "No later Gmail Inbox headers in this preview.";
-              message = evidence + " Header metadata cannot confirm whether a reply arrived.";
-            }
-          }
-          preview.threadArrivalCard?.remove();
-          preview.threadArrivalCard = addEntry("chat-assistant", "Gmail thread reply check", message, preview.scope);
-          return true;
-        };
-        preview.draftThreadFollowup = wording => renderGmailFollowupDraft(preview, selected, wording, current);
-        if (preview.workspaceReview) preview.workspaceReview.retireThreadArrival = () => {
-          preview.threadArrivalCard?.remove();
-        };
-      } finally {
-        if (preview.ticket === chatTicket) {
-          chatBusy = false;
-          updateCompanionControls();
-        }
-      }
-    }, current);
+    localSourceAction(button, () => review(index), available);
     preview.planningControls.push(button);
     item.append(button);
     choices.append(item);
@@ -10429,6 +10446,16 @@ async function sendChat(event) {
     const sender = address === undefined ? null : gmailMailboxKey(address);
     if (address !== undefined && !sender) addNote("Use one complete sender address.");
     else checkGmailThreadForReply(sender);
+    return;
+  }
+  const threadFrom = /^review gmail thread from\s*:\s*([\s\S]*)$/i.exec(text.trim());
+  if (threadFrom) {
+    chatText.value = "";
+    addEntry("chat-user", "You", "Review Gmail thread from a specified address", "");
+    const address = gmailMailboxKey(threadFrom[1]);
+    if (!address) addNote("Use one complete sender address.");
+    else if (!await currentGmailHeaderPreview()?.reviewThreadFrom?.(address))
+      addNote("Review a fresh Gmail thread preview first.");
     return;
   }
   const exactGmailFrom = /^find in (?:my )?gmail preview from\s*:\s*([\s\S]*)$/i.exec(text.trim());

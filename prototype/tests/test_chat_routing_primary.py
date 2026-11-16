@@ -1025,6 +1025,44 @@ class RoutingBoundaryTests(unittest.TestCase):
                 if row["mode"] == "rejected":
                     self.assertIn("Start a fresh inbox preview", row["text"])
 
+    def test_gmail_thread_can_be_selected_by_one_exact_current_sender(self):
+        rows = self.run_script(r"""
+ const account="student@example.test", ticket="f".repeat(32), rows=[];
+ const selected={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Instructor <teacher@example.test>",subject_header:"Office hours"};
+ for(const mode of ["current","ambiguous","plain-preview","retired","spent"]){
+   const native=[];
+   const first={...selected,from_header:mode==="ambiguous"?"Teacher <teacher@example.test>":"Other <other@example.test>",subject_header:"Other topic"};
+   const p=await boot({messageHandlers:{canvasAssignment:{postMessage(q){
+     native.push(q);
+     if(q.inbox_action==="read-for-thread"||q.inbox_action==="read")
+       return {profile:"gmail-inbox-header-preview-v1",account_label:account,
+         rows:[first,selected],usable_complete:false,...(mode==="plain-preview"?{}:{thread_ticket:ticket})};
+     if(q.inbox_action==="read-thread")return {profile:"gmail-thread-header-preview-v1",account_label:account,
+       rows:[{...selected,mailbox_state:"inbox",selected:true}]};
+   }}}},"gmail-inbox");
+   await p.get("skip-account-setup").listeners.click();
+   const say=async text=>{p.get("chat-text").value=text;await p.run("sendChat({preventDefault(){}})");};
+   await say(mode==="plain-preview"?"Preview Gmail inbox":"Preview Gmail inbox for thread review");
+   if(mode==="retired"){await p.get("open-account-setup").listeners.click();await p.get("skip-account-setup").listeners.click();}
+   await say("Review Gmail thread from: teacher@example.test");
+   if(mode==="spent")await say("Review Gmail thread from: teacher@example.test");
+   rows.push({mode,native,commands:p.calls.map(q=>q.cmd),text:p.get("chat-transcript").textContent});
+ }
+ process.stdout.write(JSON.stringify(rows));
+""")
+        for row in rows:
+            with self.subTest(mode=row["mode"]):
+                self.assertEqual(row["commands"], ["model-status"])
+                expected = [{"inbox_action": "read" if row["mode"] == "plain-preview" else "read-for-thread"}]
+                if row["mode"] in ("current", "spent"):
+                    expected.append({"inbox_action": "read-thread", "thread_ticket": "f" * 32, "thread_index": 1})
+                    self.assertIn("Selected Gmail thread", row["text"])
+                if row["mode"] == "ambiguous":
+                    self.assertIn("More than one header matches", row["text"])
+                elif row["mode"] == "spent":
+                    self.assertIn("Review a fresh Gmail thread preview", row["text"])
+                self.assertEqual(row["native"], expected)
+
     def test_gmail_preview_exact_sender_does_not_match_names_or_subjects(self):
         results = self.run_script(r"""
  const account="student@example.test";
