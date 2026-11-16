@@ -13,6 +13,10 @@ Build one continuously available assistant for Aarav across personal life, busin
 
 ## Current checkpoint — 2026-11-16: free resources only
 
+- The owner explicitly approved the pending Bandwidth credential creation. `Vance Pilot SMS` now exists with only Basic access and HTTP application management, secret expiry December 16, 2026 at 18:00 UTC. The unrelated default roles were removed before save; saved record showed exactly the two approved roles. Client ID/secret were captured through provider copy controls, immediately DPAPI-protected outside Git and cleared from the clipboard. Separate random callback values are also DPAPI-protected. Ignored configuration references four protected files; `doctor` confirms secret presence without printing values. No callback has been changed or public route exposed.
+- Actual OAuth succeeded. Authenticated GET of the exact Messaging-V2 application returned 200; account voice-number inventory returned 200 with the included number. Generic number detail returned 403. The non-mutating serviceActivationChecker returned 200 and messaging READY_TO_ACTIVATE, while voice is IN_SERVICE. This does not prove Build trial SMS readiness, so no general serviceActivation or permission expansion was attempted. The actual Build Quick Start states its trial application is pre-attached to the Platform Free Trial campaign and displays a messaging expiry of February 14, 2027, differing from the generic 30-day documentation; retain both provenance and use the stricter bound until resolved.
+- One authorized owner-only setup SMS probe was durably marked issuing before its single API call. The adapter could not verify the result; the private receipt remains **uncertain**, with no resubmission. The probe harness retained only exception category, so it cannot distinguish a provider rejection from an ambiguous accepted response after the fact. A read-only message search initially rejected ISO date formatting; correcting to UTC milliseconds/Z returned 200 and zero records in the exact route/time window. Empty search is not rejection evidence. Owner handset observation is pending. Do not repeat this probe.
+- Official Cloudflare 2026.11.0 Windows executable was downloaded and verified against the release SHA-256; not executed. Specific approval is pending for a temporary $0 tunnel to SMS-only loopback port 8790 and authenticated Bandwidth callback configuration. No public exposure or paid activation. Model/web/worker were restored healthy with the private protected-file configuration; SMS allowance remains zero and no pilot phone-account row has been fabricated. See [live access notes](docs/bandwidth-provider.md#live-access-checkpoint).
 - SMS-only loopback ingress is now available through `ingress --port 8790`, with a separate role lock and no inference client. It allows only exact registered SMS POST callbacks with no query/mount prefix; health, voice, management and model routes return 404. Two new tests include real loopback HTTP/authentication dispatch and clean stop. Affected management and Bandwidth suites pass (26 tests total for this follow-up), plus lint/format/compilation. No public tunnel or provider request occurred. Official CLI source review found general lookups but no established Build SMS binding response; credentials remain required for that next proof.
 - Bandwidth implementation now includes a native OAuth Build transport, authenticated bounded JSON callbacks, explicit provider account identity, durable reversible ASCII message parts, per-part policy/cancellation, ordered dispatch, and six/minute plus 200/day outbound attempt reservations across accounts sharing a provider account. Exact approval waits for all review parts to be delivered. Terminal callbacks recover uncertain sends without replay; billing remains explicitly unavailable. Protected provider values load from CurrentUser DPAPI into scheduled child environments only. No provider credentials, callback configuration, public ingress or real SMS has been activated. See [implementation and activation gates](docs/bandwidth-provider.md).
 - A specific action-time request is pending to create a 30-day `Vance Pilot SMS` provider credential with Basic access and HTTP application management only. The actual form defaults to unrelated roles including billing and credential administration; exclude those before saving. No credential has been created. Native Build API number/application verification remains unresolved; the Twilio-only `verify-number` command refuses Bandwidth rather than fabricate verification. The prior authenticated UI evidence is retained privately.
@@ -92,14 +96,14 @@ Committed and pushed to confirmed `origin/main`: `07fae07768c398403611707bbd2344
 
 ## Next executable action
 
-After the requested model switch, stop the runtime and implement the reviewed
-Bandwidth boundary and durable per-part output path. Protect provider secrets
-outside Git and inject them into scheduled children; obtain credentials through
-the actual provider flow, verify native number/application binding and configure
-authenticated callbacks. No payment, recharge or paid upgrade. Obtain the required
-explicit ingress authorization before a bounded real-phone run. Reuse local
-account ID `aarav` for the already-verified Google connection; renewed consent is
-unnecessary. The full pilot remains incomplete.
+Resolve the existing setup probe through owner handset observation or read-only
+provider evidence; do not resend it. Credentials and protected loading are ready.
+Obtain the pending explicit temporary-ingress approval, configure authenticated
+callbacks, and establish the actual phone/application route with provider
+evidence before claiming provisioning. Preserve the READY_TO_ACTIVATE discrepancy;
+do not call general serviceActivation under assumed free coverage. Keep the
+current model. Reuse local account ID `aarav` for the saved Google connection;
+renewed consent is unnecessary. The full pilot remains incomplete.
 
 ## Portable adapters checkpoint
 

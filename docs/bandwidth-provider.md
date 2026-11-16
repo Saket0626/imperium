@@ -1,5 +1,35 @@
 # Bandwidth Build pilot
 
+## Live access checkpoint
+
+On November 16 the owner approved a 30-day `Vance Pilot SMS` credential. It was
+created with Basic access and HTTP application management only, expiring December
+16, 2026 at 18:00 UTC, and protected with CurrentUser DPAPI. Local callback values
+are separately random/protected. No billing/voice/credential-administration role
+was retained. The private configuration references protected files; no secret is
+in Git, command arguments or shared notes.
+
+OAuth and the exact Messaging-V2 application read succeeded. Account voice-number
+inventory confirmed the included number; this proves ownership of that voice
+record, not SMS linkage. Generic number details returned 403. The non-mutating
+activation checker reports messaging READY_TO_ACTIVATE. No service activation was
+submitted. Build's actual Quick Start says the trial application is pre-attached
+to its campaign and displays February 14, 2027 as trial expiry; generic docs say
+30 days. Do not infer a paid activation or a longer guaranteed entitlement.
+
+One owner-only setup SMS was attempted under a prewritten private issuing journal.
+The result could not be verified, so it remains uncertain and must not be resent.
+The harness saved only exception category and cannot now classify the original
+provider response. A read-only source/destination/time search returned no records;
+this does not establish rejection. Handset observation remains pending. No live
+conversation, delivery callback or SMS-triggered Google action is claimed.
+
+Cloudflare 2026.11.0 is downloaded/hash-verified but not run. Approval for temporary
+SMS-only ingress and authenticated callback configuration is pending. The local
+runtime is healthy, public origin absent and outbound allowance zero. The older
+implementation-only paragraphs below retain their original scope; the previous
+missing-credential blocker is superseded by this actual access evidence.
+
 Vance now has a separate Build SMS transport. It uses the existing account,
 conversation, action and delivery journal. Automated evidence uses synthetic
 provider responses; real API credentials, callback configuration and handset

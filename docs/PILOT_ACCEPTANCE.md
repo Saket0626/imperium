@@ -8,6 +8,12 @@ tests pass. Ruff, formatting, compilation, dependency checks and wheel build pas
 Earlier table counts below describe their historical checkpoints. No actual
 Bandwidth API credentials, callback configuration or handset delivery are verified.
 
+Update: the owner-approved limited credential is now created/DPAPI-protected and
+OAuth/application reads are live verified. A single setup SMS probe is uncertain,
+with no resend and an empty read-only log search. Callback configuration, handset
+delivery and the full phone path remain unverified. See
+[access checkpoint](bandwidth-provider.md#live-access-checkpoint).
+
 Aarav authorizes autonomous project work; any actual spending requires separate approval and the current budget remains $0. Twilio sign-in was verified, but the observed trial cannot meet the dedicated conversational SMS requirement. Google setup, persisted owner identity/scopes and live Gmail/Calendar connector workflows are verified. The first Gmail diagnostic exposed Message-ID rewriting; the repair and distinct corrected live run passed without resending the old uncertain operation. See [live Google evidence](google-live-evidence.md) and [current resources](../PROJECT_STATE.md#current-checkpoint--2026-11-16-free-resources-only).
 
 | Handoff criterion | Current evidence | Remaining proof/input |
