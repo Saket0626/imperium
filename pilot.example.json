@@ -4,6 +4,8 @@
   "public_base_url": "",
   "allow_public_bind": false,
   "twilio": {},
+  "bandwidth": {},
+  "secret_files": {},
   "google": {},
   "voice": {"accounts": {}},
   "limits": {"sms_per_24h": 0},

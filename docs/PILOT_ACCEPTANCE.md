@@ -2,6 +2,12 @@
 
 Checkpoint: 2026-11-16. The full live pilot remains incomplete. These labels distinguish **implemented**, **automated-test verified**, **provider-sandbox verified**, **live verified**, and **blocked**. No provider-sandbox or live claim is made from mocked HTTP or adapter responses.
 
+Latest Bandwidth implementation regression: **216 pass, two opt-in scheduler
+skips, 218 total**. New transport, WSGI/config, durable parts and Windows DPAPI
+tests pass. Ruff, formatting, compilation, dependency checks and wheel build pass.
+Earlier table counts below describe their historical checkpoints. No actual
+Bandwidth API credentials, callback configuration or handset delivery are verified.
+
 Aarav authorizes autonomous project work; any actual spending requires separate approval and the current budget remains $0. Twilio sign-in was verified, but the observed trial cannot meet the dedicated conversational SMS requirement. Google setup, persisted owner identity/scopes and live Gmail/Calendar connector workflows are verified. The first Gmail diagnostic exposed Message-ID rewriting; the repair and distinct corrected live run passed without resending the old uncertain operation. See [live Google evidence](google-live-evidence.md) and [current resources](../PROJECT_STATE.md#current-checkpoint--2026-11-16-free-resources-only).
 
 | Handoff criterion | Current evidence | Remaining proof/input |
@@ -19,6 +25,7 @@ Aarav authorizes autonomous project work; any actual spending requires separate 
 
 ## Remaining scope and proof
 
+- Native Bandwidth transport, callback validation, provider-aware queue/parts/pacing and Windows DPAPI provider-secret injection are implemented. Synthetic integration covers actual WSGI routing, phone-link persistence, invalid batch/auth rejection, duplicate intake and early terminal delivery recovery. This is not live SMS. Credentials, API number/application verification, approved ingress and handset acceptance remain open. See [Bandwidth provider](bandwidth-provider.md).
 - Bandwidth signup is complete. Actual UI shows 3,000 credits, included in-service number, verified owner, Messaging Application and callback authentication controls; no payment method or auto-recharge. Credential setup, API ownership/application binding, adapter implementation and real SMS remain pending. The current adapter is Twilio-specific; no Bandwidth delivery is claimed. See [resource decision and acceptance sequence](sms-resource-decision.md).
 - Management's dependency on the private model runtime key is repaired. Three new configuration regressions and the affected management/voice/model-supervision checks pass (47 tests). The prior complete-suite result above retains its original scope; it was not rerun for this small construction change.
 - Perform the live owner SMS, Gmail, Calendar, scheduled contact and calling scenarios on authorized resources. Gather/Say is turn-taking; natural expressive streaming, transport audio interruption and prospect handoff remain separate unverified work.

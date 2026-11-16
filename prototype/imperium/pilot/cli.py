@@ -103,6 +103,7 @@ def parser():
     register.add_argument("--number", required=True)
     register.add_argument("--provider-account", required=True)
     register.add_argument("--timezone", required=True)
+    register.add_argument("--sms-provider", choices=("twilio", "bandwidth"), default="twilio")
     for name in ("link", "verify-number", "status", "google-connect", "google-revoke"):
         sub.add_parser(name).add_argument("account")
     preferences = sub.add_parser("preferences")
@@ -188,10 +189,19 @@ def main(argv=None):
         if args.command == "doctor":
             print(json.dumps(diagnostics(config), indent=2))
         elif args.command == "account-add":
-            store.register(args.account, args.owner, args.number, args.provider_account, args.timezone)
+            store.register(
+                args.account,
+                args.owner,
+                args.number,
+                args.provider_account,
+                args.timezone,
+                sms_provider=args.sms_provider,
+            )
             print("Account registered; number provisioning and phone-possession verification still required.")
         elif args.command == "verify-number":
             account = store.account(args.account)
+            if account.get("sms_provider", "twilio") != "twilio":
+                raise ValueError("bandwidth-api-number-verification-not-yet-available")
             provider = config["twilio"][args.account]
             if provider["account_sid"] != account["provider_account"]:
                 raise ValueError("provider-account-mismatch")

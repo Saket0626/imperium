@@ -228,7 +228,7 @@ def supervise(config_path, *, port=8787):
         "model_managed": managed_model,
         "providers": {
             "verification": "configuration-only; no provider requests",
-            "sms_accounts_configured": len(config.get("twilio", {})),
+            "sms_accounts_configured": len(config.get("twilio", {})) + len(config.get("bandwidth", {})),
             "google_client_configured": bool(config.get("google", {}).get("client_secrets_file")),
             "public_origin_configured": bool(config.get("public_base_url")),
             "live_acceptance": "unverified-by-runtime-health",

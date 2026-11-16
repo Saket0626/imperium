@@ -29,6 +29,34 @@ def utc(now):
     return datetime.fromtimestamp(now, timezone.utc).isoformat()
 
 
+def bandwidth_sms_parts(text):
+    """Return reversible ASCII text, split without cutting an escape sequence.
+
+    Concatenate numbered payloads and JSON-decode them inside double quotes to
+    recover the exact original text. Printable ASCII is unchanged except quotes
+    and backslashes; all other characters use JSON escapes.
+    """
+    if not isinstance(text, str) or not text:
+        raise ValueError("sms-body-required")
+    tokens = [json.dumps(character, ensure_ascii=True)[1:-1] for character in text]
+    escaped = "".join(tokens)
+    if len(escaped) <= 129:
+        return [escaped]
+    total = 2
+    while True:
+        capacity = 129 - (2 * len(str(total)) + 4)
+        chunks, current = [], ""
+        for token in tokens:
+            if len(current) + len(token) > capacity:
+                chunks.append(current)
+                current = ""
+            current += token
+        chunks.append(current)
+        if len(chunks) == total:
+            return [f"({index + 1}/{total}) " + chunk for index, chunk in enumerate(chunks)]
+        total = len(chunks)
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
  id TEXT PRIMARY KEY, owner TEXT NOT NULL, number TEXT NOT NULL UNIQUE,
@@ -85,6 +113,16 @@ class Store:
         with self.db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            # Serialize additive migrations across independently starting roles.
+            db.execute("BEGIN IMMEDIATE")
+            for table, name, declaration in (
+                ("accounts", "sms_provider", "TEXT NOT NULL DEFAULT 'twilio'"),
+                ("tasks", "sms_previous", "TEXT"),
+                ("tasks", "sms_review_action", "TEXT"),
+            ):
+                columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+                if name not in columns:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
 
     @contextmanager
     def db(self):
@@ -122,19 +160,31 @@ class Store:
             ids = [r[0] for r in db.execute("SELECT id FROM accounts ORDER BY id")]
         return [self.account(i) for i in ids]
 
-    def register(self, account_id, owner, number, provider_account, zone):
+    def register(self, account_id, owner, number, provider_account, zone, *, sms_provider="twilio"):
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", account_id):
             raise ValueError("invalid-account-id")
         if not all(re.fullmatch(r"\+[1-9][0-9]{7,14}", n) for n in (owner, number)) or owner == number:
             raise ValueError("invalid-phone-pair")
-        if not re.fullmatch(r"AC[0-9a-fA-F]{32}", provider_account):
+        if sms_provider not in {"twilio", "bandwidth"}:
+            raise ValueError("invalid-sms-provider")
+        provider_pattern = r"AC[0-9a-fA-F]{32}" if sms_provider == "twilio" else r"[1-9][0-9]{0,19}"
+        if not isinstance(provider_account, str) or not re.fullmatch(provider_pattern, provider_account):
             raise ValueError("invalid-provider-account")
         ZoneInfo(zone)
         with self.db() as db:
             db.execute(
-                "INSERT INTO accounts(id,owner,number,provider_account,timezone,preferences,created) "
-                "VALUES(?,?,?,?,?,?,?)",
-                (account_id, owner, number, provider_account, zone, encode({"timezone": zone}), self.clock()),
+                "INSERT INTO accounts(id,owner,number,provider_account,timezone,preferences,created,sms_provider) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    account_id,
+                    owner,
+                    number,
+                    provider_account,
+                    zone,
+                    encode({"timezone": zone}),
+                    self.clock(),
+                    sms_provider,
+                ),
             )
 
     def set_provisioned(self, account_id, *, verified):
@@ -165,11 +215,15 @@ class Store:
         urgency="routine",
         category=None,
     ):
-        account = db.execute("SELECT epoch,preferences FROM accounts WHERE id=?", (account_id,)).fetchone()
+        account = db.execute(
+            "SELECT epoch,preferences,sms_provider FROM accounts WHERE id=?", (account_id,)
+        ).fetchone()
         if account is None:
             raise ValueError("unknown-account")
         now = self.clock()
         task_id = identity(account_id, kind, key)
+        if db.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone():
+            return task_id
         due = now if due is None else due
         if kind == "sms":
             from .policy import contact_decision
@@ -179,29 +233,47 @@ class Store:
             )
             if not decision["allowed"]:
                 due = max(due, decision["next_at"] or now + 300)
-        db.execute(
-            "INSERT OR IGNORE INTO tasks(id,account_id,kind,args,state,due,created,expires,epoch,"
-            "parent,approved_until,urgency,category) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                task_id,
-                account_id,
-                kind,
-                encode(args),
-                state,
-                due,
-                now,
-                max(due, now) + 86400,
-                account[0],
-                parent,
-                approved_until,
-                urgency,
-                encode(category),
-            ),
-        )
+        parts = [args]
+        review_action = None
+        if kind == "sms" and account["sms_provider"] == "bandwidth":
+            parts = [args | {"body": body} for body in bandwidth_sms_parts(args["body"])]
+            if parent:
+                review = db.execute(
+                    "SELECT id FROM tasks WHERE id=? AND account_id=? AND kind='action' AND state='proposed'",
+                    (parent, account_id),
+                ).fetchone()
+                review_action = review[0] if review else None
+        previous = None
+        for index, part in enumerate(parts):
+            part_id = task_id if index == 0 else identity(account_id, kind, key, "part", index)
+            db.execute(
+                "INSERT OR IGNORE INTO tasks(id,account_id,kind,args,state,due,created,expires,epoch,"
+                "parent,approved_until,urgency,category,sms_previous,sms_review_action) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    part_id,
+                    account_id,
+                    kind,
+                    encode(part),
+                    state,
+                    due,
+                    now,
+                    max(due, now) + 86400,
+                    account["epoch"],
+                    parent,
+                    approved_until,
+                    urgency,
+                    encode(category),
+                    previous,
+                    review_action,
+                ),
+            )
+            previous = part_id
         return task_id
 
     def enqueue(self, account_id, kind, args, key, **kwargs):
         with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
             return self._enqueue(db, account_id, kind, args, key, **kwargs)
 
     def receive(self, account_id, event_id, text):
@@ -395,7 +467,16 @@ class Store:
 
     def approve(self, account_id, task_id):
         with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
             now = self.clock()
+            account = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()
+            if account and account[0] == "bandwidth":
+                reviews = db.execute(
+                    "SELECT state FROM tasks WHERE account_id=? AND sms_review_action=?",
+                    (account_id, task_id),
+                ).fetchall()
+                if not reviews or any(review[0] != "delivered" for review in reviews):
+                    return False
             changed = db.execute(
                 "UPDATE tasks SET state='waiting',approved_until=? WHERE id=? AND account_id=? "
                 "AND state='proposed' AND expires>? AND epoch=(SELECT epoch FROM accounts WHERE id=?)",
@@ -504,7 +585,17 @@ class Store:
                 (task["account_id"], task["id"], reply, self.clock()),
             )
             self._enqueue(
-                db, task["account_id"], "sms", {"body": reply}, task["id"] + ":reply", parent=task["id"]
+                db,
+                task["account_id"],
+                "sms",
+                {"body": reply},
+                task["id"] + ":reply",
+                parent=action_id
+                if db.execute(
+                    "SELECT sms_provider FROM accounts WHERE id=?", (task["account_id"],)
+                ).fetchone()[0]
+                == "bandwidth"
+                else task["id"],
             )
             return True
 
@@ -536,6 +627,8 @@ class Store:
                 "SELECT t.id FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.state='waiting' AND t.due<=? AND a.enabled=1 "
                 "AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.account_id=t.account_id AND r.state='running') "
+                "AND (t.sms_previous IS NULL OR EXISTS(SELECT 1 FROM tasks p WHERE p.id=t.sms_previous "
+                "AND p.account_id=t.account_id AND p.state IN ('submitted','delivered'))) "
                 "ORDER BY t.due,t.created,t.rowid LIMIT 1",
                 (now,),
             ).fetchone()
@@ -576,12 +669,14 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT a.preferences FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "SELECT a.preferences,a.sms_provider,a.provider_account,t.sms_previous,t.stage FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.lease=? AND t.state='running' AND t.lease_until>? "
                 "AND a.enabled=1 AND a.epoch=t.epoch",
                 (task["id"], task["lease"], self.clock()),
             ).fetchone()
             if row is None:
+                return {"allowed": False, "reason": "contact-revoked", "next_at": None}
+            if row["stage"] == "issuing":
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             decision = contact_decision(
                 json.loads(row[0]),
@@ -591,6 +686,34 @@ class Store:
                 category=task["category"],
             )
             if decision["allowed"]:
+                if row["sms_previous"]:
+                    previous = db.execute(
+                        "SELECT state FROM tasks WHERE id=? AND account_id=?",
+                        (row["sms_previous"], task["account_id"]),
+                    ).fetchone()
+                    if not previous or previous[0] not in {"submitted", "delivered"}:
+                        return {"allowed": False, "reason": "sms-previous-part-pending", "next_at": None}
+                if row["sms_provider"] == "bandwidth":
+                    now = self.clock()
+                    resume_at = now
+                    for window, limit in ((60, 6), (86400, 200)):
+                        attempts = db.execute(
+                            "SELECT u.created FROM usage u JOIN accounts a ON a.id=u.account_id "
+                            "WHERE a.provider_account=? AND a.sms_provider='bandwidth' "
+                            "AND u.provider='bandwidth-attempt' AND u.created>? ORDER BY u.created",
+                            (row["provider_account"], now - window),
+                        ).fetchall()
+                        if len(attempts) >= limit:
+                            resume_at = max(resume_at, attempts[len(attempts) - limit][0] + window)
+                    if resume_at > now:
+                        # Waiting for quota is not a failed provider attempt.
+                        db.execute("UPDATE tasks SET attempts=MAX(0,attempts-1) WHERE id=?", (task["id"],))
+                        return {"allowed": False, "reason": "sms-provider-pacing", "next_at": resume_at}
+                    db.execute(
+                        "INSERT INTO usage(account_id,task_id,provider,units,unit,outcome,created) "
+                        "VALUES(?,?,'bandwidth-attempt',1,'attempt','reserved',?)",
+                        (task["account_id"], task["id"], now),
+                    )
                 db.execute("UPDATE tasks SET stage='issuing' WHERE id=?", (task["id"],))
             return decision
 
@@ -615,7 +738,14 @@ class Store:
                     "VALUES(?,?,'assistant',?,?)",
                     (task["account_id"], task["id"], reply, self.clock()),
                 )
-                parts = [reply[i : i + 1400] for i in range(0, len(reply), 1400)]
+                provider = db.execute(
+                    "SELECT sms_provider FROM accounts WHERE id=?", (task["account_id"],)
+                ).fetchone()[0]
+                parts = (
+                    [reply]
+                    if provider == "bandwidth"
+                    else [reply[i : i + 1400] for i in range(0, len(reply), 1400)]
+                )
                 for index, part in enumerate(parts):
                     body = part if len(parts) == 1 else f"({index + 1}/{len(parts)}) " + part
                     self._enqueue(

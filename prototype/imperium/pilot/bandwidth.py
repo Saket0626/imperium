@@ -1,0 +1,344 @@
+"""Owner-only Bandwidth Build SMS and authenticated JSON callbacks.
+
+The Build trial is deliberately separate from the full paid API. Each durable
+SMS task supplies one ASCII segment; this adapter never splits or retries a
+message submission. An authenticated callback, not HTTP 202, proves delivery.
+"""
+
+import base64
+import binascii
+import hmac
+import json
+import re
+import threading
+import time
+
+import requests
+
+from .contracts import ProviderError
+
+
+TOKEN_URL = "https://api.bandwidth.com/api/v1/oauth2/token"
+BUILD_URL = "https://api.bandwidth.com/v1/build/accounts/{account}/messages"
+TRIAL_PREFIX = "Bandwidth Free Trial Message - "
+MAX_BYTES = 65536
+_ACCOUNT = re.compile(r"[1-9][0-9]{0,19}\Z")
+_APPLICATION = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\Z")
+_PHONE = re.compile(r"\+1[0-9]{10}\Z")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
+_OPERATION = re.compile(r"[0-9a-f]{32}\Z")
+_CONTENT_TYPE = re.compile(r"application/json(?:;[ \t]*charset=utf-8)?\Z", re.I)
+
+
+def _matches(pattern, value):
+    return type(value) is str and pattern.fullmatch(value) is not None
+
+
+def _unique(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate-json-field")
+        value[key] = item
+    return value
+
+
+def _invalid_constant(_):
+    raise ValueError("nonfinite-json-number")
+
+
+def _json(raw):
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_invalid_constant)
+
+
+class BandwidthClient:
+    """Fixed-host OAuth transport. Credentials and access tokens remain in memory."""
+
+    def __init__(self, account, client_id, client_secret, *, session=None, clock=time.monotonic):
+        if not _matches(_ACCOUNT, account) or any(
+            type(value) is not str or not 1 <= len(value) <= 4096 or "\x00" in value
+            for value in (client_id, client_secret)
+        ):
+            raise ValueError("invalid-bandwidth-credentials")
+        if ":" in client_id or any(ord(c) < 32 for c in client_id + client_secret):
+            raise ValueError("invalid-bandwidth-credentials")
+        self.account = account
+        self._client_id, self._client_secret = client_id, client_secret
+        self._session = session or requests.Session()
+        self._session.trust_env = False
+        if session is None:
+            self._session.mount("https://", requests.adapters.HTTPAdapter(max_retries=0))
+        self._clock = clock
+        self._token, self._expires = None, 0
+        self._lock = threading.Lock()
+
+    def close(self):
+        self._token, self._expires = None, 0
+        self._session.close()
+
+    def _post(self, url, *, writing=False, **kwargs):
+        response = None
+        started = self._clock()
+        try:
+            response = self._session.post(url, allow_redirects=False, stream=True, timeout=(5, 15), **kwargs)
+            status = response.status_code
+            expected = 202 if writing else 200
+            if status != expected:
+                if writing and status == 429:
+                    raise ProviderError("bandwidth-rate-limited", retryable=True)
+                if writing and 400 <= status < 500 and status != 408:
+                    raise ProviderError(
+                        "bandwidth-credit-exhausted" if status == 402 else "bandwidth-rejected"
+                    )
+                raise ProviderError(
+                    "bandwidth-submission-uncertain" if writing else "bandwidth-token-unavailable",
+                    uncertain=writing,
+                    retryable=not writing and (status == 429 or status >= 500),
+                )
+            raw = bytearray()
+            for chunk in response.iter_content(chunk_size=4096):
+                raw.extend(chunk)
+                if len(raw) > MAX_BYTES or self._clock() - started > 25:
+                    raise ValueError("provider-response-limit")
+            result = _json(bytes(raw))
+            if type(result) is not dict:
+                raise ValueError("provider-object-required")
+            return result
+        except ProviderError:
+            raise
+        except (requests.RequestException, OSError, ValueError, TypeError, RecursionError):
+            raise ProviderError(
+                "bandwidth-submission-uncertain" if writing else "bandwidth-token-unavailable",
+                uncertain=writing,
+                retryable=not writing,
+            ) from None
+        finally:
+            if response is not None:
+                response.close()
+
+    def _access_token(self):
+        with self._lock:
+            if self._token and self._clock() < self._expires:
+                return self._token
+            result = self._post(
+                TOKEN_URL,
+                auth=(self._client_id, self._client_secret),
+                data={"grant_type": "client_credentials"},
+                headers={"Accept": "application/json"},
+            )
+            token, expires = result.get("access_token"), result.get("expires_in")
+            if (
+                type(token) is not str
+                or not re.fullmatch(r"[A-Za-z0-9._~+/-]{1,16384}=*", token)
+                or type(result.get("token_type")) is not str
+                or result["token_type"].lower() != "bearer"
+                or type(expires) is not int
+                or not 15 <= expires <= 86400
+            ):
+                raise ProviderError("bandwidth-token-invalid")
+            self._token, self._expires = token, self._clock() + expires - 10
+            return token
+
+    def send(self, payload):
+        token = self._access_token()
+        # Never refresh-and-replay a send, even on an authentication failure.
+        return self._post(
+            BUILD_URL.format(account=self.account),
+            writing=True,
+            headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+            json=payload,
+        )
+
+
+class CallbackError(ValueError):
+    def __init__(self, *, authentication=False):
+        super().__init__("bandwidth-callback-refused")
+        self.authentication = authentication
+
+
+class BandwidthAdapter:
+    provider = "bandwidth"
+    billing_audit_available = False
+
+    def __init__(self, account, application, owner, number, callback_username, callback_password, client):
+        if (
+            not _matches(_ACCOUNT, account)
+            or not _matches(_APPLICATION, application)
+            or not all(_matches(_PHONE, number_) for number_ in (owner, number))
+            or owner == number
+            or not _matches(_IDENTIFIER, callback_username)
+            or type(callback_password) is not str
+            or not 32 <= len(callback_password) <= 256
+            or not all(33 <= ord(c) <= 126 for c in callback_password)
+            or not callable(getattr(client, "send", None))
+            or getattr(client, "account", account) != account
+        ):
+            raise ValueError("invalid-bandwidth-binding")
+        self.account, self.application, self.owner, self.number = account, application, owner, number
+        self._authorization = (callback_username + ":" + callback_password).encode("ascii")
+        self.client = client
+
+    def close(self):
+        close = getattr(self.client, "close", None)
+        if callable(close):
+            close()
+
+    def _route(self, message, *, inbound):
+        source, target = (self.owner, self.number) if inbound else (self.number, self.owner)
+        return (
+            type(message) is dict
+            and message.get("applicationId") == self.application
+            and message.get("owner") == self.number
+            and message.get("from") == source
+            and message.get("to") == [target]
+            and message.get("direction") == ("in" if inbound else "out")
+            and _matches(_IDENTIFIER, message.get("id"))
+            and message.get("accountId", self.account) == self.account
+            and message.get("media", []) == []
+        )
+
+    def submit(self, *, account, sender, recipient, body, operation):
+        if (
+            (account, sender, recipient) != (self.account, self.number, self.owner)
+            or type(body) is not str
+            or not body.strip()
+            or not 1 <= len(body) <= 129
+            or not all(c in "\n\r\t" or 32 <= ord(c) <= 126 for c in body)
+            or not _matches(_OPERATION, operation)
+        ):
+            raise ProviderError("bandwidth-invalid-submission")
+        payload = {
+            "applicationId": self.application,
+            "to": [self.owner],
+            "from": self.number,
+            "text": body,
+            "tag": operation,
+        }
+        try:
+            accepted = self.client.send(payload)
+        except ProviderError:
+            raise
+        except Exception:
+            raise ProviderError("bandwidth-submission-uncertain", uncertain=True) from None
+        if (
+            not self._route(accepted, inbound=False)
+            or accepted.get("tag") != operation
+            or accepted.get("text") != TRIAL_PREFIX + body
+            or type(accepted.get("segmentCount")) is not int
+            or accepted["segmentCount"] != 1
+        ):
+            raise ProviderError("bandwidth-submission-uncertain", uncertain=True)
+        return accepted["id"]
+
+    def verify_callback(self, environ):
+        """Validate a whole batch without state changes. Authentication precedes parsing."""
+        auth = environ.get("HTTP_AUTHORIZATION")
+        try:
+            if type(auth) is not str or len(auth) > 1024:
+                raise ValueError()
+            scheme, encoded = auth.split(" ", 1)
+            if scheme.lower() != "basic":
+                raise ValueError()
+            decoded = base64.b64decode(encoded, validate=True)
+            if not hmac.compare_digest(decoded, self._authorization):
+                raise ValueError()
+        except (ValueError, binascii.Error):
+            raise CallbackError(authentication=True) from None
+        length = environ.get("CONTENT_LENGTH", "")
+        if (
+            environ.get("HTTP_TRANSFER_ENCODING")
+            or type(length) is not str
+            or not re.fullmatch(r"[1-9][0-9]{0,5}", length)
+            or int(length) > MAX_BYTES
+        ):
+            raise CallbackError()
+        try:
+            raw = environ["wsgi.input"].read(int(length))
+            if len(raw) != int(length):
+                raise ValueError()
+            batch = _json(raw)
+            if type(batch) is not list or not 1 <= len(batch) <= 100:
+                raise ValueError()
+            return [self._event(item) for item in batch]
+        except (KeyError, AttributeError, OSError, ValueError, TypeError, RecursionError):
+            raise CallbackError() from None
+
+    def _event(self, event):
+        if type(event) is not dict or event.get("accountId", self.account) != self.account:
+            raise ValueError()
+        kind, message = event.get("type"), event.get("message")
+        inbound = kind == "message-received"
+        if kind not in {
+            "message-received",
+            "message-delivered",
+            "message-failed",
+            "message-sent",
+            "message-sending",
+        }:
+            raise ValueError()
+        if not self._route(message, inbound=inbound) or event.get("to") != (
+            self.number if inbound else self.owner
+        ):
+            raise ValueError()
+        if inbound:
+            body = message.get("text")
+            if type(body) is not str or not body.strip() or len(body) > 1600 or "\x00" in body:
+                raise ValueError()
+            body.encode("utf-8")  # Reject unpaired JSON surrogate escapes before persistence.
+            return {"kind": "inbound", "receipt": message["id"], "body": body}
+        if not _matches(_OPERATION, message.get("tag")):
+            raise ValueError()
+        state = {"message-delivered": "delivered", "message-failed": "failed"}.get(kind, "sent")
+        return {"kind": "delivery", "receipt": message["id"], "operation": message["tag"], "state": state}
+
+
+class BandwidthWebhook:
+    """Only this route is public; management and inference remain separate."""
+
+    def __init__(self, adapter, pilot, account_id, *, callback_path=None):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", account_id):
+            raise ValueError("invalid-account-id")
+        self.path = callback_path or "/sms/" + account_id + "/bandwidth"
+        if not re.fullmatch(r"/[A-Za-z0-9_/-]+", self.path):
+            raise ValueError("invalid-bandwidth-callback-path")
+        self.adapter, self.pilot, self.account_id = adapter, pilot, account_id
+
+    def __call__(self, environ, start_response):
+        status = "200 OK"
+        if environ.get("PATH_INFO") != self.path or environ.get("QUERY_STRING", ""):
+            status = "404 Not Found"
+        elif environ.get("REQUEST_METHOD") != "POST":
+            status = "405 Method Not Allowed"
+        elif not _matches(_CONTENT_TYPE, environ.get("CONTENT_TYPE", "")):
+            status = "415 Unsupported Media Type"
+        else:
+            try:
+                events = self.adapter.verify_callback(environ)
+                outcome = self.pilot.ingest_bandwidth_events(self.account_id, events)
+                allowed = {
+                    "accepted",
+                    "duplicate",
+                    "disabled",
+                    "opted-out",
+                    "link-proved",
+                    "link-ignored",
+                    "ignored",
+                    "reconciled",
+                }
+                if type(outcome) is list and "refused" in outcome:
+                    status = "403 Forbidden"
+                elif (
+                    type(outcome) is not list
+                    or len(outcome) != len(events)
+                    or any(type(item) is not str or item not in allowed for item in outcome)
+                ):
+                    status = "503 Service Unavailable"
+            except CallbackError as exc:
+                status = "403 Forbidden" if exc.authentication else "400 Bad Request"
+            except Exception:
+                status = "503 Service Unavailable"
+        headers = [("Content-Length", "0"), ("Cache-Control", "no-store")]
+        if status == "405 Method Not Allowed":
+            headers.append(("Allow", "POST"))
+        start_response(status, headers)
+        return []

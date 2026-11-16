@@ -1,0 +1,360 @@
+"""Synthetic Bandwidth boundary tests; no provider account or SMS is used."""
+
+import base64
+from io import BytesIO
+import json
+from types import SimpleNamespace
+import unittest
+
+import requests
+
+from imperium.pilot.bandwidth import (
+    BandwidthAdapter,
+    BandwidthClient,
+    BandwidthWebhook,
+    BUILD_URL,
+    MAX_BYTES,
+    TOKEN_URL,
+    TRIAL_PREFIX,
+)
+from imperium.pilot.contracts import ProviderError
+
+
+ACCOUNT = "1234567"
+APP = "93de2206-9669-4e07-948d-329f4b722ee2"
+OWNER, NUMBER = "+15555550101", "+15555550202"
+OPERATION = "a" * 32
+MESSAGE = "1760281200000xk4m2je7j7jklbn2"
+PASSWORD = "synthetic-callback-password-not-a-secret"
+
+
+def accepted(payload):
+    return payload | {
+        "id": MESSAGE,
+        "owner": NUMBER,
+        "direction": "out",
+        "segmentCount": 1,
+        "text": TRIAL_PREFIX + payload["text"],
+    }
+
+
+def callback(kind="message-received"):
+    inbound = kind == "message-received"
+    return {
+        "type": kind,
+        "to": NUMBER if inbound else OWNER,
+        "message": {
+            "id": MESSAGE,
+            "owner": NUMBER,
+            "applicationId": APP,
+            "direction": "in" if inbound else "out",
+            "from": OWNER if inbound else NUMBER,
+            "to": [NUMBER if inbound else OWNER],
+            "text": "Hello Vance" if inbound else "",
+            **({} if inbound else {"tag": OPERATION}),
+        },
+    }
+
+
+def environ(events=None, *, raw=None):
+    if raw is None:
+        raw = json.dumps(events or [callback()]).encode()
+    return {
+        "PATH_INFO": "/sms/owner/bandwidth",
+        "QUERY_STRING": "",
+        "REQUEST_METHOD": "POST",
+        "CONTENT_TYPE": "application/json",
+        "CONTENT_LENGTH": str(len(raw)),
+        "wsgi.input": BytesIO(raw),
+        "HTTP_AUTHORIZATION": "Basic " + base64.b64encode(("owner:" + PASSWORD).encode()).decode(),
+    }
+
+
+class BandwidthAdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.sent, self.received = [], []
+
+        def send(payload):
+            self.sent.append(payload)
+            return accepted(payload)
+
+        self.client = SimpleNamespace(send=send)
+        self.adapter = BandwidthAdapter(ACCOUNT, APP, OWNER, NUMBER, "owner", PASSWORD, self.client)
+
+        def ingest(account, events):
+            self.received.append((account, events))
+            return ["accepted"] * len(events)
+
+        self.webhook = BandwidthWebhook(
+            self.adapter, SimpleNamespace(ingest_bandwidth_events=ingest), "owner"
+        )
+
+    def dispatch(self, env):
+        statuses = []
+        body = self.webhook(env, lambda status, headers: statuses.append(status))
+        self.assertEqual(body, [])
+        return statuses[0]
+
+    def submit(self, **changes):
+        values = dict(account=ACCOUNT, sender=NUMBER, recipient=OWNER, body="Test", operation=OPERATION)
+        return self.adapter.submit(**(values | changes))
+
+    def test_acceptance_matches_exact_message_without_claiming_delivery(self):
+        self.assertEqual(self.submit(), MESSAGE)
+        self.assertEqual(
+            self.sent,
+            [
+                {
+                    "applicationId": APP,
+                    "from": NUMBER,
+                    "to": [OWNER],
+                    "text": "Test",
+                    "tag": OPERATION,
+                }
+            ],
+        )
+        self.assertFalse(self.adapter.billing_audit_available)
+        for field, bad in (("tag", "b" * 32), ("text", "wrong"), ("from", OWNER), ("segmentCount", 2)):
+            with self.subTest(field=field):
+                self.client.send = lambda payload: accepted(payload) | {field: bad}
+                with self.assertRaises(ProviderError) as caught:
+                    self.submit()
+                self.assertTrue(caught.exception.uncertain)
+
+    def test_invalid_submissions_have_no_external_effect(self):
+        for changes in (
+            {"body": "x" * 130},
+            {"body": "Emoji 🙂"},
+            {"body": "\x00"},
+            {"body": " "},
+            {"recipient": NUMBER},
+            {"account": "999"},
+            {"operation": "invalid"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ProviderError) as caught:
+                self.submit(**changes)
+            self.assertFalse(caught.exception.uncertain)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.submit(body="x" * 129), MESSAGE)
+
+    def test_authenticated_batch_is_normalized_before_persistence(self):
+        events = [
+            callback(),
+            callback("message-sent"),
+            callback("message-delivered"),
+            callback("message-failed"),
+        ]
+        self.assertEqual(self.dispatch(environ(events)), "200 OK")
+        self.assertEqual(len(self.received), 1)
+        account, values = self.received[0]
+        self.assertEqual(account, "owner")
+        self.assertEqual(values[0], {"kind": "inbound", "receipt": MESSAGE, "body": "Hello Vance"})
+        self.assertEqual([e["state"] for e in values[1:]], ["sent", "delivered", "failed"])
+        self.assertTrue(all(e["operation"] == OPERATION for e in values[1:]))
+
+    def test_authentication_rejects_before_body_read(self):
+        class ForbiddenRead:
+            def read(self, *_):
+                raise AssertionError("unauthenticated body read")
+
+        for auth in (None, "", "Basic !!!", "Bearer token", "Basic " + "x" * 2000):
+            env = environ()
+            env.update(HTTP_AUTHORIZATION=auth, **{"wsgi.input": ForbiddenRead()})
+            self.assertEqual(self.dispatch(env), "403 Forbidden")
+        self.assertEqual(self.received, [])
+
+    def test_wrong_route_in_any_event_prevents_whole_batch_effect(self):
+        for location, field, bad in (
+            ("message", "applicationId", "different"),
+            ("message", "owner", OWNER),
+            ("message", "from", NUMBER),
+            ("message", "to", [NUMBER, OWNER]),
+            ("message", "direction", "out"),
+            ("message", "accountId", "999"),
+            ("message", "media", ["https://evil.invalid/media"]),
+            ("event", "to", OWNER),
+            ("event", "accountId", "999"),
+        ):
+            bad_event = callback()
+            target = bad_event["message"] if location == "message" else bad_event
+            target[field] = bad
+            self.assertEqual(self.dispatch(environ([callback(), bad_event])), "400 Bad Request")
+        invalid_delivery = callback("message-delivered")
+        invalid_delivery["message"]["tag"] = "wrong"
+        self.assertEqual(self.dispatch(environ([callback(), invalid_delivery])), "400 Bad Request")
+        self.assertEqual(self.received, [])
+
+    def test_malformed_or_excessive_bodies_have_no_effect(self):
+        raw_cases = (
+            b'[{"type":"message-received","type":"message-delivered"}]',
+            b'[{"message":NaN}]',
+            b"{}",
+            b"[]",
+            b'"string"',
+            b"\xff",
+            b"[" * 1200 + b"]" * 1200,
+            json.dumps([callback()] * 101).encode(),
+            b" " * (MAX_BYTES + 1),
+        )
+        for raw in raw_cases:
+            with self.subTest(length=len(raw)):
+                self.assertEqual(self.dispatch(environ(raw=raw)), "400 Bad Request")
+        env = environ()
+        env["CONTENT_LENGTH"] = str(int(env["CONTENT_LENGTH"]) + 1)
+        self.assertEqual(self.dispatch(env), "400 Bad Request")
+        env = environ()
+        env["HTTP_TRANSFER_ENCODING"] = "chunked"
+        self.assertEqual(self.dispatch(env), "400 Bad Request")
+        self.assertEqual(self.received, [])
+
+    def test_handler_limits_routes_and_does_not_ack_storage_failure(self):
+        for patch, expected in (
+            ({"PATH_INFO": "/sms/other/bandwidth"}, "404 Not Found"),
+            ({"QUERY_STRING": "redirect=yes"}, "404 Not Found"),
+            ({"REQUEST_METHOD": "GET"}, "405 Method Not Allowed"),
+            ({"CONTENT_TYPE": "text/plain"}, "415 Unsupported Media Type"),
+        ):
+            self.assertEqual(self.dispatch(environ() | patch), expected)
+        self.assertEqual(self.received, [])
+
+        def fail(*_):
+            raise OSError("private database path")
+
+        self.webhook.pilot.ingest_bandwidth_events = fail
+        self.assertEqual(self.dispatch(environ()), "503 Service Unavailable")
+        self.webhook.pilot.ingest_bandwidth_events = lambda *_: None
+        self.assertEqual(self.dispatch(environ()), "503 Service Unavailable")
+        self.webhook.pilot.ingest_bandwidth_events = lambda *_: ["refused"]
+        self.assertEqual(self.dispatch(environ()), "403 Forbidden")
+
+
+class Response:
+    def __init__(self, status, value):
+        self.status_code = status
+        self.raw = json.dumps(value).encode() if not isinstance(value, bytes) else value
+        self.closed = False
+
+    def iter_content(self, chunk_size):
+        for i in range(0, len(self.raw), chunk_size):
+            yield self.raw[i : i + chunk_size]
+
+    def close(self):
+        self.closed = True
+
+
+class Session:
+    def __init__(self, responses):
+        self.responses, self.calls, self.closed = list(responses), [], False
+
+    def post(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        item = self.responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    def close(self):
+        self.closed = True
+
+
+def token():
+    return Response(200, {"access_token": "synthetic.token", "token_type": "Bearer", "expires_in": 3600})
+
+
+class BandwidthTransportTests(unittest.TestCase):
+    def test_invalid_oauth_response_never_reaches_message_endpoint(self):
+        for changes in (
+            {"token_type": None},
+            {"access_token": "token\r\nHeader: value"},
+            {"expires_in": True},
+            {"expires_in": 0},
+        ):
+            value = {"access_token": "synthetic.token", "token_type": "Bearer", "expires_in": 3600}
+            session = Session([Response(200, value | changes)])
+            client = BandwidthClient(ACCOUNT, "client", "secret", session=session)
+            with self.assertRaises(ProviderError) as caught:
+                client.send({})
+            self.assertEqual(caught.exception.code, "bandwidth-token-invalid")
+            self.assertFalse(caught.exception.uncertain)
+            self.assertEqual(len(session.calls), 1)
+
+    def test_oauth_cache_expiry_fixed_hosts_and_no_redirects(self):
+        now = [100.0]
+        replies = [
+            token(),
+            Response(202, {"id": "first"}),
+            Response(202, {"id": "second"}),
+            token(),
+            Response(202, {"id": "third"}),
+        ]
+        session = Session(replies)
+        client = BandwidthClient(ACCOUNT, "client", "secret", session=session, clock=lambda: now[0])
+        self.assertEqual(client.send({})["id"], "first")
+        self.assertEqual(client.send({})["id"], "second")
+        now[0] += 3600
+        self.assertEqual(client.send({})["id"], "third")
+        self.assertEqual(
+            [u for u, _ in session.calls],
+            [
+                TOKEN_URL,
+                BUILD_URL.format(account=ACCOUNT),
+                BUILD_URL.format(account=ACCOUNT),
+                TOKEN_URL,
+                BUILD_URL.format(account=ACCOUNT),
+            ],
+        )
+        self.assertTrue(
+            all(
+                k["allow_redirects"] is False and k["stream"] is True and k["timeout"] == (5, 15)
+                for _, k in session.calls
+            )
+        )
+        self.assertFalse(session.trust_env)
+        self.assertTrue(all(r.closed for r in replies))
+        client.close()
+        self.assertTrue(session.closed)
+        self.assertIsNone(client._token)
+
+    def test_ambiguous_send_is_never_retried_or_refreshed(self):
+        for response in (
+            Response(500, {}),
+            Response(302, {}),
+            Response(408, {}),
+            Response(202, b"broken"),
+            Response(202, b" " * (MAX_BYTES + 1)),
+            requests.Timeout("private request details"),
+        ):
+            session = Session([token(), response])
+            client = BandwidthClient(ACCOUNT, "client", "secret", session=session)
+            with self.assertRaises(ProviderError) as caught:
+                client.send({"text": "private"})
+            self.assertTrue(caught.exception.uncertain)
+            self.assertFalse(caught.exception.retryable)
+            self.assertEqual(str(caught.exception), "bandwidth-submission-uncertain")
+            self.assertEqual(len(session.calls), 2)
+
+    def test_rejections_and_token_failure_are_distinct_from_uncertain_send(self):
+        for status, code, retryable in (
+            (429, "bandwidth-rate-limited", True),
+            (402, "bandwidth-credit-exhausted", False),
+            (401, "bandwidth-rejected", False),
+        ):
+            session = Session([token(), Response(status, {})])
+            client = BandwidthClient(ACCOUNT, "client", "secret", session=session)
+            with self.assertRaises(ProviderError) as caught:
+                client.send({})
+            self.assertEqual(caught.exception.code, code)
+            self.assertEqual(caught.exception.retryable, retryable)
+            self.assertFalse(caught.exception.uncertain)
+            self.assertEqual(len(session.calls), 2)
+        session = Session([requests.Timeout("token timeout")])
+        client = BandwidthClient(ACCOUNT, "client", "secret", session=session)
+        with self.assertRaises(ProviderError) as caught:
+            client.send({})
+        self.assertFalse(caught.exception.uncertain)
+        self.assertTrue(caught.exception.retryable)
+        self.assertEqual(len(session.calls), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

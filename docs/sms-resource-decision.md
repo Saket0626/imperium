@@ -48,7 +48,9 @@ IDs and provider-specific usage/audit evidence. Every outgoing path, including
 welcome and approval prompts, needs durable provider-sized parts. Give each part
 its own task/tag, pacing and dispatch checks. Preserve exact action details with
 reversible ASCII escaping; never submit several provider messages inside one
-untracked send loop. These are reviewed requirements, not implemented features.
+untracked send loop. These requirements now have an implemented transport and
+durable queue path with synthetic-provider tests; live activation remains open.
+See [Bandwidth implementation](bandwidth-provider.md).
 
 ## Other options checked
 

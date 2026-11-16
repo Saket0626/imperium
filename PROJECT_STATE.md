@@ -13,6 +13,9 @@ Build one continuously available assistant for Aarav across personal life, busin
 
 ## Current checkpoint — 2026-11-16: free resources only
 
+- Bandwidth implementation now includes a native OAuth Build transport, authenticated bounded JSON callbacks, explicit provider account identity, durable reversible ASCII message parts, per-part policy/cancellation, ordered dispatch, and six/minute plus 200/day outbound attempt reservations across accounts sharing a provider account. Exact approval waits for all review parts to be delivered. Terminal callbacks recover uncertain sends without replay; billing remains explicitly unavailable. Protected provider values load from CurrentUser DPAPI into scheduled child environments only. No provider credentials, callback configuration, public ingress or real SMS has been activated. See [implementation and activation gates](docs/bandwidth-provider.md).
+- A specific action-time request is pending to create a 30-day `Vance Pilot SMS` provider credential with Basic access and HTTP application management only. The actual form defaults to unrelated roles including billing and credential administration; exclude those before saving. No credential has been created. Native Build API number/application verification remains unresolved; the Twilio-only `verify-number` command refuses Bandwidth rather than fabricate verification. The prior authenticated UI evidence is retained privately.
+- Final regression: 218 collected, **216 passed and two opt-in scheduler tests skipped**, including 11 Bandwidth transport tests, four WSGI/config integration tests, seven durable output tests and four actual Windows provider-secret tests. Existing seven Windows Google-launcher tests pass. Ruff, formatting, compilation, dependency checks and wheel build pass. An initial concurrent-development run loaded the webhook before its accepted-outcome handling was finished; its only failing integration was fixed and the stable full run passed. A separate integration assertion expected multiple welcome parts, but the exact welcome fits one segment; corrected the assertion, with long-message splitting separately verified. No provider test result is represented as live delivery.
 - Bandwidth signup is now complete. Actual authenticated UI inspection verified 3,000 credits, the included in-service number, the confirmed owner phone on the SMS card, an existing Messaging Application and username/password callback controls. Billing shows no payment method and auto-recharge disabled; API credential inventory is empty. The displayed November 16, 2027 credit expiration does not establish a year-long SMS trial. Detailed identifiers/evidence stay ignored in `.vance/bandwidth-resource-evidence.json`. No SMS/call, key creation, callback change, purchase or public tunnel occurred. Provider API binding and delivery remain unverified. Cloudflare Quick Tunnels are a free temporary ingress candidate, not launched. See [resource decision and concrete acceptance sequence](docs/sms-resource-decision.md).
 - Review caught and fixed an actual management regression: `grant`, reconciliation and lead/voice management eagerly constructed the model client and required its private supervisor key. They now explicitly build without inference and with zero model allowance; normal runtime startup still requires the key. Three new regressions cover persisted constrained grants, required Google credentials and unchanged inference authentication. Affected management/voice and model-supervision coordination tests pass: 47 in total. No live provider actions were repeated.
 - Current Sol batch integrates the existing pinned local model into Windows background supervision. The owner configuration now launches model/web/worker together; full readiness requires authenticated model health with the expected alias, matching web instance and a current worker heartbeat. Model requests use a child-only per-run key; native inference receives no Google/Twilio credentials. Hashes are checked before launch, resource limits are explicit, and wrapper death kills its native descendant through a Windows job. Normal stop drains web/worker before cancelling inference. Provider configuration and live verification remain separately labeled.
@@ -34,16 +37,13 @@ Build one continuously available assistant for Aarav across personal life, busin
 
 ### Model-batch handoff
 
-The local-model supervision batch is complete. The following resource/acceptance
-review identified Bandwidth Build and repaired management's model-key dependency.
-Owner signup and authenticated account-resource inspection are now complete.
-Pause at this verified boundary for the requested switch to **GPT-6.1 Sol High**.
-The next substantial implementation batch adds the native Bandwidth provider
-boundary, durable message segmentation/pacing, protected credentials and
-authenticated ingress together, then progresses phone acceptance. API ownership/
-application binding and real delivery remain to be verified. Do not claim a
-working phone route from dashboard presence. No repeated Google consent or
-diagnostic sends; spending remains $0.
+The Sol implementation now supplies the native provider boundary, durable parts,
+pacing and protected credentials. Keep the current model while the specific
+credential request is pending and activation continues. No extra model switch is
+needed for this missing access step. API ownership/application binding, approved
+webhook ingress and real phone delivery remain to be verified. Do not claim a
+working phone route from dashboard presence or synthetic tests. No repeated
+Google consent or diagnostic sends; spending remains $0.
 
 ### Alternative free SMS resource check
 

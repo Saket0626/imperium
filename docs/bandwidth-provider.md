@@ -1,0 +1,109 @@
+# Bandwidth Build pilot
+
+Vance now has a separate Build SMS transport. It uses the existing account,
+conversation, action and delivery journal. Automated evidence uses synthetic
+provider responses; real API credentials, callback configuration and handset
+acceptance are still pending.
+
+The trial is owner-only and time-limited. It provides one included US number and
+credits; no payment method or auto-recharge was present during account inspection.
+Never enable either under the current $0 authorization. HTTP 402 stops work;
+there is no paid fallback. [Official trial contract](https://dev.bandwidth.com/docs/messaging/build-free-trial/).
+
+## Configuration
+
+Use ignored `pilot.local.json`. The following values are placeholders:
+
+```json
+{
+  "bandwidth": {
+    "aarav": {
+      "account_id": "PROVIDER-NUMERIC-ID",
+      "application_id": "PROVIDER-MESSAGING-APPLICATION-UUID",
+      "client_id_env": "VANCE_BANDWIDTH_CLIENT_ID",
+      "client_secret_env": "VANCE_BANDWIDTH_CLIENT_SECRET",
+      "callback_username_env": "VANCE_BANDWIDTH_CALLBACK_USERNAME",
+      "callback_password_env": "VANCE_BANDWIDTH_CALLBACK_PASSWORD"
+    }
+  },
+  "secret_files": {
+    "VANCE_BANDWIDTH_CLIENT_ID": "ABSOLUTE-LOCALAPPDATA/Vance/secrets/vance_bandwidth_client_id.dpapi",
+    "VANCE_BANDWIDTH_CLIENT_SECRET": "ABSOLUTE-LOCALAPPDATA/Vance/secrets/vance_bandwidth_client_secret.dpapi",
+    "VANCE_BANDWIDTH_CALLBACK_USERNAME": "ABSOLUTE-LOCALAPPDATA/Vance/secrets/vance_bandwidth_callback_username.dpapi",
+    "VANCE_BANDWIDTH_CALLBACK_PASSWORD": "ABSOLUTE-LOCALAPPDATA/Vance/secrets/vance_bandwidth_callback_password.dpapi"
+  }
+}
+```
+
+The public HTTPS origin and SMS allowance must be explicitly configured. Allowance
+defaults to zero. A request allowance is not a dollar guarantee; use only the
+verified free trial while payment/recharge remain off.
+
+`account-add` accepts `--sms-provider bandwidth` and the native numeric provider
+account ID. Never fabricate a Twilio SID. Use `aarav` to retain the existing
+Google token-store binding. The legacy `verify-number` command only supports
+Twilio and explicitly refuses Bandwidth until its provider verification path is
+established. Registering a row alone never marks the number provisioned or links
+the phone. Do not bypass this gate to claim acceptance.
+
+The callback path is `/sms/aarav/bandwidth`. Configure the Messaging Application
+with the same dedicated callback username/password; passwords require 32–256
+printable characters. Use independent random values, not account login secrets.
+Enable delivered/failed callbacks. The receiver authenticates before parsing,
+validates the whole bounded JSON array and checks the application, direction and
+both phone numbers. It acknowledges after durable processing; repeated callbacks
+are safe. A rejected request cannot grant permissions.
+
+## Credentials on Windows
+
+Create only the needed provider credential roles, with an expiry. Persistent
+credential creation requires the applicable computer-use action-time confirmation.
+OAuth bearer tokens are requested from the fixed official token endpoint and
+kept in process memory until shortly before expiry. Sends use the fixed Build
+endpoint without automatic replay or redirects.
+[OAuth reference](https://dev.bandwidth.com/docs/account/credentials/management/).
+
+Save each value with `ops/vance-provider-secrets.ps1 -Name ENVNAME` at its secure
+prompt. Do not pass plaintext in shell arguments. The script uses CurrentUser
+DPAPI with distinct provider entropy, refuses replacement unless `-Rotate` is
+explicit, and stores outside the checkout/state. The launcher validates paths,
+rejects reparse paths and reserved Google/model names, and supplies decrypted
+values only to its child environment. Keep the same Windows user/profile for
+recovery; this is not a portable backup. Existing Google key protection remains
+separate. No provider request is made by these scripts.
+
+## Messages, review and recovery
+
+Every Bandwidth SMS enqueue path uses deterministic durable parts of at most 129
+ASCII characters. Unicode, control characters and literal backslashes use
+reversible JSON-string escapes. Numbered parts preserve the full message rather
+than truncate it. Each part has its own task/tag and checks current contact policy
+at dispatch. A pending or uncertain predecessor blocks its suffix. Six attempts
+per minute and 200 per rolling day are reserved durably across pilot accounts
+sharing a Bandwidth account. The configured allowance may be lower.
+
+An exact action approval requires every part of its Bandwidth review to have a
+verified delivery callback. Submission alone does not satisfy review delivery.
+Missing callbacks leave the action proposed. Existing approval expiry, revocation
+and execution-time constraints still apply.
+
+The adapter verifies the accepted response against the exact payload, native ID,
+trial prefix and single-segment result. Ambiguous writes become uncertain and are
+never blindly repeated. Authenticated terminal callbacks correlate the operation
+tag and receipt; they can recover an uncertain send even before its HTTP response
+returns. `message-sent` is nonterminal. Per-message billing retrieval is not
+established for Build, so this transport reports billing unavailable rather than
+inventing a charge or using Twilio's audit API.
+
+## Live activation gate
+
+Before the phone run, establish provider API number/application binding, save
+encrypted credentials, and configure authenticated callbacks. Prepare an
+allowlisted webhook-only tunnel configuration with a final 404 rule; expose no
+management, model, desktop or health path. Public ingress needs the explicit
+authorization in `AGENTS.md`. Keep the local listener loopback-bound. A temporary
+tunnel is acceptance infrastructure, not proof of permanent availability.
+
+See [phone acceptance sequence](sms-resource-decision.md). Prior Google connector
+evidence remains valid but does not establish SMS-triggered execution. No live
+SMS, call or new Google write is claimed by this implementation.

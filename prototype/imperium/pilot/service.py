@@ -37,6 +37,14 @@ class Application:
         self.runtime_instance = runtime_instance
         for account in pilot.store.accounts():
             adapter = pilot.sms_adapter(account["id"])
+            if account.get("sms_provider", "twilio") == "bandwidth":
+                from .bandwidth import BandwidthWebhook
+
+                webhook = BandwidthWebhook(adapter, pilot, account["id"])
+                if webhook.path in self.routes:
+                    raise ValueError("duplicate-webhook-route")
+                self.routes[webhook.path] = webhook
+                continue
             webhook = PilotWebhook(adapter, pilot, account["id"])
             for path in (webhook._inbound_path, webhook._delivery_path):
                 if path in self.routes:

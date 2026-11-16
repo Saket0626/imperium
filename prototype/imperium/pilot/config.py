@@ -53,7 +53,9 @@ class Adapters:
 
     def close(self):
         for client in self.clients:
-            if client.http_client.session is not None:
+            if callable(getattr(client, "close", None)):
+                client.close()
+            elif client.http_client.session is not None:
                 client.http_client.session.close()
         self.clients.clear()
         self.cache.clear()
@@ -65,6 +67,54 @@ class Adapters:
         from twilio.request_validator import RequestValidator
 
         account = self.store.account(account_id)
+        if account.get("sms_provider", "twilio") == "bandwidth":
+            from .bandwidth import BandwidthAdapter, BandwidthClient
+
+            provider = self.config.get("bandwidth", {}).get(account_id)
+            if not provider or provider.get("account_id") != account["provider_account"]:
+                raise ValueError("bandwidth-account-not-configured")
+            base = urlsplit(self.config.get("public_base_url", ""))
+            if (
+                base.scheme != "https"
+                or not base.netloc
+                or base.path
+                or base.query
+                or base.fragment
+                or base.username
+            ):
+                raise ValueError("public-https-origin-required")
+            client = BandwidthClient(
+                provider["account_id"],
+                secret(provider, "client_id_env"),
+                secret(provider, "client_secret_env"),
+            )
+            self.clients.append(client)
+            adapter = BandwidthAdapter(
+                account=provider["account_id"],
+                application=provider["application_id"],
+                owner=account["owner"],
+                number=account["number"],
+                callback_username=secret(provider, "callback_username_env"),
+                callback_password=secret(provider, "callback_password_env"),
+                client=client,
+            )
+            # The configured allowance remains independent of provider trial credit.
+            original_send = client.send
+
+            def limited_send(payload):
+                limit = self.config.get("limits", {}).get("sms_per_24h", 0)
+                with self.store.db() as db:
+                    count = db.execute(
+                        "SELECT COUNT(*) FROM usage WHERE account_id=? AND provider='bandwidth-attempt' AND created>=?",
+                        (account_id, self.store.clock() - 86400),
+                    ).fetchone()[0]
+                if type(limit) is not int or limit <= 0 or count > limit:
+                    raise ProviderError("sms-usage-limit")
+                return original_send(payload)
+
+            client.send = limited_send
+            self.cache[account_id] = adapter
+            return adapter
         provider = self.config.get("twilio", {}).get(account_id)
         if not provider or provider["account_sid"] != account["provider_account"]:
             raise ValueError("twilio-account-not-configured")
@@ -153,6 +203,7 @@ def diagnostics(config):
         "reasoning_configured": bool(model.get("endpoint") and model.get("model")),
         "reasoning_call_limit": model.get("daily_call_limit", 0),
         "twilio": {},
+        "bandwidth": {},
         "live_acceptance": "unverified",
         "local_model_managed": bool(model.get("local_runtime")),
         "provider_readiness": "configuration-presence-only; no live calls",
@@ -163,6 +214,20 @@ def diagnostics(config):
             "auth_token_configured": bool(os.environ.get(provider.get("auth_token_env", ""))),
         }
     google = config.get("google", {})
+    for account_id, provider in config.get("bandwidth", {}).items():
+        result["bandwidth"][account_id] = {
+            "account_configured": bool(provider.get("account_id")),
+            "application_configured": bool(provider.get("application_id")),
+            "secrets_configured": all(
+                os.environ.get(provider.get(key, ""))
+                for key in (
+                    "client_id_env",
+                    "client_secret_env",
+                    "callback_username_env",
+                    "callback_password_env",
+                )
+            ),
+        }
     result["google_key_configured"] = bool(os.environ.get(google.get("encryption_key_env", "")))
     result["google_oauth_client_configured"] = bool(
         google.get("client_secrets_file") and Path(google["client_secrets_file"]).is_file()

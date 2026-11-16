@@ -104,6 +104,27 @@ class Pilot:
             )
         return outcome
 
+    def ingest_bandwidth_events(self, account_id, events):
+        """Only accept batches already authenticated and bound by the adapter."""
+        if self.store.account(account_id).get("sms_provider") != "bandwidth":
+            raise ProviderError("sms-provider-mismatch")
+        outcomes = []
+        for event in events:
+            if event["kind"] == "inbound":
+                outcomes.append(self.store.receive(account_id, event["receipt"], event["body"]))
+            elif event["state"] in {"delivered", "failed"}:
+                outcomes.append(
+                    self.store.delivery(
+                        account_id,
+                        event["operation"],
+                        event["receipt"],
+                        "delivered" if event["state"] == "delivered" else "undelivered",
+                    )
+                )
+            else:
+                outcomes.append("ignored")
+        return outcomes
+
     def _reply(self, task, text):
         self.store.finish(task, "verified", result={"reply": text}, reply=text)
 
@@ -385,7 +406,9 @@ class Pilot:
                 retry_at=decision["next_at"] or self.store.clock() + 300,
             )
         started = time.monotonic()
-        self.store.record_usage(task, "twilio-attempt", units=1, unit="attempt", outcome="requested")
+        provider = account.get("sms_provider", "twilio")
+        if provider == "twilio":
+            self.store.record_usage(task, "twilio-attempt", units=1, unit="attempt", outcome="requested")
         try:
             receipt = self.sms_adapter(task["account_id"]).submit(
                 account=account["provider_account"],
@@ -401,11 +424,15 @@ class Pilot:
         if receipt is None:
             raise ProviderError("sms-submission-uncertain", uncertain=True)
         self.store.record_usage(
-            task, "twilio", units=1, unit="message", latency_ms=(time.monotonic() - started) * 1000
+            task, provider, units=1, unit="message", latency_ms=(time.monotonic() - started) * 1000
         )
         self.store.finish(task, "submitted", result={"external_id": receipt, "delivery": "unknown"})
 
     def _sms_audit(self, task):
+        if self.store.account(task["account_id"]).get("sms_provider", "twilio") != "twilio":
+            return self.store.finish(
+                task, "verified", result={"cost_status": "unavailable", "provider": "bandwidth"}
+            )
         adapter = self.sms_adapter(task["account_id"])
         message = adapter._fetch(task["args"]["receipt"])
         if not adapter._message_matches(message) or getattr(message, "sid", None) != task["args"]["receipt"]:
