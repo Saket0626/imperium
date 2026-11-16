@@ -39,6 +39,11 @@ is refused, never overwritten. If PowerShell's installed executable changes,
 use `remove` then `start` to register the current shell. Stop before updating
 code, moving the checkout, or changing configuration.
 
+Windows listeners bind with `SO_EXCLUSIVEADDRUSE`, so an existing listener is a
+real startup conflict and another process cannot share Vance's port through
+`SO_REUSEADDR`. Instance-aware health also refuses a response from another Vance
+process. See Microsoft's [Windows socket ownership semantics](https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse).
+
 No task runs automatically at logon. The registration has no execution time
 limit and may continue on battery; Windows sleep settings are unchanged. Task
 Scheduler can restart a failed supervisor up to three times, one minute apart.
@@ -92,10 +97,10 @@ and CPython's [Windows multiprocessing launch](https://github.com/python/cpython
 
 ## Verification
 
-Twelve actual process/socket tests cover readiness, duplicate protection, worker
+Thirteen actual process/socket tests cover readiness, duplicate protection, worker
 crash recovery, exhausted retries, supervisor death, old-child drain, stale
 ownership, clean startup failure, malformed foreign health responses, incomplete
-requests and active/disconnected HTTP request draining. They use empty-account
+requests, exclusive Windows port ownership and active/disconnected HTTP request draining. They use empty-account
 temporary configurations and no provider transports.
 
 Two additional opt-in Windows tests register disposable current-user tasks and

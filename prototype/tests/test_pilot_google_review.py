@@ -45,11 +45,17 @@ class GoogleEvidenceReviewTests(unittest.TestCase):
             "duplicate-from",
             "duplicate-message-id",
             "duplicate-operation",
+            "duplicate-operation-id",
         )
-        for index, change in enumerate(cases):
-            with self.subTest(change=change):
+        for index, (change, accepted) in enumerate(
+            (change, accepted) for change in cases for accepted in (False, True)
+        ):
+            with self.subTest(change=change, accepted_id=accepted):
                 operation_id = "review-task-" + str(index)
-                self.http.fail_send = "after"
+                if accepted:
+                    self.http.fail_verify = True
+                else:
+                    self.http.fail_send = "after"
                 with self.assertRaises(ProviderError) as submitted:
                     self.connector.execute("gmail.send", args, operation_id, lambda: True)
                 self.assertTrue(submitted.exception.uncertain)
@@ -72,6 +78,7 @@ class GoogleEvidenceReviewTests(unittest.TestCase):
                     "duplicate-from": b"From: other@example.test",
                     "duplicate-message-id": b"Message-ID: <different@example.test>",
                     "duplicate-operation": b"X-Vance-Operation: another-operation",
+                    "duplicate-operation-id": b"X-Vance-Id: another-operation-id",
                 }
                 if change in duplicates:
                     raw = raw.replace(b"\r\n\r\n", b"\r\n" + duplicates[change] + b"\r\n\r\n", 1)

@@ -428,6 +428,30 @@ class RuntimeTests(unittest.TestCase):
 
 
 class WebDrainTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows socket ownership semantics")
+    def test_windows_listener_cannot_share_an_existing_or_owned_port(self):
+        def application(environ, start_response):
+            start_response("200 OK", [("Content-Length", "2")])
+            return [b"ok"]
+
+        with socket.socket() as foreign:
+            foreign.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            foreign.bind(("127.0.0.1", 0))
+            foreign.listen()
+            already_stopped = threading.Event()
+            already_stopped.set()
+            with self.assertRaises(OSError):
+                run_web(application, "127.0.0.1", foreign.getsockname()[1], already_stopped)
+
+        port, stop, result, thread = self.launch_web(application)
+        with socket.socket() as contender:
+            contender.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            with self.assertRaises(OSError):
+                contender.bind(("127.0.0.1", port))
+        stop.set()
+        thread.join(timeout=5)
+        self.assertEqual(result, [True])
+
     def launch_web(self, application):
         port, stop, result = unused_port(), threading.Event(), []
 

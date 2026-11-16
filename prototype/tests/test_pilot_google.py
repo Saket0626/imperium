@@ -6,6 +6,7 @@ from email import policy
 from email.parser import BytesParser
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import threading
 from types import SimpleNamespace
@@ -57,6 +58,7 @@ class GoogleHTTP:
         self.fail_send = None
         self.fail_create = None
         self.fail_verify = False
+        self.rewrite_message_id = False
         self.before = None
         self.override = None
         self.busy_error = False
@@ -93,6 +95,10 @@ class GoogleHTTP:
                 "raw": payload["raw"],
             }
             self.messages[message_id] = item
+            if self.rewrite_message_id:
+                normalized = self.parsed(message_id)
+                normalized.replace_header("Message-ID", f"<provider-{self.send_count}@mail.gmail.com>")
+                item["raw"] = base64.urlsafe_b64encode(normalized.as_bytes(policy=policy.SMTP)).decode()
             if self.fail_send == "after":
                 self.fail_send = None
                 raise requests.Timeout("secret response")
@@ -276,6 +282,200 @@ class GoogleTests(unittest.TestCase):
         result = self.execute("gmail.send", self.email_args())
         self.assertTrue(result.verified)
         self.assertEqual(self.http.send_count, 1)
+
+    def test_provider_rewritten_message_id_verifies_by_accepted_api_id(self):
+        self.http.rewrite_message_id = True
+        result = self.execute("gmail.send", self.email_args())
+        self.assertTrue(result.verified)
+        self.assertEqual(result.external_id, "sent1")
+        self.assertEqual(result.data["message_id"], "<provider-1@mail.gmail.com>")
+        self.assertNotEqual(result.data["message_id"], result.data["submitted_message_id"])
+        self.assertEqual(result.data["recipient_delivery"], "unknown")
+        self.assertTrue(self.http.parsed("sent1")["X-Vance-Id"])
+        self.assertEqual(self.execute("gmail.send", self.email_args()).as_dict(), result.as_dict())
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_accepted_id_survives_failed_verification_and_read_only_restart(self):
+        self.http.rewrite_message_id = True
+        self.http.fail_verify = True
+        with self.assertRaisesRegex(ProviderError, "gmail-send-unverified") as uncertain:
+            self.execute("gmail.send", self.email_args())
+        self.assertTrue(uncertain.exception.uncertain)
+        digest = str(self.http.parsed("sent1")["X-Vance-Operation"]).strip()
+        reopened = EncryptedTokenStore(self.temp.name, self.key)
+        saved = reopened.operation("owner", "task1", digest)
+        self.assertEqual(saved["state"], "uncertain")
+        self.assertEqual(saved["payload"]["message_id"], "sent1")
+        self.assertEqual(saved["payload"]["kind"], "gmail-submission")
+        count = len(self.http.calls)
+        restarted = GoogleConnector("owner", reopened, session=self.http, clock=lambda: 2000)
+        self.http.fail_verify = True
+        with self.assertRaises(ProviderError) as still_unknown:
+            restarted.reconcile("gmail.send", self.email_args(), "task1", lambda: True)
+        self.assertTrue(still_unknown.exception.uncertain)
+        self.assertFalse(still_unknown.exception.retryable)
+        self.assertEqual(reopened.operation("owner", "task1", digest)["payload"]["message_id"], "sent1")
+        recovered = restarted.reconcile("gmail.send", self.email_args(), "task1", lambda: True)
+        self.assertEqual(recovered.external_id, "sent1")
+        self.assertTrue(recovered.verified)
+        self.assertTrue(all(row[0] == "GET" for row in self.http.calls[count:]))
+        self.assertFalse(any(row[1] == GMAIL_URL + "/messages" for row in self.http.calls[count:]))
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_journal_failure_after_acceptance_cannot_verify_or_resend(self):
+        self.http.rewrite_message_id = True
+        with (
+            patch.object(
+                self.tokens, "finish", side_effect=sqlite3.OperationalError("synthetic disk failure")
+            ),
+            patch.object(self.connector, "_verify_mail") as verify,
+        ):
+            with self.assertRaisesRegex(ProviderError, "gmail-send-unverified") as uncertain:
+                self.execute("gmail.send", self.email_args())
+            self.assertTrue(uncertain.exception.uncertain)
+            verify.assert_not_called()
+        digest = str(self.http.parsed("sent1")["X-Vance-Operation"]).strip()
+        self.assertEqual(self.tokens.operation("owner", "task1", digest)["state"], "reserved")
+        count = len(self.http.calls)
+        with self.assertRaisesRegex(ProviderError, "gmail-outcome-unknown"):
+            self.execute("gmail.send", self.email_args())
+        self.assertTrue(all(row[0] == "GET" for row in self.http.calls[count:]))
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_accepted_id_is_durable_before_verification_begins(self):
+        self.http.rewrite_message_id = True
+        with patch.object(self.connector, "_verify_mail", side_effect=SystemExit("synthetic process loss")):
+            with self.assertRaises(SystemExit):
+                self.execute("gmail.send", self.email_args())
+        digest = str(self.http.parsed("sent1")["X-Vance-Operation"]).strip()
+        reopened = EncryptedTokenStore(self.temp.name, self.key)
+        saved = reopened.operation("owner", "task1", digest)
+        self.assertEqual(saved["state"], "submitted")
+        self.assertEqual(saved["payload"]["message_id"], "sent1")
+        count = len(self.http.calls)
+        restarted = GoogleConnector("owner", reopened, session=self.http, clock=lambda: 2000)
+        self.assertTrue(restarted.reconcile("gmail.send", self.email_args(), "task1", lambda: True).verified)
+        self.assertTrue(all(row[0] == "GET" for row in self.http.calls[count:]))
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_verified_receipt_write_failure_preserves_read_only_recovery(self):
+        self.http.rewrite_message_id = True
+        finish = self.tokens.finish
+        for failure in (sqlite3.OperationalError, OSError):
+            with self.subTest(failure=failure.__name__):
+                operation_id = "verified-write-" + failure.__name__
+
+                def fail_verified(account, task, digest, state, payload=None):
+                    if state == "verified":
+                        raise failure("synthetic verified receipt write failure")
+                    return finish(account, task, digest, state, payload)
+
+                with patch.object(self.tokens, "finish", side_effect=fail_verified):
+                    with self.assertRaises(ProviderError) as send:
+                        self.execute("gmail.send", self.email_args(), operation_id)
+                    self.assertTrue(send.exception.uncertain)
+                    self.assertFalse(send.exception.retryable)
+                    sent_id = "sent" + str(self.http.send_count)
+                    digest = str(self.http.parsed(sent_id)["X-Vance-Operation"]).strip()
+                    saved = self.tokens.operation("owner", operation_id, digest)
+                    self.assertEqual(saved["state"], "uncertain")
+                    self.assertEqual(saved["payload"]["message_id"], sent_id)
+                    count, sends = len(self.http.calls), self.http.send_count
+                    with self.assertRaises(ProviderError) as reconcile:
+                        self.connector.reconcile("gmail.send", self.email_args(), operation_id, lambda: True)
+                    self.assertTrue(reconcile.exception.uncertain)
+                    self.assertFalse(reconcile.exception.retryable)
+                    self.assertEqual(
+                        self.tokens.operation("owner", operation_id, digest)["payload"], saved["payload"]
+                    )
+                restarted = GoogleConnector(
+                    "owner",
+                    EncryptedTokenStore(self.temp.name, self.key),
+                    session=self.http,
+                    clock=lambda: 2000,
+                )
+                recovered = restarted.reconcile("gmail.send", self.email_args(), operation_id, lambda: True)
+                self.assertTrue(recovered.verified)
+                self.assertEqual(recovered.external_id, sent_id)
+                self.assertTrue(all(row[0] == "GET" for row in self.http.calls[count:]))
+                self.assertEqual(self.http.send_count, sends)
+
+    def test_identical_messages_cannot_share_operation_identity(self):
+        self.http.rewrite_message_id = True
+        first = self.execute("gmail.send", self.email_args(), "first-operation")
+        self.http.fail_verify = True
+        with self.assertRaises(ProviderError):
+            self.execute("gmail.send", self.email_args(), "second-operation")
+        original = self.http.parsed("sent1")
+        other = self.http.parsed("sent2")
+        marker = str(other["X-Vance-Id"])
+        self.assertEqual(str(original["X-Vance-Operation"]), str(other["X-Vance-Operation"]))
+        self.assertNotEqual(str(original["X-Vance-Id"]), marker)
+        other.replace_header("X-Vance-Id", str(original["X-Vance-Id"]))
+        self.http.messages["sent2"]["raw"] = base64.urlsafe_b64encode(other.as_bytes()).decode()
+        count = len(self.http.calls)
+        with self.assertRaisesRegex(ProviderError, "gmail-send-unverified") as wrong:
+            self.connector.reconcile("gmail.send", self.email_args(), "second-operation", lambda: True)
+        self.assertTrue(wrong.exception.uncertain)
+        self.assertTrue(all(row[0] == "GET" for row in self.http.calls[count:]))
+        self.assertEqual(self.http.send_count, 2)
+        other.replace_header("X-Vance-Id", marker)
+        self.http.messages["sent2"]["raw"] = base64.urlsafe_b64encode(other.as_bytes()).decode()
+        recovered = self.connector.reconcile(
+            "gmail.send", self.email_args(), "second-operation", lambda: True
+        )
+        self.assertEqual(recovered.external_id, "sent2")
+        self.assertNotEqual(recovered.external_id, first.external_id)
+
+    def test_accepted_id_without_unique_operation_marker_remains_uncertain(self):
+        self.http.rewrite_message_id = True
+        self.http.fail_verify = True
+        with self.assertRaises(ProviderError):
+            self.execute("gmail.send", self.email_args())
+        message = self.http.parsed("sent1")
+        del message["X-Vance-Id"]
+        self.http.messages["sent1"]["raw"] = base64.urlsafe_b64encode(message.as_bytes()).decode()
+        count = len(self.http.calls)
+        with self.assertRaisesRegex(ProviderError, "gmail-send-unverified") as uncertain:
+            self.connector.reconcile("gmail.send", self.email_args(), "task1", lambda: True)
+        self.assertTrue(uncertain.exception.uncertain)
+        self.assertTrue(all(row[0] == "GET" for row in self.http.calls[count:]))
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_legacy_missing_accepted_id_only_uses_exact_rfc_id(self):
+        for rewritten in (False, True):
+            with self.subTest(rewritten=rewritten):
+                operation_id = "legacy-" + str(rewritten)
+                self.http.rewrite_message_id = rewritten
+                self.http.fail_send = "after"
+                with self.assertRaises(ProviderError):
+                    self.execute("gmail.send", self.email_args(), operation_id)
+                sent_id = "sent" + str(self.http.send_count)
+                message = self.http.parsed(sent_id)
+                del message["X-Vance-Id"]  # Existing journal/message format before this repair.
+                self.http.messages[sent_id]["raw"] = base64.urlsafe_b64encode(message.as_bytes()).decode()
+                count, sends = len(self.http.calls), self.http.send_count
+                if rewritten:
+                    with self.assertRaisesRegex(ProviderError, "gmail-outcome-unknown") as unknown:
+                        self.connector.reconcile("gmail.send", self.email_args(), operation_id, lambda: True)
+                    self.assertTrue(unknown.exception.uncertain)
+                    with self.assertRaisesRegex(ProviderError, "gmail-outcome-unknown"):
+                        self.execute("gmail.send", self.email_args(), operation_id)
+                else:
+                    recovered = self.connector.reconcile(
+                        "gmail.send", self.email_args(), operation_id, lambda: True
+                    )
+                    self.assertTrue(recovered.verified)
+                calls = self.http.calls[count:]
+                self.assertTrue(all(row[0] == "GET" for row in calls))
+                self.assertTrue(
+                    all(
+                        row[2]["params"]["q"].startswith("rfc822msgid:")
+                        for row in calls
+                        if row[1] == GMAIL_URL + "/messages"
+                    )
+                )
+                self.assertEqual(self.http.send_count, sends)
 
     def test_unknown_send_without_mailbox_evidence_is_never_retried(self):
         self.http.fail_send = "before"

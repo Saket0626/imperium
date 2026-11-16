@@ -821,6 +821,9 @@ class GoogleConnector:
         message["Subject"] = subject
         message["Message-ID"] = message_id
         message["X-Vance-Operation"] = digest
+        # The content digest is shared by identical approved messages. Keep a
+        # separate operation identity when Gmail normalizes the RFC Message-ID.
+        message["X-Vance-Id"] = operation_hash
         thread_id = None
         if operation == "gmail.reply":
             source = self._get_message(args["message_id"], authorized, format="metadata")
@@ -869,16 +872,55 @@ class GoogleConnector:
             raise
         # Any failure from here occurs after a submission. Never report it as a
         # safe retry, even if the verification GET itself fails transiently.
+        receipt = None
         try:
             sent_id = result["id"]
-            evidence = self._verify_mail(operation, sent_id, message_id, digest, args, thread_id, authorized)
-        except (KeyError, TypeError, ProviderError):
-            self.tokens.finish(self.account_id, operation_id, digest, "uncertain")
+            if type(sent_id) is not str or not _MESSAGE_IDENTIFIER.fullmatch(sent_id):
+                raise ProviderError("invalid-message-id")
+            receipt = {
+                "kind": "gmail-submission",
+                "version": 1,
+                "message_id": sent_id,
+                "operation_hash": operation_hash,
+            }
+            # Gmail's API ID is immutable; its RFC Message-ID may be rewritten.
+            # Persist the accepted API identity before any verification request.
+            self.tokens.finish(self.account_id, operation_id, digest, "submitted", receipt)
+            evidence = self._verify_mail(
+                operation,
+                sent_id,
+                message_id,
+                digest,
+                args,
+                thread_id,
+                authorized,
+                operation_hash=operation_hash,
+                accepted=True,
+            )
+            self.tokens.finish(self.account_id, operation_id, digest, "verified", evidence.as_dict())
+        except (KeyError, TypeError, ProviderError, sqlite3.Error, OSError):
+            try:
+                self.tokens.finish(self.account_id, operation_id, digest, "uncertain", receipt)
+            except (ProviderError, sqlite3.Error, OSError):
+                # A durable reservation already exists. Even if this update
+                # fails, subsequent execution can only reconcile, never resend.
+                pass
             raise ProviderError("gmail-send-unverified", uncertain=True) from None
-        self.tokens.finish(self.account_id, operation_id, digest, "verified", evidence.as_dict())
         return evidence
 
-    def _verify_mail(self, operation, sent_id, message_id, digest, args, thread_id, authorized):
+    def _verify_mail(
+        self,
+        operation,
+        sent_id,
+        message_id,
+        digest,
+        args,
+        thread_id,
+        authorized,
+        *,
+        operation_hash=None,
+        accepted=False,
+    ):
         sent = self._get_message(sent_id, authorized, format="raw")
         if (
             type(sent.get("labelIds")) is not list
@@ -904,6 +946,11 @@ class GoogleConnector:
                 "Content-Transfer-Encoding",
             )
             if any(len(message.get_all(name, [])) != 1 for name in required):
+                raise ValueError()
+            markers = message.get_all("X-Vance-Id", [])
+            if (accepted and not markers) or (
+                markers and (len(markers) != 1 or str(markers[0]).strip() != operation_hash)
+            ):
                 raise ValueError()
             forbidden = {
                 "cc",
@@ -957,8 +1004,10 @@ class GoogleConnector:
             if not expected_body.endswith("\n"):
                 expected_body += "\n"
             body = message.get_content()
+            actual_message_id = str(message["Message-ID"]).strip()
             if (
-                message.get("Message-ID") != message_id
+                not re.fullmatch(r"<[^<>\s]{1,500}>", actual_message_id)
+                or (not accepted and actual_message_id != message_id)
                 or str(message.get("X-Vance-Operation", "")).strip() != digest
                 or str(message.get("Subject", "")) != args["subject"]
                 or type(body) is not str
@@ -975,27 +1024,71 @@ class GoogleConnector:
                 "to": args["to"],
                 "subject": args["subject"],
                 "thread_id": sent["threadId"],
-                "message_id": message_id,
+                "message_id": actual_message_id,
+                "submitted_message_id": message_id,
                 "status": "verified-in-sent-mailbox",
                 "recipient_delivery": "unknown",
             },
         )
 
     def _reconcile_mail(self, operation, operation_id, digest, message_id, args, thread_id, authorized):
-        result = self._call(
-            [GMAIL_READ],
-            authorized,
-            "GET",
-            GMAIL_URL + "/messages",
-            params={"q": "rfc822msgid:" + message_id[1:-1], "labelIds": "SENT", "maxResults": 2},
-        )
-        rows = result.get("messages", [])
-        if type(rows) is not list or len(rows) != 1 or result.get("nextPageToken"):
+        operation_hash = _digest([self.account_id, operation_id])
+        saved = self.tokens.operation(self.account_id, operation_id, digest)
+        if saved is None:
             raise ProviderError("gmail-outcome-unknown", uncertain=True)
-        evidence = self._verify_mail(
-            operation, rows[0].get("id"), message_id, digest, args, thread_id, authorized
-        )
-        self.tokens.finish(self.account_id, operation_id, digest, "verified", evidence.as_dict())
+        if saved["state"] == "verified":
+            _require_authorized(authorized)
+            return Evidence(**saved["payload"])
+        receipt = saved.get("payload")
+        accepted = receipt is not None
+        if accepted:
+            if (
+                type(receipt) is not dict
+                or receipt.get("kind") != "gmail-submission"
+                or receipt.get("version") != 1
+                or receipt.get("operation_hash") != operation_hash
+                or type(receipt.get("message_id")) is not str
+                or not _MESSAGE_IDENTIFIER.fullmatch(receipt["message_id"])
+            ):
+                raise ProviderError("gmail-outcome-unknown", uncertain=True)
+            sent_id = receipt["message_id"]
+        else:
+            # Legacy/lost-response receipts lack an accepted API ID. Only the
+            # exact deterministic RFC ID can identify them; content/subject
+            # searches cannot distinguish two legitimate identical sends.
+            result = self._call(
+                [GMAIL_READ],
+                authorized,
+                "GET",
+                GMAIL_URL + "/messages",
+                params={"q": "rfc822msgid:" + message_id[1:-1], "labelIds": "SENT", "maxResults": 2},
+            )
+            rows = result.get("messages", [])
+            if (
+                type(rows) is not list
+                or len(rows) != 1
+                or type(rows[0]) is not dict
+                or result.get("nextPageToken")
+            ):
+                raise ProviderError("gmail-outcome-unknown", uncertain=True)
+            sent_id = rows[0].get("id")
+        try:
+            evidence = self._verify_mail(
+                operation,
+                sent_id,
+                message_id,
+                digest,
+                args,
+                thread_id,
+                authorized,
+                operation_hash=operation_hash,
+                accepted=accepted,
+            )
+            self.tokens.finish(self.account_id, operation_id, digest, "verified", evidence.as_dict())
+        except (ProviderError, sqlite3.Error, OSError) as error:
+            if isinstance(error, ProviderError) and error.uncertain:
+                raise
+            raise ProviderError("gmail-outcome-unknown", uncertain=True) from None
         return evidence
 
     @staticmethod

@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import os
 import signal
+import socket
 import sys
 import threading
 import time
@@ -57,13 +58,27 @@ def run_web(application, host, port, stop, *, drain_seconds=DRAIN_SECONDS):
             return not stop.is_set() and super().readable()
 
     sockets = {}
+    bound_sockets = []
     dispatcher = ThreadedTaskDispatcher()
     dispatcher.set_thread_count(4)
     try:
+        listen = {"host": host, "port": port}
+        if os.name == "nt":
+            # Waitress normally enables SO_REUSEADDR, which on Windows allows
+            # two servers to bind the same port with indeterminate routing.
+            # Bind exclusively before handing sockets to Waitress.
+            addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            for family, kind, protocol, _, address in addresses:
+                bound = socket.socket(family, kind, protocol)
+                bound_sockets.append(bound)
+                bound.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                if family == socket.AF_INET6:
+                    bound.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                bound.bind(address)
+            listen = {"sockets": bound_sockets}
         create_server(
             application,
-            host=host,
-            port=port,
+            **listen,
             map=sockets,
             _dispatcher=dispatcher,
             max_request_body_size=24576,
@@ -97,3 +112,5 @@ def run_web(application, host, port, stop, *, drain_seconds=DRAIN_SECONDS):
     finally:
         dispatcher.shutdown(timeout=1)
         wasyncore.close_all(sockets)
+        for bound in bound_sockets:
+            bound.close()
