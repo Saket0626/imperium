@@ -99,10 +99,32 @@ inventing a charge or using Twilio's audit API.
 
 Before the phone run, establish provider API number/application binding, save
 encrypted credentials, and configure authenticated callbacks. Prepare an
-allowlisted webhook-only tunnel configuration with a final 404 rule; expose no
-management, model, desktop or health path. Public ingress needs the explicit
+SMS-only loopback listener as the tunnel target; expose no management, model,
+desktop or health path. Public ingress needs the explicit
 authorization in `AGENTS.md`. Keep the local listener loopback-bound. A temporary
 tunnel is acceptance infrastructure, not proof of permanent availability.
+
+The dedicated acceptance listener is now implemented:
+
+```powershell
+.\ops\vance-local.ps1 -PilotArguments @('ingress', '--port', '8790')
+```
+
+It binds only `127.0.0.1`, has its own `ingress.lock`, and constructs no model
+client. It snapshots only registered SMS callbacks. Exact POST routes without a
+query or mounted prefix reach the provider authenticator; everything else returns
+404, including `/health` and all voice routes. Configure resources before starting
+it. This foreground acceptance process is not added to the normal background
+supervisor; stop it cooperatively after the bounded run. If approved later, target
+the temporary tunnel at port 8790, never the main runtime/model ports. Local HTTP
+tests verify isolation and authentication dispatch; no internet exposure occurred.
+
+Read-only review of the official CLI source found general application and number
+lookup paths, but no verified Build-specific ownership/application response. The
+general `number get` implementation returns voice configuration, which is
+insufficient proof of SMS linkage. Credential access is still needed to establish
+the actual provider response; do not invent a number-verification success from
+that source review. [Official CLI source](https://github.com/Bandwidth/cli).
 
 See [phone acceptance sequence](sms-resource-decision.md). Prior Google connector
 evidence remains valid but does not establish SMS-triggered execution. No live

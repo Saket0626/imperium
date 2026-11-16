@@ -78,3 +78,22 @@ class Application:
             return self.voice.application(environ, start_response)
         start_response("404 Not Found", [("Content-Length", "0")])
         return []
+
+
+class WebhookIngress:
+    """Dedicated tunnel target: exact registered SMS POST routes only."""
+
+    def __init__(self, application):
+        self.routes = dict(application.routes)
+
+    def __call__(self, environ, start_response):
+        route = self.routes.get(environ.get("PATH_INFO", ""))
+        if (
+            route is None
+            or environ.get("REQUEST_METHOD") != "POST"
+            or environ.get("QUERY_STRING", "")
+            or environ.get("SCRIPT_NAME", "")
+        ):
+            start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
+            return []
+        return route(environ, start_response)

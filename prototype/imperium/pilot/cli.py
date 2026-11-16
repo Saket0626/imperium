@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 from .config import build, diagnostics, read_config, secret, twilio_client
-from .service import Application
+from .service import Application, WebhookIngress
 from .store import Store
 
 
@@ -125,6 +125,9 @@ def parser():
     serve.add_argument("--port", type=int, default=8787)
     serve.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)
     serve.add_argument("--runtime-instance", help=argparse.SUPPRESS)
+    ingress = sub.add_parser("ingress", help="Run an SMS-only loopback tunnel target")
+    ingress.add_argument("--port", type=int, default=8790)
+    ingress.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)
     worker = sub.add_parser("worker")
     worker.add_argument("--once", action="store_true")
     worker.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)
@@ -339,11 +342,13 @@ def main(argv=None):
             print(json.dumps(result, indent=2))
             if result.get("stop_complete") is False:
                 return 2
-        elif args.command in {"serve", "worker", "model-run"}:
+        elif args.command in {"serve", "worker", "model-run", "ingress"}:
             from .lifecycle import run_web, stop_event
             from .supervision import RuntimeLock, runtime_directory
 
-            role = {"serve": "web", "worker": "worker", "model-run": "model"}[args.command]
+            role = {"serve": "web", "worker": "worker", "model-run": "model", "ingress": "ingress"}[
+                args.command
+            ]
             ownership = RuntimeLock(runtime_directory(config) / (role + ".lock"))
             # A second supervisor must not overlap a child that is still draining
             # after its original supervisor crashed. Manual services share this guard.
@@ -355,9 +360,17 @@ def main(argv=None):
                         from .model_runtime import run_model
 
                         return run_model(config, stop)
-                    pilot = build(config)
+                    pilot = build(config, with_reasoning=args.command != "ingress")
                     try:
-                        if args.command == "worker":
+                        if args.command == "ingress":
+                            if not 1 <= args.port <= 65535:
+                                raise ValueError("invalid-ingress-port")
+                            drained = run_web(
+                                WebhookIngress(Application(pilot)), "127.0.0.1", args.port, stop
+                            )
+                            if not drained:
+                                return 2
+                        elif args.command == "worker":
                             while not stop.is_set():
                                 did_work = pilot.run_once()
                                 if args.once:
