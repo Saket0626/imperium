@@ -43,6 +43,14 @@ def twilio_client(config):
 class Adapters:
     def __init__(self, store, config):
         self.store, self.config, self.cache = store, config, {}
+        self.clients = []
+
+    def close(self):
+        for client in self.clients:
+            if client.http_client.session is not None:
+                client.http_client.session.close()
+        self.clients.clear()
+        self.cache.clear()
 
     def __call__(self, account_id):
         if account_id in self.cache:
@@ -59,6 +67,7 @@ class Adapters:
         if parts.scheme != "https" or not parts.netloc or parts.path or parts.query or parts.fragment:
             raise ValueError("public-https-origin-required")
         client = twilio_client(provider)
+        self.clients.append(client)
 
         def create(**kwargs):
             limit = self.config.get("limits", {}).get("sms_per_24h", 0)

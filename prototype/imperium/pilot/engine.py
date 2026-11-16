@@ -64,6 +64,12 @@ class Pilot:
         self.capabilities = dict(capabilities or {}) | LOCAL_CAPABILITIES
         self.daily_model_calls = daily_model_calls
 
+    def close(self):
+        for resource in (self.reasoner, self.sms_adapter):
+            close = getattr(resource, "close", None)
+            if callable(close):
+                close()
+
     @contextmanager
     def connected(self, account_id):
         if self.connector is None:

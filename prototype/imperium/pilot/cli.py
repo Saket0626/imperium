@@ -4,9 +4,7 @@ import argparse
 from datetime import datetime
 import json
 from pathlib import Path
-import signal
 import sys
-import threading
 
 from .config import build, diagnostics, read_config, secret, twilio_client
 from .service import Application
@@ -124,8 +122,16 @@ def parser():
     serve = sub.add_parser("serve")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8787)
+    serve.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)
+    serve.add_argument("--runtime-instance", help=argparse.SUPPRESS)
     worker = sub.add_parser("worker")
     worker.add_argument("--once", action="store_true")
+    worker.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)
+    runtime = sub.add_parser("runtime-run", help="Run loopback web/worker supervision in the foreground")
+    runtime.add_argument("--port", type=int, default=8787)
+    sub.add_parser("runtime-status")
+    runtime_stop = sub.add_parser("runtime-stop")
+    runtime_stop.add_argument("--timeout", type=int, default=90)
     pin = sub.add_parser("voice-pin")
     pin.add_argument("account")
     pin.add_argument("--call-sid")
@@ -307,38 +313,64 @@ def main(argv=None):
                     print(json.dumps(evidence.as_dict(), indent=2))
             finally:
                 voices.close()
-        elif args.command == "serve":
-            if args.host not in ("127.0.0.1", "::1", "localhost") and not config.get(
-                "allow_public_bind", False
-            ):
-                raise ValueError("public-bind-not-authorized-in-config")
-            from waitress import serve
-            from .voice_service import build_voice_services
+        elif args.command.startswith("runtime-"):
+            from .supervision import runtime_directory, runtime_status, stop_runtime, supervise
 
-            pilot = build(config)
-            voices = build_voice_services(pilot, config)
+            if args.command == "runtime-run":
+                return supervise(args.config, port=args.port)
+            if args.command == "runtime-stop":
+                if not 1 <= args.timeout <= 90:
+                    raise ValueError("runtime-stop-timeout-invalid")
+                result = stop_runtime(runtime_directory(config), timeout=args.timeout)
+            else:
+                result = runtime_status(runtime_directory(config))
+            print(json.dumps(result, indent=2))
+            if result.get("stop_complete") is False:
+                return 2
+        elif args.command in {"serve", "worker"}:
+            from .lifecycle import run_web, stop_event
+            from .supervision import RuntimeLock, runtime_directory
+
+            role = "web" if args.command == "serve" else "worker"
+            ownership = RuntimeLock(runtime_directory(config) / (role + ".lock"))
+            # A second supervisor must not overlap a child that is still draining
+            # after its original supervisor crashed. Manual services share this guard.
+            if not ownership.claim():
+                raise ValueError("service-already-running")
             try:
-                serve(
-                    Application(pilot, voice=voices),
-                    host=args.host,
-                    port=args.port,
-                    threads=4,
-                    max_request_body_size=24576,
-                    channel_timeout=30,
-                )
+                with stop_event(supervised=args.supervised) as stop:
+                    pilot = build(config)
+                    try:
+                        if args.command == "worker":
+                            while not stop.is_set():
+                                did_work = pilot.run_once()
+                                if args.once:
+                                    break
+                                if not did_work:
+                                    stop.wait(1)
+                        else:
+                            if args.host not in ("127.0.0.1", "::1", "localhost") and not config.get(
+                                "allow_public_bind", False
+                            ):
+                                raise ValueError("public-bind-not-authorized-in-config")
+                            from .voice_service import build_voice_services
+
+                            voices = build_voice_services(pilot, config)
+                            try:
+                                drained = run_web(
+                                    Application(pilot, voice=voices, runtime_instance=args.runtime_instance),
+                                    args.host,
+                                    args.port,
+                                    stop,
+                                )
+                                if not drained:
+                                    return 2
+                            finally:
+                                voices.close()
+                    finally:
+                        pilot.close()
             finally:
-                voices.close()
-        elif args.command == "worker":
-            pilot = build(config)
-            stop = threading.Event()
-            signal.signal(signal.SIGINT, lambda *_: stop.set())
-            signal.signal(signal.SIGTERM, lambda *_: stop.set())
-            while not stop.is_set():
-                did_work = pilot.run_once()
-                if args.once:
-                    break
-                if not did_work:
-                    stop.wait(1)
+                ownership.close()
         return 0
     except (ValueError, KeyError, OSError) as exc:
         # Only configuration categories from our code are shown. Paths/provider errors may contain data.

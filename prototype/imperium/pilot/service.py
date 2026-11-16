@@ -30,10 +30,11 @@ class PilotWebhook(TwilioWebhook):
 
 
 class Application:
-    def __init__(self, pilot, *, voice=None):
+    def __init__(self, pilot, *, voice=None, runtime_instance=None):
         self.routes = {}
         self.store = pilot.store
         self.voice = voice
+        self.runtime_instance = runtime_instance
         for account in pilot.store.accounts():
             adapter = pilot.sms_adapter(account["id"])
             webhook = PilotWebhook(adapter, pilot, account["id"])
@@ -51,6 +52,7 @@ class Application:
                     "webhook": "ready",
                     "worker": self.store.worker_status(),
                     "live_acceptance": "unverified",
+                    **({"runtime_instance": self.runtime_instance} if self.runtime_instance else {}),
                 }
             ).encode()
             start_response(

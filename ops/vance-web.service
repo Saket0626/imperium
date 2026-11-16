@@ -11,6 +11,7 @@ EnvironmentFile=/etc/vance/secrets.env
 ExecStart=/opt/vance/.venv/bin/python -m imperium.pilot.cli --config /etc/vance/pilot.json serve
 Restart=on-failure
 RestartSec=5
+TimeoutStopSec=90
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict

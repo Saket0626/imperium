@@ -71,10 +71,15 @@ class ChatReasoner:
             raise ValueError("invalid-reasoning-configuration")
         self.endpoint, self.model, self.api_key = endpoint, model, api_key
         self.session = session or requests.Session()
+        self.owns_session = session is None
         if session is None:
             # Do not route private loopback context through inherited proxies or load netrc credentials.
             self.session.trust_env = False
         self.timeout, self.max_tokens = timeout, max_tokens
+
+    def close(self):
+        if self.owns_session:
+            self.session.close()
 
     def respond(self, *, history, memories, capabilities, now, timezone):
         try:
