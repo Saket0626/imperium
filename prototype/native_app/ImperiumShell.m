@@ -3256,7 +3256,7 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
     if ((keys(body, @[@"gmail_action"]) ||
          (originKey && keys(body, @[@"gmail_action",originKey]) &&
           [body[@"gmail_action"] isEqual:@"connect"])) &&
-        [@[@"connect", @"status", @"disconnect", @"cancel-sign-in", @"save", @"saved", @"activity"] containsObject:body[@"gmail_action"]]) {
+        [@[@"connect", @"status", @"followup-sender-status", @"disconnect", @"cancel-sign-in", @"save", @"saved", @"activity"] containsObject:body[@"gmail_action"]]) {
         if (self.canvasRequest || self.canvasSession || self.canvasPageReply || self.canvasConnectReply ||
             self.window.attachedSheet) {replyHandler(nil,@"Gmail connection unavailable");return;}
         PageReply *pending = [PageReply new];
@@ -4734,6 +4734,12 @@ static NSArray *canvasPublisherBinding(NSDictionary *publisher) {
 }
 - (void)receiveGmailStatus:(NSDictionary *)result {
     NSString *phase = result[@"phase"];
+    if ([self.gmailAction isEqual:@"followup-sender-status"]) {
+        [self settleIndependentAccountStatus:@"" result:@{@"profile":@"gmail-followup-sender-status-v1",
+            @"phase":phase,@"generation":result[@"generation"],
+            @"email":[phase isEqual:@"connected"] ? result[@"email"] : NSNull.null}];
+        return;
+    }
     if ([phase isEqual:@"unconfigured"]) {
         [self settleGmailSenderPhase:phase message:@"Gmail sign-in has not been configured for this release."];return;
     }

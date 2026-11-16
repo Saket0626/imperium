@@ -1239,7 +1239,7 @@ class RoutingBoundaryTests(unittest.TestCase):
     def test_gmail_followup_sender_check_is_separate_explicit_and_current(self):
         rows = self.run_script(r"""
  const account="reader@example.test", sender="sender@example.test", ticket="a".repeat(32), rows=[];
- for(const mode of ["standalone","workspace","ungranted","retired","unconfigured","both"]){
+ for(const mode of ["standalone","workspace","ungranted","retired","unconfigured","both","expired","invalid-status"]){
    const native=[],entered=deferred(),release=deferred(), workspace=["workspace","ungranted","both"].includes(mode);
    const selected={internal_date:"2030-03-10T15:00:00+00:00",from_header:"Student",subject_header:"Office hours"};
    const p=await boot({messageHandlers:{canvasAssignment:{async postMessage(q){
@@ -1251,9 +1251,11 @@ class RoutingBoundaryTests(unittest.TestCase):
      if(q.workspace_action==="status")return {phase:"connected",email:sender,generation:3,
        requested_purposes:["gmail-inbox","gmail-send"],
        granted_purposes:mode==="ungranted"?["gmail-inbox"]:["gmail-inbox","gmail-send"]};
-     if(q.gmail_action==="status"){
+     if(q.gmail_action==="followup-sender-status"){
        if(mode==="retired"){entered.resolve();await release.promise;}
-       return {profile:"canvas-connection-message-v1",phase:"connected",message:"Gmail sender is "+sender+"."};
+       const value={profile:"gmail-followup-sender-status-v1",phase:mode==="expired"?"expired":"connected",
+         generation:7,email:mode==="expired"?null:sender};
+       return mode==="invalid-status"?{...value,private_field:"PRIVATE VALUE"}:value;
      }
      throw Error("unexpected "+JSON.stringify(q));
    }}}}, workspace?"gmail-inbox google-workspace workspace-gmail-inbox workspace-gmail-send"+(mode==="both"?" gmail":""):
@@ -1286,18 +1288,23 @@ class RoutingBoundaryTests(unittest.TestCase):
                 }.get(row["mode"], ["Check Gmail sending account"])
                 self.assertEqual(row["choices"], expected)
                 if row["mode"] == "both":
-                    status = [{"gmail_action": "status"}, {"workspace_action": "status"}]
+                    status = [{"gmail_action": "followup-sender-status"}, {"workspace_action": "status"}]
                 elif row["mode"] in ("workspace", "ungranted"):
                     status = [{"workspace_action": "status"}]
                 else:
-                    status = [{"gmail_action": "status"}] if expected else []
+                    status = [{"gmail_action": "followup-sender-status"}] if expected else []
                 self.assertEqual([call for call in row["native"] if not call.get("cancel")], row["before"] + status)
                 sending = row["mode"] in ("standalone", "workspace", "both")
                 self.assertEqual("Gmail sending access granted" in row["text"] or "Gmail sender is" in row["text"], sending)
                 if row["mode"] == "ungranted":
                     self.assertIn("Gmail sending access was not granted", row["text"])
-                if row["mode"] == "retired":
+                if row["mode"] in ("retired", "expired", "invalid-status"):
                     self.assertNotIn("sender@example.test", row["text"])
+                if row["mode"] == "expired":
+                    self.assertIn("Gmail sending is expired", row["text"])
+                if row["mode"] == "invalid-status":
+                    self.assertIn("Gmail sending account could not be confirmed", row["text"])
+                    self.assertNotIn("PRIVATE VALUE", row["text"])
 
     def test_gmail_followup_recipient_requires_explicit_address_and_current_draft(self):
         rows = self.run_script(r"""

@@ -4136,18 +4136,28 @@ function renderGmailFollowupDraft(preview, selected, wording, current) {
     status.setAttribute("role", "status");
     localSourceAction(checkSender, async () => {
       status.textContent = "";
-      if (provider === "standalone") {
-        await connectCanvasFromChat(bridge, "status", message => {
-          if (draftCurrent()) status.textContent = message;
-        });
-        return;
-      }
       chatBusy = true;
       updateCompanionControls();
       try {
-        await checkWorkspacePurpose("gmail-send", "Gmail sending", {
-          set textContent(message) { if (draftCurrent()) status.textContent = message; },
-        }, null, draftCurrent);
+        if (provider === "standalone") {
+          const value = await bridge.postMessage({gmail_action:"followup-sender-status"});
+          if (!draftCurrent()) return;
+          const verified = localPlanKeys(value, ["profile","phase","generation","email"]) &&
+            value.profile === "gmail-followup-sender-status-v1" &&
+            Number.isSafeInteger(value.generation) && value.generation >= 0;
+          if (verified && value.phase === "connected" && validWorkspaceAccount(value.email)) {
+            status.textContent = "Gmail sender is " + value.email + ".";
+          } else if (verified && value.email === null &&
+              ["unconfigured","disconnected","awaiting-consent","exchanging","expired","consent-declined"].includes(value.phase)) {
+            status.textContent = "Gmail sending is " + value.phase.replace("-", " ") + ".";
+          } else status.textContent = "Gmail sending account could not be confirmed.";
+        } else {
+          await checkWorkspacePurpose("gmail-send", "Gmail sending", {
+            set textContent(message) { if (draftCurrent()) status.textContent = message; },
+          }, null, draftCurrent);
+        }
+      } catch {
+        if (draftCurrent()) status.textContent = "Gmail sending account could not be confirmed.";
       } finally {
         if (preview.ticket === chatTicket) {
           chatBusy = false;
