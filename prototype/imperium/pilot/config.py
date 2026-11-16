@@ -1,0 +1,148 @@
+"""Explicit pilot configuration. Credentials are referenced by environment name."""
+
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .contracts import ProviderError
+from .engine import Pilot
+from .reasoning import ChatReasoner, UnconfiguredReasoner
+from .store import Store
+from ..text_channel import TwilioTextAdapter
+
+
+def read_config(path):
+    path = Path(path).resolve()
+    value = json.loads(path.read_text(encoding="utf-8-sig"))
+    if value.get("version") != 1:
+        raise ValueError("unsupported-configuration-version")
+    state = Path(value.get("state_directory", ".vance"))
+    value["state_directory"] = str(state if state.is_absolute() else path.parent / state)
+    return value
+
+
+def secret(config, name):
+    env_name = config.get(name)
+    if not env_name or not os.environ.get(env_name):
+        raise ValueError("missing-secret-environment:" + str(env_name or name))
+    return os.environ[env_name]
+
+
+def twilio_client(config):
+    from twilio.http.http_client import TwilioHttpClient
+    from twilio.rest import Client
+
+    return Client(
+        config["account_sid"],
+        secret(config, "auth_token_env"),
+        http_client=TwilioHttpClient(timeout=15, max_retries=0),
+    )
+
+
+class Adapters:
+    def __init__(self, store, config):
+        self.store, self.config, self.cache = store, config, {}
+
+    def __call__(self, account_id):
+        if account_id in self.cache:
+            return self.cache[account_id]
+        from twilio.base.exceptions import TwilioRestException
+        from twilio.request_validator import RequestValidator
+
+        account = self.store.account(account_id)
+        provider = self.config.get("twilio", {}).get(account_id)
+        if not provider or provider["account_sid"] != account["provider_account"]:
+            raise ValueError("twilio-account-not-configured")
+        base = self.config.get("public_base_url", "").rstrip("/")
+        parts = urlsplit(base)
+        if parts.scheme != "https" or not parts.netloc or parts.path or parts.query or parts.fragment:
+            raise ValueError("public-https-origin-required")
+        client = twilio_client(provider)
+
+        def create(**kwargs):
+            limit = self.config.get("limits", {}).get("sms_per_24h", 0)
+            with self.store.db() as db:
+                attempts = db.execute(
+                    "SELECT COUNT(*) FROM usage WHERE account_id=? AND provider='twilio-attempt' AND created>=?",
+                    (account_id, self.store.clock() - 86400),
+                ).fetchone()[0]
+            if type(limit) is not int or limit <= 0 or attempts > limit:
+                raise ProviderError("sms-usage-limit")
+            try:
+                return client.messages.create(**kwargs)
+            except TwilioRestException as exc:
+                if exc.status == 429:
+                    raise ProviderError("sms-rate-limited", retryable=True) from None
+                if 400 <= exc.status < 500:
+                    raise ProviderError("sms-provider-rejected") from None
+                raise ProviderError("sms-submission-uncertain", uncertain=True) from None
+
+        adapter = TwilioTextAdapter(
+            account=provider["account_sid"],
+            user_number=account["owner"],
+            service_number=account["number"],
+            inbound_url=base + "/sms/" + account_id + "/inbound",
+            delivery_url=base + "/sms/" + account_id + "/delivery",
+            validate=RequestValidator(secret(provider, "auth_token_env")).validate,
+            create=create,
+            fetch=lambda sid: client.messages(sid).fetch(),
+        )
+        self.cache[account_id] = adapter
+        return adapter
+
+
+def build(config):
+    state = Path(config["state_directory"])
+    store = Store(state / "pilot.sqlite3")
+    reasoning = config.get("reasoning", {})
+    reasoner = UnconfiguredReasoner()
+    if reasoning.get("endpoint") and reasoning.get("model"):
+        reasoner = ChatReasoner(
+            reasoning["endpoint"],
+            reasoning["model"],
+            api_key=secret(reasoning, "api_key_env") if reasoning.get("api_key_env") else None,
+            timeout=int(reasoning.get("timeout_seconds", 60)),
+            max_tokens=int(reasoning.get("max_tokens", 384)),
+        )
+    connector, capabilities = None, {}
+    if config.get("google", {}).get("encryption_key_env"):
+        from .google import CAPABILITIES, EncryptedTokenStore, GoogleConnector
+
+        token_store = EncryptedTokenStore(state / "google", secret(config["google"], "encryption_key_env"))
+
+        def connector(account_id):
+            return GoogleConnector(account_id, token_store)
+
+        capabilities = CAPABILITIES
+    return Pilot(
+        store,
+        reasoner=reasoner,
+        sms_adapter=Adapters(store, config),
+        connector=connector,
+        capabilities=capabilities,
+        daily_model_calls=int(reasoning.get("daily_call_limit", 0)),
+    )
+
+
+def diagnostics(config):
+    """Presence only; never echo configuration, phone numbers, secrets or exception text."""
+    model = config.get("reasoning", {})
+    result = {
+        "public_https_origin_configured": bool(config.get("public_base_url")),
+        "reasoning_configured": bool(model.get("endpoint") and model.get("model")),
+        "reasoning_call_limit": model.get("daily_call_limit", 0),
+        "twilio": {},
+        "live_acceptance": "unverified",
+    }
+    for account_id, provider in config.get("twilio", {}).items():
+        result["twilio"][account_id] = {
+            "account_sid_configured": bool(provider.get("account_sid")),
+            "auth_token_configured": bool(os.environ.get(provider.get("auth_token_env", ""))),
+        }
+    google = config.get("google", {})
+    result["google_key_configured"] = bool(os.environ.get(google.get("encryption_key_env", "")))
+    result["google_oauth_client_configured"] = bool(
+        google.get("client_secrets_file") and Path(google["client_secrets_file"]).is_file()
+    )
+    return result

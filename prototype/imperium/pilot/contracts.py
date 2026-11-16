@@ -24,5 +24,11 @@ class Evidence:
     verified: bool = True
 
     def as_dict(self):
-        return dict(provider=self.provider, operation=self.operation, external_id=self.external_id,
-                    retrieved_at=self.retrieved_at, data=self.data, verified=self.verified)
+        return dict(
+            provider=self.provider,
+            operation=self.operation,
+            external_id=self.external_id,
+            retrieved_at=self.retrieved_at,
+            data=self.data,
+            verified=self.verified,
+        )

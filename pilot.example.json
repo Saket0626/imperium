@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "state_directory": ".vance",
+  "public_base_url": "",
+  "allow_public_bind": false,
+  "twilio": {},
+  "google": {},
+  "limits": {"sms_per_24h": 0},
+  "reasoning": {
+    "endpoint": "",
+    "model": "",
+    "daily_call_limit": 0
+  }
+}

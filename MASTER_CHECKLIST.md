@@ -1,5 +1,17 @@
 # LifeOS AI: Master Product Completion Checklist
 
+## Active SMS-first pilot — 2026-11-15
+
+The latest founder instruction supersedes historical Apple Messages-first and per-SMS desktop approval requirements. Preserve the broad product requirements below; use `PROJECT_STATE.md` and `docs/SMS_PILOT.md` for the narrower current milestone and evidence. Implemented/tested code does not close live acceptance.
+
+- [~] Dedicated account/number registry, signed SMS intake, persistent context, exact SMS approvals and durable worker implemented; live owner-number proof still required.
+- [~] Gmail read/reply and Calendar availability/create/update provider boundaries implemented and synthetic HTTP behavior tested; authorized provider acceptance pending.
+- [~] Durable schedules, dispatch-time contact policy and source-grounded briefing formatter implemented; live unattended delivery pending.
+- [~] Twilio calling boundary implemented/tested; shared-service wiring, real calls and expressive streaming acceptance pending.
+- [ ] Confirm live end-to-end evidence for all ten handoff criteria, approved deployment, costs and operational limits.
+
+No simulated connector counts as a live integration. The useful free-tier vision and final pricing/allowances/number-retention decisions remain open.
+
 This checklist is designed to serve as the permanent source of truth for Codex throughout development.
 
 Codex should review it after every build, mark features complete only after testing them, identify regressions, and choose the next implementation task based on missing requirements.

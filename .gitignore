@@ -18,3 +18,4 @@ credentials*.json
 client_secret*.json
 token*.json
 secrets/
+pilot.local.json

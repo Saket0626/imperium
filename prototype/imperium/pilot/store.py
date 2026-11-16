@@ -1,0 +1,716 @@
+"""Transactional account, conversation, permission and work journal.
+
+Provider calls happen outside transactions. A durable issuing marker fences
+non-idempotent writes; a dead worker leaves an uncertain action, never a retry.
+"""
+
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import hmac
+import json
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import time
+from zoneinfo import ZoneInfo
+
+
+def encode(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def identity(*parts):
+    return hashlib.sha256(encode(parts).encode()).hexdigest()[:32]
+
+
+def utc(now):
+    return datetime.fromtimestamp(now, timezone.utc).isoformat()
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts (
+ id TEXT PRIMARY KEY, owner TEXT NOT NULL, number TEXT NOT NULL UNIQUE,
+ provider_account TEXT NOT NULL, timezone TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
+ epoch INTEGER NOT NULL DEFAULT 0, preferences TEXT NOT NULL, link_hash TEXT,
+ link_until REAL, provisioned INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS receipts (
+ account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
+ digest TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY(account_id,event_id)
+);
+CREATE TABLE IF NOT EXISTS messages (
+ id INTEGER PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
+ event_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created REAL NOT NULL,
+ UNIQUE(account_id,event_id,role)
+);
+CREATE TABLE IF NOT EXISTS memories (
+ account_id TEXT NOT NULL REFERENCES accounts(id), name TEXT NOT NULL, content TEXT NOT NULL,
+ source TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(account_id,name)
+);
+CREATE TABLE IF NOT EXISTS grants (
+ account_id TEXT NOT NULL REFERENCES accounts(id), capability TEXT NOT NULL,
+ constraints_json TEXT NOT NULL, expires REAL NOT NULL, PRIMARY KEY(account_id,capability)
+);
+CREATE TABLE IF NOT EXISTS tasks (
+ id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), kind TEXT NOT NULL,
+ args TEXT NOT NULL, state TEXT NOT NULL, due REAL NOT NULL, created REAL NOT NULL,
+ expires REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until REAL,
+ stage TEXT NOT NULL DEFAULT 'ready', epoch INTEGER NOT NULL, approved_until REAL,
+ result TEXT, error TEXT, parent TEXT, urgency TEXT NOT NULL DEFAULT 'routine', category TEXT
+);
+CREATE INDEX IF NOT EXISTS task_queue ON tasks(state,due);
+CREATE TABLE IF NOT EXISTS schedules (
+ id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), kind TEXT NOT NULL,
+ args TEXT NOT NULL, local_time TEXT, next_at REAL NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS usage (
+ id INTEGER PRIMARY KEY, account_id TEXT NOT NULL, task_id TEXT NOT NULL,
+ provider TEXT NOT NULL, units REAL, unit TEXT NOT NULL, cost TEXT, currency TEXT,
+ latency_ms REAL, outcome TEXT NOT NULL, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS activity (
+ id INTEGER PRIMARY KEY, account_id TEXT NOT NULL, task_id TEXT,
+ event TEXT NOT NULL, detail TEXT NOT NULL, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runtime_status (name TEXT PRIMARY KEY, last_seen REAL NOT NULL);
+"""
+
+
+class Store:
+    def __init__(self, path, *, clock=time.time):
+        self.path, self.clock = str(path), clock
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        with self.db() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA)
+
+    @contextmanager
+    def db(self):
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA synchronous=FULL")
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def account(self, account_id):
+        with self.db() as db:
+            row = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if row is None:
+            raise ValueError("unknown-account")
+        result = dict(row)
+        result["preferences"] = json.loads(result["preferences"])
+        return result
+
+    def heartbeat(self):
+        with self.db() as db:
+            db.execute("INSERT OR REPLACE INTO runtime_status VALUES('worker',?)", (self.clock(),))
+
+    def worker_status(self):
+        with self.db() as db:
+            row = db.execute("SELECT last_seen FROM runtime_status WHERE name='worker'").fetchone()
+        seen = row[0] if row else None
+        return {"last_seen": seen, "recent": seen is not None and 0 <= self.clock() - seen < 150}
+
+    def accounts(self):
+        with self.db() as db:
+            ids = [r[0] for r in db.execute("SELECT id FROM accounts ORDER BY id")]
+        return [self.account(i) for i in ids]
+
+    def register(self, account_id, owner, number, provider_account, zone):
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", account_id):
+            raise ValueError("invalid-account-id")
+        if not all(re.fullmatch(r"\+[1-9][0-9]{7,14}", n) for n in (owner, number)) or owner == number:
+            raise ValueError("invalid-phone-pair")
+        if not re.fullmatch(r"AC[0-9a-fA-F]{32}", provider_account):
+            raise ValueError("invalid-provider-account")
+        ZoneInfo(zone)
+        with self.db() as db:
+            db.execute(
+                "INSERT INTO accounts(id,owner,number,provider_account,timezone,preferences,created) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (account_id, owner, number, provider_account, zone, encode({"timezone": zone}), self.clock()),
+            )
+
+    def set_provisioned(self, account_id, *, verified):
+        with self.db() as db:
+            db.execute("UPDATE accounts SET provisioned=? WHERE id=?", (int(verified), account_id))
+
+    def begin_link(self, account_id):
+        code = secrets.token_hex(8)
+        with self.db() as db:
+            db.execute(
+                "UPDATE accounts SET link_hash=?,link_until=? WHERE id=?",
+                (hashlib.sha256(code.encode()).hexdigest(), self.clock() + 600, account_id),
+            )
+        return "VANCE LINK " + code
+
+    def _enqueue(
+        self,
+        db,
+        account_id,
+        kind,
+        args,
+        key,
+        *,
+        due=None,
+        state="waiting",
+        parent=None,
+        approved_until=None,
+        urgency="routine",
+        category=None,
+    ):
+        account = db.execute("SELECT epoch,preferences FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if account is None:
+            raise ValueError("unknown-account")
+        now = self.clock()
+        task_id = identity(account_id, kind, key)
+        due = now if due is None else due
+        if kind == "sms":
+            from .policy import contact_decision
+
+            decision = contact_decision(
+                json.loads(account["preferences"]), now, channel="sms", urgency=urgency, category=category
+            )
+            if not decision["allowed"]:
+                due = max(due, decision["next_at"] or now + 300)
+        db.execute(
+            "INSERT OR IGNORE INTO tasks(id,account_id,kind,args,state,due,created,expires,epoch,"
+            "parent,approved_until,urgency,category) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                task_id,
+                account_id,
+                kind,
+                encode(args),
+                state,
+                due,
+                now,
+                max(due, now) + 86400,
+                account[0],
+                parent,
+                approved_until,
+                urgency,
+                encode(category),
+            ),
+        )
+        return task_id
+
+    def enqueue(self, account_id, kind, args, key, **kwargs):
+        with self.db() as db:
+            return self._enqueue(db, account_id, kind, args, key, **kwargs)
+
+    def receive(self, account_id, event_id, text):
+        """Only call after channel signature and exact account/sender/number validation."""
+        if not isinstance(text, str) or not text.strip() or len(text) > 1600 or "\x00" in text:
+            return "refused"
+        now, digest = self.clock(), hashlib.sha256(text.encode()).hexdigest()
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            account = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+            if account is None:
+                return "refused"
+            old = db.execute(
+                "SELECT digest FROM receipts WHERE account_id=? AND event_id=?", (account_id, event_id)
+            ).fetchone()
+            if old:
+                return "duplicate" if hmac.compare_digest(old[0], digest) else "refused"
+            db.execute("INSERT INTO receipts VALUES(?,?,?,?)", (account_id, event_id, digest, now))
+            if text.strip().upper() in {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}:
+                db.execute(
+                    "UPDATE accounts SET enabled=0,epoch=epoch+1,link_hash=NULL WHERE id=?", (account_id,)
+                )
+                db.execute(
+                    "UPDATE tasks SET state='cancelled',error='owner-stop' WHERE account_id=? "
+                    "AND state IN ('proposed','waiting','running') AND stage!='issuing'",
+                    (account_id,),
+                )
+                return "opted-out"
+            if text.startswith("VANCE LINK "):
+                valid = (
+                    account["provisioned"]
+                    and account["link_hash"]
+                    and account["link_until"] > now
+                    and hmac.compare_digest(
+                        account["link_hash"], hashlib.sha256(text[11:].strip().encode()).hexdigest()
+                    )
+                )
+                if not valid:
+                    return "link-ignored"
+                db.execute(
+                    "UPDATE accounts SET enabled=1,link_hash=NULL,link_until=NULL WHERE id=?", (account_id,)
+                )
+                self._enqueue(
+                    db,
+                    account_id,
+                    "sms",
+                    {
+                        "body": "I'm Vance, your assistant. Your phone is linked. "
+                        "You can ask questions, request tasks, or text HELP. Timezone: " + account["timezone"]
+                    },
+                    event_id + ":welcome",
+                )
+                return "link-proved"
+            if not account["enabled"]:
+                return "disabled"
+            db.execute(
+                "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'user',?,?)",
+                (account_id, event_id, text, now),
+            )
+            payload = {"event_id": event_id, "text": text}
+            from .policy import parse_contact_request
+
+            update = parse_contact_request(text.strip(), now, account["timezone"])
+            if update is not None:
+                prefs = json.loads(account["preferences"])
+                prefs.update(update)
+                db.execute("UPDATE accounts SET preferences=? WHERE id=?", (encode(prefs), account_id))
+                db.execute(
+                    "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'preferences-updated',?,?)",
+                    (account_id, encode({"source": event_id, "update": update}), now),
+                )
+                payload["preference_update"] = update
+            cancel = re.fullmatch(r"(?i)cancel\s+([a-f0-9]{32})", text.strip())
+            if cancel:
+                payload["cancel_result"] = self._cancel(db, account_id, cancel[1])
+            self._enqueue(db, account_id, "conversation", payload, event_id)
+        return "accepted"
+
+    def history(self, account_id, limit=24, *, event_id=None):
+        with self.db() as db:
+            current = (
+                db.execute(
+                    "SELECT id,role,content,created FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+                    (account_id, event_id),
+                ).fetchone()
+                if event_id
+                else None
+            )
+            rows = db.execute(
+                "SELECT role,content,created FROM messages WHERE account_id=? "
+                "AND (role!='user' OR id<?) ORDER BY id DESC LIMIT ?",
+                (account_id, current["id"] if current else 2**63 - 1, min(limit, 100)),
+            ).fetchall()
+        history = [dict(r) for r in reversed(rows)]
+        if current:
+            history.append({k: current[k] for k in ("role", "content", "created")})
+        return history[-limit:]
+
+    def remember(self, account_id, name, content, source):
+        if not 1 <= len(name) <= 80 or not 1 <= len(content) <= 2000:
+            raise ValueError("memory-bounds")
+        with self.db() as db:
+            db.execute(
+                "INSERT INTO memories VALUES(?,?,?,?,?) ON CONFLICT(account_id,name) DO UPDATE SET "
+                "content=excluded.content,source=excluded.source,updated=excluded.updated",
+                (account_id, name, content, source, self.clock()),
+            )
+
+    def forget(self, account_id, name):
+        with self.db() as db:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("DELETE FROM memories WHERE account_id=? AND name=?", (account_id, name))
+            # Remove copies from context; backups still need their retention policy.
+            db.execute("DELETE FROM messages WHERE account_id=?", (account_id,))
+
+    def memories(self, account_id):
+        with self.db() as db:
+            return [
+                dict(r)
+                for r in db.execute(
+                    "SELECT name,content,source,updated FROM memories "
+                    "WHERE account_id=? ORDER BY updated DESC LIMIT 50",
+                    (account_id,),
+                )
+            ]
+
+    def set_preferences(self, account_id, update, *, source="local-owner-management"):
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()
+            prefs = json.loads(row[0])
+            prefs.update(update)
+            ZoneInfo(prefs["timezone"])
+            db.execute(
+                "UPDATE accounts SET preferences=?,timezone=? WHERE id=?",
+                (encode(prefs), prefs["timezone"], account_id),
+            )
+            db.execute(
+                "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'preferences-updated',?,?)",
+                (account_id, encode({"source": source, "update": update}), self.clock()),
+            )
+
+    def grant(self, account_id, capability, constraints, expires):
+        if expires <= self.clock():
+            raise ValueError("expired-grant")
+        with self.db() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO grants VALUES(?,?,?,?)",
+                (account_id, capability, encode(constraints), expires),
+            )
+
+    def revoke(self, account_id, capability):
+        with self.db() as db:
+            if capability == "google":
+                db.execute(
+                    "DELETE FROM grants WHERE account_id=? AND (capability LIKE 'gmail.%' OR capability LIKE 'calendar.%')",
+                    (account_id,),
+                )
+            else:
+                db.execute("DELETE FROM grants WHERE account_id=? AND capability=?", (account_id, capability))
+            db.execute("UPDATE accounts SET epoch=epoch+1 WHERE id=?", (account_id,))
+
+    def permitted(self, account_id, capability, args):
+        with self.db() as db:
+            row = db.execute(
+                "SELECT * FROM grants WHERE account_id=? AND capability=? AND expires>?",
+                (account_id, capability, self.clock()),
+            ).fetchone()
+        if row is None:
+            return False
+        constraints = json.loads(row["constraints_json"])
+        # Closed equality/allow-list constraints. No model-supplied wildcard semantics.
+        for key, expected in constraints.items():
+            actual = args.get(key)
+            if isinstance(expected, list):
+                values = actual if isinstance(actual, list) else [actual]
+                if not values or any(v not in expected for v in values):
+                    return False
+            elif actual != expected:
+                return False
+        return True
+
+    def approve(self, account_id, task_id):
+        with self.db() as db:
+            now = self.clock()
+            changed = db.execute(
+                "UPDATE tasks SET state='waiting',approved_until=? WHERE id=? AND account_id=? "
+                "AND state='proposed' AND expires>? AND epoch=(SELECT epoch FROM accounts WHERE id=?)",
+                (now + 600, task_id, account_id, now, account_id),
+            ).rowcount
+        return bool(changed)
+
+    def cancel(self, account_id, task_id):
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return self._cancel(db, account_id, task_id)
+
+    def _cancel(self, db, account_id, task_id):
+        changed = db.execute(
+            "UPDATE tasks SET state='cancelled',error='owner-cancelled' WHERE id=? AND account_id=? "
+            "AND state IN ('proposed','waiting','running') AND stage!='issuing'",
+            (task_id, account_id),
+        ).rowcount
+        changed += db.execute(
+            "UPDATE schedules SET enabled=0 WHERE id=? AND account_id=? AND enabled=1",
+            (task_id, account_id),
+        ).rowcount
+        # Cascade only pending descendants, never claim to cancel a submitted external effect.
+        db.execute(
+            "WITH RECURSIVE children(id) AS (SELECT id FROM tasks WHERE parent=? AND account_id=? "
+            "UNION ALL SELECT t.id FROM tasks t JOIN children c ON t.parent=c.id WHERE t.account_id=?) "
+            "UPDATE tasks SET state='cancelled',error='parent-cancelled' WHERE id IN (SELECT id FROM children) "
+            "AND state IN ('proposed','waiting','running') AND stage!='issuing'",
+            (task_id, account_id, account_id),
+        )
+        changed += db.execute("SELECT changes()").fetchone()[0]
+        return bool(changed)
+
+    def propose_from_channel(self, account_id, event_id, name, args, *, current, source="voice"):
+        """Atomically publish an exact review from an authenticated, still-current channel turn."""
+        if len(name + encode(args)) > 1000:
+            raise ValueError("action-too-long-for-sms-review")
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            account = db.execute("SELECT enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
+            if not account or not account[0] or not current():
+                return None
+            action_id = self._enqueue(
+                db,
+                account_id,
+                "action",
+                {"name": name, "arguments": args},
+                source + ":" + event_id,
+                state="proposed",
+            )
+            saved = json.loads(db.execute("SELECT args FROM tasks WHERE id=?", (action_id,)).fetchone()[0])
+            review = (
+                "Proposed from "
+                + source
+                + ": "
+                + saved["name"]
+                + " "
+                + encode(saved["arguments"])
+                + f"\nReply APPROVE {action_id} for this exact action, or CANCEL {action_id}."
+            )
+            self._enqueue(db, account_id, "sms", {"body": review}, action_id + ":review", parent=action_id)
+            db.execute(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'channel-proposal',?,?)",
+                (account_id, action_id, encode({"source": source, "event_id": event_id}), self.clock()),
+            )
+            return action_id
+
+    def propose(self, task, name, args, allowed):
+        """Commit the exact action, review text and conversation result as one transaction."""
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            active = db.execute(
+                "SELECT 1 FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? AND t.lease=? "
+                "AND t.state='running' AND t.lease_until>? AND t.epoch=a.epoch AND a.enabled=1",
+                (task["id"], task["lease"], self.clock()),
+            ).fetchone()
+            if not active:
+                return False
+            action_id = self._enqueue(
+                db,
+                task["account_id"],
+                "action",
+                {"name": name, "arguments": args},
+                task["id"],
+                state="waiting" if allowed else "proposed",
+                parent=task["id"],
+            )
+            saved = db.execute("SELECT args,state FROM tasks WHERE id=?", (action_id,)).fetchone()
+            exact = json.loads(saved["args"])
+            queued = saved["state"] != "proposed"
+            reply = (
+                ("Queued: " if queued else "Proposed: ") + exact["name"] + " " + encode(exact["arguments"])
+            )
+            reply += (
+                f"\nTask {action_id}."
+                if queued
+                else f"\nReply APPROVE {action_id} to authorize this exact action, or CANCEL {action_id}."
+            )
+            db.execute(
+                "UPDATE tasks SET state='verified',result=?,lease=NULL WHERE id=?",
+                (encode({"reply": reply, "action": action_id}), task["id"]),
+            )
+            db.execute(
+                "INSERT OR IGNORE INTO messages(account_id,event_id,role,content,created) "
+                "VALUES(?,?,'assistant',?,?)",
+                (task["account_id"], task["id"], reply, self.clock()),
+            )
+            self._enqueue(
+                db, task["account_id"], "sms", {"body": reply}, task["id"] + ":reply", parent=task["id"]
+            )
+            return True
+
+    def task(self, task_id):
+        with self.db() as db:
+            row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise ValueError("unknown-task")
+        result = dict(row)
+        for key in ("args", "result", "category"):
+            result[key] = json.loads(result[key]) if result[key] is not None else None
+        return result
+
+    def claim(self, lease_seconds=120):
+        now = self.clock()
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "UPDATE tasks SET state=CASE WHEN stage='issuing' THEN 'uncertain' "
+                "WHEN attempts>=3 THEN 'failed' ELSE 'waiting' END,error='worker-interrupted',lease=NULL "
+                "WHERE state='running' AND lease_until<=?",
+                (now,),
+            )
+            db.execute(
+                "UPDATE tasks SET state='failed',error='expired' WHERE state IN ('waiting','proposed') AND expires<=?",
+                (now,),
+            )
+            row = db.execute(
+                "SELECT t.id FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "WHERE t.state='waiting' AND t.due<=? AND a.enabled=1 "
+                "AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.account_id=t.account_id AND r.state='running') "
+                "ORDER BY t.due,t.created,t.rowid LIMIT 1",
+                (now,),
+            ).fetchone()
+            if row is None:
+                return None
+            db.execute(
+                "UPDATE tasks SET state='running',attempts=attempts+1,lease=?,lease_until=? WHERE id=?",
+                (secrets.token_hex(16), now + lease_seconds, row[0]),
+            )
+            task_id = row[0]
+        return self.task(task_id)
+
+    def current(self, task):
+        with self.db() as db:
+            return (
+                db.execute(
+                    "SELECT 1 FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? "
+                    "AND t.lease=? AND t.state='running' AND t.lease_until>? AND a.enabled=1 AND t.epoch=a.epoch",
+                    (task["id"], task["lease"], self.clock()),
+                ).fetchone()
+                is not None
+            )
+
+    def mark_issuing(self, task):
+        with self.db() as db:
+            return bool(
+                db.execute(
+                    "UPDATE tasks SET stage='issuing' WHERE id=? AND lease=? AND state='running' "
+                    "AND lease_until>? AND epoch=(SELECT epoch FROM accounts WHERE id=?)",
+                    (task["id"], task["lease"], self.clock(), task["account_id"]),
+                ).rowcount
+            )
+
+    def prepare_sms(self, task):
+        """Atomic dispatch boundary shared with inbound contact-control transactions."""
+        from .policy import contact_decision
+
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT a.preferences FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "WHERE t.id=? AND t.lease=? AND t.state='running' AND t.lease_until>? "
+                "AND a.enabled=1 AND a.epoch=t.epoch",
+                (task["id"], task["lease"], self.clock()),
+            ).fetchone()
+            if row is None:
+                return {"allowed": False, "reason": "contact-revoked", "next_at": None}
+            decision = contact_decision(
+                json.loads(row[0]),
+                self.clock(),
+                channel="sms",
+                urgency=task["urgency"],
+                category=task["category"],
+            )
+            if decision["allowed"]:
+                db.execute("UPDATE tasks SET stage='issuing' WHERE id=?", (task["id"],))
+            return decision
+
+    def finish(self, task, state, *, result=None, error=None, retry_at=None, reply=None):
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            updated = db.execute(
+                "UPDATE tasks SET state=?,result=?,error=?,due=COALESCE(?,due),lease=NULL,"
+                "stage=CASE WHEN ?='waiting' THEN 'ready' ELSE stage END "
+                "WHERE id=? AND state='running' AND lease=?",
+                (state, encode(result), error, retry_at, state, task["id"], task["lease"]),
+            ).rowcount
+            if not updated:
+                return False
+            db.execute(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
+                (task["account_id"], task["id"], state, encode({"error": error}), self.clock()),
+            )
+            if reply:
+                db.execute(
+                    "INSERT OR IGNORE INTO messages(account_id,event_id,role,content,created) "
+                    "VALUES(?,?,'assistant',?,?)",
+                    (task["account_id"], task["id"], reply, self.clock()),
+                )
+                parts = [reply[i : i + 1400] for i in range(0, len(reply), 1400)]
+                for index, part in enumerate(parts):
+                    body = part if len(parts) == 1 else f"({index + 1}/{len(parts)}) " + part
+                    self._enqueue(
+                        db,
+                        task["account_id"],
+                        "sms",
+                        {"body": body},
+                        task["id"] + f":reply:{index}",
+                        parent=task["id"],
+                    )
+            return True
+
+    def delivery(self, account_id, operation, receipt, status):
+        with self.db() as db:
+            row = db.execute(
+                "SELECT result,state,stage FROM tasks WHERE id=? AND account_id=? AND kind='sms'",
+                (operation, account_id),
+            ).fetchone()
+            if row is None or row["stage"] != "issuing":
+                return "refused"
+            result = json.loads(row["result"] or "null") or {}
+            if result.get("external_id") not in (None, receipt):
+                return "refused"
+            if row["state"] in ("delivered", "undelivered"):
+                return "duplicate" if row["state"] == status else "refused"
+            result.update(external_id=receipt, delivery=status, retrieved_at=utc(self.clock()))
+            db.execute(
+                "UPDATE tasks SET state=?,result=?,lease=NULL WHERE id=?", (status, encode(result), operation)
+            )
+            return "reconciled"
+
+    def record_usage(
+        self,
+        task,
+        provider,
+        *,
+        units=None,
+        unit="request",
+        cost=None,
+        currency=None,
+        latency_ms=None,
+        outcome="accepted",
+    ):
+        with self.db() as db:
+            db.execute(
+                "INSERT INTO usage(account_id,task_id,provider,units,unit,cost,currency,latency_ms,outcome,created) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    task["account_id"],
+                    task["id"],
+                    provider,
+                    units,
+                    unit,
+                    cost,
+                    currency,
+                    latency_ms,
+                    outcome,
+                    self.clock(),
+                ),
+            )
+
+    def reserve_reasoning(self, account_id, event_id, limit):
+        """Share one atomic rolling-day request allowance across SMS and voice."""
+        if type(limit) is not int or limit <= 0:
+            return False
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            account = db.execute("SELECT enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
+            used = db.execute(
+                "SELECT COUNT(*) FROM usage WHERE account_id=? AND provider='reasoning' AND created>=?",
+                (account_id, self.clock() - 86400),
+            ).fetchone()[0]
+            if not account or not account[0] or used >= limit:
+                return False
+            db.execute(
+                "INSERT INTO usage(account_id,task_id,provider,units,unit,outcome,created) "
+                "VALUES(?,?,'reasoning',1,'request','requested',?)",
+                (account_id, event_id, self.clock()),
+            )
+            return True
+
+    def status(self, account_id, limit=25):
+        with self.db() as db:
+            tasks = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT id,kind,state,error,created,due,result FROM tasks "
+                    "WHERE account_id=? ORDER BY created DESC,rowid DESC LIMIT ?",
+                    (account_id, limit),
+                )
+            ]
+            usage = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT provider,unit,SUM(units) units,COUNT(*) requests "
+                    "FROM usage WHERE account_id=? GROUP BY provider,unit",
+                    (account_id,),
+                )
+            ]
+            activity = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT task_id,event,created FROM activity WHERE account_id=? ORDER BY id DESC LIMIT ?",
+                    (account_id, limit),
+                )
+            ]
+        return {"tasks": tasks, "usage": usage, "activity": activity, "worker": self.worker_status()}

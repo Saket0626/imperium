@@ -1,5 +1,7 @@
 # Native lifecycle development shell — uninstalled
 
+The active SMS-first pilot runs independently of this macOS shell. See [portable pilot setup](../../docs/SMS_PILOT.md). Native compilation, signing and AppKit acceptance remain Mac-only checks; they are not prerequisites for starting the portable webhook/worker.
+
 ## Current Canvas chat candidate
 
 In a reviewed native bundle with publisher Canvas configuration, type “Connect Canvas” in chat to open the native sign-in confirmation. The renderer can request the confirmation. The native sheet and the provider determine the actual sign-in. The existing Canvas control also offers local disconnect. Its HTTPS callback presentation requires macOS 14.4 or later.

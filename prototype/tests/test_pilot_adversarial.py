@@ -1,0 +1,368 @@
+"""Recovery and authorization regressions through the actual portable worker.
+
+All transport/reasoning operations here are deliberately synthetic. These tests
+exercise the persistent journal and worker, not live provider acceptance.
+"""
+
+import copy
+from datetime import datetime
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from imperium.pilot.contracts import Evidence, ProviderError
+from imperium.pilot.engine import Pilot
+from imperium.pilot.store import Store, encode, utc
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1794772800.0
+
+    def __call__(self):
+        return self.now
+
+
+class Reasoner:
+    def __init__(self, plans=None):
+        self.plans = list(plans or [])
+        self.histories = []
+
+    def respond(self, **kwargs):
+        self.histories.append(copy.deepcopy(kwargs["history"]))
+        if self.plans:
+            return self.plans.pop(0), {}
+        return {"reply": "Answer to " + kwargs["history"][-1]["content"], "action": None}, {}
+
+
+class SMS:
+    def __init__(self):
+        self.sent = []
+        self.failures = []
+
+    def submit(self, **kwargs):
+        if self.failures:
+            raise self.failures.pop(0)
+        self.sent.append(kwargs)
+        return "SM" + f"{len(self.sent):032x}"
+
+
+class WorkerAdversarialTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.clock = Clock()
+        self.store = Store(Path(self.directory.name) / "pilot.sqlite3", clock=self.clock)
+        self.store.register("owner", "+15555550101", "+15555550202", "AC" + "a" * 32, "UTC")
+        self.store.set_provisioned("owner", verified=True)
+        link = self.store.begin_link("owner")
+        self.assertEqual(self.store.receive("owner", "link-event", link), "link-proved")
+        self.sms = SMS()
+        self.reasoner = Reasoner()
+        self.pilot = Pilot(
+            self.store, reasoner=self.reasoner, sms_adapter=lambda _: self.sms, daily_model_calls=100
+        )
+        self.pilot.run_once()  # Synthetic welcome submission, leaving the account ready.
+        self.sms.sent.clear()
+
+    def test_each_queued_sms_sees_its_own_request_as_latest_turn(self):
+        self.store.receive("owner", "first", "First request")
+        self.store.receive("owner", "second", "Second request")
+        self.pilot.run_once()
+        self.pilot.run_once()
+        first, second = self.reasoner.histories
+        self.assertEqual(first[-1]["content"], "First request")
+        self.assertFalse(any(row["content"] == "Second request" for row in first))
+        self.assertEqual(second[-1]["role"], "user")
+        self.assertEqual(second[-1]["content"], "Second request")
+        self.assertTrue(any(row["content"] == "Answer to First request" for row in second))
+
+    def test_crash_inside_proposal_rolls_back_action_and_exact_approval_together(self):
+        original = {"name": "calendar.create", "arguments": {"summary": "Original exact meeting"}}
+        replacement = {"name": "calendar.create", "arguments": {"summary": "Different later proposal"}}
+        self.reasoner.plans = [
+            {"reply": "Proposed meeting", "action": original},
+            {"reply": "Changed meeting", "action": replacement},
+        ]
+        self.pilot.capabilities["calendar.create"] = {
+            "mutation": True,
+            "parameters": {
+                "type": "object",
+                "properties": {"summary": {"type": "string"}},
+                "required": ["summary"],
+            },
+        }
+        self.store.receive("owner", "meeting-request", "Create the test meeting")
+        enqueue = self.store._enqueue
+
+        def interrupted_enqueue(db, account_id, kind, *args, **kwargs):
+            result = enqueue(db, account_id, kind, *args, **kwargs)
+            # Death after action/review/outbox insertion, before the transaction commits.
+            if kind == "sms":
+                raise SystemExit("synthetic worker death")
+            return result
+
+        with patch.object(self.store, "_enqueue", side_effect=interrupted_enqueue):
+            with self.assertRaises(SystemExit):
+                self.pilot.run_once()
+        self.assertFalse(any(row["kind"] == "action" for row in self.store.status("owner")["tasks"]))
+        self.clock.now += 121
+        restarted = Pilot(
+            Store(self.store.path, clock=self.clock),
+            reasoner=self.reasoner,
+            sms_adapter=lambda _: self.sms,
+            capabilities=self.pilot.capabilities,
+            daily_model_calls=100,
+        )
+        restarted.run_once()
+        tasks = self.store.status("owner")["tasks"]
+        action = self.store.task(next(row["id"] for row in tasks if row["kind"] == "action"))
+        conversation = self.store.task(next(row["id"] for row in tasks if row["kind"] == "conversation"))
+        stored_summary = action["args"]["arguments"]["summary"]
+        self.assertIn(stored_summary, conversation["result"]["reply"])
+        self.assertEqual(stored_summary, "Different later proposal")
+        self.assertNotIn("Original exact meeting", conversation["result"]["reply"])
+
+    def test_recovered_action_review_uses_persisted_arguments(self):
+        self.pilot.capabilities["calendar.create"] = {
+            "mutation": True,
+            "parameters": {
+                "type": "object",
+                "properties": {"summary": {"type": "string"}},
+                "required": ["summary"],
+            },
+        }
+        self.reasoner.plans = [
+            {
+                "reply": "Changed proposal",
+                "action": {"name": "calendar.create", "arguments": {"summary": "Different later proposal"}},
+            }
+        ]
+        self.store.receive("owner", "meeting-request", "Create the test meeting")
+        conversation_id = next(
+            row["id"] for row in self.store.status("owner")["tasks"] if row["kind"] == "conversation"
+        )
+        # A journal may contain an older, partially recorded action from a prior build.
+        action_id = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "calendar.create", "arguments": {"summary": "Original exact meeting"}},
+            conversation_id,
+            state="proposed",
+            parent=conversation_id,
+        )
+        self.pilot.run_once()
+        reply = self.store.task(conversation_id)["result"]["reply"]
+        self.assertIn(action_id, reply)
+        self.assertIn("Original exact meeting", reply)
+        self.assertNotIn("Different later proposal", reply)
+
+    def test_known_rate_limit_retries_but_unknown_transport_does_not(self):
+        sms_task = self.store.enqueue("owner", "sms", {"body": "Test reply"}, "rate-limited")
+        self.sms.failures = [ProviderError("sms-rate-limited", retryable=True)]
+        self.pilot.run_once()
+        failed_attempt = self.store.task(sms_task)
+        self.assertEqual(failed_attempt["state"], "waiting")
+        self.clock.now = failed_attempt["due"]
+        self.pilot.run_once()
+        self.assertEqual(self.store.task(sms_task)["state"], "submitted")
+        self.assertEqual(len(self.sms.sent), 1)
+        uncertain = self.store.enqueue("owner", "sms", {"body": "Uncertain reply"}, "unknown-outcome")
+        self.sms.failures = [TimeoutError("synthetic transport timeout")]
+        self.pilot.run_once()
+        self.assertEqual(self.store.task(uncertain)["state"], "uncertain")
+        self.clock.now += 300
+        self.pilot.run_once()
+        self.assertEqual(len(self.sms.sent), 1)
+
+    def test_cancel_schedule_reports_success_and_cancels_waiting_occurrence(self):
+        schedule = self.store.enqueue(
+            "owner", "action", {"name": "reminder.create", "arguments": {}}, "schedule"
+        )
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='verified' WHERE id=?", (schedule,))
+            db.execute(
+                "INSERT INTO schedules(id,account_id,kind,args,local_time,next_at) VALUES(?,?,?,?,?,?)",
+                (schedule, "owner", "reminder", encode({"text": "Cancelled reminder"}), None, self.clock()),
+            )
+        self.pilot.tick_schedules()
+        occurrence = next(
+            row["id"] for row in self.store.status("owner")["tasks"] if row["kind"] == "reminder"
+        )
+        self.assertTrue(self.store.cancel("owner", schedule))
+        self.assertEqual(self.store.task(occurrence)["state"], "cancelled")
+        self.pilot.run_once()
+        self.assertEqual(self.sms.sent, [])
+
+    def test_replayed_receipt_and_revoked_grant_do_not_execute_action(self):
+        self.reasoner.plans = [
+            {
+                "reply": "Read mail",
+                "action": {"name": "gmail.read", "arguments": {"message_id": "test-message"}},
+            }
+        ]
+        self.pilot.capabilities["gmail.read"] = {
+            "mutation": False,
+            "parameters": {
+                "type": "object",
+                "properties": {"message_id": {"type": "string"}},
+                "required": ["message_id"],
+            },
+        }
+        self.store.grant("owner", "gmail.read", {}, self.clock() + 1000)
+        self.assertEqual(self.store.receive("owner", "read", "Read test message"), "accepted")
+        self.assertEqual(self.store.receive("owner", "read", "Read test message"), "duplicate")
+        self.assertEqual(self.store.receive("owner", "read", "Changed message"), "refused")
+        self.pilot.run_once()
+        action = next(row["id"] for row in self.store.status("owner")["tasks"] if row["kind"] == "action")
+        self.store.revoke("owner", "gmail.read")
+        self.pilot.run_once()
+        self.assertEqual(self.store.task(action)["state"], "failed")
+        self.assertEqual(self.store.task(action)["error"], "permission-revision-changed")
+        self.assertEqual(len(self.reasoner.histories), 1)
+
+    def test_revocation_before_local_schedule_write_prevents_creation(self):
+        self.store.grant("owner", "reminder.create", {}, self.clock() + 1000)
+        target = self.store.enqueue(
+            "owner",
+            "action",
+            {
+                "name": "reminder.create",
+                "arguments": {"at": utc(self.clock() + 3600), "text": "Must not be scheduled"},
+            },
+            "revoked-schedule",
+        )
+        account = self.store.account
+
+        def revoke_after_read(account_id):
+            value = account(account_id)
+            self.store.revoke(account_id, "reminder.create")
+            return value
+
+        with patch.object(self.store, "account", side_effect=revoke_after_read):
+            self.pilot.run_once()
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM schedules WHERE id=?", (target,)).fetchone()[0], 0
+            )
+        self.assertEqual(self.store.task(target)["state"], "failed")
+
+    def test_cancel_received_before_dispatch_preempts_waiting_external_action(self):
+        writes = []
+        clock = self.clock
+
+        class Connector:
+            def execute(self, name, args, operation, authorized):
+                if not authorized():
+                    raise ProviderError("permission-revoked")
+                writes.append(operation)
+                return Evidence("synthetic", name, "synthetic-receipt", utc(clock()), {})
+
+        self.pilot.connector = lambda _: Connector()
+        self.pilot.capabilities["gmail.send"] = {
+            "mutation": True,
+            "parameters": {"type": "object", "properties": {"to": {"type": "string"}}, "required": ["to"]},
+        }
+        self.store.grant("owner", "gmail.send", {"to": "test@example.invalid"}, self.clock() + 1000)
+        target = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": {"to": "test@example.invalid"}},
+            "cancel-before-dispatch",
+        )
+        self.assertEqual(self.store.receive("owner", "cancel-request", "CANCEL " + target), "accepted")
+        self.pilot.run_once()
+        self.assertEqual(writes, [])
+        self.assertEqual(self.store.task(target)["state"], "cancelled")
+
+    def test_delayed_today_preference_expires_on_the_received_local_date(self):
+        self.clock.now = datetime.fromisoformat("2026-11-15T23:59:50+00:00").timestamp()
+        self.store.receive("owner", "late-policy", "Don't text or call today")
+        self.clock.now += 20
+        self.pilot.run_once()
+        until = self.store.account("owner")["preferences"]["temporary_restriction"]["until"]
+        self.assertEqual(until, datetime.fromisoformat("2026-11-16T00:00:00+00:00").timestamp())
+
+    def test_received_contact_restriction_preempts_waiting_routine_sms(self):
+        target = self.store.enqueue(
+            "owner", "sms", {"body": "Queued routine contact"}, "routine-before-control"
+        )
+        self.store.receive("owner", "policy-before-dispatch", "Don't text me today")
+        self.pilot.run_once()
+        self.assertEqual(self.sms.sent, [])
+        self.assertEqual(self.store.task(target)["state"], "waiting")
+        self.assertIn("temporary_restriction", self.store.account("owner")["preferences"])
+
+    def test_forget_does_not_remove_a_queued_current_request_from_reasoning(self):
+        self.store.remember("owner", "test-context", "Old test context", "earlier-owner-message")
+        self.store.receive("owner", "forget", "Forget test-context")
+        self.store.receive("owner", "new-question", "Answer this new request")
+        self.pilot.run_once()
+        self.pilot.run_once()
+        self.assertEqual(self.reasoner.histories[0][-1]["content"], "Answer this new request")
+        self.assertEqual(self.reasoner.histories[0][-1]["role"], "user")
+        self.assertEqual(self.store.memories("owner"), [])
+
+    def test_calendar_briefing_preserves_provider_times_and_partial_coverage(self):
+        clock = self.clock
+        start = utc(clock() + 3600)
+
+        class Calendar:
+            def execute(self, name, args, operation, authorized):
+                if not authorized():
+                    raise ProviderError("permission-revoked")
+                return Evidence(
+                    "synthetic",
+                    name,
+                    "primary",
+                    utc(clock()),
+                    {
+                        "events": [{"id": "event", "summary": "Test meeting", "start": {"dateTime": start}}],
+                        "complete": False,
+                        "coverage": "selected-owned-calendar-only",
+                    },
+                )
+
+        self.pilot.connector = lambda _: Calendar()
+        self.pilot.capabilities["calendar.list"] = {
+            "mutation": False,
+            "parameters": {
+                "type": "object",
+                "properties": {"time_min": {"type": "string"}, "time_max": {"type": "string"}},
+                "required": ["time_min", "time_max"],
+            },
+        }
+        self.store.grant("owner", "calendar.list", {}, clock() + 1000)
+        self.store.enqueue("owner", "briefing", {}, "calendar-briefing")
+        self.pilot.run_once()
+        reply = self.store.history("owner")[-1]["content"]
+        self.assertIn(start, reply)
+        self.assertIn("selected-owned-calendar-only", reply)
+        self.assertTrue(any(word in reply.lower() for word in ("partial", "incomplete", "limited")))
+
+    def test_policy_change_before_dispatch_marker_prevents_send(self):
+        target = self.store.enqueue("owner", "sms", {"body": "Routine reply"}, "policy-dispatch-race")
+        marker = self.store.prepare_sms
+
+        def new_policy_before_marker(*args, **kwargs):
+            self.store.set_preferences(
+                "owner",
+                {
+                    "temporary_restriction": {
+                        "until": self.clock() + 3600,
+                        "channels": ["sms"],
+                        "allow_urgent": False,
+                    }
+                },
+            )
+            return marker(*args, **kwargs)
+
+        with patch.object(self.store, "prepare_sms", side_effect=new_policy_before_marker):
+            self.pilot.run_once()
+        self.assertEqual(self.sms.sent, [])
+        self.assertNotEqual(self.store.task(target)["state"], "submitted")
+
+
+if __name__ == "__main__":
+    unittest.main()

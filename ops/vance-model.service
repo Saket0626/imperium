@@ -1,0 +1,18 @@
+[Unit]
+Description=Vance local reasoning runtime (provision Linux runtime separately)
+After=local-fs.target
+
+[Service]
+Type=simple
+User=vance
+WorkingDirectory=/opt/vance
+ExecStart=/opt/vance/runtime/llama-server -m /var/lib/vance/models/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf --host 127.0.0.1 --port 8089 -c 8192 -t 6 -ngl 0 --parallel 1 --alias vance-local
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

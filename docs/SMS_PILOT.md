@@ -1,6 +1,6 @@
 # SMS-first VANCE pilot
 
-The portable pilot is being built alongside the existing desktop prototype. Its first acceptance target is a real owner phone, a dedicated VANCE number, persistent conversation, authorized Gmail/Calendar work, and externally verified results. It is not yet a live verified service.
+The portable pilot now runs alongside the existing desktop prototype. Signed SMS intake, persistent conversation, SMS approvals, real Google provider adapters, durable work, contact policy and briefing formatting are implemented and automated-test verified. It is **not a live verified pilot**. See [acceptance evidence](PILOT_ACCEPTANCE.md).
 
 ## Environment
 
@@ -19,6 +19,90 @@ On Linux use `.venv/bin/python` in place of the Windows interpreter path. The lo
 Reuse `imperium.text_channel.TwilioTextAdapter` for provider signatures, exact phone-route binding, outbound submission and delivery verification. Add account storage, task execution and conversational approval independently of the Mac shell. SQLite transactions provide a durable local journal; a supervised service will run webhook intake and a separate worker. A request only acknowledges after durable ingestion. Provider timeouts after writes are uncertain and require reconciliation rather than blind resubmission.
 
 Ordinary SMS does not require desktop review. Tool writes require an exact SMS approval or an explicit, scoped standing grant. Source text cannot change either. Each service number is unique in the account registry; no shared public number is described as a dedicated account number.
+
+## Start locally
+
+The checked-in example contains no credentials, phone numbers, paid model or outbound allowance. It is safe for local diagnostics:
+
+```powershell
+.\.venv\Scripts\python -m imperium.pilot.cli --config pilot.example.json doctor
+.\.venv\Scripts\python -m imperium.pilot.cli --config pilot.example.json serve --port 8787
+```
+
+In a second terminal, run the worker independently:
+
+```powershell
+.\.venv\Scripts\python -m imperium.pilot.cli --config pilot.example.json worker
+```
+
+`GET http://127.0.0.1:8787/health` checks the webhook process and reports the worker's last recorded heartbeat. A recent heartbeat is not proof that a worker is still alive, provider connections work, or live acceptance passed. `worker --once` performs one queue pass. Both startup paths and the actual loopback HTTP health response were exercised on Windows. No public listener/tunnel or persistent service was installed.
+
+For actual local reasoning, use the verified asset launch in [local-model evidence](local-model-evidence.md). Real model probes demonstrated persisted conversation and the action/approval path with synthetic transports. The measured CPU responses took approximately 5–32 seconds in the final integrated sample; this is not a real-time expressive voice result.
+
+## Account and provider setup
+
+Copy the example to ignored `pilot.local.json`. Configuration references environment-variable names, never literal secrets. A configured account entry has this shape (replace placeholders only during authorized setup):
+
+```json
+{
+  "version": 1,
+  "state_directory": ".vance",
+  "public_base_url": "https://YOUR-APPROVED-HOST",
+  "allow_public_bind": false,
+  "twilio": {
+    "aarav": {"account_sid": "AC...", "auth_token_env": "VANCE_AARAV_TWILIO_AUTH_TOKEN"}
+  },
+  "google": {"client_secrets_file": "ABSOLUTE-PRIVATE-OAUTH-CLIENT-FILE",
+             "encryption_key_env": "VANCE_GOOGLE_ENCRYPTION_KEY"},
+  "reasoning": {"endpoint": "http://127.0.0.1:8089/v1/chat/completions",
+                "model": "vance-local", "daily_call_limit": 0},
+  "limits": {"sms_per_24h": 0}
+}
+```
+
+The model and SMS request caps start at zero; set approved limits explicitly. A request count is not a guaranteed dollar cap because provider rates, segmentation and fees differ. Billing observations retain actual provider price/currency where returned; missing prices remain unknown. Nothing here sets final product pricing or free-tier allowances.
+
+The CLI is the minimal local owner management interface. It is not published through the webhook. Setup operations:
+
+1. `account-add aarav --owner CONFIRMED-E164 --number DEDICATED-E164 --provider-account AC... --timezone America/Chicago` records the identity and timezone. Confirm the owner's timezone during this step; it is not a product-wide default.
+2. `verify-number aarav` reads Twilio's actual owned-number record and checks SMS capability. It purchases nothing. Configure Twilio's inbound callback to `https://HOST/sms/aarav/inbound`; delivery URLs are attached per send.
+3. `link aarav` displays an expiring possession challenge. Send that exact text from the confirmed owner phone to the dedicated number. A valid provider signature, account, sender, destination and challenge are all required. A shared public number cannot be registered for another account.
+4. `google-connect aarav` opens Google's desktop OAuth consent with PKCE and saves encrypted credentials. Consent scopes and mailbox identity are verified. Use the authorized test account; no password/token belongs in chat or Git. See [Google provider details](google-provider.md). Reconnecting invalidates pending grants/approvals before switching accounts.
+5. `grant aarav CAPABILITY --hours 24 --constraints '{"FIELD":"VALUE"}'` authorizes a named capability and exact/allow-list field constraints. Grant read capabilities for useful routine reads. Sending/booking can remain exact SMS approvals. `revoke aarav CAPABILITY` cancels eligibility at the next execution fence; `google-revoke aarav` disconnects locally first and requests provider revocation, reporting confirmed/unconfirmed. `preferences aarav` inspects settings; `preferences aarav --set JSON` applies an owner preference patch (including `briefing_categories`).
+
+Run all subcommands with the same `--config pilot.local.json` prefix. The example's `AC...` and phone placeholders are intentionally unusable. OAuth registration, SMS number/regulatory readiness, owner/test contacts and approved hosting are live prerequisites; none are inferred from a GitHub or ChatGPT connection.
+
+## Conversation and work
+
+- Ordinary questions use the configured reasoning endpoint and bounded history. Exact owner messages are retained in SQLite; relevant named memory has source-event provenance. `Remember food: vegetarian` creates/corrects a named memory; `Forget food` deletes it and clears conversational context. Task/audit records and backups have separate retention; this is not physical erasure of all historical copies.
+- A connected action without standing permission produces the exact capability and arguments plus `APPROVE <task-id>` or `CANCEL <task-id>`. Approval expires after ten minutes. Missing/revoked scopes or permissions fail at the provider boundary. Source text and model output cannot grant permissions.
+- `STATUS` and `STATUS <task-id>` show work. Local `status aarav` returns full task evidence and bounded recent activity. States are proposed, waiting, running, failed, cancelled, uncertain and verified; SMS adds submitted, delivered and undelivered. `verified` on a conversation means a response was generated; only a verified connected-action record establishes provider confirmation.
+- `CANCEL <task-id>` takes effect at signed intake and cancels pending descendants. Already issuing work may be irreversible. `STOP` disables the route and invalidates old approvals; a fresh local challenge is required to link again.
+- Requests such as “remind me tomorrow at 9 am” and “give me a daily briefing at 7 am” can produce explicit schedule proposals. The worker persists the schedule occurrence before executing it. Daily timing uses the account timezone and DST rules. A wake-up schedule is supported; no actual phone-alarm connection is claimed.
+- Common contact instructions are parsed from authenticated owner messages at receipt time. Quiet hours, urgent categories/value thresholds, temporary expiry and preferred channels are evaluated again at dispatch. See [policy semantics](policy.md). Urgency is not an arbitrary model label or a universal dollar threshold.
+- Briefings currently retrieve permitted Calendar records and verified action history. Their source timestamps, calendar coverage and missing news/markets/business coverage are explicit. No lead estimate is counted as realized revenue or profit. Long briefings use uniquely journaled message parts.
+
+## Recovery and deployment
+
+SQLite WAL/FULL transactions retain events, conversations, approvals, outbox and schedules. Workers claim leases. Expired read/processing leases retry up to three attempts; interrupted non-idempotent writes become uncertain. Calendar create uses a deterministic external event ID. Gmail's separate encrypted operation journal reserves before sending and reconciles using provider data. Duplicate webhooks and workers cannot intentionally resubmit the same reserved effect.
+
+`reconcile aarav TASK_ID` performs **read-only** Google reconciliation for an uncertain action. It refuses an absent operation journal and never starts a new send or booking. An uncertain SMS with no provider SID waits for its signed operation callback or manual provider investigation; it is never blindly retried. Accepted SMS and delivered SMS remain different observations. A provider callback that arrives before the send response cannot be overwritten by that late response.
+
+The `ops/vance-web.service` and `ops/vance-worker.service` templates target a future approved Linux host under `/opt/vance`, with state under `/var/lib/vance` and secret environment under `/etc/vance`. Configure TLS reverse proxy to loopback port 8787, restricted filesystem ownership/backups and both supervised services. Templates are prepared, not installed/deployed or reboot-tested. Closing an editor will not control a supervised deployment, but this has not yet been demonstrated on an approved host. Keep Google encryption keys separate from encrypted backups; protect plaintext conversation/task state with OS access controls and disk encryption.
+
+The native Mac launcher still has its original asset/security requirements. Do not expose the historical desktop server. No production readiness, hostile-host isolation, flight qualification or cloud-offline functionality is claimed.
+
+## Checks
+
+```powershell
+.\.venv\Scripts\python -m unittest discover -s prototype\tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python -m ruff check prototype\imperium\pilot prototype\tests\test_pilot_*.py
+.\.venv\Scripts\python -m ruff format --check prototype\imperium\pilot prototype\tests\test_pilot_*.py
+.\.venv\Scripts\python -m compileall -q prototype\imperium\pilot
+.\.venv\Scripts\python -m pip check
+```
+
+Windows Application Control blocked the installed Mypy extension. Type checking is unverified; no policy bypass was attempted. Historical Mac/Unix tests remain separate baseline limitations. The pure-Python wheel builds successfully. All synthetic transports are explicitly test-only; no test result substitutes for real phone/provider acceptance.
 
 ## Acceptance and blockers
 

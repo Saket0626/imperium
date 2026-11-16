@@ -1,0 +1,479 @@
+"""Channel-independent conversation, durable tools, schedules and outbox worker."""
+
+from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
+import json
+import re
+import time
+
+from .contracts import Evidence, ProviderError
+from .store import encode, identity, utc
+from .policy import next_occurrence, parse_contact_request, render_briefing
+
+
+LOCAL_CAPABILITIES = {
+    "reminder.create": {
+        "description": "Create one owner reminder at an explicit ISO8601 instant with offset.",
+        "mutation": True,
+        "parameters": {
+            "type": "object",
+            "properties": {"at": {"type": "string"}, "text": {"type": "string"}},
+            "required": ["at", "text"],
+        },
+    },
+    "briefing.schedule": {
+        "description": "Schedule a daily owner briefing at local HH:MM; no real alarm integration.",
+        "mutation": True,
+        "parameters": {
+            "type": "object",
+            "properties": {"local_time": {"type": "string"}},
+            "required": ["local_time"],
+        },
+    },
+}
+
+
+def validate_arguments(schema, args):
+    """Small closed subset of JSON Schema used by the capability registry."""
+    if not isinstance(args, dict) or set(args) - set(schema.get("properties", {})):
+        raise ProviderError("invalid-action-arguments")
+    if not set(schema.get("required", [])) <= set(args):
+        raise ProviderError("missing-action-arguments")
+    types = {
+        "string": str,
+        "object": dict,
+        "array": list,
+        "integer": int,
+        "number": (int, float),
+        "boolean": bool,
+    }
+    for key, value in args.items():
+        expected = schema["properties"][key]
+        if expected.get("type") in types and not isinstance(value, types[expected["type"]]):
+            raise ProviderError("invalid-action-arguments")
+        if "enum" in expected and value not in expected["enum"]:
+            raise ProviderError("invalid-action-arguments")
+
+
+class Pilot:
+    def __init__(
+        self, store, *, reasoner, sms_adapter, connector=None, capabilities=None, daily_model_calls=0
+    ):
+        self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
+        self.connector = connector
+        self.capabilities = dict(capabilities or {}) | LOCAL_CAPABILITIES
+        self.daily_model_calls = daily_model_calls
+
+    @contextmanager
+    def connected(self, account_id):
+        if self.connector is None:
+            raise ProviderError("connection-not-configured")
+        connector = self.connector(account_id)
+        try:
+            yield connector
+        finally:
+            if callable(getattr(connector, "close", None)):
+                connector.close()
+
+    def ingest(self, account_id, request):
+        event = self.sms_adapter(account_id).verify_inbound(request)
+        if event is None:
+            return "refused"
+        return self.store.receive(account_id, event["receipt"], event["body"])
+
+    def delivery(self, account_id, request):
+        event = self.sms_adapter(account_id).verify_delivery(request)
+        if event is None:
+            return "refused"
+        if event["status"] == "ignored":
+            return "ignored"
+        outcome = self.store.delivery(account_id, event["operation"], event["receipt"], event["status"])
+        if outcome == "reconciled":
+            self.store.enqueue(
+                account_id,
+                "sms_audit",
+                {"receipt": event["receipt"]},
+                event["operation"],
+                parent=event["operation"],
+            )
+        return outcome
+
+    def _reply(self, task, text):
+        self.store.finish(task, "verified", result={"reply": text}, reply=text)
+
+    def _conversation(self, task):
+        account_id, text = task["account_id"], task["args"]["text"].strip()
+        account = self.store.account(account_id)
+        match = re.fullmatch(r"(?i)(approve|cancel|status)\s+([a-f0-9]{32})", text)
+        if match:
+            command, target = match[1].lower(), match[2]
+            if command == "approve":
+                changed = self.store.approve(account_id, target)
+                return self._reply(
+                    task,
+                    "Approved. I'll check current permissions and run it."
+                    if changed
+                    else "That approval is unavailable or expired.",
+                )
+            if command == "cancel":
+                changed = task["args"].get("cancel_result")
+                if changed is None:
+                    changed = self.store.cancel(account_id, target)
+                return self._reply(
+                    task,
+                    "Cancelled pending work."
+                    if changed
+                    else "It is no longer cancellable; an in-flight action may already have reached the provider.",
+                )
+            try:
+                target_task = self.store.task(target)
+                if target_task["account_id"] != account_id:
+                    raise ValueError()
+                return self._reply(
+                    task, f"Task {target}: {target_task['state']}. {target_task['error'] or ''}"
+                )
+            except ValueError:
+                return self._reply(task, "Task not found for your account.")
+        if text.upper() in {"HELP", "STATUS"}:
+            recent = self.store.status(account_id, 5)["tasks"]
+            summary = "; ".join(
+                f"{r['id']}: {r['kind']} {r['state']}" for r in recent if r["id"] != task["id"]
+            )
+            return self._reply(
+                task,
+                "I'm Vance. Ask a question or request a task. Writes are proposed for APPROVE <id>; "
+                "CANCEL <id> cancels pending work. STOP pauses contact. Remember name: fact; Forget name removes memory. "
+                + summary,
+            )
+        remember = re.fullmatch(r"(?is)remember\s+([^:]{1,80}):\s*(.{1,2000})", text)
+        if remember:
+            self.store.remember(
+                account_id, remember[1].strip(), remember[2].strip(), task["args"]["event_id"]
+            )
+            return self._reply(
+                task,
+                "Remembered. You can correct it with Remember using the same name, or remove it with Forget name.",
+            )
+        if text.lower().startswith("forget "):
+            self.store.forget(account_id, text[7:].strip())
+            return self._reply(
+                task,
+                "Removed that memory and cleared the conversation context. Retained audit records and backups follow their retention policy.",
+            )
+        update = task["args"].get("preference_update")
+        if update is None:
+            update = parse_contact_request(text, task["created"], account["timezone"])
+        if update is not None:
+            if "preference_update" not in task["args"]:
+                self.store.set_preferences(account_id, update, source=task["args"]["event_id"])
+            # Record confirmation locally even when the new preference suppresses this reply.
+            return self._reply(task, "Contact preferences updated: " + encode(update))
+        if not self.store.reserve_reasoning(account_id, task["id"], self.daily_model_calls):
+            raise ProviderError("reasoning-usage-limit")
+        started = time.monotonic()
+        history = self.store.history(account_id, event_id=task["args"]["event_id"])
+        if not history or history[-1]["role"] != "user" or history[-1]["content"] != text:
+            history.append({"role": "user", "content": text, "created": task["created"]})
+        plan, usage = self.reasoner.respond(
+            history=history,
+            memories=self.store.memories(account_id),
+            capabilities=self.capabilities,
+            now=utc(self.store.clock()),
+            timezone=account["timezone"],
+        )
+        self.store.record_usage(
+            task,
+            "reasoning-tokens",
+            units=usage.get("total_tokens"),
+            unit="token",
+            latency_ms=(time.monotonic() - started) * 1000,
+            outcome="completed",
+        )
+        if not self.store.current(task):
+            return
+        action = plan.get("action")
+        if action is None:
+            return self._reply(task, plan["reply"])
+        name, args = action["name"], action["arguments"]
+        if name not in self.capabilities:
+            raise ProviderError("unknown-capability")
+        validate_arguments(self.capabilities[name]["parameters"], args)
+        allowed = self.store.permitted(account_id, name, args)
+        proposal = name + " " + encode(args)
+        if len(proposal) > 1000:
+            return self._reply(
+                task,
+                "The proposed action is too long to review in one SMS. Please shorten it or use the local activity view.",
+            )
+        self.store.propose(task, name, args, allowed)
+
+    def _action_authorized(self, task):
+        args = task["args"]
+        return self.store.current(task) and (
+            (task["approved_until"] is not None and task["approved_until"] > self.store.clock())
+            or self.store.permitted(task["account_id"], args["name"], args["arguments"])
+        )
+
+    def _action(self, task):
+        name, args = task["args"]["name"], task["args"]["arguments"]
+        if not self._action_authorized(task):
+            raise ProviderError("permission-missing-or-revoked")
+        validate_arguments(self.capabilities[name]["parameters"], args)
+        if name in LOCAL_CAPABILITIES:
+            return self._local_action(task, name, args)
+        if self.connector is None:
+            raise ProviderError("connection-not-configured")
+        # The connector reconciles calendar creates by deterministic ID. Other writes never replay.
+        if self.capabilities[name]["mutation"] and name != "calendar.create":
+            if not self.store.mark_issuing(task):
+                raise ProviderError("permission-expired")
+        started = time.monotonic()
+        with self.connected(task["account_id"]) as connector:
+            evidence = connector.execute(name, args, task["id"], lambda: self._action_authorized(task))
+        if not isinstance(evidence, Evidence) or not evidence.verified:
+            raise ProviderError("provider-result-unverified", uncertain=self.capabilities[name]["mutation"])
+        self.store.record_usage(
+            task,
+            evidence.provider,
+            units=1,
+            latency_ms=(time.monotonic() - started) * 1000,
+            outcome="verified",
+        )
+        reply = f"Verified {name} with {evidence.provider} at {evidence.retrieved_at}."
+        if evidence.external_id:
+            reply += " Reference: " + evidence.external_id + "."
+        details = encode(evidence.data)
+        if len(details) > 1000:
+            details = details[:960] + "… (partial; full evidence in activity)"
+        self.store.finish(task, "verified", result=evidence.as_dict(), reply=reply + "\n" + details)
+
+    def _local_action(self, task, name, args):
+        account = self.store.account(task["account_id"])
+        now = self.store.clock()
+        if name == "reminder.create":
+            at = datetime.fromisoformat(args["at"].replace("Z", "+00:00"))
+            if (
+                at.tzinfo is None
+                or not now < at.timestamp() < now + 366 * 86400
+                or not 1 <= len(args["text"]) <= 1200
+            ):
+                raise ProviderError("invalid-reminder")
+            next_at, local_time, kind, payload = at.timestamp(), None, "reminder", {"text": args["text"]}
+        else:
+            next_at = next_occurrence(args["local_time"], account["timezone"], now)
+            local_time, kind, payload = args["local_time"], "briefing", {}
+        with self.store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self._action_authorized(task):
+                raise ProviderError("permission-missing-or-revoked")
+            db.execute(
+                "INSERT OR IGNORE INTO schedules(id,account_id,kind,args,local_time,next_at) VALUES(?,?,?,?,?,?)",
+                (task["id"], task["account_id"], kind, encode(payload), local_time, next_at),
+            )
+        self.store.finish(
+            task,
+            "verified",
+            result={"schedule_id": task["id"], "next_at": utc(next_at)},
+            reply=f"Scheduled {kind} for {utc(next_at)} ({account['timezone']}). Schedule {task['id']}.",
+        )
+
+    def tick_schedules(self):
+        now = self.store.clock()
+        with self.store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute(
+                "SELECT s.*,a.timezone FROM schedules s JOIN accounts a ON a.id=s.account_id "
+                "WHERE s.enabled=1 AND s.next_at<=? AND a.enabled=1",
+                (now,),
+            ).fetchall()
+            for row in rows:
+                self.store._enqueue(
+                    db,
+                    row["account_id"],
+                    row["kind"],
+                    json.loads(row["args"]),
+                    identity(row["id"], row["next_at"]),
+                    parent=row["id"],
+                )
+                if row["local_time"]:
+                    next_at = next_occurrence(row["local_time"], row["timezone"], now)
+                    db.execute("UPDATE schedules SET next_at=? WHERE id=?", (next_at, row["id"]))
+                else:
+                    db.execute("UPDATE schedules SET enabled=0 WHERE id=?", (row["id"],))
+
+    def _briefing(self, task):
+        now = self.store.clock()
+        sources = []
+        if self.connector:
+            start = datetime.fromtimestamp(now, timezone.utc)
+            args = {"time_min": start.isoformat(), "time_max": (start + timedelta(days=1)).isoformat()}
+            if "calendar.list" in self.capabilities and self.store.permitted(
+                task["account_id"], "calendar.list", args
+            ):
+                try:
+                    with self.connected(task["account_id"]) as connector:
+                        evidence = connector.execute(
+                            "calendar.list",
+                            args,
+                            task["id"],
+                            lambda: (
+                                self.store.current(task)
+                                and self.store.permitted(task["account_id"], "calendar.list", args)
+                            ),
+                        )
+                    sources.append(
+                        {
+                            "category": "meetings",
+                            "retrieved_at": evidence.retrieved_at,
+                            "records": [
+                                {
+                                    **event,
+                                    "start": event.get("start", {}).get("dateTime")
+                                    or event.get("start", {}).get("date", "unspecified"),
+                                }
+                                for event in evidence.data.get("events", [])
+                            ],
+                            "coverage": evidence.data.get("coverage", "selected calendar")
+                            + ("; incomplete page" if not evidence.data.get("complete", False) else ""),
+                            "status": "ok",
+                        }
+                    )
+                except ProviderError:
+                    pass
+        with self.store.db() as db:
+            activity = [
+                {
+                    "status": "verified-complete",
+                    "operation": json.loads(r["args"])["name"],
+                    "completed_at": r["completed_at"],
+                }
+                for r in db.execute(
+                    "SELECT t.args,a.created completed_at FROM tasks t JOIN activity a ON t.id=a.task_id "
+                    "WHERE t.account_id=? AND t.kind='action' AND t.state='verified' AND a.event='verified' AND a.created>?",
+                    (task["account_id"], now - 86400),
+                )
+            ]
+        preferences = self.store.account(task["account_id"])["preferences"]
+        reply = render_briefing(sources, activity, now, categories=preferences.get("briefing_categories"))
+        self.store.finish(
+            task, "verified", result={"sources": sources, "generated_at": utc(now)}, reply=reply
+        )
+
+    def _sms(self, task):
+        account = self.store.account(task["account_id"])
+        decision = self.store.prepare_sms(task)
+        if not decision["allowed"]:
+            if decision["reason"] == "contact-revoked":
+                raise ProviderError("contact-revoked")
+            return self.store.finish(
+                task,
+                "waiting",
+                error=decision["reason"],
+                retry_at=decision["next_at"] or self.store.clock() + 300,
+            )
+        started = time.monotonic()
+        self.store.record_usage(task, "twilio-attempt", units=1, unit="attempt", outcome="requested")
+        try:
+            receipt = self.sms_adapter(task["account_id"]).submit(
+                account=account["provider_account"],
+                sender=account["number"],
+                recipient=account["owner"],
+                body=task["args"]["body"],
+                operation=task["id"],
+            )
+        except ProviderError:
+            raise
+        except Exception:
+            raise ProviderError("sms-submission-uncertain", uncertain=True) from None
+        if receipt is None:
+            raise ProviderError("sms-submission-uncertain", uncertain=True)
+        self.store.record_usage(
+            task, "twilio", units=1, unit="message", latency_ms=(time.monotonic() - started) * 1000
+        )
+        self.store.finish(task, "submitted", result={"external_id": receipt, "delivery": "unknown"})
+
+    def _sms_audit(self, task):
+        adapter = self.sms_adapter(task["account_id"])
+        message = adapter._fetch(task["args"]["receipt"])
+        if not adapter._message_matches(message) or getattr(message, "sid", None) != task["args"]["receipt"]:
+            raise ProviderError("sms-receipt-mismatch")
+        cost = getattr(message, "price", None)
+        currency = getattr(message, "price_unit", None)
+        self.store.record_usage(
+            task,
+            "twilio-billing",
+            unit="provider-charge",
+            cost=str(cost) if cost is not None else None,
+            currency=currency,
+            outcome="retrieved",
+        )
+        self.store.finish(
+            task,
+            "verified",
+            result={
+                "external_id": message.sid,
+                "retrieved_at": utc(self.store.clock()),
+                "price": str(cost) if cost is not None else None,
+                "currency": currency,
+                "segments": getattr(message, "num_segments", None),
+                "cost_status": "known" if cost is not None else "pending",
+            },
+        )
+
+    def run_once(self):
+        self.store.heartbeat()
+        self.tick_schedules()
+        task = self.store.claim()
+        if task is None:
+            return False
+        try:
+            if not self.store.current(task):
+                raise ProviderError("permission-revision-changed")
+            if task["kind"] == "conversation":
+                self._conversation(task)
+            elif task["kind"] == "action":
+                self._action(task)
+            elif task["kind"] == "sms":
+                self._sms(task)
+            elif task["kind"] == "sms_audit":
+                self._sms_audit(task)
+            elif task["kind"] == "reminder":
+                self._reply(task, "Reminder: " + task["args"]["text"])
+            elif task["kind"] == "briefing":
+                self._briefing(task)
+            else:
+                raise ProviderError("unsupported-task-kind")
+        except ProviderError as exc:
+            retry = exc.retryable and not exc.uncertain and task["attempts"] < 3
+            state = "uncertain" if exc.uncertain else ("waiting" if retry else "failed")
+            message = (
+                None
+                if retry or task["kind"] in ("sms", "sms_audit")
+                else (
+                    "I couldn't verify completion. "
+                    if exc.uncertain
+                    else "I couldn't complete that request. "
+                )
+                + exc.code
+                + f". Task {task['id']}."
+            )
+            self.store.finish(
+                task,
+                state,
+                error=exc.code,
+                retry_at=self.store.clock() + 2 ** task["attempts"] if retry else None,
+                reply=message,
+            )
+        except Exception:
+            # Unknown write failures remain uncertain. No raw exception (may include provider data) in logs.
+            current = self.store.task(task["id"])
+            uncertain = current["stage"] == "issuing"
+            self.store.finish(
+                task,
+                "uncertain" if uncertain else "failed",
+                error="internal-error",
+                reply=None
+                if task["kind"] in ("sms", "sms_audit")
+                else f"I couldn't verify that request. Task {task['id']} needs review.",
+            )
+        return True

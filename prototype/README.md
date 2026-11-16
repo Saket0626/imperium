@@ -1,5 +1,7 @@
 # VANCE local companion
 
+**Current direction (2026-11-15):** The active pilot is SMS first. Use the portable service in `imperium/pilot` and the [SMS pilot guide](../docs/SMS_PILOT.md). It replaces desktop-per-message approval with signed owner SMS and scoped task approvals. The remaining document records desktop and historical workflows, not proof of live pilot acceptance.
+
 VANCE is the working product name for the existing Imperium implementation. The master checklist tracks the product direction across personal, school, and business workflows.
 
 ## Local regression checks

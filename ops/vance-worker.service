@@ -1,0 +1,22 @@
+[Unit]
+Description=Vance durable task worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vance
+WorkingDirectory=/opt/vance
+EnvironmentFile=/etc/vance/secrets.env
+ExecStart=/opt/vance/.venv/bin/python -m imperium.pilot.cli --config /etc/vance/pilot.json worker
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/vance
+
+[Install]
+WantedBy=multi-user.target

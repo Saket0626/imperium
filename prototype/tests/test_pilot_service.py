@@ -1,0 +1,322 @@
+"""Portable end-to-end service checks. Provider/model fakes are explicitly synthetic."""
+
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from urllib.parse import urlencode
+
+from twilio.request_validator import RequestValidator
+
+from imperium.text_channel import TwilioTextAdapter
+from imperium.pilot.contracts import Evidence, ProviderError
+from imperium.pilot.engine import Pilot
+from imperium.pilot.service import Application
+from imperium.pilot.store import Store, utc
+
+
+SID = "AC" + "a" * 32
+OWNER, NUMBER = "+13125550101", "+13125550102"
+BASE = "https://test.invalid"
+CAPABILITIES = {
+    "calendar.create": {
+        "mutation": True,
+        "parameters": {"properties": {"summary": {"type": "string"}}, "required": ["summary"]},
+    },
+    "gmail.send": {
+        "mutation": True,
+        "parameters": {
+            "properties": {"to": {"type": "string"}, "body": {"type": "string"}},
+            "required": ["to", "body"],
+        },
+    },
+}
+
+
+class Model:
+    def __init__(self):
+        self.contexts = []
+        self.plan = {"reply": "I'm Vance. How can I help?", "action": None}
+        self.errors = 0
+
+    def respond(self, **kwargs):
+        self.contexts.append(kwargs)
+        if self.errors:
+            self.errors -= 1
+            raise ProviderError("temporary-model-failure", retryable=True)
+        return self.plan, {"total_tokens": 10}
+
+
+class Connector:
+    def __init__(self, clock):
+        self.calls, self.clock, self.error = [], clock, None
+
+    def execute(self, name, args, operation_id, authorized):
+        if not authorized():
+            raise ProviderError("revoked")
+        self.calls.append((name, args, operation_id))
+        if self.error:
+            raise self.error
+        return Evidence(
+            "synthetic-google", name, "external-test-id", utc(self.clock()), {"summary": "test meeting"}
+        )
+
+
+class PilotServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.now = 1794844800.0
+        self.clock = lambda: self.now
+        self.path = Path(self.temp.name) / "pilot.sqlite3"
+        self.store = Store(self.path, clock=self.clock)
+        self.store.register("owner", OWNER, NUMBER, SID, "America/Chicago")
+        self.store.set_provisioned("owner", verified=True)
+        self.validator = RequestValidator("synthetic-secret")
+        self.sends = []
+
+        def create(**kwargs):
+            self.sends.append(kwargs)
+            return SimpleNamespace(
+                sid="SM" + f"{len(self.sends):032x}",
+                account_sid=SID,
+                from_=NUMBER,
+                to=OWNER,
+                direction="outbound-api",
+            )
+
+        self.adapter = TwilioTextAdapter(
+            account=SID,
+            user_number=OWNER,
+            service_number=NUMBER,
+            inbound_url=BASE + "/sms/owner/inbound",
+            delivery_url=BASE + "/sms/owner/delivery",
+            validate=self.validator.validate,
+            create=create,
+            fetch=lambda _: None,
+        )
+        self.model, self.connector = Model(), Connector(self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.app = Application(self.pilot)
+        code = self.store.begin_link("owner")
+        self.assertEqual(self.post(code, 1), "200 OK")
+        self.drain()
+        self.sends.clear()
+
+    def make_pilot(self, store):
+        return Pilot(
+            store,
+            reasoner=self.model,
+            sms_adapter=lambda _: self.adapter,
+            connector=lambda _: self.connector,
+            capabilities=CAPABILITIES,
+            daily_model_calls=50,
+        )
+
+    def post(self, text, event, *, sender=OWNER, signature=True, path="/sms/owner/inbound", extra=None):
+        fields = {
+            "AccountSid": SID,
+            "From": sender,
+            "To": NUMBER,
+            "MessageSid": "SM" + f"{event:032x}",
+            "Body": text,
+            "NumMedia": "0",
+        } | (extra or {})
+        raw = urlencode(fields).encode()
+        url = BASE + path
+        split = path.split("?", 1)
+        environ = {
+            "PATH_INFO": split[0],
+            "QUERY_STRING": split[1] if len(split) == 2 else "",
+            "REQUEST_METHOD": "POST",
+            "CONTENT_TYPE": "application/x-www-form-urlencoded",
+            "CONTENT_LENGTH": str(len(raw)),
+            "wsgi.input": BytesIO(raw),
+            "HTTP_X_TWILIO_SIGNATURE": self.validator.compute_signature(url, fields) if signature else "bad",
+        }
+        status = []
+        list(self.app(environ, lambda code, headers: status.append(code)))
+        return status[0]
+
+    def drain(self, maximum=20):
+        for _ in range(maximum):
+            if not self.pilot.run_once():
+                return
+        self.fail("worker failed to quiesce")
+
+    def action(self):
+        return next(t for t in self.store.status("owner")["tasks"] if t["kind"] == "action")
+
+    def test_phone_number_is_unique_and_link_is_required(self):
+        with self.assertRaises(Exception):
+            self.store.register("other", "+13125550103", NUMBER, SID, "America/Chicago")
+        self.store.register("other", "+13125550103", "+13125550104", SID, "America/Chicago")
+        self.assertEqual(self.store.receive("other", "test", "hello"), "disabled")
+
+    def test_signed_sms_replay_and_followup_context_survive_restart(self):
+        self.assertEqual(self.post("Hello", 2), "200 OK")
+        self.drain()
+        self.assertEqual(len(self.sends), 1)
+        self.assertEqual(self.post("Hello", 2), "200 OK")
+        self.drain()
+        self.assertEqual(len(self.sends), 1)
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.app = Application(self.pilot)
+        self.post("What did I just ask?", 3)
+        self.drain()
+        history = self.model.contexts[-1]["history"]
+        self.assertIn("Hello", [r["content"] for r in history])
+        self.assertIn("I'm Vance. How can I help?", [r["content"] for r in history])
+
+    def test_invalid_signature_sender_and_changed_replay_are_refused(self):
+        self.assertEqual(self.post("secret", 2, signature=False), "403 Forbidden")
+        self.assertEqual(self.post("secret", 2, sender="+13125550999"), "403 Forbidden")
+        self.assertEqual(self.post("valid", 2), "200 OK")
+        self.assertEqual(self.post("changed", 2), "403 Forbidden")
+        self.drain()
+        self.assertEqual(len(self.model.contexts), 1)
+
+    def test_exact_sms_approval_then_provider_evidence(self):
+        self.model.plan = {
+            "reply": "Arrange a test",
+            "action": {"name": "calendar.create", "arguments": {"summary": "test"}},
+        }
+        self.post("Schedule a test meeting", 2)
+        self.drain()
+        action = self.action()
+        self.assertEqual(action["state"], "proposed")
+        self.assertFalse(self.connector.calls)
+        self.post("APPROVE " + action["id"], 3)
+        self.drain()
+        self.assertEqual(len(self.connector.calls), 1)
+        self.assertEqual(self.store.task(action["id"])["state"], "verified")
+        self.assertTrue(any("Verified calendar.create" in m["body"] for m in self.sends))
+        self.post("APPROVE " + action["id"], 4)
+        self.drain()
+        self.assertEqual(len(self.connector.calls), 1)
+
+    def test_revocation_blocks_pending_standing_permission(self):
+        self.store.grant("owner", "calendar.create", {"summary": "test"}, self.now + 3600)
+        action = self.store.enqueue(
+            "owner", "action", {"name": "calendar.create", "arguments": {"summary": "test"}}, "once"
+        )
+        self.store.revoke("owner", "calendar.create")
+        self.drain()
+        self.assertFalse(self.connector.calls)
+        self.assertEqual(self.store.task(action)["state"], "failed")
+
+    def test_restart_after_claim_recovers_read_but_not_issuing_write(self):
+        job = self.store.enqueue("owner", "conversation", {"text": "hello", "event_id": "manual"}, "read")
+        claimed = self.store.claim()
+        self.assertEqual(job, claimed["id"])
+        self.now += 121
+        self.pilot = self.make_pilot(Store(self.path, clock=self.clock))
+        self.drain()
+        self.assertEqual(self.store.task(job)["state"], "verified")
+        outbound = self.store.enqueue("owner", "sms", {"body": "uncertain test"}, "write")
+        claimed = self.store.claim()
+        self.store.mark_issuing(claimed)
+        self.now += 121
+        self.drain()
+        self.assertEqual(self.store.task(outbound)["state"], "uncertain")
+        self.assertFalse(any(m["body"] == "uncertain test" for m in self.sends))
+
+    def test_uncertain_email_not_retried_and_no_success_reply(self):
+        self.store.grant("owner", "gmail.send", {"to": "test@example.invalid"}, self.now + 3600)
+        self.connector.error = ProviderError("transport-timeout", uncertain=True)
+        job = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": {"to": "test@example.invalid", "body": "test"}},
+            "write",
+        )
+        self.drain()
+        self.now += 120
+        self.drain()
+        self.assertEqual(len(self.connector.calls), 1)
+        self.assertEqual(self.store.task(job)["state"], "uncertain")
+        self.assertFalse(any("Verified gmail.send" in m["body"] for m in self.sends))
+
+    def test_transient_model_failure_retries_without_duplicate_send(self):
+        self.model.errors = 1
+        self.post("hello", 2)
+        self.drain()
+        self.assertFalse(self.sends)
+        self.now += 3
+        self.drain()
+        self.assertEqual(len(self.sends), 1)
+        self.assertEqual(len(self.model.contexts), 2)
+
+    def test_dispatch_policy_suppresses_until_temporary_preference_expires(self):
+        self.store.set_preferences(
+            "owner",
+            {
+                "temporary_restriction": {
+                    "until": self.now + 300,
+                    "channels": ["sms", "voice"],
+                    "allow_urgent": True,
+                },
+                "urgent_categories": ["important"],
+            },
+        )
+        normal = self.store.enqueue("owner", "sms", {"body": "routine"}, "normal")
+        self.store.enqueue(
+            "owner", "sms", {"body": "urgent"}, "urgent", urgency="urgent", category="important"
+        )
+        self.drain()
+        self.assertEqual([m["body"] for m in self.sends], ["urgent"])
+        self.assertEqual(self.store.task(normal)["state"], "waiting")
+        self.now += 301
+        self.drain()
+        self.assertEqual([m["body"] for m in self.sends], ["urgent", "routine"])
+
+    def test_stop_cancels_work_and_old_approval_cannot_resume(self):
+        self.post("hello", 2)
+        self.post("STOP", 3)
+        self.drain()
+        self.assertFalse(self.sends)
+        self.assertFalse(self.store.account("owner")["enabled"])
+        self.assertEqual(self.post("APPROVE " + "a" * 32, 4), "200 OK")
+        self.assertFalse(self.store.account("owner")["enabled"])
+
+    def test_delivery_separate_from_submission(self):
+        self.post("hello", 2)
+        self.drain()
+        out = next(t for t in self.store.status("owner")["tasks"] if t["kind"] == "sms")
+        self.assertEqual(out["state"], "submitted")
+        callback = self.sends[-1]["status_callback"].removeprefix(BASE)
+        status = self.post(
+            "", 1, path=callback, sender=NUMBER, extra={"To": OWNER, "MessageStatus": "delivered"}
+        )
+        self.assertEqual(status, "204 No Content")
+        self.assertEqual(self.store.task(out["id"])["state"], "delivered")
+
+    def test_schedule_runs_without_new_chat_and_deduplicates_occurrence(self):
+        from imperium.pilot.store import encode
+
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO schedules(id,account_id,kind,args,next_at) VALUES(?,?,?,?,?)",
+                ("schedule1", "owner", "reminder", encode({"text": "drink water"}), self.now + 30),
+            )
+        self.now += 31
+        self.drain()
+        self.drain()
+        self.assertEqual([m["body"] for m in self.sends], ["Reminder: drink water"])
+
+    def test_memory_corrected_and_deleted_with_account_isolation(self):
+        self.post("Remember food: vegetarian", 2)
+        self.drain()
+        self.post("Remember food: vegan", 3)
+        self.drain()
+        self.assertEqual(self.store.memories("owner")[0]["content"], "vegan")
+        self.assertEqual(self.store.memories("other"), [])
+        self.post("Forget food", 4)
+        self.drain()
+        self.assertEqual(self.store.memories("owner"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
