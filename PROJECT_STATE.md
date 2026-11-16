@@ -20,6 +20,18 @@ Build one continuously available assistant for Aarav across personal life, busin
 - The pinned local reasoning runtime is already available without a paid API. Google OAuth client/consent is still missing; a filename-only search of Downloads/Documents found no matching client file. Standard Gmail/Calendar API use is documented as free within quotas. Continue with a project verified to have billing disabled, without paid quota increases; see [Google setup and limits](docs/google-provider.md). No Google account has been connected to this service.
 - No provider credentials were exported or configured, and no live messages, calls, purchases, public tunnel or deployment have occurred. Outbound SMS/call allowances remain zero. The prior implementation evidence remains 152 passing portable tests plus the actual local-model probes; this checkpoint changes documentation only.
 
+### Alternative free SMS resource check
+
+Official documentation was checked on November 16 while browser control remained stopped. These findings do not establish an alternative working provider or justify creating an account, changing the transport, or making a purchase:
+
+| Provider | Evidence | Consequence for this pilot |
+| --- | --- | --- |
+| Vonage | Trial credit cannot buy a virtual phone number. [Trial limitations](https://api.support.vonage.com/hc/en-us/articles/212554438-What-are-the-limitations-of-a-trial-account) | The documented trial does not establish the required dedicated number. |
+| Telnyx | Its no-card pretrial includes a number for AI products but excludes Messaging; access to other products requires an account upgrade. [Pretrial capabilities](https://support.telnyx.com/en/articles/14327893-telnyx-pretrial-accounts) | This pretrial does not provide the SMS route; upgrading is prohibited. |
+| Plivo | The quickstart describes trial credits, work-email/phone verification and number rental for US messaging. It does not establish that this owner's complete number and messaging setup is available without payment or an upgrade. [Python SMS quickstart](https://docs.plivo.com/docs/messaging/quickstart/python-quickstart) | Eligibility and full free coverage remain unverified; no signup, rental or adapter change performed. |
+
+This was a bounded check of alternatives, not proof that every possible free resource is unavailable. No new OAuth client appeared in a second filename-only check of Downloads/Documents. Google setup remains the next concrete independent path, pending the owner's response to the existing browser-resumption question; no repeated permission question is needed.
+
 ## Initial checkpoint — 2026-11-15
 
 - Cloned existing private team repository into `C:/Users/Aarav/V.A.N.C.E/imperium`; initial clean head `a660393f3e1d1709ef9c8f1405efae73975eff96` (newer than handoff).
