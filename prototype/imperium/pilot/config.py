@@ -19,6 +19,12 @@ def read_config(path):
         raise ValueError("unsupported-configuration-version")
     state = Path(value.get("state_directory", ".vance"))
     value["state_directory"] = str(state if state.is_absolute() else path.parent / state)
+    runtime = value.get("reasoning", {}).get("local_runtime")
+    if isinstance(runtime, dict):
+        for name in ("executable", "model_file"):
+            if name in runtime:
+                candidate = Path(runtime[name])
+                runtime[name] = str(candidate if candidate.is_absolute() else path.parent / candidate)
     return value
 
 
@@ -143,6 +149,8 @@ def diagnostics(config):
         "reasoning_call_limit": model.get("daily_call_limit", 0),
         "twilio": {},
         "live_acceptance": "unverified",
+        "local_model_managed": bool(model.get("local_runtime")),
+        "provider_readiness": "configuration-presence-only; no live calls",
     }
     for account_id, provider in config.get("twilio", {}).items():
         result["twilio"][account_id] = {

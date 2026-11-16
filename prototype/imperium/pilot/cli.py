@@ -127,6 +127,8 @@ def parser():
     worker = sub.add_parser("worker")
     worker.add_argument("--once", action="store_true")
     worker.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)
+    model = sub.add_parser("model-run", help="Run the explicitly configured local inference server")
+    model.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)
     runtime = sub.add_parser("runtime-run", help="Run loopback web/worker supervision in the foreground")
     runtime.add_argument("--port", type=int, default=8787)
     sub.add_parser("runtime-status")
@@ -327,11 +329,11 @@ def main(argv=None):
             print(json.dumps(result, indent=2))
             if result.get("stop_complete") is False:
                 return 2
-        elif args.command in {"serve", "worker"}:
+        elif args.command in {"serve", "worker", "model-run"}:
             from .lifecycle import run_web, stop_event
             from .supervision import RuntimeLock, runtime_directory
 
-            role = "web" if args.command == "serve" else "worker"
+            role = {"serve": "web", "worker": "worker", "model-run": "model"}[args.command]
             ownership = RuntimeLock(runtime_directory(config) / (role + ".lock"))
             # A second supervisor must not overlap a child that is still draining
             # after its original supervisor crashed. Manual services share this guard.
@@ -339,6 +341,10 @@ def main(argv=None):
                 raise ValueError("service-already-running")
             try:
                 with stop_event(supervised=args.supervised) as stop:
+                    if args.command == "model-run":
+                        from .model_runtime import run_model
+
+                        return run_model(config, stop)
                     pilot = build(config)
                     try:
                         if args.command == "worker":

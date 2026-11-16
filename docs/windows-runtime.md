@@ -8,10 +8,60 @@ It stores no Windows password and installs no logon trigger, public listener,
 tunnel or power-policy change. No paid resource is provisioned.
 
 This is local availability while the same user remains signed in and the PC is
-awake. Sleep, shutdown and sign-out interrupt availability. The local model is a
-separate process; this task supervises the web server and worker only. A ready
-runtime does not establish a running model, Google grant, phone number, provider
-credentials, public HTTPS ingress or successful external action.
+awake. Sleep, shutdown and sign-out interrupt availability. With the explicit
+`reasoning.local_runtime` configuration below, the task also supervises the local
+model. `readiness_scope` distinguishes `web-worker-managed-model` from
+`web-worker-only`. Model readiness requires authenticated health and the exact
+configured model alias; it does not prove answer quality or provider access.
+The separate `providers` fields report configuration presence without making
+provider requests. Google grants, phone provisioning, public HTTPS ingress and
+external action evidence remain separate checks.
+
+## Managed local inference
+
+The existing Windows CPU runtime and model can be configured without downloading
+or purchasing anything. Paths resolve relative to the configuration file:
+
+```json
+{
+  "reasoning": {
+    "endpoint": "http://127.0.0.1:8089/v1/chat/completions",
+    "model": "vance-local",
+    "api_key_env": "VANCE_LOCAL_MODEL_KEY",
+    "daily_call_limit": 50,
+    "timeout_seconds": 60,
+    "max_tokens": 384,
+    "local_runtime": {
+      "executable": ".vance/assets/llama-b12428-win-cpu-x64/llama-server.exe",
+      "executable_sha256": "e79c1c2d1a6ce09768cb5805f1b349f5676758cb652a5b24a8c047f16577210e",
+      "model_file": ".vance/assets/models/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+      "model_sha256": "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e",
+      "threads": 6,
+      "context_size": 8192
+    }
+  }
+}
+```
+
+Both file hashes are checked before every native model launch; the original
+asset provenance and DLL/archive verification are recorded in
+[local model evidence](local-model-evidence.md). Hash checks do not replace OS
+trust controls. Only the configured Windows runtime is supported by this wrapper.
+The supervised endpoint must use IPv4 loopback and a dedicated model key name.
+If no key is supplied, the supervisor generates one per run and supplies it only
+to its child environments. No key is stored in arguments, status or configuration.
+The native process receives a restricted environment excluding Google/Twilio
+credentials and inherited llama argument overrides. Offline/no-agent/no-web-UI
+options are fixed; no arbitrary runtime argument list is accepted.
+
+A Windows nested kill-on-close job contains the model wrapper and native child
+before the child starts. Wrapper death therefore kills its native descendant;
+the supervisor restarts that role with the normal crash budget. Normal shutdown
+first drains web/worker, then stops the model. Native no-console termination
+cancels local inference after that drain; it performs no provider action. Model
+hash/load time can exceed web startup, so `start` checks readiness for about 45
+seconds and returns a nonzero result if still degraded; `status` shows progress.
+No unattended logon trigger or change to sleep behavior is added.
 
 ## Use
 

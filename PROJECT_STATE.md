@@ -13,8 +13,11 @@ Build one continuously available assistant for Aarav across personal life, busin
 
 ## Current checkpoint — 2026-11-16: free resources only
 
+- Current Sol batch integrates the existing pinned local model into Windows background supervision. The owner configuration now launches model/web/worker together; full readiness requires authenticated model health with the expected alias, matching web instance and a current worker heartbeat. Model requests use a child-only per-run key; native inference receives no Google/Twilio credentials. Hashes are checked before launch, resource limits are explicit, and wrapper death kills its native descendant through a Windows job. Normal stop drains web/worker before cancelling inference. Provider configuration and live verification remain separately labeled.
+- An actual temporary empty-account stack passed seven checks: full-stack readiness, unauthenticated model rejection, real arithmetic inference (`84`), ownership verification, model-wrapper crash/recovery without restarting web/worker, clean complete stop, and supervisor exit 0. No provider effects occurred. The owner's actual Scheduled Task then reached ready with all three roles. Detailed sanitized results remain ignored in `.vance/model-stack-evidence.json`. This adds operational evidence without repeating Gmail/Calendar writes or claiming real SMS acceptance.
+- Final default regression run: **187 tests passed, two opt-in scheduler tests skipped** (189 collected). The two opt-in actual scheduler tests also passed separately after integration. Seven new model tests cover strict configuration/hashes, sanitized environments, actual Windows descendant cleanup and supervisor key/readiness behavior, including shutdown order. Existing readiness assertions were updated to recognize explicitly unmanaged model status. Ruff, formatting, compilation, dependency checks and the wheel build pass. Mypy remains host-policy blocked; no bypass attempted.
 - Windows background supervision is implemented and verified with real processes. A current-user Scheduled Task runs the DPAPI launcher, loopback web server and durable worker outside the editor's process tree. Thirteen process/socket tests cover crash/restart/stop, ownership and exclusive Windows binding; two opt-in Windows tests verify actual scheduler/DPAPI operation, survival after the launcher's kill-on-close job ends, duplicate start and early stop. Clean test shutdown produced task result 0, child exits 0 and no forced termination. The last full default run passed 179 tests and skipped the two opt-in scheduler tests; after the final port-ownership correction, the affected thirteen-test runtime suite passed and the scheduler tests were rerun separately. Ruff, formatting, compilation, dependency checks and wheel build pass. Disposable test registrations were removed. See [Windows operation](docs/windows-runtime.md).
-- The owner configuration is now installed and running locally on `127.0.0.1:8787`, with matching web instance and a heartbeat from the current worker. Initial startup found an old example-config Vance listener on that port and correctly stayed unready. Its live process handle, command, executable, owner and start time were checked before stopping that exact leftover test server. Exclusive binding now prevents shared-port ambiguity. The local model remains separate, no task runs at logon, and the PC must be awake with the owner signed in. Account/task/schedule tables remain empty until genuine SMS provisioning; no provider action is triggered by background startup.
+- The owner configuration is now installed and running locally on `127.0.0.1:8787`, with matching web instance and a heartbeat from the current worker. Initial startup found an old example-config Vance listener on that port and correctly stayed unready. Its live process handle, command, executable, owner and start time were checked before stopping that exact leftover test server. Exclusive binding now prevents shared-port ambiguity. The local model was separate at this earlier installation checkpoint; the new Sol checkpoint above adds model supervision. No task runs at logon, and the PC must be awake with the owner signed in. Account/task/schedule tables remain empty until genuine SMS provisioning; no provider action is triggered by background startup.
 - The owner now requests substantial model-based batches: use deeper reasoning for uncertain integration/architecture work and faster models for clearly scoped implementation. Finish, verify, commit/push and document each coherent batch before pausing for a recommended model switch. Avoid small switches, unnecessary repeated checks or weakened verification. Current Astra Max batch covers Windows runtime and Google workflow verification.
 - Aarav's latest instruction authorizes autonomous project work and requires approval before actual spending. The currently approved budget is still $0: no upgrade, payment method, billing activation, auto-recharge, number purchase or paid hosting/model service is approved. Use existing local resources and verified free allowances. This clarifies the earlier no-spending restriction without authorizing any charge.
 - Twilio sign-in succeeded. The account home and free-units tracker showed an active trial with 100/100 SMS units and 75/75 voice minutes remaining. The number inventory showed no owned number; obtaining one was gated behind Upgrade. An upgrade details screen was viewed, but no details, payment or upgrade were submitted. Browser control was stopped with Escape and later resumed after the owner explicitly reactivated the goal. The resumed inspection showed the Numbers & Senders page; no upgrade was performed.
@@ -29,19 +32,17 @@ Build one continuously available assistant for Aarav across personal life, busin
 
 ### Model-batch handoff
 
-The agreed Astra Max batch is complete: Windows supervision, owner Google grant,
-real Gmail/Calendar workflow evidence, regression repairs and reproducible
-operation are verified and saved. Pause at this checkpoint as requested. The
-whole SMS-first pilot is still incomplete; this is not a completed-goal claim.
+The Astra integration batch and following Sol local-model runtime batch are
+complete. Pause after the verified commit as requested. The SMS-first pilot
+still needs a genuine dedicated number, approved ingress and phone acceptance.
+Do not repeat completed Google setup or sends. Keep spending at $0.
 
-Recommended next model: **GPT-6.1 Sol High**, for a bounded local-runtime batch:
-integrate the already-verified local model into background startup, make status
-distinguish model/provider readiness, and verify whole-stack startup/recovery
-with existing local resources. Finish with tests, a commit/push and continuity
-update. Do not repeat completed OAuth setup or live emails. Keep dedicated SMS,
-public ingress and any actual spending as separate unresolved prerequisites.
-Use more reasoning if a material ambiguity emerges; model switching must serve
-the build rather than interrupt small tasks or weaken verification.
+The next substantial step is to resolve the transport/deployment constraints
+against available free resources and prepare the concrete phone acceptance run.
+Use **Astra High** for that decision-heavy batch if switching; it may require
+owner/provider resources that are not available yet. More implementation should
+follow an identified gap rather than add unrelated features to avoid the SMS
+blocker. Record provider evidence and any exact external requirement.
 
 ### Alternative free SMS resource check
 

@@ -1,0 +1,174 @@
+"""Local runtime validation, HTTP identity and actual Windows descendant ownership."""
+
+import hashlib
+import http.server
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+from imperium.pilot.model_runtime import _environment, _verify_file, model_health, read_model_runtime
+
+
+def configuration(port=8089):
+    return {
+        "reasoning": {
+            "endpoint": f"http://127.0.0.1:{port}/v1/chat/completions",
+            "model": "vance-local",
+            "api_key_env": "VANCE_LOCAL_MODEL_KEY",
+            "local_runtime": {
+                "executable": str(Path(sys.executable).resolve()),
+                "model_file": str(Path(__file__).resolve()),
+                "executable_sha256": "a" * 64,
+                "model_sha256": "b" * 64,
+            },
+        }
+    }
+
+
+class ModelRuntimeTests(unittest.TestCase):
+    def test_rejects_remote_or_ambiguous_launch_configuration(self):
+        self.assertIsNone(read_model_runtime({}))
+        for endpoint in (
+            "https://127.0.0.1:8089/v1/chat/completions",
+            "http://example.com:8089/v1/chat/completions",
+            "http://127.0.0.1:8089/v1/chat/completions?x=y",
+            "http://user@127.0.0.1:8089/v1/chat/completions",
+        ):
+            config = configuration()
+            config["reasoning"]["endpoint"] = endpoint
+            with self.subTest(endpoint=endpoint), self.assertRaises(ValueError):
+                read_model_runtime(config)
+        for field, value in (
+            ("extra_args", ["--host", "0.0.0.0"]),
+            ("threads", True),
+            ("context_size", 100000),
+            ("model_sha256", "invalid"),
+            ("executable", "relative.exe"),
+        ):
+            config = configuration()
+            config["reasoning"]["local_runtime"][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                read_model_runtime(config)
+        config = configuration()
+        config["reasoning"]["api_key_env"] = "VANCE_GOOGLE_ENCRYPTION_KEY"
+        with self.assertRaises(ValueError):
+            read_model_runtime(config)
+
+    def test_hash_validation_and_cancellation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            asset = Path(directory) / "asset"
+            asset.write_bytes(b"pinned test asset")
+            stop = threading.Event()
+            self.assertTrue(_verify_file(asset, hashlib.sha256(asset.read_bytes()).hexdigest(), stop))
+            with self.assertRaises(ValueError):
+                _verify_file(asset, "a" * 64, stop)
+            stop.set()
+            self.assertFalse(_verify_file(asset, "a" * 64, stop))
+
+    def test_environment_excludes_other_credentials_and_runtime_overrides(self):
+        with patch.dict(
+            os.environ,
+            {
+                "VANCE_LOCAL_MODEL_KEY": "a" * 32,
+                "VANCE_GOOGLE_ENCRYPTION_KEY": "secret",
+                "TWILIO_AUTH_TOKEN": "secret",
+                "LLAMA_ARG_HOST": "0.0.0.0",
+            },
+        ):
+            environment = _environment(read_model_runtime(configuration()))
+        self.assertEqual(environment["LLAMA_API_KEY"], "a" * 32)
+        self.assertNotIn("VANCE_GOOGLE_ENCRYPTION_KEY", environment)
+        self.assertNotIn("TWILIO_AUTH_TOKEN", environment)
+        self.assertNotIn("LLAMA_ARG_HOST", environment)
+
+    def test_health_requires_authenticated_exact_model_alias_and_bounded_object(self):
+        responses = {"/health": {"status": "ok"}, "/v1/models": {"data": [{"id": "vance-local"}]}}
+        authorization = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                authorization.append(self.headers.get("Authorization"))
+                body = json.dumps(responses[self.path]).encode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            config = configuration(server.server_port)
+            environment = {"VANCE_LOCAL_MODEL_KEY": "a" * 32}
+            self.assertTrue(model_health(config, environment=environment)["ready"])
+            self.assertEqual(authorization, ["Bearer " + "a" * 32] * 2)
+            responses["/v1/models"] = {"data": [{"id": "another-model"}]}
+            self.assertFalse(model_health(config, environment=environment)["ready"])
+            responses["/health"] = []
+            self.assertFalse(model_health(config, environment=environment)["ready"])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(2)
+
+    @unittest.skipUnless(os.name == "nt", "Windows Job Object behavior")
+    def test_wrapper_death_kills_native_descendant_and_normal_disarm_exits_cleanly(self):
+        # Run in a separate actual interpreter: assigning this unittest runner to
+        # a kill-on-close job would broaden ownership beyond the test.
+        executable, environment = sys.executable, os.environ.copy()
+        if sys.executable != sys._base_executable:
+            executable = sys._base_executable
+            environment["__PYVENV_LAUNCHER__"] = sys.executable
+        code = r"""
+import ctypes,json,subprocess,sys,time
+from imperium.pilot.model_runtime import WindowsLifetime
+lifetime=WindowsLifetime()
+child=subprocess.Popen([sys._base_executable, '-c', 'import time; time.sleep(60)'], creationflags=subprocess.CREATE_NO_WINDOW)
+print(json.dumps({'pid':child.pid}),flush=True)
+if sys.argv[1]=='normal':
+    child.terminate();child.wait(5);lifetime.close()
+else:
+    time.sleep(60)
+"""
+        normal = subprocess.run(
+            [executable, "-c", code, "normal"], env=environment, capture_output=True, text=True, timeout=8
+        )
+        self.assertEqual(normal.returncode, 0, normal.stderr)
+        wrapper = subprocess.Popen(
+            [executable, "-c", code, "abrupt"], env=environment, stdout=subprocess.PIPE, text=True
+        )
+        handle = None
+        kernel = __import__("ctypes").WinDLL("kernel32", use_last_error=True)
+        from ctypes import wintypes
+
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        try:
+            pid = json.loads(wrapper.stdout.readline())["pid"]
+            handle = kernel.OpenProcess(0x100000, False, pid)
+            self.assertTrue(handle)
+            wrapper.kill()
+            wrapper.wait(5)
+            self.assertEqual(kernel.WaitForSingleObject(handle, 5000), 0)
+        finally:
+            if wrapper.poll() is None:
+                wrapper.kill()
+                wrapper.wait(5)
+            wrapper.stdout.close()
+            if handle:
+                kernel.CloseHandle(handle)
+
+
+if __name__ == "__main__":
+    unittest.main()

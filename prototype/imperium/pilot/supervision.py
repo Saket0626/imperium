@@ -12,6 +12,7 @@ import json
 import logging
 from logging.handlers import RotatingFileHandler
 import os
+import secrets
 from pathlib import Path
 import subprocess
 import sys
@@ -121,7 +122,7 @@ def runtime_status(directory):
         result = _read(directory / "status.json")
         result["active"] = not inactive
         result["services_active"] = {
-            name: lock_held(directory / (name + ".lock")) for name in ("web", "worker")
+            name: lock_held(directory / (name + ".lock")) for name in ("web", "worker", "model")
         }
         if inactive:
             result["state"] = (
@@ -186,7 +187,15 @@ def supervise(config_path, *, port=8787):
     if not 1 <= port <= 65535:
         raise ValueError("runtime-port-invalid")
     config_path = str(Path(config_path).resolve())
-    directory = runtime_directory(read_config(config_path))
+    config = read_config(config_path)
+    from .model_runtime import model_health, read_model_runtime
+
+    managed_model = read_model_runtime(config) is not None
+    directory = runtime_directory(config)
+    model_environment = {}
+    if managed_model:
+        key_name = config["reasoning"]["api_key_env"]
+        model_environment[key_name] = os.environ.get(key_name) or secrets.token_urlsafe(32)
     lock = RuntimeLock(directory / "supervisor.lock")
     if not lock.claim():
         raise ValueError("runtime-already-running")
@@ -206,7 +215,7 @@ def supervise(config_path, *, port=8787):
             "waiting_for_existing_service": False,
             "started_at": None,
         }
-        for name in ("web", "worker")
+        for name in (("model", "web", "worker") if managed_model else ("web", "worker"))
     }
     status = {
         "instance": instance,
@@ -216,6 +225,15 @@ def supervise(config_path, *, port=8787):
         "state": "starting",
         "ready": False,
         "children": {},
+        "model_managed": managed_model,
+        "providers": {
+            "verification": "configuration-only; no provider requests",
+            "sms_accounts_configured": len(config.get("twilio", {})),
+            "google_client_configured": bool(config.get("google", {}).get("client_secrets_file")),
+            "public_origin_configured": bool(config.get("public_base_url")),
+            "live_acceptance": "unverified-by-runtime-health",
+        },
+        "readiness_scope": "web-worker-managed-model" if managed_model else "web-worker-only",
     }
 
     def record(event, role=None, **fields):
@@ -276,7 +294,10 @@ def supervise(config_path, *, port=8787):
                             if name == "web"
                             else ["worker"]
                         )
+                        if name == "model":
+                            arguments = ["model-run"]
                         executable, environment = python_child()
+                        environment.update(model_environment)
                         item["started_at"] = time.time()
                         item["process"] = subprocess.Popen(
                             [
@@ -306,10 +327,27 @@ def supervise(config_path, *, port=8787):
                     and seen >= roles["worker"]["started_at"]
                 )
                 status["health"] = health
-                status["ready"] = all(
-                    item["process"] is not None and item["process"].poll() is None for item in roles.values()
-                ) and all(
-                    health[name] for name in ("web", "worker_heartbeat_recent", "worker_heartbeat_current")
+                if managed_model:
+                    # Only probe when the owning wrapper is alive; the generated
+                    # per-run key prevents accepting an unrelated local listener.
+                    model_process = roles["model"]["process"]
+                    health["model"] = (
+                        model_process is not None
+                        and model_process.poll() is None
+                        and model_health(config, environment=model_environment).get("ready") is True
+                    )
+                else:
+                    health["model"] = None
+                status["ready"] = (
+                    all(
+                        item["process"] is not None and item["process"].poll() is None
+                        for item in roles.values()
+                    )
+                    and all(
+                        health[name]
+                        for name in ("web", "worker_heartbeat_recent", "worker_heartbeat_current")
+                    )
+                    and (health["model"] is True if managed_model else True)
                 )
                 status["state"] = "running" if status["ready"] else "degraded"
                 publish()
@@ -320,13 +358,17 @@ def supervise(config_path, *, port=8787):
             publish()
         finally:
             for item in roles.values():
-                if item["process"] is not None:
+                if item is not roles.get("model") and item["process"] is not None:
                     item["process"].stdin.close()
             deadline = time.monotonic() + CHILD_EXIT_SECONDS + 5
-            for name, item in roles.items():
+            # Preserve inference while web/worker finish accepted work.
+            for name in [role for role in roles if role != "model"] + (["model"] if managed_model else []):
+                item = roles[name]
                 process = item["process"]
                 if process is None:
                     continue
+                if name == "model":
+                    process.stdin.close()
                 try:
                     process.wait(timeout=max(0, deadline - time.monotonic()))
                 except subprocess.TimeoutExpired:

@@ -1,0 +1,265 @@
+"""Pinned, local-only llama.cpp process ownership and bounded readiness checks."""
+
+import ctypes
+from ctypes import wintypes
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+from urllib.parse import urlsplit
+
+
+def read_model_runtime(config):
+    reasoning = config.get("reasoning", {})
+    value = reasoning.get("local_runtime")
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) - {
+        "executable",
+        "model_file",
+        "executable_sha256",
+        "model_sha256",
+        "threads",
+        "context_size",
+    }:
+        raise ValueError("invalid-local-model-configuration")
+    parts = urlsplit(reasoning.get("endpoint", ""))
+    if (
+        parts.scheme != "http"
+        or parts.hostname != "127.0.0.1"
+        or parts.username
+        or parts.password
+        or parts.path != "/v1/chat/completions"
+        or parts.query
+        or parts.fragment
+        or not parts.port
+    ):
+        raise ValueError("local-model-requires-loopback-endpoint")
+    alias = reasoning.get("model")
+    if not isinstance(alias, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", alias):
+        raise ValueError("invalid-local-model-alias")
+    result = {"port": parts.port, "alias": alias}
+    for name in ("executable", "model_file"):
+        path = value.get(name)
+        if not isinstance(path, str) or not Path(path).is_absolute():
+            raise ValueError("local-model-requires-absolute-paths")
+        result[name] = path
+    for name in ("executable_sha256", "model_sha256"):
+        digest = value.get(name)
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("local-model-requires-pinned-hashes")
+        result[name] = digest
+    for name, default, low, high in (("threads", 6, 1, 16), ("context_size", 8192, 2048, 8192)):
+        number = value.get(name, default)
+        if type(number) is not int or not low <= number <= high:
+            raise ValueError("local-model-limit-invalid")
+        result[name] = number
+    env_name = reasoning.get("api_key_env")
+    if env_name != "VANCE_LOCAL_MODEL_KEY":
+        raise ValueError("local-model-key-environment-required")
+    result["api_key_env"] = env_name
+    return result
+
+
+def _key(spec, environment=None):
+    value = (os.environ if environment is None else environment).get(spec["api_key_env"], "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", value):
+        raise ValueError("local-model-key-invalid")
+    return value
+
+
+def _environment(spec):
+    # Native inference receives no Google/Twilio/other application credentials.
+    keep = {"SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PATH", "LOCALAPPDATA", "USERPROFILE"}
+    environment = {name: value for name, value in os.environ.items() if name.upper() in keep}
+    environment["LLAMA_API_KEY"] = _key(spec)
+    return environment
+
+
+def model_health(config, *, environment=None):
+    spec = read_model_runtime(config)
+    if spec is None:
+        return {"configured": False, "ready": False}
+    result = {"configured": True, "ready": False}
+    try:
+        key = _key(spec, environment)
+        for path in ("/health", "/v1/models"):
+            connection = http.client.HTTPConnection("127.0.0.1", spec["port"], timeout=0.15)
+            try:
+                connection.request("GET", path, headers={"Authorization": "Bearer " + key})
+                response = connection.getresponse()
+                raw = response.read(16385)
+                if response.status != 200 or len(raw) > 16384:
+                    return result
+                payload = json.loads(raw)
+                if not isinstance(payload, dict):
+                    return result
+                if path == "/health" and payload.get("status") != "ok":
+                    return result
+                if path == "/v1/models":
+                    models = payload.get("data")
+                    if not isinstance(models, list) or not any(
+                        isinstance(item, dict) and item.get("id") == spec["alias"] for item in models
+                    ):
+                        return result
+            finally:
+                connection.close()
+        result["ready"] = True
+    except (OSError, ValueError, http.client.HTTPException):
+        pass
+    return result
+
+
+def _verify_file(path, digest, stop):
+    actual = hashlib.sha256()
+    with open(path, "rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            if stop.is_set():
+                return False
+            actual.update(chunk)
+    if actual.hexdigest() != digest:
+        raise ValueError("local-model-artifact-hash-mismatch")
+    return not stop.is_set()
+
+
+class WindowsLifetime:
+    """Current wrapper joins its own nested job before any native child starts.
+
+    The non-inherited handle kills descendants if this wrapper disappears. On
+    normal shutdown, the caller first reaps its child, then disarms the job.
+    """
+
+    def __init__(self):
+        class Basic(ctypes.Structure):
+            _fields_ = [
+                ("process_time", ctypes.c_longlong),
+                ("job_time", ctypes.c_longlong),
+                ("flags", wintypes.DWORD),
+                ("minimum", ctypes.c_size_t),
+                ("maximum", ctypes.c_size_t),
+                ("active", wintypes.DWORD),
+                ("affinity", ctypes.c_size_t),
+                ("priority", wintypes.DWORD),
+                ("scheduling", wintypes.DWORD),
+            ]
+
+        class Extended(ctypes.Structure):
+            _fields_ = [
+                ("basic", Basic),
+                ("io", ctypes.c_ulonglong * 6),
+                ("process_memory", ctypes.c_size_t),
+                ("job_memory", ctypes.c_size_t),
+                ("peak_process", ctypes.c_size_t),
+                ("peak_job", ctypes.c_size_t),
+            ]
+
+        self.limits = Extended()
+        self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        for name, args, result in (
+            ("CreateJobObjectW", [ctypes.c_void_p, wintypes.LPCWSTR], wintypes.HANDLE),
+            (
+                "SetInformationJobObject",
+                [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD],
+                wintypes.BOOL,
+            ),
+            ("AssignProcessToJobObject", [wintypes.HANDLE, wintypes.HANDLE], wintypes.BOOL),
+            ("GetCurrentProcess", [], wintypes.HANDLE),
+            ("CloseHandle", [wintypes.HANDLE], wintypes.BOOL),
+        ):
+            function = getattr(self.kernel, name)
+            function.argtypes, function.restype = args, result
+        self.handle = self.kernel.CreateJobObjectW(None, None)
+        if not self.handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            self._limits(0x2000)
+            if not self.kernel.AssignProcessToJobObject(self.handle, self.kernel.GetCurrentProcess()):
+                raise ctypes.WinError(ctypes.get_last_error())
+        except BaseException:
+            self.kernel.CloseHandle(self.handle)
+            raise
+
+    def _limits(self, flags):
+        self.limits.basic.flags = flags
+        if not self.kernel.SetInformationJobObject(
+            self.handle, 9, ctypes.byref(self.limits), ctypes.sizeof(self.limits)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def close(self):
+        # Call only after the native child has been reaped. If disarming fails,
+        # fail closed: retaining the armed handle until process exit kills all.
+        self._limits(0)
+        self.kernel.CloseHandle(self.handle)
+
+
+def run_model(config, stop):
+    spec = read_model_runtime(config)
+    if spec is None:
+        raise ValueError("local-model-not-configured")
+    if os.name != "nt":
+        raise ValueError("local-model-supervision-requires-windows")
+    environment = _environment(spec)
+    for path, digest in (
+        (spec["executable"], spec["executable_sha256"]),
+        (spec["model_file"], spec["model_sha256"]),
+    ):
+        if not _verify_file(path, digest, stop):
+            return 0
+    arguments = [
+        spec["executable"],
+        "--model",
+        spec["model_file"],
+        "--alias",
+        spec["alias"],
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(spec["port"]),
+        "--offline",
+        "--no-agent",
+        "--no-webui",
+        "--no-ui-mcp-proxy",
+        "--no-models-autoload",
+        "--ctx-size",
+        str(spec["context_size"]),
+        "--threads",
+        str(spec["threads"]),
+        "--n-gpu-layers",
+        "0",
+        "--parallel",
+        "1",
+        "--cache-ram",
+        "0",
+    ]
+    lifetime = WindowsLifetime()
+    process = None
+    try:
+        process = subprocess.Popen(
+            arguments,
+            cwd=str(Path(spec["executable"]).parent),
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        while not stop.wait(0.2):
+            if process.poll() is not None:
+                return process.returncode or 2
+        return 0
+    finally:
+        if process is not None and process.poll() is None:
+            # Windows no-console inference has no cooperative control channel.
+            # This cancels local inference; it performs no provider effects.
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        lifetime.close()

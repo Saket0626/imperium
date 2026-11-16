@@ -227,7 +227,14 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(health["worker"]["recent"])
         self.assertEqual(health["live_acceptance"], "unverified")
         self.assertEqual(status["state"], "running")
-        self.assertTrue(all(status["health"].values()))
+        self.assertTrue(
+            all(
+                status["health"][name]
+                for name in ("web", "worker_heartbeat_recent", "worker_heartbeat_current")
+            )
+        )
+        self.assertIsNone(status["health"]["model"])
+        self.assertEqual(status["readiness_scope"], "web-worker-only")
 
         duplicate = self.launch("runtime-run", "--port", str(unused_port()))
         self.assertEqual(duplicate.wait(timeout=8), 2)
