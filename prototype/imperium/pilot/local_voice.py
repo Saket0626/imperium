@@ -87,7 +87,14 @@ class LocalVoiceSession:
 
     def current(self, generation):
         # Called inside Store transactions too; read-only WAL connection is safe.
-        return not self.closed and generation == self.generation and self._valid()
+        from .presence import current
+
+        return (
+            not self.closed
+            and generation == self.generation
+            and self._valid()
+            and (not self.event_id or current(self.store, self.account_id, self.event_id))
+        )
 
     def interrupt(self):
         with self.lock:
@@ -427,8 +434,21 @@ class BrowserVoiceLab:
                 }
             )
             media_start, media_samples, listening, auto = 0.0, 0, False, False
-            fragments = []
+            fragments: list[str] = []
             while self.clock() < self.expires and session._valid():
+                from .presence import current as company_current
+
+                if session.event_id and not company_current(
+                    self.pilot.store, self.account_id, session.event_id
+                ):
+                    # An authenticated text/control context change also fences this browser.
+                    session.interrupt()
+                    with work_lock:
+                        pending_text = None
+                    listening, fragments = False, []
+                    if recognizer:
+                        recognizer.reset()
+                    send({"type": "context-changed", "generation": session.generation})
                 try:
                     message = connection.recv(timeout=1)
                 except TimeoutError:

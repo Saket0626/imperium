@@ -135,6 +135,15 @@ class Pilot:
         account_id, text = task["account_id"], task["args"]["text"].strip()
         text = revisions.control_text(text)
         account = self.store.account(account_id)
+        from .presence import respond as company_respond
+
+        company = company_respond(
+            self, account, text, task["args"]["event_id"], lambda: self.store.current(task), channel="sms"
+        )
+        if company is not None:
+            reply, action_id = company
+            self.store.finish(task, "verified", result={"reply": reply, "action": action_id}, reply=reply)
+            return
         presentation = parse_preference_command(text, account["preferences"], channel="sms")
         if presentation is not None:
             if presentation["kind"] == "update":

@@ -18,10 +18,11 @@ button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-vi
 <label><input type="checkbox" id="barge"> Keep mic open for interruption (experimental)</label>
 <label>Silence before finishing (ms) <input id="patience" type="number" min="500" max="2500" value="1100" step="100"></label>
 <label>Speech before interrupting (ms) <input id="sustain" type="number" min="150" max="600" value="240" step="30"></label>
-<div class="controls"><button id="mic" disabled>Start microphone</button><button id="finish" disabled>Finish my turn</button><button id="stop" disabled>Stop speaking</button><button id="leave">End private session</button></div>
+<div class="controls"><button id="mic" disabled>Start microphone</button><button id="finish" disabled>Finish my turn</button><button id="stop" disabled>Stop speaking</button><button id="priority">Human channel · mute</button><button id="leave">End private session</button></div>
 <p id="partial" aria-live="polite"></p>
 <div id="thread" aria-label="This session’s conversation"></div>
 <form id="form"><input id="text" maxlength="2000" autocomplete="off" placeholder="Or type here. Try: hello, style butler, talk slower" aria-label="Message"><button id="send" disabled>Send</button></form>
 <p><small>Stop speaking clears playback. It does not cancel external work. Words enter shared assistant history only after playback is acknowledged. Without word-boundary support, history retains completed speech chunks only. Use text to correct a transcript or continue by SMS.</small></p>
+<details><summary>Optional company</summary><p>Type Company on personal (or another context name) for a separate conversation. Company off returns to normal assistant tasks. Check-ins are off. Try Short routine, Short game, or Just listen. Company clear removes this context's recalled facts, conversation and local home drafts; task/audit copies can remain. Human channel mutes speech and stops the microphone immediately; turn them back on explicitly when ready.</p></details>
 <details><summary>Lab timings</summary><p>No recording or automatic upload. These timings are browser observations, not proof of handset delivery or human listening.</p><div id="metrics"></div><button id="export">Export timing samples</button></details>
 <script src="/voice.js" defer></script></body></html>

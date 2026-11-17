@@ -1,0 +1,172 @@
+# Company and offline analog increment
+
+This is a component increment toward Batch C, not Batch C acceptance. Company
+uses the current SMS/phone/browser assistant, wording profiles, local Qwen adapter,
+Store and reviewed action executor. The older desktop Companion is preserved.
+No new provider, credential, live send, microphone recording or spending occurred.
+
+## Try it locally
+
+Use the existing [voice lab](local-voice-lab.md) with its isolated fixture account:
+
+```powershell
+./ops/vance-voice-lab.ps1 -FixtureAccount -Minutes 15
+```
+
+Type `Company on personal`, `Company on habitat` or `Company on drycrew`.
+The suffix names a retrieval context within the authenticated account. Company
+is off until explicitly enabled. `Company off` returns to ordinary assistant work.
+The setting carries across authenticated SMS and voice. The existing owner runtime
+remains disabled; these commands have not been verified on the real handset.
+
+| Command | Behavior |
+| --- | --- |
+| `Remember garden: orchids` | Save/correct that explicit fact in this company context, with source turn and update time. No implicit fact extraction. |
+| `Forget garden` | Delete that scoped fact, clear this context's conversation retrieval and invalidate other pending responses. Drafts and work journals remain separate. |
+| `Company clear` | Delete this context's facts, conversation rows and local home drafts; turn company off. Refuse while a home review has pending/uncertain work. |
+| `Short routine` / `Short game` | Optional, deterministic nonclinical grounding/word-chain starters, also available without a model. |
+| `Just listen` / `Give me a second` / `Bye` | Brief acknowledgment, no follow-up question or scheduled check-in. |
+| `Contact a person` / `I'd rather talk to a real person now` | Explain human-contact options; never claim to connect or call someone. |
+| `Priority mute` / `Human channel` | Pause company responses; invalidate prior company generation. Existing external work is separate. |
+| `Resume company` | Resume company; browser speech/microphone require explicit human toggles after priority mute. |
+| `Company offline` / `Company online` | Set the **analog** link state, not an actual carrier/network check. No reconnect dispatch. Other assistant work is unchanged. |
+| `Company status` | Report scoped availability, pause/link state and bundled knowledge version. |
+
+The browser's **Human channel · mute** button clears synthesis and stops the mic
+locally before waiting for the server. It also sends the pause command when
+connected. Context changes from SMS notify the browser through its existing
+one-second receive polling loop; they stop playback/mic and clear the pane.
+Those are control/transport observations, not measured acoustic stop times.
+Required human dive/mission communications must remain independent of this lab.
+
+## Messages home
+
+```text
+HOME QUEUE {"to":"home@example.test","subject":"A note","body":"I miss the garden."}
+HOME REVIEW <draft ID returned by the queue>
+```
+
+QUEUE saves the literal recipient, subject and body in one SQLite transaction.
+Only those three JSON fields are accepted; duplicate keys, extra instructions,
+ambiguous/multiple recipients and oversized payloads are rejected. Quoted text
+is recipient-facing data and grants no authority. This increment supports email
+drafts; it does not claim a spacecraft message transport.
+
+Queue/restart/reconnection never creates a send task. REVIEW requires the analog
+link set online, the current account permission epoch, the same account/context,
+a supported Gmail contract and the unchanged exact payload. It atomically links
+one proposed Gmail task and its exact SMS review. Even a standing Gmail grant
+cannot bypass that new review. Repeated REVIEW returns the existing task ID,
+including after a send/cancellation/uncertain outcome, instead of creating another
+send. To materially revise the message, cancel/reconcile the old task and queue a
+new literal draft. APPROVE/CANCEL/STATUS keep their existing authenticated controls.
+Bandwidth's delivered-review gate still applies. Dispatch/reconciliation reuse
+the existing executor, provider journal, permission recheck and receipts.
+
+The local activity view exposes draft state separately from the linked action's
+current state and receipt. Provider-verified sent mail does not prove a recipient
+read it. Inspect private facts/drafts locally, without piping them into routine logs:
+
+```powershell
+.\.venv\Scripts\python -m imperium.pilot.cli --config pilot.local.json company-inspect aarav habitat
+```
+
+## Context, authority and privacy boundaries
+
+Company history/facts are scoped by account and named context; ordinary work
+history/memory is excluded. Normal work retrieval excludes company turns and
+scoped action receipts. SMS task/reply/part aliases and voice heard-prefix records
+retain the same binding. A new company context, erasure or priority pause fences
+late reasoning, queued company SMS, cached phone responses and playback acks.
+Pausing company never proves a connected action stopped. Company conversation
+receives an empty tool schema; a model-returned action is rejected. The host
+adds the versioned company instruction as a system instruction, separately from
+untrusted retained facts. No model pass can grant consent or execute work.
+
+This is retrieval isolation, **not separate crew-member authentication or local
+disk secrecy**. Existing account/channel authentication still applies; actual
+crew deployment needs separately authenticated private accounts/devices.
+Clear/Forget delete active retrieval copies and invalidate pending responses.
+Original task arguments/results, outbox bodies, business receipts, phone-turn
+journals and backups can retain audit copies. Full retention/deletion of those
+copies remains an open product requirement; do not represent this as full erasure.
+No separate vector index is introduced. Raw audio/expression scores remain outside
+this memory path; Hume stays off.
+
+Check-ins are off; no company schedule or engagement metric is created. Choosing
+check-in frequency/quiet-hour UX and comfort/agency/feeling-heard evaluation remain
+open. Nonclinical reflection and company do not provide therapy, diagnosis,
+medical advice or operational flight/diving control. Bundled knowledge
+`vance-presence-2026-11-17-v1` contains only these analog boundaries and available
+local activities, with explicit provenance/version and no live telemetry. Offline
+model calls require an HTTP loopback endpoint; remote-only configurations keep
+the deterministic routine/game/drafts available without an inference call.
+
+## Evidence and limits
+
+Commands:
+
+```powershell
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p 'test_pilot_presence.py' -q
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\ruff check prototype/imperium/pilot ops/benchmark_vance.py prototype/tests/test_pilot_presence.py prototype/tests/test_pilot_reasoning.py
+.\.venv\Scripts\ruff format --check prototype/imperium/pilot ops/benchmark_vance.py prototype/tests/test_pilot_presence.py prototype/tests/test_pilot_reasoning.py
+.\.venv\Scripts\mypy prototype/imperium/pilot/presence.py prototype/imperium/pilot/reasoning.py prototype/imperium/pilot/local_voice.py prototype/imperium/pilot/voice_conversation.py
+.\.venv\Scripts\python -m compileall -q prototype/imperium/pilot ops/benchmark_vance.py
+.\.venv\Scripts\python -m pip check
+.\.venv\Scripts\python -m pip wheel --no-deps --wheel-dir .vance/presence-wheel-final .
+```
+
+New component scenarios exercise real Store transactions, the shared voice path,
+an actual loopback WebSocket, separate fixture mailbox state, exact reviewed
+recipient/body, duplicate intake/review, revoked permission, cross-context/account
+access, stale replies/playback, explicit fact corrections/deletion, private company
+and priority mute. A child process queues through production code then exits
+abruptly with `os._exit`; reopening after a simulated day preserves the unsent
+draft without creating an action. This demonstrates process-loss recovery, not
+physical power-loss/disk guarantees. Link loss/delay are explicit analog settings,
+not a carrier outage experiment. JS VM contracts include priority mute and explicit
+playback resume; they are not microphone or acoustic measurements.
+
+Frozen regression: **339 collected, 337 passed, two existing opt-in scheduler
+skips**, 96.847 s. There are twenty new presence tests and one reasoning-contract
+test. Ten JS VM contract groups pass. Lint/format, targeted four-module mypy,
+compile, dependency check and isolated wheel build pass. Whole-package mypy still
+has the same normalized 57 pre-existing diagnostics in six files. The final wheel
+SHA256 is `dad2d44e1f7e7253cdfa533d81f23bab4610cbedafe2b7fc0624b1c60e86807a`.
+Source/packaged files are compared separately in the private evidence index.
+
+The isolated benchmark supervisor and all three children exited0 without forced
+stops. Its stop command briefly returned `runtime-replaced`/`stop_complete:false`;
+subsequent authoritative runtime status was stopped/inactive, all child exits0,
+and process/listener checks found no remaining model/web/worker/tunnel service.
+The owner Scheduled Task stays Disabled; ingress remains absent and SMS allowance0.
+
+Actual existing Qwen3-4B: six synthetic company threads, two runs, **12/12 basic
+contract checks**, both exact keepsake/literal checks present. Overall median
+6.775 s/p95 33.823 s, n=12; first request 33.823 s, subsequent median 6.671 s/p95
+8.880 s, n=11. These labels do not prove cold/warm caches. No tools ran. Reading
+the replies exposed **two human-contact capability misstatements** despite green
+basic checks. The raw report is preserved; those cases do not pass semantic
+acceptance. Production now routes explicit human-contact requests deterministically
+and rejects observed model promises to connect/send. Final host replay of all
+12 recorded plans passed its bounded contracts, with two deterministic routes,
+ten recorded plans and **zero new inference/provider calls**. This is not a second
+model run or proof that all misleading phrasing is caught. Whole-thread style,
+comfort, agency, nonclinical sensitive scenarios and blinded listening remain open.
+
+Private ignored evidence: `.vance/benchmarks/company-qwen-v1.json`,
+`company-final-host-replay.json`, `.vance/presence-tests-frozen.txt`, mypy/build
+records and the presence evidence index. Public reproducible data:
+`prototype/tests/fixtures/vance_company_v1.json`. The raw report records its
+original contract hash; final replay records the final host hash. No private
+configuration, report, phone, credential, owner content or vault is committed.
+
+All Batches A–C remain open. Next independent gates: actual owner mic/listening,
+noisy/limited-audio dry-crew trials, optional check-in/recall UX and complete audit
+copy erasure. Hume needs independently verified access, consent, retention/deletion
+and a $0 allowance before any upload. Handset/action/call acceptance still requires
+resolving Bandwidth Build send authorization (the recorded HTTP403), then a distinct
+authorized run with callback/provider/handset evidence. Preserve the original
+uncertain SMS journal and never resend it blindly. Native iPhone messaging access,
+human comfort ratings, actual crew privacy and operational validation are unproven.

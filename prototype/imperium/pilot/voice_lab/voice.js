@@ -103,9 +103,12 @@ ws.onmessage=({data})=>{
   if(value.type==='ready'){connected=true;voicePreference(value.voice);el('send').disabled=false;el('stop').disabled=false;el('mic').disabled=!value.asr;status(value.asr?'Ready. Microphone is off.':'Ready for text. Offline recognition model not loaded.');setTimeout(()=>ws.close(),value.expires_in*1000);return;}
   if(value.type==='voice-selected'){voicePreference(value.voice);status('Local voice preference saved.');return;}
   if(value.type==='interrupted'){generation=value.generation;heard=0;reply='';return;}
+  if(value.type==='context-changed'){stopSpeaking(false);shutdownMic();el('speak').checked=false;generation=value.generation;heard=0;reply='';el('thread').replaceChildren();status('Conversation context changed. Playback and microphone stopped.');return;}
   if(value.type==='mic-stop'){transcribing=false;endSpeech=lastVoice||performance.now();el('finish').disabled=true;if(!el('barge').checked)shutdownMic();return;}
   if(value.type==='transcript'){el('partial').textContent=value.text;if(value.final&&!el('auto').checked){el('text').value=value.text;status('Review the transcript, then send it.');}return;}
   if(value.type==='turn'){
+    if(/^company (on(?: [a-z0-9_-]{1,32})?|off|clear)[.! ]*$/i.test(value.text.trim()))el('thread').replaceChildren();
+    if(/^(priority mute|human channel)[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);el('speak').checked=false;}
     generation=value.generation;heard=0;reply='';pending=true;entry('You',value.text);el('partial').textContent='';
     endSpeech=endSpeech||performance.now();sample={generation,input_ms:turnStart?endSpeech-turnStart:null,synthesis_start_ms:null,received_reply_ms:null};samples.push(sample);if(samples.length>100)samples.shift();status('Thinking locally…');return;
   }
@@ -119,6 +122,7 @@ ws.onmessage=({data})=>{
 ws.onclose=()=>{connected=false;stopSpeaking(false);shutdownMic();el('send').disabled=true;el('mic').disabled=true;el('stop').disabled=true;status('Private session ended. No external work was cancelled.');};
 el('form').onsubmit=e=>{e.preventDefault();const text=el('text').value.trim();if(!text)return;if(pending||speechSynthesis.speaking)stopSpeaking();endSpeech=performance.now();turnStart=0;send({type:'text',text});el('text').value='';};
 el('stop').onclick=()=>stopSpeaking();el('mic').onclick=microphone;el('finish').onclick=releaseCapture;
+el('priority').onclick=()=>{stopSpeaking();el('speak').checked=false;shutdownMic();if(connected)send({type:'text',text:'Priority mute'});status('Muted for human communication. Microphone stopped. Pending work is separate.');};
 el('voice').onchange=()=>{const voice=voices.find(v=>v.voiceURI===el('voice').value);if(voice&&connected)send({type:'voice-select',voice_id:voice.voiceURI,language:voice.lang});};
 el('leave').onclick=()=>{stopSpeaking();shutdownMic();ws.close();el('thread').replaceChildren();el('text').value='';el('partial').textContent='';};
 window.addEventListener('pagehide',()=>{speechSynthesis.cancel();stream?.getTracks().forEach(t=>t.stop());ws.close();});

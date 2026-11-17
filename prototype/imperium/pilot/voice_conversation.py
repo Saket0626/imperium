@@ -48,8 +48,17 @@ def respond(
     preferences = account["preferences"]
     if timings is not None:
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
+    from .presence import respond as company_respond
+
+    company = company_respond(
+        pilot, account, text, event_id, current, channel="voice", cancellation=cancellation, timings=timings
+    )
+    if company is not None:
+        return company
     presentation = parse_preference_command(text, preferences, channel="voice")
     normalized = text.lower().rstrip(".! ")
+    if normalized in {"priority mute", "human channel"}:
+        return "I'll pause for human communication. Pending external work hasn't been cancelled.", None
     if presentation is not None:
         if presentation["kind"] == "update":
             pilot.store.set_preferences(

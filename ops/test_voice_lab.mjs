@@ -65,6 +65,21 @@ assert.notEqual(element('status').textContent,'stale');
 utterances.at(-1).onend();
 assert.equal(events.at(-1).complete,true);
 assert.equal(events.at(-1).heard,'A short reply.'.length);
+const spokenBeforeMute=utterances.length;
+receive({type:'turn',generation:4,text:'Priority mute'});
+assert.equal(element('speak').checked,false);
+assert.equal(events.at(-1),'cancel');
+receive({type:'reply',generation:4,text:'Company paused.',voice:{},timing:{}});
+assert.equal(utterances.length,spokenBeforeMute);
+receive({type:'turn',generation:5,text:'Resume company'});
+receive({type:'reply',generation:5,text:'Resumed.',voice:{},timing:{}});
+assert.equal(utterances.length,spokenBeforeMute); // Playback requires a human toggle after priority mute.
+element('speak').checked=true;
+element('priority').onclick();
+assert.equal(element('speak').checked,false);
+assert.equal(events.at(-1).text,'Priority mute');
+receive({type:'context-changed',generation:6});
+assert.match(element('status').textContent,/context changed/);
 
 function resample(rate,block){
   let Processor,frames=[];
@@ -87,4 +102,4 @@ for(let i=0;i<1600;i++){
 assert.equal(resample(44100,128).frames.length,10);
 export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
- '48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};
+ 'priority-human-mute-and-explicit-playback-resume','48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};

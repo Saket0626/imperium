@@ -1,5 +1,60 @@
 # VANCE project state
 
+## Active increment — opt-in company and offline analogs
+
+Company now runs through the current SMS, phone voice and browser voice core,
+with its own account/context history and explicit, sourced/freshness-stamped facts.
+Normal assistant memory/history is excluded in company, and company turns/receipts
+are excluded in normal work. No implicit memory extraction or check-ins. Profiles
+and voice settings remain independent. Explicit opt-in/off, quiet/ending, routines,
+game, human-contact options and priority mute are available. Browser human mute
+stops synthesis/microphone locally; text-side context switches notify the active
+browser and reject late replies/playback. External work is separate from muting.
+
+Home drafts persist exact JSON recipient/subject/body locally. Restart, delayed
+link and reconnect cannot create a send. HOME REVIEW revalidates account/context,
+permission epoch and payload and creates one fresh exact Gmail/SMS review, even
+with a standing grant. Duplicate review returns the same task; existing dispatcher
+and receipts handle any separately approved write. A fixture mailbox received
+one exact approved message, no duplicate. No real Google/phone/provider writes.
+Offline settings are analog declarations, not carrier checks. Actual local Qwen
+is reused; remote-only configurations keep deterministic fallback activities.
+See [commands, boundaries and evidence](docs/company-offline-analogs.md).
+
+Frozen regression **339 collected,337 passed,two existing scheduler skips** in
+96.847 s. Twenty new presence tests plus one reasoning-contract test include real
+SQLite transactions, abrupt child-process exit after durable queueing, simulated
+one/three-day delay and reconnection, wrong account/context, permission revision,
+quoted body boundaries, exact recipients, stale output and erasure. Actual loopback
+WebSocket notifies a cross-channel context switch. Ten JS VM groups pass; these
+are not actual new mic, acoustic or human listening evidence. Lint/format, targeted
+four-module mypy, compile, dependencies and wheel/source verification pass.
+Full-package mypy remains the same normalized57 existing diagnostics in six files.
+
+Existing Qwen six company threads repeated twice:12/12 basic contracts, both
+keepsake/literal observations present, median6.775 s/p9533.823 s,n12. First33.823 s;
+subsequent median6.671 s/p958.880 s,n11; no cache-temperature/acoustic claim. Reading
+the raw replies exposed two unsupported human-contact offers that the simple
+grader missed. Raw failures remain preserved, production now uses a deterministic
+explicit human-contact response and rejects observed capability promises. Final
+host replay12/12 used two deterministic routes/ten recorded plans, no new inference
+or provider call. This is not semantic or human comfort acceptance.
+
+Retrieval isolation is not local disk secrecy or independently authenticated crew
+profiles. Clear/Forget invalidate retrieval and late responses, while task/outbox/
+business/phone journals and backups can retain audit copies. Complete erasure,
+check-in/recall UX, actual private crew sessions, comfort/agency ratings, noisy/
+bandwidth-limited audio and owner mic/call remain open. All Batches A–C remain open.
+
+Benchmark supervisor/children exited0 with no forced stops. Stop command briefly
+reported runtime-replaced/stop_complete:false; authoritative follow-up status was
+stopped/inactive with children exit0 and no Python/model/tunnel/listeners. Owner
+Scheduled Task Disabled, no public origin, SMS allowance0; no spending/access/role
+changes or Hume audio. Original uncertain SMS journal and outbound403 unchanged.
+Next: owner mic/listening and dry-crew trials, full copy erasure/optional check-ins,
+Hume fixtures/evaluation, then live handset/action/call after exact provider access
+and consent gates clear. Native iPhone transport still unverified. Goal active.
+
 ## Active increment — state-aware owner corrections
 
 SMS intake, phone voice and browser voice now share host-bound correction state.

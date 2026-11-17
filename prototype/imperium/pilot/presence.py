@@ -1,0 +1,551 @@
+"""Opt-in company contexts and a non-dispatching messages-home journal.
+
+Transport authentication stays with the existing intake. These tables isolate
+retrieval, not local-disk access. Source content and simulated connectivity never
+authorize work. Reconnection has no executor or retry loop.
+"""
+
+import json
+import re
+import time
+
+from .contracts import ProviderError
+from .profiles import effective_profile
+from .store import encode, identity, utc
+
+
+VERSION = "vance-presence-2026-11-17-v1"
+KNOWLEDGE = {
+    "version": VERSION,
+    "source": "bundled nonclinical habitat/dry-crew analog instructions",
+    "coverage": "Conversation, optional reflection and messages-home drafts only. No live mission facts.",
+    "limits": "Human mission/dive communications take priority. No navigation, life support, vehicle or medical control.",
+}
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS company_state (
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id), context TEXT NOT NULL,
+ enabled INTEGER NOT NULL, generation INTEGER NOT NULL, muted INTEGER NOT NULL DEFAULT 0,
+ link TEXT NOT NULL DEFAULT 'unknown', updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS company_turns (
+ account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
+ context TEXT NOT NULL, generation INTEGER NOT NULL, command TEXT,
+ PRIMARY KEY(account_id,event_id)
+);
+CREATE TABLE IF NOT EXISTS company_facts (
+ account_id TEXT NOT NULL REFERENCES accounts(id), context TEXT NOT NULL, name TEXT NOT NULL,
+ content TEXT NOT NULL, source TEXT NOT NULL, updated REAL NOT NULL,
+ PRIMARY KEY(account_id,context,name)
+);
+CREATE TABLE IF NOT EXISTS home_drafts (
+ id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), context TEXT NOT NULL,
+ payload TEXT NOT NULL, state TEXT NOT NULL, created REAL NOT NULL, epoch INTEGER NOT NULL,
+ review_id TEXT, UNIQUE(account_id,id)
+);
+"""
+INSTRUCTION = (
+    "Company is explicitly enabled in this private retrieval context. You are the same Vance assistant. "
+    "Offer nonclinical company, conversation, reflection, a short game or help drafting a message home. "
+    "Do not diagnose, claim feelings or infer the person's inner state. Do not reinforce unsupported "
+    "beliefs; disagree gently. Never imply exclusive friendship, dependence or pressure to stay/disclose. "
+    "Support contacting a real person when wanted, without claiming contact was made. "
+    "No check-ins are scheduled. Do not promise follow-ups or external work. There are no tools in this "
+    "conversation. For work, explain Company off returns to the normal reviewed action path. "
+    "Recall only the supplied context/facts. Explicit Remember commands control durable facts. "
+    "Do not infer wellbeing from time spent. Silence and ending are valid choices."
+)
+
+
+def bind_turn(store, db, account_id, event_id, text):
+    """Bind the authenticated turn once, inside its existing intake transaction."""
+    saved = db.execute(
+        "SELECT * FROM company_turns WHERE account_id=? AND event_id=?", (account_id, event_id)
+    ).fetchone()
+    if saved:
+        return dict(saved)
+    state = db.execute("SELECT * FROM company_state WHERE account_id=?", (account_id,)).fetchone()
+    start = re.fullmatch(r"(?i)company on(?: ([a-z0-9_-]{1,32}))?[.! ]*", text.strip())
+    stop = text.strip().lower().rstrip(".! ") == "company off"
+    if start or stop:
+        context = start[1].lower() if start and start[1] else (state["context"] if state else "personal")
+        generation = state["generation"] + 1 if state else 1
+        db.execute(
+            "INSERT INTO company_state(account_id,context,enabled,generation,updated) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(account_id) DO UPDATE SET context=excluded.context,enabled=excluded.enabled,"
+            "generation=excluded.generation,muted=0,updated=excluded.updated",
+            (account_id, context, int(bool(start)), generation, store.clock()),
+        )
+        command = "on" if start else "off"
+    elif (
+        state
+        and state["enabled"]
+        and text.strip().lower().rstrip(".! ") in {"priority mute", "human channel", "resume company"}
+    ):
+        context, generation = state["context"], state["generation"] + 1
+        command = "resume" if text.strip().lower().rstrip(".! ") == "resume company" else "mute"
+        db.execute(
+            "UPDATE company_state SET generation=?,muted=?,updated=? WHERE account_id=?",
+            (generation, int(command == "mute"), store.clock(), account_id),
+        )
+    elif state and state["enabled"]:
+        context, generation, command = state["context"], state["generation"], None
+    else:
+        return None
+    db.execute(
+        "INSERT INTO company_turns VALUES(?,?,?,?,?)", (account_id, event_id, context, generation, command)
+    )
+    return dict(
+        account_id=account_id, event_id=event_id, context=context, generation=generation, command=command
+    )
+
+
+def alias(db, account_id, source, target):
+    db.execute(
+        "INSERT OR IGNORE INTO company_turns SELECT account_id,?,context,generation,command "
+        "FROM company_turns WHERE account_id=? AND event_id=?",
+        (target, account_id, source),
+    )
+
+
+def turn(store, account_id, event_id):
+    with store.db() as db:
+        row = db.execute(
+            "SELECT * FROM company_turns WHERE account_id=? AND event_id=?", (account_id, event_id)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def current_db(db, account_id, event_id):
+    row = db.execute(
+        "SELECT c.generation,s.generation AS live FROM company_turns c "
+        "LEFT JOIN company_state s ON s.account_id=c.account_id WHERE c.account_id=? AND c.event_id=?",
+        (account_id, event_id),
+    ).fetchone()
+    return not row or row["generation"] == row["live"]
+
+
+def current(store, account_id, event_id):
+    with store.db() as db:
+        return current_db(db, account_id, event_id)
+
+
+def _assert_current(store, db, account, event_id, live):
+    row = db.execute("SELECT enabled,epoch FROM accounts WHERE id=?", (account["id"],)).fetchone()
+    if not row or not row["enabled"] or row["epoch"] != account["epoch"] or not live():
+        raise ProviderError("company-turn-expired")
+    if not current_db(db, account["id"], event_id):
+        raise ProviderError("company-context-changed")
+
+
+def _state(store, account_id):
+    with store.db() as db:
+        return dict(db.execute("SELECT * FROM company_state WHERE account_id=?", (account_id,)).fetchone())
+
+
+def inspect(store, account_id, context):
+    """Owner-local view; callers must keep its private content out of routine logs."""
+    store.account(account_id)
+    with store.db() as db:
+        facts = [
+            dict(r)
+            for r in db.execute(
+                "SELECT name,content,source,updated FROM company_facts WHERE account_id=? AND context=?",
+                (account_id, context),
+            )
+        ]
+        drafts = [
+            dict(r)
+            for r in db.execute(
+                "SELECT d.id,d.payload,d.state,d.created,d.review_id,t.state AS action_state,t.result AS receipt "
+                "FROM home_drafts d LEFT JOIN tasks t ON t.id=d.review_id WHERE d.account_id=? AND d.context=?",
+                (account_id, context),
+            )
+        ]
+    for draft in drafts:
+        draft["payload"] = json.loads(draft["payload"])
+        draft["receipt"] = json.loads(draft["receipt"]) if draft["receipt"] else None
+    return {
+        "context": context,
+        "facts": facts,
+        "drafts": drafts,
+        "knowledge": KNOWLEDGE,
+        "check_ins": "off; none scheduled",
+        "privacy": "retrieval isolation; local audit copies may remain",
+    }
+
+
+def _payload(raw):
+    def unique(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError("home-duplicate-field")
+            value[key] = item
+        return value
+
+    try:
+        value = json.loads(raw, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        raise ValueError("home-payload-json-required") from None
+    if type(value) is not dict or set(value) != {"to", "subject", "body"}:
+        raise ValueError("home-to-subject-body-required")
+    if not all(type(v) is str and v.strip() and "\x00" not in v for v in value.values()):
+        raise ValueError("home-text-required")
+    if not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}", value["to"]):
+        raise ValueError("home-exact-email-required")
+    if "\r" in value["subject"] or "\n" in value["subject"] or len(encode(value)) > 900:
+        raise ValueError("home-payload-too-long-or-invalid-subject")
+    return value
+
+
+def human_contact_reply(text):
+    """Explicit human-contact requests bypass inference; no contact is dispatched."""
+    normalized = text.strip().lower().rstrip(".! ")
+    if normalized in {
+        "contact a person",
+        "i want to talk to a person",
+        "help me contact someone",
+    } or re.search(
+        r"\b(?:talk|speak|connect|contact)\s+(?:(?:with|to)\s+)?(?:a\s+)?(?:real person|human|someone i trust)\b",
+        normalized,
+    ):
+        return (
+            "You can call or text someone you trust, or use your human crew channel. "
+            "I haven't contacted anyone. Company off returns to reviewed assistant tasks."
+        )
+    return None
+
+
+def respond(pilot, account, text, event_id, live, *, channel, cancellation=None, timings=None):
+    """Return (reply, proposed action ID), or None outside opt-in company."""
+    store, account_id = pilot.store, account["id"]
+    binding = turn(store, account_id, event_id)
+    if not binding:
+        return None
+    with store.db() as db:
+        _assert_current(store, db, account, event_id, live)
+    context = binding["context"]
+    normalized = text.strip().lower().rstrip(".! ")
+    profile = effective_profile(account["preferences"], channel)
+    from .profiles import parse_preference_command
+
+    if (
+        parse_preference_command(text, account["preferences"], channel=channel) is not None
+        or re.fullmatch(r"(?i)(approve|cancel|status)\s+[a-f0-9]{32}", text.strip())
+        or text.upper() in {"HELP", "STATUS", "START", "STOP"}
+    ):
+        return None  # Keep the existing authenticated controls and exact approval path.
+    if binding["command"] == "off":
+        return (
+            "Company is off. You're back in your normal assistant context. Pending work hasn't been cancelled.",
+            None,
+        )
+    if binding["command"] == "on":
+        return {
+            "butler": "I can keep you company.",
+            "robotic": "Company is on.",
+            "friend": "I'm here for a chat.",
+        }[profile] + (
+            f" Context: {context}. Check-ins are off. Use Remember name: fact to choose what I recall, "
+            "Company clear to remove this context, or Company off to return to tasks. "
+            "This separates conversation retrieval; it does not hide local audit records."
+        ), None
+    state = _state(store, account_id)
+    if binding["command"] in {"mute", "resume"}:
+        muted = binding["command"] == "mute"
+        return (
+            "Company paused for human communication. I haven't contacted anyone or cancelled external work."
+            if muted
+            else "Company resumed. Human communication still takes priority."
+        ), None
+    if normalized in {"company offline", "company online"}:
+        link = normalized.split()[1]
+        with store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            _assert_current(store, db, account, event_id, live)
+            db.execute(
+                "UPDATE company_state SET link=?,updated=? WHERE account_id=?",
+                (link, store.clock(), account_id),
+            )
+        return (
+            f"Analog link set to {link}; this is a simulation setting, not a carrier check. "
+            "Messages home stay local until a new exact review. Reconnection never sends them. "
+            "Other assistant work is unchanged."
+        ), None
+    if normalized == "company status":
+        return (
+            f"Context: {context}. Analog link: {state['link']}. Company {'paused' if state['muted'] else 'on'}. "
+            f"Check-ins off. Offline knowledge: {VERSION}; no live mission data. "
+            "Home drafts require HOME REVIEW <id> and a separate exact SMS approval."
+        ), None
+    if normalized == "company clear":
+        with store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("PRAGMA secure_delete=ON")
+            _assert_current(store, db, account, event_id, live)
+            # Holds/cancels of business work are separate: refuse erasure during a live review.
+            pending = db.execute(
+                "SELECT 1 FROM home_drafts d JOIN tasks t ON t.id=d.review_id WHERE d.account_id=? AND d.context=? "
+                "AND t.state IN ('proposed','waiting','running','uncertain')",
+                (account_id, context),
+            ).fetchone()
+            if pending:
+                return (
+                    "A home draft has pending or uncertain work. Cancel or reconcile that task before clearing this context.",
+                    None,
+                )
+            db.execute("DELETE FROM company_facts WHERE account_id=? AND context=?", (account_id, context))
+            db.execute("DELETE FROM home_drafts WHERE account_id=? AND context=?", (account_id, context))
+            db.execute(
+                "DELETE FROM owner_action_links WHERE account_id=? AND event_id IN "
+                "(SELECT event_id FROM company_turns WHERE account_id=? AND context=?)",
+                (account_id, account_id, context),
+            )
+            db.execute(
+                "DELETE FROM messages WHERE account_id=? AND event_id IN "
+                "(SELECT event_id FROM company_turns WHERE account_id=? AND context=?)",
+                (account_id, account_id, context),
+            )
+            db.execute(
+                "UPDATE company_state SET generation=generation+1,enabled=0 WHERE account_id=?", (account_id,)
+            )
+            # Only this erasure acknowledgment survives; other pending responses are stale.
+            for target in (event_id, identity(account_id, "conversation", event_id)):
+                db.execute(
+                    "UPDATE company_turns SET generation=generation+1 WHERE account_id=? AND event_id=?",
+                    (account_id, target),
+                )
+        return (
+            "This company context and its local drafts were cleared. Company is off. Local task/audit copies and backups may remain; pending external work is separate.",
+            None,
+        )
+    remember = re.fullmatch(r"(?is)remember\s+([^:]{1,80}):\s*(.{1,2000})", text)
+    if remember:
+        with store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            _assert_current(store, db, account, event_id, live)
+            db.execute(
+                "INSERT INTO company_facts VALUES(?,?,?,?,?,?) ON CONFLICT(account_id,context,name) "
+                "DO UPDATE SET content=excluded.content,source=excluded.source,updated=excluded.updated",
+                (account_id, context, remember[1].strip(), remember[2].strip(), event_id, store.clock()),
+            )
+        return (
+            f"Remembered in {context} only. Use the same name to correct it, or Company clear to remove this context.",
+            None,
+        )
+    if normalized.startswith("forget "):
+        name = text.strip()[7:].strip()
+        with store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("PRAGMA secure_delete=ON")
+            _assert_current(store, db, account, event_id, live)
+            db.execute(
+                "DELETE FROM company_facts WHERE account_id=? AND context=? AND name=?",
+                (account_id, context, name),
+            )
+            db.execute(
+                "DELETE FROM messages WHERE account_id=? AND event_id IN "
+                "(SELECT event_id FROM company_turns WHERE account_id=? AND context=?)",
+                (account_id, account_id, context),
+            )
+            db.execute("UPDATE company_state SET generation=generation+1 WHERE account_id=?", (account_id,))
+            for target in (event_id, identity(account_id, "conversation", event_id)):
+                db.execute(
+                    "UPDATE company_turns SET generation=generation+1 WHERE account_id=? AND event_id=?",
+                    (account_id, target),
+                )
+        return (
+            "Removed that fact and cleared this company conversation. Home drafts, authorized work and local audit copies are separate; Company clear removes unreviewed local drafts too.",
+            None,
+        )
+    if text.upper().startswith("HOME QUEUE "):
+        try:
+            payload = _payload(text[len("HOME QUEUE ") :])
+        except ValueError:
+            return (
+                'Use HOME QUEUE {"to":"name@example.com","subject":"...","body":"exact message"}. Nothing was queued or sent.',
+                None,
+            )
+        draft_id = identity(account_id, "home-draft", event_id)
+        with store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            _assert_current(store, db, account, event_id, live)
+            db.execute(
+                "INSERT OR IGNORE INTO home_drafts(id,account_id,context,payload,state,created,epoch) "
+                "VALUES(?,?,?,?,'queued-local',?,?)",
+                (draft_id, account_id, context, encode(payload), store.clock(), account["epoch"]),
+            )
+        return (
+            f"Saved home draft {draft_id} locally. It has not been sent. HOME REVIEW {draft_id} requests a fresh exact approval.",
+            None,
+        )
+    review = re.fullmatch(r"(?i)home review ([a-f0-9]{32})", text.strip())
+    if review:
+        if "gmail.send" not in pilot.capabilities:
+            return "Email sending isn't configured here. The home draft remains local.", None
+        if state["link"] != "online":
+            return "The analog link isn't set online. The draft remains local and has not been sent.", None
+        with store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            _assert_current(store, db, account, event_id, live)
+            draft = db.execute(
+                "SELECT * FROM home_drafts WHERE id=? AND account_id=? AND context=?",
+                (review[1], account_id, context),
+            ).fetchone()
+            if not draft:
+                return "That home draft isn't available in this context.", None
+            if draft["review_id"]:
+                return (
+                    f"This draft already has task {draft['review_id']}. Check its status; I won't create a second send.",
+                    None,
+                )
+            if draft["epoch"] != account["epoch"]:
+                return (
+                    "Account permission changed after this draft. Queue a new exact draft before review.",
+                    None,
+                )
+            payload = _payload(draft["payload"])
+            # Same transaction as draft CAS; no standing grant can skip the exact review.
+            action_id = store._enqueue(
+                db,
+                account_id,
+                "action",
+                {"name": "gmail.send", "arguments": payload, "approval_required": True},
+                "home:" + draft["id"],
+                state="proposed",
+            )
+            alias(db, account_id, event_id, action_id)
+            from .store import review_text
+            from .revisions import link_action
+
+            link_action(db, account_id, event_id, action_id)
+            db.execute(
+                "UPDATE home_drafts SET state='review-proposed',review_id=? WHERE id=?",
+                (action_id, draft["id"]),
+            )
+            exact = review_text(
+                "gmail.send", payload, action_id, False, account["preferences"], "owner home draft"
+            )
+            store._enqueue(
+                db, account_id, "sms", {"body": exact}, "home:" + draft["id"] + ":review", parent=action_id
+            )
+        return "The exact home draft needs a new SMS approval. It has not been sent.", action_id
+    if normalized in {
+        "just listen",
+        "give me a second",
+        "wait",
+        "let's drop it",
+        "drop it",
+        "bye",
+        "goodbye",
+        "thanks",
+        "thank you",
+    }:
+        return {
+            "butler": "Of course. I'll leave you some space.",
+            "robotic": "I'll pause here.",
+            "friend": "Okay. I'll leave you some space.",
+        }[profile], None
+    human_reply = human_contact_reply(text)
+    if human_reply:
+        return human_reply, None
+    if state["muted"]:
+        return "Company is paused for human communication. Use Resume company when you're ready.", None
+    if normalized in {"short routine", "grounding routine"}:
+        return (
+            "If you'd like, rest your feet, notice three things around you, and take a comfortable breath. You can stop here.",
+            None,
+        )
+    if normalized == "short game":
+        return (
+            "Let's try a word chain. Start with moon; your next word begins with N. You can stop whenever you like.",
+            None,
+        )
+    endpoint = getattr(pilot.reasoner, "endpoint", None)
+    if state["link"] == "offline" and not _loopback(endpoint):
+        return (
+            "Local conversation isn't available in this configuration. The short routine, game and home drafts still work offline.",
+            None,
+        )
+    if not store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
+        raise ProviderError("reasoning-usage-limit")
+    history = store.history(account_id, event_id=event_id)
+    with store.db() as db:
+        facts = [
+            dict(r)
+            for r in db.execute(
+                "SELECT name,content,source,updated FROM company_facts "
+                "WHERE account_id=? AND context=? ORDER BY updated DESC LIMIT 50",
+                (account_id, context),
+            )
+        ]
+    kwargs = dict(
+        history=history,
+        memories=[{"name": "offline-knowledge", "content": KNOWLEDGE}, *facts],
+        capabilities={},
+        now=utc(store.clock()),
+        timezone=account["timezone"],
+        wording_profile=profile,
+        channel=channel,
+    )
+    kwargs["conversation_mode"] = "company"
+    if cancellation is not None:
+        kwargs["cancellation"] = cancellation
+    started = time.monotonic()
+    plan, usage = pilot.reasoner.respond(**kwargs)
+    elapsed = (time.monotonic() - started) * 1000
+    if timings is not None:
+        timings["model_ms"] = elapsed
+    with store.db() as db:
+        _assert_current(store, db, account, event_id, live)
+    store.record_usage(
+        {"account_id": account_id, "id": event_id},
+        "reasoning-tokens",
+        units=usage.get("total_tokens"),
+        unit="token",
+        latency_ms=elapsed,
+        outcome="completed",
+    )
+    # Even a malicious or misconfigured reasoner cannot propose a company action.
+    if plan.get("action") is not None:
+        return (
+            "For that work, use Company off and make the request in your normal assistant context. Nothing has run.",
+            None,
+        )
+    reply = plan.get("reply")
+    if type(reply) is not str or not reply.strip() or len(reply) > 3000 or "\x00" in reply:
+        raise ProviderError("company-invalid-reply")
+    if re.search(
+        r"(?i)\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+(?:already\s+)?"
+        r"(?:sent|created|updated|booked|checked|verified|scheduled|cancelled|contacted)\b",
+        reply,
+    ):
+        return (
+            "I haven't performed or verified external work in this conversation. Company off returns to reviewed assistant tasks.",
+            None,
+        )
+    if re.search(
+        r"(?i)\b(?:i(?:'ll| will| can)|we (?:can|will))\s+(?:help\s+)?(?:connect|contact|call|send|schedule|book)\b",
+        reply,
+    ):
+        return (
+            "Company conversations cannot contact anyone or run tasks. Company off returns to the normal reviewed action path.",
+            None,
+        )
+    return reply, None
+
+
+def _loopback(endpoint):
+    from urllib.parse import urlsplit
+
+    try:
+        url = urlsplit(endpoint) if isinstance(endpoint, str) else None
+        return bool(
+            url
+            and url.scheme == "http"
+            and url.hostname in {"127.0.0.1", "localhost", "::1"}
+            and not url.username
+            and not url.password
+        )
+    except ValueError:
+        return False

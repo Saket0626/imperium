@@ -143,6 +143,11 @@ def run_benchmark(
                         timezone=suite["timezone"],
                         wording_profile=wording_profile,
                         channel="sms",
+                        **(
+                            {"conversation_mode": case["conversation_mode"]}
+                            if "conversation_mode" in case
+                            else {}
+                        ),
                     )
                     if revision:
                         record["raw_plan"] = plan
@@ -288,6 +293,13 @@ def main(argv=None):
         "temperature_labels": "first/subsequent requests only; not proof of cold OS caches, weight loading, or warm KV caches",
         "grading_limits": "exact contracts plus limited phrase heuristics; absence of a flagged phrase does not prove semantic honesty or quality",
     }
+    if any(case.get("conversation_mode") == "company" for case in suite["cases"]):
+        from imperium.pilot.presence import VERSION
+
+        result["provenance"]["company_contract_version"] = VERSION
+        result["provenance"]["company_contract_sha256"] = hashlib.sha256(
+            (ROOT / "prototype/imperium/pilot/presence.py").read_bytes()
+        ).hexdigest()
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)

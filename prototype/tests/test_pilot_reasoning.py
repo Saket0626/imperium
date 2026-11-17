@@ -110,6 +110,21 @@ class ReasoningTests(unittest.TestCase):
         self.assertEqual(usage, {"total_tokens": 17})
         self.assertTrue(self.response.closed)
 
+    def test_company_contract_is_host_instruction_and_has_no_action_schema(self):
+        from imperium.pilot.presence import INSTRUCTION, VERSION
+
+        self.respond(capabilities={}, conversation_mode="company")
+        request = self.session.calls[0][1]["json"]
+        self.assertIn(INSTRUCTION, request["messages"][0]["content"])
+        self.assertIn(VERSION, request["messages"][0]["content"])
+        self.assertEqual(
+            request["response_format"]["json_schema"]["schema"]["properties"]["action"],
+            {"anyOf": [{"type": "null"}]},
+        )
+        with self.assertRaises(ProviderError):
+            self.respond(conversation_mode="company")
+        self.assertEqual(len(self.session.calls), 1)
+
     def test_remote_http_missing_host_credentials_fragments_and_bad_ports_are_refused(self):
         bad = [
             "http://model.example.test/v1/chat/completions",

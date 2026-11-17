@@ -109,6 +109,9 @@ def parser():
     preferences = sub.add_parser("preferences")
     preferences.add_argument("account")
     preferences.add_argument("--set", dest="update", help="JSON object of owner preferences")
+    company = sub.add_parser("company-inspect", help="Inspect private company facts and home drafts locally")
+    company.add_argument("account")
+    company.add_argument("context")
     grant = sub.add_parser("grant")
     grant.add_argument("account")
     grant.add_argument("capability")
@@ -244,6 +247,10 @@ def main(argv=None):
             print(store.begin_link(args.account))
         elif args.command == "status":
             print(json.dumps(store.status(args.account), indent=2))
+        elif args.command == "company-inspect":
+            from .presence import inspect
+
+            print(json.dumps(inspect(store, args.account, args.context), indent=2))
         elif args.command == "preferences":
             if args.update:
                 from .policy import contact_decision

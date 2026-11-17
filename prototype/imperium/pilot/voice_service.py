@@ -309,6 +309,10 @@ class VoiceRuntime:
                 if existing["fingerprint"] != fingerprint:
                     raise ProviderError("voice-turn-conflict")
                 if existing["state"] == "completed":
+                    from .presence import current_db
+
+                    if not current_db(db, self.account_id, event_id):
+                        raise ProviderError("company-context-changed")
                     return existing["reply"]
                 raise ProviderError("voice-turn-already-started")
             db.execute(
@@ -350,7 +354,9 @@ class VoiceRuntime:
             )
             with self.store.db() as db:
                 db.execute("BEGIN IMMEDIATE")
-                if not self._account(db) or not current():
+                from .presence import current_db
+
+                if not self._account(db) or not current() or not current_db(db, self.account_id, event_id):
                     raise ProviderError("voice-turn-interrupted")
                 db.execute(
                     "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'assistant',?,?)",

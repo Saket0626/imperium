@@ -1,5 +1,10 @@
 # VANCE
 
+The [opt-in company and offline analog slice](docs/company-offline-analogs.md)
+now shares SMS/voice identity with separate conversation contexts and local home
+drafts. Reconnection cannot send drafts; exact fresh approval is required.
+Component/model evidence exists; full Batch C acceptance remains open.
+
 Shared [action correction contracts](docs/action-corrections.md) now fence old
 approvals, reconcile uncertain writes and require new review for replacements.
 Local evidence includes real connector code against simulated Google HTTP state;

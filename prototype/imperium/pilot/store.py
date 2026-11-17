@@ -161,6 +161,9 @@ class Store:
         with self.db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            from .presence import SCHEMA as COMPANY_SCHEMA
+
+            db.executescript(COMPANY_SCHEMA)
             # Serialize additive migrations across independently starting roles.
             db.execute("BEGIN IMMEDIATE")
             for table, name, declaration in (
@@ -338,6 +341,12 @@ class Store:
                 ),
             )
             previous = part_id
+            from .presence import alias
+
+            if kind == "conversation":
+                alias(db, account_id, args["event_id"], part_id)
+            elif kind == "sms" and parent:
+                alias(db, account_id, parent, part_id)
         return task_id
 
     def enqueue(self, account_id, kind, args, key, **kwargs):
@@ -478,16 +487,25 @@ class Store:
         with self.db() as db:
             current = (
                 db.execute(
-                    "SELECT id,role,content,created FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+                    "SELECT m.id,m.role,m.content,m.created,c.context FROM messages m LEFT JOIN company_turns c "
+                    "ON c.account_id=m.account_id AND c.event_id=m.event_id "
+                    "WHERE m.account_id=? AND m.event_id=? AND m.role='user'",
                     (account_id, event_id),
                 ).fetchone()
                 if event_id
                 else None
             )
             rows = db.execute(
-                "SELECT role,content,created FROM messages WHERE account_id=? "
-                "AND (role!='user' OR id<?) ORDER BY id DESC LIMIT ?",
-                (account_id, current["id"] if current else 2**63 - 1, min(limit, 100)),
+                "SELECT m.role,m.content,m.created FROM messages m LEFT JOIN company_turns c "
+                "ON c.account_id=m.account_id AND c.event_id=m.event_id WHERE m.account_id=? "
+                "AND COALESCE(c.context,'')=? AND (m.id<? OR (?='' AND m.role!='user')) ORDER BY m.id DESC LIMIT ?",
+                (
+                    account_id,
+                    (current["context"] or "") if current else "",
+                    current["id"] if current else 2**63 - 1,
+                    (current["context"] or "") if current else "",
+                    min(limit, 100),
+                ),
             ).fetchall()
         history = [dict(r) for r in reversed(rows)]
         if current:
@@ -804,6 +822,10 @@ class Store:
 
     def current(self, task):
         with self.db() as db:
+            from .presence import current_db
+
+            if task["kind"] == "conversation" and not current_db(db, task["account_id"], task["id"]):
+                return False
             return (
                 db.execute(
                     "SELECT 1 FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? "
@@ -838,6 +860,10 @@ class Store:
                 (task["id"], task["lease"], self.clock()),
             ).fetchone()
             if row is None:
+                return {"allowed": False, "reason": "contact-revoked", "next_at": None}
+            from .presence import current_db
+
+            if not current_db(db, task["account_id"], task["id"]):
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             if row["stage"] == "issuing":
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
@@ -891,6 +917,15 @@ class Store:
     def finish(self, task, state, *, result=None, error=None, retry_at=None, reply=None):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            from .presence import current_db
+
+            if task["kind"] == "conversation" and not current_db(db, task["account_id"], task["id"]):
+                db.execute(
+                    "UPDATE tasks SET state='cancelled',lease=NULL,error='company-context-changed' "
+                    "WHERE id=? AND state='running' AND lease=?",
+                    (task["id"], task["lease"]),
+                )
+                return False
             updated = db.execute(
                 "UPDATE tasks SET state=?,result=?,error=?,due=COALESCE(?,due),lease=NULL,"
                 "stage=CASE WHEN ?='waiting' THEN 'ready' ELSE stage END "

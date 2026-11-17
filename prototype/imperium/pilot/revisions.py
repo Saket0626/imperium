@@ -141,6 +141,10 @@ def prepare(store, db, account_id, event_id, text):
     ).fetchone()
     if not account or not account["enabled"] or not account["provisioned"]:
         return None
+    from .presence import bind_turn
+
+    if bind_turn(store, db, account_id, event_id, text):
+        return None  # Company corrections cannot target unrelated business work.
     normalized_control = control_text(text).lower().rstrip(".! ")
     if normalized_control in {"let's drop it", "lets drop it"}:
         db.execute("DELETE FROM revision_focus WHERE account_id=?", (account_id,))

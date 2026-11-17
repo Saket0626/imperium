@@ -133,6 +133,7 @@ class ChatReasoner:
         wording_profile="friend",
         channel="sms",
         cancellation=None,
+        conversation_mode="assistant",
     ):
         try:
             from .profiles import profile_instruction
@@ -146,7 +147,15 @@ class ChatReasoner:
                 raise ValueError()
             if channel not in {"sms", "voice"}:
                 raise ValueError()
+            if conversation_mode not in {"assistant", "company"}:
+                raise ValueError()
             prompt = SYSTEM + "\nInstruction version: " + INSTRUCTION_VERSION
+            if conversation_mode == "company":
+                from .presence import INSTRUCTION, VERSION
+
+                if capabilities:
+                    raise ValueError()
+                prompt += "\nHost-selected conversation contract " + VERSION + ": " + INSTRUCTION
             prompt += "\n" + profile_instruction(
                 {"communication": {"version": 1, "wording_profile": wording_profile}}, channel
             )
