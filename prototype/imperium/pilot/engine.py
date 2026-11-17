@@ -173,12 +173,22 @@ class Pilot:
         account = self.store.account(account_id)
         from .presence import respond as company_respond
 
+        presentation_evidence: dict[str, object] = {}
         company = company_respond(
-            self, account, text, task["args"]["event_id"], lambda: self.store.current(task), channel="sms"
+            self,
+            account,
+            text,
+            task["args"]["event_id"],
+            lambda: self.store.current(task),
+            channel="sms",
+            timings=presentation_evidence,
         )
         if company is not None:
             reply, action_id = company
-            self.store.finish(task, "verified", result={"reply": reply, "action": action_id}, reply=reply)
+            result = {"reply": reply, "action": action_id}
+            if presentation_evidence:
+                result["presentation"] = presentation_evidence
+            self.store.finish(task, "verified", result=result, reply=reply)
             return
         presentation = parse_preference_command(text, account["preferences"], channel="sms")
         if presentation is not None:
@@ -281,6 +291,24 @@ class Pilot:
         if clarify:
             revisions.awaiting_details(self.store, revision)
             return self._reply(task, revisions.clarification_reply(revision, clarify, trusted=True))
+        if revision is None:
+            from .quick_replies import answer, record_timing
+
+            quick = answer(
+                text,
+                account["preferences"],
+                channel="sms",
+                now=self.store.clock(),
+                timezone_name=account["timezone"],
+            )
+            if quick is not None:
+                record_timing(presentation_evidence, quick)
+                return self.store.finish(
+                    task,
+                    "verified",
+                    result={"reply": quick.text, "presentation": presentation_evidence},
+                    reply=quick.text,
+                )
         try:
             fast_plan = revisions.date_only_plan(revision, text)
         except ProviderError as error:

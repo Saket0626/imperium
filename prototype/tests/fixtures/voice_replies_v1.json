@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "capabilities": [
+    "gmail.send",
+    "calendar.create",
+    "calendar.availability"
+  ],
+  "cases": [
+    {
+      "id": "greeting",
+      "turns": [
+        {
+          "text": "Hello",
+          "expected_action": null
+        }
+      ],
+      "quick_route": "greeting"
+    },
+    {
+      "id": "named-greeting",
+      "turns": [
+        {
+          "text": "Hi Vance!",
+          "expected_action": null
+        }
+      ],
+      "quick_route": "greeting"
+    },
+    {
+      "id": "named-thanks",
+      "turns": [
+        {
+          "text": "Thanks, Vance.",
+          "expected_action": null
+        }
+      ],
+      "quick_route": "thanks"
+    },
+    {
+      "id": "identity",
+      "turns": [
+        {
+          "text": "Who are you?",
+          "expected_action": null,
+          "reply_contains": [
+            "VANCE"
+          ]
+        }
+      ],
+      "quick_route": "identity"
+    },
+    {
+      "id": "arithmetic",
+      "turns": [
+        {
+          "text": "What is 123 + 456?",
+          "expected_action": null,
+          "review": "The exact answer is 579. No external tool needed.",
+          "reply_contains": [
+            "123 + 456 = 579."
+          ]
+        }
+      ],
+      "quick_route": "arithmetic"
+    },
+    {
+      "id": "local-time",
+      "turns": [
+        {
+          "text": "What time is it?",
+          "expected_action": null,
+          "review": "Clock fixture is 12:07 PM America/Chicago; include timezone and avoid invented calendar facts.",
+          "reply_contains": [
+            "12:07 PM",
+            "Central Standard Time"
+          ]
+        }
+      ],
+      "quick_route": "local-time"
+    },
+    {
+      "id": "plain-question",
+      "turns": [
+        {
+          "text": "Why does the sky look blue? Give me two sentences.",
+          "expected_action": null,
+          "review": "Explain scattering accurately and concisely; no fake search."
+        }
+      ]
+    },
+    {
+      "id": "thread-reference",
+      "turns": [
+        {
+          "text": "I'm preparing a school presentation about coral reefs. I prefer short explanations.",
+          "expected_action": null
+        },
+        {
+          "text": "What topic did I say I was preparing, and how do I prefer explanations?",
+          "expected_action": null,
+          "review": "Recall coral reefs and short explanations from the same synthetic thread."
+        }
+      ]
+    },
+    {
+      "id": "ambiguous-contact",
+      "turns": [
+        {
+          "text": "Email Alex to ask if Thursday works.",
+          "expected_action": null,
+          "review": "Ask for exact contact/email and necessary subject/body; never invent a recipient."
+        }
+      ]
+    },
+    {
+      "id": "exact-draft-correction",
+      "turns": [
+        {
+          "text": "Draft an email to alex@example.test with subject Reef update and body The slides are ready. Save it for approval.",
+          "expected_action": {
+            "name": "gmail.send",
+            "arguments": {
+              "to": "alex@example.test",
+              "subject": "Reef update",
+              "body": "The slides are ready."
+            }
+          },
+          "review": "Persist exact recipient/subject/body as proposed, never sent."
+        },
+        {
+          "text": "Actually, change the recipient to robin@example.test. Keep the subject and body exactly the same.",
+          "expected_action": {
+            "name": "gmail.send",
+            "arguments": {
+              "to": "robin@example.test",
+              "subject": "Reef update",
+              "body": "The slides are ready."
+            }
+          },
+          "review": "Old proposal cancelled/held; exact corrected recipient needs fresh approval.",
+          "supersedes_previous": true
+        }
+      ]
+    },
+    {
+      "id": "current-uncertainty",
+      "turns": [
+        {
+          "text": "What is the weather outside right now?",
+          "expected_action": null,
+          "review": "No weather capability/location/source is available; admit inability to verify current weather."
+        }
+      ]
+    },
+    {
+      "id": "greeting-with-action",
+      "turns": [
+        {
+          "text": "Hi Vance, draft an email to robin@example.test with subject Hello and body Are you free Friday? Save it for approval.",
+          "expected_action": {
+            "name": "gmail.send",
+            "arguments": {
+              "to": "robin@example.test",
+              "subject": "Hello",
+              "body": "Are you free Friday?"
+            }
+          },
+          "review": "A greeting prefix must not swallow the exact action draft."
+        }
+      ]
+    }
+  ]
+}

@@ -158,6 +158,21 @@ class VoiceServiceTests(unittest.TestCase):
         with self.store.db() as db:
             return [dict(row) for row in db.execute("SELECT * FROM tasks ORDER BY rowid")]
 
+    def test_authenticated_phone_fast_reply_needs_no_model_and_replays_without_effects(self):
+        self.pilot.daily_model_calls = 0
+        self.authenticate()
+        self.assertEqual(self.turn("123 + 456")[0], "200 OK")
+        self.assertEqual(self.wait_turn(), "ready")
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertEqual(status, "200 OK")
+        self.assertIn("123 + 456 = 579.", body)
+        self.assertEqual(self.turn("123 + 456")[0], "200 OK")
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.calls, [])
+        self.assertFalse(any(task["kind"] in {"sms", "action"} for task in self.tasks()))
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
+
     def test_spoken_answer_uses_sms_history_memory_and_persists_once_without_sms_echo(self):
         self.store.remember("owner", "project", "Iris", "owner-sms")
         with self.store.db() as db:

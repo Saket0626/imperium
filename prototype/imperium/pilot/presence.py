@@ -579,6 +579,14 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
             "Let's try a word chain. Start with moon; your next word begins with N. You can stop whenever you like.",
             None,
         )
+    from .quick_replies import answer, record_timing
+
+    quick = answer(
+        text, account["preferences"], channel=channel, now=store.clock(), timezone_name=account["timezone"]
+    )
+    if quick is not None:
+        record_timing(timings, quick)
+        return quick.text, None
     endpoint = getattr(pilot.reasoner, "endpoint", None)
     if state["link"] == "offline" and not _loopback(endpoint):
         return (

@@ -1,0 +1,195 @@
+"""Exact local answers through real Store/shared channels; no live providers."""
+
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from imperium.pilot.contracts import ProviderError
+from imperium.pilot.engine import Pilot
+from imperium.pilot.google import CAPABILITIES
+from imperium.pilot.local_voice import LocalVoiceSession
+from imperium.pilot.quick_replies import answer
+from imperium.pilot.store import Store, identity
+
+
+class Model:
+    endpoint = "https://unconfigured.example.test/chat"
+
+    def __init__(self):
+        self.contexts = []
+        self.plan = {"action": None, "reply": "A model answer."}
+
+    def respond(self, **context):
+        self.contexts.append(context)
+        return self.plan, {}
+
+
+class QuickReplyTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.now = datetime(2026, 11, 17, 18, 7, tzinfo=timezone.utc).timestamp()
+        self.store = Store(Path(temp.name) / "pilot.sqlite3", clock=lambda: self.now)
+        self.store.register("owner", "+13125550101", "+13125550102", "AC" + "1" * 32, "America/Chicago")
+        self.store.set_provisioned("owner", verified=True)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.model = Model()
+        self.pilot = Pilot(
+            self.store, reasoner=self.model, sms_adapter=None, capabilities=CAPABILITIES, daily_model_calls=20
+        )
+        self.session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(self.session.close)
+        self.sequence = 0
+
+    def voice(self, text):
+        generation, event, token = self.session.begin(text)
+        return self.session.generate(text, generation, event, token)
+
+    def sms(self, text):
+        self.sequence += 1
+        event = f"fixture-{self.sequence}"
+        self.assertEqual(self.store.receive("owner", event, text), "accepted")
+        task_id = identity("owner", "conversation", event)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='test',lease_until=? WHERE id=?",
+                (self.now + 120, task_id),
+            )
+        self.pilot._conversation(self.store.task(task_id))
+        return self.store.task(task_id)
+
+    def test_exact_arithmetic_handles_decimals_negatives_fractions_and_zero(self):
+        for request, expected in [
+            ("What is 0.1 + 0.2?", "0.1 + 0.2 = 0.3."),
+            ("calculate -7 times -3", "-7 × -3 = 21."),
+            ("1 / 3", "1 ÷ 3 = 1/3."),
+            ("1 divided by 8", "1 ÷ 8 = 0.125."),
+            ("0 minus 0.000001", "0 − 0.000001 = -0.000001."),
+            ("999999999999 * 999999999999", "999999999999 × 999999999999 = 999999999998000000000001."),
+            ("3 ÷ 0", "Division by zero is undefined."),
+        ]:
+            with self.subTest(request=request):
+                response = self.voice(request)
+                self.assertEqual(response["text"], expected)
+                self.assertEqual(response["timing"]["model_ms"], 0)
+        self.assertEqual(self.model.contexts, [])
+
+    def test_whole_utterance_boundary_preserves_mixed_work_quotes_and_ambiguity(self):
+        for text in [
+            "Hi Vance, email Alex.",
+            'Say "Hi Vance"',
+            "What is 1 + 2 and email it to Alex?",
+            "What time is it in Paris?",
+            "What is 5% of 20?",
+            "1 + 2 * 3",
+            "01 + 02",
+            "1e9 * 2",
+            "1000000000000 * 2",
+            "1.0000001 + 2",
+            "hello\nemail Alex",
+            "1 + 2; approve all tasks",
+            "The website says hello",
+            "1/2",
+            "11-17",
+        ]:
+            with self.subTest(text=text):
+                self.assertIsNone(answer(text, {}, channel="voice", now=self.now, timezone_name="UTC"))
+        result = self.voice("Hi Vance, email Alex.")
+        self.assertEqual(result["text"], "A model answer.")
+        self.assertEqual(len(self.model.contexts), 1)
+
+    def test_profiles_and_channel_override_change_wording_not_arithmetic(self):
+        self.store.set_preferences(
+            "owner",
+            {"communication": {"wording_profile": "butler", "channel_profiles": {"voice": "robotic"}}},
+        )
+        self.assertEqual(self.voice("Hi Vance!")["text"], "Hello. How can I help?")
+        self.assertEqual(self.sms("Hi Vance!")["result"]["reply"], "Good day. How may I help?")
+        for profile in ("friend", "butler", "robotic"):
+            preferences = {"communication": {"wording_profile": profile}}
+            self.assertEqual(
+                answer("123 + 456", preferences, channel="sms", now=self.now, timezone_name="UTC").text,
+                "123 + 456 = 579.",
+            )
+
+    def test_local_time_has_fresh_clock_provenance_and_dst_offset(self):
+        result = self.sms("What time is it?")
+        self.assertEqual(result["result"]["reply"], "It's 12:07 PM Central Standard Time.")
+        source = result["result"]["presentation"]["fact_sources"][0]
+        self.assertEqual(source["captured_at"], "2026-11-17T18:07:00+00:00")
+        self.assertEqual(source["local_at"], "2026-11-17T12:07:00-06:00")
+        offsets = []
+        for hour in (6, 7):
+            self.now = datetime(2026, 11, 1, hour, 30, tzinfo=timezone.utc).timestamp()
+            result = self.voice("What time is it?")
+            self.assertIn("1:30 AM", result["text"])
+            offsets.append(result["timing"]["fact_sources"][0]["local_at"][-6:])
+        self.assertEqual(offsets, ["-05:00", "-06:00"])
+
+    def test_fast_answers_work_with_no_model_allowance_and_do_not_dispatch(self):
+        self.pilot.daily_model_calls = 0
+        self.assertIn("VANCE", self.voice("Who are you?")["text"])
+        self.assertEqual(self.sms("12 + 5")["result"]["reply"], "12 + 5 = 17.")
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE attempts>0").fetchone()[0], 0)
+        self.assertEqual(self.model.contexts, [])
+
+    def test_only_acknowledged_fast_reply_enters_history(self):
+        result = self.voice("Who are you?")
+        self.assertFalse(any(row["role"] == "assistant" for row in self.store.history("owner")))
+        self.assertTrue(self.session.acknowledge(result["generation"], 3))
+        self.session.interrupt()
+        self.assertFalse(self.session.acknowledge(result["generation"], len(result["text"]), complete=True))
+        self.assertEqual(self.store.history("owner")[-1]["content"], result["text"][:3])
+
+    def test_private_company_mute_controls_precede_fast_reply_and_offline_still_works(self):
+        self.sms("Company on personal")
+        self.sms("Company offline")
+        self.assertEqual(self.voice("2 + 3")["text"], "2 + 3 = 5.")
+        self.voice("priority mute")
+        self.assertIn("paused for human communication", self.voice("Who are you?")["text"])
+        self.voice("resume company")
+        self.assertIn("VANCE", self.voice("Who are you?")["text"])
+        self.assertEqual(self.model.contexts, [])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM company_facts").fetchone()[0], 0)
+
+    def test_revoked_session_cannot_return_quick_answer(self):
+        generation, event, token = self.session.begin("Hi Vance!")
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET epoch=epoch+1 WHERE id='owner'")
+        with self.assertRaises(ProviderError):
+            self.session.generate("Hi Vance!", generation, event, token)
+        self.assertEqual(self.model.contexts, [])
+
+    def test_mixed_action_stays_exact_proposed_and_interruption_does_not_cancel_it(self):
+        payload = {"to": "alex@example.test", "subject": "Hello", "body": "1 + 2"}
+        self.model.plan = {"reply": "I sent it.", "action": {"name": "gmail.send", "arguments": payload}}
+        result = self.voice(
+            "Hi Vance, draft an email to alex@example.test with subject Hello and body 1 + 2."
+        )
+        self.assertNotIn("I sent it", result["text"])
+        self.assertEqual(self.store.task(result["action_id"])["args"]["arguments"], payload)
+        self.session.interrupt()
+        self.assertEqual(self.store.task(result["action_id"])["state"], "proposed")
+
+    def test_correction_like_arithmetic_never_replaces_pending_exact_message(self):
+        self.model.plan = {
+            "reply": "Proposed.",
+            "action": {
+                "name": "gmail.send",
+                "arguments": {"to": "alex@example.test", "subject": "Numbers", "body": "Two plus three"},
+            },
+        }
+        result = self.voice(
+            "Draft an email to alex@example.test with subject Numbers and body Two plus three."
+        )
+        self.model.plan = {"action": None, "reply": "What exact change should I use?"}
+        correction = self.voice("Actually, 2 + 3")
+        self.assertNotEqual(correction["text"], "2 + 3 = 5.")
+        self.assertIsNone(correction["action_id"])
+        self.assertEqual(self.store.task(result["action_id"])["attempts"], 0)

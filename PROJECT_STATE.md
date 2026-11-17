@@ -1,5 +1,66 @@
 # VANCE project state
 
+## Active increment — exact local replies and real model startup evidence
+
+Implementation identifier will be recorded after remote push verification. Full
+goal active/all A/B/C open. The previous conversational scale explanation changed
+no implementation state; this turn revalidated the checkout/origin and progressed
+the requirement12 shared reply path. Existing Mac access is available later for
+a personal test; no production native-channel or load acceptance is implied.
+
+`quick_replies.py` answers whole greetings/name/identity/local-clock/bounded binary
+arithmetic across SMS/local browser voice/phone baseline. Exact fractions avoid
+floating point; ambiguous compact dates/ranges and mixed actions fall through.
+Correction preflight and company controls/mute precede local answers. Profiles and
+channel overrides retain identical facts/authority, independent voice settings and
+exact reference SMS fixtures. Clock source/timezone/UTC/local offset stay in
+structured evidence. No personal facts, execution authority or extra model calls.
+
+Public `ops/benchmark_voice_replies.py` runs real LocalVoiceSession and complete
+SQL state in temporary synthetic accounts with no connector/worker. Same suite
+supports actual loopback inference when the runtime works; it preserves raw plans,
+failed attempts/state, exact recipient/payload/approval and old-proposal cancellation.
+Full acknowledgments are simulated; no acoustic/browser/ASR transport timing here.
+Wrong-recipient/timeout/invented-completion grader tests remain synthetic models.
+
+Final actual deterministic54/54 (6cases ×3profiles ×3runs): input→reply-text
+median32.991/p9536.533ms,n54,0 model calls/tasks/usage. Initial32.551/38.082ms and
+concurrent-test52.822/69.710ms runs are preserved, not a model speedup claim.
+The prior verified32.617/38.369ms run also remains; release reporter separates
+failed attempt time from successful reply time, with four focused tests passing.
+No first intelligible audio, human hearing or scale proof. Fifteen new tests;
+final513 collected:511 passed/two existing scheduler skips,118.696s. Initial508
+regression had2 obsolete model-greeting test assumptions; tests now exercise fast
+replay history and an actual model-required retry question. After compact-date
+review, final regression reran. Five changed modules pass targeted mypy, whole
+package same57 normalized existing diagnostics in six files,34 modules. Lint/
+format/compile/pip/build pass;39 package byte matches and actual isolated ZIP
+import/assets smoke. Wheel SHA256:
+`593ff0fe7ec1c61769c95bc14a35d0a4f3d0b0648ceceedd0fc7a3169badc1ba`.
+
+Actual pinned Qwen/llama baseline did not start. Two model-only wrappers terminal;
+native --version exits0xC0E90002 and Windows Code Integrity3033/3077 identifies
+Smart App Control rejecting llama-server-impl.dll under current signing policy.
+Executable/GGUF hashes match existing pins. No successful model HTTP request,
+warm/cold result, security setting change/bypass, replacement, model switch or
+paid dependency. Exact dependency: a runtime/DLL trusted under current host policy
+with provenance and the same approved model/configuration. Historical5–32s probes
+are not relabeled. Preserve private failed startup directories and policy events.
+
+Reproduction/results/limits: `docs/quick-reply-latency.md`. Private evidence:
+`reply-deterministic-{initial,frozen,verified,release}.json`, `reply-model-policy-evidence.json`,
+`reply-baseline*`, `reply-regression-{initial,frozen,verified}.txt`,
+`reply-mypy-frozen.txt`, `reply-wheel-verified`, `reply-package-verified.json`;
+the private evidence index binds source/artifact hashes and pushed implementation.
+No JS change; prior source-VM/phone-audio/listening results remain distinct.
+
+Owner task Disabled; SMS0/public origin empty/owned model ports idle. Original
+uncertain SMS SHA0748d056… preserved, outbound403 unresolved; no owner/provider
+write, mic/live Hume/account activation or spending. Next independent work:
+receipt-based actionless-model completion/work-promise handling across SMS/voice;
+rerun actual shared model suite only once the trusted-runtime dependency clears.
+All handset/native messaging/live call/Hume/human comfort/scale gates stay open.
+
 ## Active increment — whole-turn timing and patience
 
 Implementation `f7e59ef9d49980574ec9d344d8ffb2c4fad784e2` pushed to main and

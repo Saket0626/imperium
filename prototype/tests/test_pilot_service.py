@@ -161,6 +161,7 @@ class PilotServiceTests(unittest.TestCase):
         self.assertEqual(self.post("Hello", 2), "200 OK")
         self.drain()
         self.assertEqual(len(self.sends), 1)
+        self.assertEqual(self.model.contexts, [])
         self.store = Store(self.path, clock=self.clock)
         self.pilot = self.make_pilot(self.store)
         self.app = Application(self.pilot)
@@ -168,7 +169,8 @@ class PilotServiceTests(unittest.TestCase):
         self.drain()
         history = self.model.contexts[-1]["history"]
         self.assertIn("Hello", [r["content"] for r in history])
-        self.assertIn("I'm Vance. How can I help?", [r["content"] for r in history])
+        self.assertIn("Hi. What's on your mind?", [r["content"] for r in history])
+        self.assertEqual(len(self.model.contexts), 1)
 
     def test_invalid_signature_sender_and_changed_replay_are_refused(self):
         self.assertEqual(self.post("secret", 2, signature=False), "403 Forbidden")
@@ -244,7 +246,7 @@ class PilotServiceTests(unittest.TestCase):
 
     def test_transient_model_failure_retries_without_duplicate_send(self):
         self.model.errors = 1
-        self.post("hello", 2)
+        self.post("What is a coral reef?", 2)
         self.drain()
         self.assertFalse(self.sends)
         self.now += 3

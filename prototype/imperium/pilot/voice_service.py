@@ -351,6 +351,7 @@ class VoiceRuntime:
                 event_id,
                 account,
                 current,
+                fast=True,
             )
             with self.store.db() as db:
                 db.execute("BEGIN IMMEDIATE")

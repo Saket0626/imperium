@@ -82,17 +82,6 @@ def respond(
     reply = control_reply(text, account, pilot.store.clock)
     if reply is not None:
         return reply, None
-    if fast and normalized in {"hello", "hi", "hey", "thank you", "thanks"}:
-        profile = effective_profile(preferences, "voice")
-        if normalized in {"thank you", "thanks"}:
-            return {"butler": "You're welcome.", "robotic": "You're welcome.", "friend": "Anytime."}[
-                profile
-            ], None
-        return {
-            "butler": "Good day. How may I help?",
-            "robotic": "Hello. How can I help?",
-            "friend": "Hi. What's on your mind?",
-        }[profile], None
     revision = revisions.for_turn(pilot.store, account_id, event_id)
     preflight = revisions.reply_before_model(revision)
     if preflight is not None:
@@ -101,6 +90,16 @@ def respond(
     if clarify:
         revisions.awaiting_details(pilot.store, revision)
         return revisions.clarification_reply(revision, clarify, trusted=True), None
+    # A correction's saved action state takes precedence over a local answer.
+    if fast and revision is None:
+        from .quick_replies import answer, record_timing
+
+        quick = answer(
+            text, preferences, channel="voice", now=pilot.store.clock(), timezone_name=account["timezone"]
+        )
+        if quick is not None:
+            record_timing(timings, quick)
+            return quick.text, None
     try:
         fast_plan = revisions.date_only_plan(revision, text)
     except ProviderError as error:
