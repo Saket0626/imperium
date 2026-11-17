@@ -2,7 +2,10 @@
 
 ## Active increment — offline blinded voice evaluation
 
-Implementation commit/remote verification will be recorded after push. All A/B/C
+Implementation `7782ccf912ed69dffb7a5e6430186d6442711b80` is pushed to `main`;
+`git ls-remote` matched. Private `.vance/voice-evaluation-evidence-index.json`
+records the commit/artifact hashes,28 embedded-audio matches and original SMS SHA.
+All A/B/C
 milestones remain open and the full goal stays active. Previous interrupted turn
 made progress: source, actual synthetic audio and targeted/VM evidence existed;
 this turn reviewed/hardened it and completed independent regression/build gates.
