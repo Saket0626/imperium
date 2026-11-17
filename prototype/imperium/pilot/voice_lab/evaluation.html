@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__SCRIPT_HASH__'; media-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>VANCE listening comparison</title><style>
+body{font:17px/1.5 system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0 20px;background:#101820;color:#edf3f5}p,small{color:#bdcbd1}h1{font-size:28px}.pair{display:flex;flex-wrap:wrap;gap:24px}.variant{flex:1;min-width:280px}audio{width:100%}button,select{font:inherit;background:#192b36;color:#edf3f5;border:1px solid #66818c;border-radius:6px;padding:8px}button{cursor:pointer}button:disabled,select:disabled{opacity:.5}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #80dbda}label{display:block;margin:10px 0}.variant label{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,.65fr);align-items:center;gap:10px}select{width:100%;max-width:100%}.controls{display:flex;gap:12px;margin:24px 0;flex-wrap:wrap}#status{color:#9ce0dc}#progress{font-weight:600}
+</style></head><body>
+<h1>VANCE listening comparison</h1>
+<p>These are synthetic conversations using local voices and scripted cues. They contain no real calendar changes or messages. Some pairs may sound identical. Listen to both versions before rating. Higher scores mean a better experience; there is no preferred answer.</p>
+<p>No microphone, upload, tracking or saved browser data. Ratings stay in this page until you download them. You may stop or skip a conversation. The download contains anonymous scores and browser playback reports, not recordings or your name.</p>
+<div id="progress"></div><h2 id="title"></h2><p id="task"></p><div id="pair" class="pair"></div>
+<div class="controls"><button id="back">Previous</button><button id="next">Next / skip</button><button id="stop">Stop audio</button></div>
+<label><input id="listened" type="checkbox"> I listened myself to each conversation I rated.</label>
+<button id="export">Download completed ratings</button><p id="status" role="status">No ratings have been saved.</p>
+<p><small>“Work supported” asks whether the reply supports the stated task honestly, including asking for review or admitting uncertainty. This comparison cannot establish real action success or a benefit from live Hume. Synthetic pronunciation is not evidence of authentic accents or human multilingual delivery.</small></p>
+<script id="data" type="application/json">__DATA__</script><script>__SCRIPT__</script></body></html>

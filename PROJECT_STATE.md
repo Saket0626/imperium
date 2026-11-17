@@ -1,5 +1,68 @@
 # VANCE project state
 
+## Active increment — offline blinded voice evaluation
+
+Implementation commit/remote verification will be recorded after push. All A/B/C
+milestones remain open and the full goal stays active. Previous interrupted turn
+made progress: source, actual synthetic audio and targeted/VM evidence existed;
+this turn reviewed/hardened it and completed independent regression/build gates.
+
+`pilot/voice_evaluation.py` plus the installed-Windows-voice renderer now build14
+balanced randomized A/B pairs/28 WAVs and one offline listener HTML file. Input
+PCM, exact reply text, fixture action state and assistant voice match within every
+pair. Only bounded scripted delivery changes; six controls are byte-identical.
+CaptureAnalysis/the real parser/sidecar supply synthetic fixture adjustments, with
+explicit speed and priority-silence precedence. No owner Store, executor, model,
+provider key/live permit or network service is constructed. This is a synthetic
+listening experiment, not real external work or a live Hume comparison.
+
+The player uses embedded audio/hashed local JS, blank ratings, per-clip playback
+events, explicit self-report and complete-pair downloads. It has no recording,
+upload, browser persistence or personal identity field. Stop/navigation/page exit
+pause/reset playback; multiple clips cannot play together. Grading requires an
+explicit human/fixture source, rejects replay/duplicate/partial/invalid data, and
+keeps human ratings unproven/self-reported. Actual PCM prefixes, silent segments,
+sample counts, files/player hashes and paired metadata are checked. Template text
+cannot be reinterpreted as substitution instructions. Reports only descriptive
+scores/differences and explicitly leave acceptance unestablished.
+
+The original neutral SAPI rate0% caused inverted durations and remains preserved
+as invalid corpus v1. Neutral now omits rate markup; bounds reject wrong rendered
+rates. Verified run `.vance/voice-evaluation-verified` has6,803,312 audio bytes:
+five slowed replies are9.34–9.55% longer, three pairs add200 ms and six are identical.
+All28 embedded audio payloads match WAV hashes, and current JS/CSP match. These
+are authored offline timing/sample observations, not microphone/model/tool latency.
+
+Native Chrome v2 actually completed both first-pair clips and enabled blank
+ratings; unchecked export was refused. No comfort scores or self-reported listening
+claim were entered. The final grid layout/native v3 recheck remains **unverified**:
+Computer Use stopped navigation because its safety layer could not confidently
+determine the browser URL on Windows. No bypass/retry of that restriction was used.
+Final source VM/artifact checks are separate evidence; no human comfort claim.
+
+Frozen420 collected:418 passed/two existing scheduler skips,114.316 s. Twenty new
+Python tests and nine new JS VM groups pass. A source-VM export graded against the
+real verified corpus contains two automated fixture rows/one pair and0 human
+ratings. Six-module mypy/lint/format/compile/dependencies/isolated wheel pass;
+whole-package mypy is the same57 normalized old diagnostics in six files (29
+modules checked). All34 packaged Python/HTML/JS files byte-match source. Actual
+wheel ZIP import verified28 clips and both new template assets. Wheel SHA256:
+`f18bd5301ce29fa9a642b64b34bf9e6841510becbfd49d25705d14527a37c22f`.
+
+Commands, evidence types, coverage and next gates: `docs/voice-listening-evaluation.md`.
+Private logs include `.vance/voice-evaluation-regression-verified.txt`,
+`voice-evaluation-mypy-verified.txt`, `voice-evaluation-js-verified.json`,
+`voice-evaluation-wheel-verified.txt`, `voice-evaluation-wheel-smoke.json`, the
+verified corpus/key and automated fixture grade. No new inference/provider calls,
+owner settings/deletions or actual spending. Task Disabled, SMS0/public origin
+empty, owned helpers stopped; original uncertain SMS SHA and recorded403 preserved.
+
+Next independent engineering: synthetic phone-quality, jitter/noise and genuine
+interruption scenarios through actual streaming, grading transcript/heard-prefix/
+exact proposal state. Final native recheck, actual human ratings, authentic accents/
+multilingual delivery, physical microphone/carrier call, live Hume access/retention/
+consent/$0 eligibility and handset action/follow-up acceptance remain separate.
+
 ## Active increment — expression fixtures beside browser voice
 
 Implementation committed/pushed at `f8a1525073a63c9599e5490311b604f0357c8fff`

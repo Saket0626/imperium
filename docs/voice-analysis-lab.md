@@ -1,6 +1,9 @@
 # Expression sidecar in the local voice lab
 
 November 17, 2026. Partial Batch B implementation and local synthetic evidence.
+The [same-voice listening evaluation](voice-listening-evaluation.md) now supplies
+14 matched synthetic pairs, an offline blinded player and provenance-aware rating
+import. Human ratings and live Hume comparison remain unproven.
 All A/B/C acceptance gates remain open. No live Hume access or human listening
 benefit is established by this increment.
 

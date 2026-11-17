@@ -4,6 +4,9 @@ This is an implemented, reproducible local transcription â†’ shared reasoning â†
 chunked local synthesis path. It is a lab, with experimental end-of-turn and
 interruption detection. Batch B remains incomplete. No live owner microphone,
 phone conversation, Hume benefit or production-scale claim is made here.
+Use the separate [offline listening comparison](voice-listening-evaluation.md)
+for matched synthetic clips and human rating collection; it cannot establish
+actual microphone, carrier, live-Hume or subjective comfort acceptance by itself.
 The optional [expression integration](voice-analysis-lab.md) now runs beside the
 actual capture path with synthetic local cues, bounded worker pacing and explicit
 speed/patience precedence. Hume network media stays disabled. ASR segment boundaries
