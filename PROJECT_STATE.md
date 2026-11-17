@@ -2,7 +2,9 @@
 
 ## Active increment — local speech timing beside recognition
 
-Implementation commit pending remote checkpoint below. Full goal active; all
+Implementation `db2468b4be9d91dc916d432d94cc86b5423d7a5e` is pushed to main and
+verified against `git ls-remote`. Private `.vance/activity-evidence-index.json`
+binds the final source/artifact hashes and semantic failures. Full goal active; all
 A/B/C remain open. The previous turn was progress: recognition-confirmed capture
 and explicit counterexample failures were pushed at e9a7e47/checkpoint643cc5f.
 
@@ -57,7 +59,7 @@ Commands/sources/limits/next: `docs/local-speech-activity.md`. Private artifacts
 `.vance/activity-loopback-final.json`, earlier initial/verified reports,
 `activity-regression-frozen.txt`, `activity-mypy-frozen.txt`, `activity-js-frozen.json`,
 `activity-wheel-frozen`, `activity-wheel-smoke-frozen.json` and pinned asset manifest.
-The evidence index will bind final source/artifact hashes to the remote commit.
+The evidence index binds final source/artifact hashes to the remote commit.
 
 No owner settings/deletions, paid access or spending. Task Disabled, SMS0/public
 origin empty, owned helpers/listeners stopped; original uncertain SMS SHA and
