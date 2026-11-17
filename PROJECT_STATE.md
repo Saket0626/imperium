@@ -2,7 +2,9 @@
 
 ## Active increment — expression fixtures beside browser voice
 
-Implementation commit and remote verification are recorded after the push below.
+Implementation committed/pushed at `f8a1525073a63c9599e5490311b604f0357c8fff`
+on `main`; `git ls-remote` matched. The private evidence index records this commit,
+artifact hashes, preserved failed cases, package bytes and unchanged SMS journal.
 All Batches A/B/C remain open and the full goal stays active.
 
 The actual local browser capture WebSocket now feeds the existing expression
