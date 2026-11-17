@@ -2,6 +2,10 @@
 
 ## Active increment — optional company check-ins and recall
 
+Implementation committed/pushed at `f3f7759fe54e85ec5687b087ef987c04053f87ce`
+on `main`; `git ls-remote` matched. Only source/docs/public synthetic tests were
+staged. Private reports/config/provider journals and vault remain outside Git.
+
 Explicit company preferences now select thread+saved facts, saved-facts-only or
 current-message-only recall. Restriction changes fence old reasoning/playback at
 authenticated intake. Turns entered under facts/off keep per-turn exclusions, so

@@ -1,5 +1,8 @@
 # Optional check-ins and recall
 
+Implementation checkpoint `f3f7759fe54e85ec5687b087ef987c04053f87ce` was
+committed/pushed to `main` and matched against its remote ref.
+
 This increment adds owner-controlled check-ins and recall to the current shared
 SMS/phone/browser company path. All Batches A–C remain open. No real owner
 check-ins were enabled, no provider request was sent, and no spending occurred.
