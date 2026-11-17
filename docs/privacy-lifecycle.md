@@ -1,5 +1,8 @@
 # Local privacy lifecycle increment
 
+Implementation checkpoint `e0d510f86bb6ad8cfbcba9f06932cc908f38f0cd` was
+committed/pushed to `main` and matched against its remote ref.
+
 This increment addresses requirement16 and the company retention gap. It does
 not claim full account deletion, backup destruction, separate crew authentication,
 provider-side message deletion or completed Batch C acceptance. All implementation

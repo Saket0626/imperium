@@ -2,6 +2,11 @@
 
 ## Active increment — local erasure and Google disconnect
 
+Implementation committed/pushed to `main` at
+`e0d510f86bb6ad8cfbcba9f06932cc908f38f0cd`; `git ls-remote` matched. Working
+tree was clean after push. Only source/docs/public synthetic fixtures were staged;
+private journals, credentials, test/build reports and vault remain outside Git.
+
 `Company erase` now fences scoped dispatch/old approvals in the authenticated SMS
 intake transaction, before worker waiting. It removes company facts/messages,
 home drafts, task/outbox content, selected activity/schedule copies, voice reply
