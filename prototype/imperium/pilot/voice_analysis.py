@@ -136,7 +136,7 @@ class CaptureAnalysis:
                 self.sidecar.start()
             return self.binding
 
-    def offer(self, pcm):
+    def offer(self, pcm, *, captured_at=None):
         with self.lock:
             if self.binding is None:
                 return
@@ -144,7 +144,7 @@ class CaptureAnalysis:
                 # Receipt-time estimate: the first full packet has already been
                 # captured. Subsequent positions follow its exact sample clock.
                 # This is not an acoustic or cross-device clock measurement.
-                self.started = self.clock() - len(pcm) / 32000
+                self.started = self.clock() - len(pcm) / 32000 if captured_at is None else captured_at
             frame = PcmFrame(self.binding, self.samples, self.started + self.samples / 16000, pcm)
             self.samples += frame.samples
             if self.sidecar:

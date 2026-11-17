@@ -14,7 +14,7 @@ function element(id){if(!elements.has(id))elements.set(id,{
   append(value){this.children.push(value);if(!this.value&&value.value)this.value=value.value;},
   replaceChildren(){this.children=[];this.value='';},scrollIntoView(){},click(){},
 });return elements.get(id);}
-let sockets=[],utterances=[],events=[],clock=1000, voiceListener;
+let sockets=[],utterances=[],events=[],clock=1000, voiceListener,nonce=0;
 const remote={name:'Cloud',voiceURI:'remote',localService:false};
 const local={name:'Installed',voiceURI:'installed',lang:'en-US',localService:true};
 let available=[];
@@ -23,6 +23,7 @@ const context={
   location:{hash:'#test-token',pathname:'/',host:'127.0.0.1:8796'},history:{replaceState(){}},
   window:{addEventListener(){}},navigator:{},performance:{now:()=>clock},
   setTimeout(){},Blob,URL,Option:class{constructor(text,value){this.textContent=text;this.value=value;}},
+  crypto:{getRandomValues(bytes){bytes.fill(++nonce);return bytes;}},
   SpeechSynthesisUtterance:class{constructor(text){this.text=text;}},
   speechSynthesis:{speaking:false,getVoices:()=>available,
     addEventListener(_kind,listener){voiceListener=listener;},
@@ -40,7 +41,7 @@ assert.equal(element('voice').value,'installed');
 const socket=sockets[0];socket.onopen();
 assert.equal(events.at(-1).token,'test-token');
 const receive=value=>socket.onmessage({data:JSON.stringify(value)});
-receive({type:'ready',asr:true,expires_in:60});
+receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',expires_in:60});
 element('voice').onchange();assert.equal(events.at(-1).type,'voice-select');
 assert.equal(events.at(-1).voice_id,'installed');
 function turn(generation,text){receive({type:'turn',generation,text:'hello'});receive({type:'reply',generation,text,voice:{speed:.9},timing:{}});}
@@ -111,7 +112,7 @@ let processor;
 context.navigator.mediaDevices={getUserMedia:async()=>({getTracks:()=>[{stop(){}}]})};
 context.AudioContext=class{constructor(){this.audioWorklet={addModule:async()=>{}};this.destination={};}
   createMediaStreamSource(){return {connect(){}};}createGain(){return {gain:{},connect(){}};}async close(){}};
-context.AudioWorkletNode=class{constructor(){processor=this;this.port={};}connect(){return this;}disconnect(){}};
+context.AudioWorkletNode=class{constructor(){processor=this;const self=this;this.port={postMessage(value){if(value.type==='finish')self.port.onmessage({data:{type:'finished',capture:value.capture}});}};}connect(){return this;}disconnect(){}};
 element('auto').checked=true;element('barge').checked=false;element('patience').value='500';element('sustain').value='150';
 await element('mic').onclick();
 receive({type:'capture',capture:'first'});receive({type:'cadence',capture:'first',extra_silence_ms:200});

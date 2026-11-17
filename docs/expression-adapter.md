@@ -3,6 +3,8 @@
 Batch B implementation increment; **not voice or Hume live acceptance**.
 The boundary is now attached to the actual local browser capture/voice path with
 opt-in synthetic fixtures; see [integrated lab evidence](voice-analysis-lab.md).
+The [sequenced capture path](voice-capture-faults.md) also supplies aligned decoded
+phone frames and fences stale media. This is local replay, not carrier acceptance.
 See [account/billing/data research](hume-integration.md) for unresolved live gates.
 
 `pilot/audio.py` and `pilot/expression.py` implement a replaceable transport contract

@@ -52,6 +52,11 @@ business registration, eligibility review, provider linkage and an experience
 review; its guidance also requires a route to a live human on HELP. Verify fit
 for a personal assistant/companion before choosing it. No account registration,
 contract, provider connection or purchase has been made for this path.
+Rechecked November17 against Apple's current official FAQ (version3.1, updated
+July21,2026): an Apple-approved MSP is required, and deployments using only
+virtual agents without live-human escalation will not be approved. This is a
+specific eligibility dependency for VANCE, not an implemented capability.
+[Apple's official requirements](https://register.apple.com/resources/messages/messaging-documentation/faq).
 [Apple overview](https://support.apple.com/en-us/102053),
 [provider onboarding and experience requirements](https://docs.aws.amazon.com/connect/latest/adminguide/apple-messages-for-business.html).
 

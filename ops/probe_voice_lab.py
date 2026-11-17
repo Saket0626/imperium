@@ -5,11 +5,13 @@ import json
 import math
 from pathlib import Path
 import statistics
+import secrets
 import time
 from urllib.parse import urlsplit
 import wave
 
 from websockets.sync.client import connect
+from imperium.pilot.voice_capture import packet, PROTOCOL
 
 
 def summary(values):
@@ -32,7 +34,7 @@ def probe(url_file, audio, runs):
             raise ValueError("synthetic-clip-too-long")
         frames = []
         while data := source.readframes(1600):
-            frames.append(data + bytes(max(0, 3200 - len(data))))
+            frames.append(data)
     events = []
     cadence_events = []
 
@@ -48,17 +50,19 @@ def probe(url_file, audio, runs):
             ready.get("type") != "ready"
             or ready.get("external_execution") is not False
             or not ready.get("asr")
+            or ready.get("capture_protocol") != PROTOCOL
         ):
             raise ValueError("offline-proposal-only-lab-required")
-        send(ws, {"type": "mic-start", "auto": False})
+        capture = secrets.token_hex(12)
+        send(ws, {"type": "mic-start", "auto": False, "capture": capture, "format": "pcm16"})
         started = time.perf_counter()
         first_partial = None
         for index, frame in enumerate(frames):
             remaining = started + index * 0.1 - time.perf_counter()
             if remaining > 0:
                 time.sleep(remaining)
-            ws.send(frame)
-        send(ws, {"type": "mic-finish"})
+            ws.send(packet(capture, index, index * 1600, frame, final=index == len(frames) - 1))
+        send(ws, {"type": "mic-finish", "capture": capture})
         # A final transcript may also occur inside the clip. The last result after
         # mic-finish is the joined, reset transcript; a marker follows in order.
         send(ws, {"type": "text", "text": "hello"})

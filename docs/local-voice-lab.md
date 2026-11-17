@@ -4,6 +4,10 @@ This is an implemented, reproducible local transcription → shared reasoning �
 chunked local synthesis path. It is a lab, with experimental end-of-turn and
 interruption detection. Batch B remains incomplete. No live owner microphone,
 phone conversation, Hume benefit or production-scale claim is made here.
+The [sequenced capture/phone fault record](voice-capture-faults.md) documents the
+current `vance-capture-v2` protocol, tail/microphone lifecycle fixes and actual
+μ-law/Vosk replay. Old raw lab clients must update. Measured RMS interruption
+failures remain unaccepted; experimental automatic controls stay off by default.
 Use the separate [offline listening comparison](voice-listening-evaluation.md)
 for matched synthetic clips and human rating collection; it cannot establish
 actual microphone, carrier, live-Hume or subjective comfort acceptance by itself.

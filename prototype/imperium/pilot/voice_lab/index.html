@@ -23,6 +23,7 @@ button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-vi
 </details>
 <label><input type="checkbox" id="auto"> Automatic end of turn (experimental)</label>
 <label><input type="checkbox" id="barge"> Keep mic open for interruption (experimental)</label>
+<p><small>Automatic interruption can miss quiet speech or react to backchannels and noise. Use Stop speaking or text while testing.</small></p>
 <label>Silence before finishing (ms) <input id="patience" type="number" min="500" max="2500" value="1100" step="100"></label>
 <label>Speech before interrupting (ms) <input id="sustain" type="number" min="150" max="600" value="240" step="30"></label>
 <div class="controls"><button id="mic" disabled>Start microphone</button><button id="finish" disabled>Finish my turn</button><button id="stop" disabled>Stop speaking</button><button id="priority">Human channel · mute</button><button id="leave">End private session</button></div>

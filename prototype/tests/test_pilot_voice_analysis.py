@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import json
 from pathlib import Path
 import socket
+import secrets
 from tempfile import TemporaryDirectory
 import threading
 import time
@@ -16,6 +17,7 @@ from imperium.pilot.store import Store
 from imperium.pilot.audio import PcmFrame, TurnBinding
 from imperium.pilot.expression import AnalysisPermit, ExpressionSidecar, HumeExpression
 from imperium.pilot.voice_analysis import FixtureTransport
+from imperium.pilot.voice_capture import packet
 
 
 class Recognizer:
@@ -91,7 +93,19 @@ class VoiceAnalysisTests(unittest.TestCase):
                 self.assertTrue(lab.analysis.last_cleanup)
 
     def send(self, ws, value):
+        if value.get("type") == "mic-start":
+            self.capture_id = secrets.token_hex(12)
+            self.sequence = 0
+            self.position = 0
+            value = {**value, "capture": self.capture_id, "format": "pcm16"}
+        if value.get("type") == "mic-finish":
+            value = {"capture": self.capture_id, **value}
         ws.send(json.dumps(value))
+
+    def audio(self, ws, data):
+        ws.send(packet(self.capture_id, self.sequence, self.position, data))
+        self.sequence += 1
+        self.position += len(data) // 2
 
     def until(self, ws, kind):
         for _ in range(30):
@@ -109,7 +123,7 @@ class VoiceAnalysisTests(unittest.TestCase):
         for i in range(4):
             if i:
                 time.sleep(0.105)
-            ws.send(bytes(3200))
+            self.audio(ws, bytes(3200))
             if lab.analysis_fixture:
                 self.until(ws, "cadence")
         self.send(ws, {"type": "mic-finish"})
@@ -211,7 +225,7 @@ class VoiceAnalysisTests(unittest.TestCase):
         with self.lab() as (lab, ws):
             self.send(ws, {"type": "mic-start", "auto": True})
             self.until(ws, "capture")
-            ws.send(bytes(3200))
+            self.audio(ws, bytes(3200))
             self.assertEqual(self.until(ws, "transcript")["text"], "hello")
             with self.assertRaises(TimeoutError):
                 ws.recv(timeout=0.15)
@@ -225,13 +239,13 @@ class VoiceAnalysisTests(unittest.TestCase):
             self.send(ws, {"type": "mic-start", "auto": True})
             self.until(ws, "capture")
             old = lab.analysis.binding
-            ws.send(bytes(3200))
+            self.audio(ws, bytes(3200))
             self.until(ws, "transcript")
             self.send(ws, {"type": "interrupt", "generation": 0, "heard": 0})
             self.until(ws, "interrupted")
             self.assertFalse(lab.analysis.current(old))
             self.assertFalse(lab.analysis.sidecar.provider.authorized(old))
-            ws.send(bytes(3200))
+            self.audio(ws, bytes(3200))
             self.send(ws, {"type": "text", "text": "hello"})
             reply = self.until(ws, "reply")
             self.assertNotIn("delivery", reply)
@@ -252,12 +266,12 @@ class VoiceAnalysisTests(unittest.TestCase):
         with self.lab() as (lab, ws):
             self.send(ws, {"type": "mic-start", "auto": True})
             self.until(ws, "capture")
-            ws.send(bytes(3200))
+            self.audio(ws, bytes(3200))
             self.until(ws, "transcript")
             self.preferences(enabled=False)
             time.sleep(0.1)
             sent = lab.analysis.sidecar.snapshot()["sent"]
-            ws.send(bytes(3200))
+            self.audio(ws, bytes(3200))
             self.until(ws, "cadence")
             self.send(ws, {"type": "mic-finish"})
             reply = self.until(ws, "reply")
@@ -265,15 +279,14 @@ class VoiceAnalysisTests(unittest.TestCase):
             self.assertEqual(reply["delivery"]["speed_factor"], 1)
 
     def test_invalid_audio_frame_closes_without_model_or_external_effect(self):
-        from websockets.exceptions import ConnectionClosed
-
         self.preferences()
         with self.lab() as (lab, ws):
             self.send(ws, {"type": "mic-start", "auto": True})
             self.until(ws, "capture")
-            ws.send(bytes(3199))
-            with self.assertRaises(ConnectionClosed):
-                ws.recv(timeout=3)
+            self.audio(ws, bytes(3199))
+            self.assertEqual(self.until(ws, "capture-error")["code"], "capture-packet-size")
+            self.send(ws, {"type": "text", "text": "hello"})
+            self.assertEqual(self.until(ws, "reply")["type"], "reply")
         self.assert_no_effects_or_scores()
 
     def test_normal_command_opt_in_allows_adaptation_but_explicit_speed_persists(self):

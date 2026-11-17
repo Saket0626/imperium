@@ -1,0 +1,158 @@
+# Sequenced capture, phone audio and interruption faults
+
+November 17, 2026. Partial Batch B implementation/evidence. All A/B/C acceptance
+gates remain open. No owner microphone, carrier call, human listening or live Hume
+acceptance is claimed. Automatic interruption has measured failures below.
+
+## Capture contract
+
+The actual loopback voice harness now advertises `vance-capture-v2`. Updated
+`voice.js`, the worklet and `ops/probe_voice_lab.py` use it. Old unframed lab clients
+must update; this does not change the existing Twilio Gather/Say provider route.
+
+`mic-start` requires `type`, `auto` (boolean), a fresh24-character lowercase hex
+`capture`, and `format` (`pcm16` or `mulaw8`). Capture IDs identify input streams,
+not speakers. Replayed starts cannot reset recognition. At most256 capture/request
+IDs are accepted per private session. `mic-finish`/`mic-cancel` carry the matching capture
+ID; a stale finish cannot flush a later recording.
+
+Binary packets have a25-byte network-order header:
+
+| Field | Bytes | Meaning |
+| --- | --- | --- |
+| Magic | 4 | `VNC2` |
+| Capture ID | 12 | Binary representation of the capture nonce |
+| Sequence | 4 | Unsigned packet index, starting0 |
+| Source sample | 4 | Unsigned contiguous source offset, starting0 |
+| Flags | 1 | 0 normal;1 terminal packet, including a short tail |
+| Payload | variable | mono s16le16-kHz PCM or8-kHz G.711 μ-law |
+
+Ordinary PCM packets contain1600 samples/100 ms; phone packets contain160 bytes/
+20 ms. A terminal packet may be shorter. The existing `PhoneMulawFrames` decoder
+and continuous2× interpolation feed the same ASR/analysis path. The final held
+sample is flushed; real tails are kept without padding or filling missing packets.
+Output positions and capture-relative timestamps remain aligned. The first source
+time is estimated from receipt minus packet duration, not measured acoustically.
+
+Wrong-capture packets are dropped. Recent identical duplicates are dropped;
+conflicting duplicates within the bounded32-receipt cache, missing/reordered
+packets, inconsistent offsets, malformed frames, stale media and media-budget
+violations retire capture. Older duplicates are ignored without reuse. There is
+no media retry/reconnect, silent gap repair or implicit transcription of a partial
+failed capture. Maximum capture duration is180 seconds; admission permits bounded
+one-second clock/burst variation and at most10,000 packets. PCM buffers and receipt
+metadata are transient, bounded and cleared at retirement. Raw audio is not journaled.
+
+Capture failure clears the recognizer/analysis fragments and gives a plain text
+fallback while keeping the authenticated session usable. It does not cancel an
+existing proposal or assert that external work stopped. Manual transcript review
+remains the default. ASR segment boundaries are partial display updates; only the
+matching finish joins/flushed text and permits the final review/automatic turn.
+All transcript events carry capture IDs; a late final cannot overwrite another
+recording's review. Overlong/invalid final text is rejected, never truncated into
+a different actionable request. Capture errors after hardware closure still reach
+the text fallback.
+
+GUI text requests also have fresh request IDs. `cancel-reply` targets an exact
+request, including a generation whose first acknowledgement has not reached the
+client or a queued replacement. Replies/errors/wait updates are scoped to that
+request. Cancellation fences reasoning/late synthesis; persisted external work or
+proposals are separate. Unscoped local probe text commands remain supported, with
+the existing generation controls. The early-acknowledgement guarantee applies to
+scoped requests used by the GUI and automatic capture.
+
+## Worklet and microphone lifecycle
+
+Worklet packets carry capture/source positions. Finish requests flush the last
+partial PCM frame before the final control message; the previous code could lose
+up to100 ms at the end. Cancelled worklet callbacks, stale finishes and old capture
+packets cannot enter a new turn. A missing finish acknowledgement cancels capture
+after300 ms and offers text, without dispatching a partial transcript. Barge-in
+preserves contiguous recent idle preroll; old owned-capture packets are excluded.
+
+Microphone acquisition/worklet setup now have a generation fence. A permission
+result or loaded worklet arriving after close/replacement stops its own track and
+closes its own audio context. Old asynchronous cleanup cannot reset a new capture's
+UI. This is tested using actual browser/worklet source with controlled promises;
+no real browser permission was accepted or microphone recorded for this evidence.
+
+## Reproduction
+
+Use existing assets/environment and a **new** report path:
+
+```powershell
+.\.venv\Scripts\python ops/probe_voice_faults.py --asr-model .vance/assets/vosk-model-small-en-us-0.15 --synthetic-audio .vance/voice-lab-synthetic.wav --expected-text 'hello vance tell me a short story about the moon' --output .vance/my-new-streaming-report.json
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p test_pilot_voice_capture.py -v
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+```
+
+The probe creates separate synthetic accounts/databases and actual authenticated
+loopback WebSockets, reuses real offline Vosk and loads no connector/model worker.
+μ-law fixture generation uses Python3.11's `audioop` oracle after a two-sample box
+average; production decoding does not depend on audioop. This is an8-kHz μ-law
+round trip, not a full carrier bandpass/room simulation. The source VM modules
+`ops/test_voice_capture.mjs` and `ops/test_voice_lab.mjs` run in the existing Node
+test runtime; they do not automate a browser or request microphone access.
+
+## Actual streaming evidence
+
+The final private report is `.vance/voice-capture-streaming-final.json`.
+Eight cases used real Vosk through the actual voice WebSocket and shared history:
+
+| Synthetic case | Observed transcript difference / fault | ASR frame median / p95 ms | n |
+| --- | --- | --- | --- |
+| Clean PCM | Exact expected phrase |1.11 /75.60 |46 |
+| μ-law8-kHz | “Vance” became “badge”; WER0.10 |1.24 /62.75 |46 |
+| Phone with bounded timing jitter | Same “badge” error; WER0.10 |1.03 /104.00 |46 |
+| Seeded noise | “Vance” became “beds”; WER0.10 |0.95 /129.14 |46 |
+| First100 ms clipped | Exact expected phrase in this clip |1.21 /79.91 |45 |
+|700-ms internal silence | Exact phrase, joined across ASR segments |1.02 /68.31 |53 |
+| Missing phone packet | `capture-media-gap`; no final transcript submitted |1.14 /1.14 |1 |
+| Reordered phone packets | `capture-media-gap`; no final transcript submitted |0.82 /0.82 |1 |
+
+Per-case ASR flush timings and client-send timings are retained separately. These
+are small sequential synthetic runs with one source phrase, not general accuracy,
+cold/warm model latency, end-of-speech-to-audio or phone-network measurements. The
+recognition errors are preserved. No name normalization hides them; critical names
+and details still need read-back/explicit review.
+
+Every case kept unreviewed ASR out of shared history, created0 tasks/model-usage
+rows, retained only an acknowledged five-character assistant prefix after a typed
+deterministic greeting, and rejected a late full-playback acknowledgement. The
+typed fallback was not a response from a model to the audio. Twenty new Python
+tests additionally cover exact μ-law/tail positions, stale captures/finishes,
+duplicates, capture-only failure, unchanged existing proposals and a streamed
+Thursday→Friday repair: only Friday becomes a new unapproved proposal. These
+proposal tests use controlled recognition/plans, not real Google writes. They
+include final-text rejection and cancellation before a client
+acknowledgement/while queued.
+
+## Automatic interruption remains unaccepted
+
+Thirteen new source-VM groups exercise real worklet/main source, tail-before-finish,
+nonce/sample framing, microphone promise races, old playback/capture events,
+contiguous preroll and synthetic control timing. The existing15 browser contract
+groups still pass. A separate waveform replay deliberately exposes failures:
+
+| Sustained-speech setting | Missed intended interruptions | False interruptions | Source-start→control on detected intended clips |
+| --- | --- | --- | --- |
+|240 ms |1/4 (quiet clip) |3/3 (backchannel, injected echo, continuous noise) |376,392,408 ms (n3) |
+|600 ms |2/4 (quiet, correction) |2/3 (echo, noise) |768,1192 ms (n2) |
+
+The fixture labels describe test intent, not inferred human identity or inner
+state. This source-VM replay injects post-capture PCM and does not model browser
+echo/noise cancellation or measure acoustic stopping time. Raising patience alone
+does not solve these failures. Raw evidence is
+`.vance/voice-capture-detection-final.json`; do not substitute the passing
+pure-tone control test for this broader failure matrix. Automatic barge-in/end
+turn remain experimental/off by default; Stop speaking and text stay available.
+
+Frozen full-suite/build results and commit are recorded in `../PROJECT_STATE.md`.
+No new model inference, provider call, human rating, owner setting/deletion or
+spending. Original uncertain SMS/recorded403 and $0/narrow permissions are intact.
+
+Next: compare local speech/activity confirmation against these same waveform cases
+and preserve both missed/false interruptions, without giving transcripts or cues
+tool authority. Keep manual capture usable. Physical-mic listening, authentic
+speakers/accents, carrier call/action/follow-up, live Hume access/retention/consent/
+$0 eligibility and native-browser recheck remain separate gates.

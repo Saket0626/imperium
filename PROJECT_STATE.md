@@ -1,5 +1,68 @@
 # VANCE project state
 
+## Active increment — sequenced capture and streaming fault evidence
+
+Implementation commit: pending checkpoint below. Full goal remains active; all
+A/B/C milestones stay open. This increment continues actual streaming work from
+the prior offline listening checkpoint and preserves its original evidence.
+
+The local voice lab now uses `vance-capture-v2`: capture nonces, contiguous source
+sample offsets, bounded duplicate receipts and explicit partial tails. Actual
+8-kHz μ-law decoding/resampling feeds the same16-kHz recognizer/analysis boundary.
+Missing/reordered/conflicting media aborts capture into text fallback, without
+cancelling existing proposals or inventing missing audio. Browser worklet flush
+precedes finish; stale transcripts, late permission/worklet promises and page-exit
+microphone races are fenced. A request nonce also binds typed/automatic replies:
+Stop before turn acknowledgement or while queued fences that reply generation.
+Stopping speech remains separate from cancelling external work.
+
+Frozen regression440 collected:438 passed/two existing scheduler skips,109.701 s.
+Twenty new Python tests and28 source-VM groups (13 new,15 existing) pass. Seven
+module mypy/lint/format/compile/dependencies/build pass; whole-package mypy retains
+the same57 normalized existing diagnostics in six files,30 modules checked.
+All35 packaged Python/HTML/JS files byte-match source; real wheel ZIP import
+verifies phone decoding and three current assets. Wheel SHA256:
+`783ce4bc0291326d2f2a9488468f90c79c524e436221cda9b1513ec4aff940d0`.
+
+Eight actual loopback WebSocket runs use real Vosk with synthetic PCM/phone audio,
+bounded jitter, noise, clipping, internal silence, missing/reordered packets. The
+clean/clipped/silence phrase matches; phone/jitter recognize Vance as "badge" and
+noise as "beds" (WER0.10), preserved without normalization. Packet failures never
+submit final text. Every case records0 tasks/model usage, checks an acknowledged
+five-character reply prefix and rejects a late full acknowledgement. Controlled
+plan/ASR tests separately verify a Thursday→Friday repair and early cancellation;
+these are not Google writes or real model interpretations of the audio.
+
+Automatic interruption is **unaccepted**: waveform replay fails8/14 configurations.
+At240-ms sustain:1/4 intended interruptions missed,3/3 unwanted interruptions;
+at600 ms:2/4 missed,2/3 unwanted. Echo/noise/backchannels remain problematic and
+quiet speech is missed. The passing pure-tone control is not acoustic proof.
+Automatic modes stay experimental/off by default; manual Stop/text remain usable.
+No physical microphone, actual carrier conversation, human comfort or live Hume
+acceptance is claimed. The earlier native CUA recheck remains unverified after
+its URL-confidence safety stop; no bypass or retry was used.
+
+Commands, ASR timing table, evidence types and exact next gate are recorded in
+`docs/voice-capture-faults.md`. Private final logs: `voice-capture-regression-frozen`,
+`voice-capture-mypy-frozen`, `voice-capture-js-frozen`, `voice-capture-streaming-final`,
+`voice-capture-detection-final`, `voice-capture-wheel-package` and
+`voice-capture-wheel-smoke-frozen`, under ignored `.vance`. The evidence index
+will bind these artifacts to the remote implementation commit.
+
+Owner clarified Mac access is available later, not now. Production native
+messaging remains proposed, not capacity-proven. Current official Apple FAQ
+requires business registration, an approved MSP and live-human escalation;
+assistant/companion eligibility is unresolved. Bandwidth RCS requires its own
+contract/launch process. RCS is distinct from consumer iMessage. See updated
+`docs/messaging-channels.md`; no registration, contact, paid access or deployment.
+
+No new inference/provider calls, human ratings, owner settings/deletions or actual
+spending. Task Disabled, SMS0/public origin empty, owned helpers stopped; original
+uncertain SMS SHA and recorded403 preserved. Next independent gate: compare local
+speech/activity confirmation against the same waveform cases, preserving both
+missed and false interruptions. Physical listening/call/action/follow-up, Hume
+access/retention/consent/$0 eligibility and handset evidence remain separate gates.
+
 ## Active increment — offline blinded voice evaluation
 
 Implementation `7782ccf912ed69dffb7a5e6430186d6442711b80` is pushed to `main`;

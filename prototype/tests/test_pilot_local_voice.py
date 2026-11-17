@@ -15,6 +15,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
 from imperium.pilot.reasoning import Cancellation, ChatReasoner
 from imperium.pilot.store import Store
+from imperium.pilot.voice_capture import packet
 
 
 class Model:
@@ -342,10 +343,13 @@ class LocalVoiceTests(unittest.TestCase):
                         )
                     )
                     self.assertEqual(json.loads(ws.recv(timeout=2))["external_work_cancelled"], False)
-                    ws.send(json.dumps({"type": "mic-start", "auto": True}))
-                    ws.send(bytes(3200))
-                    ws.send(json.dumps({"type": "mic-finish"}))
-                    ws.send(bytes(3200))  # Late capture packet after ASR finalization.
+                    capture = "a" * 24
+                    ws.send(
+                        json.dumps({"type": "mic-start", "auto": True, "capture": capture, "format": "pcm16"})
+                    )
+                    ws.send(packet(capture, 0, 0, bytes(3200)))
+                    ws.send(json.dumps({"type": "mic-finish", "capture": capture}))
+                    ws.send(packet(capture, 1, 1600, bytes(3200)))  # Late packet after finalization.
                     events = []
                     while not events or events[-1]["type"] != "reply":
                         events.append(json.loads(ws.recv(timeout=2)))
