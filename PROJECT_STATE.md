@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Updated goal saved — owner requests pause until resume
+
+The authoritative expanded direction is [VANCE updated goal](docs/VANCE_UPDATED_GOAL.md).
+It retains the full personal-assistant vision, all 33 requirements, exact style
+fixtures, three acceptance batches and research directions. The thread goal's
+referenced attachment now points to this document; its original handoff is archived
+and preserved below the pointer. No implementation batch is marked complete by
+this planning update.
+
+Next on resume: inspect remote main, local edits and runtime; finish/retest the
+interrupted Bandwidth nonce verification, then pursue Batch A handset/personality.
+Proceed with independent profile/receipt fixtures while live access is gated.
+Keep the current local model until measured gaps justify comparison. Preserve the
+specific credential/tunnel approvals and $0 cap; an old uncertain SMS is never a
+license to resend. Batch B covers streaming voice/Hume, then Batch C companion
+and offline/dry-crew analogs. See the full goal for every gate and acceptance case.
+
+The interrupted worktree contains cli.py/store.py and a new number-verification
+test. It is preserved uncommitted; the worker's WSGI check reported missing
+`number-route-proved`/`number-verification-ignored` webhook outcome integration.
+No code changes/tests were performed during this goal-save turn. Temporary tunnel
+execution is terminal; bounded ingress exited 0. Public origin is cleared and
+SMS allowance reset to zero. Do not infer callback configuration from interrupted
+navigation; no callback save was observed. Revalidate current runtime on resume.
+
 ## Goal and order
 
 Build one continuously available assistant for Aarav across personal life, business and school. First deliver real SMS → authenticated owner/account → persistent context/reasoning → authorized Gmail/Calendar action → provider evidence → useful SMS. Then durable background work, contact policy, briefings and shared-state voice. Preserve the longer-term local/lunar interface ambition without claiming flight readiness or offline cloud access.
