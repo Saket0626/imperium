@@ -2,6 +2,11 @@
 
 ## Active checkpoint — owner SMS intake verified; replies gated
 
+Implementation/evidence committed and pushed to `origin/main` at
+`4a1e14159c03d73e03d6d9b032661de6d494f94f`; `git ls-remote` matched after push.
+The checkout was clean at that verification. No private configuration, credentials,
+runtime state, personal identifiers or vault files were staged.
+
 The owner resumed the full expanded goal and added native iPhone messaging
 (iMessage/RCS research, SMS fallback) as a requirement. See
 [updated goal](docs/VANCE_UPDATED_GOAL.md), [Batch A evidence](docs/batch-a-evidence.md)
