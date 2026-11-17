@@ -1,0 +1,163 @@
+# Owner corrections — execution contract and evidence
+
+This increment implements state-aware corrections across authenticated owner SMS,
+the shared phone voice core and the browser voice lab. It preserves the full
+[VANCE goal](VANCE_UPDATED_GOAL.md). Local contract evidence is available; the
+handset → correction → approved Google action → verified handset reply path is
+still unaccepted because outbound Build SMS returns403. No new live Google writes,
+carrier call, public ingress, paid resource or Hume audio were used.
+
+## User behavior
+
+After a request, `actually, Friday`, `make that Friday`, or `change that to Friday`
+can start a correction. The host binds it to the immediately preceding owner
+request's action, an active correction, or a bounded recent context. Ambiguous
+targets trigger a focused question and temporary dispatch holds. Use
+`REVISE <task ID>: <correction>` to select the exact work. Cross-account IDs cannot
+select work or disclose another account's actions.
+
+The model cannot select the target or change an approved payload in place. A new
+payload gets a new task ID and exact SMS review, including every required delivered
+part on Bandwidth. The old approval never approves the replacement, even if an old
+review callback arrives late. A correction supplies no execution permission.
+
+An explicit full date with “same time” can use the deterministic fast path. It
+preserves local clock times, original facts and notification policy; checks the
+weekday/date; and asks about nonexistent/ambiguous daylight-saving times or a
+changed elapsed duration. Other changes use the existing Qwen behind a schema for
+the applicable operation. AM/PM or timezone uncertainty is clarified first.
+Omitted unchanged fields are carried forward; unexpected recipient/field changes
+are rejected. Exact JSON-quoted body/subject/description text is preserved at the
+payload boundary, even if the model shortens it. An ambiguous literal boundary
+asks for quotes. Critical status and approval wording come from the host.
+
+“Wait,” “give me a second,” “just listen,” “talk slower,” “text me instead” and
+“let's drop it” keep their separate interaction meanings, including after
+“actually.” Stopping speech does not cancel external work. Ordinary questions can
+continue while an operation is held. `New request: ...` leaves correction focus
+without releasing a dispatch hold. A sent email can instead have an explicitly
+requested follow-up draft, with its own approval.
+
+## State and recovery
+
+| State at correction intake | Result |
+| --- | --- |
+| Proposed, queued, or leased before issuing | Cancel old task/pending review descendants; invalidate its approval; propose replacement for fresh review. |
+| Issuing, interrupted after issuing, or outcome uncertain | Hold retries/approval; queue a read-only reconciliation. No replacement while outcome remains unknown. |
+| Exact Google connector has no durable write reservation, old lease is fenced | Record non-dispatch, cancel old task permanently, then allow a new reviewed proposal. This is stronger than an external404. |
+| Original Calendar effect verified | Bind replacement to the receipt's same event ID/calendar/etag and use conditional update. A create or mismatched ID/etag is rejected. |
+| Original Gmail send/reply verified | The sent message is immutable. Ask about a separately reviewed follow-up; do not resend/change the original. |
+| Completed read | Correct the query without business-write reconciliation. |
+| Local reminder/briefing schedule | Stop future pending schedule work before replacing it. Already issuing contact cannot be claimed undone. |
+| Multiple possible actions | Hold dispatch, ask which action, and release only the unrelated ambiguity holds when the owner explicitly selects the target. |
+
+All external connector writes, including Calendar creates, now cross the executor's durable
+`issuing` marker. Deterministic event IDs support reconciliation; they do not prove
+an operation is unsent. Permission is checked again at provider dispatch. A
+correction that arrives after acceptance can stop further authorization/verification
+and leave the action uncertain; it cannot undo the accepted effect.
+
+Reconciliation calls the connector's read-only `reconcile`, never `execute`.
+Receipt operation, target, calendar, times, attendees and mail recipient/subject are
+checked. Absence of an event, wrong receipt, stale/revoked access, or missing
+evidence does not release a replacement or replay the original. Google reads that
+cross a disconnect/correction boundary cannot become fresh verified receipts.
+Accepted write responses still reach their durable acceptance journal first.
+
+Replacement lineage follows the same work, so another correction invalidates its
+pending replacement rather than creating a second eligible draft. Superseded model
+results roll back. SMS intake applies correction fences before slow conversation
+processing, and duplicate/conflicting receipts do not create additional revisions.
+
+The activity/status view includes revision IDs, state, target, replacement, errors
+and source event. Revision metadata references immutable operation payloads rather
+than duplicating message bodies. Only necessary receipt fields enter model context.
+Forget clears correction focus/context links and cancels pending reconciliation
+responses; existing audit retention still applies. Account epochs fence disconnected
+context and late results. Raw audio/expression scores are not involved.
+
+## Verification
+
+```powershell
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python -m unittest prototype.tests.test_pilot_revisions -v
+.\.venv\Scripts\python -m mypy prototype/imperium/pilot/revisions.py prototype/imperium/pilot/voice_conversation.py prototype/imperium/pilot/local_voice.py prototype/imperium/pilot/reasoning.py
+.\.venv\Scripts\python -m ruff check prototype/imperium/pilot prototype/tests/test_pilot_*.py ops/benchmark_vance.py
+.\.venv\Scripts\python -m pip check
+.\.venv\Scripts\python -m pip wheel --no-deps --wheel-dir .vance/dist .
+```
+
+Final portable regression: **318 collected, 316 passed, two opt-in scheduler skips**.
+The 31 new revision tests exercise the three pending states, acceptance/crash/lease
+loss, repeated phrasings, actual Google connector code against its in-memory HTTP
+fixture, exact inbox/calendar state and recipients, one create followed by one
+conditional update, sent-mail immutability, stale model results, old review parts,
+wrong receipts, ambiguity, deletion/revocation, conversational controls, DST and
+all three wording profiles. The benchmark tests separately verify that raw model
+failures remain visible when deterministic host handling succeeds.
+
+The Google connector fixture proves a POST acceptance/crash followed by GET-only
+reconciliation, fresh exact approval and a PATCH to the same event: one event,
+correct Friday time and Sam attendee. The sent-mail fixture retains the original
+Thursday body and sends a distinct Friday follow-up only after a new approval.
+These are synthetic external states, not live inbox/calendar or handset acceptance.
+
+Lint/format, four-module targeted mypy, compile, dependency and wheel checks pass.
+Built modules match final source bytes. Whole-package mypy remains ungreen with
+the same57 normalized existing diagnostics in six files; no new categories.
+
+## Local Qwen observations — preserved failures
+
+All probes used the same existing local Qwen and isolated empty runtime state,
+with no provider execution, account grant or paid model. Instructions are version6.
+Original fixtures/reports remain available; results were not overwritten.
+
+| Run | Outcome | Meaning |
+| --- | --- | --- |
+| Raw revision v1, 8 attempts | 0/8 exact-plan checks | One timeout; missing unchanged fields, invented time/etag and shortened literal body. |
+| Original thread regression, 12 requests | 12/12 contract checks | Existing ordinary/action behavior passed; human text/style review remains required. |
+| Host v2, 8 cases | 7/8 final checks | Routing/field preservation/literal boundaries improved results; first request still timed out at60 s. |
+| Host v3, 10 cases over two runs | 10/10 final checks | Four deterministic date changes, two deterministic ambiguity questions, four actual model calls including complex edits. |
+
+The v1 unquoted email-body boundary was ambiguous. V2 explicitly quotes that same
+intended literal and preserves the old fixture/report. V3 adds a multi-field
+date/time/duration/title change that still requires the model. Raw model plans
+and final host payloads are graded separately: **3/4 raw model plans** passed in
+v3; one shortened the literal, which the host restored from owner input before
+approval. This is evidence for the combined path, not a claim that Qwen alone is
+reliable. The six deterministic cases made no model call.
+
+V3 model-assisted planning: n=4, median39.094 s/p9556.045 s. The first model request
+took56.045 s; subsequent requests took17.048–39.172 s. Deterministic date planning:
+n=4, median0.199 ms/p953.883 ms; deterministic ambiguity checks n=2, median0.043 ms.
+These are planner/router timings, excluding Store, tools, microphone, synthesis,
+transport/playback and human listening. They do not establish acoustic targets or
+OS-cold/warm cache conditions. Slow model delivery remains a material voice gap.
+
+The final input-disambiguation and wording guards were added after the live model
+probes. A final-source replay of all10 recorded plans/routes passed with zero new
+inference/provider calls. Its report retains both source/final contract hashes.
+The final regression/provider fixtures then passed on the frozen source.
+
+Reproduction uses the existing `ops/benchmark_vance.py` with an explicitly local
+endpoint/key environment and a new ignored output file:
+
+```powershell
+.\.venv\Scripts\python ops/benchmark_vance.py --endpoint http://127.0.0.1:8089/v1/chat/completions --model vance-local --api-key-env VANCE_LOCAL_MODEL_KEY --suite prototype/tests/fixtures/vance_revisions_host_v3.json --revision-host --runs 2 --output .vance/benchmarks/new-revision-report.json
+```
+
+Use the already documented isolated model supervisor/key setup, not the owner's
+background worker. Reports distinguish deterministic routes, model calls, raw
+plans, final payloads, provenance hashes and latency cohorts. Text, comfort and
+whole-thread personality still require review.
+
+## Remaining acceptance
+
+No batch is complete. Live correction through owner SMS/voice, corrected Google
+state and matching handset reply remain unverified. Build SMS403, native iPhone
+channel eligibility, owner microphone/listening, actual phone audio/call, Hume
+access/benefit, and companion/offline analog gates remain open. This parser covers
+documented correction cues and a bounded context; uncertain targets ask instead
+of guessing. Cross-calendar moves and broad dialogue/context separation need
+separate contracts. Preserve the original uncertain SMS journal; do not resend it.
+The pushed implementation checkpoint is recorded in `../PROJECT_STATE.md`.

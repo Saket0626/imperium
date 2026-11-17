@@ -319,6 +319,9 @@ class VoiceRuntime:
                 "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'user',?,?)",
                 (self.account_id, event_id, text, self.store.clock()),
             )
+            from .revisions import prepare as prepare_revision
+
+            prepare_revision(self.store, db, self.account_id, event_id, text)
             db.execute(
                 "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'voice-turn-received',?,?)",
                 (

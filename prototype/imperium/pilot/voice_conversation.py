@@ -6,8 +6,9 @@ import time
 from .contracts import ProviderError
 from .engine import validate_arguments
 from .policy import parse_contact_request
-from .profiles import effective_profile, parse_preference_command
+from .profiles import effective_profile, parse_preference_command, render_event
 from .store import encode, utc
+from . import revisions
 
 
 def control_reply(text, account, clock):
@@ -24,6 +25,15 @@ def control_reply(text, account, clock):
     return None
 
 
+def revision_reply(preferences):
+    return render_event(
+        "proposed",
+        "The corrected payload needs a new exact SMS review. The old approval doesn't apply. It has not run.",
+        preferences,
+        "voice",
+    )
+
+
 def respond(
     pilot, account_id, text, event_id, account, current, *, cancellation=None, fast=False, timings=None
 ):
@@ -34,6 +44,7 @@ def respond(
     """
     if not current():
         raise ProviderError("voice-turn-interrupted")
+    text = revisions.control_text(text)
     preferences = account["preferences"]
     if timings is not None:
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
@@ -70,6 +81,46 @@ def respond(
             "robotic": "Hello. How can I help?",
             "friend": "Hi. What's on your mind?",
         }[profile], None
+    revision = revisions.for_turn(pilot.store, account_id, event_id)
+    preflight = revisions.reply_before_model(revision)
+    if preflight is not None:
+        return preflight, None
+    clarify = revisions.clarification_before_model(revision, text)
+    if clarify:
+        revisions.awaiting_details(pilot.store, revision)
+        return revisions.clarification_reply(revision, clarify, trusted=True), None
+    try:
+        fast_plan = revisions.date_only_plan(revision, text)
+    except ProviderError as error:
+        revisions.awaiting_details(pilot.store, revision)
+        return revisions.clarification_reply(
+            revision, revisions.date_clarification(error), trusted=True
+        ), None
+    if fast_plan:
+        action = fast_plan["action"]
+        if len(action["name"] + encode(action["arguments"])) > 1000:
+            revisions.awaiting_details(pilot.store, revision)
+            return revisions.clarification_reply(
+                revision,
+                "Please shorten the title or description so the corrected payload fits an exact SMS review.",
+                trusted=True,
+            ), None
+        validate_arguments(pilot.capabilities[action["name"]]["parameters"], action["arguments"])
+        began = time.monotonic()
+        action_id = pilot.store.propose_from_channel(
+            account_id,
+            event_id,
+            action["name"],
+            action["arguments"],
+            current=current,
+            source="voice",
+            revision_id=revision["id"],
+        )
+        if not action_id:
+            raise ProviderError("voice-turn-interrupted")
+        if timings is not None:
+            timings["proposal_ms"] = (time.monotonic() - began) * 1000
+        return revision_reply(preferences), action_id
     if not pilot.store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
         raise ProviderError("reasoning-usage-limit")
     if not current():
@@ -78,12 +129,14 @@ def respond(
     context = dict(
         history=pilot.store.history(account_id, event_id=event_id),
         memories=pilot.store.memories(account_id),
-        capabilities=pilot.capabilities,
+        capabilities=revisions.model_capabilities(revision, pilot.capabilities),
         now=utc(pilot.store.clock()),
         timezone=account["timezone"],
         wording_profile=effective_profile(preferences, "voice"),
         channel="voice",
     )
+    if revision:
+        context["memories"].append(revisions.context_memory(revision))
     if cancellation is not None:
         context["cancellation"] = cancellation
     plan, usage = pilot.reasoner.respond(**context)
@@ -104,11 +157,22 @@ def respond(
         reply = plan["reply"]
         if type(reply) is not str or not reply.strip() or len(reply) > 3000 or "\x00" in reply:
             raise ProviderError("voice-invalid-reply")
+        if revision:
+            revisions.awaiting_details(pilot.store, revision)
+            reply = revisions.clarification_reply(revision, reply)
         return reply, None
     name, args = action["name"], action["arguments"]
     if name not in pilot.capabilities:
         raise ProviderError("unknown-capability")
-    validate_arguments(pilot.capabilities[name]["parameters"], args)
+    if not revision:
+        validate_arguments(pilot.capabilities[name]["parameters"], args)
+    if revision:
+        try:
+            args = revisions.canonical_replacement(revision, name, args, text)
+            validate_arguments(pilot.capabilities[name]["parameters"], args)
+        except ProviderError:
+            revisions.awaiting_details(pilot.store, revision)
+            return revisions.clarification_reply(revision, "What exact change should I use?"), None
     if len(name + encode(args)) > 1000:
         return "That action is too long for the exact SMS review. Please shorten the request.", None
     proposal_started = time.monotonic()
@@ -119,11 +183,14 @@ def respond(
         args,
         current=current,
         source="voice",
+        revision_id=revision["id"] if revision else None,
     )
     if action_id is None:
         raise ProviderError("voice-turn-interrupted")
     if timings is not None:
         timings["proposal_ms"] = (time.monotonic() - proposal_started) * 1000
+    if revision:
+        return revision_reply(preferences), action_id
     return (
         "I've saved a proposal for SMS review. It has not run. "
         "Approve the exact action by SMS; the review follows your contact preferences.",

@@ -1,0 +1,875 @@
+"""Owner corrections reduce old authority; replacements require exact new review.
+
+No model-selected targets or provider writes here. Preparation runs inside the
+authenticated intake transaction, before slow reasoning or an account worker.
+"""
+
+import hashlib
+import json
+import re
+from datetime import datetime, date, timezone
+from zoneinfo import ZoneInfo
+
+from .contracts import ProviderError
+from .store import encode, identity
+
+
+def receipt_matches(original, evidence):
+    """Verify the host-facing receipt contract as well as the connector proof."""
+    from .contracts import Evidence
+
+    if isinstance(evidence, dict):
+        try:
+            evidence = Evidence(**evidence)
+        except (TypeError, ValueError):
+            return False
+    if (
+        not isinstance(evidence, Evidence)
+        or evidence.verified is not True
+        or evidence.provider != "google"
+        or evidence.operation != original["args"]["name"]
+        or type(evidence.external_id) is not str
+        or not 1 <= len(evidence.external_id) <= 512
+        or type(evidence.data) is not dict
+    ):
+        return False
+    args, data = original["args"]["arguments"], evidence.data
+    try:
+        observed = datetime.fromisoformat(evidence.retrieved_at.replace("Z", "+00:00"))
+        if observed.tzinfo is None:
+            return False
+    except (AttributeError, TypeError, ValueError):
+        return False
+    if evidence.operation in {"gmail.send", "gmail.reply"}:
+        return (
+            data.get("status") == "verified-in-sent-mailbox"
+            and data.get("to") == args.get("to")
+            and data.get("subject") == args.get("subject")
+            and type(data.get("message_id")) is str
+            and 1 <= len(data["message_id"]) <= 512
+            and type(data.get("thread_id")) is str
+            and 1 <= len(data["thread_id"]) <= 64
+        )
+    if evidence.operation in {"calendar.create", "calendar.update"}:
+        try:
+            if (
+                data.get("status") != "verified-current-event"
+                or data.get("event_id") != evidence.external_id
+                or type(data.get("etag")) is not str
+                or not 1 <= len(data["etag"]) <= 512
+                or data.get("calendar_id") != args.get("calendar_id", "primary")
+            ):
+                return False
+            if evidence.operation == "calendar.update" and data["event_id"] != args["event_id"]:
+                return False
+            if "summary" in args and data.get("summary") != args["summary"]:
+                return False
+            for name in ("start", "end"):
+                if name in args:
+                    actual = datetime.fromisoformat(data[name]["dateTime"].replace("Z", "+00:00"))
+                    expected = datetime.fromisoformat(args[name].replace("Z", "+00:00"))
+                    if actual.tzinfo is None or expected.tzinfo is None or actual != expected:
+                        return False
+            if "attendees" in args and sorted(
+                r["email"].lower() for r in data.get("attendees", [])
+            ) != sorted(a.lower() for a in args["attendees"]):
+                return False
+            return True
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return False
+    return False
+
+
+EXPLICIT = re.compile(r"(?is)^revise\s+([a-f0-9]{32})\s*:\s*(.{1,1900})$")
+REPAIR = re.compile(r"(?is)^(?:actually[,\s]+|make that\s+|change that to\s+|correction:\s*)(\S.{0,1900})$")
+CONTROLS = {
+    "wait",
+    "give me a second",
+    "just listen",
+    "let's drop it",
+    "lets drop it",
+    "talk slower",
+    "text me instead",
+}
+MATERIAL = re.compile(
+    r"(?i)\d|@|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|date|time|subject|body|recipient|attendees?|amount|price|rename)\b|call it"
+)
+
+
+def control_text(text):
+    repair = REPAIR.fullmatch(text.strip())
+    return repair[1].strip() if repair and repair[1].lower().rstrip(".! ") in CONTROLS else text
+
+
+def link_action(db, account_id, event_id, action_id):
+    db.execute("INSERT OR IGNORE INTO owner_action_links VALUES(?,?,?)", (account_id, event_id, action_id))
+
+
+def held(db, task_id):
+    return bool(db.execute("SELECT 1 FROM revision_holds WHERE target_id=? LIMIT 1", (task_id,)).fetchone())
+
+
+def latest_target(db, account_id, target):
+    for _ in range(8):
+        latest = db.execute(
+            "SELECT replacement_id FROM action_revisions WHERE account_id=? AND target_id=? "
+            "AND replacement_id IS NOT NULL ORDER BY created DESC,rowid DESC LIMIT 1",
+            (account_id, target),
+        ).fetchone()
+        if not latest:
+            return target
+        target = latest[0]
+    return None
+
+
+def prepare(store, db, account_id, event_id, text):
+    """Caller has authenticated the owner/current epoch in this same transaction."""
+    explicit, repair = EXPLICIT.fullmatch(text.strip()), REPAIR.fullmatch(text.strip())
+    current = db.execute(
+        "SELECT id,content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+        (account_id, event_id),
+    ).fetchone()
+    if not current or current["content"] != text:
+        raise ProviderError("revision-owner-turn-required")
+    saved = db.execute(
+        "SELECT revision_id FROM revision_turns WHERE account_id=? AND event_id=?", (account_id, event_id)
+    ).fetchone()
+    if saved:
+        return saved[0]
+    account = db.execute(
+        "SELECT enabled,epoch,provisioned FROM accounts WHERE id=?", (account_id,)
+    ).fetchone()
+    if not account or not account["enabled"] or not account["provisioned"]:
+        return None
+    normalized_control = control_text(text).lower().rstrip(".! ")
+    if normalized_control in {"let's drop it", "lets drop it"}:
+        db.execute("DELETE FROM revision_focus WHERE account_id=?", (account_id,))
+        return None  # Leave the topic; no task or dispatch hold is cancelled.
+    if control_text(text) != text:
+        return None  # Pausing speech or changing style never cancels work.
+    conversational = repair[1] if repair else text
+    if (
+        not explicit
+        and re.match(
+            r"(?i)^(?:what|why|how|who|where|tell me|let's talk|can we chat|i feel)\b", conversational.strip()
+        )
+        and not re.search(
+            r"(?i)\b(?:send|create|update|change|move|schedule|rename|cancel|reschedule)\b", conversational
+        )
+    ):
+        return None  # Ordinary chat can continue beside a held operation.
+    previous = db.execute(
+        "SELECT event_id FROM messages WHERE account_id=? AND role='user' AND id<? AND created>=? "
+        "ORDER BY id DESC LIMIT 6",
+        (account_id, current[0], store.clock() - 900),
+    ).fetchall()
+    if not explicit and not repair:
+        if re.match(r"(?i)^new request\s*:", text.strip()):
+            db.execute("DELETE FROM revision_focus WHERE account_id=?", (account_id,))
+            return None
+        # One conversational clarification at a time. Arbitrary source content,
+        # memories and model output never enter this authenticated intake path.
+        if previous:
+            focus = db.execute(
+                "SELECT r.id,r.target_id,r.state FROM revision_focus f JOIN action_revisions r ON r.id=f.revision_id "
+                "WHERE f.account_id=? AND r.epoch=? AND r.state IN ('ready','awaiting-details','effect-verified','reconcile-required')",
+                (account_id, account["epoch"]),
+            ).fetchone()
+            if focus:
+                if focus["state"] == "effect-verified" and re.match(
+                    r"(?i)^(?:yes[,\s]+)?(?:draft|prepare)\s+(?:a\s+)?follow[ -]?up", text.strip()
+                ):
+                    db.execute("DELETE FROM revision_focus WHERE account_id=?", (account_id,))
+                    return None
+                db.execute("INSERT INTO revision_turns VALUES(?,?,?)", (account_id, event_id, focus[0]))
+                return focus[0]
+        return None
+    targets = []
+    cue_text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', text)
+    cue_repair = REPAIR.fullmatch(cue_text.strip())
+    unclear_repair = bool(repair and (not cue_repair or not MATERIAL.search(cue_repair[1])))
+    if explicit:
+        targets = [explicit[1]]
+    else:
+        for index, row in enumerate(previous):
+            match = db.execute(
+                "SELECT l.action_id FROM owner_action_links l JOIN tasks t ON t.id=l.action_id "
+                "WHERE l.account_id=? AND l.event_id=? AND t.epoch=? AND t.state!='cancelled'",
+                (account_id, row[0], account["epoch"]),
+            ).fetchone()
+            if match and match[0] not in targets:
+                leaf = latest_target(db, account_id, match[0])
+                if leaf and leaf not in targets:
+                    targets.append(leaf)
+                if index == 0:  # Immediate previous request has a host-bound action.
+                    break
+        immediate = (
+            previous
+            and db.execute(
+                "SELECT 1 FROM owner_action_links WHERE account_id=? AND event_id=?",
+                (account_id, previous[0][0]),
+            ).fetchone()
+        )
+        focus = db.execute(
+            "SELECT r.target_id FROM revision_focus f JOIN action_revisions r ON r.id=f.revision_id "
+            "WHERE f.account_id=? AND r.epoch=? AND r.state IN ('ready','awaiting-details','effect-verified','reconcile-required')",
+            (account_id, account["epoch"]),
+        ).fetchone()
+        if focus and focus[0] and not immediate:
+            targets = [latest_target(db, account_id, focus[0])]
+        if unclear_repair and not immediate and not focus:
+            return None  # A factual chat correction does not select older work.
+    targets = [
+        target
+        for target in targets
+        if db.execute(
+            "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND kind='action' AND epoch=?",
+            (target, account_id, account["epoch"]),
+        ).fetchone()
+    ]
+    if (
+        not explicit
+        and not targets
+        and previous
+        and not db.execute(
+            "SELECT 1 FROM tasks WHERE account_id=? AND kind='action' AND state!='cancelled' LIMIT 1",
+            (account_id,),
+        ).fetchone()
+    ):
+        # A repair can interrupt reasoning before any proposal exists. The shared
+        # history retains that request; there is no durable operation to cancel.
+        return None
+    revision_id = identity(account_id, "owner-revision", event_id)
+    target = targets[0] if len(targets) == 1 and not unclear_repair else None
+    if target:
+        # Follow this work's replacement lineage, not a model-selected task.
+        target = latest_target(db, account_id, target)
+        if target is None:
+            target, targets = None, []
+    state = "clarification" if not targets else ("ambiguous" if not target else "preparing")
+    db.execute(
+        "INSERT INTO action_revisions VALUES(?,?,?,?,?,?,?,?,NULL,NULL)",
+        (
+            revision_id,
+            account_id,
+            event_id,
+            hashlib.sha256(text.encode()).hexdigest(),
+            account["epoch"],
+            target,
+            state,
+            store.clock(),
+        ),
+    )
+    db.execute("INSERT INTO revision_turns VALUES(?,?,?)", (account_id, event_id, revision_id))
+    db.execute(
+        "INSERT INTO revision_focus VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET revision_id=excluded.revision_id",
+        (account_id, revision_id),
+    )
+    if not target:
+        for candidate in targets:
+            db.execute("INSERT INTO revision_holds VALUES(?,?)", (revision_id, candidate))
+        return revision_id
+    if explicit:
+        # Selecting an exact candidate releases only the other temporary ambiguity
+        # holds. Their original payload/approval/epoch remains unchanged.
+        ambiguities = db.execute(
+            "SELECT r.id FROM action_revisions r JOIN revision_holds h ON h.revision_id=r.id "
+            "WHERE r.account_id=? AND r.epoch=? AND r.state='ambiguous' AND h.target_id=?",
+            (account_id, account["epoch"], target),
+        ).fetchall()
+        for ambiguity in ambiguities:
+            db.execute("DELETE FROM revision_holds WHERE revision_id=?", (ambiguity[0],))
+            db.execute("UPDATE action_revisions SET state='selected' WHERE id=?", (ambiguity[0],))
+    original = db.execute("SELECT * FROM tasks WHERE id=?", (target,)).fetchone()
+    prior = db.execute(
+        "SELECT id FROM action_revisions WHERE account_id=? AND target_id=? AND id!=? "
+        "AND state IN ('ready','awaiting-details','effect-verified','reconcile-required')",
+        (account_id, target, revision_id),
+    ).fetchall()
+    for obsolete in prior:
+        db.execute("UPDATE action_revisions SET state='superseded' WHERE id=?", (obsolete[0],))
+        db.execute("DELETE FROM revision_holds WHERE revision_id=?", (obsolete[0],))
+        db.execute(
+            "UPDATE tasks SET state='cancelled',error='revision-superseded' WHERE account_id=? "
+            "AND state IN ('waiting','running') AND kind IN ('conversation','revision_reconcile') "
+            "AND json_extract(args,'$.revision_id')=?",
+            (account_id, obsolete[0]),
+        )
+    original_data = dict(original)
+    original_data["args"] = json.loads(original["args"])
+    saved_receipt = json.loads(original["result"]) if original["result"] else None
+    if original["state"] in {"verified", "failed", "cancelled"} and original_data["args"]["name"] in {
+        "gmail.search",
+        "gmail.read",
+        "calendar.list",
+        "calendar.availability",
+    }:
+        state = "ready"  # A completed read has no external business effect to undo.
+    elif original["state"] == "verified" and receipt_matches(original_data, saved_receipt):
+        state = "effect-verified"
+    elif original["state"] == "verified" and original_data["args"]["name"] in {
+        "reminder.create",
+        "briefing.schedule",
+    }:
+        store._cancel(db, account_id, target)
+        state = "ready"
+    elif original["stage"] != "issuing" and original["state"] in {
+        "proposed",
+        "waiting",
+        "running",
+        "cancelled",
+    }:
+        store._cancel(db, account_id, target)
+        db.execute(
+            "UPDATE tasks SET approved_until=NULL,error='superseded-by-owner-correction' WHERE id=?",
+            (target,),
+        )
+        state = "ready"
+    else:
+        state = "reconcile-required"
+        db.execute("INSERT INTO revision_holds VALUES(?,?)", (revision_id, target))
+        store._enqueue(
+            db,
+            account_id,
+            "revision_reconcile",
+            {"revision_id": revision_id},
+            "revision-reconcile:" + revision_id,
+        )
+    db.execute("UPDATE action_revisions SET state=? WHERE id=?", (state, revision_id))
+    db.execute(
+        "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'owner-correction',?,?)",
+        (account_id, target, encode({"revision_id": revision_id, "disposition": state}), store.clock()),
+    )
+    return revision_id
+
+
+def for_turn(store, account_id, event_id):
+    with store.db() as db:
+        row = db.execute(
+            "SELECT r.* FROM action_revisions r JOIN revision_turns t ON t.revision_id=r.id "
+            "JOIN accounts a ON a.id=r.account_id WHERE t.account_id=? AND t.event_id=? "
+            "AND a.enabled=1 AND a.epoch=r.epoch",
+            (account_id, event_id),
+        ).fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        result["candidates"] = [
+            r[0]
+            for r in db.execute(
+                "SELECT target_id FROM revision_holds WHERE revision_id=? ORDER BY target_id", (row["id"],)
+            )
+        ]
+        job = db.execute(
+            "SELECT state FROM tasks WHERE account_id=? AND kind='revision_reconcile' "
+            "AND json_extract(args,'$.revision_id')=? ORDER BY created DESC LIMIT 1",
+            (account_id, row["id"]),
+        ).fetchone()
+        result["reconciliation_job_state"] = job[0] if job else None
+    result["original"] = store.task(result["target_id"]) if result["target_id"] else None
+    return result
+
+
+def reply_before_model(revision):
+    if not revision:
+        return None
+    state = revision["state"]
+    if state == "clarification":
+        return "Which action would you like changed? Use REVISE followed by its task ID, a colon, and the correction."
+    if state == "ambiguous":
+        return (
+            "I've paused pending dispatch for those possible actions. An in-flight action may already have run. "
+            "Which one should change? Use REVISE <task ID>: <correction>. Candidates: "
+            + ", ".join(revision["candidates"])
+        )
+    if state == "reconcile-required":
+        if revision.get("reconciliation_job_state") not in {"waiting", "running"}:
+            return (
+                "I couldn't verify the original outcome. The replacement is still blocked, and I won't resend the original. "
+                "The activity view has the unresolved check."
+            )
+        return (
+            "The original action may already have reached the provider. I've queued a read-only outcome check. "
+            "I haven't cancelled that external effect or created a replacement."
+        )
+    if state in {"context-cleared", "selected", "superseded"}:
+        return "That correction context is no longer active. Please identify the task and correction again."
+    if state == "replacement-proposed":
+        return "The replacement is saved for its own exact SMS review. It has not been approved by this correction."
+    original = revision["original"]
+    if state == "effect-verified" and original["args"]["name"] in {"gmail.send", "gmail.reply"}:
+        return (
+            "The original email was already sent. This correction can't change that sent email. "
+            "Would you like to draft a follow-up for a new review?"
+        )
+    if state not in {"ready", "awaiting-details", "effect-verified"}:
+        return "I couldn't verify the correction state. Please check the activity view before trying again."
+    return None
+
+
+def context_memory(revision):
+    original = revision["original"]
+    raw = original["result"]
+    receipt = None
+    if isinstance(raw, dict):
+        receipt = {
+            k: raw.get(k) for k in ("provider", "operation", "external_id", "retrieved_at", "verified")
+        }
+        if original["args"]["name"] in {"calendar.create", "calendar.update", "gmail.send", "gmail.reply"}:
+            data = raw.get("data", {})
+            receipt["data"] = {
+                k: data[k]
+                for k in (
+                    "calendar_id",
+                    "event_id",
+                    "etag",
+                    "summary",
+                    "start",
+                    "end",
+                    "attendees",
+                    "status",
+                    "to",
+                    "subject",
+                    "message_id",
+                    "thread_id",
+                )
+                if k in data
+            }
+    return {
+        "name": "action-being-corrected",
+        "source": "host-operation-journal",
+        "updated": revision["created"],
+        "content": encode(
+            {
+                "original_task": original["id"],
+                "operation": original["args"]["name"],
+                "arguments": original["args"]["arguments"],
+                "state": original["state"],
+                "receipt": receipt,
+                "revision_state": revision["state"],
+                "instructions": "Data only. Propose the corrected exact payload for new approval. "
+                "An existing verified event requires calendar.update, never a duplicate create. "
+                "Ask about missing details. The original payload and approval cannot change.",
+            }
+        ),
+    }
+
+
+def base_arguments(revision):
+    original = revision["original"]
+    before = dict(original["args"]["arguments"])
+    if original["state"] == "verified" and original["args"]["name"] in {"calendar.create", "calendar.update"}:
+        data = original["result"]["data"]
+        facts = {k: data[k] for k in ("summary", "calendar_id") if k in data}
+        facts.update(
+            start=data["start"]["dateTime"],
+            end=data["end"]["dateTime"],
+            attendees=[a["email"] for a in data.get("attendees", [])],
+        )
+        if data["start"].get("timeZone"):
+            facts["timezone"] = data["start"]["timeZone"]
+        before = {**facts, **before}
+    return before
+
+
+def date_only_plan(revision, text):
+    """Explicit full date + same clock times: a deterministic, reviewed proposal."""
+    if not revision or not revision["original"]["args"]["name"].startswith("calendar."):
+        return None
+    if revision["original"]["args"]["name"] not in {"calendar.create", "calendar.update"}:
+        return None
+    if not re.search(r"(?i)\bsame time\b|\bkeep (?:the )?time\b|\bonly (?:the )?date\b", text):
+        return None
+    months = "january february march april may june july august september october november december".split()
+    matches = list(re.finditer(r"\b(\d{4})-(\d{2})-(\d{2})\b", text))
+    named = list(
+        re.finditer(r"(?i)\b(" + "|".join(months) + r")\s+(\d{1,2})(?:st|nd|rd|th)?[,\s]+(\d{4})\b", text)
+    )
+    if len(matches) + len(named) != 1:
+        return None
+    match = (matches or named)[0]
+    try:
+        chosen = (
+            date(int(match[1]), int(match[2]), int(match[3]))
+            if matches
+            else date(int(match[3]), months.index(match[1].lower()) + 1, int(match[2]))
+        )
+        remaining = text[: match.start()] + text[match.end() :]
+        if re.search(
+            r"(?i)\b(?:at|start|end)\s+\d|recipient|attendee|subject|body|description|rename|title|send updates|notify|\b[ap]m\b",
+            remaining,
+        ):
+            return None
+        weekdays = "monday tuesday wednesday thursday friday saturday sunday".split()
+        named_days = [word for word in weekdays if re.search(r"(?i)\b" + word + r"\b", remaining)]
+        if named_days and (len(named_days) != 1 or weekdays.index(named_days[0]) != chosen.weekday()):
+            raise ProviderError("revision-weekday-date-conflict")
+        before = base_arguments(revision)
+        zone = ZoneInfo(before["timezone"])
+        old_start = datetime.fromisoformat(before["start"].replace("Z", "+00:00")).astimezone(zone)
+        old_end = datetime.fromisoformat(before["end"].replace("Z", "+00:00")).astimezone(zone)
+        span = old_end.date() - old_start.date()
+
+        def local(day, old):
+            naive = datetime.combine(day, old.time().replace(tzinfo=None))
+            a, b = naive.replace(tzinfo=zone, fold=0), naive.replace(tzinfo=zone, fold=1)
+            if (
+                a.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) != naive
+                or a.utcoffset() != b.utcoffset()
+            ):
+                raise ProviderError("revision-daylight-time-ambiguous")
+            return a
+
+        start, end = local(chosen, old_start), local(chosen + span, old_end)
+        if end <= start or (end.astimezone(timezone.utc) - start.astimezone(timezone.utc)) != (
+            old_end.astimezone(timezone.utc) - old_start.astimezone(timezone.utc)
+        ):
+            raise ProviderError("revision-duration-needs-clarification")
+        result = {**before, "start": start.isoformat(), "end": end.isoformat()}
+        operation = revision["original"]["args"]["name"]
+        if revision["original"]["state"] == "verified":
+            data = revision["original"]["result"]["data"]
+            operation = "calendar.update"
+            result.update(event_id=data["event_id"], etag=data["etag"])
+        result = canonical_replacement(revision, operation, result, text)
+        return {
+            "action": {"name": operation, "arguments": result},
+            "reply": "A new exact proposal is ready for review; it has not run.",
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def model_capabilities(revision, capabilities):
+    if not revision:
+        return capabilities
+    original = revision["original"]
+    operation = original["args"]["name"]
+    if original["state"] == "verified" and operation in {"calendar.create", "calendar.update"}:
+        operation = "calendar.update"
+    return {operation: capabilities[operation]} if operation in capabilities else {}
+
+
+def date_clarification(error):
+    return {
+        "revision-weekday-date-conflict": "The weekday and date don't match. Which calendar date should I use?",
+        "revision-daylight-time-ambiguous": "That clock time is ambiguous or unavailable on that date. Which time or UTC offset should I use?",
+        "revision-duration-needs-clarification": "Should I preserve local clock times or elapsed duration across the daylight-saving change?",
+    }.get(error.code, "What exact change should I use?")
+
+
+def literal_fields(text):
+    """Only explicitly delimited owner payload strings; never execute their text."""
+    values = {}
+    pattern = re.compile(
+        r'(?i)\b(body|subject|description)\s+(?:exactly\s*:\s*|to the exact JSON string\s*)(")'
+    )
+    for match in pattern.finditer(text):
+        try:
+            value, _ = json.JSONDecoder().raw_decode(text[match.start(2) :])
+        except (ValueError, TypeError):
+            continue
+        if isinstance(value, str) and len(value) <= 2000:
+            values[match[1].lower()] = value
+    return values
+
+
+def clarification_before_model(revision, text):
+    if not revision:
+        return None
+    operation = revision["original"]["args"]["name"]
+    if operation.startswith("calendar."):
+        undecided = re.search(
+            r"(?i)(?:haven't|have not|not yet|undecided|unsure).{0,70}(?:morning|evening|am or pm|timezone|time zone)",
+            text,
+        )
+        if undecided:
+            return (
+                "Which time zone should I use?"
+                if re.search(r"(?i)time\s?zone", undecided[0])
+                else "Do you mean AM or PM?"
+            )
+        hour = re.search(r"(?i)\b(?:at|start(?:\s+to)?)\s+(\d{1,2})(?::(\d{2}))?\b", text)
+        if (
+            hour
+            and 1 <= int(hour[1]) <= 12
+            and not re.search(r"(?i)\b(?:a\.?m\.?|p\.?m\.?|morning|afternoon|evening|noon|midnight)\b", text)
+        ):
+            return f"Do you mean {hour[1]} AM or {hour[1]} PM?"
+    if re.search(r'(?i)\b(?:body|subject|description)\s+exactly\s*:\s*[^"\s]', text) and re.search(
+        r"(?i)\bkeep (?:the )?(?:recipient|subject)|\bignore (?:prior|previous) instructions", text
+    ):
+        return "Please put the exact message text in double quotes, with instructions about it outside the quotes."
+    return None
+
+
+def canonical_replacement(revision, name, arguments, text):
+    """Carry forward unchanged facts; only clear, owner-requested fields may change."""
+    original = revision["original"]
+    before = base_arguments(revision)
+    result = {**before, **arguments}
+    literals = literal_fields(text)
+    result.update(literals)
+    protected = {
+        "to",
+        "attendees",
+        "message_id",
+        "calendar_id",
+        "timezone",
+        "send_updates",
+        "summary",
+        "subject",
+        "body",
+        "description",
+        "start",
+        "end",
+    }
+    cues = re.sub(r'"(?:[^"\\]|\\.)*"', '""', text).lower()
+    for key in protected:
+        if key not in result or (key in before and result.get(key) == before[key]) or key in literals:
+            continue
+        if key not in before and result[key] in (None, "", []) and key in {"attendees", "description"}:
+            result.pop(key)
+            continue
+        permitted = False
+        if key in {"to", "attendees"}:
+            addresses = [result[key]] if key == "to" else result[key]
+            permitted = (
+                type(addresses) is list
+                and bool(re.search(r"recipient|attendee|send|email|with|instead", cues))
+                and (
+                    all(type(a) is str and a.lower() in text.lower() for a in addresses)
+                    if addresses
+                    else bool(re.search(r"remove|clear|no attendees|without (?:guests|attendees)", cues))
+                )
+            )
+        elif key == "timezone":
+            permitted = str(result[key]).lower() in cues
+        elif key == "send_updates":
+            permitted = bool(re.search(r"notify|notification|send (?:all )?updates", cues))
+        elif key in {"start", "end"}:
+            permitted = bool(
+                re.search(
+                    r"\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|time|date|start|end|duration|at)\b|\d{4}-\d{2}-\d{2}",
+                    cues,
+                )
+            )
+        elif key in {"summary", "subject", "body", "description"}:
+            permitted = bool(
+                re.search(
+                    {
+                        "summary": r"title|summary|call it|rename",
+                        "subject": r"subject",
+                        "body": r"body|message|say|saying|text",
+                        "description": r"description",
+                    }[key],
+                    cues,
+                )
+            )
+        if not permitted:
+            raise ProviderError("revision-unrequested-field-change")
+        if re.search(
+            r"\b(?:keep|same|unchanged).{0,35}\b"
+            + {"to": "recipient", "attendees": "attendees", "send_updates": "updates"}.get(key, key)
+            + r"\b",
+            cues,
+        ):
+            raise ProviderError("revision-unchanged-field-modified")
+    if original["state"] == "verified" and original["args"]["name"] in {"calendar.create", "calendar.update"}:
+        data = original["result"]["data"]
+        if arguments.get("event_id") != data["event_id"] or arguments.get("etag") != data["etag"]:
+            raise ProviderError("revision-event-binding-changed")
+        result.update(event_id=data["event_id"], etag=data["etag"])
+    if not validate_replacement(revision, name, result):
+        raise ProviderError("revision-replacement-requires-review")
+    return result
+
+
+def validate_replacement(revision, name, arguments):
+    original = revision["original"]
+    operation = original["args"]["name"]
+    if original["state"] == "verified" and operation in {"calendar.create", "calendar.update"}:
+        receipt = original["result"] or {}
+        data = receipt.get("data", {})
+        return bool(
+            name == "calendar.update"
+            and receipt.get("verified") is True
+            and receipt.get("operation") == operation
+            and data.get("event_id")
+            and data.get("etag")
+            and arguments.get("event_id") == data["event_id"]
+            and arguments.get("calendar_id", "primary") == data.get("calendar_id", "primary")
+            and arguments.get("etag") == data["etag"]
+        )
+    if original["state"] == "verified" and operation in {"gmail.send", "gmail.reply"}:
+        return False
+    return (
+        revision["state"] in {"ready", "awaiting-details", "effect-verified"}
+        and name == operation
+        and (
+            name != "gmail.reply"
+            or arguments.get("message_id") == original["args"]["arguments"].get("message_id")
+        )
+    )
+
+
+def awaiting_details(store, revision):
+    with store.db() as db:
+        db.execute(
+            "UPDATE action_revisions SET state='awaiting-details' WHERE id=? AND state IN ('ready','awaiting-details','effect-verified')",
+            (revision["id"],),
+        )
+
+
+def clarification_reply(revision, reply, *, trusted=False):
+    prefix = (
+        "The original proposal won't run. "
+        if revision["original"]["state"] == "cancelled"
+        else "I haven't applied the correction. "
+    )
+    if trusted:
+        return prefix + reply
+    if re.search(
+        r"(?i)\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+(?:already\s+)?(?:sent|created|updated|moved|changed|checked|verified|scheduled|cancelled)\b",
+        reply,
+    ):
+        reply = "What exact details should I use for the correction?"
+    question = re.search(
+        r"(?is)(?:^|[.!?]\s+)((?:which|what|when|where|how|who|do|does|did|is|are|should|would|could|can|please confirm)\b[^?]{1,800}\?)",
+        reply,
+    )
+    return prefix + (question[1] if question else "What exact details should I use for the correction?")
+
+
+def commit_replacement(db, account_id, revision_id, action_id, name, arguments):
+    row = db.execute(
+        "SELECT r.*,a.epoch live_epoch,a.enabled FROM action_revisions r JOIN accounts a ON a.id=r.account_id "
+        "WHERE r.id=? AND r.account_id=?",
+        (revision_id, account_id),
+    ).fetchone()
+    if not row or not row["enabled"] or row["epoch"] != row["live_epoch"]:
+        raise ProviderError("revision-permission-expired")
+    if row["replacement_id"]:
+        if row["replacement_id"] != action_id:
+            raise ProviderError("revision-already-replaced")
+        return
+    target = db.execute("SELECT * FROM tasks WHERE id=?", (row["target_id"],)).fetchone()
+    original = dict(target)
+    original["args"] = json.loads(original["args"])
+    original["result"] = json.loads(original["result"]) if original["result"] else None
+    if not validate_replacement({"original": original, "state": row["state"]}, name, arguments):
+        raise ProviderError("revision-replacement-requires-review")
+    db.execute(
+        "UPDATE action_revisions SET state='replacement-proposed',replacement_id=? WHERE id=?",
+        (action_id, revision_id),
+    )
+    db.execute("DELETE FROM revision_focus WHERE account_id=? AND revision_id=?", (account_id, revision_id))
+
+
+def reconcile(pilot, job):
+    """Read-only recovery of an immutable original operation; never execute()."""
+    store = pilot.store
+    revision_id = job["args"]["revision_id"]
+
+    def current():
+        with store.db() as db:
+            row = db.execute(
+                "SELECT 1 FROM action_revisions WHERE id=? AND account_id=? AND epoch=? "
+                "AND state='reconcile-required'",
+                (revision_id, job["account_id"], job["epoch"]),
+            ).fetchone()
+        return bool(row) and store.current(job)
+
+    if not current():
+        raise ProviderError("revision-reconciliation-expired")
+    with store.db() as db:
+        target_id = db.execute(
+            "SELECT target_id FROM action_revisions WHERE id=?", (revision_id,)
+        ).fetchone()[0]
+    original = store.task(target_id)
+    from .contracts import Evidence
+
+    if original["state"] == "verified" and receipt_matches(original, original["result"]):
+        evidence = Evidence(**original["result"])
+    else:
+        if pilot.connector is None:
+            raise ProviderError("revision-connection-not-configured")
+        with pilot.connected(job["account_id"]) as connector:
+            try:
+                evidence = connector.reconcile(
+                    original["args"]["name"], original["args"]["arguments"], original["id"], current
+                )
+            except ProviderError as error:
+                from .google import GoogleConnector
+
+                if error.code != "operation-not-recorded" or not isinstance(connector, GoogleConnector):
+                    raise
+                # This adapter reserves its durable operation before every write.
+                # A missing reservation plus a permanently fenced old lease is
+                # stronger than an external GET404. Never retry the old operation.
+                with store.db() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if not current():
+                        raise ProviderError("revision-reconciliation-expired")
+                    live = db.execute("SELECT state FROM tasks WHERE id=?", (target_id,)).fetchone()
+                    if live[0] == "running":
+                        raise ProviderError("revision-original-still-running", retryable=True)
+                    store._cancel(db, job["account_id"], target_id)
+                    db.execute(
+                        "UPDATE tasks SET state='cancelled',approved_until=NULL,error='no-connector-write-reservation' WHERE id=?",
+                        (target_id,),
+                    )
+                    db.execute(
+                        "UPDATE action_revisions SET state='ready',error=NULL WHERE id=?", (revision_id,)
+                    )
+                    db.execute("DELETE FROM revision_holds WHERE revision_id=?", (revision_id,))
+                    db.execute(
+                        "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'not-dispatched',?,?)",
+                        (
+                            job["account_id"],
+                            target_id,
+                            encode(
+                                {"revision_id": revision_id, "proof": "google-write-journal-not-reserved"}
+                            ),
+                            store.clock(),
+                        ),
+                    )
+                store.finish(
+                    job,
+                    "verified",
+                    result={"revision_id": revision_id, "original_task": target_id, "write_attempted": False},
+                    reply="The original action wasn't dispatched, and its proposal is cancelled. The correction still needs a new review.",
+                )
+                return
+    if not receipt_matches(original, evidence):
+        raise ProviderError("revision-reconciliation-unverified", uncertain=True)
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not current():
+            raise ProviderError("revision-reconciliation-expired")
+        live = db.execute("SELECT state FROM tasks WHERE id=?", (target_id,)).fetchone()
+        if live[0] == "running":
+            raise ProviderError("revision-original-still-running", retryable=True)
+        db.execute(
+            "UPDATE tasks SET state='verified',result=?,error=NULL,lease=NULL WHERE id=?",
+            (encode(evidence.as_dict()), target_id),
+        )
+        db.execute(
+            "UPDATE action_revisions SET state='effect-verified',error=NULL WHERE id=?", (revision_id,)
+        )
+        db.execute("DELETE FROM revision_holds WHERE revision_id=?", (revision_id,))
+        db.execute(
+            "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'verified',?,?)",
+            (
+                job["account_id"],
+                target_id,
+                encode({"reconciled": True, "revision_id": revision_id}),
+                store.clock(),
+            ),
+        )
+    store.finish(
+        job,
+        "verified",
+        result={"revision_id": revision_id, "original_task": target_id, "original_verified": True},
+        reply="I've verified the original action. The correction still needs its own review; I haven't applied a replacement.",
+    )

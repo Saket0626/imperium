@@ -1,5 +1,52 @@
 # VANCE project state
 
+## Active increment — state-aware owner corrections
+
+SMS intake, phone voice and browser voice now share host-bound correction state.
+Before issuing, an old proposal/review is cancelled and its approval invalidated.
+After issuing/uncertain acceptance, retries are held and a read-only reconciliation
+is queued. Exact Google write-journal absence plus a fenced lease can prove
+non-dispatch; provider404 alone cannot. A verified event gets a conditional update
+to its same ID/calendar/etag, never a duplicate create. Sent email remains immutable;
+a follow-up requires its own request/review. Every connected write, including Calendar
+create, now crosses the durable issuing marker. Google reads crossing a correction
+or disconnect cannot restore fresh verified receipts.
+
+The host preserves unchanged fields, exact quoted payloads and fresh approval.
+Known explicit full-date/same-time edits and ambiguity questions use deterministic
+paths; multi-field repairs still use Qwen behind the applicable operation schema.
+Speech controls remain separate from work cancellation. Ordinary chat can continue
+beside an uncertain action. See [contract, commands and evidence](docs/action-corrections.md).
+
+Frozen portable regression: **318 collected; 316 passed, two scheduler skips**.
+31 new revision tests grade exact simulated inbox/calendar state, approval,
+recipients, crash/lease recovery, stale replies/reviews, deletion/revocation,
+ambiguous targets, quoted data, DST and profiles. Actual Google connector code
+against its HTTP fixture performed one create, GET-only reconciliation and one
+conditional update to the same event. No new live Google/phone/provider writes.
+Lint/format, four-module mypy, compile, dependencies and wheel/source checks pass.
+Whole mypy retains the same57 normalized existing errors in six files.
+
+Preserved Qwen results: raw revision v1 0/8; original thread regression12/12;
+host v2 7/8 with a first-request timeout; host v3 10/10 final-path checks across
+two runs (six deterministic, four actual model calls, raw plans3/4). One raw
+literal was shortened and restored by the host before review. Model-assisted
+planning remains slow: median39.094 s/p9556.045 s, n=4. These are not microphone,
+tool or acoustic timings. Final-source deterministic replay10/10; no new model
+calls. Reports preserve source/final hashes and earlier failures. Whole-thread
+style, comfort and live corrected-action acceptance remain open.
+
+All isolated benchmark supervisors exited0 cooperatively without forced child
+stops; no remaining Python/model/tunnel process was observed. Owner Scheduled Task
+remains Disabled, public ingress absent and SMS allowance0. No spending, new
+credentials/roles, Hume audio or native messaging activation. Original uncertain
+SMS and outbound403 are untouched. Goal stays active; all batches remain open.
+Next: owner mic/listening/acoustic scenarios, actual correction/approval/receipt
+on the handset when the provider dependency clears, plus independent Hume
+fixtures, companion/offline analogs and continued model delivery work.
+
+Implementation/pushed checkpoint will be recorded after remote verification.
+
 ## Active increment — local browser voice path exercised
 
 Implemented the offline mic/browser lab with Vosk partial transcription,

@@ -128,6 +128,9 @@ class LocalVoiceSession:
                     "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'user',?,?)",
                     (self.account_id, self.event_id, text.strip(), self.store.clock()),
                 )
+                from .revisions import prepare as prepare_revision
+
+                prepare_revision(self.store, db, self.account_id, self.event_id, text.strip())
             self.busy = True
             return generation, self.event_id, self.token
 
@@ -321,6 +324,7 @@ class BrowserVoiceLab:
         work_lock = threading.Lock()
         pending_text = None
         worker_busy = False
+        handler_done = False
         recognizer = None
 
         def send(value):
@@ -383,6 +387,8 @@ class BrowserVoiceLab:
                     with work_lock:
                         if self.worker is threading.current_thread():
                             worker_busy = False
+                        if handler_done and not worker_busy:
+                            self.idle.set()
 
             self.worker = threading.Thread(target=generate, daemon=True, name="vance-local-reasoning")
             self.worker.start()
@@ -506,7 +512,10 @@ class BrowserVoiceLab:
             if self.connection is connection:
                 self.connection = None
             if acquired:
-                self.idle.set()
+                with work_lock:
+                    handler_done = True
+                    if not worker_busy:
+                        self.idle.set()
 
 
 def main(argv=None):

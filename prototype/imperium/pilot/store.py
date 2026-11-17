@@ -130,6 +130,27 @@ CREATE TABLE IF NOT EXISTS activity (
  event TEXT NOT NULL, detail TEXT NOT NULL, created REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS runtime_status (name TEXT PRIMARY KEY, last_seen REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS owner_action_links (
+ account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
+ action_id TEXT NOT NULL REFERENCES tasks(id), PRIMARY KEY(account_id,event_id)
+);
+CREATE TABLE IF NOT EXISTS action_revisions (
+ id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
+ event_id TEXT NOT NULL, fingerprint TEXT NOT NULL, epoch INTEGER NOT NULL,
+ target_id TEXT REFERENCES tasks(id), state TEXT NOT NULL, created REAL NOT NULL,
+ replacement_id TEXT REFERENCES tasks(id), error TEXT, UNIQUE(account_id,event_id)
+);
+CREATE TABLE IF NOT EXISTS revision_holds (
+ revision_id TEXT NOT NULL REFERENCES action_revisions(id),
+ target_id TEXT NOT NULL REFERENCES tasks(id), PRIMARY KEY(revision_id,target_id)
+);
+CREATE TABLE IF NOT EXISTS revision_turns (
+ account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
+ revision_id TEXT NOT NULL REFERENCES action_revisions(id), PRIMARY KEY(account_id,event_id)
+);
+CREATE TABLE IF NOT EXISTS revision_focus (
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id), revision_id TEXT REFERENCES action_revisions(id)
+);
 """
 
 
@@ -430,6 +451,11 @@ class Store:
                 (account_id, event_id, text, now),
             )
             payload = {"event_id": event_id, "text": text}
+            from .revisions import prepare as prepare_revision
+
+            revision_id = prepare_revision(self, db, account_id, event_id, text)
+            if revision_id:
+                payload["revision_id"] = revision_id
             from .policy import parse_contact_request
 
             update = parse_contact_request(text.strip(), now, account["timezone"])
@@ -484,6 +510,18 @@ class Store:
             db.execute("DELETE FROM memories WHERE account_id=? AND name=?", (account_id, name))
             # Remove copies from context; backups still need their retention policy.
             db.execute("DELETE FROM messages WHERE account_id=?", (account_id,))
+            db.execute("DELETE FROM owner_action_links WHERE account_id=?", (account_id,))
+            db.execute("DELETE FROM revision_focus WHERE account_id=?", (account_id,))
+            db.execute(
+                "UPDATE action_revisions SET state='context-cleared' WHERE account_id=? "
+                "AND state NOT IN ('replacement-proposed','selected')",
+                (account_id,),
+            )
+            db.execute(
+                "UPDATE tasks SET state='cancelled',error='revision-context-cleared' "
+                "WHERE account_id=? AND kind='revision_reconcile' AND state IN ('waiting','running')",
+                (account_id,),
+            )
             if db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_voice_sessions'"
             ).fetchone():
@@ -581,6 +619,10 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             now = self.clock()
+            from .revisions import held
+
+            if held(db, task_id):
+                return False
             account = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()
             if account and account[0] == "bandwidth":
                 reviews = db.execute(
@@ -622,7 +664,9 @@ class Store:
         changed += db.execute("SELECT changes()").fetchone()[0]
         return bool(changed)
 
-    def propose_from_channel(self, account_id, event_id, name, args, *, current, source="voice"):
+    def propose_from_channel(
+        self, account_id, event_id, name, args, *, current, source="voice", revision_id=None
+    ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
         if len(name + encode(args)) > 1000:
             raise ValueError("action-too-long-for-sms-review")
@@ -640,6 +684,11 @@ class Store:
                 state="proposed",
             )
             saved = json.loads(db.execute("SELECT args FROM tasks WHERE id=?", (action_id,)).fetchone()[0])
+            from .revisions import commit_replacement, link_action
+
+            if revision_id:
+                commit_replacement(db, account_id, revision_id, action_id, name, args)
+            link_action(db, account_id, event_id, action_id)
             preferences = json.loads(
                 db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
             )
@@ -651,8 +700,10 @@ class Store:
             )
             return action_id
 
-    def propose(self, task, name, args, allowed):
+    def propose(self, task, name, args, allowed, *, revision_id=None):
         """Commit the exact action, review text and conversation result as one transaction."""
+        if len(name + encode(args)) > 1000:
+            raise ValueError("action-too-long-for-sms-review")
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             active = db.execute(
@@ -666,11 +717,16 @@ class Store:
                 db,
                 task["account_id"],
                 "action",
-                {"name": name, "arguments": args},
+                {"name": name, "arguments": args, **({"approval_required": True} if revision_id else {})},
                 task["id"],
-                state="waiting" if allowed else "proposed",
+                state="waiting" if allowed and not revision_id else "proposed",
                 parent=task["id"],
             )
+            from .revisions import commit_replacement, link_action
+
+            if revision_id:
+                commit_replacement(db, task["account_id"], revision_id, action_id, name, args)
+            link_action(db, task["account_id"], task["args"]["event_id"], action_id)
             saved = db.execute("SELECT args,state FROM tasks WHERE id=?", (action_id,)).fetchone()
             exact = json.loads(saved["args"])
             queued = saved["state"] != "proposed"
@@ -729,6 +785,8 @@ class Store:
             row = db.execute(
                 "SELECT t.id FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.state='waiting' AND t.due<=? AND a.enabled=1 "
+                "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) "
+                "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.sms_review_action) "
                 "AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.account_id=t.account_id AND r.state='running') "
                 "AND (t.sms_previous IS NULL OR EXISTS(SELECT 1 FROM tasks p WHERE p.id=t.sms_previous "
                 "AND p.account_id=t.account_id AND p.state IN ('submitted','delivered'))) "
@@ -749,7 +807,8 @@ class Store:
             return (
                 db.execute(
                     "SELECT 1 FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? "
-                    "AND t.lease=? AND t.state='running' AND t.lease_until>? AND a.enabled=1 AND t.epoch=a.epoch",
+                    "AND t.lease=? AND t.state='running' AND t.lease_until>? AND a.enabled=1 AND t.epoch=a.epoch "
+                    "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id)",
                     (task["id"], task["lease"], self.clock()),
                 ).fetchone()
                 is not None
@@ -760,7 +819,8 @@ class Store:
             return bool(
                 db.execute(
                     "UPDATE tasks SET stage='issuing' WHERE id=? AND lease=? AND state='running' "
-                    "AND lease_until>? AND epoch=(SELECT epoch FROM accounts WHERE id=?)",
+                    "AND lease_until>? AND epoch=(SELECT epoch FROM accounts WHERE id=?) "
+                    "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=tasks.id)",
                     (task["id"], task["lease"], self.clock(), task["account_id"]),
                 ).rowcount
             )
@@ -772,7 +832,7 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT a.preferences,a.sms_provider,a.provider_account,t.sms_previous,t.stage FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "SELECT a.preferences,a.sms_provider,a.provider_account,t.sms_previous,t.stage,t.sms_review_action FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.lease=? AND t.state='running' AND t.lease_until>? "
                 "AND a.enabled=1 AND a.epoch=t.epoch",
                 (task["id"], task["lease"], self.clock()),
@@ -781,6 +841,14 @@ class Store:
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             if row["stage"] == "issuing":
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
+            from .revisions import held
+
+            if row["sms_review_action"] and held(db, row["sms_review_action"]):
+                return {
+                    "allowed": False,
+                    "reason": "review-held-for-correction",
+                    "next_at": self.clock() + 300,
+                }
             decision = contact_decision(
                 json.loads(row[0]),
                 self.clock(),
@@ -978,6 +1046,14 @@ class Store:
                     (account_id, limit),
                 )
             ]
+            revision_status = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT id,event_id,target_id,state,created,replacement_id,error FROM action_revisions "
+                    "WHERE account_id=? ORDER BY created DESC,rowid DESC LIMIT ?",
+                    (account_id, limit),
+                )
+            ]
         for task in tasks:
             task["result"] = json.loads(task["result"]) if task["result"] is not None else None
         for event in activity:
@@ -987,5 +1063,6 @@ class Store:
             "usage": usage,
             "usage_recent": usage_recent,
             "activity": activity,
+            "revisions": revision_status,
             "worker": self.worker_status(),
         }

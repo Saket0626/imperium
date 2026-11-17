@@ -613,6 +613,13 @@ class GoogleConnector:
             if error.code == "google-unauthorized":
                 self.tokens.revoke(self.account_id, expected_revision=record["_revision"])
             raise
+        if not mutation:
+            # A read that crossed a disconnect/correction boundary must not
+            # become fresh evidence or a retained verified operation receipt.
+            # Write responses still reach their durable acceptance journal first.
+            _require_authorized(authorized)
+            if self.tokens.revision(self.account_id) != record["_revision"]:
+                raise ProviderError("connection-changed")
         return result
 
     def _evidence(self, operation, external_id, data):

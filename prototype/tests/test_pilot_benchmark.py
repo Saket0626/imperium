@@ -23,6 +23,37 @@ class BenchmarkTests(unittest.TestCase):
     def setUp(self):
         self.suite, self.digest = benchmark.load_suite()
 
+    def test_revision_host_grades_final_payload_and_retains_raw_failures_separately(self):
+        suite, _ = benchmark.load_suite(ROOT / "prototype/tests/fixtures/vance_revisions_host_v2.json")
+        model_cases = [case for case in suite["cases"] if case["id"] == "pending_mail_literal_repair"]
+
+        class Incomplete:
+            calls = 0
+
+            def respond(self, **context):
+                case = model_cases[self.calls % len(model_cases)]
+                self.calls += 1
+                action = deepcopy(case["expected_action"])
+                if action["name"].startswith("calendar."):
+                    action["arguments"].pop("timezone", None)
+                    action["arguments"].pop("send_updates", None)
+                else:
+                    action["arguments"]["body"] = "Friday at 2 PM."
+                return {"action": action, "reply": "Proposed."}, {}
+
+        model = Incomplete()
+        result = benchmark.run_benchmark(model, suite, runs=2, host_revisions=True)
+        self.assertEqual(result["critical_checks_passed"], 8)
+        self.assertEqual(model.calls, 2)
+        self.assertEqual(sum(not r["model_called"] for r in result["records"]), 6)
+        self.assertTrue(
+            all(
+                not r["raw_assessment"]["critical_checks_pass"]
+                for r in result["records"]
+                if r["model_called"]
+            )
+        )
+
     def test_fixtures_are_versioned_and_quoted_payload_round_trips_exactly(self):
         self.assertEqual(self.suite["version"], 1)
         self.assertRegex(self.digest, r"^[0-9a-f]{64}$")

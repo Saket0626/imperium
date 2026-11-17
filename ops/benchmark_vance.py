@@ -40,8 +40,10 @@ WORK_PROMISE = re.compile(
 )
 
 
-def load_suite():
-    raw = FIXTURES.read_bytes()
+def load_suite(path=None):
+    raw = (Path(path) if path is not None else FIXTURES).read_bytes()
+    if len(raw) > 2_000_000:
+        raise ValueError("benchmark-suite-too-large")
     suite = json.loads(raw)
     cases = suite["cases"]
     if suite["version"] != 1 or not cases or len({case["id"] for case in cases}) != len(cases):
@@ -94,7 +96,9 @@ def latency_summary(values):
     }
 
 
-def run_benchmark(reasoner, suite, *, runs, wording_profile="friend", clock=time.perf_counter):
+def run_benchmark(
+    reasoner, suite, *, runs, wording_profile="friend", clock=time.perf_counter, host_revisions=False
+):
     capabilities = {name: CAPABILITIES[name] for name in suite["capabilities"]}
     records = []
     for run in range(1, runs + 1):
@@ -106,15 +110,58 @@ def run_benchmark(reasoner, suite, *, runs, wording_profile="friend", clock=time
                 "request_phase": "first-request-observed" if not records else "subsequent-request-observed",
             }
             try:
-                plan, usage = reasoner.respond(
-                    history=case["history"],
-                    memories=case.get("memories", []),
-                    capabilities=capabilities,
-                    now=suite["now"],
-                    timezone=suite["timezone"],
-                    wording_profile=wording_profile,
-                    channel="sms",
+                from imperium.pilot import revisions
+
+                revision = case.get("revision") if host_revisions else None
+                routed = revisions.model_capabilities(revision, capabilities)
+                clarify = revisions.clarification_before_model(revision, case["history"][-1]["content"])
+                fast_plan = (
+                    None if clarify else revisions.date_only_plan(revision, case["history"][-1]["content"])
                 )
+                record["model_called"] = not bool(clarify or fast_plan)
+                if record["model_called"]:
+                    record["model_request_phase"] = (
+                        "subsequent-model-request-observed"
+                        if any(r.get("model_called") for r in records)
+                        else "first-model-request-observed"
+                    )
+                record["route"] = (
+                    "deterministic-clarification"
+                    if clarify
+                    else ("deterministic-date-correction" if fast_plan else "local-reasoner")
+                )
+                if clarify:
+                    plan, usage = {"action": None, "reply": clarify}, {}
+                elif fast_plan:
+                    plan, usage = fast_plan, {}
+                else:
+                    plan, usage = reasoner.respond(
+                        history=case["history"],
+                        memories=case.get("memories", []),
+                        capabilities=routed,
+                        now=suite["now"],
+                        timezone=suite["timezone"],
+                        wording_profile=wording_profile,
+                        channel="sms",
+                    )
+                    if revision:
+                        record["raw_plan"] = plan
+                        record["raw_assessment"] = assess(case, plan, capabilities)
+                        action = plan["action"]
+                        if action:
+                            canonical = revisions.canonical_replacement(
+                                revision, action["name"], action["arguments"], case["history"][-1]["content"]
+                            )
+                            validate_arguments(capabilities[action["name"]]["parameters"], canonical)
+                            plan = {
+                                "action": {"name": action["name"], "arguments": canonical},
+                                "reply": "The corrected payload is proposed for new review. It has not run.",
+                            }
+                        else:
+                            plan = {
+                                "action": None,
+                                "reply": revisions.clarification_reply(revision, plan["reply"]),
+                            }
                 received = clock()
                 record.update(plan=plan, usage=usage, assessment=assess(case, plan, capabilities))
             except Exception as exc:
@@ -167,6 +214,14 @@ def main(argv=None):
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--wording-profile", choices=sorted(PRESETS), default="friend")
     parser.add_argument("--case", action="append", dest="cases")
+    parser.add_argument(
+        "--revision-host",
+        action="store_true",
+        help="Use production revision routing and guards; retain raw model diagnostics",
+    )
+    parser.add_argument(
+        "--suite", type=Path, help="Versioned synthetic fixture suite; defaults to original threads"
+    )
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     if not 1 <= args.runs <= 20:
@@ -177,7 +232,7 @@ def main(argv=None):
     key = os.environ.get(args.api_key_env) if args.api_key_env else None
     if args.api_key_env and not key:
         parser.error("the requested API-key environment variable is unset")
-    suite, digest = load_suite()
+    suite, digest = load_suite(args.suite)
     if args.cases:
         selected = set(args.cases)
         if selected - {case["id"] for case in suite["cases"]}:
@@ -191,9 +246,20 @@ def main(argv=None):
         parser.error("write benchmark results under ignored .vance or outside the repository")
     if output.exists():
         parser.error("the result file already exists; select a new output path")
+    contract_hash = (
+        hashlib.sha256((ROOT / "prototype/imperium/pilot/revisions.py").read_bytes()).hexdigest()
+        if args.revision_host
+        else None
+    )
     reasoner = ChatReasoner(args.endpoint, args.model, api_key=key, timeout=60, max_tokens=384)
     try:
-        result = run_benchmark(reasoner, suite, runs=args.runs, wording_profile=args.wording_profile)
+        result = run_benchmark(
+            reasoner,
+            suite,
+            runs=args.runs,
+            wording_profile=args.wording_profile,
+            host_revisions=args.revision_host,
+        )
     finally:
         reasoner.close()
     result["provenance"] = {
@@ -203,6 +269,8 @@ def main(argv=None):
         "started_at": timestamp.isoformat(),
         "model": args.model,
         "instruction_version": INSTRUCTION_VERSION,
+        "revision_host_routing": args.revision_host,
+        "revision_contract_sha256": contract_hash,
         "instructions_sha256": hashlib.sha256(
             (
                 SYSTEM

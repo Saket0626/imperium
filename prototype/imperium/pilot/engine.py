@@ -11,6 +11,7 @@ from .store import encode, identity, utc
 from .policy import next_occurrence, parse_contact_request, render_briefing
 from .profiles import effective_profile, parse_preference_command, render_event
 from .receipts import render_receipt
+from . import revisions
 
 
 LOCAL_CAPABILITIES = {
@@ -132,6 +133,7 @@ class Pilot:
 
     def _conversation(self, task):
         account_id, text = task["account_id"], task["args"]["text"].strip()
+        text = revisions.control_text(text)
         account = self.store.account(account_id)
         presentation = parse_preference_command(text, account["preferences"], channel="sms")
         if presentation is not None:
@@ -226,16 +228,51 @@ class Pilot:
                 self.store.set_preferences(account_id, update, source=task["args"]["event_id"])
             # Record confirmation locally even when the new preference suppresses this reply.
             return self._reply(task, "Contact preferences updated: " + encode(update))
+        revision = revisions.for_turn(self.store, account_id, task["args"]["event_id"])
+        preflight = revisions.reply_before_model(revision)
+        if preflight is not None:
+            return self._reply(task, preflight)
+        clarify = revisions.clarification_before_model(revision, text)
+        if clarify:
+            revisions.awaiting_details(self.store, revision)
+            return self._reply(task, revisions.clarification_reply(revision, clarify, trusted=True))
+        try:
+            fast_plan = revisions.date_only_plan(revision, text)
+        except ProviderError as error:
+            revisions.awaiting_details(self.store, revision)
+            return self._reply(
+                task,
+                revisions.clarification_reply(revision, revisions.date_clarification(error), trusted=True),
+            )
+        if fast_plan:
+            action = fast_plan["action"]
+            if len(action["name"] + encode(action["arguments"])) > 1000:
+                revisions.awaiting_details(self.store, revision)
+                return self._reply(
+                    task,
+                    revisions.clarification_reply(
+                        revision,
+                        "Please shorten the title or description so the corrected payload fits an exact SMS review.",
+                        trusted=True,
+                    ),
+                )
+            validate_arguments(self.capabilities[action["name"]]["parameters"], action["arguments"])
+            return self.store.propose(
+                task, action["name"], action["arguments"], False, revision_id=revision["id"]
+            )
         if not self.store.reserve_reasoning(account_id, task["id"], self.daily_model_calls):
             raise ProviderError("reasoning-usage-limit")
         started = time.monotonic()
         history = self.store.history(account_id, event_id=task["args"]["event_id"])
         if not history or history[-1]["role"] != "user" or history[-1]["content"] != text:
             history.append({"role": "user", "content": text, "created": task["created"]})
+        memories = self.store.memories(account_id)
+        if revision:
+            memories.append(revisions.context_memory(revision))
         plan, usage = self.reasoner.respond(
             history=history,
-            memories=self.store.memories(account_id),
-            capabilities=self.capabilities,
+            memories=memories,
+            capabilities=revisions.model_capabilities(revision, self.capabilities),
             now=utc(self.store.clock()),
             timezone=account["timezone"],
             wording_profile=effective_profile(account["preferences"], "sms"),
@@ -253,11 +290,25 @@ class Pilot:
             return
         action = plan.get("action")
         if action is None:
-            return self._reply(task, plan["reply"])
+            reply = plan["reply"]
+            if revision:
+                revisions.awaiting_details(self.store, revision)
+                reply = revisions.clarification_reply(revision, reply)
+            return self._reply(task, reply)
         name, args = action["name"], action["arguments"]
         if name not in self.capabilities:
             raise ProviderError("unknown-capability")
-        validate_arguments(self.capabilities[name]["parameters"], args)
+        if not revision:
+            validate_arguments(self.capabilities[name]["parameters"], args)
+        if revision:
+            try:
+                args = revisions.canonical_replacement(revision, name, args, text)
+                validate_arguments(self.capabilities[name]["parameters"], args)
+            except ProviderError:
+                revisions.awaiting_details(self.store, revision)
+                return self._reply(
+                    task, revisions.clarification_reply(revision, "What exact change should I use?")
+                )
         allowed = self.store.permitted(account_id, name, args)
         proposal = name + " " + encode(args)
         if len(proposal) > 1000:
@@ -265,7 +316,7 @@ class Pilot:
                 task,
                 "The proposed action is too long to review in one SMS. Please shorten it or use the local activity view.",
             )
-        self.store.propose(task, name, args, allowed)
+        self.store.propose(task, name, args, allowed, revision_id=revision["id"] if revision else None)
 
     def _action_authorized(self, task):
         args = task["args"]
@@ -290,14 +341,15 @@ class Pilot:
             return self._local_action(task, name, args)
         if self.connector is None:
             raise ProviderError("connection-not-configured")
-        # The connector reconciles calendar creates by deterministic ID. Other writes never replay.
-        if self.capabilities[name]["mutation"] and name != "calendar.create":
+        # All writes cross the durable dispatch boundary. Deterministic calendar
+        # IDs support reconciliation, not treating an in-flight create as unsent.
+        if self.capabilities[name]["mutation"]:
             if not self.store.mark_issuing(task):
                 raise ProviderError("permission-expired")
         started = time.monotonic()
         with self.connected(task["account_id"]) as connector:
             evidence = connector.execute(name, args, task["id"], lambda: self._action_authorized(task))
-        if not isinstance(evidence, Evidence) or not evidence.verified:
+        if not isinstance(evidence, Evidence) or not evidence.verified or evidence.operation != name:
             raise ProviderError("provider-result-unverified", uncertain=self.capabilities[name]["mutation"])
         self.store.record_usage(
             task,
@@ -508,6 +560,8 @@ class Pilot:
                 self._conversation(task)
             elif task["kind"] == "action":
                 self._action(task)
+            elif task["kind"] == "revision_reconcile":
+                revisions.reconcile(self, task)
             elif task["kind"] == "sms":
                 self._sms(task)
             elif task["kind"] == "sms_audit":
@@ -519,15 +573,30 @@ class Pilot:
             else:
                 raise ProviderError("unsupported-task-kind")
         except ProviderError as exc:
-            retry = exc.retryable and not exc.uncertain and task["attempts"] < 3
-            state = "uncertain" if exc.uncertain else ("waiting" if retry else "failed")
+            live = self.store.task(task["id"])
+            with self.store.db() as db:
+                corrected_inflight = live["stage"] == "issuing" and revisions.held(db, task["id"])
+            failure = (
+                ProviderError("correction-awaiting-reconciliation", uncertain=True)
+                if corrected_inflight
+                else exc
+            )
+            if task["kind"] == "revision_reconcile":
+                with self.store.db() as db:
+                    db.execute(
+                        "UPDATE action_revisions SET error=? WHERE id=? AND account_id=? "
+                        "AND state='reconcile-required'",
+                        (failure.code, task["args"]["revision_id"], task["account_id"]),
+                    )
+            retry = failure.retryable and not failure.uncertain and task["attempts"] < 3
+            state = "uncertain" if failure.uncertain else ("waiting" if retry else "failed")
             message = (
                 None
                 if retry or task["kind"] in ("sms", "sms_audit")
                 else render_event(
-                    "uncertain" if exc.uncertain else "failed",
+                    "uncertain" if failure.uncertain else "failed",
                     "The activity view has the details. I won't resend an uncertain action."
-                    if exc.uncertain
+                    if failure.uncertain
                     else "Check the activity view for the reason before trying again.",
                     preferences=self.store.account(task["account_id"])["preferences"],
                 )
@@ -535,7 +604,7 @@ class Pilot:
             self.store.finish(
                 task,
                 state,
-                error=exc.code,
+                error=failure.code,
                 retry_at=self.store.clock() + 2 ** task["attempts"] if retry else None,
                 reply=message,
             )

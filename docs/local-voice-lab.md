@@ -77,8 +77,9 @@ It does **not** cancel an already persisted proposal or external operation. A
 single correction received during model generation replaces the pending turn,
 with one bounded replacement slot. Tests prove no Thursday proposal can escape a
 cancelled in-flight generation before a Friday correction is proposed. Repairs
-after a proposal has already persisted or dispatch begun still require explicit
-state-aware cancellation/re-review; that broader acceptance case remains open.
+after a proposal has persisted or dispatch begun now have a shared
+[state-aware correction contract](action-corrections.md), with local Google
+connector/HTTP-fixture evidence. Real owner/handset correction acceptance remains open.
 
 Only browser-acknowledged played prefixes enter assistant history. Word-boundary
 indices are converted from UTF-16 to Unicode code points; without boundary events,
@@ -160,8 +161,8 @@ modules and all three static assets were compared to the source bytes.
 --output <new-report.json>` reproduces the local clip/protocol probe. Do not pass
 personal recordings without specific consent; this probe records no live mic.
 
-Next: actual owner mic/listening scenarios and acoustic timing, state-aware repairs
-after proposals/dispatch, useful work/tool waits while talking, richer local voice
+Next: actual owner mic/listening scenarios and acoustic timing, live acceptance of
+the correction contracts, useful work/tool waits while talking, richer local voice
 delivery and Hume fixture attachment/evaluator-blinded comparison. A full owner
 call and matching follow-up text remain gated on verified transport and current
 approvals. The original uncertain SMS and outbound403 are unchanged. No batch is

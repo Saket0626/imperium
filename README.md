@@ -1,5 +1,10 @@
 # VANCE
 
+Shared [action correction contracts](docs/action-corrections.md) now fence old
+approvals, reconcile uncertain writes and require new review for replacements.
+Local evidence includes real connector code against simulated Google HTTP state;
+the complete owner/handset workflow remains unaccepted.
+
 The [local browser voice lab](docs/local-voice-lab.md) now streams offline
 transcription into the shared assistant and installed local speech, with
 interruption and acknowledged playback history. Local synthetic/Chrome evidence
