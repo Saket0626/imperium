@@ -107,14 +107,24 @@ class QuickReplyTests(unittest.TestCase):
             "owner",
             {"communication": {"wording_profile": "butler", "channel_profiles": {"voice": "robotic"}}},
         )
-        self.assertEqual(self.voice("Hi Vance!")["text"], "Hello. How can I help?")
-        self.assertEqual(self.sms("Hi Vance!")["result"]["reply"], "Good day. How may I help?")
+        self.assertEqual(self.voice("Hi Vance!")["text"], self.model.plan["reply"])
+        self.assertEqual(self.model.contexts[-1]["wording_profile"], "robotic")
+        self.assertEqual(self.sms("Hi Vance!")["result"]["reply"], self.model.plan["reply"])
+        self.assertEqual(self.model.contexts[-1]["wording_profile"], "butler")
         for profile in ("friend", "butler", "robotic"):
             preferences = {"communication": {"wording_profile": profile}}
             self.assertEqual(
                 answer("123 + 456", preferences, channel="sms", now=self.now, timezone_name="UTC").text,
                 "123 + 456 = 579.",
             )
+
+    def test_social_dialogue_comes_from_model_not_reference_lookup(self):
+        for index, request in enumerate(("Hello", "Hi Vance!", "Thanks, Vance.", "Who are you?")):
+            self.model.plan["reply"] = f"A fresh model reply {index}, with its own wording."
+            result = self.voice(request)
+            self.assertEqual(result["text"], self.model.plan["reply"])
+            self.assertIsNone(result["action_id"])
+        self.assertEqual(len(self.model.contexts), 4)
 
     def test_local_time_has_fresh_clock_provenance_and_dst_offset(self):
         result = self.sms("What time is it?")
@@ -132,7 +142,9 @@ class QuickReplyTests(unittest.TestCase):
 
     def test_fast_answers_work_with_no_model_allowance_and_do_not_dispatch(self):
         self.pilot.daily_model_calls = 0
-        self.assertIn("VANCE", self.voice("Who are you?")["text"])
+        with self.assertRaises(ProviderError):
+            self.voice("Who are you?")  # No scripted identity when the model is unavailable.
+        self.assertIn("Central Standard Time", self.voice("What time is it?")["text"])
         self.assertEqual(self.sms("12 + 5")["result"]["reply"], "12 + 5 = 17.")
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
@@ -141,7 +153,7 @@ class QuickReplyTests(unittest.TestCase):
         self.assertEqual(self.model.contexts, [])
 
     def test_only_acknowledged_fast_reply_enters_history(self):
-        result = self.voice("Who are you?")
+        result = self.voice("12 + 5")
         self.assertFalse(any(row["role"] == "assistant" for row in self.store.history("owner")))
         self.assertTrue(self.session.acknowledge(result["generation"], 3))
         self.session.interrupt()
@@ -155,7 +167,7 @@ class QuickReplyTests(unittest.TestCase):
         self.voice("priority mute")
         self.assertIn("paused for human communication", self.voice("Who are you?")["text"])
         self.voice("resume company")
-        self.assertIn("VANCE", self.voice("Who are you?")["text"])
+        self.assertEqual(self.voice("2 + 3")["text"], "2 + 3 = 5.")
         self.assertEqual(self.model.contexts, [])
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM company_facts").fetchone()[0], 0)

@@ -783,6 +783,15 @@ class Store:
             ).fetchone()
             if not active:
                 return False
+            from .presence import current_db
+
+            if not current_db(db, task["account_id"], task["id"]):
+                db.execute(
+                    "UPDATE tasks SET state='cancelled',lease=NULL,error='company-context-changed' "
+                    "WHERE id=? AND state='running' AND lease=?",
+                    (task["id"], task["lease"]),
+                )
+                return False
             action_id = self._enqueue(
                 db,
                 task["account_id"],

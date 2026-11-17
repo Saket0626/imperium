@@ -314,7 +314,9 @@ class StreamingCaptureTests(unittest.TestCase):
             self.send(ws, {"type": "cancel-reply", "request": request})
             self.until(ws, "interrupted")
             release.set()
-            self.send(ws, {"type": "text", "text": "hello", "request": "b" * 24})
+            # A factual control proves recovery without invoking this deliberately
+            # action-producing fixture reasoner for a new, unrelated greeting.
+            self.send(ws, {"type": "text", "text": "12 + 5", "request": "b" * 24})
             self.assertEqual(self.until(ws, "reply")["request"], "b" * 24)
             with self.store.db() as db:
                 self.assertEqual(
@@ -344,7 +346,7 @@ class StreamingCaptureTests(unittest.TestCase):
             self.send(ws, {"type": "voice-select", "voice_id": "local-fixture", "language": "en-US"})
             self.until(ws, "voice-selected")  # Cancellation reached ingress before model release.
             release.set()
-            self.send(ws, {"type": "text", "text": "hello", "request": "c" * 24})
+            self.send(ws, {"type": "text", "text": "12 + 5", "request": "c" * 24})
             self.until(ws, "reply")
             self.assertEqual(calls, ["First question"])
 

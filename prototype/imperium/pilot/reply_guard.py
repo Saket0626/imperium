@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile
 
 
-VERSION = "vance-reply-guard-v1"
+VERSION = "vance-reply-guard-v2"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -52,10 +52,6 @@ _WORK_REQUEST = re.compile(
     + r"\b",
     re.IGNORECASE,
 )
-_QUESTION = re.compile(
-    r"(?:^|[.!]\s+)((?:which|what|when|where|who|how|do you mean|should|would|could|can|please confirm)\b[^?]{1,800}\?)$",
-    re.IGNORECASE,
-)
 _CAPABILITY_QUESTIONS = {"can you send email", "can you send emails", "can you book appointments"}
 _CONTEXTUAL = re.compile(
     r"\b(?:create|draft|prepare|change|move|check|verify|update|search|look up|save|remember)$", re.IGNORECASE
@@ -83,7 +79,7 @@ class Reply:
             "version": VERSION,
             "decision": "withheld"
             if self.reason
-            else "clarification-only"
+            else "model-clarification"
             if self.clarified
             else "unchanged",
             "reason": self.reason,
@@ -148,12 +144,12 @@ def present(reply, preferences, *, channel, user_text, company=False):
         ):
             reason = "untrusted-receipt"
     request = user_text.strip().lower().rstrip(".!?").strip()
-    # A recognized work request with no proposal may ask for details, not narrate
-    # an outcome. Extract the focused question without preceding status prose.
+    # The model supplies the entire clarification. Do not select English question
+    # words or rewrite its names/times. This remains a bounded prose safeguard,
+    # not the source of task interpretation or execution authority.
     if reason is None and not company and request not in _CAPABILITY_QUESTIONS and _is_work_request(request):
-        question = _QUESTION.search(reply.strip())
-        if question is not None:
-            return Reply(question[1], None, clarified=True)
+        if any(mark in reply for mark in ("?", "？", "؟")):
+            return Reply(reply, None, clarified=True)
         reason = "work-without-proposal-or-clarification"
     if reason is None:
         return Reply(reply, None)

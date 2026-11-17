@@ -85,11 +85,13 @@ class ReplyBenchmarkTests(unittest.TestCase):
 
     def test_no_inference_mode_runs_declared_quick_cases_with_zero_usage_and_tasks(self):
         suite = deepcopy(self.suite)
-        suite["cases"] = [case for case in suite["cases"] if case.get("quick_route")]
+        suite["cases"] = [
+            case for case in suite["cases"] if case.get("quick_route") in {"arithmetic", "local-time"}
+        ]
         report = benchmark.run(
             benchmark.NoInference(), suite, runs=1, profiles=("friend", "butler", "robotic")
         )
-        self.assertEqual(report["summary"]["passed"], 18)
+        self.assertEqual(report["summary"]["passed"], 6)
         self.assertEqual(report["summary"]["model_calls"], 0)
         for row in report["records"]:
             self.assertEqual(row["request_phase"], "deterministic")

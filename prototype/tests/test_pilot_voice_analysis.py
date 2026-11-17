@@ -37,6 +37,18 @@ class Recognizer:
         return ""
 
 
+class ConversationFixture:
+    """Explicit synthetic reasoner; greetings now use the real reasoning path."""
+
+    def __init__(self):
+        self.calls = []
+
+    def respond(self, **context):
+        text = context["history"][-1]["content"]
+        self.calls.append(text)
+        return {"action": None, "reply": "Fixture reply for: " + text}, {"total_tokens": 0}
+
+
 class VoiceAnalysisTests(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
@@ -46,7 +58,8 @@ class VoiceAnalysisTests(unittest.TestCase):
         self.store.set_provisioned("owner", verified=True)
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
-        self.pilot = Pilot(self.store, reasoner=None, sms_adapter=None, daily_model_calls=0)
+        self.fixture_model = ConversationFixture()
+        self.pilot = Pilot(self.store, reasoner=self.fixture_model, sms_adapter=None, daily_model_calls=100)
         self.events = []
 
     def preferences(self, *, enabled=True, speed=None):
@@ -138,7 +151,12 @@ class VoiceAnalysisTests(unittest.TestCase):
     def assert_no_effects_or_scores(self):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM usage WHERE provider NOT IN ('reasoning','reasoning-tokens')"
+                ).fetchone()[0],
+                0,
+            )
             dump = "\n".join(db.iterdump())
         for marker in (
             "hesitation",

@@ -106,6 +106,7 @@ class VoiceRuntime:
             authorized=self.authorized,
             verify_pin=self.verify_pin,
             handle_turn=self.handle_turn,
+            reply_authorized=self.reply_authorized,
             clock=self.store.clock,
             turn_timeout=turn_timeout_seconds,
             max_call_seconds=max_call_seconds,
@@ -274,6 +275,27 @@ class VoiceRuntime:
                 (int(passed), int(passed), call_sid, self.account_id),
             )
             return passed
+
+    def reply_authorized(self, call_sid, sequence):
+        if (
+            type(call_sid) is not str
+            or not _CALL.fullmatch(call_sid)
+            or type(sequence) is not int
+            or not 1 <= sequence <= 100
+        ):
+            return False
+        event_id = voice_event_id(self.binding["provider_account"], call_sid, sequence)
+        from .presence import current_db
+
+        with self.store.db() as db:
+            return bool(
+                self._account(db)
+                and db.execute(
+                    "SELECT 1 FROM voice_bridge_turns WHERE account_id=? AND event_id=? AND state='completed'",
+                    (self.account_id, event_id),
+                ).fetchone()
+                and current_db(db, self.account_id, event_id)
+            )
 
     def note_turn(self, call_sid, sequence):
         """Record signed routing provenance; transcript waits for the adapter's PIN fence."""

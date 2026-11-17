@@ -55,29 +55,6 @@ def answer(text, preferences, *, channel, now, timezone_name):
         return None
     normalized = text.strip().lower().rstrip(".!?").strip()
     profile = effective_profile(preferences, channel)
-    if re.fullmatch(r"(?:hello|hi|hey)(?:,? vance)?", normalized):
-        return QuickReply(
-            {
-                "butler": "Good day. How may I help?",
-                "robotic": "Hello. How can I help?",
-                "friend": "Hi. What's on your mind?",
-            }[profile],
-            "greeting",
-        )
-    if re.fullmatch(r"(?:thank you|thanks)(?:,? vance)?", normalized):
-        return QuickReply(
-            {"butler": "You're welcome.", "robotic": "You're welcome.", "friend": "Anytime."}[profile],
-            "thanks",
-        )
-    if normalized in {"who are you", "what is your name", "what's your name"}:
-        return QuickReply(
-            {
-                "butler": "I am VANCE, your personal assistant.",
-                "robotic": "I'm VANCE, your personal assistant.",
-                "friend": "I'm VANCE, your personal assistant.",
-            }[profile],
-            "identity",
-        )
     if normalized in {"what time is it", "what time is it now", "what's the time", "what is the time"}:
         local = datetime.fromtimestamp(now, ZoneInfo(timezone_name))
         stamp = f"{local.hour % 12 or 12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'}"

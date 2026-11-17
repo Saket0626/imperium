@@ -1,5 +1,11 @@
 # Work status and actionless model replies
 
+November17 owner update: model-generated clarification wording is now preserved
+without an English question-opening whitelist or sentence extraction. Social
+dialogue also uses the model. Context and cached-phone handoff failures below have
+new targeted fixes/evidence in [model-backed continuity](model-backed-continuity.md).
+V1/V2 evidence here remains historical; V3 adds full multilingual clarifications.
+
 This increment advances updated-goal requirements7/13/14/16. The full goal stays
 active and all Batches A/B/C remain open. Synthetic model plans and in-memory
 provider state below are automated evidence, not live inference, a carrier call,

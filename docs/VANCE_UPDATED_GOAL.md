@@ -23,6 +23,16 @@ the same assistant, context and authority. See [channel record](messaging-channe
 The existing $0 cap still applies; SMS acceptance alone does not satisfy this
 expanded native-channel requirement.
 
+Additional owner direction on November17: VANCE is an application layer around a
+general foundation model, not a scripted conversation tree. The model should
+generate dialogue and clarification questions using versioned instructions,
+relevant memory, profiles and tools. Fixed phrases are reference/evaluation
+fixtures; they must not become a lookup table for ordinary conversation. Code
+enforces account scope, permissions, durable execution and verified result facts.
+Keep deterministic controls/critical receipts and exact factual fast paths where
+useful. Do not claim foundation training/fine-tuning or new provider access.
+Current configured base is local Qwen; the $0 cap still applies to any replacement.
+
 ## 1. Pick up the actual work in progress
 
 1. Inspect the checkout, remote `main`, local changes, applicable `AGENTS.md`,

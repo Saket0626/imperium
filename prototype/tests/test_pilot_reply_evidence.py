@@ -118,7 +118,7 @@ class ReplyEvidenceTests(unittest.TestCase):
 
     def test_corpus_all_profiles_both_channels_drops_claims_without_extra_calls_or_dispatch(self):
         result = probe.run(json.loads(probe.SUITE.read_text(encoding="utf-8")))
-        self.assertEqual((result["passed"], result["total"]), (132, 132))
+        self.assertEqual((result["passed"], result["total"]), (156, 156))
         self.assertEqual(result["actual_inference_calls"], 0)
         self.assertFalse(result["human_or_carrier_acceptance"])
 
@@ -349,12 +349,28 @@ class ReplyEvidenceTests(unittest.TestCase):
             result = present(
                 "I haven't sent anything. Which address should I use?", {}, channel="sms", user_text=request
             )
-            self.assertEqual(result.text, "Which address should I use?")
-            self.assertEqual(result.evidence["decision"], "clarification-only")
+            self.assertEqual(result.text, "I haven't sent anything. Which address should I use?")
+            self.assertEqual(result.evidence["decision"], "model-clarification")
         poem = "Reefs shelter life beneath the waves."
         self.assertEqual(
             present(poem, {}, channel="sms", user_text="Create a short poem about reefs.").text, poem
         )
+
+    def test_model_clarification_is_preserved_without_english_question_template(self):
+        from imperium.pilot.revisions import clarification_reply
+
+        for text in (
+            "Alex Lee or Alex Jones?",
+            "The address a.b@example.test at 2 p.m., or the other one?",
+            "宛先のメールアドレスを教えてもらえますか？",
+            "ما عنوان البريد الإلكتروني الذي أستخدمه؟",
+        ):
+            reply = present(text, {}, channel="voice", user_text="Email Alex.")
+            self.assertEqual(reply.text, text)
+            self.assertEqual(
+                clarification_reply({"original": {"state": "cancelled"}}, text),
+                "The original proposal won't run. " + text,
+            )
 
     def test_natural_status_follows_host_bound_correction_lineage(self):
         original = self.proposal()

@@ -17,7 +17,7 @@ from imperium.pilot.store import Store, identity
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SUITE = ROOT / "prototype/tests/fixtures/reply_claims_v2.json"
+SUITE = ROOT / "prototype/tests/fixtures/reply_claims_v3.json"
 
 
 class FixtureModel:

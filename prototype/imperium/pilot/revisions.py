@@ -741,11 +741,10 @@ def clarification_reply(revision, reply, *, trusted=False):
         reply,
     ):
         reply = "What exact details should I use for the correction?"
-    question = re.search(
-        r"(?is)(?:^|[.!?]\s+)((?:which|what|when|where|how|who|do|does|did|is|are|should|would|could|can|please confirm)\b[^?]{1,800}\?)",
-        reply,
+    clarification = reply if len(reply) <= 800 and any(mark in reply for mark in ("?", "？", "؟")) else None
+    return prefix + (
+        clarification if clarification else "What exact details should I use for the correction?"
     )
-    return prefix + (question[1] if question else "What exact details should I use for the correction?")
 
 
 def commit_replacement(db, account_id, revision_id, action_id, name, arguments):

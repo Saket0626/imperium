@@ -273,7 +273,9 @@ def main():
     raw = SUITE.read_bytes()
     suite = json.loads(raw)
     if args.deterministic_only:
-        suite["cases"] = [case for case in suite["cases"] if case.get("quick_route")]
+        suite["cases"] = [
+            case for case in suite["cases"] if case.get("quick_route") in {"arithmetic", "local-time"}
+        ]
         reasoner = NoInference()
     else:
         reasoner = ChatReasoner(

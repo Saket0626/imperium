@@ -1,5 +1,75 @@
 # VANCE project state
 
+## Active increment — model-backed dialogue, context handoff and abrupt recovery
+
+Implementation identifier will be recorded after remote push verification. Full
+goal active/all A/B/C open. Previous goal turn was progress: receipt/status guards
+were pushed at f86d6cd/checkpoint c8f1398 with explicit normal→company ordering gate.
+This turn verified clean checkout/origin and disabled runtime before editing.
+
+Owner clarified VANCE must wrap a general model, not scripted dialogue. Updated
+authoritative goal accordingly. Existing configured base remains local Qwen; no
+foundation training/fine-tuning or new API/provider is claimed. Removed social
+greeting/named-thanks/identity shortcuts from ordinary runtime; reasoner/profile/
+history now produce their wording. Explicit endings/controls, arithmetic/clock and
+critical receipts remain deterministic. Guard v2 and correction presentation now
+preserve full model clarifications, names/time/address punctuation and multiple
+question scripts, removing the English question-opening whitelist/extraction.
+Exact reference SMS remain examples/previews/evals. The bounded prose guard is not
+a semantic guarantee; actual model quality remains unverified while DLL is blocked.
+
+Five initial context tests exposed4 failures: normal status could survive company
+activation, late ack could save an unheard tail after on/off, and old normal input
+could be rebound into private company. A separate signed phone fixture exposed
+cached old text emitted in TwiML. New normal_turns metadata binds generation once,
+aliases conversation-derived output and fences legacy unbound conversational replay
+across recorded transitions. Returning to normal never revives an old generation.
+SMS proposal transaction checks context before saving a late plan. Phone runtime
+supplies read-only reply_authorized(sid,sequence) to the adapter before caching and
+emission; stale/read-failed cache clears and a fresh turn remains usable. External
+already-approved actions/journals/independent notifications are not cancelled.
+
+Actual authenticated loopback WS: simulated3-character played prefix, cross-channel
+switch, context notice/RAM cleanup, late full ack rejected and company game resumes.
+SQL retains only the heard prefix,0 action tasks. Initial new test omitted required
+complete field; protocol correctly rejected it, fixture fixed without weakening it.
+No acoustic/native/human/carrier acceptance. The phone guard cannot retract audio
+already submitted to a carrier.
+
+New public probe performs6 actual os._exit(23) child crashes (3profiles×2runs/3
+correction phrases) after accepted API ID journal and before verification. Independent
+file-backed synthetic mailbox and real GoogleConnector/encrypted journals/shared
+worker recover through existing correction-initiated read-only reconciliation.
+All recovery requests GET; exactly1 To/Subject/body-matched send/1 original action,
+no replacement recipient/effect, original task verified from saved receipt. Context
+switch rejects stale ack while work survives. Callback-before-local-acceptance,
+duplicate/contradictory/wrong-ID ordering stable; late acceptance cannot overwrite
+delivery. Notification delivery never establishes Gmail recipient delivery. No
+actual provider/network/model/SMS adapter is attached; synthetic fixture only.
+
+Fourteen new tests; final545 collected:543 passed/two existing scheduler skips,
+156.441s. Initial540 run had2 failures/28 errors from fixtures relying on the removed
+social shortcuts. Harness now uses an explicit conversational fixture reasoner;
+cancellation recovery uses factual controls to avoid its deliberately action-producing
+reasoner on a new unrelated greeting. V3 synthetic claim/dialogue156/156 preserves
+model questions; old V1/V2 reports unchanged. Current factual-only18/18 median44.838/
+p9575.495ms,n18 during tests,0 model calls; no conversational/first-audio latency claim.
+Nine changed modules pass mypy; full same57 normalized existing diagnostics/six files/
+36 modules. Lint/format/compile/pip/build pass;41 package byte matches and actual
+isolated ZIP model-routing/context/phone/assets smoke. Wheel SHA256:
+`9609afe462301a5d5742ea3c7d68e93ee56b96ed04e7585d69d9da77017967f9`.
+
+Reproduction/contracts/limits: docs/model-backed-continuity.md. Private handoff
+baseline/phone/regression/type/build/package logs, recovery-matrix-initial.json,
+dialogue-claims-v3.json and dialogue-facts-only.json are source/artifact indexed.
+No JS changes, signing-policy bypass/model retry/replacement/provider switch, owner
+provider write, microphone/live Hume/call, public ingress or spending. Owner task
+Disabled/SMS0/public origin empty/original uncertain SMS hash/recorded403 preserved.
+All live/model/semantic/native/human/scale acceptance gates stay open. Exact next:
+model-selected internal task.status with account/context/receipt checks, then
+legitimate trusted-runtime feasibility and same-suite real-model evaluation when
+permitted; do not grow ordinary phrase tables or claim current fixtures are the AI.
+
 ## Active increment — receipt-grounded status and actionless reply boundaries
 
 Implementation `f86d6cd605c18680cfdffdbf8b25f51a530157ff` pushed to main and

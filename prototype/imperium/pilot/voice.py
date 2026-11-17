@@ -79,6 +79,7 @@ class TwilioVoiceAdapter:
         authorized,
         verify_pin,
         handle_turn,
+        reply_authorized=None,
         clock=time.time,
         turn_timeout=45,
         max_call_seconds=300,
@@ -100,6 +101,8 @@ class TwilioVoiceAdapter:
             or not all(
                 callable(fn) for fn in (validate, create, fetch, authorized, verify_pin, handle_turn, clock)
             )
+            or reply_authorized is not None
+            and not callable(reply_authorized)
             or not 1 <= turn_timeout <= 120
             or not 30 <= max_call_seconds <= 3600
             or not 1 <= max_parallel_turns <= 8
@@ -112,6 +115,7 @@ class TwilioVoiceAdapter:
         self.database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.validate, self.create, self.fetch = validate, create, fetch
         self.authorized, self.verify_pin, self.handle_turn = authorized, verify_pin, handle_turn
+        self.reply_authorized = reply_authorized
         self.clock = clock
         self.turn_timeout, self.max_call_seconds = turn_timeout, max_call_seconds
         self._instance = secrets.token_hex(16)
@@ -445,6 +449,7 @@ class TwilioVoiceAdapter:
                 or "\x00" in reply
                 or not current()
                 or not self._permit(sid, "voice.reply")
+                or not self._context_current(sid, sequence)
             ):
                 raise ProviderError("voice-turn-unavailable")
             with self._db() as db:
@@ -495,6 +500,13 @@ class TwilioVoiceAdapter:
             else:
                 state = turn["state"]
         if state == "ready" and turn["epoch"] == call["epoch"]:
+            if not self._context_current(sid, sequence):
+                with self._db() as db:
+                    db.execute(
+                        "UPDATE voice_turns SET state='interrupted',reply=NULL WHERE call_sid=? AND sequence=?",
+                        (sid, sequence),
+                    )
+                return self._gather(sid, sequence + 1, "That reply is no longer available. Please ask again.")
             # A ready result is still checked against current permission immediately before emission.
             if self._reply_current(sid, sequence):
                 return self._gather(sid, sequence + 1, turn["reply"])
@@ -506,7 +518,7 @@ class TwilioVoiceAdapter:
         )
 
     def _reply_current(self, sid, sequence):
-        if not self._permit(sid, "voice.reply"):
+        if not self._permit(sid, "voice.reply") or not self._context_current(sid, sequence):
             return False
         with self._db() as db:
             row = db.execute(
@@ -524,6 +536,14 @@ class TwilioVoiceAdapter:
             and row["authenticated"]
             and self.clock() < row["expires"]
         )
+
+    def _context_current(self, sid, sequence):
+        if self.reply_authorized is None:
+            return True
+        try:
+            return self.reply_authorized(sid, sequence) is True
+        except Exception:
+            return False
 
     def interrupt(self, call_sid):
         """Invalidate pending replies; this cannot retract audio already submitted to Twilio."""

@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS company_turns (
  context TEXT NOT NULL, generation INTEGER NOT NULL, command TEXT,
  PRIMARY KEY(account_id,event_id)
 );
+CREATE TABLE IF NOT EXISTS normal_turns (
+ account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
+ generation INTEGER NOT NULL, PRIMARY KEY(account_id,event_id)
+);
 CREATE TABLE IF NOT EXISTS company_facts (
  account_id TEXT NOT NULL REFERENCES accounts(id), context TEXT NOT NULL, name TEXT NOT NULL,
  content TEXT NOT NULL, source TEXT NOT NULL, updated REAL NOT NULL,
@@ -64,6 +68,10 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
     ).fetchone()
     if saved:
         return dict(saved)
+    if db.execute(
+        "SELECT 1 FROM normal_turns WHERE account_id=? AND event_id=?", (account_id, event_id)
+    ).fetchone():
+        return None  # A replay cannot move a previously normal turn into company.
     state = db.execute("SELECT * FROM company_state WHERE account_id=?", (account_id,)).fetchone()
     from .company_controls import bind as bind_control
 
@@ -130,6 +138,10 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
                 (generation, text.strip().lower().rstrip(".! ").split()[1], account_id),
             )
     else:
+        db.execute(
+            "INSERT OR IGNORE INTO normal_turns VALUES(?,?,?)",
+            (account_id, event_id, state["generation"] if state else 0),
+        )
         return None
     db.execute(
         "INSERT INTO company_turns VALUES(?,?,?,?,?)", (account_id, event_id, context, generation, command)
@@ -147,6 +159,11 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
 
 
 def alias(db, account_id, source, target):
+    db.execute(
+        "INSERT OR IGNORE INTO normal_turns SELECT account_id,?,generation FROM normal_turns "
+        "WHERE account_id=? AND event_id=?",
+        (target, account_id, source),
+    )
     db.execute(
         "INSERT OR IGNORE INTO company_turns SELECT account_id,?,context,generation,command "
         "FROM company_turns WHERE account_id=? AND event_id=?",
@@ -177,7 +194,27 @@ def current_db(db, account_id, event_id):
         "LEFT JOIN company_state s ON s.account_id=c.account_id WHERE c.account_id=? AND c.event_id=?",
         (account_id, event_id),
     ).fetchone()
-    return not row or row["generation"] == row["live"]
+    if row:
+        return row["generation"] == row["live"]
+    normal = db.execute(
+        "SELECT generation FROM normal_turns WHERE account_id=? AND event_id=?", (account_id, event_id)
+    ).fetchone()
+    state = db.execute("SELECT generation FROM company_state WHERE account_id=?", (account_id,)).fetchone()
+    if normal:
+        return normal["generation"] == (state["generation"] if state else 0)
+    if state and state["generation"]:
+        # Legacy, unbound conversational output cannot establish which side of
+        # an already-recorded transition it belongs to. Do not replay it. Action
+        # receipts/reviews with action parents retain their separate authority.
+        legacy = db.execute(
+            "SELECT 1 FROM tasks t LEFT JOIN tasks p ON p.id=t.parent AND p.account_id=t.account_id "
+            "WHERE t.account_id=? AND t.id=? AND (t.kind='conversation' OR t.kind='sms' AND p.kind='conversation') "
+            "UNION ALL SELECT 1 FROM messages WHERE account_id=? AND event_id=? AND role='user' LIMIT 1",
+            (account_id, event_id, account_id, event_id),
+        ).fetchone()
+        if legacy:
+            return False
+    return True
 
 
 def current(store, account_id, event_id):

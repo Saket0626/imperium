@@ -202,6 +202,46 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertIn(task_id, rows[1][0])
         self.assertNotIn("Your appointment was booked", rows[0][0])
 
+    def test_cached_normal_phone_reply_cannot_emit_after_company_switch(self):
+        self.authenticate()
+        self.turn("What project did we discuss?")
+        self.assertEqual(self.wait_turn(), "ready")
+        self.assertEqual(
+            self.store.receive("owner", "phone-company-switch", "Company on private-crew"), "accepted"
+        )
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertEqual(status, "200 OK")
+        self.assertNotIn("The project is called Iris", body)
+        self.assertIn("Gather", body)
+        with self.runtime.adapter._db() as db:
+            turn = db.execute(
+                "SELECT state,reply FROM voice_turns WHERE call_sid=? AND sequence=1", (CALL,)
+            ).fetchone()
+        self.assertEqual((turn["state"], turn["reply"]), ("interrupted", None))
+        self.turn("Short game", sequence=2)
+        self.assertEqual(self.wait_turn(sequence=2), "ready")
+        _, body = self.request(f"/voice/result?call={CALL}&turn=2")
+        self.assertIn("word chain", body)
+
+    def test_phone_context_callback_failure_clears_ready_reply(self):
+        self.authenticate()
+        self.turn("What project did we discuss?")
+        self.assertEqual(self.wait_turn(), "ready")
+
+        def unavailable(*_):
+            raise RuntimeError("synthetic-context-read-failure")
+
+        self.runtime.adapter.reply_authorized = unavailable
+        _, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertNotIn("The project is called Iris", body)
+        self.assertIn("Gather", body)
+        with self.runtime.adapter._db() as db:
+            self.assertIsNone(
+                db.execute(
+                    "SELECT reply FROM voice_turns WHERE call_sid=? AND sequence=1", (CALL,)
+                ).fetchone()[0]
+            )
+
     def test_spoken_answer_uses_sms_history_memory_and_persists_once_without_sms_echo(self):
         self.store.remember("owner", "project", "Iris", "owner-sms")
         with self.store.db() as db:

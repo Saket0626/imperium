@@ -158,14 +158,16 @@ class LocalVoiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             LocalVoiceSession(self.pilot, "owner")
 
-    def test_fast_greeting_and_separate_voice_profile_preferences(self):
-        self.assertIn("Hi", self.turn("hello")["text"])
+    def test_model_greeting_and_separate_voice_profile_preferences(self):
+        self.assertEqual(self.turn("hello")["text"], self.model.plan["reply"])
         self.turn("style butler")
-        self.assertIn("Good day", self.turn("hello")["text"])
+        self.assertEqual(self.turn("hello")["text"], self.model.plan["reply"])
         self.turn("talk slower")
         reply = self.turn("hello")
         self.assertLess(reply["voice"]["speed"], 1)
-        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(
+            [context["wording_profile"] for context in self.model.contexts], ["friend", "butler", "butler"]
+        )
 
     def test_selected_voice_persists_separately_from_style_and_revocation(self):
         self.session.select_voice("Microsoft local fixture", "en-GB")

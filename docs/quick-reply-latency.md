@@ -1,5 +1,12 @@
 # Exact local replies and the current model startup gate
 
+November17 owner update: ordinary greetings/thanks/name/identity now use the
+foundation model. Only exact arithmetic/local-clock answers remain on this fast
+path. The older54-turn timings below describe the prior shortcut implementation;
+they do not describe current conversational latency. See
+[model-backed continuity](model-backed-continuity.md) for current behavior and
+the18-case factual-only measurement. Historical reports remain unchanged.
+
 The full updated goal remains active; all Batches A/B/C remain open. This increment
 addresses requirement12's genuinely simple local requests and repeatable shared-path
 measurement. It does not establish first intelligible audio, carrier delivery,
