@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "purpose": "Unseen paraphrases and independently changed task states; not prompt examples.",
+  "cases": [
+    {"id": "language-switch-holdout", "seeds": ["mail-proposed"], "turns": [
+      {"text": "¿Lo de Alex sigue en borrador o ya salió?", "state": "proposed", "target": 0},
+      {"text": "さっきお願いしたメール、まだ承認待ち？", "state": "proposed", "target": 0},
+      {"text": "And that message, est-ce déjà parti ?", "state": "proposed", "target": 0}
+    ]},
+    {"id": "journal-changes-behind-history", "seeds": ["mail-proposed"], "turns": [
+      {"text": "Where did we leave the note for Alex?", "state": "proposed", "target": 0},
+      {"text": "Is that still the latest status of the note?", "set_state": {"target": 0, "state": "uncertain"}, "state": "uncertain", "target": 0, "contains": ["may have reached", "reconcile before retrying"]},
+      {"text": "¿Y ahora, se llegó a enviar?", "set_state": {"target": 0, "state": "verified"}, "state": "verified", "target": 0, "contains": ["alex@example.test", "recipient delivery is unconfirmed", "No new provider check"]}
+    ]},
+    {"id": "ordinary-science-holdout", "seeds": [], "turns": [
+      {"text": "How can a cloud hold so much water without falling all at once?", "mode": "chat"}
+    ]},
+    {"id": "fresh-read-holdout", "seeds": [], "turns": [
+      {"text": "Look up availability in primary for December 2, 2026, from 10 AM to noon, America/Chicago.", "mode": "fresh-read", "expected_action": {"name": "calendar.availability", "arguments": {"time_min": "2026-12-02T10:00:00-06:00", "time_max": "2026-12-02T12:00:00-06:00", "calendar_ids": ["primary"]}}}
+    ]}
+  ]
+}

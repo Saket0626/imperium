@@ -1,5 +1,10 @@
 # Model-selected saved work status
 
+Latest measured instruction/evaluation work uses SYSTEM v8 and preserves actual
+v7/v8 failures; see [status model evaluation](status-model-evaluation.md). The
+initial v7 implementation/evidence below is retained as history. Runtime readiness
+and host sleep/resume remain open; the owner worker is disabled.
+
 VANCE interprets ordinary status questions through its configured foundation model.
 The model can select the internal read-only `task.status` capability, using an
 optional exact activity `task_id` and optional family (`any`, `mail`, `calendar`,

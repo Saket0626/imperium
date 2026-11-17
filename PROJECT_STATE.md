@@ -1,5 +1,42 @@
 # VANCE project state
 
+## Active increment — real model status and deadline classification
+
+Previous turn was progress at114193a/checkpointce81e42. Clean main/origin and stopped
+owner runtime revalidated; historical collaboration agents are completed. Full
+goal active/all33 requirements and Batches A/B/C open.
+
+Actual Qwen evaluation now runs through shared SMS/voice against independent
+synthetic task/receipt fixtures. Versioned SYSTEM v8 addresses observed status
+denials and positive/negative outcomes inferred from old replies, without adding
+phrase routing or executable authority. v7 baseline20/26; v8 same suite23/26, all
+completed responses pass. Three v8 transport errors overlap Windows standby/
+hibernate/resume; preserve them rather than claiming measured startup latency.
+Unseen wording across three voice profiles23/24; all9 pending→uncertain→verified
+observations use the correct current record. The failing first Robotic stream
+reproduces once in3 diagnostics, partially emits the right tool but never finishes;
+the next two pass. No partial reply or work effect is accepted.
+
+An actual failing regression shows valid SSE after an expired deadline mislabeled
+as malformed output. Fixed category only; retry policy and strict plan boundary
+unchanged. New benchmark preserves raw context/plans, SQL, safe error categories,
+source/fixture hashes and deliberate grader mutations.83 actual model requests,
+41 fixture seed calls; provider writes0/$0. All owned wrappers stopped, health
+false after cleanup; owner task/config/SMS0 and uncertain SMS/403 preserved.
+
+Final561 collected:559 passed/two existing scheduler skips,420.336s; six new tests.
+Benchmark5/5/reasoning22/22, lint/format/compile/pip/two-module mypy pass; whole mypy
+same57 old diagnostics. Final wheel41 byte matches/actual isolated ZIP smoke pass;
+SHA5cbf72362f36a7cccba4b169d4204df621fb99198d4ec1cd9f8fce5f962cb9a4.
+Raw failures, v7 source map/v8 evaluation ZIP and final package remain distinct.
+
+Architecture assessment for the owner: the shared one-person pilot core is largely
+implemented. Logic reliability and the full live path remain unaccepted; native
+iPhone channels, actual calls/Hume/human evaluation and production scale need
+additional integration/engineering. No completion percentage or scale proof is
+claimed. Next: actual UTC timing, model readiness and deadline/stale-work behavior
+across host sleep/resume. Detailed commands/results/limits: docs/status-model-evaluation.md.
+
 ## Active increment — model-selected status and trusted runtime trial
 
 Implementation `114193a65646424eb57335dc3bac0f1f75cdfa42` pushed to main and

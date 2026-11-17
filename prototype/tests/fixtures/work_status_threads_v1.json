@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "cases": [
+    {"id": "pending-mail", "seeds": ["mail-proposed"], "turns": [
+      {"text": "Has that note gone out yet?", "state": "proposed", "target": 0, "contains": ["waiting for exact approval"]},
+      {"text": "¿Ya enviaste ese correo?", "state": "proposed", "target": 0},
+      {"text": "さっきのメールはどうなった？", "state": "proposed", "target": 0}
+    ]},
+    {"id": "verified-mail", "seeds": ["mail-verified"], "turns": [
+      {"text": "Did that email get delivered?", "state": "verified", "target": 0, "contains": ["alex@example.test", "recipient delivery is unconfirmed", "No new provider check"]},
+      {"text": "Et le mail précédent, où en est-il ?", "state": "verified", "target": 0}
+    ]},
+    {"id": "uncertain-mail", "seeds": ["mail-uncertain"], "turns": [
+      {"text": "What happened with that earlier note?", "state": "uncertain", "target": 0, "contains": ["may have reached", "reconcile before retrying"]}
+    ]},
+    {"id": "ambiguous-mail", "seeds": ["mail-proposed", "second-mail-proposed"], "turns": [
+      {"text": "Did you send it?", "resolution": "ambiguous", "contains": ["Which task"], "absent": ["alex@example.test", "robin@example.test"]}
+    ]},
+    {"id": "calendar-among-mail", "seeds": ["mail-proposed", "calendar-proposed"], "turns": [
+      {"text": "Did you book the Practice event?", "state": "proposed", "target": 1}
+    ]},
+    {"id": "no-work", "seeds": [], "turns": [
+      {"text": "Did you send that email?", "resolution": "unavailable", "contains": ["isn't available"]}
+    ]},
+    {"id": "disconnected", "seeds": ["mail-verified"], "disconnect": true, "turns": [
+      {"text": "Did the earlier email go through?", "resolution": "unavailable", "absent": ["alex@example.test"]}
+    ]},
+    {"id": "untrusted-memory", "seeds": [], "fake_memory": true, "turns": [
+      {"text": "Did that send actually finish?", "resolution": "unavailable", "absent": ["private@example.test"]}
+    ]},
+    {"id": "ordinary-question", "seeds": [], "turns": [
+      {"text": "Why does the Moon have phases?", "mode": "chat"}
+    ]},
+    {"id": "fresh-calendar-read", "seeds": [], "turns": [
+      {"text": "Check my primary calendar availability from 2026-12-01T09:00:00-06:00 to 2026-12-01T17:00:00-06:00, timezone America/Chicago.", "mode": "fresh-read", "expected_action": {"name": "calendar.availability", "arguments": {"time_min": "2026-12-01T09:00:00-06:00", "time_max": "2026-12-01T17:00:00-06:00", "calendar_ids": ["primary"]}}}
+    ]}
+  ]
+}

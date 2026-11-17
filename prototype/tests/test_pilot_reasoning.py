@@ -2,7 +2,7 @@
 
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import requests
 
@@ -86,6 +86,26 @@ class ReasoningTests(unittest.TestCase):
         args = {**self.input, **changes}
         return self.reasoner.respond(**args)
 
+    def test_valid_stream_line_after_deadline_is_a_timeout_not_malformed_output(self):
+        from imperium.pilot.reasoning import Cancellation, _stream_local
+
+        connection = Mock()
+        response = connection.getresponse.return_value
+        response.status = 200
+        response.getheader.return_value = "text/event-stream"
+        response.readline.return_value = b'data: {"choices":[{"delta":{"content":"{"}}]}\n'
+        cancellation = Cancellation()
+        with (
+            patch("imperium.pilot.reasoning.http.client.HTTPConnection", return_value=connection),
+            patch("imperium.pilot.reasoning.time.monotonic", side_effect=[0.0, 61.0]),
+            self.assertRaises(ProviderError) as error,
+        ):
+            _stream_local("http://127.0.0.1:8089/v1/chat/completions", {}, {}, 60, cancellation)
+        self.assertEqual(error.exception.code, "reasoning-deadline-exceeded")
+        self.assertFalse(error.exception.retryable)  # Preserve the existing retry policy.
+        connection.close.assert_called_once()
+        self.assertIsNone(cancellation.hook)
+
     def test_saved_status_is_a_model_selected_closed_read_tool(self):
         from imperium.pilot.work_status import CAPABILITIES as STATUS_CAPABILITIES
 
@@ -96,8 +116,8 @@ class ReasoningTests(unittest.TestCase):
         self.assertEqual(len(self.session.calls), 1)
         request = self.session.calls[0][1]["json"]
         self.assertIn("task.status", json.dumps(request["response_format"]))
-        self.assertIn("vance-core-2026-11-17-v7", request["messages"][0]["content"])
-        self.assertIn("never refreshes", request["messages"][0]["content"])
+        self.assertIn("vance-core-2026-11-17-v8", request["messages"][0]["content"])
+        self.assertIn("refreshes the provider", request["messages"][0]["content"])
         # A transport fixture verifies the actual request/parser contract, not inference quality.
         self.session.response = Response(plan)
         with self.assertRaises(ProviderError):
