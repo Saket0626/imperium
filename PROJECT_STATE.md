@@ -2,6 +2,11 @@
 
 ## Active increment — model-selected status and trusted runtime trial
 
+Implementation `114193a65646424eb57335dc3bac0f1f75cdfa42` pushed to main and
+verified against `git ls-remote`. Three Vault continuity notes updated/read back;
+private status-tool evidence index binds source, reports, runtime signatures and
+wheel hashes. Previous raw journals/reports remain intact.
+
 The previous owner-architecture clarification turn made no source changes. This
 continuation revalidated clean main/origin, applicable instructions, full goal and
 disabled owner worker, then implemented the next independent model-layer step.
