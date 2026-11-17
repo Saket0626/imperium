@@ -2,7 +2,9 @@
 
 ## Active increment — recognition-confirmed interruption
 
-Implementation commit pending remote checkpoint below. Full goal remains active;
+Implementation `e9a7e477b339415fe77b9a81a885d498c5eff010` is pushed to main and
+verified against `git ls-remote`; private `.vance/interruption-evidence-index.json`
+binds final source/test/artifact hashes and both deliberate failures. Full goal remains active;
 all A/B/C stay open. The previous turn was progress: sequenced capture and its
 failures were committed/pushed at1d7de3e with checkpoint d827fab, not accepted voice.
 
@@ -60,7 +62,7 @@ under `.vance`: `interruption-baseline-waveforms.json`, `interruption-recognitio
 `interruption-phone-verified.json`, `interruption-regression-verified.txt`,
 `interruption-mypy-verified.txt`, `interruption-js-frozen.json`,
 `interruption-wheel-final` and `interruption-wheel-smoke-final.json`. The evidence
-index will bind final hashes to the remotely verified implementation commit.
+index binds final hashes to the remotely verified implementation commit.
 
 No new model inference/provider calls, human ratings, owner settings/deletions or
 spending. Task Disabled, SMS0/public origin empty, owned helpers/listeners stopped;
