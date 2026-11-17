@@ -29,6 +29,33 @@ def utc(now):
     return datetime.fromtimestamp(now, timezone.utc).isoformat()
 
 
+def review_text(name, arguments, action_id, queued, preferences, source=None):
+    """Presentation surrounds the exact proposed payload; it cannot alter it."""
+    from .profiles import render_event
+
+    label = {
+        "gmail.send": "Send an email",
+        "gmail.reply": "Reply to an email",
+        "gmail.search": "Search email",
+        "gmail.read": "Read an email",
+        "calendar.availability": "Check calendar availability",
+        "calendar.list": "List calendar events",
+        "calendar.create": "Create a calendar event",
+        "calendar.update": "Update a calendar event",
+        "reminder.create": "Create a reminder",
+        "briefing.schedule": "Schedule a briefing",
+    }.get(name, name)
+    exact = label + ":\n" + encode(arguments)
+    if source:
+        exact += "\nRequested by " + source + "."
+    exact += (
+        f"\nTask {action_id}."
+        if queued
+        else f"\nReply APPROVE {action_id} for this exact action, or CANCEL {action_id}."
+    )
+    return render_event("queued" if queued else "proposed", exact, preferences=preferences)
+
+
 def bandwidth_sms_parts(text):
     """Return reversible ASCII text, split without cutting an escape sequence.
 
@@ -117,6 +144,8 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             for table, name, declaration in (
                 ("accounts", "sms_provider", "TEXT NOT NULL DEFAULT 'twilio'"),
+                ("accounts", "number_verify_hash", "TEXT"),
+                ("accounts", "number_verify_until", "REAL"),
                 ("tasks", "sms_previous", "TEXT"),
                 ("tasks", "sms_review_action", "TEXT"),
             ):
@@ -190,6 +219,25 @@ class Store:
     def set_provisioned(self, account_id, *, verified):
         with self.db() as db:
             db.execute("UPDATE accounts SET provisioned=? WHERE id=?", (int(verified), account_id))
+
+    def begin_number_verification(self, account_id):
+        """Challenge an unverified Bandwidth route; only authenticated intake proves it."""
+        code = secrets.token_hex(16)
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            account = db.execute(
+                "SELECT sms_provider,provisioned,enabled FROM accounts WHERE id=?", (account_id,)
+            ).fetchone()
+            if not account or account["sms_provider"] != "bandwidth":
+                raise ValueError("bandwidth-account-required")
+            if account["provisioned"] or account["enabled"]:
+                raise ValueError("unverified-inactive-account-required")
+            db.execute(
+                "UPDATE accounts SET number_verify_hash=?,number_verify_until=?,link_hash=NULL,link_until=NULL "
+                "WHERE id=?",
+                (hashlib.sha256(code.encode()).hexdigest(), self.clock() + 600, account_id),
+            )
+        return "VANCE VERIFY " + code
 
     def begin_link(self, account_id):
         code = secrets.token_hex(8)
@@ -294,7 +342,9 @@ class Store:
             db.execute("INSERT INTO receipts VALUES(?,?,?,?)", (account_id, event_id, digest, now))
             if text.strip().upper() in {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}:
                 db.execute(
-                    "UPDATE accounts SET enabled=0,epoch=epoch+1,link_hash=NULL WHERE id=?", (account_id,)
+                    "UPDATE accounts SET enabled=0,epoch=epoch+1,link_hash=NULL,link_until=NULL,"
+                    "number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
+                    (account_id,),
                 )
                 db.execute(
                     "UPDATE tasks SET state='cancelled',error='owner-stop' WHERE account_id=? "
@@ -302,6 +352,52 @@ class Store:
                     (account_id,),
                 )
                 return "opted-out"
+            if account["sms_provider"] == "bandwidth" and text.startswith("VANCE VERIFY "):
+                verification_time = self.clock()
+                challenge = re.fullmatch(r"VANCE VERIFY ([0-9a-f]{32})", text)
+                valid = (
+                    challenge is not None
+                    and not account["provisioned"]
+                    and not account["enabled"]
+                    and account["number_verify_hash"]
+                    and account["number_verify_until"] is not None
+                    and account["number_verify_until"] > verification_time
+                    and hmac.compare_digest(
+                        account["number_verify_hash"], hashlib.sha256(challenge[1].encode()).hexdigest()
+                    )
+                )
+                if not valid:
+                    return "number-verification-ignored"
+                db.execute(
+                    "UPDATE accounts SET provisioned=1,enabled=1,number_verify_hash=NULL,number_verify_until=NULL,"
+                    "link_hash=NULL,link_until=NULL WHERE id=?",
+                    (account_id,),
+                )
+                db.execute(
+                    "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'number-route-verified',?,?)",
+                    (
+                        account_id,
+                        encode(
+                            {
+                                "provider": "bandwidth",
+                                "method": "authenticated-owner-sms-challenge",
+                                "receipt": event_id,
+                            }
+                        ),
+                        verification_time,
+                    ),
+                )
+                self._enqueue(
+                    db,
+                    account_id,
+                    "sms",
+                    {
+                        "body": "I'm Vance, your assistant. Your phone is linked. "
+                        "You can ask questions, request tasks, or text HELP. Timezone: " + account["timezone"]
+                    },
+                    event_id + ":welcome",
+                )
+                return "number-route-proved"
             if text.startswith("VANCE LINK "):
                 valid = (
                     account["provisioned"]
@@ -407,12 +503,20 @@ class Store:
                 )
             ]
 
-    def set_preferences(self, account_id, update, *, source="local-owner-management"):
+    def set_preferences(self, account_id, update, *, source="local-owner-management", expected_epoch=None):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()
-            prefs = json.loads(row[0])
-            prefs.update(update)
+            row = db.execute(
+                "SELECT preferences,epoch,enabled FROM accounts WHERE id=?", (account_id,)
+            ).fetchone()
+            if row is None or (
+                expected_epoch is not None and (row["epoch"] != expected_epoch or not row["enabled"])
+            ):
+                raise ValueError("preference-request-expired")
+            prefs = json.loads(row["preferences"])
+            from .profiles import update_preferences
+
+            prefs = update_preferences(prefs, update)
             ZoneInfo(prefs["timezone"])
             db.execute(
                 "UPDATE accounts SET preferences=?,timezone=? WHERE id=?",
@@ -443,7 +547,10 @@ class Store:
                 )
             else:
                 db.execute("DELETE FROM grants WHERE account_id=? AND capability=?", (account_id, capability))
-            db.execute("UPDATE accounts SET epoch=epoch+1 WHERE id=?", (account_id,))
+            db.execute(
+                "UPDATE accounts SET epoch=epoch+1,number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
+                (account_id,),
+            )
 
     def permitted(self, account_id, capability, args):
         with self.db() as db:
@@ -528,15 +635,10 @@ class Store:
                 state="proposed",
             )
             saved = json.loads(db.execute("SELECT args FROM tasks WHERE id=?", (action_id,)).fetchone()[0])
-            review = (
-                "Proposed from "
-                + source
-                + ": "
-                + saved["name"]
-                + " "
-                + encode(saved["arguments"])
-                + f"\nReply APPROVE {action_id} for this exact action, or CANCEL {action_id}."
+            preferences = json.loads(
+                db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
             )
+            review = review_text(saved["name"], saved["arguments"], action_id, False, preferences, source)
             self._enqueue(db, account_id, "sms", {"body": review}, action_id + ":review", parent=action_id)
             db.execute(
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'channel-proposal',?,?)",
@@ -567,14 +669,10 @@ class Store:
             saved = db.execute("SELECT args,state FROM tasks WHERE id=?", (action_id,)).fetchone()
             exact = json.loads(saved["args"])
             queued = saved["state"] != "proposed"
-            reply = (
-                ("Queued: " if queued else "Proposed: ") + exact["name"] + " " + encode(exact["arguments"])
+            preferences = json.loads(
+                db.execute("SELECT preferences FROM accounts WHERE id=?", (task["account_id"],)).fetchone()[0]
             )
-            reply += (
-                f"\nTask {action_id}."
-                if queued
-                else f"\nReply APPROVE {action_id} to authorize this exact action, or CANCEL {action_id}."
-            )
+            reply = review_text(exact["name"], exact["arguments"], action_id, queued, preferences)
             db.execute(
                 "UPDATE tasks SET state='verified',result=?,lease=NULL WHERE id=?",
                 (encode({"reply": reply, "action": action_id}), task["id"]),
@@ -776,6 +874,21 @@ class Store:
                 "UPDATE tasks SET state=?,result=?,lease=NULL WHERE id=?", (status, encode(result), operation)
             )
             return "reconciled"
+
+    def record_sms_boundary(self, account_id, operation, record):
+        """Persist transport evidence even when strict acceptance validation fails."""
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            task = db.execute(
+                "SELECT id FROM tasks WHERE id=? AND account_id=? AND kind='sms' AND stage='issuing'",
+                (operation, account_id),
+            ).fetchone()
+            if task is None:
+                raise ValueError("sms-boundary-operation-mismatch")
+            db.execute(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'provider-boundary',?,?)",
+                (account_id, operation, encode({"provider": "bandwidth", **record}), self.clock()),
+            )
 
     def record_usage(
         self,

@@ -137,6 +137,14 @@ class BandwidthAdapterTests(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.assertEqual(self.submit(body="x" * 129), MESSAGE)
 
+    def test_provider_callback_password_length_is_enforced_before_any_network_call(self):
+        for length in (31, 64, 256):
+            with self.subTest(length=length), self.assertRaises(ValueError):
+                BandwidthAdapter(ACCOUNT, APP, OWNER, NUMBER, "owner", "x" * length, self.client)
+        for length in (32, 48, 63):
+            BandwidthAdapter(ACCOUNT, APP, OWNER, NUMBER, "owner", "x" * length, self.client)
+        self.assertEqual(self.sent, [])
+
     def test_authenticated_batch_is_normalized_before_persistence(self):
         events = [
             callback(),
@@ -262,6 +270,90 @@ def token():
 
 
 class BandwidthTransportTests(unittest.TestCase):
+    def test_sanitized_status_survives_invalid_body_before_adapter_validation(self):
+        observations = []
+        response = Response(202, b"not-json-containing-private-data")
+        response.headers = {
+            "X-Request-Id": "request-123",
+            "Authorization": "private-token",
+            "X-Correlation-Id": "bad\r\nprivate",
+        }
+        session = Session([token(), response])
+        client = BandwidthClient(
+            ACCOUNT,
+            "client",
+            "secret",
+            session=session,
+            submission_observer=lambda operation, record: observations.append((operation, record)),
+        )
+        with self.assertRaises(ProviderError) as caught:
+            client.send({"tag": OPERATION, "text": "private-message"})
+        self.assertTrue(caught.exception.uncertain)
+        self.assertEqual(
+            observations,
+            [
+                (
+                    OPERATION,
+                    {
+                        "phase": "http-response",
+                        "status": 202,
+                        "correlations": {"x-request-id": "request-123"},
+                    },
+                )
+            ],
+        )
+        self.assertNotIn("private", json.dumps(observations))
+        self.assertEqual(len(session.calls), 2)
+
+    def test_candidate_native_id_is_observed_without_claiming_acceptance(self):
+        observations = []
+        response = Response(202, {"id": MESSAGE, "segmentCount": 1, "text": "private-message"})
+        client = BandwidthClient(
+            ACCOUNT,
+            "client",
+            "secret",
+            session=Session([token(), response]),
+            submission_observer=lambda operation, record: observations.append(record),
+        )
+        adapter = BandwidthAdapter(ACCOUNT, APP, OWNER, NUMBER, "owner", PASSWORD, client)
+        with self.assertRaises(ProviderError) as caught:
+            adapter.submit(account=ACCOUNT, sender=NUMBER, recipient=OWNER, body="Test", operation=OPERATION)
+        self.assertTrue(caught.exception.uncertain)
+        self.assertEqual(
+            observations[-1],
+            {"phase": "response-object", "status": 202, "external_id": MESSAGE, "segments": 1},
+        )
+        self.assertNotIn("private", json.dumps(observations))
+
+    def test_rejection_status_is_recorded_and_observer_failure_never_replays(self):
+        observations = []
+        session = Session([token(), Response(402, {"message": "private"})])
+        client = BandwidthClient(
+            ACCOUNT,
+            "client",
+            "secret",
+            session=session,
+            submission_observer=lambda operation, record: observations.append(record),
+        )
+        with self.assertRaises(ProviderError) as caught:
+            client.send({"tag": OPERATION})
+        self.assertEqual(caught.exception.code, "bandwidth-credit-exhausted")
+        self.assertEqual(observations[0]["status"], 402)
+        self.assertEqual(len(session.calls), 2)
+
+        def failed_journal(*_):
+            raise OSError("private-journal-path")
+
+        session = Session([token(), Response(202, {"id": MESSAGE})])
+        client = BandwidthClient(
+            ACCOUNT, "client", "secret", session=session, submission_observer=failed_journal
+        )
+        with self.assertRaises(ProviderError) as caught:
+            client.send({"tag": OPERATION})
+        self.assertTrue(caught.exception.uncertain)
+        self.assertFalse(caught.exception.retryable)
+        self.assertEqual(len(session.calls), 2)
+
     def test_invalid_oauth_response_never_reaches_message_endpoint(self):
         for changes in (
             {"token_type": None},

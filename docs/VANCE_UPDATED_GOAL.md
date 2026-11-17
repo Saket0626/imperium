@@ -15,6 +15,13 @@ and authorized work across channels. The experience ranges from checking a calen
 to keeping someone company when alone. The longer-term ambition includes astronauts
 and isolated crews who want something familiar to talk to away from home.
 
+Additional owner direction on November 16: iPhone messaging should feel native;
+investigate iMessage/RCS as preferred rich channels, retaining SMS as a fallback
+and an acceptable Android path. These are distinct transports and must preserve
+the same assistant, context and authority. See [channel record](messaging-channels.md).
+The existing $0 cap still applies; SMS acceptance alone does not satisfy this
+expanded native-channel requirement.
+
 ## 1. Pick up the actual work in progress
 
 1. Inspect the checkout, remote `main`, local changes, applicable `AGENTS.md`,

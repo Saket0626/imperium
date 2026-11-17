@@ -87,6 +87,9 @@ class Adapters:
                 provider["account_id"],
                 secret(provider, "client_id_env"),
                 secret(provider, "client_secret_env"),
+                submission_observer=lambda operation, record: self.store.record_sms_boundary(
+                    account_id, operation, record
+                ),
             )
             self.clients.append(client)
             adapter = BandwidthAdapter(

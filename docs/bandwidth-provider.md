@@ -71,14 +71,18 @@ verified free trial while payment/recharge remain off.
 
 `account-add` accepts `--sms-provider bandwidth` and the native numeric provider
 account ID. Never fabricate a Twilio SID. Use `aarav` to retain the existing
-Google token-store binding. The legacy `verify-number` command only supports
-Twilio and explicitly refuses Bandwidth until its provider verification path is
-established. Registering a row alone never marks the number provisioned or links
-the phone. Do not bypass this gate to claim acceptance.
+Google token-store binding. `verify-number` now issues a single-use, 10-minute
+owner SMS challenge for an inactive, unprovisioned Bandwidth account. Only an
+authenticated callback with the exact challenge, application and phone route
+enables it. Reissue invalidates the previous challenge; STOP/revocation invalidate
+it. Registration alone never provisions or links the phone. This verifies the
+route and owner phone possession, not legal number ownership or account inventory.
 
 The callback path is `/sms/aarav/bandwidth`. Configure the Messaging Application
-with the same dedicated callback username/password; passwords require 32–256
-printable characters. Use independent random values, not account login secrets.
+with the same dedicated callback username/password; passwords require 32–63
+printable characters. The 63-character provider maximum was established by an
+actual rejected configuration response (code 1011), then a successful corrected
+configuration/readback. Use independent random values, not account login secrets.
 Enable delivered/failed callbacks. The receiver authenticates before parsing,
 validates the whole bounded JSON array and checks the application, direction and
 both phone numbers. It acknowledges after durable processing; repeated callbacks
@@ -124,6 +128,38 @@ tag and receipt; they can recover an uncertain send even before its HTTP respons
 returns. `message-sent` is nonterminal. Per-message billing retrieval is not
 established for Build, so this transport reports billing unavailable rather than
 inventing a charge or using Twilio's audit API.
+
+Sanitized HTTP status and available request/correlation IDs are recorded to durable
+`provider-boundary` activity before response parsing or strict acceptance checks.
+A syntactically valid candidate native ID/segment count is recorded separately.
+These observations never claim acceptance or delivery. Bodies, credentials and
+message text are excluded. A journal failure after submission remains uncertain.
+
+## November 16 owner handset checkpoint
+
+An actual owner-sent nonce reached the authenticated callback, persisted a native
+inbound receipt and enabled the existing account. The owner independently reported
+sending it. The automatically queued welcome was submitted exactly once and
+rejected with HTTP 403; its correlation ID is retained privately in activity.
+There is no accepted outbound ID, delivery callback or verified handset reply.
+The original earlier uncertain setup message remains unchanged; another read-only
+route/time search returned 200 with zero matches, which does not prove rejection.
+
+The limited credential still has only Basic access and HTTP application management.
+Inspection of available roles found no send-specific choice; no role was changed.
+A read-only GET of the Build message endpoint also returned 403 `forbidden`.
+Provider authorization/entitlement for the existing free Build send path remains
+unresolved. Do not upgrade, activate service, broaden roles speculatively or resend
+the failed/uncertain operation to diagnose it. The exact next live dependency is
+an explanation/fix for this credential/account's Build messaging 403, using the
+retained request ID and confirmed inbound route.
+
+After the bounded run, the provider's original callback URLs and absent callback
+credentials were restored by API and read back successfully. Ingress exited 0,
+the tunnel child was stopped, the private public origin was cleared and outbound
+allowance returned to zero. Saved phone-route proof remains valid; new temporary
+ingress is required for further phone tests. No paid access or new Google write
+was used. This is partial Batch A evidence, not a usable two-way pilot.
 
 ## Live activation gate
 

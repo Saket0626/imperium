@@ -1,5 +1,44 @@
 # VANCE project state
 
+## Active checkpoint — owner SMS intake verified; replies gated
+
+The owner resumed the full expanded goal and added native iPhone messaging
+(iMessage/RCS research, SMS fallback) as a requirement. See
+[updated goal](docs/VANCE_UPDATED_GOAL.md), [Batch A evidence](docs/batch-a-evidence.md)
+and [channel record](docs/messaging-channels.md). Older pause/worktree descriptions
+below are historical. No batch is accepted as complete.
+
+Implemented and verified the preserved nonce/profile/receipt work. Full regression:
+256 collected, 254 passed and two skipped. Lint/format/compile/dependency/wheel
+checks pass; four changed/new modules pass mypy. Full mypy has 57 existing errors
+versus 61 in the detached HEAD baseline, with no new normalized error categories.
+The existing Qwen passed 72 contract cases across all three profiles with v5
+instructions; text review still found weak style separation/generic phrasing.
+Earlier benchmark failures and raw private reports are preserved.
+
+Real owner nonce SMS reached the authenticated provider callback and persisted
+route/phone proof. The distinct queued welcome was submitted once, rejected HTTP
+403, and safely journaled with the available request correlation ID. No outbound
+delivery or full conversation is verified. No SMS-triggered Google write was run.
+Earlier uncertain setup SMS remains unchanged/unresolved; late read-only search
+returned 200 with zero matches. Do not resend uncertain operations.
+
+Callback configuration initially failed because the generated password exceeded
+Bandwidth's actual 63-character maximum. Correcting the protected value produced
+200 and matching readback. After the bounded phone run, original provider callbacks
+and absent callback credentials were restored/read back, ingress exited 0, actual
+tunnel child stopped, public origin cleared and SMS allowance reset to zero.
+Owner runtime remains Disabled/stopped; isolated benchmark stack stopped cleanly.
+Saved route verification remains valid. No money, paid activation or role expansion.
+
+Exact next live dependency: diagnose/authorize the existing free Build messaging
+endpoint for the limited account credential (POST and read-only GET returned 403).
+No send-specific role appeared in the actual catalogue; do not broaden access as
+a guess. Independently improve personality threads, native-channel feasibility,
+streaming/Hume fixtures and offline scenarios. The preliminary official-source
+[Hume record](docs/hume-integration.md) leaves actual account entitlement, price/free
+eligibility and retention/deletion unresolved; no Hume media was transmitted.
+
 ## Current pause checkpoint — expanded direction preserved
 
 The owner requests saving the expanded goal and pausing until they resume.

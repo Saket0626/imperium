@@ -1,7 +1,7 @@
 # VANCE
 
-VANCE is the personal assistant under development for work, school and daily life. The active direction is **SMS first**: a dedicated number per account, persistent conversation and authorized connected work. The portable Python service is independent of the historical macOS companion. Live phone and Google acceptance remain unverified.
+VANCE is one personal assistant under development for useful work, conversation and nonclinical companionship across text and voice. The goal includes native rich messaging on iPhone, persistent context, independent wording/voice preferences, authorized connected work, and later offline habitat and dry-crew analogs. The portable Python pilot currently uses SMS; iMessage/RCS support remains unverified.
 
-Start with the [SMS pilot guide](docs/SMS_PILOT.md) and [current evidence/next action](PROJECT_STATE.md). Existing desktop workflows remain available in the prototype; historical Apple Messages-first instructions are superseded for the pilot.
+Start with the [full updated goal](docs/VANCE_UPDATED_GOAL.md), [current evidence/next action](PROJECT_STATE.md) and [Batch A evidence](docs/batch-a-evidence.md). Real Google connector checks and authenticated owner SMS intake passed; outbound SMS replies are blocked by a provider HTTP 403. The full pilot is not accepted. Existing desktop workflows remain available for reuse, including the historical iMessage boundary; see [messaging direction](docs/messaging-channels.md).
 
 See the [prototype guide](prototype/README.md) and [completion checklist](MASTER_CHECKLIST.md). This repository contains source, synthetic fixtures, tests and selected build metadata. Some local integration tests require separately provisioned assets and historical fixtures.

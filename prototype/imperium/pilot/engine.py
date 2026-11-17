@@ -9,6 +9,8 @@ import time
 from .contracts import Evidence, ProviderError
 from .store import encode, identity, utc
 from .policy import next_occurrence, parse_contact_request, render_briefing
+from .profiles import effective_profile, parse_preference_command, render_event
+from .receipts import render_receipt
 
 
 LOCAL_CAPABILITIES = {
@@ -131,6 +133,35 @@ class Pilot:
     def _conversation(self, task):
         account_id, text = task["account_id"], task["args"]["text"].strip()
         account = self.store.account(account_id)
+        presentation = parse_preference_command(text, account["preferences"], channel="sms")
+        if presentation is not None:
+            if presentation["kind"] == "update":
+                self.store.set_preferences(
+                    account_id,
+                    {"communication": presentation["preferences"]["communication"]},
+                    source=task["args"]["event_id"],
+                    expected_epoch=account["epoch"],
+                )
+            return self._reply(task, presentation["reply"])
+        if text.lower().rstrip(".! ") in {
+            "bye",
+            "goodbye",
+            "good night",
+            "thanks",
+            "thank you",
+            "that's all",
+        }:
+            return self._reply(task, render_event("ending", preferences=account["preferences"]))
+        if text.lower().rstrip(".! ") in {"wait", "give me a second", "just listen"}:
+            return self._reply(
+                task,
+                "I'll pause here. Pending external work hasn't been cancelled. Tell me what you'd like changed.",
+            )
+        if text.lower().rstrip(".! ") in {"let's drop it", "drop it"}:
+            return self._reply(
+                task,
+                "I'll leave that topic here. To cancel pending work, use CANCEL followed by its task ID.",
+            )
         match = re.fullmatch(r"(?i)(approve|cancel|status)\s+([a-f0-9]{32})", text)
         if match:
             command, target = match[1].lower(), match[2]
@@ -138,7 +169,7 @@ class Pilot:
                 changed = self.store.approve(account_id, target)
                 return self._reply(
                     task,
-                    "Approved. I'll check current permissions and run it."
+                    render_event("approved", preferences=account["preferences"])
                     if changed
                     else "That approval is unavailable or expired.",
                 )
@@ -207,6 +238,8 @@ class Pilot:
             capabilities=self.capabilities,
             now=utc(self.store.clock()),
             timezone=account["timezone"],
+            wording_profile=effective_profile(account["preferences"], "sms"),
+            channel="sms",
         )
         self.store.record_usage(
             task,
@@ -273,13 +306,15 @@ class Pilot:
             latency_ms=(time.monotonic() - started) * 1000,
             outcome="verified",
         )
-        reply = f"Verified {name} with {evidence.provider} at {evidence.retrieved_at}."
-        if evidence.external_id:
-            reply += " Reference: " + evidence.external_id + "."
-        details = encode(evidence.data)
-        if len(details) > 1000:
-            details = details[:960] + "… (partial; full evidence in activity)"
-        self.store.finish(task, "verified", result=evidence.as_dict(), reply=reply + "\n" + details)
+        account = self.store.account(task["account_id"])
+        reply = render_receipt(
+            name,
+            evidence,
+            args,
+            profile=effective_profile(account["preferences"], "sms"),
+            timezone=account["timezone"],
+        )
+        self.store.finish(task, "verified", result=evidence.as_dict(), reply=reply)
 
     def _local_action(self, task, name, args):
         account = self.store.account(task["account_id"])
@@ -489,13 +524,13 @@ class Pilot:
             message = (
                 None
                 if retry or task["kind"] in ("sms", "sms_audit")
-                else (
-                    "I couldn't verify completion. "
+                else render_event(
+                    "uncertain" if exc.uncertain else "failed",
+                    "The activity view has the details. I won't resend an uncertain action."
                     if exc.uncertain
-                    else "I couldn't complete that request. "
+                    else "Check the activity view for the reason before trying again.",
+                    preferences=self.store.account(task["account_id"])["preferences"],
                 )
-                + exc.code
-                + f". Task {task['id']}."
             )
             self.store.finish(
                 task,

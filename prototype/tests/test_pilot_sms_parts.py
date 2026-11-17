@@ -74,6 +74,25 @@ class SmsPartsTests(unittest.TestCase):
         self.store.enqueue("owner", "sms", {"body": body + "changed" * 100}, "unicode")
         self.assertEqual([task["args"] for task in self.sms()], [task["args"] for task in tasks])
 
+    def test_boundary_journal_survives_crash_without_turning_candidate_into_delivery(self):
+        operation = self.store.enqueue("owner", "sms", {"body": "Test"}, "boundary")
+        task = self.store.claim()
+        with self.assertRaises(ValueError):
+            self.store.record_sms_boundary("owner", operation, {"status": 202})
+        self.assertTrue(self.store.prepare_sms(task)["allowed"])
+        record = {"phase": "response-object", "status": 202, "external_id": "candidate-receipt"}
+        self.store.record_sms_boundary("owner", operation, record)
+        restarted = Store(self.path, clock=lambda: self.now)
+        with restarted.db() as db:
+            row = db.execute(
+                "SELECT detail FROM activity WHERE task_id=? AND event='provider-boundary'", (operation,)
+            ).fetchone()
+        self.assertEqual(json.loads(row[0]), {"provider": "bandwidth", **record})
+        self.assertEqual(restarted.task(operation)["state"], "running")
+        self.assertIsNone(restarted.task(operation)["result"])
+        with self.assertRaises(ValueError):
+            restarted.record_sms_boundary("someone-else", operation, record)
+
     def test_crash_leaves_uncertain_prefix_and_does_not_send_suffix(self):
         self.store.enqueue("owner", "sms", {"body": "A" * 300}, "crash")
         first = self.store.claim()

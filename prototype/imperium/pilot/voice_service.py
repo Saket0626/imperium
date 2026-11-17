@@ -16,6 +16,7 @@ import time
 
 from ..text_channel import TwilioWebhook
 from .contracts import ProviderError
+from .profiles import effective_profile, parse_preference_command
 from .engine import validate_arguments
 from .policy import contact_decision, parse_contact_request
 from .store import encode, utc
@@ -348,7 +349,23 @@ class VoiceRuntime:
             )
         action_id = None
         try:
-            reply = self._control_reply(text, account)
+            if not current():
+                raise ProviderError("voice-turn-interrupted")
+            preferences = json.loads(account["preferences"])
+            presentation = parse_preference_command(text, preferences, channel="voice")
+            if presentation is not None:
+                if presentation["kind"] == "update":
+                    self.store.set_preferences(
+                        self.account_id,
+                        {"communication": presentation["preferences"]["communication"]},
+                        source=event_id,
+                        expected_epoch=account["epoch"],
+                    )
+                reply = presentation["reply"]
+            elif text.lower().rstrip(".! ") in {"wait", "give me a second", "just listen"}:
+                reply = "I'll pause here. Pending work hasn't been cancelled. What would you like changed?"
+            else:
+                reply = self._control_reply(text, account)
             if reply is None:
                 if not current():
                     raise ProviderError("voice-turn-interrupted")
@@ -366,6 +383,8 @@ class VoiceRuntime:
                     capabilities=self.pilot.capabilities,
                     now=utc(self.store.clock()),
                     timezone=account["timezone"],
+                    wording_profile=effective_profile(preferences, "voice"),
+                    channel="voice",
                 )
                 self.store.record_usage(
                     {"account_id": self.account_id, "id": event_id},

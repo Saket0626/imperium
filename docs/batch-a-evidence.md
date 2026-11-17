@@ -1,0 +1,146 @@
+# Batch A implementation and acceptance evidence
+
+Checkpoint: November 16, 2026, America/Chicago. Research baseline `d36b563`.
+This is a verified implementation increment, **not completed Batch A acceptance**.
+The commit containing this document identifies its source revision; PROJECT_STATE
+records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
+
+## Implemented paths
+
+- Versioned Butler, Robotic and Friend wording with the owner's exact reference
+  SMS fixtures. Persisted communication preferences keep wording/channel overrides
+  separate from voice ID, accent, language, speed, expressiveness and pronunciation.
+- Deterministic `style butler`, `style robotic`, `style friend`, `preview style …`,
+  `style reset`, `voice speed 0.8` and `talk slower` commands. Reset clears wording
+  overrides while preserving voice settings. Preference writes reject stale epochs.
+  Local management can set independent channel/voice fields through preferences.
+- Profile context reaches SMS and authenticated voice reasoning. Proposal/approval/
+  receipt/uncertainty/end wording preserves the same underlying payload and state.
+  Simple presentation commands and endings use no model call. Actual voice playback
+  settings, audio previews and streaming interruption are not implemented by this
+  preference storage; the current voice baseline remains Gather/Say.
+- Pure deterministic receipt rendering for all eight existing Google capabilities.
+  Calendar times include AM/PM, dates and timezone; busy-window coverage does not
+  invent free slots. Gmail Sent-folder verification does not assert recipient
+  delivery. Partial/unverified evidence produces honest uncertainty. Exact receipts,
+  timestamps and IDs remain in task results/activity. No polishing model executes
+  tools or adds a second call to a routine confirmation.
+- An inactive Bandwidth account can request a hashed, single-use 10-minute owner
+  challenge. Exact authenticated intake consumes it atomically. Expiry during a
+  database-lock wait, replacement, STOP/revocation, cross-account and replay cases
+  cannot provision the route. Existing Twilio linking remains covered.
+- SMS submission status/correlations persist before body parsing/acceptance checks.
+  Candidate native IDs are observations rather than delivery. Tests exercise malformed
+  responses, 402, observer failure and a crash with no invented outcome/replay.
+
+## Real model evidence
+
+Pinned existing local Qwen3-4B and llama.cpp assets, loopback authenticated inference,
+empty isolated account state, synthetic contracts, no tool/provider execution.
+The fixture suite is `prototype/tests/fixtures/vance_threads_v1.json`: twelve cases,
+repeated unchanged, including prior references, corrections, contact/time ambiguity,
+exact action drafts, literal hostile text, untrusted email, uncertainty and farewell.
+
+| Instructions | Profile / requests | Contract checks | Median / p95 |
+| --- | --- | --- | --- |
+| v2 | Friend / 24 | 16 passed | 7.776 s / 21.474 s |
+| v3 | Friend / 24 | 22 passed | 6.765 s / 19.343 s |
+| v4 | Friend / 24 | 24 passed | 8.075 s / 30.265 s |
+| v5 | Friend / 24 | 24 passed | 7.745 s / 25.121 s |
+| v5 | Butler / 24 | 24 passed | 6.860 s / 21.763 s |
+| v5 | Robotic / 24 | 24 passed | 8.180 s / 27.474 s |
+
+p95 uses nearest rank, n=24 per row; these small samples do not establish a
+population tail. First/subsequent requests are recorded, not proved cold/warm
+weight or cache states. Some runs overlapped local checks; this is observed CPU
+latency, not an isolated production performance claim. Raw reports remain ignored
+under `.vance/benchmarks`. Preserve earlier failures.
+
+v2 guessed an ambiguous contact/time, added an optional event field and withheld
+a literal email draft. v3 still stuffed serialized event fields into calendar_id.
+v4 fixed contract checks but assistant text review caught an invented airport
+expansion. v5 added a correction-grounding instruction; its reviewed corrections
+used AUS/Austin or the correct airport name. The automated checks cannot prove
+all factual claims, naturalness, comfort or permission compliance in arbitrary text.
+
+Text review also found weak style separation, generic invitations to continue,
+and an unrequested “great job” in a Butler reply. These remain delivery-quality
+gaps, not accepted whole-thread personality. Further held-out threads and owner
+review are required. No fine-tuning or alternative model was purchased or used.
+
+Reproduce against an explicitly started authenticated local model:
+
+```powershell
+.\.venv\Scripts\python ops\benchmark_vance.py --endpoint http://127.0.0.1:8089/v1/chat/completions --model vance-local --api-key-env VANCE_LOCAL_MODEL_KEY --runs 2 --wording-profile friend
+```
+
+Repeat with butler/robotic. The runner never starts inference or retrieves its key;
+use the existing documented supervisor setup. Results require manual review and
+may not overwrite existing reports. New reports include instruction fingerprint
+and request configuration; the original reports above predate that metadata addition.
+
+## Actual phone/provider evidence
+
+The provider rejected the initial 64-character callback password with code 1011
+(maximum 63). A new protected 48-character value was applied; application update
+returned 200 and readback matched inbound/outbound URLs and usernames. No roles,
+account scope, billing or service activation changed. Public isolation probes
+returned 404 for health/model and 403 for an unauthenticated SMS callback.
+
+At 01:40:22 UTC on November 17, the real owner nonce arrived in an authenticated
+provider callback and linked the account with a native receipt. The owner reported
+“sent” and no reply. The welcome was then submitted once at 01:41:41 UTC and
+rejected HTTP 403; `provider-boundary` activity retained its request correlation ID.
+There was no accepted native outgoing ID or delivery callback. This is real inbound
+SMS proof and a real outbound rejection, not a complete conversation. No new
+SMS-triggered Google action was executed. Prior Google connector evidence retains
+its original scope.
+
+The original uncertain setup probe was not resent or rewritten. A late read-only
+message search returned 200 with zero matches; original delivery remains unresolved.
+The new rejected welcome is a distinct operation and does not resolve the old one.
+
+The role catalogue contains no send-specific choice; Basic access and HTTP
+application management stayed unchanged. Read-only Build message GET also returned
+403 `forbidden`. The exact remaining live dependency is authorization/entitlement
+for this existing account/limited credential at the free Build send endpoint.
+Do not guess a role expansion, paid upgrade, or serviceActivation. Use the private
+request ID and confirmed inbound route for provider diagnosis. Do not send a
+support message without owner authorization; a draft may be prepared locally.
+
+Cleanup restored the original callback URLs and absent callback credentials;
+provider PUT/readback returned 200. Ingress exited 0, the actual remaining tunnel
+child was stopped, private public origin is empty and SMS allowance zero. The
+owner Scheduled Task is Disabled/stopped; the isolated model stack exited cleanly.
+Reinspect before any restart. The phone route proof persists legitimately.
+
+## Verification and remaining gates
+
+Commands executed with the existing environment:
+
+```powershell
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\ruff check prototype/imperium/pilot prototype/tests/test_pilot_*.py ops/benchmark_vance.py
+.\.venv\Scripts\ruff format --check prototype/imperium/pilot prototype/tests/test_pilot_*.py ops/benchmark_vance.py
+.\.venv\Scripts\python -m compileall -q prototype/imperium/pilot ops/benchmark_vance.py
+.\.venv\Scripts\python -m pip check
+.\.venv\Scripts\python -m pip wheel . --no-deps --wheel-dir .vance/wheels
+.\.venv\Scripts\python -m mypy prototype/imperium/pilot/profiles.py prototype/imperium/pilot/receipts.py prototype/imperium/pilot/reasoning.py prototype/imperium/pilot/bandwidth.py
+```
+
+Full regression: 256 collected, **254 passed, two opt-in scheduler tests skipped**.
+Ruff/format, compile, dependencies and wheel build passed. Four changed/new modules
+pass mypy. Full-package mypy runs on this host but still fails: 57 errors across
+six files, compared with 61 errors across seven files in a detached HEAD baseline;
+comparison found no new normalized error categories. Do not describe full type
+checking as passed or host-blocked. After adding benchmark metadata, its four
+unit tests passed again.
+
+Next: resolve the provider 403 without spending or speculative access changes;
+improve profile consistency on held-out threads; then finish the real two-way
+conversation, Calendar lookup, one exact approved Google action, correction and
+uncertain-outcome handset transcript. Native iPhone messaging is an additional
+unverified requirement; see [channel research](messaging-channels.md). Continue
+independent streaming/Hume fixtures and offline work while live access is gated.
+The [preliminary Hume record](hume-integration.md) identifies separate product,
+credential, budget, consent and retention/deletion gates; it is not a live integration.

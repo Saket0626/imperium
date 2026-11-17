@@ -1,0 +1,343 @@
+"""Pure, deterministic wording for verified connector receipts.
+
+Source strings are bounded quotations, never instructions or permission. The
+activity record retains the complete evidence; this presentation cannot execute
+an action, authorize a follow-up, or turn acceptance into recipient delivery.
+"""
+
+from datetime import date, datetime, timedelta
+import json
+import re
+import unicodedata
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from .contracts import Evidence
+
+
+_EMAIL = re.compile(r"[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+\Z")
+_PROFILES = {"butler", "robotic", "friend"}
+
+
+def _voice(profile, butler, robotic, friend):
+    return {"butler": butler, "robotic": robotic, "friend": friend}[profile]
+
+
+def _unknown(profile):
+    return _voice(
+        profile,
+        "I could not verify the result. Please review the activity details before trying again.",
+        "Result unverified. Review the activity details before trying again.",
+        "I couldn't verify the result. Check the activity details before trying again.",
+    )
+
+
+def _text(value, limit=16384, *, empty=False):
+    if type(value) is not str or len(value) > limit or (not empty and not value.strip()):
+        raise ValueError()
+    # Invalid Unicode must not break encoding of the eventual SMS.
+    value.encode("utf-8")
+    return value
+
+
+def _quote(value, limit=180):
+    value = _text(value, empty=True)
+    clipped = len(value) > limit
+    quoted = json.dumps(value[:limit], ensure_ascii=False)
+    # Escape display-control characters, including bidi overrides, while
+    # retaining multilingual names. JSON already escapes newlines and quotes.
+    quoted = "".join(
+        f"\\u{ord(char):04x}" if unicodedata.category(char).startswith("C") else char for char in quoted
+    )
+    return quoted + (" (excerpt; full text in activity)" if clipped else "")
+
+
+def _instant(value):
+    parsed = datetime.fromisoformat(_text(value, 80).replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError()
+    return parsed
+
+
+def _range(start, end, zone):
+    low, high = _instant(start), _instant(end)
+    if high <= low:
+        raise ValueError()
+    low, high = low.astimezone(zone), high.astimezone(zone)
+
+    def clock(value):
+        return (
+            f"{value.hour % 12 or 12}:{value.minute:02d}"
+            + (f":{value.second:02d}" if value.second or value.microsecond else "")
+            + (f".{value.microsecond:06d}" if value.microsecond else "")
+            + value.strftime(" %p %Z")
+        )
+
+    def day(value):
+        return f"{value:%a, %b} {value.day}, {value.year}"
+
+    first = day(low) + " at " + clock(low)
+    last = clock(high) if low.date() == high.date() else day(high) + " at " + clock(high)
+    return f"{first} to {last} ({zone.key})"
+
+
+def _event_time(event, zone):
+    start, end = event["start"], event["end"]
+    if type(start) is not dict or type(end) is not dict:
+        raise ValueError()
+    if "dateTime" in start or "dateTime" in end:
+        return _range(start["dateTime"], end["dateTime"], zone)
+    low, high = date.fromisoformat(start["date"]), date.fromisoformat(end["date"])
+    if high <= low:
+        raise ValueError()
+    # Google all-day end dates are exclusive; never display an extra day.
+    last = high - timedelta(days=1)
+    dates = low.isoformat() if last == low else f"{low.isoformat()} through {last.isoformat()}"
+    return f"all day on {dates} (calendar dates)"
+
+
+def _rows(value, limit):
+    if type(value) is not list or len(value) > limit or any(type(row) is not dict for row in value):
+        raise ValueError()
+    return value
+
+
+def _headers(rows):
+    found = {}
+    for row in _rows(rows, 128):
+        name, value = _text(row.get("name"), 78).lower(), _text(row.get("value"), 16000, empty=True)
+        if name in {"from", "to", "subject", "date"}:
+            if name in found:
+                raise ValueError()
+            found[name] = value
+    return found
+
+
+def _mail_heading(headers):
+    pieces = []
+    for name, label in (("from", "From"), ("to", "To"), ("subject", "Subject"), ("date", "Date")):
+        if name in headers:
+            pieces.append(f"{label}: {_quote(headers[name])}")
+    return "; ".join(pieces) or "Headers unavailable"
+
+
+def _address(value):
+    value = _text(value, 254)
+    if not _EMAIL.fullmatch(value) or any(unicodedata.category(c).startswith("C") for c in value):
+        raise ValueError()
+    return value
+
+
+def _mail_write(capability, data, args, evidence, profile):
+    if data.get("status") != "verified-in-sent-mailbox" or not evidence.external_id:
+        raise ValueError()
+    recipient, subject = _address(data["to"]), _text(data["subject"], 200, empty=True)
+    if recipient != args.get("to") or subject != args.get("subject"):
+        raise ValueError()
+    _text(data["message_id"], 512)
+    _text(data["thread_id"], 64)
+    noun = "reply" if capability == "gmail.reply" else "email"
+    lead = _voice(profile, f"Your {noun} was sent", f"Sent {noun}", f"I sent your {noun}")
+    return (
+        f"{lead} to {recipient}. Subject: {_quote(subject, 200)}. "
+        "Confirmed in Gmail's Sent folder; recipient delivery is unconfirmed."
+    )
+
+
+def _mail_search(data, args, profile):
+    messages = _rows(data["messages"], 20)
+    if type(data.get("complete")) is not bool or data.get("query") != args.get("query"):
+        raise ValueError()
+    # Validate every displayed header before claiming a useful result.
+    headings = [_mail_heading(_headers(row["headers"])) for row in messages[:3]]
+    count = len(messages)
+    lead = _voice(profile, "I found", "Found", "Here's what I found:")
+    reply = f"{lead} {count} matching email{'s' if count != 1 else ''} on this page."
+    if not data["complete"]:
+        reply += " More results may be available."
+    if count:
+        reply += " Headers only; message bodies weren't read.\n" + "\n".join(headings)
+    if count > 3:
+        reply += f"\nShowing 3 of {count}; the rest are in activity."
+    return reply
+
+
+def _mail_read(data, args, evidence, profile):
+    message = data["message"]
+    if (
+        type(message) is not dict
+        or message.get("status") != "gmail-message"
+        or message.get("id") != args.get("message_id")
+        or message.get("id") != evidence.external_id
+        or message.get("coverage") not in {"complete", "partial"}
+    ):
+        raise ValueError()
+    header = _mail_heading(_headers(message["headers"]))
+    texts = _rows(message["texts"], 32)
+    lead = _voice(profile, "Here is the email.", "Email retrieved.", "Here's the email.")
+    reply = lead + "\n" + header
+    if texts:
+        reply += "\nMessage text: " + _quote(texts[0]["text"], 600)
+        if len(texts) > 1:
+            reply += " Additional text parts are in activity."
+    elif message.get("snippet"):
+        reply += "\nPreview only: " + _quote(message["snippet"], 256)
+    else:
+        reply += "\nNo readable plain text was returned."
+    if message["coverage"] != "complete":
+        reply += " Some message content couldn't be read."
+    if data.get("attachments_retrieved") is not True:
+        reply += " Attachments weren't retrieved."
+    return reply
+
+
+def _availability(data, args, zone, profile):
+    low, high = _instant(data["time_min"]), _instant(data["time_max"])
+    requested_low, requested_high = _instant(args["time_min"]), _instant(args["time_max"])
+    calendars, requested = data["calendars"], args.get("calendar_ids", ["primary"])
+    if (
+        type(calendars) is not dict
+        or not 1 <= len(calendars) <= 10
+        or type(requested) is not list
+        or not requested
+        or len(requested) > 10
+        or any(type(item) is not str for item in requested)
+        or set(calendars) != set(requested)
+        or data.get("coverage") != "selected-calendars-only"
+        or low > requested_low
+        or high < requested_high
+        or requested_high <= requested_low
+    ):
+        raise ValueError()
+    intervals = []
+    for row in calendars.values():
+        if type(row) is not dict or row.get("errors"):
+            raise ValueError()
+        for interval in _rows(row["busy"], 1000):
+            start, end = _instant(interval["start"]), _instant(interval["end"])
+            if end <= start:
+                raise ValueError()
+            if start < requested_high and end > requested_low:
+                intervals.append((max(start, requested_low), min(end, requested_high)))
+    lead = _voice(
+        profile,
+        "I checked your selected calendars for",
+        "Checked selected calendars:",
+        "I checked your selected calendars:",
+    )
+    reply = f"{lead} {_range(args['time_min'], args['time_max'], zone)}."
+    # Merge overlapping conflicts across calendars, without inventing free slots.
+    merged: list[tuple[datetime, datetime]] = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    if not merged:
+        return reply + " No busy time was returned for that window. This covers only the selected calendars."
+    reply += "\nBusy: " + "; ".join(_range(a.isoformat(), b.isoformat(), zone) for a, b in merged[:5]) + "."
+    if len(merged) > 5:
+        reply += f" Showing 5 of {len(merged)} busy periods; the rest are in activity."
+    return reply + " This covers only the selected calendars."
+
+
+def _calendar_list(data, args, evidence, zone, profile):
+    events = _rows(data["events"], 50)
+    if (
+        type(data.get("complete")) is not bool
+        or data.get("coverage") != "selected-owned-calendar-only"
+        or evidence.external_id != args.get("calendar_id", "primary")
+    ):
+        raise ValueError()
+    lead = _voice(
+        profile, "Here are the calendar results for", "Calendar results:", "Here's your calendar for"
+    )
+    reply = f"{lead} {_range(args['time_min'], args['time_max'], zone)}."
+    lines = []
+    for event in events[:5]:
+        title = _quote(event.get("summary", "Untitled event"))
+        line = f"{title}: {_event_time(event, zone)}"
+        if event.get("status") == "cancelled":
+            line += " (cancelled)"
+        lines.append(line)
+    reply += "\n" + ("\n".join(lines) if lines else "No events were returned.")
+    if not data["complete"]:
+        reply += " More events may be available."
+    if len(events) > 5:
+        reply += f" Showing 5 of {len(events)} returned events; the rest are in activity."
+    return reply + " This covers only the selected calendar; it doesn't establish your availability."
+
+
+def _calendar_write(capability, data, args, evidence, zone, profile):
+    if (
+        data.get("status") != "verified-current-event"
+        or not evidence.external_id
+        or data.get("event_id") != evidence.external_id
+        or data.get("calendar_id") != args.get("calendar_id", "primary")
+        or data.get("summary") != args.get("summary")
+    ):
+        raise ValueError()
+    if capability == "calendar.update" and evidence.external_id != args.get("event_id"):
+        raise ValueError()
+    _text(data["etag"], 1024)
+    for field in ("start", "end"):
+        if _instant(data[field]["dateTime"]) != _instant(args[field]):
+            raise ValueError()
+    attendees = [_address(row["email"]) for row in _rows(data["attendees"], 20)]
+    desired = args.get("attendees", [])
+    if type(desired) is not list or len(desired) > 20:
+        raise ValueError()
+    if sorted(x.casefold() for x in attendees) != sorted(_address(x).casefold() for x in desired):
+        raise ValueError()
+    verb = "added" if capability == "calendar.create" else "updated"
+    lead = _voice(profile, f"I have {verb}", verb.capitalize(), f"I've {verb}")
+    reply = f"{lead} {_quote(data['summary'], 200)} on your calendar: {_event_time(data, zone)}."
+    if attendees:
+        reply += " Attendees: " + ", ".join(attendees) + ". Invitation delivery is unconfirmed."
+    return reply + " Confirmed in Google Calendar."
+
+
+def render_receipt(capability, evidence, args, *, profile="friend", timezone="America/Chicago"):
+    """Render connector evidence, or an honest bounded fallback when incomplete.
+
+    ``args`` supplies checked scope, never missing outcome facts. Unknown profiles
+    use Friend. IDs, retrieval timestamps and full content remain in activity.
+    """
+    profile = profile if type(profile) is str and profile in _PROFILES else "friend"
+    try:
+        if type(evidence) is dict:
+            evidence = Evidence(**evidence)
+        if (
+            not isinstance(evidence, Evidence)
+            or evidence.verified is not True
+            or evidence.provider != "google"
+            or evidence.operation != capability
+            or type(evidence.data) is not dict
+            or type(args) is not dict
+        ):
+            return _unknown(profile)
+        _instant(evidence.retrieved_at)
+        zone = ZoneInfo(timezone)
+        data = evidence.data
+        if capability in ("gmail.send", "gmail.reply"):
+            return _mail_write(capability, data, args, evidence, profile)
+        if capability == "gmail.search":
+            return _mail_search(data, args, profile)
+        if capability == "gmail.read":
+            return _mail_read(data, args, evidence, profile)
+        if capability == "calendar.availability":
+            return _availability(data, args, zone, profile)
+        if capability == "calendar.list":
+            return _calendar_list(data, args, evidence, zone, profile)
+        if capability in ("calendar.create", "calendar.update"):
+            return _calendar_write(capability, data, args, evidence, zone, profile)
+    except (
+        KeyError,
+        ValueError,
+        TypeError,
+        AttributeError,
+        UnicodeError,
+        OverflowError,
+        ZoneInfoNotFoundError,
+    ):
+        pass
+    return _unknown(profile)

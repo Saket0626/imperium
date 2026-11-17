@@ -203,8 +203,18 @@ def main(argv=None):
             print("Account registered; number provisioning and phone-possession verification still required.")
         elif args.command == "verify-number":
             account = store.account(args.account)
-            if account.get("sms_provider", "twilio") != "twilio":
-                raise ValueError("bandwidth-api-number-verification-not-yet-available")
+            if account.get("sms_provider", "twilio") == "bandwidth":
+                provider = config.get("bandwidth", {}).get(args.account)
+                if not provider or provider.get("account_id") != account["provider_account"]:
+                    raise ValueError("provider-account-mismatch")
+                challenge = store.begin_number_verification(args.account)
+                print("Number-route and phone-possession verification are pending.")
+                print(
+                    "From your configured owner phone, send this exact text to your configured Vance number "
+                    "within 10 minutes. Verification requires the authenticated provider callback:"
+                )
+                print(challenge)
+                return 0
             provider = config["twilio"][args.account]
             if provider["account_sid"] != account["provider_account"]:
                 raise ValueError("provider-account-mismatch")

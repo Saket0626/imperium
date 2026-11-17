@@ -54,7 +54,16 @@ def _json(raw):
 class BandwidthClient:
     """Fixed-host OAuth transport. Credentials and access tokens remain in memory."""
 
-    def __init__(self, account, client_id, client_secret, *, session=None, clock=time.monotonic):
+    def __init__(
+        self,
+        account,
+        client_id,
+        client_secret,
+        *,
+        session=None,
+        clock=time.monotonic,
+        submission_observer=None,
+    ):
         if not _matches(_ACCOUNT, account) or any(
             type(value) is not str or not 1 <= len(value) <= 4096 or "\x00" in value
             for value in (client_id, client_secret)
@@ -71,17 +80,41 @@ class BandwidthClient:
         self._clock = clock
         self._token, self._expires = None, 0
         self._lock = threading.Lock()
+        if submission_observer is not None and not callable(submission_observer):
+            raise ValueError("invalid-submission-observer")
+        self._submission_observer = submission_observer
 
     def close(self):
         self._token, self._expires = None, 0
         self._session.close()
 
-    def _post(self, url, *, writing=False, **kwargs):
+    def _observe(self, operation, record):
+        # Only this closed, sanitized boundary record reaches durable activity.
+        # An observation is not delivery, route verification or execution authority.
+        if self._submission_observer is not None and _matches(_OPERATION, operation):
+            self._submission_observer(operation, record)
+
+    def _post(self, url, *, writing=False, operation=None, **kwargs):
         response = None
         started = self._clock()
         try:
             response = self._session.post(url, allow_redirects=False, stream=True, timeout=(5, 15), **kwargs)
             status = response.status_code
+            if writing:
+                correlations = {}
+                for name in (
+                    "X-Request-Id",
+                    "X-Bandwidth-Request-Id",
+                    "X-Amzn-Requestid",
+                    "X-Correlation-Id",
+                ):
+                    value = getattr(response, "headers", {}).get(name)
+                    if type(value) is str and re.fullmatch(r"[A-Za-z0-9_:\-]{1,128}", value):
+                        correlations[name.lower()] = value
+                # Persist status/correlation before body parsing or adapter validation.
+                self._observe(
+                    operation, {"phase": "http-response", "status": status, "correlations": correlations}
+                )
             expected = 202 if writing else 200
             if status != expected:
                 if writing and status == 429:
@@ -103,6 +136,13 @@ class BandwidthClient:
             result = _json(bytes(raw))
             if type(result) is not dict:
                 raise ValueError("provider-object-required")
+            if writing:
+                record = {"phase": "response-object", "status": status}
+                if _matches(_IDENTIFIER, result.get("id")):
+                    record["external_id"] = result["id"]
+                if type(result.get("segmentCount")) is int and 0 <= result["segmentCount"] <= 1000:
+                    record["segments"] = result["segmentCount"]
+                self._observe(operation, record)
             return result
         except ProviderError:
             raise
@@ -145,6 +185,7 @@ class BandwidthClient:
         return self._post(
             BUILD_URL.format(account=self.account),
             writing=True,
+            operation=payload.get("tag"),
             headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
             json=payload,
         )
@@ -168,7 +209,7 @@ class BandwidthAdapter:
             or owner == number
             or not _matches(_IDENTIFIER, callback_username)
             or type(callback_password) is not str
-            or not 32 <= len(callback_password) <= 256
+            or not 32 <= len(callback_password) <= 63
             or not all(33 <= ord(c) <= 126 for c in callback_password)
             or not callable(getattr(client, "send", None))
             or getattr(client, "account", account) != account
@@ -276,8 +317,10 @@ class BandwidthAdapter:
             "message-sending",
         }:
             raise ValueError()
-        if not self._route(message, inbound=inbound) or event.get("to") != (
-            self.number if inbound else self.owner
+        if (
+            not isinstance(message, dict)
+            or not self._route(message, inbound=inbound)
+            or event.get("to") != (self.number if inbound else self.owner)
         ):
             raise ValueError()
         if inbound:
@@ -322,6 +365,8 @@ class BandwidthWebhook:
                     "opted-out",
                     "link-proved",
                     "link-ignored",
+                    "number-route-proved",
+                    "number-verification-ignored",
                     "ignored",
                     "reconciled",
                 }

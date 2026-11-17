@@ -192,7 +192,10 @@ class PilotServiceTests(unittest.TestCase):
         self.drain()
         self.assertEqual(len(self.connector.calls), 1)
         self.assertEqual(self.store.task(action["id"])["state"], "verified")
-        self.assertTrue(any("Verified calendar.create" in m["body"] for m in self.sends))
+        # This deliberately minimal synthetic receipt has no Google event readback.
+        # Its presentation must disclose that limitation, not invent a calendar success.
+        self.assertTrue(any("couldn't verify" in m["body"] for m in self.sends))
+        self.assertFalse(any("Verified calendar.create" in m["body"] for m in self.sends))
         self.post("APPROVE " + action["id"], 4)
         self.drain()
         self.assertEqual(len(self.connector.calls), 1)

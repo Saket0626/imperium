@@ -1,0 +1,149 @@
+"""Persisted presentation across a real queue; synthetic model/provider only."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+
+from imperium.pilot.contracts import Evidence, ProviderError
+from imperium.pilot.engine import Pilot
+from imperium.pilot.google import CAPABILITIES
+from imperium.pilot.profiles import effective_profile, preview_profile
+from imperium.pilot.store import Store, utc
+
+
+class ProfileThreadTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "pilot.sqlite3"
+        self.store = Store(self.path)
+        self.store.register("owner", "+13125550101", "+13125550102", "AC" + "a" * 32, "America/Chicago")
+        self.store.set_provisioned("owner", verified=True)
+        self.calls, self.sent, self.effects = [], [], []
+        self.plan = {"reply": "Which Joe do you mean? Please confirm the email address.", "action": None}
+        self.error = None
+
+        def respond(**context):
+            self.calls.append(context)
+            if self.error:
+                raise self.error
+            return self.plan, {"total_tokens": 10}
+
+        def submit(**payload):
+            self.sent.append(payload["body"])
+            return "SM" + f"{len(self.sent):032x}"
+
+        def execute(name, arguments, operation, authorized):
+            self.assertTrue(authorized())
+            self.effects.append((name, arguments, operation))
+            return Evidence(
+                "google",
+                name,
+                "synthetic-api-id",
+                utc(self.store.clock()),
+                {
+                    "status": "verified-in-sent-mailbox",
+                    "to": arguments["to"],
+                    "subject": arguments["subject"],
+                    "message_id": "synthetic-rfc-id",
+                    "thread_id": "synthetic-thread",
+                },
+            )
+
+        self.pilot = Pilot(
+            self.store,
+            reasoner=SimpleNamespace(respond=respond),
+            sms_adapter=lambda _: SimpleNamespace(submit=submit),
+            capabilities=CAPABILITIES,
+            connector=lambda _: SimpleNamespace(execute=execute),
+            daily_model_calls=50,
+        )
+        self.index = 0
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        self.drain()
+        self.sent.clear()
+
+    def drain(self):
+        for _ in range(100):
+            if not self.pilot.run_once():
+                return
+        self.fail("queue did not drain")
+
+    def say(self, text):
+        self.index += 1
+        self.store.receive("owner", "thread-" + str(self.index), text)
+        self.drain()
+
+    def test_whole_threads_preserve_exact_payload_and_authority_for_every_profile(self):
+        for profile in ("butler", "robotic", "friend"):
+            with self.subTest(profile=profile):
+                prior = len(self.calls)
+                self.say("style " + profile)
+                self.say("preview style " + profile)
+                self.assertEqual(len(self.calls), prior)
+                self.assertEqual(self.sent[-1], preview_profile(profile))
+                self.assertEqual(effective_profile(Store(self.path).account("owner")["preferences"]), profile)
+                self.plan = {
+                    "reply": "Which Joe do you mean? Please confirm the email address.",
+                    "action": None,
+                }
+                self.say("Offer Joe a meeting")
+                self.assertEqual(self.calls[-1]["wording_profile"], profile)
+                self.assertEqual(self.calls[-1]["channel"], "sms")
+                self.assertFalse(self.effects)
+                args = {
+                    "to": "joe@example.test",
+                    "subject": "Review",
+                    "body": "Friday at 2:30 PM America/Chicago?",
+                }
+                self.plan = {"reply": "Draft prepared", "action": {"name": "gmail.send", "arguments": args}}
+                self.say("Draft the exact email to joe@example.test")
+                tasks = self.store.status("owner")["tasks"]
+                action = next(t for t in tasks if t["kind"] == "action" and t["state"] == "proposed")
+                saved = self.store.task(action["id"])
+                self.assertEqual(saved["args"]["arguments"], args)
+                self.assertIn("joe@example.test", self.sent[-1])
+                self.assertIn("Friday at 2:30 PM America/Chicago?", self.sent[-1])
+                model_calls = len(self.calls)
+                self.say("APPROVE " + action["id"])
+                self.assertEqual(len(self.calls), model_calls)
+                self.assertEqual(self.effects[-1][1], args)
+                self.assertTrue(any("Confirmed in Gmail's Sent folder" in text for text in self.sent))
+                self.assertEqual(self.store.task(action["id"])["result"]["external_id"], "synthetic-api-id")
+                self.effects.clear()
+                self.error = ProviderError("temporary-unknown", uncertain=True)
+                self.say("Did that other operation finish?")
+                self.assertIn("won't resend", self.sent[-1])
+                self.error = None
+                before = len(self.calls)
+                self.say("Thanks")
+                self.assertEqual(len(self.calls), before)
+                self.assertNotIn("?", self.sent[-1])
+
+    def test_reset_clears_channel_override_preserves_voice_and_rejects_stale_preferences(self):
+        self.store.set_preferences(
+            "owner",
+            {
+                "communication": {
+                    "wording_profile": "friend",
+                    "channel_profiles": {"sms": "butler", "voice": "robotic"},
+                    "voice": {"speed": 0.8, "accent": "en-GB"},
+                }
+            },
+        )
+        self.say("style reset")
+        settings = Store(self.path).account("owner")["preferences"]["communication"]
+        self.assertEqual(settings["channel_profiles"], {})
+        self.assertEqual(settings["voice"]["speed"], 0.8)
+        self.assertEqual(settings["voice"]["accent"], "en-GB")
+        epoch = self.store.account("owner")["epoch"]
+        self.store.revoke("owner", "google")
+        with self.assertRaisesRegex(ValueError, "preference-request-expired"):
+            self.store.set_preferences(
+                "owner", {"communication": {"wording_profile": "butler"}}, expected_epoch=epoch
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

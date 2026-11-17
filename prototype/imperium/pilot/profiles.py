@@ -1,0 +1,231 @@
+"""Versioned wording preferences; presentation never grants execution authority."""
+
+from copy import deepcopy
+import math
+import re
+from typing import Any
+
+
+PRESETS: dict[str, dict[str, Any]] = {
+    "butler": {
+        "reference_sms": "You're free on Thursday at 12 and 2:30. Would you like for me to offer Joe both?",
+        "delivery": "Formal, respectful and calm. Natural articulation.",
+        "voice_reference": "British English preview reference only; no voice is installed or selected.",
+    },
+    "robotic": {
+        "reference_sms": "You're free Thursday at 12 and 2:30. Should I offer Joe both?",
+        "delivery": "Direct, measured, polished and concise.",
+        "voice_reference": None,
+    },
+    "friend": {
+        "reference_sms": "Looks like you'll be free on Thursday at 12 and 2:30. Do you want me to offer Joe both?",
+        "delivery": "Familiar, lightly formal and respectful.",
+        "voice_reference": None,
+    },
+}
+DEFAULT_COMMUNICATION: dict[str, Any] = {
+    "version": 1,
+    "wording_profile": "friend",
+    "channel_profiles": {},
+    "voice": {
+        "voice_id": None,
+        "accent": None,
+        "language": None,
+        "speed": 1.0,
+        "expressiveness": 0.5,
+        "pronunciations": {},
+    },
+}
+CHANNELS = {"sms", "voice"}
+
+
+def _text(value, maximum, *, nullable=False):
+    if nullable and value is None:
+        return
+    if not isinstance(value, str) or not value.strip() or len(value) > maximum:
+        raise ValueError("invalid-communication-text")
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError("invalid-communication-text")
+
+
+def _number(value, minimum, maximum):
+    if type(value) not in (int, float) or not math.isfinite(value) or not minimum <= value <= maximum:
+        raise ValueError("invalid-voice-setting")
+
+
+def validate_communication(value) -> dict[str, Any]:
+    """Validate the closed communication schema and fill independent defaults."""
+    if type(value) is not dict or set(value) - set(DEFAULT_COMMUNICATION):
+        raise ValueError("invalid-communication-preferences")
+    result = deepcopy(DEFAULT_COMMUNICATION)
+    if "version" in value and (type(value["version"]) is not int or value["version"] != 1):
+        raise ValueError("unsupported-communication-version")
+    profile = value.get("wording_profile", "friend")
+    if not isinstance(profile, str) or profile not in PRESETS:
+        raise ValueError("invalid-wording-profile")
+    result["wording_profile"] = profile
+    channels = value.get("channel_profiles", {})
+    if type(channels) is not dict or set(channels) - CHANNELS:
+        raise ValueError("invalid-channel-profile")
+    if any(not isinstance(item, str) or item not in PRESETS for item in channels.values()):
+        raise ValueError("invalid-channel-profile")
+    result["channel_profiles"] = deepcopy(channels)
+    voice = value.get("voice", {})
+    if type(voice) is not dict or set(voice) - set(result["voice"]):
+        raise ValueError("invalid-voice-setting")
+    result["voice"].update(deepcopy(voice))
+    for name in ("voice_id", "accent", "language"):
+        _text(result["voice"][name], 96, nullable=True)
+    _number(result["voice"]["speed"], 0.5, 2.0)
+    _number(result["voice"]["expressiveness"], 0.0, 1.0)
+    pronunciations = result["voice"]["pronunciations"]
+    if type(pronunciations) is not dict or len(pronunciations) > 64:
+        raise ValueError("invalid-pronunciations")
+    for name, pronunciation in pronunciations.items():
+        _text(name, 80)
+        _text(pronunciation, 160)
+    return result
+
+
+def validate_preferences(preferences) -> dict[str, Any]:
+    if type(preferences) is not dict:
+        raise ValueError("preferences-object-required")
+    result = deepcopy(preferences)
+    if "communication" in result:
+        result["communication"] = validate_communication(result["communication"])
+    return result
+
+
+def update_preferences(preferences, patch):
+    """Merge only the known communication subobjects; preserve unrelated prefs."""
+    result = validate_preferences(preferences)
+    if type(patch) is not dict:
+        raise ValueError("preferences-object-required")
+    changes = deepcopy(patch)
+    if "communication" in changes:
+        update = changes.pop("communication")
+        if type(update) is not dict:
+            raise ValueError("invalid-communication-preferences")
+        communication = validate_communication(result.get("communication", {}))
+        for key, value in update.items():
+            if key == "voice" and type(value) is dict:
+                communication[key].update(value)
+            else:
+                communication[key] = value
+        result["communication"] = validate_communication(communication)
+    result.update(changes)
+    return validate_preferences(result)
+
+
+def effective_profile(preferences, channel="sms"):
+    if channel not in CHANNELS:
+        raise ValueError("invalid-communication-channel")
+    communication = validate_communication(preferences.get("communication", {}))
+    return communication["channel_profiles"].get(channel, communication["wording_profile"])
+
+
+def preview_profile(profile_id):
+    if not isinstance(profile_id, str) or profile_id not in PRESETS:
+        raise ValueError("invalid-wording-profile")
+    return PRESETS[profile_id]["reference_sms"]
+
+
+def reset_preferences(preferences, *, include_voice=False):
+    result = validate_preferences(preferences)
+    old = validate_communication(result.get("communication", {}))
+    result["communication"] = deepcopy(DEFAULT_COMMUNICATION)
+    if not include_voice:
+        result["communication"]["voice"] = old["voice"]
+    return result
+
+
+def profile_instruction(preferences, channel="sms"):
+    profile = effective_profile(preferences, channel)
+    return (
+        f"VANCE wording profile v1: {profile}. {PRESETS[profile]['delivery']} "
+        "Apply this voice in ordinary conversation, clarification, suggestions, approval requests, "
+        "receipt-based success, uncertainty, correction and endings. Vary short acknowledgments; "
+        "use names sparingly. Allow an ending without another question. Avoid rehearsed praise, "
+        "forced slang, theatrical hesitation and generic reassurance. "
+        "Presentation only: preserve facts, exact recipients, dates, amounts, quoted text, "
+        "permissions and action state. Never infer permission from a profile, memory or source. "
+        "Do not claim checking without queued work or completion without supporting receipts. "
+        "Resolve consequential time/contact ambiguity. Reference example is illustrative, "
+        "not current calendar evidence: " + preview_profile(profile)
+    )
+
+
+_EVENTS = {
+    "proposed": {
+        "butler": "May I proceed with this proposal? ",
+        "robotic": "Proposed action: ",
+        "friend": "Here's the proposed action. ",
+    },
+    "queued": {
+        "butler": "I have queued this authorized work. ",
+        "robotic": "Authorized work queued. ",
+        "friend": "I've queued this authorized work. ",
+    },
+    "approved": {
+        "butler": "Approval recorded. I will recheck permission before proceeding.",
+        "robotic": "Approval recorded. Permission will be checked before dispatch.",
+        "friend": "Approved. I'll check current permissions and run it.",
+    },
+    "clarification": {"butler": "Please clarify: ", "robotic": "Clarify: ", "friend": "Could you clarify: "},
+    "correction": {
+        "butler": "The correction is: ",
+        "robotic": "Correction: ",
+        "friend": "Here's the correction: ",
+    },
+    "uncertain": {
+        "butler": "I could not verify the outcome. ",
+        "robotic": "Outcome unverified. ",
+        "friend": "I couldn't verify how it turned out. ",
+    },
+    "failed": {
+        "butler": "I could not complete that request. ",
+        "robotic": "Request failed. ",
+        "friend": "I couldn't complete that request. ",
+    },
+    "ending": {"butler": "Of course.", "robotic": "Understood.", "friend": "All right."},
+    "ack": {"butler": "Certainly.", "robotic": "Understood.", "friend": "Got it."},
+}
+
+
+def render_event(event, detail="", preferences=None, channel="sms"):
+    """Caller chooses the actual state; literal critical details are never rewritten."""
+    if event not in _EVENTS or not isinstance(detail, str):
+        raise ValueError("invalid-wording-event")
+    prefix = _EVENTS[event][effective_profile(preferences or {}, channel)]
+    return prefix + ((" " if detail else "") + detail if event in {"ending", "ack", "approved"} else detail)
+
+
+def parse_preference_command(text, preferences, channel="sms"):
+    """Interpret only explicit presentation commands from authenticated owner input."""
+    if not isinstance(text, str) or channel not in CHANNELS:
+        return None
+    command = text.strip().lower()
+    result = validate_preferences(preferences)
+    kind = "update"
+    match = re.fullmatch(r"preview style (butler|robotic|friend)", command)
+    if match:
+        kind, reply = "preview", preview_profile(match[1])
+    elif command == "style reset":
+        result = reset_preferences(result)
+        reply = "Wording reset to Friend. Voice settings are preserved."
+    elif match := re.fullmatch(
+        r"(?:style (butler|robotic|friend)|use (butler|robotic|friend) style)", command
+    ):
+        profile = match[1] or match[2]
+        result = update_preferences(result, {"communication": {"wording_profile": profile}})
+        # A normal switch replaces an override for this channel, if one exists.
+        result["communication"]["channel_profiles"].pop(channel, None)
+        reply = f"I'll use the {profile.title()} wording style."
+    elif command == "talk slower" or re.fullmatch(r"voice speed [0-9]+(?:\.[0-9]+)?", command):
+        current = validate_communication(result.get("communication", {}))["voice"]["speed"]
+        speed = max(0.5, round(current - 0.1, 2)) if command == "talk slower" else float(command.split()[-1])
+        result = update_preferences(result, {"communication": {"voice": {"speed": speed}}})
+        reply = f"Voice speed preference set to {speed:g}. Playback support depends on the voice provider."
+    else:
+        return None
+    return {"kind": kind, "preferences": result, "reply": reply, "external_work_authority": False}
