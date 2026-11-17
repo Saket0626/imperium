@@ -1,5 +1,73 @@
 # VANCE project state
 
+## Active increment — whole-turn timing and patience
+
+Implementation commit pending remote checkpoint below. Full goal active/all A/B/C
+open. Previous turn was progress: local speech timing and its false-intent limits
+were pushed at db2468b/checkpoint c415047, not accepted voice.
+
+New `voice_endpoint.py` provides bounded ASR-based end suggestions. Experimental
+automatic finish asks the server before flushing; matching capture/check/cursor
+and speech-revision fences reject stale decisions after resumed words. Recognizer
+settling/unfinished English phrases can add bounded waiting; explicit patience
+and manual Finish override it. Quiet recognized speech gets a lower activity floor.
+There is no transcript rewriting, permission grant or external-task cancellation.
+The activity detector remains shadow-only. The status-only “I'm still working on
+your reply” is tied to a real generating request/generation after2 seconds, and
+replacement/Stop rejects obsolete output. It is not an external-tool update.
+
+A new reproducible Node source-VM browser/worklet connects to actual authenticated
+loopback WebSocket/Vosk/optional activity, with a temporary account/Store and
+injected reply. Frozen c415047 client source supplies baseline. Eighteen audio
+cases/19 sessions include repeated clean/quiet/1.4-second-pause cases, ordinary
+hesitation, keyboard noise, explicit500/2000-ms settings and a2.2-second reply delay
+with progress/replacement. The complete38-row SQL history verifies all18 simulated
+two-character prefixes and no unplayed tail,0 tasks/LLM-usage rows. Initial
+24-row history exports were inadequate; grader/tests were fixed and the full run
+repeated. All earlier reports remain preserved. The raw timing label was also
+corrected to capture_start_to_reply_ms, with older files unchanged.
+
+Current/default8 runs have0 false cutoffs/manual fallbacks. Baseline long-pause
+cutoffs2/2 and quiet manual fallbacks2/2 are preserved. Source end→finish: clean
+959→1395 ms (n2/mode), quiet manual→1159 ms (n2), long pause cut1239 ms early→1261 ms
+after end (n2), original hesitation1057→1325 ms(n1), keyboard2611→2695 ms(n1). The
+clean436-ms cost is a regression, not a speed win. Removing a redundant timer
+reset improves quiet1459→1159 ms versus the preceding intermediate run. Explicit
+500 ms still cuts the long pause1739 ms early; explicit2000 preserves it with
+2061-ms end delay. A complete question ending in a preposition also gets an
+unnecessary hold. All these limits remain; automatic modes stay off/unaccepted.
+
+Actual finish-send→fixture-reply median53.95/p9577.05 ms,n8 is ASR flush/local
+transport/fixture work, not model/synthesis or first intelligible audio. Playback
+callbacks/acknowledgements are simulated. No actual Qwen response, tool wait,
+connector action, carrier call, follow-up text, human comfort or native UI proof;
+the prior CUA final recheck remains unverified after its URL-confidence safety
+stop. Defaults already spend/exceed the one-second first-audio budget before
+synthesis. Existing700–900-ms interruption and speaker/echo ambiguities persist.
+
+Frozen498 collected:496 passed/two existing scheduler skips,113.320 s. Eighteen
+new Python tests/50 source-VM groups (13 capture,15 voice,eight recognition,five
+activity,nine new endpoint) pass. Ten-module mypy/lint/format/compile/pip/build
+pass; full mypy retains57 normalized existing diagnostics in six files,33 modules.
+All38 packaged Python/HTML/JS files byte-match; actual isolated ZIP import verifies
+endpoint/explicit settings and three assets. Wheel SHA256:
+`8bd937caeacb866aeffd83c868e39e175830c07b752f6377bd815cb4605a71d2`.
+The final run's18 activity workers clean up with0 stale inputs and2,788 local VAD
+windows. Research-only ws8.23.0 is registry-integrity checked/pinned; no Node or
+owner environment upgrade. The private ready token is not printed/committed.
+
+Commands/evidence/limits/next: `docs/voice-turn-timing.md`. Private definitive run
+`.vance/turns-frozen` holds client/server/cases/frozen-baseline source; earlier
+initial/verified/final runs stay preserved. Additional logs: `turns-regression-verified.txt`,
+`turns-mypy-frozen.txt`, `turns-js-frozen.json`, `turns-wheel-frozen` and
+`turns-wheel-smoke-frozen.json`. Evidence index will bind hashes to remote commit.
+
+Task Disabled, SMS0/public origin empty, owned helpers/listeners stopped. Original
+uncertain SMS SHA and recorded403 untouched. No real owner changes/deletions,
+connected-service/language-model calls or spending. Next: compare actual existing
+local-model and deterministic response timing using these same boundaries and
+permissions; preserve latency costs/cutoffs and live/Hume/native/human gates.
+
 ## Active increment — local speech timing beside recognition
 
 Implementation `db2468b4be9d91dc916d432d94cc86b5423d7a5e` is pushed to main and

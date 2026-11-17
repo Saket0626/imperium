@@ -1,0 +1,212 @@
+import threading
+import time
+import unittest
+
+import test_pilot_voice_analysis as fixtures
+from imperium.pilot.voice_endpoint import EndpointPolicy
+
+
+class EndpointTests(unittest.TestCase):
+    def setUp(self):
+        self.policy = EndpointPolicy()
+        self.check_number = 0
+
+    def check(self, cursor, silence, patience=1100, explicit=False, extra=0):
+        self.check_number += 1
+        return self.policy.check(f"{self.check_number:024x}", cursor, silence, patience, explicit, extra)
+
+    def test_unfinished_phrase_gets_bounded_extra_patience(self):
+        self.policy.observe("I was thinking", 16000)
+        self.policy.observe("I was thinking", 32000)
+        decision = self.check(32000, 1100)
+        self.assertFalse(decision["finish"])
+        self.assertEqual(decision["required_silence_ms"], 1900)
+        self.policy.observe("I was thinking", 44800)
+        self.assertTrue(self.check(44800, 1900)["finish"])
+
+    def test_recent_recognition_revision_settles_before_finish(self):
+        self.policy.observe("hello there", 16000)
+        self.assertEqual(self.check(16000, 1100)["reason"], "recognizer-settling")
+        self.policy.observe("hello there", 20000)
+        self.assertTrue(self.check(20000, 1350)["finish"])
+
+    def test_explicit_patience_wins_over_phrase_analysis_and_extra_cues(self):
+        self.policy.observe("a story about", 16000)
+        decision = self.check(16000, 500, 500, True, 200)
+        self.assertTrue(decision["finish"])
+        self.assertEqual(decision["required_silence_ms"], 500)
+
+    def test_maximum_adaptive_wait_is_three_seconds(self):
+        self.policy.observe("a story about", 16000)
+        self.policy.observe("a story about", 80000)
+        self.assertEqual(self.check(80000, 2999, 2500, False, 200)["required_silence_ms"], 3000)
+        self.assertTrue(self.check(80000, 3000, 2500, False, 200)["finish"])
+
+    def test_plain_complete_phrase_does_not_get_semantic_delay(self):
+        self.policy.observe("what time is the meeting", 16000)
+        self.policy.observe("what time is the meeting", 40000)
+        self.assertTrue(self.check(40000, 1100)["finish"])
+
+    def test_empty_recognition_can_finish_without_inventing_words(self):
+        self.policy.observe("", 32000)
+        self.assertTrue(self.check(32000, 1100)["finish"])
+        self.assertEqual(self.policy.text, "")
+
+    def test_duplicate_check_does_not_count_twice(self):
+        self.policy.observe("hello", 32000)
+        args = ("a" * 24, 32000, 1100, 1100, True, 0)
+        first = self.policy.check(*args)
+        self.assertEqual(self.policy.check(*args), first)
+        self.assertEqual(self.policy.snapshot()["checks"], 1)
+
+    def test_duplicate_after_new_words_cannot_finish_the_new_phrase(self):
+        self.policy.observe("hello", 32000)
+        args = ("a" * 24, 32000, 1100, 1100, True, 0)
+        self.policy.check(*args)
+        self.policy.observe("actually friday", 33600)
+        self.assertFalse(self.policy.check(*args)["finish"])
+
+    def test_conflicting_duplicate_is_rejected(self):
+        self.policy.observe("", 32000)
+        self.policy.check("a" * 24, 32000, 1100, 1100, True, 0)
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            self.policy.check("a" * 24, 32000, 1200, 1100, True, 0)
+
+    def test_check_cache_is_bounded_and_falls_back_to_manual_finish(self):
+        self.policy.observe("", 32000)
+        for _ in range(32):
+            self.check(32000, 1100)
+        self.assertEqual(self.check(32000, 1100)["reason"], "manual-finish-required")
+        self.assertEqual(len(self.policy.receipts), 32)
+
+    def test_invalid_cursors_and_settings_cannot_change_transcript(self):
+        self.policy.observe("keep Friday", 16000)
+        for args in (
+            ("a" * 24, 16001, 500, 1100, False, 0),
+            ("a" * 24, 16000, 5000, 1100, False, 0),
+            ("a" * 24, 16000, 500, 100, False, 0),
+            ("a" * 24, 16000, 500, 1100, 1, 0),
+            ("a" * 24, 16000, 500, 1100, False, 400),
+        ):
+            with self.assertRaises(ValueError):
+                self.policy.check(*args)
+        self.assertEqual(self.policy.text, "keep Friday")
+        self.assertNotIn("text", self.policy.snapshot())
+
+    def test_heuristic_can_delay_complete_preposition_ending_question(self):
+        self.policy.observe("what is that for", 16000)
+        self.policy.observe("what is that for", 32000)
+        self.assertFalse(self.check(32000, 1100)["finish"])  # Preserved limitation, not intent proof.
+
+
+class EndpointTransportTests(unittest.TestCase):
+    setUp = fixtures.VoiceAnalysisTests.setUp
+    lab = fixtures.VoiceAnalysisTests.lab
+    send = fixtures.VoiceAnalysisTests.send
+    audio = fixtures.VoiceAnalysisTests.audio
+    until = fixtures.VoiceAnalysisTests.until
+
+    def end_check(self, ws, **changes):
+        value = {
+            "type": "mic-end-check",
+            "capture": self.capture_id,
+            "check": "a" * 24,
+            "cursor": 1600,
+            "silence_ms": 50,
+            "patience_ms": 500,
+            "explicit": True,
+            "extra_ms": 0,
+        }
+        self.send(ws, {**value, **changes})
+
+    def test_end_check_only_suggests_and_cannot_submit_or_flush_capture(self):
+        with self.lab(None) as (lab, ws):
+            self.send(ws, {"type": "mic-start", "auto": True})
+            self.audio(ws, bytes(3200))
+            self.until(ws, "transcript")
+            self.end_check(ws)
+            self.assertFalse(self.until(ws, "end-decision")["finish"])
+            self.assertEqual(self.store.history("owner"), [])
+            self.assertEqual(lab.endpoint_stats["checks"], 1)
+            self.send(ws, {"type": "mic-finish"})
+            self.until(ws, "reply")
+
+    def test_invalid_end_check_keeps_authenticated_text_available(self):
+        with self.lab(None) as (_, ws):
+            self.send(ws, {"type": "mic-start", "auto": False})
+            self.audio(ws, bytes(3200))
+            self.until(ws, "transcript")
+            self.end_check(ws, cursor=999999)
+            self.assertEqual(self.until(ws, "capture-error")["code"], "capture-endpoint-invalid")
+            self.send(ws, {"type": "text", "text": "hello"})
+            self.until(ws, "reply")
+
+    def test_stale_capture_check_cannot_finish_current_capture(self):
+        with self.lab(None) as (_, ws):
+            self.send(ws, {"type": "mic-start", "auto": False})
+            self.audio(ws, bytes(3200))
+            self.until(ws, "transcript")
+            self.end_check(ws, capture="f" * 24)
+            self.send(ws, {"type": "voice-select", "voice_id": "fixture", "language": "en-US"})
+            self.until(ws, "voice-selected")
+            self.assertFalse(any(e["type"] == "end-decision" for e in self.events))
+
+    def test_status_update_is_bound_to_real_generating_reply_and_is_not_a_tool_receipt(self):
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        class Reasoner:
+            def respond(self, **context):
+                entered.set()
+                release.wait(4)
+                return {"reply": "A fixture answer.", "action": None}, {}
+
+        self.pilot.reasoner, self.pilot.daily_model_calls = Reasoner(), 10
+        with self.lab(None) as (lab, ws):
+            now = [time.monotonic()]
+            lab.clock = lambda: now[0]
+            self.send(ws, {"type": "text", "text": "A fixture question", "request": "b" * 24})
+            turn = self.until(ws, "turn")
+            self.assertTrue(entered.wait(1))
+            now[0] += 2.1
+            self.send(ws, {"type": "voice-select", "voice_id": "fixture", "language": "en-US"})
+            progress = self.until(ws, "progress")
+            self.assertEqual(
+                (progress["generation"], progress["request"], progress["stage"]),
+                (turn["generation"], "b" * 24, "reply"),
+            )
+            self.assertNotIn("checking", progress["message"])
+            release.set()
+            self.until(ws, "reply")
+            self.assertEqual(sum(e["type"] == "progress" for e in self.events), 1)
+
+    def test_fixture_grader_checks_more_than_default_history_window(self):
+        from ops.probe_voice_turns import verified_fixture_state
+
+        with self.store.db() as db:
+            for i in range(20):
+                db.execute(
+                    "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,?,?,?)",
+                    ("owner", f"fixture-{i}", "user", "A fixture question", i),
+                )
+                db.execute(
+                    "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,?,?,?)",
+                    ("owner", f"fixture-{i}", "assistant", "A ", i),
+                )
+        history, messages, tasks, usage = verified_fixture_state(self.store, 20, "owner")
+        self.assertEqual((len(history), messages, tasks, usage), (40, 40, 0, 0))
+
+    def test_fixture_grader_rejects_an_unplayed_tail(self):
+        from ops.probe_voice_turns import verified_fixture_state
+
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,?,?,?)",
+                ("owner", "fixture", "assistant", "A fixture response with unplayed tail", 0),
+            )
+        with self.assertRaisesRegex(AssertionError, "heard-prefix-mismatch"):
+            verified_fixture_state(self.store, 1, "owner")
+
+
+if __name__ == "__main__":
+    unittest.main()

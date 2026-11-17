@@ -7,7 +7,7 @@ import {URL} from 'node:url';
 
 const dir=new URL('../prototype/imperium/pilot/voice_lab/',import.meta.url);
 const main=await readFile(new URL('voice.js',dir),'utf8'),worklet=await readFile(new URL('capture.js',dir),'utf8');
-export function harness(){
+export function harness(hooks={}){
   const els=new Map(),events=[],nodes=[],tracks=[],contexts=[],timers=[],utterances=[],pageEvents={};let nonce=0,now=0,socket,Processor;
   const element=id=>{if(!els.has(id))els.set(id,{value:'',checked:id==='speak',disabled:false,textContent:'',children:[],append(x){this.children.push(x);if(!this.value&&x.value)this.value=x.value;},replaceChildren(){this.children=[];this.value='';},scrollIntoView(){}});return els.get(id);};
   const localVoice={name:'Local',voiceURI:'local',lang:'en-US',localService:true};
@@ -19,11 +19,11 @@ export function harness(){
     window:{addEventListener(name,fn){pageEvents[name]=fn;}},navigator:{mediaDevices:{getUserMedia:()=>request()}},performance:{now:()=>now},
     crypto:{getRandomValues(bytes){bytes.fill(++nonce);return bytes;}},setTimeout(fn){timers.push(fn);},Blob,URL,Option:class{constructor(text,value){this.textContent=text;this.value=value;}},
     SpeechSynthesisUtterance:class{},speechSynthesis:{speaking:false,getVoices:()=>[localVoice],addEventListener(){},speak(v){utterances.push(v);},cancel(){events.push({type:'cancel-playback',at:now});}},
-    WebSocket:class{static OPEN=1;constructor(){socket=this;this.readyState=1;this.bufferedAmount=0;}send(v){events.push(typeof v==='string'?{...JSON.parse(v),at:now}:{type:'binary',buffer:v,at:now});}close(){this.readyState=3;}},
+    WebSocket:class{static OPEN=1;constructor(){socket=this;this.readyState=1;this.bufferedAmount=0;}send(v){events.push(typeof v==='string'?{...JSON.parse(v),at:now}:{type:'binary',buffer:v,at:now});hooks.send?.(v);}close(){this.readyState=3;hooks.close?.();}},
     AudioContext:class{constructor(){this.audioWorklet={addModule:()=>moduleReady()};this.destination={};this.closes=0;contexts.push(this);}createMediaStreamSource(){return {connect(){}};}createGain(){return {gain:{},connect(){}};}async close(){this.closes++;}},
     AudioWorkletNode:class{constructor(){this.processor=new Processor();const self=this;this.port={postMessage(value){self.processor.port.onmessage({data:value});}};this.processor.port.deliver=value=>this.port.onmessage?.({data:value});nodes.push(this);}connect(){return this;}disconnect(){}},
   };
-  vm.createContext(ctx);vm.runInContext(main,ctx);
+  vm.createContext(ctx);vm.runInContext(hooks.mainSource||main,ctx);
   const receive=v=>socket.onmessage({data:JSON.stringify(v)});
   receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',expires_in:60});
   function feed(pcm){for(let i=0;i<pcm.length;i+=128){const block=pcm.subarray(i,i+128);now+=block.length/16;nodes.at(-1).processor.process([[block]]);}}

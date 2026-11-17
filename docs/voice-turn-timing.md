@@ -1,0 +1,148 @@
+# Whole-turn timing and patience — partial Batch B evidence
+
+This extends the [local timing](local-speech-activity.md) and
+[recognition/capture](recognition-interruption.md) work. It does not accept voice,
+an actual call, human comfort or a live tool workflow. All A/B/C remain open.
+
+## Implemented behavior
+
+The local lab advertises `vance-asr-endpoint-v1`. With experimental automatic
+finish selected, the browser suggests an endpoint after silence; the server checks
+the received ASR/capture state before suggesting finish. The browser keeps sending
+audio while waiting. It still performs the normal worklet tail flush and explicit
+`mic-finish`; a server suggestion cannot submit a transcript or execute an action.
+
+The policy can defer while recognition is still changing (250 ms) or an English
+phrase ends with a filler, conjunction, preposition or a small set of pause phrases.
+Adaptive phrase waiting adds800 ms, capped at3 seconds total. This is a fallible
+heuristic: a complete question such as “what is that for” gets an unnecessary
+delay. It neither rewrites the words nor establishes completion/intent/identity.
+
+Explicitly choosing the silence time overrides adaptive waiting and analysis
+extras. Manual Finish stays immediate. Matching capture/check IDs, source cursor,
+bounded/idempotent receipts and a browser speech revision reject stale decisions
+after new speech or text. Checks are capped at32; failure falls back to manual
+Finish. Invalid checks stop capture into authenticated text fallback. Recognized
+words enable a lower activity floor for quiet speech; late ASR revisions do not
+repeatedly restart the silence timer once speech is established. The separate
+local detector stays observational and cannot authorize finish/playback/actions.
+
+A genuine local reply still generating after two seconds can send one request/
+generation-bound status: “I'm still working on your reply.” It is a status display,
+not extra speech or a claimed tool receipt. Replacement/Stop fences it and late
+answers. No additional language-model call is made. An actual tool wait and a
+spoken progress update remain separate work.
+
+## Actual replay and evidence boundaries
+
+`ops/probe_voice_turns.py` prepares an authenticated loopback server, real Vosk,
+optional real shadow detector and temporary synthetic owner Store. It never reads
+the owner config or starts an account/provider worker. `ops/probe_voice_turns.mjs`
+connects the actual browser/worklet source in a Node VM to that WebSocket. This
+uses mocked DOM/microphone/playback, **not a browser automation workaround**. The
+prior CUA URL-confidence safety stop and missing native recheck remain intact.
+
+The frozen baseline is source from commit `c415047`, verified by hash. Both modes
+use identical hashed synthetic inputs. The original hesitation clip's internal
+zero run is replaced by exactly1.4 seconds for the longer-pause case. Seeded short
+impulses form keyboard noise after speech. The annotation is the last sample above
+the fixture's small signal threshold, excluding injected keyboard noise. It is
+not a human judgment of semantic or acoustic speech completion.
+
+There are18 audio replays plus a status/replacement session. Clean, quiet and
+1.4-second-pause inputs repeat twice per mode; ordinary hesitation/keyboard inputs
+run once per mode, plus explicit500/2000-ms current-policy cases. The server checks
+the complete message history, not just the default24-row recall window: every
+fixture audio session must retain exactly the simulated two-character `A ` prefix,
+with no unplayed tail. Task/language-model usage counts must both be0.
+
+The fixture reply is injected; the2.2-second delayed-reply case is a controlled
+local reply delay, **not an external tool wait**. Its real generating status arrives
+before a replacement, and the obsolete reply is dropped. No calendar/inbox effect,
+approved action, handset follow-up, actual Qwen answer or full carrier call is
+established by these tests. Existing execution/approval/correction gates remain.
+
+The first full export only included the last24 history rows. That verification
+gap was fixed, given explicit tests and rerun; earlier `turns-verified`/`turns-final`
+files remain preserved. The current probe also corrects a raw timing label from
+`first_packet_to_reply_ms` to `capture_start_to_reply_ms`: its clock starts before
+the simulated microphone starts. The older raw reports were not rewritten.
+
+The final `turns-frozen/client-report.json` separates annotated source-to-finish,
+actual finish-send-to-fixture-reply, synthesis request count and null first-
+intelligible-audio measurement. Simulated synthesis callbacks/played prefixes
+never prove hearing or acoustic latency. The private server report contains full
+state verification and worker cleanup; the ready file's ephemeral token stays
+private and is not copied into public records.
+
+The frozen full run has19 sessions/38 message rows and verifies all18 simulated
+prefixes against actual SQL state. Across eight current/default audio runs there
+are0 false cutoffs and0 manual fallbacks. Annotated source-to-finish observations:
+
+| Input |Baseline |Current default |Runs per mode |
+| --- | --- | --- | --- |
+| Clean |959 ms |1395 ms |2 |
+| Quiet |Manual fallback |1159 ms |2 |
+| Original hesitation |1057 ms |1325 ms |1 |
+|1.4-second internal pause |Cuts1239 ms before speech ends |1261 ms after end |2 |
+| Keyboard after speech |2611 ms |2695 ms |1 |
+
+The clean-turn436-ms cost is retained, not counted as a speed improvement. Removing
+a redundant ASR timer reset improved the quiet case from the earlier1459 ms to
+1159 ms; those earlier reports remain intact. The explicit500-ms pause case still
+cuts1739 ms before the final speech; explicit2000 ms preserves it but waits2061 ms
+after the annotated end. These do not establish good conversational timing.
+
+Actual finish-send→fixture-reply is median53.95/p9577.05 ms,n8. This includes local
+ASR flush/transport/fixture response; it is not language-model latency, synthesis
+or first intelligible audio. The fixture reply replaces inference, so the previous
+real Qwen5–32-second observations are not improved or superseded here.
+
+## Remaining failures and reproduction
+
+Quiet/default long-pause cases improve over the baseline, but clean turns have
+additional waiting, keyboard noise delays finish, and the explicit500-ms setting
+still cuts off the1.4-second pause. The complete-preposition heuristic also delays
+a complete question. These remain limitations. Default-policy silence already
+uses much of or exceeds the one-second first-audio budget before synthesis; the
+initial target is not achieved by this evidence. Automatic modes stay off and
+unaccepted. The existing700–900-ms interruption, speaker/echo ambiguities, actual
+microphone/carrier/Hume/comfort/voice-continuity gates remain open.
+
+Use the existing research environment/assets and a fresh private directory:
+
+```powershell
+.\.vance\activity-env\Scripts\python ops/probe_voice_turns.py --private-directory .vance/NEW-turns --synthetic-bundle .vance/voice-evaluation-verified --synthetic-clean .vance/voice-lab-synthetic.wav --asr-model .vance/assets/vosk-model-small-en-us-0.15 --activity-model .vance/assets/silero-vad-066409f/silero_vad.onnx --seconds 240
+```
+
+Run the Node driver concurrently. In this environment the existing Node REPL uses
+the private test-only `ws` package through CommonJS `createRequire`. For a normal
+Node development installation, `npm ci --prefix ops` uses the checked-in lock and
+`node --input-type=module -e "const m=await import('./ops/probe_voice_turns.mjs'); await m.run('C:/ABSOLUTE/PRIVATE/DIRECTORY')"`
+runs the driver. No Node/owner-runtime upgrade was installed for this experiment.
+The driver's stop file ends the bounded server and preserves reports on failure.
+
+`test_pilot_voice_endpoint.py` covers policy, cursor/idempotency bounds, actual
+transport, real generating-state progress and complete-history grading. Nine new
+source-VM groups cover the client/tail/stale-decision/quiet/explicit/manual/status
+paths. Frozen full-suite/build results and commit are in `../PROJECT_STATE.md`.
+
+Frozen498 collected:496 passed/two existing scheduler skips,113.320 s;18 new
+Python tests and50 source-VM groups (nine new). Ten-module mypy/lint/format/build
+pass; whole-package mypy retains57 normalized existing diagnostics in six files,
+33 modules checked. All38 packaged Python/HTML/JS files match source; actual
+isolated ZIP import verifies endpoint policy/explicit settings and three assets.
+Wheel SHA256: `8bd937caeacb866aeffd83c868e39e175830c07b752f6377bd815cb4605a71d2`.
+All19 fixture sessions closed; all18 activity workers cleaned up with zero stale
+inputs. The final comparison uses2,788 local activity-model windows, with no new
+language-model/connected-service calls or spending. Owner runtime/config stays
+unchanged, task Disabled, SMS allowance0/public origin empty; original uncertain
+SMS/recorded403 are preserved.
+
+Next: compare actual existing local-model and deterministic response latency with
+these same turn boundaries and permission gates. Keep the clean-turn latency cost,
+noise delay, fast-patience cutoffs and missing first-audio evidence visible; do not
+tune one clip into a broad voice acceptance claim. The $0 cap and live gates remain.
+
+Reference: [ws primary implementation](https://github.com/websockets/ws),
+[Node module API](https://nodejs.org/api/module.html).

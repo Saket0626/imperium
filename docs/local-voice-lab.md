@@ -1,5 +1,9 @@
 # Local browser voice lab — partial Batch B evidence
 
+The [whole-turn timing record](voice-turn-timing.md) adds bounded ASR end checks,
+quiet-speech handling and truthful local-reply progress. Automatic modes remain
+experimental/off; manual Finish/Stop and existing action permissions still apply.
+
 Optional [local speech timing](local-speech-activity.md) runs beside recognition
 with `--activity-model`; it is off by default and has no playback/tool authority.
 

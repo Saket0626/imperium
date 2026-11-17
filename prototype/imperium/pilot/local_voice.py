@@ -31,6 +31,7 @@ from .voice_analysis import CaptureAnalysis, FIXTURES
 from .voice_capture import CAPTURE_ID, PROTOCOL, CaptureError, CaptureStream
 from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSION
 from .voice_activity import SpeechActivity, SileroActivity, VERSION as ACTIVITY_VERSION
+from .voice_endpoint import EndpointPolicy, VERSION as ENDPOINT_VERSION
 
 
 SCHEMA = """
@@ -324,6 +325,7 @@ class BrowserVoiceLab:
         self.activity_factory = activity_factory
         self.activity = None
         self.activity_stats = None
+        self.endpoint_stats = None
 
     def request(self, connection, request):
         host = request.headers.get("Host")
@@ -374,6 +376,9 @@ class BrowserVoiceLab:
         echo_reply: tuple[int, str] | None = None
         activity = self.activity
         activity_failure_sent = None
+        endpoint = EndpointPolicy()
+        reply_work: tuple[int, str | None, float] | None = None
+        progress_generation = None
 
         def send(value):
             with send_lock:
@@ -398,6 +403,27 @@ class BrowserVoiceLab:
             if activity.status not in {"shadow", "closed"} and activity_failure_sent != media.capture:
                 activity_failure_sent = media.capture
                 send({"type": "speech-activity-unavailable", "capture": media.capture})
+
+        def poll_progress():
+            nonlocal progress_generation
+            if (
+                session is not None
+                and reply_work is not None
+                and session.busy
+                and reply_work[0] == session.generation
+                and self.clock() - reply_work[2] >= 2
+                and progress_generation != session.generation
+            ):
+                progress_generation = session.generation
+                send(
+                    {
+                        "type": "progress",
+                        "generation": session.generation,
+                        "request": reply_work[1],
+                        "stage": "reply",
+                        "message": "I'm still working on your reply.",
+                    }
+                )
 
         def feed_frames(frames):
             nonlocal watch, confirmed_capture, auto, fragments
@@ -436,6 +462,7 @@ class BrowserVoiceLab:
                     auto = auto and not decision["review_required"]
                     if final and text:
                         fragments.append(text)
+                    endpoint.observe(text, frame.start_sample + frame.samples)
                     send(
                         {
                             "type": "speech-confirmed",
@@ -464,11 +491,12 @@ class BrowserVoiceLab:
                     if len(fragments) > 64 or sum(map(len, fragments)) > 2000:
                         raise CaptureError("capture-transcript-bounds")
                 combined = " ".join(fragments + ([] if final else [text]))[:2000]
+                endpoint.observe(combined, frame.start_sample + frame.samples)
                 if text:
                     send({"type": "transcript", "capture": media.capture, "text": combined, "final": False})
 
         def abandon():
-            nonlocal media, listening, reviewed_capture, fragments, watch, confirmed_capture
+            nonlocal media, listening, reviewed_capture, fragments, watch, confirmed_capture, endpoint
             if media:
                 media.stop()
                 self.capture_stats = media.snapshot()
@@ -481,6 +509,8 @@ class BrowserVoiceLab:
                 self.activity_stats = activity.snapshot()
             watch = None
             confirmed_capture = None
+            self.endpoint_stats = endpoint.snapshot()
+            endpoint = EndpointPolicy()
             analysis.invalidate()
             if recognizer:
                 recognizer.reset()
@@ -520,7 +550,7 @@ class BrowserVoiceLab:
                 worker_busy = True
 
             def generate():
-                nonlocal pending_text, worker_busy, echo_reply
+                nonlocal pending_text, worker_busy, echo_reply, reply_work
                 try:
                     while session._valid():
                         with work_lock:
@@ -533,6 +563,7 @@ class BrowserVoiceLab:
                             # atomic with respect to a stop or replacement request.
                             generation, event_id, token = session.begin(current_text)
                             session.request_id = request_id
+                            reply_work = (generation, request_id, self.clock())
                             send(
                                 {
                                     "type": "turn",
@@ -617,6 +648,7 @@ class BrowserVoiceLab:
                     "asr": recognizer is not None,
                     "capture_protocol": PROTOCOL,
                     "interruption_protocol": INTERRUPTION_VERSION,
+                    "endpoint_protocol": ENDPOINT_VERSION,
                     "activity": {
                         "protocol": ACTIVITY_VERSION,
                         "mode": "shadow" if self.activity_factory else "off",
@@ -631,6 +663,7 @@ class BrowserVoiceLab:
                 }
             )
             while self.clock() < self.expires and session._valid():
+                poll_progress()
                 from .presence import current as company_current
 
                 if session.event_id and not company_current(
@@ -800,6 +833,38 @@ class BrowserVoiceLab:
                                     "external_work_cancelled": False,
                                 }
                             )
+                elif kind == "mic-end-check" and set(value) == {
+                    "type",
+                    "capture",
+                    "check",
+                    "cursor",
+                    "silence_ms",
+                    "patience_ms",
+                    "explicit",
+                    "extra_ms",
+                }:
+                    if media and listening and watch is None and value["capture"] == media.capture:
+                        try:
+                            decision = endpoint.check(
+                                value["check"],
+                                value["cursor"],
+                                value["silence_ms"],
+                                value["patience_ms"],
+                                value["explicit"],
+                                value["extra_ms"],
+                            )
+                        except ValueError:
+                            audio_error(CaptureError("capture-endpoint-invalid"))
+                            continue
+                        self.endpoint_stats = endpoint.snapshot()
+                        send(
+                            {
+                                "type": "end-decision",
+                                "capture": media.capture,
+                                "check": value["check"],
+                                **decision,
+                            }
+                        )
                 elif kind == "mic-finish" and set(value) == {"type", "capture"}:
                     if recognizer and listening and media and value["capture"] == media.capture:
                         if watch is not None:
@@ -813,6 +878,7 @@ class BrowserVoiceLab:
                             audio_error(error)
                             continue
                         self.capture_stats = media.snapshot()
+                        self.endpoint_stats = endpoint.snapshot()
                         listening = False
                         text = " ".join(fragments + [recognizer.flush()]).strip()
                         if len(text) > 2000 or "\x00" in text:

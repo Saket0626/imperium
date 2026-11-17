@@ -1,0 +1,7 @@
+{
+  "name": "vance-voice-fixtures",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": { "ws": "8.23.0" }
+}

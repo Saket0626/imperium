@@ -6,6 +6,7 @@ __pycache__/
 !.env.example
 .state/
 .vance/
+ops/node_modules/
 *.sqlite*
 *.db
 *.log
