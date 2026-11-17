@@ -2,6 +2,11 @@
 
 ## Active increment — opt-in company and offline analogs
 
+Implementation committed/pushed at `47190362fe1605ec488145323044cda66d7ab4e9`
+on `main`; `git ls-remote` matched. Only source, docs and public synthetic fixtures
+were staged. The working tree was clean after push. Private reports/configuration,
+provider journals/credentials and vault remain outside Git.
+
 Company now runs through the current SMS, phone voice and browser voice core,
 with its own account/context history and explicit, sourced/freshness-stamped facts.
 Normal assistant memory/history is excluded in company, and company turns/receipts

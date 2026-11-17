@@ -5,6 +5,10 @@ uses the current SMS/phone/browser assistant, wording profiles, local Qwen adapt
 Store and reviewed action executor. The older desktop Companion is preserved.
 No new provider, credential, live send, microphone recording or spending occurred.
 
+Implementation checkpoint: `47190362fe1605ec488145323044cda66d7ab4e9`,
+committed/pushed to `main` and matched against the remote ref. This records an
+increment, with the acceptance limits below still open.
+
 ## Try it locally
 
 Use the existing [voice lab](local-voice-lab.md) with its isolated fixture account:
