@@ -1,5 +1,35 @@
 # VANCE project state
 
+## Current pause checkpoint — expanded direction preserved
+
+The owner requests saving the expanded goal and pausing until they resume.
+`docs/VANCE_UPDATED_GOAL.md` remains authoritative, including all 33 requirements,
+the exact style fixtures, $0 budget and acceptance Batches A–C. The attachment
+referenced by the thread goal points to that document. This checkpoint supersedes
+older descriptions of the worktree and does not accept any implementation batch.
+
+Preserved uncommitted work now includes nonce verification, wording profiles,
+independent voice preferences, natural receipt rendering, engine/voice integration,
+and a local-model benchmark with fixtures. Do not discard it or assume it is ready
+to ship. The completed default regression command
+`.venv\Scripts\python -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q`
+reported 251 tests, 249 passed and two skipped. The isolated local Qwen benchmark
+recorded 24 requests, with only 16 passing its critical checks (exit 1); human
+review remains required. Its private results are in
+`.vance/benchmarks/batch-a-qwen-v1.json`. Inspect the eight failures before accepting
+the model-dependent path; passing synthetic tests does not establish handset use.
+
+The isolated benchmark runtime stopped cooperatively with all child exits 0.
+The remaining verified temporary SMS tunnel was stopped during this pause save.
+No listeners were found on ports 8089, 8790 or 8795; private configuration has no
+public origin and outbound SMS allowance is zero. No live SMS acceptance or saved
+provider callback is established. Preserve the original uncertain SMS journal.
+
+On resume: inspect remote main, worktree, runtime and benchmark failures; finish
+Batch A verification without repeating uncertain writes. Reuse the existing Google
+grant and limited Bandwidth credentials/approvals. Continue independent work when
+live dependencies are gated, then proceed to Batches B and C under their own gates.
+
 ## Updated goal saved — owner requests pause until resume
 
 The authoritative expanded direction is [VANCE updated goal](docs/VANCE_UPDATED_GOAL.md).

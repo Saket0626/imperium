@@ -250,6 +250,11 @@ vision; complete each milestone only with its own acceptance evidence.
 
 ## Resume checkpoint (not completion evidence)
 
+- Current pause state and newer preserved implementation/test results are recorded
+  at the top of `../PROJECT_STATE.md`. Those records supersede the older worktree
+  details below. The 24-request local benchmark has eight critical-check failures
+  requiring review; no Batch A handset acceptance is claimed. The goal remains
+  paused until the owner resumes it.
 - Latest pushed research/implementation checkpoint before this direction:
   `d36b56360943b8ae00083d46b504fbdcbe9b337f` on confirmed `Saket0626/imperium/main`.
 - A later interrupted attempt registered the real Bandwidth account disabled/
