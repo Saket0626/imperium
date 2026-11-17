@@ -2,7 +2,10 @@
 
 ## Active increment — sequenced capture and streaming fault evidence
 
-Implementation commit: pending checkpoint below. Full goal remains active; all
+Implementation `1d7de3e77208887871e69877096203aa9930f9ac` is pushed to main and
+verified against `git ls-remote`. Private `.vance/voice-capture-evidence-index.json`
+binds the final source/test/artifact hashes, including unresolved failures and
+the unchanged original SMS journal. Full goal remains active; all
 A/B/C milestones stay open. This increment continues actual streaming work from
 the prior offline listening checkpoint and preserves its original evidence.
 
@@ -47,7 +50,7 @@ Commands, ASR timing table, evidence types and exact next gate are recorded in
 `voice-capture-mypy-frozen`, `voice-capture-js-frozen`, `voice-capture-streaming-final`,
 `voice-capture-detection-final`, `voice-capture-wheel-package` and
 `voice-capture-wheel-smoke-frozen`, under ignored `.vance`. The evidence index
-will bind these artifacts to the remote implementation commit.
+binds these artifacts to the remote implementation commit.
 
 Owner clarified Mac access is available later, not now. Production native
 messaging remains proposed, not capacity-proven. Current official Apple FAQ
