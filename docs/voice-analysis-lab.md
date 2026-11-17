@@ -1,0 +1,112 @@
+# Expression sidecar in the local voice lab
+
+November 17, 2026. Partial Batch B implementation and local synthetic evidence.
+All A/B/C acceptance gates remain open. No live Hume access or human listening
+benefit is established by this increment.
+
+The actual browser WebSocket capture path now feeds `CaptureAnalysis`, which
+uses the existing `HumeExpression` parser and `ExpressionSidecar`. The lab can
+construct only a non-network fixture transport and fixture permit. It cannot
+construct a live Hume socket, read a key, grant live consent or activate billing.
+The normal lab still works with analysis off, including when an analysis
+preference is enabled but no fixture was selected by the local launcher.
+
+## Reproduce
+
+Reuse the existing environment and ASR asset; no new download is needed here:
+
+```powershell
+./ops/vance-voice-lab.ps1 -FixtureAccount -AnalysisFixture hesitation -Minutes 15
+# Open the reported private session URL; type: voice analysis on
+# Explicitly start the microphone, or use synthetic local test inputs.
+# voice analysis off stops analysis. End private session stops capture/playback.
+```
+
+Other scripted cases: `confusion`, `lag`, `loss`, `throttle`. The page explicitly
+labels these as synthetic cues, not measurements of the person. No preference
+alone opens a network connection. Starting another capture creates a new binding;
+if prior cleanup has not finished, that capture proceeds without fresh analysis.
+There is no automatic reconnect, replay or renewal inside a failed capture.
+
+## Timing, identity and authority
+
+- Each capture has an opaque ID, session, generation and `unverified-input` source
+  label. This label does not identify a person. Shared-microphone diarization and
+  second-speaker detection remain unimplemented and require evaluation.
+- The worklet sends exact 100-ms mono s16le/16-kHz frames. The server anchors the
+  first packet at receipt minus its duration, then follows exact sample offsets.
+  This is a receipt-time estimate, not an acoustic/cross-device clock measurement.
+  Malformed packets close capture. Gaps, old media, overflow and expiry retire
+  analysis rather than join unrelated audio or replay it.
+- The analysis worker paces queued packets at their audio duration. The voice
+  producer never sleeps for analysis. Queues remain bounded; stale results and
+  unfinished analysis cannot hold up a reply. Fixed failure categories are safe
+  status metadata; arbitrary provider errors, PCM and scores are not logged.
+- An ASR segment boundary no longer ends a conversation turn. Browser silence
+  patience or explicit Finish owns completion and joins recognizer fragments.
+  This matters for in-sentence pauses; physical-mic calibration remains open.
+- A fresh current cue may add at most 200 ms of silence or apply a temporary 0.9
+  playback-rate factor to the same installed voice. Explicit patience controls win.
+  Explicit saved speed wins, including 1.0. New `voice.speed_explicit` distinguishes
+  chosen speed from a filled default; old stored speeds are conservatively explicit.
+  `voice speed adaptive` resets speed to normal and permits these opt-in temporary
+  adjustments. Wording profile/reset remain separate from voice and analysis.
+- Simplification and check-in hypotheses from the component are not applied by
+  this lab: it cannot rewrite verified text, append a question, alter a payload,
+  approve work or grant the model authority. No additional inference call is used.
+- Interruption, typed replacement, transcript edit, context change, disconnect and
+  expiry invalidate capture analysis. Exact manually reviewed transcript text may
+  retain its capture binding; edited text drops it. A late or >1.5-second-old cue
+  cannot affect a later reply. Playback still commits only acknowledged prefixes.
+  Stopping speech/capture never proves external work was cancelled.
+
+## Evidence and limitations
+
+Fifteen new tests drive actual loopback voice WebSockets, the real Store/shared
+proposal path and the real expression parser with scripted local transport.
+They cover opt-in/default-off, ordinary command opt-in, explicit speed/reset,
+bounded delivery, ASR segment patience, manual transcript edits, interruption,
+provider loss/throttle/lag, opt-out, stale cues during slow reasoning, malformed
+audio, worker pacing, unchanged proposal payload and ungranted approval. Disconnect
+fences the shared session before waiting for sidecar cleanup, so a late model plan
+cannot persist a proposal while the provider is being closed.
+Fifteen JavaScript VM groups exercise the actual browser source, local voice
+selection, bounded rate, capture callbacks, explicit patience, stale cues,
+playback cancellation and sample alignment. They are not native listening tests.
+
+The existing 46-frame synthetic speech clip was also replayed through real Vosk
+and the actual WebSocket path with analysis off, scripted hesitation and scripted
+loss. All three produced the same transcript. The paced hesitation run offered
+46 frames, sent 41, produced 41 measurements and applied extra silence on 45
+capture updates; reused fresh cues can span updates. Five tail frames were not
+sent when the typed marker retired capture (four queued, one worker-held). Nothing
+was replayed. The loss run retained a fixed send-unavailable category and the
+conversation continued. All three closed their workers and created zero tasks,
+model usage rows, provider calls or actual spending.
+
+Typed deterministic greeting protocol timings **after** capture, five samples
+per condition: off median29.2/p9544.0 ms; hesitation39.2/47.2 ms; loss40.6/48.8 ms.
+These are separate small runs, not a controlled performance/benefit comparison,
+speech-to-first-audio measurements, human comfort ratings or phone evidence.
+Private raw evidence is `.vance/voice-analysis-asr-paced-evidence.json`. The earlier
+unpaced report and failed regression are preserved: the former processed only one
+frame before retirement, and the latter missed one expected adaptive reply.
+The pacing fix addresses that observed integration failure rather than masking it.
+
+Reproduction checks:
+
+```powershell
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p test_pilot_voice_analysis.py -v
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p test_pilot_expression.py -v
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python -m mypy prototype/imperium/pilot/audio.py prototype/imperium/pilot/expression.py prototype/imperium/pilot/profiles.py prototype/imperium/pilot/voice_analysis.py prototype/imperium/pilot/local_voice.py
+```
+
+Full frozen regression/build results and commit are in `../PROJECT_STATE.md`.
+Next: prepare same-voice evaluator-blinded local clips and listening tasks covering
+quiet speech, accents, code-switching, noise, hesitation and interruptions. Keep
+fixture-versus-live and machine-versus-human evidence distinct. Real Hume remains
+gated by separate verified product entitlement, current retention/deletion,
+session consent and $0 eligibility. Owner microphone, carrier conversation,
+approved action/follow-up text and subjective comfort remain unverified. The
+recorded SMS403 and native iPhone channel dependencies are unchanged.

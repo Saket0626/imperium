@@ -32,8 +32,9 @@ def probe(url_file, audio, runs):
             raise ValueError("synthetic-clip-too-long")
         frames = []
         while data := source.readframes(1600):
-            frames.append(data + bytes(max(0, 320 - len(data))))
+            frames.append(data + bytes(max(0, 3200 - len(data))))
     events = []
+    cadence_events = []
 
     def send(ws, value):
         ws.send(json.dumps(value))
@@ -70,6 +71,8 @@ def probe(url_file, audio, runs):
                     first_partial = (time.perf_counter() - started) * 1000
             elif value.get("type") == "reply":
                 greeting = value
+            elif value.get("type") == "cadence":
+                cadence_events.append(value)
             elif value.get("type") == "error":
                 raise ValueError("lab-probe-failed")
         send(ws, {"type": "interrupt", "generation": greeting["generation"], "heard": 0})
@@ -94,6 +97,9 @@ def probe(url_file, audio, runs):
         "transcript": events[-1]["text"] if events else "",
         "pcm_frames": len(frames),
         "transcript_events": len(events),
+        "analysis_mode": ready.get("analysis", {}).get("mode", "off"),
+        "cadence_updates": len(cadence_events),
+        "extra_silence_updates": sum(e.get("extra_silence_ms") == 200 for e in cadence_events),
         "greeting_protocol_roundtrip": summary(latencies),
         "speech_playback": "not performed by this probe",
         "external_execution": False,

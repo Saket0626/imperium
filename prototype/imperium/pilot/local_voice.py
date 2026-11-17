@@ -27,6 +27,7 @@ from .reasoning import Cancellation, ChatReasoner
 from .store import Store
 from .voice_conversation import respond
 from .company_controls import view as company_view
+from .voice_analysis import CaptureAnalysis, FIXTURES
 
 
 SCHEMA = """
@@ -287,7 +288,17 @@ class OfflineRecognizer:
 class BrowserVoiceLab:
     """One authenticated browser connection and one reasoning worker at a time."""
 
-    def __init__(self, pilot, account_id, *, port=8796, lifetime=900, model=None, clock=time.monotonic):
+    def __init__(
+        self,
+        pilot,
+        account_id,
+        *,
+        port=8796,
+        lifetime=900,
+        model=None,
+        clock=time.monotonic,
+        analysis_fixture=None,
+    ):
         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
         self.model, self.clock = model, clock
         self.origin = f"http://127.0.0.1:{port}"
@@ -299,6 +310,10 @@ class BrowserVoiceLab:
         self.connection = None
         self.idle = threading.Event()
         self.idle.set()
+        if analysis_fixture is not None and analysis_fixture not in FIXTURES:
+            raise ValueError("invalid-analysis-fixture")
+        self.analysis_fixture = analysis_fixture
+        self.analysis = None
 
     def request(self, connection, request):
         host = request.headers.get("Host")
@@ -337,19 +352,23 @@ class BrowserVoiceLab:
         worker_busy = False
         handler_done = False
         recognizer = None
+        analysis = None
+        reviewed_capture = None
 
         def send(value):
             with send_lock:
                 connection.send(json.dumps(value, ensure_ascii=False))
 
-        def turn(text):
+        def turn(text, capture=None):
             nonlocal pending_text, worker_busy
             if not session:
                 return
             if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
                 raise ValueError("local-voice-text-bounds")
             with work_lock:
-                pending_text = text  # One replacement, never an unbounded turn queue.
+                if analysis and capture is None:
+                    analysis.invalidate()
+                pending_text = (text, capture)  # One replacement, never an unbounded turn queue.
                 if worker_busy:
                     session.interrupt()
                     send(
@@ -363,10 +382,11 @@ class BrowserVoiceLab:
                 try:
                     while session._valid():
                         with work_lock:
-                            current_text, pending_text = pending_text, None
-                            if current_text is None:
+                            pending, pending_text = pending_text, None
+                            if pending is None:
                                 worker_busy = False
                                 return
+                            current_text, capture = pending
                             # Starting the journal and publishing its generation are
                             # atomic with respect to a stop or replacement request.
                             generation, event_id, token = session.begin(current_text)
@@ -374,7 +394,12 @@ class BrowserVoiceLab:
                         try:
                             reply = session.generate(current_text, generation, event_id, token)
                             if session.current(generation):
+                                if analysis and capture is not None:
+                                    reply["delivery"] = analysis.delivery(capture)
+                                    reply["analysis"] = analysis.snapshot()
                                 send(reply)
+                                if analysis and capture == analysis.binding:
+                                    analysis.invalidate()
                         except ProviderError as error:
                             if session.current(generation):
                                 send(
@@ -423,13 +448,20 @@ class BrowserVoiceLab:
             self.idle.clear()
             self.session = session
             self.connection = connection
+            analysis = CaptureAnalysis(
+                session,
+                lambda: self.pilot.store.account(self.account_id)["preferences"],
+                fixture=self.analysis_fixture,
+                clock=self.clock,
+            )
+            self.analysis = analysis
             if self.model is not None:
                 recognizer = OfflineRecognizer(self.model)
             send(
                 {
                     "type": "ready",
                     "asr": recognizer is not None,
-                    "analysis": "off",
+                    "analysis": analysis.snapshot(),
                     "company": company_view(self.pilot.store, self.account_id),
                     "external_execution": False,
                     "voice": validate_communication(
@@ -448,9 +480,11 @@ class BrowserVoiceLab:
                 ):
                     # An authenticated text/control context change also fences this browser.
                     session.interrupt()
+                    analysis.invalidate()
                     with work_lock:
                         pending_text = None
                     listening, fragments = False, []
+                    reviewed_capture = None
                     if recognizer:
                         recognizer.reset()
                     send(
@@ -471,9 +505,20 @@ class BrowserVoiceLab:
                         # A final ASR result can overtake the browser's next
                         # capture packet. Late packets cannot enter a new turn.
                         continue
+                    if len(message) != 3200:
+                        raise ValueError("local-voice-audio-frame")
                     media_samples += len(message) // 2
                     if media_samples > 16000 * 180 or media_samples / 16000 > self.clock() - media_start + 1:
                         raise ValueError("local-voice-audio-budget")
+                    analysis.offer(message)
+                    if self.analysis_fixture and analysis.binding is not None:
+                        send(
+                            {
+                                "type": "cadence",
+                                "capture": analysis.binding.turn,
+                                **analysis.delivery(analysis.binding),
+                            }
+                        )
                     final, text = recognizer.feed(message)
                     if final and text:
                         fragments.append(text)
@@ -482,22 +527,30 @@ class BrowserVoiceLab:
                     combined = " ".join(fragments + ([] if final else [text]))[:2000]
                     if text:
                         send({"type": "transcript", "text": combined, "final": final})
-                    if final and auto and text:
-                        listening = False
-                        send({"type": "mic-stop"})
-                        turn(combined)
+                    # ASR segment boundaries are not conversational end-of-turn.
+                    # The browser patience/manual finish command owns that decision.
                     continue
                 value = json.loads(message)
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
                 if kind == "text" and set(value) == {"type", "text"}:
-                    turn(value["text"])
+                    capture = (
+                        reviewed_capture[1]
+                        if reviewed_capture and value["text"] == reviewed_capture[0]
+                        else None
+                    )
+                    reviewed_capture = None
+                    listening = False
+                    turn(value["text"], capture)
                 elif kind == "interrupt" and set(value) == {"type", "generation", "heard"}:
                     if value["generation"] == session.generation:
                         session.acknowledge(value["generation"], value["heard"])
                         with work_lock:
                             pending_text = None
+                        analysis.invalidate()
+                        reviewed_capture = None
+                        listening = False
                         send(
                             {
                                 "type": "interrupted",
@@ -519,14 +572,20 @@ class BrowserVoiceLab:
                         raise ValueError("local-voice-asr-unavailable")
                     recognizer.reset()
                     fragments = []
+                    reviewed_capture = None
+                    binding = analysis.start()
+                    if self.analysis_fixture:
+                        send({"type": "capture", "capture": binding.turn, "analysis": analysis.snapshot()})
                     listening, auto, media_start, media_samples = True, value["auto"], self.clock(), 0
                 elif kind == "mic-finish" and set(value) == {"type"}:
                     if recognizer and listening:
                         listening = False
                         text = " ".join(fragments + [recognizer.flush()]).strip()[:2000]
+                        reviewed_capture = (text, analysis.binding) if text else None
                         send({"type": "transcript", "text": text, "final": True})
                         if text and auto:
-                            turn(text)
+                            send({"type": "mic-stop"})
+                            turn(text, analysis.binding)
                 else:
                     raise ValueError("local-voice-command")
         except Exception:
@@ -538,6 +597,8 @@ class BrowserVoiceLab:
         finally:
             if session:
                 session.close()
+            if analysis:
+                analysis.close()
             if acquired:
                 self.slot.release()
             if self.connection is connection:
@@ -556,6 +617,11 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=8796)
     parser.add_argument("--minutes", type=int, default=15)
     parser.add_argument("--asr-model", type=Path)
+    parser.add_argument(
+        "--analysis-fixture",
+        choices=FIXTURES,
+        help="Synthetic local cues only; also requires voice analysis on",
+    )
     parser.add_argument("--stop-file", type=Path)
     parser.add_argument(
         "--url-file", type=Path, required=True, help="New private file; contains an ephemeral session token"
@@ -596,7 +662,14 @@ def main(argv=None):
 
         SetLogLevel(-1)
         model = Model(str(args.asr_model.resolve()))
-    lab = BrowserVoiceLab(pilot, args.account, port=args.port, lifetime=args.minutes * 60, model=model)
+    lab = BrowserVoiceLab(
+        pilot,
+        args.account,
+        port=args.port,
+        lifetime=args.minutes * 60,
+        model=model,
+        analysis_fixture=args.analysis_fixture,
+    )
     account = store.account(args.account)
     if not account["enabled"] or not account["provisioned"]:
         parser.error("The existing account must have a verified owner route and be enabled")

@@ -3,7 +3,8 @@ param(
     [string]$Config = 'pilot.local.json',
     [string]$Account = 'aarav',
     [ValidateRange(1,30)][int]$Minutes = 15,
-    [switch]$FixtureAccount
+    [switch]$FixtureAccount,
+    [ValidateSet('hesitation','confusion','lag','loss','throttle')][string]$AnalysisFixture
 )
 $ErrorActionPreference = 'Stop'
 $vanceRepo = Split-Path $PSScriptRoot
@@ -57,7 +58,9 @@ try {
         Start-Sleep -Milliseconds 250
     }
     if (-not $vanceReady) { throw 'Managed local model did not become ready' }
-    $vanceLab=New-VanceLabChild @('-m','imperium.pilot.local_voice','--config',$vanceLabConfig,'--account',$Account,'--minutes',"$Minutes",'--asr-model',(Join-Path $vanceRepo '.vance\assets\vosk-model-small-en-us-0.15'),'--url-file',$vanceUrlFile,'--stop-file',(Join-Path $vanceDirectory 'stop.request'))
+    $vanceLabArgs=@('-m','imperium.pilot.local_voice','--config',$vanceLabConfig,'--account',$Account,'--minutes',"$Minutes",'--asr-model',(Join-Path $vanceRepo '.vance\assets\vosk-model-small-en-us-0.15'),'--url-file',$vanceUrlFile,'--stop-file',(Join-Path $vanceDirectory 'stop.request'))
+    if ($AnalysisFixture) { $vanceLabArgs+=@('--analysis-fixture',$AnalysisFixture) }
+    $vanceLab=New-VanceLabChild $vanceLabArgs
     Write-Output ('Private session URL file: '+$vanceUrlFile)
     Write-Output ('Evidence mode: '+$(if ($FixtureAccount) { 'synthetic account, real local Qwen and ASR' } else { 'existing owner state, proposal-only' }))
     while (-not $vanceLab.WaitForExit(1000)) {

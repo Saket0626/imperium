@@ -6,6 +6,7 @@ let generation=0, heard=0, reply='', playEpoch=0, pending=false, connected=false
 let stream=null, audio=null, node=null, transcribing=false, voicedMs=0, silenceMs=0, hadSpeech=false;
 let preroll=[], turnStart=0, endSpeech=0, lastVoice=0, samples=[], sample=null, voices=[];
 let preferredVoice=null;
+let captureId=null, extraSilence=0, explicitPatience=false;
 function send(value){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(value));}
 function entry(who,text){const p=document.createElement('div');p.className=`entry ${who==='You'?'owner':''}`;p.textContent=`${who}: ${text}`;el('thread').append(p);p.scrollIntoView({block:'nearest'});}
 function metrics(){el('metrics').textContent=JSON.stringify(samples,null,2);}
@@ -31,6 +32,7 @@ function codepoints(text){return Array.from(text).length;}
 function acknowledge(complete=false){send({type:'played',generation,heard,complete});}
 function stopSpeaking(notify=true){
   const began=performance.now(),active=pending||speechSynthesis.speaking; ++playEpoch;
+  transcribing=false;captureId=null;extraSilence=0;el('finish').disabled=true;
   if(sample)sample.cancel_requested_at=began;
   speechSynthesis.cancel(); // Clear all queued utterances before any network wait.
   if(notify&&connected)send({type:'interrupt',generation,heard});
@@ -38,7 +40,7 @@ function stopSpeaking(notify=true){
   if(sample){sample.stop_command_to_cancel_return_ms=performance.now()-began;if(active)sample.interrupted=true;metrics();}
   status('Paused. Pending work has not been cancelled.');
 }
-function speak(text,voiceSettings){
+function speak(text,voiceSettings,delivery={}){
   const epoch=++playEpoch,turnSample=sample; let offset=0;
   // Entire structured plan has been validated. Synthesis proceeds in bounded chunks.
   const chunks=text.match(/[^.!?]+[.!?]+\s*|[^.!?]+$/gu)||[text];
@@ -50,7 +52,8 @@ function speak(text,voiceSettings){
     if(epoch!==playEpoch||!connected)return;
     const chunk=bounded.shift();if(chunk===undefined){heard=codepoints(text);acknowledge(true);status('Ready.');return;}
     const start=offset;offset+=codepoints(chunk);
-    const utterance=new SpeechSynthesisUtterance(chunk);utterance.voice=voice;utterance.lang=voice.lang;utterance.rate=voiceSettings.speed||1;
+    const utterance=new SpeechSynthesisUtterance(chunk);utterance.voice=voice;utterance.lang=voice.lang;
+    utterance.rate=(voiceSettings.speed||1)*(delivery.speed_factor===.9?.9:1);
     utterance.onstart=()=>{if(epoch!==playEpoch)return;if(turnSample&&turnSample.synthesis_start_ms===null){turnSample.synthesis_start_ms=performance.now()-endSpeech;metrics();}status('Speaking…');};
     utterance.onboundary=e=>{
       if(epoch!==playEpoch||e.name!=='word')return;
@@ -65,14 +68,16 @@ function speak(text,voiceSettings){
   }next();
 }
 function startCapture(){
+  captureId=null;extraSilence=0;
   transcribing=true;voicedMs=0;silenceMs=0;hadSpeech=false;turnStart=performance.now();
   send({type:'mic-start',auto:el('auto').checked});el('finish').disabled=false;status('Listening locally…');
 }
 function releaseCapture(){
-  if(!transcribing)return;transcribing=false;endSpeech=lastVoice||performance.now();send({type:'mic-finish'});el('finish').disabled=true;
+  if(!transcribing)return;transcribing=false;captureId=null;extraSilence=0;endSpeech=lastVoice||performance.now();send({type:'mic-finish'});el('finish').disabled=true;
   if(!el('barge').checked)shutdownMic();status('Transcribing locally…');
 }
 async function shutdownMic(){
+  captureId=null;extraSilence=0;
   transcribing=false;node?.disconnect();node=null;stream?.getTracks().forEach(t=>t.stop());stream=null;
   const old=audio;audio=null;if(old)await old.close();preroll=[];el('mic').textContent='Start microphone';el('finish').disabled=true;
 }
@@ -93,7 +98,7 @@ async function microphone(){
           if(speechSynthesis.speaking||pending)stopSpeaking();
           if(!transcribing&&el('barge').checked){startCapture();for(const pcm of preroll)ws.send(pcm);preroll=[];}
         }
-        if(transcribing&&hadSpeech&&el('auto').checked&&silenceMs>Math.max(500,Math.min(2500,Number(el('patience').value)||1100)))releaseCapture();
+        if(transcribing&&hadSpeech&&el('auto').checked&&silenceMs>Math.max(500,Math.min(2500,Number(el('patience').value)||1100))+(explicitPatience?0:extraSilence))releaseCapture();
         return;
       }
       if(data.pcm){
@@ -107,11 +112,13 @@ async function microphone(){
 ws.onopen=()=>{send({token});token='';};
 ws.onmessage=({data})=>{
   const value=JSON.parse(data);
-  if(value.type==='ready'){connected=true;voicePreference(value.voice);companyPreference(value.company);el('send').disabled=false;el('stop').disabled=false;el('mic').disabled=!value.asr;status(value.asr?'Ready. Microphone is off.':'Ready for text. Offline recognition model not loaded.');setTimeout(()=>ws.close(),value.expires_in*1000);return;}
+  if(value.type==='ready'){connected=true;voicePreference(value.voice);companyPreference(value.company);el('analysis-state').textContent=value.analysis?.mode?.startsWith('fixture:')?`Synthetic local analysis: ${value.analysis.mode.slice(8)}. Type voice analysis on to opt in; voice analysis off stops it. These cues are scripted, not measurements of you.`:'Vocal analysis is off. No audio is uploaded.';el('send').disabled=false;el('stop').disabled=false;el('mic').disabled=!value.asr;status(value.asr?'Ready. Microphone is off.':'Ready for text. Offline recognition model not loaded.');setTimeout(()=>ws.close(),value.expires_in*1000);return;}
+  if(value.type==='capture'){captureId=value.capture;extraSilence=0;return;}
+  if(value.type==='cadence'){if(transcribing&&captureId===value.capture)extraSilence=value.extra_silence_ms===200?200:0;return;}
   if(value.type==='voice-selected'){voicePreference(value.voice);status('Local voice preference saved.');return;}
   if(value.type==='interrupted'){generation=value.generation;heard=0;reply='';return;}
   if(value.type==='context-changed'){stopSpeaking(false);shutdownMic();el('speak').checked=false;companyPreference(value.company);generation=value.generation;heard=0;reply='';el('thread').replaceChildren();status('Conversation context changed. Playback and microphone stopped.');return;}
-  if(value.type==='mic-stop'){transcribing=false;endSpeech=lastVoice||performance.now();el('finish').disabled=true;if(!el('barge').checked)shutdownMic();return;}
+  if(value.type==='mic-stop'){transcribing=false;captureId=null;extraSilence=0;endSpeech=lastVoice||performance.now();el('finish').disabled=true;if(!el('barge').checked)shutdownMic();return;}
   if(value.type==='transcript'){el('partial').textContent=value.text;if(value.final&&!el('auto').checked){el('text').value=value.text;status('Review the transcript, then send it.');}return;}
   if(value.type==='turn'){
     if(/^company erase[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);shutdownMic();el('speak').checked=false;}
@@ -122,7 +129,7 @@ ws.onmessage=({data})=>{
   }
   if(value.type==='reply'){
     if(value.generation!==generation||!pending)return;
-    pending=false;reply=value.text;companyPreference(value.company);sample.received_reply_ms=performance.now()-endSpeech;Object.assign(sample,value.timing);metrics();speak(reply,value.voice);return;
+    pending=false;reply=value.text;companyPreference(value.company);sample.received_reply_ms=performance.now()-endSpeech;Object.assign(sample,value.timing);metrics();speak(reply,value.voice,value.delivery);return;
   }
   if(value.type==='error'){if(value.generation!==undefined&&value.generation!==generation)return;pending=false;status(value.message);}
   if(value.type==='waiting'){status(value.message);}
@@ -133,6 +140,7 @@ el('apply-recall').onclick=()=>submitText(`Company recall ${el('recall').value}`
 el('checkin-preview').onclick=()=>submitText('Company check-ins preview');
 el('checkin-off').onclick=()=>submitText('Company check-ins off');
 el('stop').onclick=()=>stopSpeaking();el('mic').onclick=microphone;el('finish').onclick=releaseCapture;
+el('patience').oninput=()=>{explicitPatience=true;extraSilence=0;};
 el('priority').onclick=()=>{stopSpeaking();el('speak').checked=false;shutdownMic();if(connected)send({type:'text',text:'Priority mute'});status('Muted for human communication. Microphone stopped. Pending work is separate.');};
 el('voice').onchange=()=>{const voice=voices.find(v=>v.voiceURI===el('voice').value);if(voice&&connected)send({type:'voice-select',voice_id:voice.voiceURI,language:voice.lang});};
 el('leave').onclick=()=>{stopSpeaking();shutdownMic();ws.close();el('thread').replaceChildren();el('text').value='';el('partial').textContent='';};

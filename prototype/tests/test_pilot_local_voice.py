@@ -284,6 +284,9 @@ class LocalVoiceTests(unittest.TestCase):
             def feed(self, pcm):
                 return True, "hello"
 
+            def flush(self):
+                return ""
+
         lab.model = object()
         with (
             patch("imperium.pilot.local_voice.OfflineRecognizer", Recognizer),
@@ -341,13 +344,14 @@ class LocalVoiceTests(unittest.TestCase):
                     self.assertEqual(json.loads(ws.recv(timeout=2))["external_work_cancelled"], False)
                     ws.send(json.dumps({"type": "mic-start", "auto": True}))
                     ws.send(bytes(3200))
+                    ws.send(json.dumps({"type": "mic-finish"}))
                     ws.send(bytes(3200))  # Late capture packet after ASR finalization.
                     events = []
                     while not events or events[-1]["type"] != "reply":
                         events.append(json.loads(ws.recv(timeout=2)))
                     self.assertEqual(
                         [e["type"] for e in events if e["type"] != "waiting"],
-                        ["transcript", "mic-stop", "turn", "reply"],
+                        ["transcript", "transcript", "mic-stop", "turn", "reply"],
                     )
                     reply = events[-1]
                     ws.send(

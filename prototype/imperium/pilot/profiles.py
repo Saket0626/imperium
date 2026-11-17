@@ -33,6 +33,7 @@ DEFAULT_COMMUNICATION: dict[str, Any] = {
         "accent": None,
         "language": None,
         "speed": 1.0,
+        "speed_explicit": False,
         "expressiveness": 0.5,
         "pronunciations": {},
     },
@@ -91,6 +92,11 @@ def validate_communication(value) -> dict[str, Any]:
     if type(voice) is not dict or set(voice) - set(result["voice"]):
         raise ValueError("invalid-voice-setting")
     result["voice"].update(deepcopy(voice))
+    # Older stored speeds may have been explicitly chosen; preserve them.
+    if "speed" in voice and "speed_explicit" not in voice:
+        result["voice"]["speed_explicit"] = True
+    if type(result["voice"]["speed_explicit"]) is not bool:
+        raise ValueError("invalid-voice-setting")
     for name in ("voice_id", "accent", "language"):
         _text(result["voice"][name], 96, nullable=True)
     _number(result["voice"]["speed"], 0.5, 2.0)
@@ -127,6 +133,8 @@ def update_preferences(preferences, patch):
         for key, value in update.items():
             if key in {"voice", "analysis"} and type(value) is dict:
                 communication[key].update(value)
+                if key == "voice" and "speed" in value:
+                    communication[key]["speed_explicit"] = value.get("speed_explicit", True)
             else:
                 communication[key] = value
         result["communication"] = validate_communication(communication)
@@ -249,6 +257,11 @@ def parse_preference_command(text, preferences, channel="sms"):
         # A normal switch replaces an override for this channel, if one exists.
         result["communication"]["channel_profiles"].pop(channel, None)
         reply = f"I'll use the {profile.title()} wording style."
+    elif command == "voice speed adaptive":
+        result = update_preferences(
+            result, {"communication": {"voice": {"speed": 1.0, "speed_explicit": False}}}
+        )
+        reply = "Voice speed reset to normal. Opt-in analysis may suggest small temporary changes where supported."
     elif command == "talk slower" or re.fullmatch(r"voice speed [0-9]+(?:\.[0-9]+)?", command):
         current = validate_communication(result.get("communication", {}))["voice"]["speed"]
         speed = max(0.5, round(current - 0.1, 2)) if command == "talk slower" else float(command.split()[-1])

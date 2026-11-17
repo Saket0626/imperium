@@ -6,6 +6,8 @@ No Hume request, audio upload, signup, key creation or paid setup was performed.
 
 An opt-in protocol/sidecar and phone-audio boundary are now implemented with
 synthetic and real loopback WebSocket tests. See [adapter evidence](expression-adapter.md).
+The [local voice harness](voice-analysis-lab.md) now feeds that parser from actual
+capture frames using non-network synthetic fixtures; live access stays disabled.
 This does not close account-access, real-audio or listening-evaluation gates.
 
 ## Product and access boundaries

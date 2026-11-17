@@ -1,6 +1,8 @@
 # Optional expression analysis boundary
 
 Batch B implementation increment; **not voice or Hume live acceptance**.
+The boundary is now attached to the actual local browser capture/voice path with
+opt-in synthetic fixtures; see [integrated lab evidence](voice-analysis-lab.md).
 See [account/billing/data research](hume-integration.md) for unresolved live gates.
 
 `pilot/audio.py` and `pilot/expression.py` implement a replaceable transport contract
@@ -22,8 +24,8 @@ The optional transport is pinned to `websockets==15.0.1`; install with
 and wording reset preserve it. A preference is insufficient to transmit audio.
 `ExpressionSidecar.from_preferences` can read a current preference callback so
 opt-out drops queued frames and prevents subsequent media dispatch. The existing
-conversation handlers persist the preference; attaching the sidecar to a real
-voice/microphone session remains part of the voice harness work.
+conversation handlers persist the preference. The browser harness now attaches
+it to capture using local fixtures only; live provider session gates remain open.
 
 Network audio also requires an ephemeral session-bound `AnalysisPermit`, issued
 outside conversational/model input, with independently verified product access,
@@ -94,9 +96,7 @@ independent opt-in/reset and unchanged execution authority. Three changed module
 pass mypy. These are synthetic/local protocol results, not provider entitlement,
 real-microphone transcription, carrier audio or human listening results.
 
-Next: attach the boundary to the reproducible local mic/browser streaming harness
-and the shared assistant/executor; instrument speech detection, reasoning, tools,
-synthesis, transport and played audio. Verify generation cancellation, rejected
-late playback and heard-history truncation. Then run blinded same-voice listening
-tests with and without analysis. Live Hume media remains gated until the separate
+Next: extend the integrated local fixture path with blinded same-voice listening
+tests and actual owner-microphone timing. Existing local voice instrumentation
+and cancellation remain distinct from carrier/acoustic acceptance. Live Hume media remains gated until the separate
 account, consent, retention/deletion and $0 checks are genuinely verified.

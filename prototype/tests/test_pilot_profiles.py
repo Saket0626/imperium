@@ -13,6 +13,7 @@ from imperium.pilot.profiles import (
     render_event,
     reset_preferences,
     update_preferences,
+    validate_communication,
     validate_preferences,
 )
 
@@ -66,7 +67,10 @@ class ProfileTests(unittest.TestCase):
         }
         snapshot = deepcopy(original)
         changed = parse_preference_command("use butler style", original)
-        self.assertEqual(changed["preferences"]["communication"]["voice"], original["communication"]["voice"])
+        self.assertEqual(
+            changed["preferences"]["communication"]["voice"],
+            validate_communication(original["communication"])["voice"],
+        )
         self.assertEqual(effective_profile(changed["preferences"], "sms"), "butler")
         self.assertEqual(effective_profile(changed["preferences"], "voice"), "friend")
         self.assertEqual(changed["preferences"]["quiet_hours"], original["quiet_hours"])

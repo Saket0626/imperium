@@ -466,6 +466,7 @@ class ExpressionSidecar:
         self._status = "disabled" if not enabled else "idle"
         self._counts = {"offered": 0, "sent": 0, "discarded": 0, "measurements": 0}
         self._cleanup_ok = True
+        self._failure_code: str | None = None
 
     @classmethod
     def from_preferences(cls, preferences, provider, **kwargs):
@@ -552,6 +553,7 @@ class ExpressionSidecar:
                 break
 
     def _run(self):
+        next_frame_at = None
         try:
             self.provider.open()
             with self._lock:
@@ -566,10 +568,18 @@ class ExpressionSidecar:
                 except queue.Empty:
                     frame = None
                 if frame is not None:
+                    if next_frame_at is not None:
+                        delay = max(0, next_frame_at - self.clock())
+                        if self._stop.wait(min(delay, 0.25)):
+                            break
+                    if not self._enabled_now():
+                        self._retire("disabled")
+                        break
                     if not self.current(frame.binding):
                         self._retire("stale-turn")
                         break
                     self.provider.send(frame)
+                    next_frame_at = self.clock() + frame.duration
                     with self._lock:
                         self._counts["sent"] += 1
                 cue = self.provider.poll()
@@ -577,7 +587,19 @@ class ExpressionSidecar:
                     with self._lock:
                         self._cue = cue
                         self._counts["measurements"] += 1
-        except Exception:
+        except Exception as error:
+            # Only fixed adapter categories; never include provider payloads or
+            # arbitrary exception text in routine status or logs.
+            if isinstance(error, AnalysisUnavailable) and str(error) in {
+                "analysis-frame-faster-than-realtime",
+                "analysis-frame-stale-or-too-large",
+                "analysis-audio-gap",
+                "analysis-media-cap",
+                "analysis-permit-unavailable",
+                "analysis-provider-session-lost",
+                "analysis-send-unavailable",
+            }:
+                self._failure_code = str(error)
             self._retire("unavailable")
         finally:
             try:
@@ -591,6 +613,7 @@ class ExpressionSidecar:
         with self._lock:
             return {
                 "status": self._status,
+                "failure_code": self._failure_code,
                 **self._counts,
                 "queued": self._frames.qsize(),
                 "cleanup_complete": (self._thread is None or not self._thread.is_alive())

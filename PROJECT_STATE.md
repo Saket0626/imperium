@@ -1,5 +1,63 @@
 # VANCE project state
 
+## Active increment — expression fixtures beside browser voice
+
+Implementation commit and remote verification are recorded after the push below.
+All Batches A/B/C remain open and the full goal stays active.
+
+The actual local browser capture WebSocket now feeds the existing expression
+parser/sidecar through `CaptureAnalysis`. Explicit local fixture selection plus
+analysis preference opt-in are both required. Only a non-network fixture transport
+and fixture permit can be constructed by the lab; live Hume audio remains off.
+Source/capture binding, freshness and cancellation fence cues; raw PCM/scores stay
+transient. The `unverified-input` source label does not identify or separate people.
+Fresh delivery cues can only extend silence200 ms or apply a temporary0.9 rate to
+the same local voice. Text, facts, payload, permissions and action state stay shared
+and unchanged. Explicit speed (including1.0) and browser patience win. Additive
+`voice.speed_explicit` preserves chosen/legacy speeds; `voice speed adaptive`
+resets the override. No new inference pass or provider credential is needed.
+
+ASR segment boundaries now join until browser patience/Finish ends a turn. Worker
+pacing absorbs bounded packet bunching from local recognition without sleeping in
+the voice producer. Lag/loss/throttle/expiry/overflow drop analysis, never block
+conversation or reconnect/replay. Edited transcripts lose their audio binding.
+Disconnect cancels the shared session before any sidecar cleanup wait, preventing
+a late model plan from persisting a proposal during shutdown.
+
+Frozen400 collected:398 passed/two existing scheduler skips,107.032 s;15 new tests
+use real loopback voice WebSockets/Store/proposal checks and the real Hume parser
+against synthetic local data. Fifteen JS VM groups pass, including actual capture
+callbacks and speed/patience precedence. Lint/format, five-module mypy, compile,
+pip check and isolated wheel pass. All31 packaged Python/HTML/JS files match source
+bytes. Whole-package mypy remains the same57 normalized diagnostics in six files
+(28 modules checked). Verified wheel SHA256:
+`0c003630a56feaffe7f9f364468a6103aef0b8f172006cb3bec0dc74a9a4c32a`.
+
+The existing46-frame synthetic speech clip passed real Vosk/actual WebSocket in
+off/hesitation/loss modes with identical transcription. After pacing, hesitation
+offered46/sent41 frames with41 measurements and45 reused-fresh-cue silence updates;
+five unsent tail frames were dropped at the typed marker, never replayed. All
+workers cleaned up, tasks/model usage0. Typed greeting protocol n5 per condition:
+off median29.2/p9544.0 ms; hesitation39.2/47.2; loss40.6/48.8. These separate runs
+do not establish causal performance, speech/audio latency or human comfort.
+Earlier unpaced partial report and one failed regression remain preserved.
+
+Commands, contracts, evidence type and exact limits: `docs/voice-analysis-lab.md`.
+Private artifacts: `.vance/voice-analysis-regression-verified.txt`,
+`voice-analysis-js-final.json`, `voice-analysis-asr-paced-evidence.json`,
+`voice-analysis-mypy-final.txt`, `voice-analysis-wheel-verified.txt` and the wheel.
+No real owner setting/deletion, inference, new provider call, live audio or actual
+spending. Original uncertain SMS journal hash unchanged; recorded403 and native
+iPhone route dependencies unchanged. Owner task remains Disabled, SMS allowance0,
+public origin empty and isolated helpers stopped.
+
+Next independent gate: same-voice blinded local evaluation clips/tasks covering
+noise, quiet speakers, accents, code-switching, hesitation and interruptions, then
+actual owner-microphone listening/timing when available. Live Hume still needs
+verified product access, retention/deletion, session consent and $0 eligibility;
+phone/action/follow-up acceptance remains separate. Do not mark a batch complete
+from fixture, protocol or synthetic ASR evidence alone.
+
 ## Active increment — optional company check-ins and recall
 
 Implementation committed/pushed at `f3f7759fe54e85ec5687b087ef987c04053f87ce`

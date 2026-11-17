@@ -28,7 +28,7 @@ const context={
     addEventListener(_kind,listener){voiceListener=listener;},
     speak(value){utterances.push(value);},cancel(){events.push('cancel');}},
   WebSocket:class{static OPEN=1;constructor(){sockets.push(this);this.readyState=1;this.bufferedAmount=0;}
-    send(value){events.push(JSON.parse(value));}close(){this.readyState=3;}},
+    send(value){events.push(typeof value==='string'?JSON.parse(value):value);}close(){this.readyState=3;}},
 };
 vm.createContext(context);vm.runInContext(source,context);
 assert.equal(element('speak').disabled,true);
@@ -95,6 +95,47 @@ element('checkin-off').onclick();assert.equal(events.at(-1).text,'Company check-
 receive({type:'context-changed',generation:8,company:{active:false}});
 assert.equal(element('apply-recall').disabled,true);
 
+// The same installed voice and unchanged text receive only a bounded rate factor.
+element('speak').checked=true;
+receive({type:'turn',generation:9,text:'hello'});
+receive({type:'reply',generation:9,text:'Same verified words.',voice:{speed:1},delivery:{speed_factor:.9},timing:{}});
+assert.equal(utterances.at(-1).voice,local);assert.equal(utterances.at(-1).rate,.9);
+utterances.at(-1).onend();
+receive({type:'turn',generation:10,text:'hello'});
+receive({type:'reply',generation:10,text:'Same verified words.',voice:{speed:1},delivery:{speed_factor:7},timing:{}});
+assert.equal(utterances.at(-1).rate,1);utterances.at(-1).onend();
+
+// Exercise actual capture callbacks: analysis patience is bounded and explicit
+// user controls win. A cancelled capture cannot change the next capture's timer.
+let processor;
+context.navigator.mediaDevices={getUserMedia:async()=>({getTracks:()=>[{stop(){}}]})};
+context.AudioContext=class{constructor(){this.audioWorklet={addModule:async()=>{}};this.destination={};}
+  createMediaStreamSource(){return {connect(){}};}createGain(){return {gain:{},connect(){}};}async close(){}};
+context.AudioWorkletNode=class{constructor(){processor=this;this.port={};}connect(){return this;}disconnect(){}};
+element('auto').checked=true;element('barge').checked=false;element('patience').value='500';element('sustain').value='150';
+await element('mic').onclick();
+receive({type:'capture',capture:'first'});receive({type:'cadence',capture:'first',extra_silence_ms:200});
+processor.port.onmessage({data:{rms:.1,ms:200}});
+let finishes=events.filter(e=>e.type==='mic-finish').length;
+processor.port.onmessage({data:{rms:0,ms:600}});
+assert.equal(events.filter(e=>e.type==='mic-finish').length,finishes);
+processor.port.onmessage({data:{rms:0,ms:150}});
+assert.equal(events.filter(e=>e.type==='mic-finish').length,finishes+1);
+await element('mic').onclick();
+receive({type:'capture',capture:'second'});
+receive({type:'cadence',capture:'first',extra_silence_ms:200});
+processor.port.onmessage({data:{rms:.1,ms:200}});
+finishes=events.filter(e=>e.type==='mic-finish').length;
+processor.port.onmessage({data:{rms:0,ms:600}});
+assert.equal(events.filter(e=>e.type==='mic-finish').length,finishes+1);
+await element('mic').onclick();
+receive({type:'capture',capture:'third'});receive({type:'cadence',capture:'third',extra_silence_ms:200});
+element('patience').oninput();
+processor.port.onmessage({data:{rms:.1,ms:200}});
+finishes=events.filter(e=>e.type==='mic-finish').length;
+processor.port.onmessage({data:{rms:0,ms:600}});
+assert.equal(events.filter(e=>e.type==='mic-finish').length,finishes+1);
+
 function resample(rate,block){
   let Processor,frames=[];
   const worklet={sampleRate:rate,AudioWorkletProcessor:class{constructor(){this.port={postMessage(value){if(value.pcm)frames.push(value.pcm);}};}},
@@ -116,4 +157,6 @@ for(let i=0;i<1600;i++){
 assert.equal(resample(44100,128).frames.length,10);
 export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
- 'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands','48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};
+ 'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',
+ 'same-local-voice-bounded-delivery-rate','capture-patience-and-stale-cues','explicit-patience-precedence',
+ '48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};
