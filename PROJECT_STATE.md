@@ -2,7 +2,9 @@
 
 ## Active increment — model-backed dialogue, context handoff and abrupt recovery
 
-Implementation identifier will be recorded after remote push verification. Full
+Implementation `5753de71b72d0359bd93b73ee410d5d9533630ac` pushed to main and
+verified against `git ls-remote`; private `dialogue-evidence-index.json` binds
+source/artifact hashes and preserved failures. Full
 goal active/all A/B/C open. Previous goal turn was progress: receipt/status guards
 were pushed at f86d6cd/checkpoint c8f1398 with explicit normal→company ordering gate.
 This turn verified clean checkout/origin and disabled runtime before editing.
