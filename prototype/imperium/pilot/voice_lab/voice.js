@@ -107,7 +107,8 @@ ws.onmessage=({data})=>{
   if(value.type==='mic-stop'){transcribing=false;endSpeech=lastVoice||performance.now();el('finish').disabled=true;if(!el('barge').checked)shutdownMic();return;}
   if(value.type==='transcript'){el('partial').textContent=value.text;if(value.final&&!el('auto').checked){el('text').value=value.text;status('Review the transcript, then send it.');}return;}
   if(value.type==='turn'){
-    if(/^company (on(?: [a-z0-9_-]{1,32})?|off|clear)[.! ]*$/i.test(value.text.trim()))el('thread').replaceChildren();
+    if(/^company erase[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);shutdownMic();el('speak').checked=false;}
+    if(/^company (on(?: [a-z0-9_-]{1,32})?|off|clear|erase)[.! ]*$/i.test(value.text.trim()))el('thread').replaceChildren();
     if(/^(priority mute|human channel)[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);el('speak').checked=false;}
     generation=value.generation;heard=0;reply='';pending=true;entry('You',value.text);el('partial').textContent='';
     endSpeech=endSpeech||performance.now();sample={generation,input_ms:turnStart?endSpeech-turnStart:null,synthesis_start_ms:null,received_reply_ms:null};samples.push(sample);if(samples.length>100)samples.shift();status('Thinking locally…');return;

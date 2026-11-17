@@ -137,7 +137,9 @@ class LocalVoiceSession:
                 )
                 from .revisions import prepare as prepare_revision
 
-                prepare_revision(self.store, db, self.account_id, self.event_id, text.strip())
+                prepare_revision(
+                    self.store, db, self.account_id, self.event_id, text.strip(), channel="voice"
+                )
             self.busy = True
             return generation, self.event_id, self.token
 

@@ -44,6 +44,9 @@ def respond(
     """
     if not current():
         raise ProviderError("voice-turn-interrupted")
+    pilot.sync_google_disconnect(account_id)
+    if not current():
+        raise ProviderError("voice-turn-interrupted")
     text = revisions.control_text(text)
     preferences = account["preferences"]
     if timings is not None:
@@ -138,7 +141,7 @@ def respond(
     context = dict(
         history=pilot.store.history(account_id, event_id=event_id),
         memories=pilot.store.memories(account_id),
-        capabilities=revisions.model_capabilities(revision, pilot.capabilities),
+        capabilities=revisions.model_capabilities(revision, pilot.model_capabilities(account_id)),
         now=utc(pilot.store.clock()),
         timezone=account["timezone"],
         wording_profile=effective_profile(preferences, "voice"),

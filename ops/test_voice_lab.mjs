@@ -80,6 +80,12 @@ assert.equal(element('speak').checked,false);
 assert.equal(events.at(-1).text,'Priority mute');
 receive({type:'context-changed',generation:6});
 assert.match(element('status').textContent,/context changed/);
+element('thread').children=[{textContent:'old-private-sentinel'}];
+element('speak').checked=true;
+receive({type:'turn',generation:7,text:'Company erase'});
+assert.equal(element('speak').checked,false);
+assert.equal(element('thread').children.length,1);
+assert.equal(element('thread').children[0].textContent,'You: Company erase');
 
 function resample(rate,block){
   let Processor,frames=[];
@@ -102,4 +108,4 @@ for(let i=0;i<1600;i++){
 assert.equal(resample(44100,128).frames.length,10);
 export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
- 'priority-human-mute-and-explicit-playback-resume','48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};
+ 'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};

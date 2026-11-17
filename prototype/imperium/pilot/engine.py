@@ -60,12 +60,40 @@ def validate_arguments(schema, args):
 
 class Pilot:
     def __init__(
-        self, store, *, reasoner, sms_adapter, connector=None, capabilities=None, daily_model_calls=0
+        self,
+        store,
+        *,
+        reasoner,
+        sms_adapter,
+        connector=None,
+        capabilities=None,
+        daily_model_calls=0,
+        local_token_store=None,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
         self.connector = connector
         self.capabilities = dict(capabilities or {}) | LOCAL_CAPABILITIES
         self.daily_model_calls = daily_model_calls
+        self.local_token_store = local_token_store
+
+    def sync_google_disconnect(self, account_id):
+        if self.local_token_store is not None:
+            status = self.local_token_store.status(account_id)
+            if status.get("reason") == "google-revoked":
+                self.store.revoke(
+                    account_id, "google", provider_revision=self.local_token_store.revision(account_id)
+                )
+
+    def model_capabilities(self, account_id):
+        if self.local_token_store is not None and not self.local_token_store.status(account_id).get(
+            "connected"
+        ):
+            return {
+                key: value
+                for key, value in self.capabilities.items()
+                if not key.startswith(("gmail.", "calendar."))
+            }
+        return self.capabilities
 
     def close(self):
         for resource in (self.reasoner, self.sms_adapter):
@@ -98,6 +126,11 @@ class Pilot:
             return "ignored"
         outcome = self.store.delivery(account_id, event["operation"], event["receipt"], event["status"])
         if outcome == "reconciled":
+            from .privacy import blocked
+
+            with self.store.db() as db:
+                if blocked(db, account_id, event["operation"]):
+                    return outcome  # Awaited status must not start another audit/reply after erasure.
             self.store.enqueue(
                 account_id,
                 "sms_audit",
@@ -132,6 +165,9 @@ class Pilot:
         self.store.finish(task, "verified", result={"reply": text}, reply=text)
 
     def _conversation(self, task):
+        self.sync_google_disconnect(task["account_id"])
+        if not self.store.current(task):
+            return
         account_id, text = task["account_id"], task["args"]["text"].strip()
         text = revisions.control_text(text)
         account = self.store.account(account_id)
@@ -281,7 +317,7 @@ class Pilot:
         plan, usage = self.reasoner.respond(
             history=history,
             memories=memories,
-            capabilities=revisions.model_capabilities(revision, self.capabilities),
+            capabilities=revisions.model_capabilities(revision, self.model_capabilities(account_id)),
             now=utc(self.store.clock()),
             timezone=account["timezone"],
             wording_profile=effective_profile(account["preferences"], "sms"),

@@ -122,7 +122,7 @@ def latest_target(db, account_id, target):
     return None
 
 
-def prepare(store, db, account_id, event_id, text):
+def prepare(store, db, account_id, event_id, text, *, channel="sms"):
     """Caller has authenticated the owner/current epoch in this same transaction."""
     explicit, repair = EXPLICIT.fullmatch(text.strip()), REPAIR.fullmatch(text.strip())
     current = db.execute(
@@ -143,7 +143,7 @@ def prepare(store, db, account_id, event_id, text):
         return None
     from .presence import bind_turn
 
-    if bind_turn(store, db, account_id, event_id, text):
+    if bind_turn(store, db, account_id, event_id, text, channel=channel):
         return None  # Company corrections cannot target unrelated business work.
     normalized_control = control_text(text).lower().rstrip(".! ")
     if normalized_control in {"let's drop it", "lets drop it"}:
@@ -223,9 +223,12 @@ def prepare(store, db, account_id, event_id, text):
             targets = [latest_target(db, account_id, focus[0])]
         if unclear_repair and not immediate and not focus:
             return None  # A factual chat correction does not select older work.
+    from .privacy import blocked
+
     targets = [
         target
         for target in targets
+        if not blocked(db, account_id, target)
         if db.execute(
             "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND kind='action' AND epoch=?",
             (target, account_id, account["epoch"]),

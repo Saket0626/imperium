@@ -164,6 +164,9 @@ class Store:
             from .presence import SCHEMA as COMPANY_SCHEMA
 
             db.executescript(COMPANY_SCHEMA)
+            from .privacy import SCHEMA as PRIVACY_SCHEMA
+
+            db.executescript(PRIVACY_SCHEMA)
             # Serialize additive migrations across independently starting roles.
             db.execute("BEGIN IMMEDIATE")
             for table, name, declaration in (
@@ -292,6 +295,12 @@ class Store:
         ).fetchone()
         if account is None:
             raise ValueError("unknown-account")
+        from .privacy import blocked
+
+        if (parent and blocked(db, account_id, parent)) or (
+            args.get("event_id") and blocked(db, account_id, args["event_id"])
+        ):
+            raise ValueError("content-erased")
         now = self.clock()
         task_id = identity(account_id, kind, key)
         if db.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone():
@@ -516,6 +525,11 @@ class Store:
         if not 1 <= len(name) <= 80 or not 1 <= len(content) <= 2000:
             raise ValueError("memory-bounds")
         with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            from .privacy import blocked
+
+            if blocked(db, account_id, source):
+                raise ValueError("content-erased")
             db.execute(
                 "INSERT INTO memories VALUES(?,?,?,?,?) ON CONFLICT(account_id,name) DO UPDATE SET "
                 "content=excluded.content,source=excluded.source,updated=excluded.updated",
@@ -599,8 +613,15 @@ class Store:
                 (account_id, capability, encode(constraints), expires),
             )
 
-    def revoke(self, account_id, capability):
+    def revoke(self, account_id, capability, *, provider_revision=None):
         with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if capability == "google" and provider_revision is not None:
+                old = db.execute(
+                    "SELECT revision FROM google_disconnects WHERE account_id=?", (account_id,)
+                ).fetchone()
+                if old and old[0] >= provider_revision:
+                    return False
             if capability == "google":
                 db.execute(
                     "DELETE FROM grants WHERE account_id=? AND (capability LIKE 'gmail.%' OR capability LIKE 'calendar.%')",
@@ -612,6 +633,16 @@ class Store:
                 "UPDATE accounts SET epoch=epoch+1,number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
                 (account_id,),
             )
+            if capability == "google":
+                from .privacy import disconnect_in_db
+
+                disconnect_in_db(self, db, account_id)
+                if provider_revision is not None:
+                    db.execute(
+                        "INSERT OR REPLACE INTO google_disconnects VALUES(?,?)",
+                        (account_id, provider_revision),
+                    )
+            return True
 
     def permitted(self, account_id, capability, args):
         with self.db() as db:
@@ -636,6 +667,10 @@ class Store:
     def approve(self, account_id, task_id):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            from .privacy import blocked
+
+            if blocked(db, account_id, task_id):
+                return False
             now = self.clock()
             from .revisions import held
 
@@ -691,6 +726,10 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             account = db.execute("SELECT enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
+            from .privacy import blocked
+
+            if blocked(db, account_id, event_id):
+                return None
             if not account or not account[0] or not current():
                 return None
             action_id = self._enqueue(
@@ -822,6 +861,10 @@ class Store:
 
     def current(self, task):
         with self.db() as db:
+            from .privacy import blocked
+
+            if blocked(db, task["account_id"], task["id"]):
+                return False
             from .presence import current_db
 
             if task["kind"] == "conversation" and not current_db(db, task["account_id"], task["id"]):
@@ -842,7 +885,8 @@ class Store:
                 db.execute(
                     "UPDATE tasks SET stage='issuing' WHERE id=? AND lease=? AND state='running' "
                     "AND lease_until>? AND epoch=(SELECT epoch FROM accounts WHERE id=?) "
-                    "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=tasks.id)",
+                    "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=tasks.id) "
+                    "AND NOT EXISTS(SELECT 1 FROM privacy_items p WHERE p.account_id=tasks.account_id AND p.item_id=tasks.id)",
                     (task["id"], task["lease"], self.clock(), task["account_id"]),
                 ).rowcount
             )
@@ -860,6 +904,10 @@ class Store:
                 (task["id"], task["lease"], self.clock()),
             ).fetchone()
             if row is None:
+                return {"allowed": False, "reason": "contact-revoked", "next_at": None}
+            from .privacy import blocked
+
+            if blocked(db, task["account_id"], task["id"]):
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             from .presence import current_db
 
@@ -917,6 +965,10 @@ class Store:
     def finish(self, task, state, *, result=None, error=None, retry_at=None, reply=None):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            from .privacy import blocked
+
+            if blocked(db, task["account_id"], task["id"]):
+                return False
             from .presence import current_db
 
             if task["kind"] == "conversation" and not current_db(db, task["account_id"], task["id"]):
@@ -1089,6 +1141,13 @@ class Store:
                     (account_id, limit),
                 )
             ]
+            privacy_status = [
+                dict(row)
+                for row in db.execute(
+                    "SELECT id,scope,state,updated,result FROM privacy_jobs WHERE account_id=? ORDER BY updated DESC LIMIT ?",
+                    (account_id, limit),
+                )
+            ]
         for task in tasks:
             task["result"] = json.loads(task["result"]) if task["result"] is not None else None
         for event in activity:
@@ -1099,5 +1158,6 @@ class Store:
             "usage_recent": usage_recent,
             "activity": activity,
             "revisions": revision_status,
+            "privacy": [{**row, "result": json.loads(row["result"])} for row in privacy_status],
             "worker": self.worker_status(),
         }

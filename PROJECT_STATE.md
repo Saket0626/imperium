@@ -1,5 +1,54 @@
 # VANCE project state
 
+## Active increment — local erasure and Google disconnect
+
+`Company erase` now fences scoped dispatch/old approvals in the authenticated SMS
+intake transaction, before worker waiting. It removes company facts/messages,
+home drafts, task/outbox content, selected activity/schedule copies, voice reply
+caches and context labels; opaque item/operation fences prevent late restoration
+or replay. Local Google mutation payloads are purged without provider requests.
+SQLite checkpoint/compaction handles current freed-page/WAL copies, without forcing
+readers off. An uncertain external effect retains its recovery payload and blocks
+full erasure until read-only reconciliation or a matching delivery callback. No
+automatic resend/reconcile. Cross-database cleanup is resumable by an opaque job ID.
+The context stays closed until erasure completes; completed-job resume preserves
+freshly entered data. Voice provides authenticated text/local-control instructions,
+following its existing exact-text review boundary, and never erases from ASR alone.
+
+Google revoke/actual401 now invalidate the Store through a persistent local
+connection-revision callback; subsequent turns repair a missed notification.
+Disconnect clears normal work history, provider-sourced facts, cached read results
+and imported Gmail lead records, fences old responses/work/voice sessions and
+removes Google operations from the disconnected model's available contracts.
+Explicit owner facts/company contexts/owner-intake leads remain user-selected data.
+Disconnect retains audit/mutation identity and is distinct from erasure.
+See [scope, commands, copies and evidence](docs/privacy-lifecycle.md).
+
+Frozen regression **362 collected,360 passed,two existing scheduler skips** in
+104.147 s, including23 new privacy tests. Actual Google connector/HTTP fixture
+accepted one exact synthetic email, lost the response, reconciled with GET only,
+then erased local content with send count still one. Reusing the erased operation
+ID is refused before a business request, including after reconnect. Real SQLite
+row/file checks, pending approval/dispatch, crash before worker, resumed provider/
+storage cleanup, stale model/voice/task/token writes, cross-account jobs, imported
+versus owner records and post-erasure SMS callbacks pass.11 JS VM groups include
+clearing the pane/playback for erasure. No new live provider/microphone/human result.
+Lint/format, five-module mypy, compile, dependencies, isolated wheel and13 packaged
+file byte comparisons pass. Whole mypy retains the same57 normalized old diagnostics
+in six files. Private test/build/evidence records remain outside Git.
+
+This is scoped current-local-store erasure, not account-wide deletion, provider
+message/event deletion, independent backup/OS snapshot destruction or separate
+crew authentication. Broader audit retention, check-in/recall UX, owner mic/listening,
+noisy dry-crew trials, native iPhone transport and independent Hume gates remain
+open. All Batches A–C and the full goal remain open/active. No model inference,
+new provider access/write, real owner deletion or spending during development.
+Owner task stays Disabled, ingress absent and SMS allowance0. Original uncertain
+SMS matches its prior hash; outbound403 and the exact live dependency are preserved.
+Next: optional check-in/recall UX and private session controls, Hume fixtures/
+evaluation, owner acoustic/listening cohorts, and actual handset/action/call after
+provider authorization clears within approved resources. Preserve $0/narrow approvals.
+
 ## Active increment — opt-in company and offline analogs
 
 Implementation committed/pushed at `47190362fe1605ec488145323044cda66d7ab4e9`

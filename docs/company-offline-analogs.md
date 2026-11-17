@@ -1,5 +1,9 @@
 # Company and offline analog increment
 
+Newer privacy increment: [scoped content erasure and Google disconnect](privacy-lifecycle.md)
+adds `Company erase` and resumable local cleanup. The original `Company clear`
+and evidence below remain the earlier retrieval-level checkpoint.
+
 This is a component increment toward Batch C, not Batch C acceptance. Company
 uses the current SMS/phone/browser assistant, wording profiles, local Qwen adapter,
 Store and reviewed action executor. The older desktop Companion is preserved.

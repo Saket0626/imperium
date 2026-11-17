@@ -1,0 +1,369 @@
+"""Local content lifecycle. Erasure tombstones stop replay and late restoration.
+
+No provider request occurs here. External effects and independently held backups
+are not deleted. Uncertain effects retain reconciliation payloads until resolved.
+"""
+
+import json
+import re
+import sqlite3
+
+from .contracts import ProviderError
+from .store import encode, identity
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS privacy_jobs (
+ id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), scope TEXT NOT NULL,
+ state TEXT NOT NULL, updated REAL NOT NULL, result TEXT NOT NULL, UNIQUE(account_id,scope)
+);
+CREATE TABLE IF NOT EXISTS privacy_items (
+ job_id TEXT NOT NULL REFERENCES privacy_jobs(id), account_id TEXT NOT NULL,
+ item_id TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(job_id,item_id,kind)
+);
+CREATE INDEX IF NOT EXISTS privacy_item_lookup ON privacy_items(account_id,item_id);
+CREATE TABLE IF NOT EXISTS privacy_provider_items (
+ job_id TEXT NOT NULL REFERENCES privacy_jobs(id), operation_id TEXT NOT NULL,
+ PRIMARY KEY(job_id,operation_id)
+);
+CREATE TABLE IF NOT EXISTS google_disconnects (
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id), revision INTEGER NOT NULL
+);
+"""
+
+
+def blocked(db, account_id, item_id):
+    return bool(
+        db.execute(
+            "SELECT 1 FROM privacy_items WHERE account_id=? AND item_id=? LIMIT 1", (account_id, item_id)
+        ).fetchone()
+    )
+
+
+def _table(db, name):
+    return bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+
+
+def compact(path):
+    """Remove freed-page/WAL copies in current SQLite files; never force readers off.
+
+    This is not a guarantee about SSD remapping, OS snapshots or independent backups.
+    A busy reader leaves an honest resumable cleanup state.
+    """
+    db = sqlite3.connect(path, timeout=0.25, isolation_level=None)
+    try:
+        if db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+            return False
+        db.execute("VACUUM")
+        return db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+    except sqlite3.Error:
+        return False
+    finally:
+        db.close()
+
+
+def _voice_clear(db, account_id, event_ids):
+    for table in ("local_voice_turns", "voice_bridge_turns"):
+        if _table(db, table):
+            for event_id in event_ids:
+                db.execute(
+                    f"UPDATE {table} SET reply=NULL,state='interrupted' WHERE account_id=? AND event_id=?",
+                    (account_id, event_id),
+                )
+
+
+def _collect(db, account_id, context, job_id, exempt):
+    events = [
+        row[0]
+        for row in db.execute(
+            "SELECT event_id FROM company_turns WHERE account_id=? AND context=?", (account_id, context)
+        )
+        if row[0] not in exempt
+    ]
+    for item in events:
+        db.execute("INSERT OR IGNORE INTO privacy_items VALUES(?,?,?,'event')", (job_id, account_id, item))
+    db.execute(
+        "WITH RECURSIVE scoped(id) AS (SELECT t.id FROM tasks t WHERE t.account_id=? AND "
+        "(t.id IN (SELECT item_id FROM privacy_items WHERE job_id=?) OR "
+        "t.id IN (SELECT review_id FROM home_drafts WHERE account_id=? AND context=?)) "
+        "UNION SELECT t.id FROM tasks t JOIN scoped s ON t.parent=s.id WHERE t.account_id=?) "
+        "INSERT OR IGNORE INTO privacy_items SELECT ?,?,id,'task' FROM scoped",
+        (account_id, job_id, account_id, context, account_id, job_id, account_id),
+    )
+    return events
+
+
+def request_in_db(store, db, account_id, context, event_id):
+    """Authenticated owner text intake fences dispatch before any worker wait."""
+    job_id = identity(account_id, "company-content-erasure", context)
+    db.execute(
+        "INSERT INTO privacy_jobs VALUES(?,?,?,'requested',?,'{}') ON CONFLICT(id) DO UPDATE SET "
+        "state='requested',updated=excluded.updated",
+        (job_id, account_id, "company:" + job_id, store.clock()),
+    )
+    _collect(db, account_id, context, job_id, {event_id, identity(account_id, "conversation", event_id)})
+    db.execute(
+        "UPDATE tasks SET state=CASE WHEN stage='issuing' THEN 'uncertain' ELSE 'cancelled' END,"
+        "approved_until=NULL,lease=NULL,error='erasure-requested' WHERE account_id=? AND id IN "
+        "(SELECT item_id FROM privacy_items WHERE job_id=? AND kind='task') AND state IN ('proposed','waiting','running')",
+        (account_id, job_id),
+    )
+    db.execute("UPDATE company_state SET enabled=0,generation=generation+1 WHERE account_id=?", (account_id,))
+    db.execute(
+        "UPDATE company_turns SET command='erase',generation=(SELECT generation FROM company_state WHERE account_id=?) "
+        "WHERE account_id=? AND event_id=?",
+        (account_id, account_id, event_id),
+    )
+
+
+def erase_company(
+    store, account_id, context, *, token_store=None, event_id=None, current=None, resume_job=None
+):
+    """Trusted local owner management, or a current authenticated Company erase turn.
+
+    The permanent item fence commits before cross-database cleanup. Repeating the
+    command resumes cleanup; it never dispatches/retries/reconciles an external write.
+    """
+    if resume_job:
+        if event_id or not isinstance(resume_job, str) or not re.fullmatch(r"[a-f0-9]{32}", resume_job):
+            raise ValueError("invalid-erasure-job")
+        with store.db() as db:
+            job = db.execute(
+                "SELECT scope,state,result FROM privacy_jobs WHERE id=? AND account_id=?",
+                (resume_job, account_id),
+            ).fetchone()
+        if not job:
+            raise ValueError("erasure-job-not-found")
+        if job[1] == "complete":
+            return json.loads(job[2]) | {"state": "complete", "local_content_erased": True}
+        context, job_id = job[0], resume_job
+        with store.db() as db:
+            candidates = [
+                row[0]
+                for row in db.execute(
+                    "SELECT DISTINCT c.context FROM company_turns c JOIN privacy_items i "
+                    "ON i.account_id=c.account_id AND i.item_id=c.event_id WHERE i.job_id=?",
+                    (job_id,),
+                )
+            ]
+            state = db.execute(
+                "SELECT context FROM company_state WHERE account_id=?", (account_id,)
+            ).fetchone()
+            if state:
+                candidates.append(state[0])
+        context = next(
+            (
+                value
+                for value in candidates
+                if identity(account_id, "company-content-erasure", value) == job_id
+            ),
+            context,
+        )
+    else:
+        if not isinstance(context, str) or not re.fullmatch(r"[a-z0-9_-]{1,32}", context):
+            raise ValueError("invalid-company-context")
+        job_id = identity(account_id, "company-content-erasure", context)
+    scope_id = "company:" + job_id
+    exempt = {event_id, identity(account_id, "conversation", event_id)} if event_id else set()
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("PRAGMA secure_delete=ON")
+        account = db.execute("SELECT enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if not account:
+            raise ValueError("unknown-account")
+        if event_id:
+            binding = db.execute(
+                "SELECT 1 FROM company_turns c JOIN messages m ON m.account_id=c.account_id "
+                "AND m.event_id=c.event_id WHERE c.account_id=? AND c.event_id=? AND c.context=? "
+                "AND m.role='user' AND lower(rtrim(trim(m.content),'.! '))='company erase'",
+                (account_id, event_id, context),
+            ).fetchone()
+            if not binding or not account["enabled"] or not current or not current():
+                raise ProviderError("erasure-owner-turn-expired")
+        db.execute(
+            "INSERT INTO privacy_jobs VALUES(?,?,?,'fenced',?,'{}') ON CONFLICT(id) DO UPDATE SET "
+            "state='fenced',updated=excluded.updated",
+            (job_id, account_id, scope_id, store.clock()),
+        )
+        events = _collect(db, account_id, context, job_id, exempt)
+        tasks = [
+            dict(r)
+            for r in db.execute(
+                "SELECT t.* FROM tasks t JOIN privacy_items i ON i.item_id=t.id "
+                "AND i.kind='task' WHERE i.job_id=?",
+                (job_id,),
+            )
+        ]
+        unresolved = []
+        for task in tasks:
+            args = json.loads(task["args"])
+            connected = task["kind"] == "action" and args.get("name", "").startswith(("gmail.", "calendar."))
+            mutation = args.get("name") in {"gmail.send", "gmail.reply", "calendar.create", "calendar.update"}
+            unknown = (mutation or task["kind"] == "sms") and (
+                task["state"] == "uncertain"
+                or (task["stage"] == "issuing" and task["state"] in {"running", "waiting", "submitted"})
+            )
+            if connected and mutation and (task["stage"] == "issuing" or task["state"] == "verified"):
+                db.execute("INSERT OR IGNORE INTO privacy_provider_items VALUES(?,?)", (job_id, task["id"]))
+            if unknown:
+                unresolved.append(task["id"])
+                # Preserve only the unresolved operation's recovery payload; its dispatch is fenced.
+                db.execute(
+                    "UPDATE tasks SET state='uncertain',approved_until=NULL,lease=NULL,"
+                    "error='erasure-awaiting-reconciliation' WHERE id=?",
+                    (task["id"],),
+                )
+                continue
+            state = "cancelled" if task["state"] in {"proposed", "waiting", "running"} else task["state"]
+            db.execute(
+                "UPDATE tasks SET args=?,result=?,state=?,stage='erased',approved_until=NULL,"
+                "lease=NULL,error='content-erased' WHERE id=?",
+                (
+                    encode({"content_erased": True}),
+                    encode({"content_erased": True, "previous_state": task["state"]}),
+                    state,
+                    task["id"],
+                ),
+            )
+            db.execute(
+                "UPDATE activity SET detail='{}' WHERE account_id=? AND task_id=?", (account_id, task["id"])
+            )
+            db.execute(
+                "UPDATE schedules SET args='{}',enabled=0 WHERE account_id=? AND id=?",
+                (account_id, task["id"]),
+            )
+        db.execute(
+            "DELETE FROM messages WHERE account_id=? AND event_id IN (SELECT item_id FROM privacy_items WHERE job_id=?)",
+            (account_id, job_id),
+        )
+        db.execute("DELETE FROM company_facts WHERE account_id=? AND context=?", (account_id, context))
+        db.execute("DELETE FROM home_drafts WHERE account_id=? AND context=?", (account_id, context))
+        db.execute(
+            "DELETE FROM owner_action_links WHERE account_id=? AND (event_id IN "
+            "(SELECT item_id FROM privacy_items WHERE job_id=?) OR action_id IN "
+            "(SELECT item_id FROM privacy_items WHERE job_id=?))",
+            (account_id, job_id, job_id),
+        )
+        db.execute(
+            "UPDATE action_revisions SET state='context-cleared' WHERE account_id=? AND target_id IN "
+            "(SELECT item_id FROM privacy_items WHERE job_id=?)",
+            (account_id, job_id),
+        )
+        db.execute(
+            "DELETE FROM revision_focus WHERE account_id=? AND revision_id IN "
+            "(SELECT id FROM action_revisions WHERE account_id=? AND state='context-cleared')",
+            (account_id, account_id),
+        )
+        _voice_clear(db, account_id, events)
+        db.execute(
+            "UPDATE company_state SET enabled=0,generation=generation+1 WHERE account_id=? AND context=?",
+            (account_id, context),
+        )
+        for item in exempt:
+            db.execute(
+                "UPDATE company_turns SET generation=(SELECT generation FROM company_state WHERE account_id=?) "
+                "WHERE account_id=? AND event_id=?",
+                (account_id, account_id, item),
+            )
+        db.execute(
+            "UPDATE company_turns SET context=? WHERE account_id=? AND context=?",
+            (scope_id, account_id, context),
+        )
+        db.execute(
+            "UPDATE company_state SET context='personal',muted=0,link='unknown' WHERE account_id=? AND context=? AND enabled=0",
+            (account_id, context),
+        )
+        result = {
+            "job_id": job_id,
+            "scope": scope_id,
+            "unresolved_tasks": unresolved,
+            "retained": "opaque deduplication/operation IDs, states, digests and erasure metadata; external copies/backups excluded",
+        }
+        state = "awaiting-reconciliation" if unresolved else "provider-purge-pending"
+        db.execute(
+            "UPDATE privacy_jobs SET state=?,result=?,updated=? WHERE id=?",
+            (state, encode(result), store.clock(), job_id),
+        )
+        operation_ids = [
+            r[0]
+            for r in db.execute("SELECT operation_id FROM privacy_provider_items WHERE job_id=?", (job_id,))
+        ]
+    if unresolved:
+        return result | {"state": "awaiting-reconciliation", "local_content_erased": False}
+    if operation_ids and token_store is None:
+        return result | {"state": "provider-purge-pending", "local_content_erased": False}
+    if operation_ids:
+        try:
+            token_store.erase_operations(account_id, operation_ids)
+        except Exception:
+            return result | {"state": "provider-purge-pending", "local_content_erased": False}
+    paths = [store.path] + ([token_store.path] if operation_ids else [])
+    if not all(compact(path) for path in paths):
+        with store.db() as db:
+            db.execute(
+                "UPDATE privacy_jobs SET state='storage-cleanup-pending',updated=? WHERE id=?",
+                (store.clock(), job_id),
+            )
+        return result | {"state": "storage-cleanup-pending", "local_content_erased": False}
+    with store.db() as db:
+        db.execute("UPDATE privacy_jobs SET state='complete',updated=? WHERE id=?", (store.clock(), job_id))
+    return result | {"state": "complete", "local_content_erased": True}
+
+
+def disconnect_in_db(store, db, account_id):
+    """Forget imported working context; retain explicitly owner-saved facts.
+
+    The existing account epoch fences pending/running requests and speech. Encrypted
+    mutation journals remain for duplicate prevention, not fresh fact retrieval.
+    """
+    db.execute("PRAGMA secure_delete=ON")
+    db.execute(
+        "DELETE FROM messages WHERE account_id=? AND NOT EXISTS "
+        "(SELECT 1 FROM company_turns c WHERE c.account_id=messages.account_id AND c.event_id=messages.event_id)",
+        (account_id,),
+    )
+    db.execute(
+        "DELETE FROM memories WHERE account_id=? AND (source LIKE 'gmail:%' OR source LIKE 'calendar:%' OR source='google')",
+        (account_id,),
+    )
+    db.execute("DELETE FROM owner_action_links WHERE account_id=?", (account_id,))
+    db.execute("DELETE FROM revision_focus WHERE account_id=?", (account_id,))
+    db.execute(
+        "UPDATE action_revisions SET state='context-cleared' WHERE account_id=? AND state!='replacement-proposed'",
+        (account_id,),
+    )
+    # Cancel old work/response leases; an already issuing mutation remains uncertain.
+    db.execute(
+        "UPDATE tasks SET state=CASE WHEN stage='issuing' THEN 'uncertain' ELSE 'cancelled' END,"
+        "approved_until=NULL,lease=NULL,error='google-disconnected' WHERE account_id=? "
+        "AND state IN ('proposed','waiting','running')",
+        (account_id,),
+    )
+    # Source reads and their response copies are no longer available as cached facts.
+    for row in db.execute(
+        "SELECT id,kind,args,result FROM tasks WHERE account_id=?", (account_id,)
+    ).fetchall():
+        args = json.loads(row["args"])
+        if row["kind"] == "action" and args.get("name") in {
+            "gmail.read",
+            "gmail.search",
+            "calendar.list",
+            "calendar.availability",
+        }:
+            db.execute("UPDATE tasks SET result=NULL WHERE id=?", (row["id"],))
+    if _table(db, "lead_records"):
+        imported = [
+            r[0]
+            for r in db.execute(
+                "SELECT id FROM lead_records WHERE account_id=? AND source='gmail'", (account_id,)
+            )
+        ]
+        for lead_id in imported:
+            db.execute("DELETE FROM lead_actions WHERE account_id=? AND lead_id=?", (account_id, lead_id))
+            db.execute("DELETE FROM lead_records WHERE account_id=? AND id=?", (account_id, lead_id))
+    if _table(db, "local_voice_sessions"):
+        db.execute("UPDATE local_voice_sessions SET expires=0 WHERE account_id=?", (account_id,))
+        db.execute("UPDATE local_voice_turns SET reply=NULL WHERE account_id=?", (account_id,))
+    if _table(db, "voice_sessions"):
+        db.execute("UPDATE voice_sessions SET expires=0 WHERE account_id=?", (account_id,))
+        db.execute("UPDATE voice_bridge_turns SET reply=NULL WHERE account_id=?", (account_id,))

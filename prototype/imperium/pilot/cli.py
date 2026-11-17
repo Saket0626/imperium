@@ -112,6 +112,14 @@ def parser():
     company = sub.add_parser("company-inspect", help="Inspect private company facts and home drafts locally")
     company.add_argument("account")
     company.add_argument("context")
+    erase = sub.add_parser(
+        "company-erase", help="Erase scoped local content; uncertain outcomes require reconciliation"
+    )
+    erase.add_argument("account")
+    erase.add_argument("context")
+    resume = sub.add_parser("company-erasure-resume", help="Resume a scoped erasure by its opaque job ID")
+    resume.add_argument("account")
+    resume.add_argument("job")
     grant = sub.add_parser("grant")
     grant.add_argument("account")
     grant.add_argument("capability")
@@ -251,6 +259,25 @@ def main(argv=None):
             from .presence import inspect
 
             print(json.dumps(inspect(store, args.account, args.context), indent=2))
+        elif args.command in {"company-erase", "company-erasure-resume"}:
+            from .privacy import erase_company
+
+            pilot = build(config, with_reasoning=False)
+            try:
+                print(
+                    json.dumps(
+                        erase_company(
+                            store,
+                            args.account,
+                            getattr(args, "context", None),
+                            token_store=pilot.local_token_store,
+                            resume_job=getattr(args, "job", None),
+                        ),
+                        indent=2,
+                    )
+                )
+            finally:
+                pilot.close()
         elif args.command == "preferences":
             if args.update:
                 from .policy import contact_decision
@@ -319,14 +346,17 @@ def main(argv=None):
 
             store.account(args.account)
             token_store = EncryptedTokenStore(
-                state / "google", secret(config["google"], "encryption_key_env")
+                state / "google",
+                secret(config["google"], "encryption_key_env"),
+                on_revoke=lambda account_id, revision: store.revoke(
+                    account_id, "google", provider_revision=revision
+                ),
             )
             if args.command == "google-connect":
                 store.revoke(args.account, "google")
                 authorize_google(args.account, config["google"]["client_secrets_file"], token_store)
                 print("Google connection saved. Tool permissions remain separate.")
             else:
-                store.revoke(args.account, "google")
                 print(json.dumps(revoke_google(args.account, token_store)))
         elif args.command.startswith("lead-"):
             print(json.dumps(_lead_command(args, config, store), indent=2))

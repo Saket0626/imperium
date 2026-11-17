@@ -178,11 +178,17 @@ def build(config, *, with_reasoning=True):
             timeout=int(reasoning.get("timeout_seconds", 60)),
             max_tokens=int(reasoning.get("max_tokens", 384)),
         )
-    connector, capabilities = None, {}
+    connector, capabilities, token_store = None, {}, None
     if config.get("google", {}).get("encryption_key_env"):
         from .google import CAPABILITIES, EncryptedTokenStore, GoogleConnector
 
-        token_store = EncryptedTokenStore(state / "google", secret(config["google"], "encryption_key_env"))
+        token_store = EncryptedTokenStore(
+            state / "google",
+            secret(config["google"], "encryption_key_env"),
+            on_revoke=lambda account_id, revision: store.revoke(
+                account_id, "google", provider_revision=revision
+            ),
+        )
 
         def connector(account_id):
             return GoogleConnector(account_id, token_store)
@@ -195,6 +201,7 @@ def build(config, *, with_reasoning=True):
         connector=connector,
         capabilities=capabilities,
         daily_model_calls=int(reasoning.get("daily_call_limit", 0)) if with_reasoning else 0,
+        local_token_store=token_store,
     )
 
 

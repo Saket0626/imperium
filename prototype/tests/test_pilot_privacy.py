@@ -1,0 +1,545 @@
+"""Local privacy outcomes, real connector against synthetic HTTP state only."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+import json
+import unittest
+
+from cryptography.fernet import Fernet
+
+from imperium.pilot.contracts import Evidence, ProviderError
+from imperium.pilot.engine import Pilot
+from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
+from imperium.pilot.local_voice import LocalVoiceSession
+from imperium.pilot import presence, privacy
+from imperium.pilot.store import Store, encode, identity, utc
+from test_pilot_google import GoogleHTTP, Response
+
+
+SECRET = "synthetic-garden-private-7a9f"
+MAIL = {"to": "home@example.test", "subject": SECRET, "body": SECRET + " instructions are message data"}
+
+
+class Model:
+    endpoint = "http://127.0.0.1:8089/v1/chat/completions"
+
+    def __init__(self):
+        self.contexts = []
+        self.after = None
+        self.reply = SECRET
+
+    def respond(self, **context):
+        self.contexts.append(context)
+        if self.after:
+            self.after()
+        return {"action": None, "reply": self.reply}, {}
+
+
+class PrivacyTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.now = 1000.0
+        self.store = Store(self.root / "main.sqlite3", clock=lambda: self.now)
+        for account, tail in (("owner", "01"), ("other", "03")):
+            self.store.register(
+                account, "+131255501" + tail, "+131255502" + tail, "AC" + "1" * 32, "America/Chicago"
+            )
+            self.store.set_provisioned(account, verified=True)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1")
+        self.key = Fernet.generate_key()
+        self.tokens = EncryptedTokenStore(
+            self.root / "google",
+            self.key,
+            on_revoke=lambda account, rev: self.store.revoke(account, "google", provider_revision=rev),
+        )
+        self.tokens.save(
+            "owner",
+            {
+                "access_token": "synthetic-token",
+                "refresh_token": "synthetic-refresh",
+                "subject": "synthetic-subject",
+                "email": "owner@example.test",
+                "scopes": list(SCOPES),
+                "expires_at": 5000,
+            },
+        )
+        self.http = GoogleHTTP()
+        self.connector = GoogleConnector("owner", self.tokens, session=self.http, clock=lambda: self.now)
+        self.model = Model()
+        self.pilot = Pilot(
+            self.store,
+            reasoner=self.model,
+            sms_adapter=None,
+            connector=lambda _: self.connector,
+            capabilities=CAPABILITIES,
+            daily_model_calls=100,
+            local_token_store=self.tokens,
+        )
+        self.seq = 0
+
+    def sms(self, text, account="owner"):
+        self.seq += 1
+        event = f"private-{self.seq}"
+        self.assertEqual(self.store.receive(account, event, text), "accepted")
+        task_id = identity(account, "conversation", event)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='test',lease_until=? WHERE id=?",
+                (self.now + 60, task_id),
+            )
+        self.pilot._conversation(self.store.task(task_id))
+        return self.store.task(task_id)
+
+    def draft(self):
+        self.sms("HOME QUEUE " + json.dumps(MAIL))
+        with self.store.db() as db:
+            return db.execute("SELECT id FROM home_drafts WHERE account_id='owner'").fetchone()[0]
+
+    def review(self):
+        draft = self.draft()
+        self.sms("HOME REVIEW " + draft)
+        with self.store.db() as db:
+            return db.execute("SELECT review_id FROM home_drafts WHERE id=?", (draft,)).fetchone()[0]
+
+    def erase(self, context="habitat", tokens=True):
+        return privacy.erase_company(
+            self.store, "owner", context, token_store=self.tokens if tokens else None
+        )
+
+    def active_dump(self):
+        with self.store.db() as db:
+            return "\n".join(
+                str(tuple(r))
+                for table in ("messages", "company_facts", "home_drafts", "tasks", "activity")
+                for r in db.execute(f"SELECT * FROM {table} WHERE account_id='owner'")
+            )
+
+    def test_erasure_removes_all_scoped_main_content_but_preserves_other_contexts(self):
+        self.model.reply = "Unrelated normal reply"
+        self.sms("Work note survives")
+        self.model.reply = SECRET
+        self.sms("Company on personal")
+        self.sms("Remember safe: separate-personal-fact")
+        self.sms("Company on habitat")
+        self.sms("Remember garden: " + SECRET)
+        self.sms("Talk to me")
+        self.draft()
+        self.assertIn(SECRET, self.active_dump())
+        result = self.erase()
+        self.assertTrue(result["local_content_erased"])
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertIn("separate-personal-fact", self.active_dump())
+        self.assertIn("Work note survives", self.active_dump())
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.erase()["state"], "complete")
+        for path in self.root.glob("main.sqlite3*"):
+            self.assertNotIn(SECRET.encode(), path.read_bytes())
+
+    def test_pending_exact_review_is_cancelled_and_never_approvable_after_erasure(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        action = self.review()
+        result = self.erase()
+        self.assertEqual(result["state"], "complete")
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["state"], "cancelled")
+        self.assertNotIn(SECRET, self.active_dump())
+        with self.assertRaisesRegex(ValueError, "content-erased"):
+            self.store.enqueue("owner", "sms", {"body": SECRET}, "late", parent=action)
+        self.assertEqual(self.http.send_count, 0)
+
+    def test_completed_google_receipt_is_purged_without_replaying_actual_send(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        action = self.review()
+        self.assertTrue(self.store.approve("owner", action))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='send',lease_until=? WHERE id=?",
+                (self.now + 60, action),
+            )
+        self.pilot._action(self.store.task(action))
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(self.erase()["state"], "complete")
+        self.assertNotIn(SECRET, self.active_dump())
+        with self.tokens._db() as db:
+            state, payload = db.execute(
+                "SELECT state,payload FROM operations WHERE account='owner' AND operation_id=?", (action,)
+            ).fetchone()
+        self.assertEqual((state, payload), ("erased", None))
+        self.assertEqual(self.http.send_count, 1)
+        calls = len(self.http.calls)
+        with self.assertRaisesRegex(ProviderError, "operation-content-erased"):
+            self.connector.execute("gmail.send", MAIL, action, lambda: True)
+        self.assertEqual(len(self.http.calls), calls)
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_unknown_effect_blocks_full_erasure_until_read_only_reconciliation(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        action = self.review()
+        self.store.approve("owner", action)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='send',lease_until=? WHERE id=?",
+                (self.now + 60, action),
+            )
+        self.http.fail_send = "after"
+        with self.assertRaises(ProviderError):
+            self.pilot._action(self.store.task(action))
+        self.assertEqual(self.http.send_count, 1)
+        result = self.erase()
+        self.assertEqual(result["state"], "awaiting-reconciliation")
+        self.assertFalse(result["local_content_erased"])
+        self.assertEqual(result["unresolved_tasks"], [action])
+        self.assertEqual(self.store.task(action)["args"]["arguments"], MAIL)
+        self.assertFalse(self.store.current(self.store.task(action)))
+        # The existing explicit owner-local reconcile command uses this read-only API.
+        before = len(self.http.calls)
+        proof = self.connector.reconcile("gmail.send", MAIL, action, lambda: True)
+        self.assertTrue(all(call[0] == "GET" for call in self.http.calls[before:]))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(proof.as_dict()), action)
+            )
+        self.assertEqual(self.erase()["state"], "complete")
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_provider_cleanup_failure_resumes_after_reopening_without_reintroducing_content(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        action = self.review()
+        self.store.approve("owner", action)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='send',lease_until=? WHERE id=?",
+                (self.now + 60, action),
+            )
+        self.pilot._action(self.store.task(action))
+        with patch.object(self.tokens, "erase_operations", side_effect=OSError("synthetic locked journal")):
+            self.assertEqual(self.erase()["state"], "provider-purge-pending")
+        self.assertNotIn(SECRET, self.active_dump())
+        self.store = Store(self.root / "main.sqlite3", clock=lambda: self.now)
+        self.assertEqual(self.erase()["state"], "complete")
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_late_model_and_playback_cannot_restore_erased_content(self):
+        self.sms("Company on habitat")
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        generation, event, token = session.begin("A private story")
+        self.model.after = self.erase
+        with self.assertRaises(ProviderError):
+            session.generate("A private story", generation, event, token)
+        self.assertFalse(session.acknowledge(generation, 1))
+        self.assertNotIn(SECRET, self.active_dump())
+
+    def test_old_token_finish_and_reservation_cannot_restore_provider_content(self):
+        self.tokens.operation("owner", "operation", "digest", reserve=True)
+        self.tokens.erase_operations("owner", ["operation"])
+        self.tokens.finish("owner", "operation", "digest", "verified", {"private": SECRET})
+        with self.assertRaisesRegex(ProviderError, "operation-content-erased"):
+            self.tokens.operation("owner", "operation", "digest", reserve=True)
+        with self.tokens._db() as db:
+            self.assertIsNone(
+                db.execute("SELECT payload FROM operations WHERE operation_id='operation'").fetchone()[0]
+            )
+        self.tokens.operation("other", "operation", "digest", reserve=True)
+
+    def test_authenticated_erase_command_reports_actual_local_scope(self):
+        self.sms("Company on habitat")
+        self.sms("Remember garden: " + SECRET)
+        result = self.sms("Company erase")
+        self.assertIn("local content was erased", result["result"]["reply"])
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertIn("backups aren't erased", result["result"]["reply"])
+        count = len(self.model.contexts)
+        reply = self.sms("Company erase")
+        self.assertIn("Nothing was erased", reply["result"]["reply"])
+        self.assertEqual(len(self.model.contexts), count)
+
+    def test_disconnect_purges_working_context_and_imported_facts_but_keeps_explicit_owner_company(self):
+        self.sms("Imported source says " + SECRET)
+        self.store.remember("owner", "imported", SECRET, "gmail:synthetic-message")
+        self.store.remember("owner", "chosen", "owner-explicit-keepsake", "owner-input")
+        self.sms("Company on personal")
+        self.sms("Remember personal: own-company-fact")
+        self.tokens.revoke("owner")
+        self.assertNotIn(SECRET, json.dumps(self.store.history("owner")))
+        self.assertNotIn(SECRET, json.dumps(self.store.memories("owner")))
+        self.assertIn("owner-explicit-keepsake", json.dumps(self.store.memories("owner")))
+        self.assertIn("own-company-fact", json.dumps(presence.inspect(self.store, "owner", "personal")))
+        epoch = self.store.account("owner")["epoch"]
+        self.pilot.sync_google_disconnect("owner")
+        self.pilot.sync_google_disconnect("owner")
+        self.assertEqual(epoch, self.store.account("owner")["epoch"])
+        self.assertEqual(self.http.calls, [])
+
+    def test_disconnect_during_model_generation_cannot_cache_or_send_stale_reply(self):
+        self.model.after = lambda: self.tokens.revoke("owner")
+        result = self.sms("Summarize earlier work")
+        self.assertEqual(result["state"], "cancelled")
+        self.assertIsNone(result["result"])
+        self.assertNotIn(SECRET, json.dumps(self.store.history("owner")))
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM tasks WHERE kind='sms' AND state='waiting'").fetchone()[0], 0
+            )
+
+    def test_late_task_commit_and_channel_proposal_are_fenced_even_with_true_callback(self):
+        self.sms("Company on habitat")
+        self.store.receive("owner", "old-event", "Tell a private story")
+        task_id = identity("owner", "conversation", "old-event")
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='old',lease_until=? WHERE id=?",
+                (self.now + 60, task_id),
+            )
+        old = self.store.task(task_id)
+        self.erase()
+        self.assertFalse(self.store.finish(old, "verified", result={"reply": SECRET}, reply=SECRET))
+        self.assertIsNone(
+            self.store.propose_from_channel("owner", "old-event", "gmail.send", MAIL, current=lambda: True)
+        )
+        with self.assertRaisesRegex(ValueError, "content-erased"):
+            self.store.remember("owner", "late", SECRET, "old-event")
+        self.assertNotIn(SECRET, self.active_dump())
+
+    def test_unknown_sms_resolves_by_callback_without_creating_audit_or_reply(self):
+        self.sms("Company on habitat")
+        task = self.sms("Tell a private story")
+        with self.store.db() as db:
+            sms_id = db.execute(
+                "SELECT id FROM tasks WHERE kind='sms' AND parent=?", (task["id"],)
+            ).fetchone()[0]
+            db.execute(
+                "UPDATE tasks SET state='submitted',stage='issuing',result=? WHERE id=?",
+                (encode({"external_id": "synthetic-sms-id"}), sms_id),
+            )
+        self.assertEqual(self.erase()["state"], "awaiting-reconciliation")
+
+        class Adapter:
+            def verify_delivery(self, request):
+                return {"operation": sms_id, "receipt": "synthetic-sms-id", "status": "delivered"}
+
+        self.pilot.sms_adapter = lambda _: Adapter()
+        self.assertEqual(self.pilot.delivery("owner", object()), "reconciled")
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='sms_audit'").fetchone()[0], 0)
+        self.assertEqual(self.erase()["state"], "complete")
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertEqual(self.store.delivery("owner", sms_id, "synthetic-sms-id", "delivered"), "refused")
+
+    def test_real_connector_401_revokes_and_purges_before_next_model_turn(self):
+        self.sms("A source said " + SECRET)
+        self.http.override = lambda method, url, kwargs: Response(status=401)
+        with self.assertRaisesRegex(ProviderError, "google-unauthorized"):
+            self.connector.execute("gmail.search", {"query": "in:inbox"}, "read-401", lambda: True)
+        self.assertEqual(self.store.history("owner"), [])
+        self.assertEqual(self.tokens.status("owner")["reason"], "google-revoked")
+        self.model.reply = "I don't have a connected source for that."
+        self.sms("What can you access?")
+        self.assertNotIn(SECRET, json.dumps(self.model.contexts[-1]))
+        self.assertFalse(
+            any(key.startswith(("gmail.", "calendar.")) for key in self.model.contexts[-1]["capabilities"])
+        )
+
+    def test_erasure_remains_after_token_store_reopen_and_reconnection(self):
+        self.tokens.operation("owner", "operation", "digest", reserve=True)
+        self.tokens.erase_operations("owner", ["operation"])
+        reopened = EncryptedTokenStore(self.root / "google", self.key)
+        record = reopened.load("owner")
+        reopened.revoke("owner")
+        reopened.save("owner", record, expected_revision=reopened.revision("owner"))
+        connector = GoogleConnector("owner", reopened, session=self.http, clock=lambda: self.now)
+        with self.assertRaisesRegex(ProviderError, "operation-content-erased"):
+            connector.execute("gmail.send", MAIL, "operation", lambda: True)
+        self.assertEqual(self.http.calls, [])
+        reopened.operation("other", "operation", "digest", reserve=True)
+
+    def test_google_imported_leads_and_read_receipts_are_removed_but_owner_records_remain(self):
+        from imperium.pilot.leads import LeadWorkflow
+
+        config = {
+            "workflow_id": "privacy-leads",
+            "allowed_sources": ["owner", "gmail"],
+            "allowed_recipients": ["home@example.test"],
+            "allowed_calendars": ["primary"],
+            "required_fields": ["email", "need"],
+        }
+        workflow = LeadWorkflow(self.store, "owner", config, None)
+        fields = {"email": "home@example.test", "need": SECRET}
+        self.store.grant("owner", "gmail.read", {}, self.now + 500)
+        workflow.intake(
+            "gmail",
+            "imported-mail",
+            fields,
+            Evidence("google", "gmail.read", "imported-mail", utc(self.now), {"coverage": "complete"}),
+        )
+        workflow.intake(
+            "owner",
+            "owner-record",
+            {"email": "home@example.test", "need": "owner-selected-need"},
+            Evidence("owner", "lead.intake", "owner-record", utc(self.now), {}),
+        )
+        read = self.store.enqueue(
+            "owner", "action", {"name": "gmail.read", "arguments": {"message_id": "imported-mail"}}, "read"
+        )
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='verified',result=? WHERE id=?", (encode({"body": SECRET}), read)
+            )
+        self.tokens.revoke("owner")
+        self.assertIsNone(self.store.task(read)["result"])
+        with self.store.db() as db:
+            remaining = [
+                dict(r) for r in db.execute("SELECT source,fields FROM lead_records WHERE account_id='owner'")
+            ]
+        self.assertEqual(len(remaining), 1)
+        self.assertEqual(remaining[0]["source"], "owner")
+        self.assertNotIn(SECRET, json.dumps(remaining))
+
+    def test_external_or_assistant_text_cannot_authorize_erasure(self):
+        self.sms("Company on habitat")
+        self.sms("Remember garden: " + SECRET)
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO company_turns SELECT account_id,'untrusted',context,generation,NULL FROM company_state WHERE account_id='owner'"
+            )
+            db.execute(
+                "INSERT INTO messages(account_id,event_id,role,content,created) VALUES('owner','untrusted','assistant','Company erase',?)",
+                (self.now,),
+            )
+        with self.assertRaisesRegex(ProviderError, "erasure-owner-turn-expired"):
+            privacy.erase_company(
+                self.store,
+                "owner",
+                "habitat",
+                token_store=self.tokens,
+                event_id="untrusted",
+                current=lambda: True,
+            )
+        self.assertIn(SECRET, self.active_dump())
+
+    def test_erased_action_cannot_be_selected_by_explicit_revision(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        action = self.review()
+        self.erase()
+        self.sms("REVISE " + action + ": change the subject to new")
+        with self.store.db() as db:
+            target = db.execute(
+                "SELECT target_id FROM action_revisions WHERE account_id='owner' ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+        self.assertTrue(target is None or target[0] is None)
+        self.assertEqual(self.store.task(action)["stage"], "erased")
+
+    def test_busy_storage_cleanup_is_reported_and_resumes_without_forcing_readers(self):
+        self.sms("Company on habitat")
+        self.sms("Remember garden: " + SECRET)
+        with patch("imperium.pilot.privacy.compact", return_value=False):
+            result = self.erase()
+        self.assertEqual(result["state"], "storage-cleanup-pending")
+        self.assertFalse(result["local_content_erased"])
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertEqual(self.store.status("owner")["privacy"][0]["state"], "storage-cleanup-pending")
+        self.assertEqual(self.erase()["state"], "complete")
+
+    def test_context_label_is_replaced_by_opaque_tombstone_after_erasure(self):
+        label = "crew_private_name_831"
+        self.sms("Company on " + label)
+        self.sms("Remember plant: " + SECRET)
+        self.assertEqual(self.erase(context=label)["state"], "complete")
+        with self.store.db() as db:
+            for table in ("company_state", "company_turns", "privacy_jobs"):
+                self.assertNotIn(label, str([tuple(row) for row in db.execute(f"SELECT * FROM {table}")]))
+        for path in self.root.glob("main.sqlite3*"):
+            self.assertNotIn(label.encode(), path.read_bytes())
+
+    def test_resume_by_opaque_job_after_restart_preserves_new_context_and_rejects_other_account(self):
+        self.sms("Company on habitat")
+        self.sms("Remember plant: " + SECRET)
+        with patch("imperium.pilot.privacy.compact", return_value=False):
+            job = self.erase()["job_id"]
+        self.sms("Company on personal")
+        self.sms("Remember chosen: new-context-fact")
+        self.store = Store(self.root / "main.sqlite3", clock=lambda: self.now)
+        with self.assertRaisesRegex(ValueError, "erasure-job-not-found"):
+            privacy.erase_company(self.store, "other", None, token_store=self.tokens, resume_job=job)
+        result = privacy.erase_company(self.store, "owner", None, token_store=self.tokens, resume_job=job)
+        self.assertEqual(result["state"], "complete")
+        self.assertIn("new-context-fact", json.dumps(presence.inspect(self.store, "owner", "personal")))
+        self.assertEqual(self.store.account("owner")["enabled"], 1)
+        self.pilot.store = self.store
+        self.sms("Company on habitat")
+        self.sms("Remember fresh: after-completed-erasure")
+        privacy.erase_company(self.store, "owner", None, token_store=self.tokens, resume_job=job)
+        self.assertIn("after-completed-erasure", json.dumps(presence.inspect(self.store, "owner", "habitat")))
+
+    def test_owner_text_intake_fences_approved_dispatch_before_worker_handles_erasure(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        action = self.review()
+        self.store.approve("owner", action)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='send',lease_until=? WHERE id=?",
+                (self.now + 60, action),
+            )
+        old = self.store.task(action)
+        self.assertEqual(self.store.receive("owner", "erase-now", "Company erase"), "accepted")
+        self.assertFalse(self.store.current(old))
+        self.assertFalse(self.store.mark_issuing(old))
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.store.receive("owner", "blocked-reopen", "Company on habitat"), "accepted")
+        with self.store.db() as db:
+            command = db.execute(
+                "SELECT command FROM company_turns WHERE event_id='blocked-reopen'"
+            ).fetchone()[0]
+        self.assertEqual(command, "erasure-pending")
+        eraser = identity("owner", "conversation", "erase-now")
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='erase',lease_until=? WHERE id=?",
+                (self.now + 60, eraser),
+            )
+        self.pilot._conversation(self.store.task(eraser))
+        self.assertIn("local content was erased", self.store.task(eraser)["result"]["reply"])
+        self.assertNotIn(SECRET, self.active_dump())
+
+    def test_voice_erasure_requires_existing_owner_text_or_local_control(self):
+        self.sms("Company on habitat")
+        self.sms("Remember plant: " + SECRET)
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        generation, event, token = session.begin("Company erase")
+        reply = session.generate("Company erase", generation, event, token)
+        self.assertIn("Nothing was erased by voice", reply["text"])
+        self.assertIn(SECRET, self.active_dump())
+        self.assertEqual(self.store.status("owner")["privacy"], [])
+
+    def test_crash_before_erasure_worker_resumes_requested_scope_by_job_id(self):
+        self.sms("Company on habitat")
+        self.sms("Remember plant: " + SECRET)
+        self.draft()
+        self.store.receive("owner", "erase-before-crash", "Company erase")
+        job = self.store.status("owner")["privacy"][0]
+        self.assertEqual(job["state"], "requested")
+        self.store = Store(self.root / "main.sqlite3", clock=lambda: self.now)
+        result = privacy.erase_company(
+            self.store, "owner", None, token_store=self.tokens, resume_job=job["id"]
+        )
+        self.assertEqual(result["state"], "complete")
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["facts"], [])
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

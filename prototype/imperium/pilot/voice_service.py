@@ -325,7 +325,7 @@ class VoiceRuntime:
             )
             from .revisions import prepare as prepare_revision
 
-            prepare_revision(self.store, db, self.account_id, event_id, text)
+            prepare_revision(self.store, db, self.account_id, event_id, text, channel="voice")
             db.execute(
                 "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'voice-turn-received',?,?)",
                 (

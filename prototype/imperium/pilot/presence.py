@@ -56,7 +56,7 @@ INSTRUCTION = (
 )
 
 
-def bind_turn(store, db, account_id, event_id, text):
+def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
     """Bind the authenticated turn once, inside its existing intake transaction."""
     saved = db.execute(
         "SELECT * FROM company_turns WHERE account_id=? AND event_id=?", (account_id, event_id)
@@ -68,6 +68,27 @@ def bind_turn(store, db, account_id, event_id, text):
     stop = text.strip().lower().rstrip(".! ") == "company off"
     if start or stop:
         context = start[1].lower() if start and start[1] else (state["context"] if state else "personal")
+        pending = (
+            db.execute(
+                "SELECT 1 FROM privacy_jobs WHERE id=? AND state!='complete'",
+                (identity(account_id, "company-content-erasure", context),),
+            ).fetchone()
+            if start
+            else None
+        )
+        if pending:
+            generation = state["generation"] if state else 0
+            db.execute(
+                "INSERT INTO company_turns VALUES(?,?,?,?,?)",
+                (account_id, event_id, context, generation, "erasure-pending"),
+            )
+            return dict(
+                account_id=account_id,
+                event_id=event_id,
+                context=context,
+                generation=generation,
+                command="erasure-pending",
+            )
         generation = state["generation"] + 1 if state else 1
         db.execute(
             "INSERT INTO company_state(account_id,context,enabled,generation,updated) VALUES(?,?,?,?,?) "
@@ -94,6 +115,10 @@ def bind_turn(store, db, account_id, event_id, text):
     db.execute(
         "INSERT INTO company_turns VALUES(?,?,?,?,?)", (account_id, event_id, context, generation, command)
     )
+    if channel == "sms" and text.strip().lower().rstrip(".! ") == "company erase":
+        from .privacy import request_in_db
+
+        request_in_db(store, db, account_id, context, event_id)
     return dict(
         account_id=account_id, event_id=event_id, context=context, generation=generation, command=command
     )
@@ -116,6 +141,10 @@ def turn(store, account_id, event_id):
 
 
 def current_db(db, account_id, event_id):
+    from .privacy import blocked
+
+    if blocked(db, account_id, event_id):
+        return False
     row = db.execute(
         "SELECT c.generation,s.generation AS live FROM company_turns c "
         "LEFT JOIN company_state s ON s.account_id=c.account_id WHERE c.account_id=? AND c.event_id=?",
@@ -219,8 +248,18 @@ def human_contact_reply(text):
 def respond(pilot, account, text, event_id, live, *, channel, cancellation=None, timings=None):
     """Return (reply, proposed action ID), or None outside opt-in company."""
     store, account_id = pilot.store, account["id"]
+    if channel == "voice" and text.strip().lower().rstrip(".! ") == "company erase":
+        return (
+            "For local content erasure, send Company erase by authenticated SMS or use local account controls. Nothing was erased by voice.",
+            None,
+        )
     binding = turn(store, account_id, event_id)
     if not binding:
+        if text.strip().lower().rstrip(".! ") == "company erase":
+            return (
+                "Choose the company context first with Company on <name>, then Company erase. Nothing was erased.",
+                None,
+            )
         return None
     with store.db() as db:
         _assert_current(store, db, account, event_id, live)
@@ -238,6 +277,11 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
     if binding["command"] == "off":
         return (
             "Company is off. You're back in your normal assistant context. Pending work hasn't been cancelled.",
+            None,
+        )
+    if binding["command"] == "erasure-pending":
+        return (
+            "That context's erasure is still pending. Resume its local erasure job first; you can use a different context or ordinary assistant work.",
             None,
         )
     if binding["command"] == "on":
@@ -317,6 +361,35 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
                 )
         return (
             "This company context and its local drafts were cleared. Company is off. Local task/audit copies and backups may remain; pending external work is separate.",
+            None,
+        )
+    if normalized == "company erase":
+        from .privacy import erase_company
+
+        result = erase_company(
+            store, account_id, context, token_store=pilot.local_token_store, event_id=event_id, current=live
+        )
+        if result["state"] == "complete":
+            return (
+                "This company's local content was erased, including scoped task/outbox copies. "
+                "Company is off. Deduplication metadata remains; external copies and backups aren't erased.",
+                None,
+            )
+        if result["state"] == "awaiting-reconciliation":
+            return (
+                "Company is off and pending dispatch is fenced. Erasure is incomplete: an external outcome "
+                "is uncertain, so its recovery payload is retained. Reconcile the listed tasks in local activity, then resume erasure.",
+                None,
+            )
+        if result["state"] == "storage-cleanup-pending":
+            return (
+                "Company is off and active content is removed. Erasure is incomplete while a local database "
+                "reader prevents storage cleanup. Resume erasure from local account controls.",
+                None,
+            )
+        return (
+            "Company is off and local retrieval is cleared. Erasure is incomplete until the local provider "
+            "journal can be purged. Resume this erasure from local account controls.",
             None,
         )
     remember = re.fullmatch(r"(?is)remember\s+([^:]{1,80}):\s*(.{1,2000})", text)

@@ -207,7 +207,8 @@ class EncryptedTokenStore:
     Windows access control is inherited from the chosen private directory.
     """
 
-    def __init__(self, directory, key):
+    def __init__(self, directory, key, *, on_revoke=None):
+        self.on_revoke = on_revoke
         directory = Path(directory)
         if directory.is_symlink():
             raise ProviderError("unsafe-token-directory")
@@ -230,6 +231,9 @@ class EncryptedTokenStore:
                     account TEXT NOT NULL, operation_id TEXT NOT NULL,
                     digest TEXT NOT NULL, state TEXT NOT NULL, payload BLOB,
                     PRIMARY KEY(account, operation_id));
+                CREATE TABLE IF NOT EXISTS operation_erasures (
+                    account TEXT NOT NULL, operation_id TEXT NOT NULL,
+                    PRIMARY KEY(account,operation_id));
             """)
         if os.name != "nt":
             self.path.chmod(0o600)
@@ -308,7 +312,33 @@ class EncryptedTokenStore:
             if expected_revision is not None and revision != expected_revision:
                 return False
             db.execute("INSERT OR REPLACE INTO connections VALUES (?,?,1,NULL)", (account_id, revision + 1))
+        if self.on_revoke is not None:
+            self.on_revoke(account_id, revision + 1)
         return True
+
+    def erase_operations(self, account_id, operation_ids):
+        """Local encrypted receipt-content erasure; durable IDs prevent replay."""
+        _account_id(account_id)
+        if not all(isinstance(value, str) and 1 <= len(value) <= 128 for value in operation_ids):
+            raise ProviderError("invalid-operation-id")
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("PRAGMA secure_delete=ON")
+            for operation_id in operation_ids:
+                db.execute("INSERT OR IGNORE INTO operation_erasures VALUES(?,?)", (account_id, operation_id))
+                db.execute(
+                    "UPDATE operations SET state='erased',payload=NULL WHERE account=? AND operation_id=?",
+                    (account_id, operation_id),
+                )
+
+    def erased(self, account_id, operation_id):
+        with self._db() as db:
+            return bool(
+                db.execute(
+                    "SELECT 1 FROM operation_erasures WHERE account=? AND operation_id=?",
+                    (account_id, operation_id),
+                ).fetchone()
+            )
 
     def status(self, account_id):
         try:
@@ -330,6 +360,11 @@ class EncryptedTokenStore:
             raise ProviderError("invalid-operation-id")
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
+            if db.execute(
+                "SELECT 1 FROM operation_erasures WHERE account=? AND operation_id=?",
+                (account_id, operation_id),
+            ).fetchone():
+                raise ProviderError("operation-content-erased")
             row = db.execute(
                 "SELECT digest,state,payload FROM operations WHERE account=? AND operation_id=?",
                 (account_id, operation_id),
@@ -355,6 +390,11 @@ class EncryptedTokenStore:
     def finish(self, account_id, operation_id, digest, state, payload=None):
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
+            if db.execute(
+                "SELECT 1 FROM operation_erasures WHERE account=? AND operation_id=?",
+                (account_id, operation_id),
+            ).fetchone():
+                return  # A late response cannot recreate erased receipt content.
             previous = db.execute(
                 "SELECT state FROM operations WHERE account=? AND operation_id=? AND digest=?",
                 (account_id, operation_id, digest),
@@ -629,6 +669,8 @@ class GoogleConnector:
         if operation not in CAPABILITIES:
             raise ProviderError("unsupported-capability")
         _validate(args, CAPABILITIES[operation]["parameters"])
+        if CAPABILITIES[operation]["mutation"] and self.tokens.erased(self.account_id, operation_id):
+            raise ProviderError("operation-content-erased")
         identity = self._credentials(CAPABILITIES[operation]["scopes"], authorized)
         digest = _digest({"operation": operation, "args": args, "subject": identity["subject"]})
         if CAPABILITIES[operation]["mutation"]:

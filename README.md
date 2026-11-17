@@ -1,5 +1,9 @@
 # VANCE
 
+[Scoped local erasure and Google disconnect](docs/privacy-lifecycle.md) now fence
+stale replies, remove selected content copies and preserve duplicate prevention.
+Uncertain external outcomes block full erasure until reconciled.
+
 The [opt-in company and offline analog slice](docs/company-offline-analogs.md)
 now shares SMS/voice identity with separate conversation contexts and local home
 drafts. Reconnection cannot send drafts; exact fresh approval is required.

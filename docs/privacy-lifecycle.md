@@ -1,0 +1,152 @@
+# Local privacy lifecycle increment
+
+This increment addresses requirement16 and the company retention gap. It does
+not claim full account deletion, backup destruction, separate crew authentication,
+provider-side message deletion or completed Batch C acceptance. All implementation
+verification uses synthetic local data; the owner's real connection, content,
+credentials and original uncertain SMS journal are untouched.
+
+## Owner controls
+
+While company is enabled, **`Company erase`** requests scoped local content
+erasure. It is stronger than `Company clear`, which remains a retrieval-level
+control. Erasure explicitly cancels undispatched work in that company context;
+speaking/priority-mute controls continue to leave external work separate.
+Authenticated owner SMS fences old dispatch in its intake transaction, before
+the worker can wait behind other work. Voice explains how to use authenticated
+text or local controls and never erases from a transcript, following the existing
+voice-to-exact-text approval boundary. Imported text, an assistant reply, a model
+action or retained memory cannot authorize erasure.
+
+Local owner management also supports:
+
+```powershell
+.\.venv\Scripts\python -m imperium.pilot.cli --config pilot.local.json company-erase aarav habitat
+.\.venv\Scripts\python -m imperium.pilot.cli --config pilot.local.json status aarav
+.\.venv\Scripts\python -m imperium.pilot.cli --config pilot.local.json company-erasure-resume aarav <job-id>
+```
+
+The commands above are product instructions, not commands executed against the
+owner's state during development. Local controls retain the existing private
+configuration/OS-user trust boundary. The activity view exposes opaque erasure
+job IDs, state and unresolved task IDs; resume does not require remembering a
+deleted context label. A job belonging to another account is refused.
+
+## Copies and scope
+
+| Location | Scoped company erasure |
+| --- | --- |
+| Conversation messages and explicit company facts | Delete the selected context's rows. Other accounts/contexts and ordinary work remain. |
+| Home drafts | Delete local draft payloads; linked operation IDs are captured before deletion. |
+| Conversation task arguments/results and SMS bodies | Replace selected content with deletion metadata; cancel undispatched work and remove its approvals. |
+| Descendant task/outbox copies and schedules | Include descendants, disable matching schedules and remove their arguments. |
+| Activity details | Remove selected tasks' detailed payloads; retain state/usage metadata. |
+| Local/phone voice reply caches | Clear cached reply text and invalidate old turns/playback acknowledgments. |
+| Context labels | Replace old labels with an opaque scope ID; retain no selected label in these current database records. |
+| Encrypted Google mutation receipts | Remove selected receipt payloads and retain permanent operation erasure markers. No Google API call. |
+| Current SQLite freed pages and WAL | Checkpoint/truncate and compact. Busy readers produce a resumable cleanup state; they are not forcibly stopped. |
+| Deduplication/event IDs, fingerprints, task states, usage and erasure metadata | Retain bounded non-content records to refuse duplicate callbacks/dispatch and explain deletion state. |
+| General assistant preferences, Google connection/grant, other contexts/accounts | Outside this scoped erasure. |
+| Already sent provider messages/events, provider logs, downloads, exports, OS snapshots and independent backups | Outside this scoped erasure; no deletion claim. |
+
+Successful cleanup is verified against logical rows and current database/WAL
+files. It is not a claim about physical SSD remapping, historical filesystem
+snapshots or independently copied data. No vector index is introduced. Raw audio
+and Hume scores remain outside durable personal memory by default.
+
+## Durable state and uncertain effects
+
+An erasure first commits a permanent account/item fence. Pending approval,
+dispatch, SMS, memory writes, channel proposals, stale model results, cached
+phone turns and later provider-receipt writes cannot recreate erased content.
+The main journal records provider operation IDs before its payload is removed.
+Separate main/provider databases are coordinated through the durable job, not
+represented as a single atomic transaction.
+
+The selected company context cannot reopen while its erasure is unfinished;
+other contexts and ordinary assistant work remain available. Resume uses the
+original fenced scope. Resuming an already completed job does not erase data
+entered after completion. A restart before the worker runs can resume the
+requested scope by opaque job ID, without retaining its label after cleanup.
+
+| State | Meaning and exact next step |
+| --- | --- |
+| `requested` | Authenticated text intake committed the dispatch fence; local content cleanup is queued. No erasure completion is claimed. |
+| `awaiting-reconciliation` | Retrieval is cleared, company is off and retries are fenced. An already issuing/uncertain external action retains its recovery payload. Resolve the listed task using the existing read-only reconcile control or matching delivery callback, then resume this erasure. No automatic resend/reconcile. |
+| `provider-purge-pending` | Main content is removed/fenced; the local encrypted journal needs its existing local key/access or a retry after a database failure. Resume by job ID once available. No provider credential or network request is required for local purge. |
+| `storage-cleanup-pending` | Logical content is removed, but SQLite storage cleanup could not finish. Let the blocking reader finish and resume. |
+| `complete` | Scoped content is removed from the current supported local stores; deduplication metadata remains. The exclusions above still apply. |
+
+An uncertain operation is never called cancelled or erased in full. If it was
+accepted externally, that effect can remain after local erasure. An actual Google
+connector test accepted exactly one synthetic email, lost its response, performed
+GET-only reconciliation, then erased local content. Send count stayed one.
+An SMS status callback can resolve uncertainty without queueing another audit or
+outbound reply into the erased context. Repeated/out-of-order callbacks cannot
+restore a completed erasure. Provider erasure markers survive process restart
+and reconnection; reusing the old operation ID is refused before a business request.
+
+## Google disconnect is a separate operation
+
+The existing `google-revoke` command revokes the local grant before its existing
+best-effort provider revocation request. Local token revocation, including an
+actual connector401/refresh failure, now notifies the account Store. A persistent
+connection-revision marker makes this cleanup idempotent. On subsequent SMS/voice
+turns a local status check repairs a missed notification without a provider call.
+
+Disconnect increments the existing account permission epoch, removes Google
+standing grants, cancels pending old work/responses and invalidates voice sessions.
+Already issuing work remains uncertain. It clears ordinary work conversation
+retrieval, known provider-sourced memories, imported Gmail lead records/actions
+and cached read-result payloads. It clears revision focus so old imported context
+cannot enter the next correction. The model's available operations exclude
+Google while the locally configured connection is absent/revoked.
+
+Explicit owner-saved facts/company contexts and owner-intake lead records remain
+user-selected data. The current implementation has no automatic extraction into
+those explicit company facts. Historic conversation/outbox audit payloads and
+encrypted mutation journals can remain after **disconnect**; disconnect is not
+an erasure request. They are excluded from fresh conversation/source retrieval.
+Preserving mutation identity prevents reconnect from causing duplicate effects.
+Use scoped erasure for the company copies described above. Broader account-wide
+audit retention/deletion controls remain open.
+
+## Verification and remaining acceptance
+
+```powershell
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p 'test_pilot_privacy.py' -q
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\ruff check prototype/imperium/pilot prototype/tests/test_pilot_privacy.py
+.\.venv\Scripts\ruff format --check prototype/imperium/pilot prototype/tests/test_pilot_privacy.py
+.\.venv\Scripts\mypy prototype/imperium/pilot/privacy.py prototype/imperium/pilot/presence.py prototype/imperium/pilot/reasoning.py prototype/imperium/pilot/voice_conversation.py prototype/imperium/pilot/local_voice.py
+.\.venv\Scripts\python -m compileall -q prototype/imperium/pilot
+.\.venv\Scripts\python -m pip check
+.\.venv\Scripts\python -m pip wheel --no-deps --wheel-dir .vance/privacy-wheel .
+```
+
+Twenty-three new tests inspect real Store rows and file bytes, actual encrypted token
+rows, fixture inbox state, exact recipients/payloads, GET-only recovery, a real
+connector401, stale model/voice/lease responses, pending approvals, cross-account
+job access, imported versus owner lead records, restart/reconnect, late provider
+finish, SMS callbacks and resumable journal/storage cleanup. The browser contract
+test covers clearing the pane/playback for `Company erase`. These are synthetic local
+application/connector/JS-VM checks, not new live Google, handset, microphone or
+human crew evidence. Busy cleanup is injected; no real user process is stopped.
+
+No model inference or Hume request is needed for this increment. The owner task
+stays Disabled, public ingress absent, SMS allowance0 and spend$0. All Batches
+A–C remain open. Broader retention/deletion UX, private crew authentication,
+optional check-ins and human voice/comfort evaluation remain outstanding. Live
+handset/action/call still needs the recorded Bandwidth403 authorization dependency
+resolved within approved resources. Native iPhone transport remains unverified.
+
+Frozen results: **362 collected,360 passed,two existing scheduler skips**,104.147 s.
+All23 new privacy scenarios pass;11 JS VM groups pass. Lint/format, five-module
+mypy, compile, dependency check and isolated wheel/source checks pass. Whole-package
+mypy retains the same normalized57 existing diagnostics in six files. The wheel
+SHA256 is `21b9e57a194f93af6bb84db0a79da9866024026ff750237319b87f4d1a1b5ec5`;
+thirteen packaged source/asset files match working-tree bytes. Private ignored
+evidence: `.vance/privacy-tests-final-frozen.txt`, `privacy-mypy-frozen.txt`,
+`privacy-wheel-frozen.txt`, the wheel and privacy evidence index. Earlier intermediate
+test/build outputs remain separate. No new model-quality or human-listening result
+is claimed. The original uncertain SMS file matches its prior evidence-index hash.
