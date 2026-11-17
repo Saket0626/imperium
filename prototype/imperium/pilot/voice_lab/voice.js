@@ -9,6 +9,13 @@ let preferredVoice=null;
 function send(value){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(value));}
 function entry(who,text){const p=document.createElement('div');p.className=`entry ${who==='You'?'owner':''}`;p.textContent=`${who}: ${text}`;el('thread').append(p);p.scrollIntoView({block:'nearest'});}
 function metrics(){el('metrics').textContent=JSON.stringify(samples,null,2);}
+function companyPreference(value){
+  el('apply-recall').disabled=!connected||!value?.active;
+  if(value?.active){el('recall').value=value.recall;el('company-state').textContent=`Context: ${value.context} · Recall: ${value.recall} · Check-ins: ${value.checkins}`;}
+  else el('company-state').textContent='Company is off. Start with Company on personal.';
+  el('checkin-preview').disabled=!connected;el('checkin-off').disabled=!connected;
+}
+function submitText(text){if(!connected||!text)return;if(pending||speechSynthesis.speaking)stopSpeaking();endSpeech=performance.now();turnStart=0;send({type:'text',text});}
 function loadVoices(){
   const chosen=preferredVoice||el('voice').value;
   voices=speechSynthesis.getVoices().filter(v=>v.localService);
@@ -100,10 +107,10 @@ async function microphone(){
 ws.onopen=()=>{send({token});token='';};
 ws.onmessage=({data})=>{
   const value=JSON.parse(data);
-  if(value.type==='ready'){connected=true;voicePreference(value.voice);el('send').disabled=false;el('stop').disabled=false;el('mic').disabled=!value.asr;status(value.asr?'Ready. Microphone is off.':'Ready for text. Offline recognition model not loaded.');setTimeout(()=>ws.close(),value.expires_in*1000);return;}
+  if(value.type==='ready'){connected=true;voicePreference(value.voice);companyPreference(value.company);el('send').disabled=false;el('stop').disabled=false;el('mic').disabled=!value.asr;status(value.asr?'Ready. Microphone is off.':'Ready for text. Offline recognition model not loaded.');setTimeout(()=>ws.close(),value.expires_in*1000);return;}
   if(value.type==='voice-selected'){voicePreference(value.voice);status('Local voice preference saved.');return;}
   if(value.type==='interrupted'){generation=value.generation;heard=0;reply='';return;}
-  if(value.type==='context-changed'){stopSpeaking(false);shutdownMic();el('speak').checked=false;generation=value.generation;heard=0;reply='';el('thread').replaceChildren();status('Conversation context changed. Playback and microphone stopped.');return;}
+  if(value.type==='context-changed'){stopSpeaking(false);shutdownMic();el('speak').checked=false;companyPreference(value.company);generation=value.generation;heard=0;reply='';el('thread').replaceChildren();status('Conversation context changed. Playback and microphone stopped.');return;}
   if(value.type==='mic-stop'){transcribing=false;endSpeech=lastVoice||performance.now();el('finish').disabled=true;if(!el('barge').checked)shutdownMic();return;}
   if(value.type==='transcript'){el('partial').textContent=value.text;if(value.final&&!el('auto').checked){el('text').value=value.text;status('Review the transcript, then send it.');}return;}
   if(value.type==='turn'){
@@ -115,13 +122,16 @@ ws.onmessage=({data})=>{
   }
   if(value.type==='reply'){
     if(value.generation!==generation||!pending)return;
-    pending=false;reply=value.text;sample.received_reply_ms=performance.now()-endSpeech;Object.assign(sample,value.timing);metrics();speak(reply,value.voice);return;
+    pending=false;reply=value.text;companyPreference(value.company);sample.received_reply_ms=performance.now()-endSpeech;Object.assign(sample,value.timing);metrics();speak(reply,value.voice);return;
   }
   if(value.type==='error'){if(value.generation!==undefined&&value.generation!==generation)return;pending=false;status(value.message);}
   if(value.type==='waiting'){status(value.message);}
 };
-ws.onclose=()=>{connected=false;stopSpeaking(false);shutdownMic();el('send').disabled=true;el('mic').disabled=true;el('stop').disabled=true;status('Private session ended. No external work was cancelled.');};
-el('form').onsubmit=e=>{e.preventDefault();const text=el('text').value.trim();if(!text)return;if(pending||speechSynthesis.speaking)stopSpeaking();endSpeech=performance.now();turnStart=0;send({type:'text',text});el('text').value='';};
+ws.onclose=()=>{connected=false;companyPreference(null);stopSpeaking(false);shutdownMic();el('send').disabled=true;el('mic').disabled=true;el('stop').disabled=true;status('Private session ended. No external work was cancelled.');};
+el('form').onsubmit=e=>{e.preventDefault();const text=el('text').value.trim();submitText(text);el('text').value='';};
+el('apply-recall').onclick=()=>submitText(`Company recall ${el('recall').value}`);
+el('checkin-preview').onclick=()=>submitText('Company check-ins preview');
+el('checkin-off').onclick=()=>submitText('Company check-ins off');
 el('stop').onclick=()=>stopSpeaking();el('mic').onclick=microphone;el('finish').onclick=releaseCapture;
 el('priority').onclick=()=>{stopSpeaking();el('speak').checked=false;shutdownMic();if(connected)send({type:'text',text:'Priority mute'});status('Muted for human communication. Microphone stopped. Pending work is separate.');};
 el('voice').onchange=()=>{const voice=voices.find(v=>v.voiceURI===el('voice').value);if(voice&&connected)send({type:'voice-select',voice_id:voice.voiceURI,language:voice.lang});};

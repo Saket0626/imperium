@@ -14,7 +14,7 @@ from .profiles import effective_profile
 from .store import encode, identity, utc
 
 
-VERSION = "vance-presence-2026-11-17-v1"
+VERSION = "vance-presence-2026-11-17-v2"
 KNOWLEDGE = {
     "version": VERSION,
     "source": "bundled nonclinical habitat/dry-crew analog instructions",
@@ -49,7 +49,8 @@ INSTRUCTION = (
     "Do not diagnose, claim feelings or infer the person's inner state. Do not reinforce unsupported "
     "beliefs; disagree gently. Never imply exclusive friendship, dependence or pressure to stay/disclose. "
     "Support contacting a real person when wanted, without claiming contact was made. "
-    "No check-ins are scheduled. Do not promise follow-ups or external work. There are no tools in this "
+    "Check-ins require a separately configured host schedule. This conversation cannot schedule them. "
+    "Do not promise follow-ups or external work. There are no tools in this "
     "conversation. For work, explain Company off returns to the normal reviewed action path. "
     "Recall only the supplied context/facts. Explicit Remember commands control durable facts. "
     "Do not infer wellbeing from time spent. Silence and ending are valid choices."
@@ -64,6 +65,14 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
     if saved:
         return dict(saved)
     state = db.execute("SELECT * FROM company_state WHERE account_id=?", (account_id,)).fetchone()
+    from .company_controls import bind as bind_control
+
+    control = bind_control(store, db, account_id, event_id, text, state, channel=channel)
+    if control:
+        from .company_controls import bind_recall
+
+        bind_recall(db, account_id, event_id, control["context"])
+        return control
     start = re.fullmatch(r"(?i)company on(?: ([a-z0-9_-]{1,32}))?[.! ]*", text.strip())
     stop = text.strip().lower().rstrip(".! ") == "company off"
     if start or stop:
@@ -97,6 +106,10 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
             (account_id, context, int(bool(start)), generation, store.clock()),
         )
         command = "on" if start else "off"
+        if stop:
+            from .company_controls import stop as stop_checkins
+
+            stop_checkins(db, account_id, context, source=event_id, now=store.clock())
     elif (
         state
         and state["enabled"]
@@ -110,6 +123,12 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
         )
     elif state and state["enabled"]:
         context, generation, command = state["context"], state["generation"], None
+        if text.strip().lower().rstrip(".! ") in {"company offline", "company online"}:
+            generation += 1
+            db.execute(
+                "UPDATE company_state SET generation=?,link=? WHERE account_id=?",
+                (generation, text.strip().lower().rstrip(".! ").split()[1], account_id),
+            )
     else:
         return None
     db.execute(
@@ -119,6 +138,9 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
         from .privacy import request_in_db
 
         request_in_db(store, db, account_id, context, event_id)
+    from .company_controls import bind_recall
+
+    bind_recall(db, account_id, event_id, context)
     return dict(
         account_id=account_id, event_id=event_id, context=context, generation=generation, command=command
     )
@@ -128,6 +150,11 @@ def alias(db, account_id, source, target):
     db.execute(
         "INSERT OR IGNORE INTO company_turns SELECT account_id,?,context,generation,command "
         "FROM company_turns WHERE account_id=? AND event_id=?",
+        (target, account_id, source),
+    )
+    db.execute(
+        "INSERT OR IGNORE INTO company_recall_exclusions SELECT account_id,? "
+        "FROM company_recall_exclusions WHERE account_id=? AND event_id=?",
         (target, account_id, source),
     )
 
@@ -193,12 +220,16 @@ def inspect(store, account_id, context):
     for draft in drafts:
         draft["payload"] = json.loads(draft["payload"])
         draft["receipt"] = json.loads(draft["receipt"]) if draft["receipt"] else None
+    from .company_controls import settings
+
+    controls = settings(store, account_id, context)
     return {
         "context": context,
         "facts": facts,
         "drafts": drafts,
         "knowledge": KNOWLEDGE,
-        "check_ins": "off; none scheduled",
+        "controls": controls,
+        "check_ins": controls["cadence"],
         "privacy": "retrieval isolation; local audit copies may remain",
     }
 
@@ -267,6 +298,12 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
     normalized = text.strip().lower().rstrip(".! ")
     profile = effective_profile(account["preferences"], channel)
     from .profiles import parse_preference_command
+    from .company_controls import settings, control_reply, status_text
+
+    controls = settings(store, account_id, context)
+    settings_reply = control_reply(binding, account["preferences"], controls)
+    if settings_reply:
+        return settings_reply, None
 
     if (
         parse_preference_command(text, account["preferences"], channel=channel) is not None
@@ -276,7 +313,7 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
         return None  # Keep the existing authenticated controls and exact approval path.
     if binding["command"] == "off":
         return (
-            "Company is off. You're back in your normal assistant context. Pending work hasn't been cancelled.",
+            "Company is off and its check-ins are stopped. You're back in your normal assistant context. Other pending work hasn't been cancelled.",
             None,
         )
     if binding["command"] == "erasure-pending":
@@ -290,7 +327,7 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
             "robotic": "Company is on.",
             "friend": "I'm here for a chat.",
         }[profile] + (
-            f" Context: {context}. Check-ins are off. Use Remember name: fact to choose what I recall, "
+            f" Context: {context}. {status_text(controls)} Use Remember name: fact to choose what I recall, "
             "Company clear to remove this context, or Company off to return to tasks. "
             "This separates conversation retrieval; it does not hide local audit records."
         ), None
@@ -319,7 +356,7 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
     if normalized == "company status":
         return (
             f"Context: {context}. Analog link: {state['link']}. Company {'paused' if state['muted'] else 'on'}. "
-            f"Check-ins off. Offline knowledge: {VERSION}; no live mission data. "
+            f"{status_text(controls)} Offline knowledge: {VERSION}; no live mission data. "
             "Home drafts require HOME REVIEW <id> and a separate exact SMS approval."
         ), None
     if normalized == "company clear":
@@ -327,6 +364,9 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
             db.execute("BEGIN IMMEDIATE")
             db.execute("PRAGMA secure_delete=ON")
             _assert_current(store, db, account, event_id, live)
+            from .company_controls import stop as stop_checkins
+
+            stop_checkins(db, account_id, context, source=event_id, now=store.clock())
             # Holds/cancels of business work are separate: refuse erasure during a live review.
             pending = db.execute(
                 "SELECT 1 FROM home_drafts d JOIN tasks t ON t.id=d.review_id WHERE d.account_id=? AND d.context=? "
@@ -394,6 +434,11 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
         )
     remember = re.fullmatch(r"(?is)remember\s+([^:]{1,80}):\s*(.{1,2000})", text)
     if remember:
+        if controls["recall"] == "off":
+            return (
+                "Recall is off, so I haven't saved that fact. Choose Company recall facts or on first.",
+                None,
+            )
         with store.db() as db:
             db.execute("BEGIN IMMEDIATE")
             _assert_current(store, db, account, event_id, live)
@@ -552,6 +597,8 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
                 (account_id, context),
             )
         ]
+    if controls["recall"] == "off":
+        facts = []
     kwargs = dict(
         history=history,
         memories=[{"name": "offline-knowledge", "content": KNOWLEDGE}, *facts],

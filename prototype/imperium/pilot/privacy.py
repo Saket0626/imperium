@@ -96,6 +96,10 @@ def _collect(db, account_id, context, job_id, exempt):
 def request_in_db(store, db, account_id, context, event_id):
     """Authenticated owner text intake fences dispatch before any worker wait."""
     job_id = identity(account_id, "company-content-erasure", context)
+    if _table(db, "company_controls"):
+        from .company_controls import stop
+
+        stop(db, account_id, context, source=event_id, now=store.clock())
     db.execute(
         "INSERT INTO privacy_jobs VALUES(?,?,?,'requested',?,'{}') ON CONFLICT(id) DO UPDATE SET "
         "state='requested',updated=excluded.updated",
@@ -238,6 +242,8 @@ def erase_company(
         )
         db.execute("DELETE FROM company_facts WHERE account_id=? AND context=?", (account_id, context))
         db.execute("DELETE FROM home_drafts WHERE account_id=? AND context=?", (account_id, context))
+        if _table(db, "company_controls"):
+            db.execute("DELETE FROM company_controls WHERE account_id=? AND context=?", (account_id, context))
         db.execute(
             "DELETE FROM owner_action_links WHERE account_id=? AND (event_id IN "
             "(SELECT item_id FROM privacy_items WHERE job_id=?) OR action_id IN "

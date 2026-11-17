@@ -167,6 +167,9 @@ class Store:
             from .privacy import SCHEMA as PRIVACY_SCHEMA
 
             db.executescript(PRIVACY_SCHEMA)
+            from .company_controls import SCHEMA as COMPANY_CONTROLS_SCHEMA
+
+            db.executescript(COMPANY_CONTROLS_SCHEMA)
             # Serialize additive migrations across independently starting roles.
             db.execute("BEGIN IMMEDIATE")
             for table, name, declaration in (
@@ -380,6 +383,9 @@ class Store:
                 return "duplicate" if hmac.compare_digest(old[0], digest) else "refused"
             db.execute("INSERT INTO receipts VALUES(?,?,?,?)", (account_id, event_id, digest, now))
             if text.strip().upper() in {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}:
+                from .company_controls import stop
+
+                stop(db, account_id, source=event_id, now=now)
                 db.execute(
                     "UPDATE accounts SET enabled=0,epoch=epoch+1,link_hash=NULL,link_until=NULL,"
                     "number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
@@ -507,7 +513,9 @@ class Store:
             rows = db.execute(
                 "SELECT m.role,m.content,m.created FROM messages m LEFT JOIN company_turns c "
                 "ON c.account_id=m.account_id AND c.event_id=m.event_id WHERE m.account_id=? "
-                "AND COALESCE(c.context,'')=? AND (m.id<? OR (?='' AND m.role!='user')) ORDER BY m.id DESC LIMIT ?",
+                "AND COALESCE(c.context,'')=? AND NOT EXISTS(SELECT 1 FROM company_recall_exclusions x "
+                "WHERE x.account_id=m.account_id AND x.event_id=m.event_id) "
+                "AND (m.id<? OR (?='' AND m.role!='user')) ORDER BY m.id DESC LIMIT ?",
                 (
                     account_id,
                     (current["context"] or "") if current else "",
@@ -516,6 +524,11 @@ class Store:
                     min(limit, 100),
                 ),
             ).fetchall()
+            if current and current["context"]:
+                from .company_controls import settings_db
+
+                if settings_db(db, account_id, current["context"])["recall"] != "on":
+                    rows = []
         history = [dict(r) for r in reversed(rows)]
         if current:
             history.append({k: current[k] for k in ("role", "content", "created")})
@@ -909,6 +922,13 @@ class Store:
 
             if blocked(db, task["account_id"], task["id"]):
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
+            if task["args"].get("company_checkin"):
+                from .company_controls import dispatch_allowed
+
+                if not dispatch_allowed(
+                    db, task["account_id"], task["args"]["company_checkin"], self.clock(), json.loads(row[0])
+                ):
+                    return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             from .presence import current_db
 
             if not current_db(db, task["account_id"], task["id"]):

@@ -26,6 +26,7 @@ from .profiles import validate_communication
 from .reasoning import Cancellation, ChatReasoner
 from .store import Store
 from .voice_conversation import respond
+from .company_controls import view as company_view
 
 
 SCHEMA = """
@@ -177,6 +178,7 @@ class LocalVoiceSession:
                     "text": reply,
                     "action_id": action_id,
                     "action_state": "proposed" if action_id else None,
+                    "company": company_view(self.store, self.account_id),
                     "voice": validate_communication(
                         self.store.account(self.account_id)["preferences"].get("communication", {})
                     )["voice"],
@@ -428,6 +430,7 @@ class BrowserVoiceLab:
                     "type": "ready",
                     "asr": recognizer is not None,
                     "analysis": "off",
+                    "company": company_view(self.pilot.store, self.account_id),
                     "external_execution": False,
                     "voice": validate_communication(
                         self.pilot.store.account(self.account_id)["preferences"].get("communication", {})
@@ -450,7 +453,13 @@ class BrowserVoiceLab:
                     listening, fragments = False, []
                     if recognizer:
                         recognizer.reset()
-                    send({"type": "context-changed", "generation": session.generation})
+                    send(
+                        {
+                            "type": "context-changed",
+                            "generation": session.generation,
+                            "company": company_view(self.pilot.store, self.account_id),
+                        }
+                    )
                 try:
                     message = connection.recv(timeout=1)
                 except TimeoutError:

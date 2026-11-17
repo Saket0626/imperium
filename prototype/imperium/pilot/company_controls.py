@@ -1,0 +1,401 @@
+"""Explicit company recall and bounded, non-personalized owner check-ins.
+
+Settings never grant connector authority. Provider access, contact rules and the
+existing spending limits still apply at SMS dispatch. No model is called here.
+"""
+
+from datetime import datetime
+import json
+import re
+import secrets
+from zoneinfo import ZoneInfo
+
+from .policy import contact_decision, next_occurrence
+from .profiles import effective_profile
+from .store import identity
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS company_controls (
+ account_id TEXT NOT NULL REFERENCES accounts(id), context TEXT NOT NULL,
+ recall TEXT NOT NULL DEFAULT 'on', cadence TEXT NOT NULL DEFAULT 'off',
+ local_time TEXT, timezone TEXT, weekday INTEGER, next_at REAL, anchor TEXT,
+ consent_epoch INTEGER, revision INTEGER NOT NULL, source TEXT NOT NULL, updated REAL NOT NULL,
+ PRIMARY KEY(account_id,context)
+);
+CREATE TABLE IF NOT EXISTS company_recall_exclusions (
+ account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
+ PRIMARY KEY(account_id,event_id)
+);
+"""
+MAX_LATE_SECONDS = 300
+WEEKDAYS = {
+    name: index
+    for index, name in enumerate(
+        ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    )
+}
+
+
+def settings_db(db, account_id, context):
+    row = db.execute(
+        "SELECT * FROM company_controls WHERE account_id=? AND context=?", (account_id, context)
+    ).fetchone()
+    value = (
+        dict(row)
+        if row
+        else dict(
+            account_id=account_id,
+            context=context,
+            recall="on",
+            cadence="off",
+            local_time=None,
+            timezone=None,
+            weekday=None,
+            next_at=None,
+            anchor=None,
+            consent_epoch=None,
+            revision=0,
+            source="default-off-checkins",
+            updated=None,
+        )
+    )
+    account = (
+        db.execute("SELECT epoch,enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if value["cadence"] != "off"
+        else None
+    )
+    value["authorization_current"] = bool(
+        account and account["enabled"] and value["consent_epoch"] == account["epoch"]
+    )
+    return value
+
+
+def settings(store, account_id, context):
+    with store.db() as db:
+        return settings_db(db, account_id, context)
+
+
+def bind_recall(db, account_id, event_id, context):
+    """A restricted turn stays outside automatic history if recall is later enabled."""
+    if settings_db(db, account_id, context)["recall"] != "on":
+        db.execute("INSERT OR IGNORE INTO company_recall_exclusions VALUES(?,?)", (account_id, event_id))
+
+
+def view(store, account_id):
+    """Owner-bound presentation metadata; no retained conversation/facts."""
+    with store.db() as db:
+        state = db.execute(
+            "SELECT context,enabled FROM company_state WHERE account_id=?", (account_id,)
+        ).fetchone()
+        if not state or not state["enabled"]:
+            return {"active": False, "context": None, "recall": None, "checkins": "off"}
+        value = settings_db(db, account_id, state["context"])
+        return {
+            "active": True,
+            "context": state["context"],
+            "recall": value["recall"],
+            "checkins": value["cadence"]
+            if value["cadence"] == "off" or value["authorization_current"]
+            else "needs fresh opt-in",
+        }
+
+
+def configure(store, account_id, context, text):
+    """Trusted local owner control; saves settings without starting a worker."""
+    if not isinstance(context, str) or not re.fullmatch(r"[a-z0-9_-]{1,32}", context):
+        raise ValueError("invalid-company-context")
+    account = store.account(account_id)
+    change = parse(text, account["timezone"])
+    if not change or change["kind"] in {"invalid", "preview"}:
+        raise ValueError("invalid-company-control")
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        value = configure_db(
+            store, db, account_id, context, change, source="local-owner:" + secrets.token_hex(16)
+        )
+        db.execute(
+            "UPDATE company_state SET generation=generation+1 WHERE account_id=? AND context=?",
+            (account_id, context),
+        )
+    return value
+
+
+def next_slot(local_time, zone, after, weekday=None):
+    for _ in range(8):
+        instant = next_occurrence(local_time, zone, after)
+        if weekday is None or datetime.fromtimestamp(instant, ZoneInfo(zone)).weekday() == weekday:
+            return instant
+        after = instant
+    raise ValueError("checkin-weekday-unresolved")
+
+
+def parse(text, account_zone):
+    normalized = text.strip().rstrip(".! ")
+    recall = re.fullmatch(r"(?i)company recall (on|facts|off)", normalized)
+    if recall:
+        return {"kind": "recall", "recall": recall[1].lower()}
+    if normalized.lower() == "company check-ins off":
+        return {"kind": "off"}
+    if normalized.lower() == "company check-ins preview":
+        return {"kind": "preview"}
+    daily = re.fullmatch(
+        r"(?i)company check-ins daily at ([0-9]{2}:[0-9]{2})(?: ([A-Za-z0-9_+/-]+))?", normalized
+    )
+    weekly = re.fullmatch(
+        r"(?i)company check-ins weekly on ([a-z]+) at ([0-9]{2}:[0-9]{2})(?: ([A-Za-z0-9_+/-]+))?", normalized
+    )
+    if daily or weekly:
+        if daily:
+            clock, zone, weekday = daily[1], daily[2] or account_zone, None
+        else:
+            assert weekly is not None
+            clock, zone, weekday = weekly[2], weekly[3] or account_zone, WEEKDAYS.get(weekly[1].lower())
+        try:
+            if weekly and weekday is None:
+                raise ValueError()
+            # Validation through the same local-clock implementation as dispatch scheduling.
+            next_slot(clock, zone, 1_700_000_000, weekday)
+        except (ValueError, KeyError):
+            return {"kind": "invalid"}
+        return {
+            "kind": "schedule",
+            "cadence": "daily" if daily else "weekly",
+            "local_time": clock,
+            "timezone": zone,
+            "weekday": weekday,
+        }
+    if re.match(r"(?i)^company (recall|check-ins)\b", normalized):
+        return {"kind": "invalid"}
+    return None
+
+
+def preview(preferences):
+    return {
+        "butler": "If you'd care for a conversation, I'm available. No reply is needed.",
+        "robotic": "Vance check-in. Conversation is available; replying is optional.",
+        "friend": "I'm here if you'd like a chat. No need to reply.",
+    }[effective_profile(preferences, "sms")]
+
+
+def cancel_queued(db, account_id, context=None):
+    for row in db.execute(
+        "SELECT id,args FROM tasks WHERE account_id=? AND kind='sms' "
+        "AND state IN ('waiting','running') AND stage!='issuing'",
+        (account_id,),
+    ).fetchall():
+        checkin = json.loads(row["args"]).get("company_checkin")
+        if checkin and (context is None or checkin["context"] == context):
+            db.execute(
+                "UPDATE tasks SET state='cancelled',lease=NULL,error='checkin-preference-changed' WHERE id=?",
+                (row["id"],),
+            )
+
+
+def stop(db, account_id, context=None, *, source=None, now=None):
+    query = "UPDATE company_controls SET cadence='off',next_at=NULL,revision=revision+1,source=COALESCE(?,source),updated=COALESCE(?,updated) WHERE account_id=?"
+    args = (source, now, account_id, context) if context else (source, now, account_id)
+    db.execute(query + (" AND context=?" if context else ""), args)
+    cancel_queued(db, account_id, context)
+
+
+def configure_db(store, db, account_id, context, change, *, source):
+    """Called only by authenticated intake or trusted local owner management."""
+    value = settings_db(db, account_id, context)
+    account = db.execute(
+        "SELECT enabled,provisioned,epoch FROM accounts WHERE id=?", (account_id,)
+    ).fetchone()
+    if not account:
+        raise ValueError("unknown-account")
+    if db.execute(
+        "SELECT 1 FROM privacy_jobs WHERE id=? AND state!='complete'",
+        (identity(account_id, "company-content-erasure", context),),
+    ).fetchone():
+        raise ValueError("company-erasure-pending")
+    if change["kind"] == "schedule":
+        if not account["enabled"] or not account["provisioned"]:
+            raise ValueError("checkin-owner-route-not-verified")
+        value.update({key: change[key] for key in ("cadence", "local_time", "timezone", "weekday")})
+        value["next_at"] = next_slot(value["local_time"], value["timezone"], store.clock(), value["weekday"])
+        value["consent_epoch"] = account["epoch"]
+    elif change["kind"] == "recall":
+        if change["recall"] not in {"on", "facts", "off"}:
+            raise ValueError("invalid-company-recall")
+        value["recall"] = change["recall"]
+    elif change["kind"] == "off":
+        value.update(cadence="off", next_at=None)
+    else:
+        raise ValueError("invalid-company-control")
+    value.update(revision=value["revision"] + 1, source=source, updated=store.clock())
+    cancel_queued(db, account_id, context)
+    if change["kind"] == "schedule":
+        anchor = store._enqueue(
+            db,
+            account_id,
+            "company_checkin_schedule",
+            {"context": context},
+            identity("company-checkins", context, value["revision"], source, secrets.token_hex(16)),
+            state="verified",
+        )
+        value["anchor"] = anchor
+        # Metadata binding lets scoped erasure include schedule/outbox descendants.
+        state = db.execute(
+            "SELECT generation FROM company_state WHERE account_id=?", (account_id,)
+        ).fetchone()
+        db.execute(
+            "INSERT OR IGNORE INTO company_turns VALUES(?,?,?,?,?)",
+            (account_id, anchor, context, state[0] if state else 0, "checkin-schedule"),
+        )
+    db.execute(
+        "INSERT OR REPLACE INTO company_controls VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        tuple(
+            value[key]
+            for key in (
+                "account_id",
+                "context",
+                "recall",
+                "cadence",
+                "local_time",
+                "timezone",
+                "weekday",
+                "next_at",
+                "anchor",
+                "consent_epoch",
+                "revision",
+                "source",
+                "updated",
+            )
+        ),
+    )
+    return settings_db(db, account_id, context)
+
+
+def bind(store, db, account_id, event_id, text, state, *, channel):
+    if not text.strip().lower().startswith(("company recall", "company check-ins")):
+        return None
+    account = db.execute("SELECT timezone FROM accounts WHERE id=?", (account_id,)).fetchone()
+    command = parse(text, account[0])
+    if command is None:
+        return None
+    if not state:
+        db.execute(
+            "INSERT INTO company_state(account_id,context,enabled,generation,updated) VALUES(?,'personal',0,1,?)",
+            (account_id, store.clock()),
+        )
+        state = db.execute("SELECT * FROM company_state WHERE account_id=?", (account_id,)).fetchone()
+    context, generation = state["context"], state["generation"]
+    kind = command["kind"]
+    marker = "settings"
+    if kind == "schedule" and channel == "voice":
+        marker = "settings-text-required"
+    elif kind in {"invalid", "preview"}:
+        marker = "settings-" + kind
+    elif kind == "off":
+        stop(db, account_id, source=event_id, now=store.clock())
+        marker = "settings-off"
+    elif not state["enabled"]:
+        marker = "settings-inactive"
+    else:
+        configure_db(store, db, account_id, context, command, source=event_id)
+    if marker in {"settings", "settings-off"}:
+        generation += 1
+        db.execute("UPDATE company_state SET generation=? WHERE account_id=?", (generation, account_id))
+    db.execute(
+        "INSERT INTO company_turns VALUES(?,?,?,?,?)", (account_id, event_id, context, generation, marker)
+    )
+    return dict(
+        account_id=account_id, event_id=event_id, context=context, generation=generation, command=marker
+    )
+
+
+def control_reply(binding, preferences, value):
+    marker = binding["command"]
+    if marker == "settings-text-required":
+        return "To enable or change check-ins, send the exact schedule by authenticated text or use local account controls. No schedule was changed by voice."
+    if marker == "settings-invalid":
+        return (
+            "Use Company recall on, facts, or off. For check-ins, use Company check-ins daily at 18:00 "
+            "America/Chicago, or weekly on Tuesday at 18:00 America/Chicago. Use a 24-hour time and your timezone. Company check-ins off stops them."
+        )
+    if marker == "settings-inactive":
+        return "Choose Company on <name> first, then set that context's recall or check-ins. Nothing was enabled."
+    if marker == "settings-preview":
+        return "Preview only: " + preview(preferences)
+    if marker == "settings-off":
+        return "Company check-ins are off for all your contexts. Undispatched check-ins stopped; anything already with the provider may still arrive."
+    if marker != "settings":
+        return None
+    # The persisted source turn, not model text, is the setting's provenance.
+    return status_text(value)
+
+
+def status_text(value):
+    recall = {
+        "on": "this context's thread and explicit saved facts",
+        "facts": "explicit saved facts only",
+        "off": "only the current message",
+    }[value["recall"]]
+    schedule = "Check-ins are off."
+    if value["cadence"] != "off":
+        day = "" if value["weekday"] is None else " on " + list(WEEKDAYS)[value["weekday"]].title()
+        schedule = f"Saved {value['cadence']} check-ins{day} at {value['local_time']} {value['timezone']}. Delivery follows your contact rules, provider access and budget."
+        if not value["authorization_current"]:
+            schedule += " They are suspended after contact or permission changes; set the schedule again for a fresh opt-in."
+    return f"Recall uses {recall}. Saved copies remain until removed separately. " + schedule
+
+
+def dispatch_allowed(db, account_id, payload, now, preferences):
+    value = settings_db(db, account_id, payload.get("context"))
+    account = db.execute("SELECT enabled,epoch FROM accounts WHERE id=?", (account_id,)).fetchone()
+    state = db.execute("SELECT * FROM company_state WHERE account_id=?", (account_id,)).fetchone()
+    return bool(
+        account
+        and state
+        and account["enabled"]
+        and value["cadence"] != "off"
+        and value["consent_epoch"] == account["epoch"]
+        and payload.get("revision") == value["revision"]
+        and state["enabled"]
+        and not state["muted"]
+        and state["context"] == value["context"]
+        and state["link"] != "offline"
+        and payload.get("slot", float("inf")) <= now < payload.get("expires_at", 0)
+        and contact_decision(preferences, now, channel="sms")["allowed"]
+    )
+
+
+def tick(store, db, now):
+    rows = db.execute("SELECT * FROM company_controls WHERE cadence!='off' AND next_at<=?", (now,)).fetchall()
+    for raw in rows:
+        value = dict(raw)
+        payload = {
+            "context": value["context"],
+            "revision": value["revision"],
+            "slot": value["next_at"],
+            "expires_at": value["next_at"] + MAX_LATE_SECONDS,
+        }
+        account = db.execute("SELECT preferences FROM accounts WHERE id=?", (value["account_id"],)).fetchone()
+        preferences = json.loads(account[0])
+        # At most one occurrence; outages/quiet hours are skipped, never accumulated.
+        if dispatch_allowed(db, value["account_id"], payload, now, preferences):
+            task = store._enqueue(
+                db,
+                value["account_id"],
+                "sms",
+                {"body": preview(preferences), "company_checkin": payload},
+                identity("company-checkin-slot", value["anchor"], value["next_at"]),
+                parent=value["anchor"],
+            )
+            state = db.execute(
+                "SELECT generation FROM company_state WHERE account_id=?", (value["account_id"],)
+            ).fetchone()
+            db.execute(
+                "UPDATE company_turns SET generation=?,command='checkin' WHERE account_id=? AND event_id=?",
+                (state[0], value["account_id"], task),
+            )
+            db.execute("UPDATE tasks SET expires=? WHERE id=?", (payload["expires_at"], task))
+        next_at = next_slot(value["local_time"], value["timezone"], now, value["weekday"])
+        db.execute(
+            "UPDATE company_controls SET next_at=? WHERE account_id=? AND context=?",
+            (next_at, value["account_id"], value["context"]),
+        )

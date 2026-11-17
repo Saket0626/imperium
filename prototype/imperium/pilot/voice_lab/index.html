@@ -14,6 +14,12 @@ button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-vi
 <div id="status" role="status">Connecting…</div>
 <label>Voice <select id="voice" aria-label="Installed local voice"></select></label>
 <label><input type="checkbox" id="speak" checked> Speak replies</label>
+<details><summary>Company preferences</summary>
+<p id="company-state">Company is off. Start with Company on personal.</p>
+<label>Recall <select id="recall"><option value="on">Thread and saved facts</option><option value="facts">Saved facts only</option><option value="off">Current message only</option></select></label>
+<button id="apply-recall" disabled>Apply recall</button><button id="checkin-preview" disabled>Preview check-in</button><button id="checkin-off" disabled>Pause all check-ins</button>
+<p><small>Check-ins are optional. Set a daily or weekly time by authenticated text or local account controls. Turning recall off stops retrieval; saved copies remain until removed separately.</small></p>
+</details>
 <label><input type="checkbox" id="auto"> Automatic end of turn (experimental)</label>
 <label><input type="checkbox" id="barge"> Keep mic open for interruption (experimental)</label>
 <label>Silence before finishing (ms) <input id="patience" type="number" min="500" max="2500" value="1100" step="100"></label>

@@ -112,6 +112,16 @@ def parser():
     company = sub.add_parser("company-inspect", help="Inspect private company facts and home drafts locally")
     company.add_argument("account")
     company.add_argument("context")
+    company_settings = sub.add_parser(
+        "company-settings", help="Inspect or change local company recall/check-ins"
+    )
+    company_settings.add_argument("account")
+    company_settings.add_argument("context")
+    company_settings.add_argument(
+        "--command",
+        dest="control_command",
+        help="Exact Company recall/check-ins command; does not start a worker",
+    )
     erase = sub.add_parser(
         "company-erase", help="Erase scoped local content; uncertain outcomes require reconciliation"
     )
@@ -255,6 +265,15 @@ def main(argv=None):
             print(store.begin_link(args.account))
         elif args.command == "status":
             print(json.dumps(store.status(args.account), indent=2))
+        elif args.command == "company-settings":
+            from .company_controls import configure, settings
+
+            value = (
+                configure(store, args.account, args.context, args.control_command)
+                if args.control_command
+                else settings(store, args.account, args.context)
+            )
+            print(json.dumps(value, indent=2))
         elif args.command == "company-inspect":
             from .presence import inspect
 

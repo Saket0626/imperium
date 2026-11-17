@@ -86,6 +86,14 @@ receive({type:'turn',generation:7,text:'Company erase'});
 assert.equal(element('speak').checked,false);
 assert.equal(element('thread').children.length,1);
 assert.equal(element('thread').children[0].textContent,'You: Company erase');
+receive({type:'ready',asr:false,expires_in:60,company:{active:true,context:'fixture',recall:'facts',checkins:'off'}});
+assert.equal(element('recall').value,'facts');assert.equal(element('apply-recall').disabled,false);
+element('recall').value='off';element('apply-recall').onclick();
+assert.equal(events.at(-1).text,'Company recall off');
+element('checkin-preview').onclick();assert.equal(events.at(-1).text,'Company check-ins preview');
+element('checkin-off').onclick();assert.equal(events.at(-1).text,'Company check-ins off');
+receive({type:'context-changed',generation:8,company:{active:false}});
+assert.equal(element('apply-recall').disabled,true);
 
 function resample(rate,block){
   let Processor,frames=[];
@@ -108,4 +116,4 @@ for(let i=0;i<1600;i++){
 assert.equal(resample(44100,128).frames.length,10);
 export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
- 'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};
+ 'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands','48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};

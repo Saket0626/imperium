@@ -1,5 +1,54 @@
 # VANCE project state
 
+## Active increment — optional company check-ins and recall
+
+Explicit company preferences now select thread+saved facts, saved-facts-only or
+current-message-only recall. Restriction changes fence old reasoning/playback at
+authenticated intake. Turns entered under facts/off keep per-turn exclusions, so
+turning recall on cannot silently retrieve those restricted conversation turns.
+Explicit facts remain inspectable and deletable; audit/task copies are separate
+from retrieval and Company erase still supplies scoped local cleanup. Browser
+controls display authoritative settings and route the same host commands.
+
+Check-ins default off. Authenticated owner text/local controls can select a daily
+time or a weekly weekday/time with resolved IANA timezone. Voice can pause but
+cannot enable recurring contact. Existing scheduler/dispatch recheck account epoch,
+setting revision, active context, pause/offline state, ordinary contact rules,
+provider access and budget. Slots expire after five minutes; quiet/missed/outage
+slots skip instead of accumulating. STOP/Company off/explicit check-ins off stop
+the relevant pending invitations. Permission revisions need fresh opt-in and are
+reported as suspended. In-flight messages may still arrive; no cancellation claim
+overstates that boundary. Generic profile-specific ASCII messages contain no facts,
+name or context label and need no inference. Existing work/proposals remain separate.
+
+Frozen385 tests:383 passed/two existing scheduler skips,275.416 s;23 new controls
+tests. Actual adapter zero-allowance path never invoked provider create. Coverage
+includes exact owner routing, duplicate ticks/intake, expiry, quiet/rule changes,
+outage/restart, DST gap/fold, uncertainty, cross-context/account data, real CLI,
+late voice/model results, erasure/re-opt-in and a briefing over erased actions.
+Twelve JS VM groups pass. Lint/format, five-module mypy, compile/dependency/wheel
+checks pass; same57 normalized whole-package mypy diagnostics remain. All30 source/
+asset files are byte-compared to the wheel. Test wall time is not speech latency.
+
+Native Chrome rendered the separate fixture's Saved facts only/Check-ins off
+panel and exact Friend preview with installed local speech. One62-character
+played preview was acknowledged; zero outbound SMS tasks or model usage. No ASR,
+mic, reasoner, provider or account worker in that helper. It exited0 cooperatively
+and removed its private URL. This is local UI/transport evidence, not owner listening
+or human comfort/agency acceptance. Wording/knowledge company contract is v2; prior
+v1 Qwen reports/failures remain preserved and are not new v2 model evidence.
+
+No real owner preferences were changed or check-ins enabled; no inference, live
+provider action/access, Hume upload or spending. Original uncertain SMS journal
+unchanged and provider403 remains. Owner task Disabled, public origin absent and
+SMS allowance0. All Batches A–C/full goal remain open/active. Separate private crew
+authentication, broader retention UX, real mic/phone/comfort cohorts, native iPhone
+transport and independent Hume access/retention/consent/budget gates remain open.
+Next independent work: Hume sidecar fixtures in the actual streaming harness and
+controlled voice timing/noisy/dry-crew evaluations, then owner listening and the
+full handset/action/receipt/call once the exact provider authorization gate clears.
+Commands/limits/evidence: [Company preferences](docs/company-preferences.md).
+
 ## Active increment — local erasure and Google disconnect
 
 Implementation committed/pushed to `main` at

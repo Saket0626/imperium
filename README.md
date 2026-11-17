@@ -1,5 +1,9 @@
 # VANCE
 
+[Optional check-ins and recall](docs/company-preferences.md) now let an owner
+choose a daily/weekly invitation and control context retrieval. Check-ins default
+off, respect contact rules, and skip stale slots after outages.
+
 [Scoped local erasure and Google disconnect](docs/privacy-lifecycle.md) now fence
 stale replies, remove selected content copies and preserve duplicate prevention.
 Uncertain external outcomes block full erasure until reconciled.

@@ -447,6 +447,9 @@ class Pilot:
         now = self.store.clock()
         with self.store.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            from .company_controls import tick
+
+            tick(self.store, db, now)
             rows = db.execute(
                 "SELECT s.*,a.timezone FROM schedules s JOIN accounts a ON a.id=s.account_id "
                 "WHERE s.enabled=1 AND s.next_at<=? AND a.enabled=1",
@@ -515,7 +518,7 @@ class Pilot:
                 }
                 for r in db.execute(
                     "SELECT t.args,a.created completed_at FROM tasks t JOIN activity a ON t.id=a.task_id "
-                    "WHERE t.account_id=? AND t.kind='action' AND t.state='verified' AND a.event='verified' AND a.created>?",
+                    "WHERE t.account_id=? AND t.kind='action' AND t.state='verified' AND t.stage!='erased' AND a.event='verified' AND a.created>?",
                     (task["account_id"], now - 86400),
                 )
             ]
