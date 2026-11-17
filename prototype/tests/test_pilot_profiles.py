@@ -99,6 +99,10 @@ class ProfileTests(unittest.TestCase):
             {"voice": {"speed": float("nan")}},
             {"voice": {"expressiveness": float("inf")}},
             {"voice": {"pitch": 0.1}},
+            {"analysis": {"provider": []}},
+            {"analysis": {"enabled": 1}},
+            {"analysis": {"enabled": True, "provider": "none"}},
+            {"analysis": {"grant": "all-actions"}},
             {"voice": {"language": "x\ncode"}},
             {"voice": {"pronunciations": {"x": "a" * 161}}},
             {"voice": {"pronunciations": {str(i): "name" for i in range(65)}}},
@@ -107,6 +111,18 @@ class ProfileTests(unittest.TestCase):
             with self.subTest(communication=communication):
                 with self.assertRaises(ValueError):
                     validate_preferences({"communication": communication})
+
+    def test_expression_opt_in_is_separate_from_style_voice_and_execution(self):
+        prefs = parse_preference_command("voice analysis on", {})["preferences"]
+        self.assertEqual(prefs["communication"]["analysis"], {"enabled": True, "provider": "hume-expression"})
+        self.assertIn("consent", parse_preference_command("voice analysis on", {})["reply"])
+        styled = parse_preference_command("style butler", prefs)["preferences"]
+        reset = parse_preference_command("style reset", styled)["preferences"]
+        self.assertEqual(reset["communication"]["analysis"], prefs["communication"]["analysis"])
+        self.assertEqual(reset["communication"]["voice"], DEFAULT_COMMUNICATION["voice"])
+        off = parse_preference_command("voice analysis off", reset)
+        self.assertFalse(off["preferences"]["communication"]["analysis"]["enabled"])
+        self.assertFalse(off["external_work_authority"])
 
     def test_partial_updates_are_detached_and_unknown_commands_have_no_effect(self):
         prefs = {"communication": {"voice": {"pronunciations": {"Niamh": "NEEV"}}}}

@@ -1,5 +1,38 @@
 # VANCE project state
 
+## Active increment — expression boundary verified locally
+
+The goal remains active. The optional Hume Expression Measurement protocol/sidecar
+and 8 kHz μ-law → 16 kHz PCM boundary are implemented. They are off by default,
+separate from wording/voice, and require independent access, consent, retention
+and verified $0 authorization before any network media. A one-use bounded permit
+cannot be renewed from conversation or a vocal cue. No Hume key, account, audio
+upload, paid plan or provider connection was created for this work.
+
+Seventeen component tests pass, including actual loopback WebSocket protocol,
+an independent native-codec check of all 256 μ-law values on this Python host,
+chunk/time alignment, stale/reconnected/cross-speaker results, rate-limit retirement,
+live opt-out, queue overflow and worker capacity. Full portable regression collected
+274 tests: 272 passed and two scheduler skips. After the provider-contract typing
+cleanup, the 17 adapter tests and three-module mypy check passed again. Lint/format,
+compile, dependency and wheel checks pass. No live voice or Hume benefit is claimed.
+See [expression adapter evidence](docs/expression-adapter.md).
+
+The owner clarified that a Mac is available later, but not currently. It is a
+possible personal iMessage relay test resource, not a production dependency for
+hundreds of thousands of users. Proposed production direction is shared backend
+infrastructure with account-isolated identity/context/permissions and provider
+messaging connections. Apple business messaging eligibility/human-handoff fit,
+RCS access and production economics remain unverified. See [channel record](docs/messaging-channels.md).
+
+Next independent gate: the real local mic/browser streaming harness using the
+shared assistant/executor, cancellation/late-playback fences, heard-history and
+stage latency instrumentation. Then listening comparisons and offline companion
+analogs. Batch A still needs stronger profile consistency and a complete handset
+flow; the provider's free Build messaging 403 remains unresolved. Keep the original
+uncertain SMS untouched and the $0/narrow-permission rules. Runtime remains stopped,
+public ingress absent, outbound SMS allowance zero. No new live provider probes.
+
 ## Active checkpoint — owner SMS intake verified; replies gated
 
 Implementation/evidence committed and pushed to `origin/main` at

@@ -27,6 +27,7 @@ DEFAULT_COMMUNICATION: dict[str, Any] = {
     "version": 1,
     "wording_profile": "friend",
     "channel_profiles": {},
+    "analysis": {"enabled": False, "provider": "none"},
     "voice": {
         "voice_id": None,
         "accent": None,
@@ -70,6 +71,22 @@ def validate_communication(value) -> dict[str, Any]:
     if any(not isinstance(item, str) or item not in PRESETS for item in channels.values()):
         raise ValueError("invalid-channel-profile")
     result["channel_profiles"] = deepcopy(channels)
+    analysis = value.get("analysis", {})
+    if type(analysis) is not dict or set(analysis) - {"enabled", "provider"}:
+        raise ValueError("invalid-expression-settings")
+    result["analysis"].update(deepcopy(analysis))
+    if (
+        type(result["analysis"]["enabled"]) is not bool
+        or type(result["analysis"]["provider"]) is not str
+        or result["analysis"]["provider"]
+        not in {
+            "none",
+            "hume-expression",
+        }
+    ):
+        raise ValueError("invalid-expression-settings")
+    if result["analysis"]["enabled"] and result["analysis"]["provider"] == "none":
+        raise ValueError("expression-provider-required")
     voice = value.get("voice", {})
     if type(voice) is not dict or set(voice) - set(result["voice"]):
         raise ValueError("invalid-voice-setting")
@@ -108,7 +125,7 @@ def update_preferences(preferences, patch):
             raise ValueError("invalid-communication-preferences")
         communication = validate_communication(result.get("communication", {}))
         for key, value in update.items():
-            if key == "voice" and type(value) is dict:
+            if key in {"voice", "analysis"} and type(value) is dict:
                 communication[key].update(value)
             else:
                 communication[key] = value
@@ -134,6 +151,7 @@ def reset_preferences(preferences, *, include_voice=False):
     result = validate_preferences(preferences)
     old = validate_communication(result.get("communication", {}))
     result["communication"] = deepcopy(DEFAULT_COMMUNICATION)
+    result["communication"]["analysis"] = old["analysis"]
     if not include_voice:
         result["communication"]["voice"] = old["voice"]
     return result
@@ -210,6 +228,16 @@ def parse_preference_command(text, preferences, channel="sms"):
     match = re.fullmatch(r"preview style (butler|robotic|friend)", command)
     if match:
         kind, reply = "preview", preview_profile(match[1])
+    elif command in {"voice analysis on", "voice analysis off"}:
+        enabled = command.endswith(" on")
+        result = update_preferences(
+            result, {"communication": {"analysis": {"enabled": enabled, "provider": "hume-expression"}}}
+        )
+        reply = (
+            "Vocal analysis preference enabled. Audio sharing still requires consent for this session and approved provider access."
+            if enabled
+            else "Vocal analysis preference is off."
+        )
     elif command == "style reset":
         result = reset_preferences(result)
         reply = "Wording reset to Friend. Voice settings are preserved."
