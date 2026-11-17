@@ -1,0 +1,180 @@
+# Local browser voice lab — partial Batch B evidence
+
+This is an implemented, reproducible local transcription → shared reasoning →
+chunked local synthesis path. It is a lab, with experimental end-of-turn and
+interruption detection. Batch B remains incomplete. No live owner microphone,
+phone conversation, Hume benefit or production-scale claim is made here.
+
+## Run with the existing environment
+
+The existing local Qwen configuration/assets are reused. No API subscription,
+public ingress or provider credential is needed. Install the optional dependency
+extra into the existing environment, then prepare the official free ASR model:
+
+```powershell
+.\.venv\Scripts\python -m pip install -e ".[voice-lab]"
+.\.venv\Scripts\python ops/prepare_voice_lab.py
+./ops/vance-voice-lab.ps1 -FixtureAccount -Minutes 15
+```
+
+Open the private `session.url` file reported by the launcher in Chrome. It contains
+an ephemeral loopback authorization token; do not share or commit it. The page
+removes the token from its address/history entry. The lab binds only 127.0.0.1,
+checks Host/Origin, permits one authenticated connection and expires within 30
+minutes. There is no external asset, font, recognition API, analytics or Hume call.
+The launcher uses the pinned existing local model supervisor with a separate empty
+account database. It does not launch a worker against the owner's database.
+`-FixtureAccount` explicitly creates a synthetic account, not a real route proof.
+
+For the already phone-verified owner, omit `-FixtureAccount`. The lab then shares
+the owner's actual Store, memory, preferences and proposal journal. This owner
+mode has **not** been live tested. Keep the regular owner background runtime
+stopped while using this lab; its existing outbound allowance remains zero.
+
+Start with typed `hello`, `preview style butler`, `style robotic`, `talk slower`.
+Only voices the browser reports as `localService` are selectable. If none are
+available, use text; there is no automatic remote voice fallback. Local voice
+selection/language and speed persist independently of wording. Accent,
+expressiveness and pronunciation remain stored settings; this browser backend
+does not yet implement their rendering. Its voice quality is a functional local
+baseline, not the Sesame-like expressive delivery target.
+
+The microphone is off initially. The owner can explicitly start it in the browser.
+Default manual mode streams partial transcripts locally, joins pauses and presents
+the final transcript for correction before Send. Automatic mode is opt-in.
+Patience (500–2500 ms silence) and sustained speech (150–600 ms) are lab controls.
+Keeping the mic open allows experimental sustained-speech interruption; echo
+cancellation is requested from the browser. These controls are not calibrated
+against real noise, backchannels, accents, overlapping or second-speaker audio.
+
+End private session stops capture/playback, clears the visible conversation and
+invalidates that session. The assistant's shared, acknowledged context remains
+until deleted through the existing memory controls. To stop the whole owned lab,
+create `stop.request` in the reported run directory. The launcher shuts down the
+lab and isolated model supervisor, then removes its private URL file. It does not
+enable the regular Scheduled Task or change Google/Bandwidth settings.
+
+## Shared identity and action boundaries
+
+`voice_conversation.py` is shared with the existing authenticated Twilio voice
+runtime. It uses the current instruction version, account timezone, relevant
+Store memory/history, wording profile, capability schemas and usage limits.
+Genuinely simple greetings and presentation commands have deterministic fast
+paths in the lab. Other requests use the configured Qwen. The SSE transport is
+loopback-only, bounded, cancellable by shutting down its owned socket, and still
+validates the **complete** structured plan before any reply enters synthesis.
+Unvalidated tokens are never spoken as action results.
+
+All actions use `Store.propose_from_channel`, with exact payload and required SMS
+review. The lab constructs no connector, loads no provider secrets and calls no
+dispatch worker. A proposal is explicitly reported as not run. The existing
+executor remains responsible for argument, epoch and permission checks at actual
+dispatch. No voice setting, model output, transcript or vocal observation can
+approve work. SMS review/delivery is still blocked by the recorded provider403.
+
+Stop speaking cancels generation, clears synthesis and fences late results/events.
+It does **not** cancel an already persisted proposal or external operation. A
+single correction received during model generation replaces the pending turn,
+with one bounded replacement slot. Tests prove no Thursday proposal can escape a
+cancelled in-flight generation before a Friday correction is proposed. Repairs
+after a proposal has already persisted or dispatch begun still require explicit
+state-aware cancellation/re-review; that broader acceptance case remains open.
+
+Only browser-acknowledged played prefixes enter assistant history. Word-boundary
+indices are converted from UTF-16 to Unicode code points; without boundary events,
+only completed chunks are retained. Full unplayed replies stay in RAM and are
+cleared on completion, interruption or close; an abrupt process loss cannot write
+their tail into shared history. The journal retains state/counts/action references.
+Disconnection/revocation/expiry fence responses. Forget clears shared history,
+pending reply copies and expires local sessions. Browser reports are playback
+evidence, not proof that a particular human heard the sound. Text-only generated
+replies are visible but currently do not enter the heard assistant history.
+
+## Observed local evidence
+
+Actual native Chrome UI, Windows installed Microsoft David voice, synthetic account:
+
+| Evidence | n | Median | p95 (nearest rank) |
+| --- | ---: | ---: | ---: |
+| Typed deterministic turns → synthesis `start` event | 3 | 510.7 ms | 1185.4 ms |
+| Same turns → browser receives reply | 3 | 63.6 ms | 71.3 ms |
+| Real local Qwen arithmetic → synthesis `start` event | 1 | 19,549.9 ms | 19,549.9 ms |
+| Qwen server reasoning/proposal aggregate for that turn | 1 | 19,018.6 ms | 19,018.6 ms |
+| Final-source typed greeting protocol roundtrip, loopback WS | 5 | 29.9 ms | 39.3 ms |
+| Offline ASR decoding of 100 ms synthetic PCM frames | 46 | 2.7 ms | 251.1 ms |
+
+The first speech start missed the one-second target; the two subsequent
+deterministic starts were about 0.51 s. These are synthesis-event proxies, not
+measured first intelligible acoustic audio or proven warm/cold OS conditions.
+Actual microphone, phone-quality and tool-assisted timing cohorts each have n=0.
+There was no tool dispatch. No human listening/comfort comparison was conducted.
+
+The spoken Butler fixture was interrupted before its last word. The persisted
+assistant prefix was exactly 75 Unicode characters, ending `offer Joe `; the
+unplayed `both?` tail was absent from history and the generated journal copy was
+cleared. A separate real Qwen request was stopped during generation with no
+assistant history/proposal. Button-to-`cancel()` return was 0.1 ms in the preview
+case. That is **not** evidence of the 300 ms acoustic playback-stop target; actual
+stop sound and false-cutoff/missed-interruption rates remain unmeasured.
+
+A locally generated Windows SAPI WAV (mono s16le16k) was decoded directly and
+streamed through the actual authenticated loopback WebSocket: 46 frames, 41
+transcript events, exact recognized words `hello vance tell me a short story about
+the moon`. It is synthetic clip evidence, not an owner microphone test. Raw human
+audio was not recorded/transmitted. The fixture WAV/reports are ignored private
+lab artifacts. Hume was off throughout.
+
+Recovered failures: initial voice enumeration disabled playback even after voices
+loaded; fixed and exercised in Chrome and JS tests. A Windows test cleanup race
+was fixed with an explicit handler-idle signal. Optional `waiting` can precede a
+new turn while the previous worker exits; tests account for that documented status
+without allowing duplicate turns. Build without isolation failed because the
+existing environment lacks `bdist_wheel`; the normal isolated wheel build passed.
+
+## Verification and remaining gate
+
+```powershell
+.\.venv\Scripts\python -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python -m mypy prototype/imperium/pilot/local_voice.py prototype/imperium/pilot/voice_conversation.py prototype/imperium/pilot/reasoning.py
+.\.venv\Scripts\python -m ruff check prototype/imperium/pilot prototype/tests/test_pilot_*.py ops/prepare_voice_lab.py ops/probe_voice_lab.py
+.\.venv\Scripts\python -m pip check
+.\.venv\Scripts\python -m pip wheel --no-deps --wheel-dir .vance/dist .
+```
+
+Full portable regression: **286 collected; 284 passed, two opt-in scheduler skips**.
+The 12 new Python tests cover actual WebSocket auth/origin/host, late capture,
+prefix acknowledgments, Unicode, stale/duplicate playback, cancellation,
+correction, exact proposals, revoked/expired access and deletion. The original
+Twilio voice and reasoning tests also pass after extraction. New/changed reasoning
+and voice modules pass targeted mypy. Whole-package mypy still has 57 existing
+errors across the same six files; it is not green.
+
+`ops/test_voice_lab.mjs` passes nine JS contract groups using the provided Node
+runtime (also runnable with a local `node ops/test_voice_lab.mjs`). They cover local
+voice loading/selection, immediate cancel before network, old-event fences,
+Unicode/played chunks and 44.1/48 kHz stateful capture alignment. These are VM
+contract tests, separate from the actual Chrome observations. The built wheel's
+modules and all three static assets were compared to the source bytes.
+
+`ops/probe_voice_lab.py --url-file <private-session.url> --synthetic-audio <fixture.wav>
+--output <new-report.json>` reproduces the local clip/protocol probe. Do not pass
+personal recordings without specific consent; this probe records no live mic.
+
+Next: actual owner mic/listening scenarios and acoustic timing, state-aware repairs
+after proposals/dispatch, useful work/tool waits while talking, richer local voice
+delivery and Hume fixture attachment/evaluator-blinded comparison. A full owner
+call and matching follow-up text remain gated on verified transport and current
+approvals. The original uncertain SMS and outbound403 are unchanged. No batch is
+accepted complete. Commit/remote checkpoint is recorded in `../PROJECT_STATE.md`.
+
+## Official references and asset pins
+
+- [Vosk installation](https://alphacephei.com/vosk/install),
+  [official model list](https://alphacephei.com/vosk/models): small US English0.15,
+  Apache2.0, official archive 41,205,931 bytes;
+  SHA256 `30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498`.
+- [Vosk PyPI release](https://pypi.org/project/vosk/0.3.45/): Windows x64 wheel
+  SHA256 `6994ddc68556c7e5730c3b6f6bad13320e3519b13ce3ed2aa25a86724e7c10ac`.
+- [Web Speech API](https://webaudio.github.io/web-speech-api/): localService,
+  cancel, synthesis events and character indices. Browser support/voice behavior
+  remains an observed property of this host, not a cross-platform guarantee.

@@ -3,6 +3,9 @@
 import json
 import math
 import time
+import threading
+import http.client
+import socket
 from urllib.parse import urlsplit
 import requests
 
@@ -112,7 +115,16 @@ class ChatReasoner:
             self.session.close()
 
     def respond(
-        self, *, history, memories, capabilities, now, timezone, wording_profile="friend", channel="sms"
+        self,
+        *,
+        history,
+        memories,
+        capabilities,
+        now,
+        timezone,
+        wording_profile="friend",
+        channel="sms",
+        cancellation=None,
     ):
         try:
             from .profiles import profile_instruction
@@ -178,13 +190,17 @@ class ChatReasoner:
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
         try:
-            response = self.session.post(
-                self.endpoint,
-                json=request,
-                headers=headers,
-                timeout=(5, self.timeout),
-                allow_redirects=False,
-                stream=True,
+            response = (
+                _stream_local(self.endpoint, request, headers, self.timeout, cancellation)
+                if cancellation
+                else self.session.post(
+                    self.endpoint,
+                    json=request,
+                    headers=headers,
+                    timeout=(5, self.timeout),
+                    allow_redirects=False,
+                    stream=True,
+                )
             )
             try:
                 if response.status_code in (429, 502, 503, 504):
@@ -254,6 +270,133 @@ class ChatReasoner:
             raise ProviderError("reasoning-transport-unavailable", retryable=True) from None
         except (AttributeError, KeyError, IndexError, TypeError, ValueError, UnicodeError, RecursionError):
             raise ProviderError("reasoning-invalid-response") from None
+
+
+class Cancellation:
+    """One request's cancellation signal and owned transport shutdown hook."""
+
+    def __init__(self):
+        self.event = threading.Event()
+        self.lock = threading.Lock()
+        self.hook = None
+
+    def bind(self, hook):
+        with self.lock:
+            self.hook = hook
+            if self.event.is_set() and hook:
+                hook()
+
+    def cancel(self):
+        with self.lock:
+            self.event.set()
+            if self.hook:
+                self.hook()
+
+    def check(self):
+        if self.event.is_set():
+            raise ProviderError("voice-turn-interrupted")
+
+
+class _PlanResponse:
+    """Feed the existing strict plan validator; no partial model text is spoken."""
+
+    status_code = 200
+    headers = {"Content-Type": "application/json"}
+
+    def __init__(self, body):
+        self.body = body
+
+    def iter_content(self, chunk_size):
+        yield self.body
+
+    def close(self):
+        pass
+
+
+def _stream_local(endpoint, request, headers, timeout, cancellation):
+    """Cancellable SSE on an explicitly local endpoint, without proxy or redirect.
+
+    Shutting down the owned socket unblocks a read even during model prefill.
+    Disconnect requests inference cancellation from the server; the runtime's
+    observed response remains separate from a claim about GPU execution stopping.
+    """
+    parts = urlsplit(endpoint)
+    if parts.scheme != "http" or parts.hostname not in {"127.0.0.1", "::1", "localhost"}:
+        raise ProviderError("voice-reasoning-requires-loopback")
+    cancellation.check()
+    connection = http.client.HTTPConnection(parts.hostname, parts.port, timeout=5)
+    transport = None
+    try:
+        connection.connect()
+        transport = connection.sock
+
+        def shutdown():
+            try:
+                transport.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        cancellation.bind(shutdown)
+        cancellation.check()
+        transport.settimeout(timeout)
+        request = dict(request, stream=True, stream_options={"include_usage": True})
+        connection.request("POST", parts.path or "/", json.dumps(request).encode(), headers)
+        response = connection.getresponse()
+        if response.status != 200:
+            raise ProviderError("reasoning-request-rejected")
+        if response.getheader("Content-Type", "").split(";")[0].strip() != "text/event-stream":
+            raise ProviderError("reasoning-invalid-response")
+        content, usage, total, finish = [], {}, 0, None
+        deadline = time.monotonic() + timeout
+        while True:
+            cancellation.check()
+            line = response.readline(8193)
+            if time.monotonic() > deadline or not line or len(line) > 8192:
+                raise ProviderError("reasoning-invalid-response")
+            total += len(line)
+            if total > 262144:
+                raise ProviderError("reasoning-invalid-response")
+            if not line.startswith(b"data: "):
+                continue
+            value = line[6:].strip()
+            if value == b"[DONE]":
+                break
+            data = _strict_json(value.decode("utf-8"))
+            choices = data.get("choices", [])
+            if len(choices) > 1:
+                raise ValueError()
+            if choices:
+                choice = choices[0]
+                delta = choice.get("delta", {})
+                if delta.get("tool_calls") or delta.get("function_call"):
+                    raise ValueError()
+                fragment = delta.get("content") or ""
+                if type(fragment) is not str:
+                    raise ValueError()
+                content.append(fragment)
+                if sum(map(len, content)) > 16384:
+                    raise ValueError()
+                if choice.get("finish_reason") is not None:
+                    finish = choice["finish_reason"]
+            if data.get("usage"):
+                usage = data["usage"]
+        cancellation.check()
+        if finish != "stop":
+            raise ValueError()
+        return _PlanResponse(
+            json.dumps(
+                {
+                    "choices": [{"finish_reason": finish, "message": {"content": "".join(content)}}],
+                    "usage": usage,
+                }
+            ).encode()
+        )
+    except (OSError, http.client.HTTPException):
+        cancellation.check()
+        raise ProviderError("reasoning-transport-unavailable", retryable=True) from None
+    finally:
+        cancellation.bind(None)
+        connection.close()
 
 
 def _strict_json(text):

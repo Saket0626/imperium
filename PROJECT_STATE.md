@@ -1,5 +1,48 @@
 # VANCE project state
 
+## Active increment — local browser voice path exercised
+
+Implemented the offline mic/browser lab with Vosk partial transcription,
+16 kHz capture, shared Store/profile/model/proposal handling, cancellable local
+SSE and installed local speech. There is no provider connector/worker in the lab.
+Actions remain exact proposals requiring the existing SMS approval path. Hume is
+off. User-selected voice/language and speed remain separate from wording.
+
+Native Chrome exercised actual local speech, real Qwen reasoning, an interrupted
+generation, the exact Butler preview and mid-sentence playback stop, then private
+session closure. Only the acknowledged 75-character preview prefix entered shared
+history. Unplayed generated replies now stay in RAM, including before any crash;
+the durable journal holds state/counts/action references. Late events are fenced;
+forget/revoke/expiry invalidate sessions. Actual local WebSocket ASR correctly
+recognized a synthetic Windows SAPI clip (46 PCM frames). No owner mic, carrier
+call, Hume session, Google action or outbound SMS was run.
+
+Typed deterministic synthesis-start proxies: n=3, median510.7 ms/p951185.4 ms;
+the first missed the initial one-second target. Actual Qwen arithmetic: n=1,
+19.55 s to synthesis start. Final loopback greeting protocol: n=5,
+median29.9 ms/p9539.3 ms. These are explicitly separated from acoustic first audio,
+actual stop sound, phone audio, tool-assisted turns and human comfort, all still
+unmeasured. See [lab instructions/evidence and remaining gates](docs/local-voice-lab.md).
+
+Final regression: 286 collected, **284 passed, two opt-in scheduler skips**.
+Twelve new Python tests include actual WebSocket/SSE transports, one-step
+in-flight correction, stale capture/playback, proposal-only effects, deletion,
+revocation and prefix history. Nine JS contract groups pass. Lint/format,
+three-module mypy, compile, dependencies and isolated wheel build pass; wheel
+static assets/modules match source. Full mypy retains the same57 existing errors
+in six files and is not green. The no-isolation wheel attempt failed because the
+environment lacks bdist_wheel; normal isolated build succeeded.
+
+The bounded lab and isolated supervisor exited0 cooperatively with no forced
+child stop. Final smoke lab also closed cleanly. Owner Scheduled Task stays
+Disabled/stopped, ingress absent, SMS allowance0; original uncertain SMS and
+outbound403 unchanged. No spending or new cloud access. Goal stays active; no
+batch is complete. Next independent gates: owner mic/acoustic/listening scenarios,
+state-aware repair after persisted proposals/dispatch, tool waits while talking,
+richer delivery, Hume fixture attachment/comparisons and offline companion analogs.
+
+Implementation/pushed commit will be recorded after remote verification below.
+
 ## Active increment — expression boundary verified locally
 
 The goal remains active. The optional Hume Expression Measurement protocol/sidecar

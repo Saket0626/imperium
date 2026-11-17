@@ -2,8 +2,9 @@
 
 Authoritative owner direction received after research baseline `d36b563`.
 This extends the original handoff and supersedes conflicting scope or sequencing.
-The owner requested **saving the updated goal now, then leaving it paused until
-they resume**. Saving this record is not acceptance of any implementation batch.
+Current status: **active**, after the owner resumed. The original save-only pause
+and resume checkpoint below are historical. No implementation batch is accepted
+without its required evidence. Current state is recorded in `../PROJECT_STATE.md`.
 
 ## Product vision
 

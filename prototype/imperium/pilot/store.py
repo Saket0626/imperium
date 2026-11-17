@@ -484,6 +484,11 @@ class Store:
             db.execute("DELETE FROM memories WHERE account_id=? AND name=?", (account_id, name))
             # Remove copies from context; backups still need their retention policy.
             db.execute("DELETE FROM messages WHERE account_id=?", (account_id,))
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_voice_sessions'"
+            ).fetchone():
+                db.execute("UPDATE local_voice_sessions SET expires=0 WHERE account_id=?", (account_id,))
+                db.execute("UPDATE local_voice_turns SET reply=NULL WHERE account_id=?", (account_id,))
             # Voice reasoning can run concurrently with the serialized SMS worker.
             # Expire those sessions so a pre-deletion response cannot be spoken.
             if db.execute(

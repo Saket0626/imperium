@@ -1,0 +1,630 @@
+"""Bounded loopback browser voice lab. No provider worker or external executor.
+
+The local CLI authorizes one ephemeral owner session. Transcripts are input, never
+permissions. Uses the same Store, profiles, reasoner and exact action proposals as
+phone voice. Browser playback acknowledgments alone enter assistant history.
+"""
+
+from __future__ import annotations
+
+import argparse
+from http import HTTPStatus
+from importlib.resources import files
+import json
+import logging
+from pathlib import Path
+import secrets
+import socket
+import threading
+import time
+from urllib.parse import urlsplit
+from typing import Any
+
+from .contracts import ProviderError
+from .engine import Pilot
+from .profiles import validate_communication
+from .reasoning import Cancellation, ChatReasoner
+from .store import Store
+from .voice_conversation import respond
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS local_voice_sessions (
+ id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
+ epoch INTEGER NOT NULL, expires REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS local_voice_turns (
+ event_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES local_voice_sessions(id),
+ account_id TEXT NOT NULL REFERENCES accounts(id), generation INTEGER NOT NULL,
+ state TEXT NOT NULL, reply TEXT, heard INTEGER NOT NULL DEFAULT 0, action_id TEXT,
+ created REAL NOT NULL
+);
+"""
+
+
+class LocalVoiceSession:
+    """One owner, one active generation; bounded and independently cancellable."""
+
+    def __init__(self, pilot, account_id, *, lifetime=900):
+        if type(lifetime) is not int or not 1 <= lifetime <= 1800:
+            raise ValueError("local-voice-lifetime")
+        self.pilot, self.store, self.account_id = pilot, pilot.store, account_id
+        self.id = secrets.token_hex(16)
+        self.lock = threading.RLock()
+        self.generation, self.event_id = 0, None
+        self.token = Cancellation()
+        self.closed = False
+        self.busy = False
+        self.reply = None
+        account = self.store.account(account_id)
+        if not account["enabled"] or not account["provisioned"]:
+            raise ValueError("local-voice-owner-route-not-verified")
+        self.epoch = account["epoch"]
+        self.expires = self.store.clock() + lifetime
+        with self.store.db() as db:
+            db.executescript(SCHEMA)
+            db.execute(
+                "UPDATE local_voice_turns SET reply=NULL,state='interrupted' WHERE state IN ('ready','generating') "
+                "AND session_id IN (SELECT id FROM local_voice_sessions WHERE expires<=?)",
+                (self.store.clock(),),
+            )
+            db.execute(
+                "INSERT INTO local_voice_sessions VALUES(?,?,?,?)",
+                (self.id, account_id, self.epoch, self.expires),
+            )
+
+    def _valid(self):
+        if self.closed or self.store.clock() >= self.expires:
+            return False
+        with self.store.db() as db:
+            return bool(
+                db.execute(
+                    "SELECT 1 FROM local_voice_sessions s JOIN accounts a ON a.id=s.account_id "
+                    "WHERE s.id=? AND s.expires>? AND a.enabled=1 AND a.provisioned=1 AND a.epoch=s.epoch",
+                    (self.id, self.store.clock()),
+                ).fetchone()
+            )
+
+    def current(self, generation):
+        # Called inside Store transactions too; read-only WAL connection is safe.
+        return not self.closed and generation == self.generation and self._valid()
+
+    def interrupt(self):
+        with self.lock:
+            self.token.cancel()
+            self.reply = None
+            if self.event_id:
+                with self.store.db() as db:
+                    db.execute(
+                        "UPDATE local_voice_turns SET state='interrupted',reply=NULL WHERE event_id=? "
+                        "AND state IN ('generating','ready')",
+                        (self.event_id,),
+                    )
+            self.generation += 1
+            self.event_id = None
+            self.token = Cancellation()
+            return self.generation
+
+    def begin(self, text):
+        if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
+            raise ValueError("local-voice-text-bounds")
+        with self.lock:
+            if not self._valid():
+                raise ProviderError("voice-session-expired")
+            if self.busy:
+                raise ProviderError("voice-generation-still-stopping")
+            generation = self.interrupt()
+            self.event_id = "local-voice:" + self.id + ":" + str(generation)
+            with self.store.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if not self.current(generation):
+                    raise ProviderError("voice-session-expired")
+                db.execute(
+                    "INSERT INTO local_voice_turns(event_id,session_id,account_id,generation,state,created) "
+                    "VALUES(?,?,?,?,'generating',?)",
+                    (self.event_id, self.id, self.account_id, generation, self.store.clock()),
+                )
+                db.execute(
+                    "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'user',?,?)",
+                    (self.account_id, self.event_id, text.strip(), self.store.clock()),
+                )
+            self.busy = True
+            return generation, self.event_id, self.token
+
+    def generate(self, text, generation, event_id, token):
+        started = time.perf_counter()
+        timings: dict[str, Any] = {}
+        try:
+            account = self.store.account(self.account_id)
+            reply, action_id = respond(
+                self.pilot,
+                self.account_id,
+                text.strip(),
+                event_id,
+                account,
+                lambda: self.current(generation),
+                cancellation=token,
+                fast=True,
+                timings=timings,
+            )
+            with self.lock:
+                if not self.current(generation):
+                    raise ProviderError("voice-turn-interrupted")
+                with self.store.db() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if not self.current(generation):
+                        raise ProviderError("voice-turn-interrupted")
+                    db.execute(
+                        "UPDATE local_voice_turns SET state='ready',reply=NULL,action_id=? WHERE event_id=?",
+                        (action_id, event_id),
+                    )
+                self.reply = reply  # Never journal generated text before playback acknowledgment.
+                return {
+                    "type": "reply",
+                    "generation": generation,
+                    "text": reply,
+                    "action_id": action_id,
+                    "action_state": "proposed" if action_id else None,
+                    "voice": validate_communication(
+                        self.store.account(self.account_id)["preferences"].get("communication", {})
+                    )["voice"],
+                    "timing": {
+                        "reasoning_and_proposal_ms": (time.perf_counter() - started) * 1000,
+                        **timings,
+                    },
+                }
+        except Exception:
+            self.reply = None
+            with self.store.db() as db:
+                db.execute(
+                    "UPDATE local_voice_turns SET state=?,reply=NULL WHERE event_id=? AND state='generating'",
+                    ("failed" if self.current(generation) else "interrupted", event_id),
+                )
+            raise
+        finally:
+            with self.lock:
+                self.busy = False
+
+    def acknowledge(self, generation, heard, *, complete=False):
+        if type(generation) is not int or type(heard) is not int or type(complete) is not bool:
+            raise ValueError("local-voice-playback-ack")
+        with self.lock, self.store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self.current(generation) or not self.event_id:
+                return False
+            row = db.execute("SELECT * FROM local_voice_turns WHERE event_id=?", (self.event_id,)).fetchone()
+            if row["state"] != "ready" or self.reply is None:
+                return False
+            if not row["heard"] <= heard <= len(self.reply) or (complete and heard != len(self.reply)):
+                raise ValueError("local-voice-playback-ack")
+            if heard:
+                db.execute(
+                    "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'assistant',?,?) "
+                    "ON CONFLICT(account_id,event_id,role) DO UPDATE SET content=excluded.content",
+                    (self.account_id, self.event_id, self.reply[:heard], self.store.clock()),
+                )
+            db.execute(
+                "UPDATE local_voice_turns SET heard=?,state=?,reply=NULL WHERE event_id=?",
+                (heard, "played" if complete else "ready", self.event_id),
+            )
+            if complete:
+                self.reply = None
+            return True
+
+    def close(self):
+        with self.lock:
+            self.interrupt()
+            self.closed = True
+            with self.store.db() as db:
+                db.execute("UPDATE local_voice_sessions SET expires=0 WHERE id=?", (self.id,))
+
+    def select_voice(self, voice_id, language):
+        with self.lock, self.store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self._valid():
+                raise ProviderError("voice-session-expired")
+            # Validate and save under the same session fence. There is no provider
+            # call, installation or authority change in this presentation setting.
+            from .profiles import update_preferences
+
+            account = self.store.account(self.account_id)
+            prefs = update_preferences(
+                account["preferences"],
+                {
+                    "communication": {"voice": {"voice_id": voice_id, "language": language}},
+                },
+            )
+            db.execute("UPDATE accounts SET preferences=? WHERE id=?", (json.dumps(prefs), self.account_id))
+            db.execute(
+                "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'preferences-updated',?,?)",
+                (
+                    self.account_id,
+                    json.dumps({"source": "local-voice-session", "fields": ["communication.voice"]}),
+                    self.store.clock(),
+                ),
+            )
+            return validate_communication(prefs["communication"])["voice"]
+
+
+class OfflineRecognizer:
+    """Streaming local Vosk. No downloader, remote recognizer or recording."""
+
+    def __init__(self, model):
+        from vosk import KaldiRecognizer
+
+        self.decoder = KaldiRecognizer(model, 16000)
+
+    def feed(self, pcm):
+        if type(pcm) is not bytes or not 320 <= len(pcm) <= 6400 or len(pcm) % 2:
+            raise ValueError("local-voice-pcm-frame")
+        final = self.decoder.AcceptWaveform(pcm)
+        value = json.loads(self.decoder.Result() if final else self.decoder.PartialResult())
+        return bool(final), value.get("text" if final else "partial", "")[:2000]
+
+    def flush(self):
+        value = json.loads(self.decoder.FinalResult()).get("text", "")[:2000]
+        self.decoder.Reset()
+        return value
+
+    def reset(self):
+        self.decoder.Reset()
+
+
+class BrowserVoiceLab:
+    """One authenticated browser connection and one reasoning worker at a time."""
+
+    def __init__(self, pilot, account_id, *, port=8796, lifetime=900, model=None, clock=time.monotonic):
+        self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
+        self.model, self.clock = model, clock
+        self.origin = f"http://127.0.0.1:{port}"
+        self.token = secrets.token_urlsafe(32)
+        self.expires = clock() + lifetime
+        self.slot = threading.Lock()
+        self.session = None
+        self.worker = None
+        self.connection = None
+        self.idle = threading.Event()
+        self.idle.set()
+
+    def request(self, connection, request):
+        host = request.headers.get("Host")
+        if host != f"127.0.0.1:{self.port}" or self.clock() >= self.expires:
+            return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
+        if request.headers.get("Upgrade", "").lower() == "websocket":
+            if request.path != "/session" or request.headers.get("Origin") != self.origin:
+                return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
+            return None
+        assets = {
+            "/": ("index.html", "text/html"),
+            "/voice.js": ("voice.js", "text/javascript"),
+            "/capture.js": ("capture.js", "text/javascript"),
+        }
+        if request.path not in assets:
+            return connection.respond(HTTPStatus.NOT_FOUND, "Not found")
+        name, kind = assets[request.path]
+        body = files("imperium.pilot").joinpath("voice_lab", name).read_text(encoding="utf-8")
+        response = connection.respond(HTTPStatus.OK, body)
+        response.headers["Content-Type"] = kind + "; charset=utf-8"
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Permissions-Policy"] = "microphone=(self), camera=()"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            f"connect-src 'self' ws://127.0.0.1:{self.port}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        )
+        return response
+
+    def handle(self, connection):
+        session, acquired = None, False
+        send_lock = threading.Lock()
+        work_lock = threading.Lock()
+        pending_text = None
+        worker_busy = False
+        recognizer = None
+
+        def send(value):
+            with send_lock:
+                connection.send(json.dumps(value, ensure_ascii=False))
+
+        def turn(text):
+            nonlocal pending_text, worker_busy
+            if not session:
+                return
+            if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
+                raise ValueError("local-voice-text-bounds")
+            with work_lock:
+                pending_text = text  # One replacement, never an unbounded turn queue.
+                if worker_busy:
+                    session.interrupt()
+                    send(
+                        {"type": "waiting", "message": "Stopping the previous reply before your correction."}
+                    )
+                    return
+                worker_busy = True
+
+            def generate():
+                nonlocal pending_text, worker_busy
+                try:
+                    while session._valid():
+                        with work_lock:
+                            current_text, pending_text = pending_text, None
+                            if current_text is None:
+                                worker_busy = False
+                                return
+                            # Starting the journal and publishing its generation are
+                            # atomic with respect to a stop or replacement request.
+                            generation, event_id, token = session.begin(current_text)
+                            send({"type": "turn", "generation": generation, "text": current_text})
+                        try:
+                            reply = session.generate(current_text, generation, event_id, token)
+                            if session.current(generation):
+                                send(reply)
+                        except ProviderError as error:
+                            if session.current(generation):
+                                send(
+                                    {
+                                        "type": "error",
+                                        "generation": generation,
+                                        "message": "I couldn't verify a reply.",
+                                        "code": error.code,
+                                    }
+                                )
+                        except Exception:
+                            if session.current(generation):
+                                send(
+                                    {
+                                        "type": "error",
+                                        "generation": generation,
+                                        "message": "The local reply failed.",
+                                    }
+                                )
+                finally:
+                    with work_lock:
+                        if self.worker is threading.current_thread():
+                            worker_busy = False
+
+            self.worker = threading.Thread(target=generate, daemon=True, name="vance-local-reasoning")
+            self.worker.start()
+
+        try:
+            auth = json.loads(connection.recv(timeout=5))
+            if (
+                type(auth) is not dict
+                or set(auth) != {"token"}
+                or type(auth["token"]) is not str
+                or not secrets.compare_digest(auth["token"], self.token)
+                or self.clock() >= self.expires
+            ):
+                connection.close(1008, "Unauthorized")
+                return
+            acquired = self.slot.acquire(blocking=False)
+            if not acquired or (self.worker and self.worker.is_alive()):
+                connection.close(1013, "Session occupied")
+                return
+            session = LocalVoiceSession(self.pilot, self.account_id, lifetime=self.lifetime)
+            self.idle.clear()
+            self.session = session
+            self.connection = connection
+            if self.model is not None:
+                recognizer = OfflineRecognizer(self.model)
+            send(
+                {
+                    "type": "ready",
+                    "asr": recognizer is not None,
+                    "analysis": "off",
+                    "external_execution": False,
+                    "voice": validate_communication(
+                        self.pilot.store.account(self.account_id)["preferences"].get("communication", {})
+                    )["voice"],
+                    "expires_in": max(0, self.expires - self.clock()),
+                }
+            )
+            media_start, media_samples, listening, auto = 0.0, 0, False, False
+            fragments = []
+            while self.clock() < self.expires and session._valid():
+                try:
+                    message = connection.recv(timeout=1)
+                except TimeoutError:
+                    continue
+                if isinstance(message, bytes):
+                    if not recognizer:
+                        raise ValueError("local-voice-microphone-not-started")
+                    if not listening:
+                        # A final ASR result can overtake the browser's next
+                        # capture packet. Late packets cannot enter a new turn.
+                        continue
+                    media_samples += len(message) // 2
+                    if media_samples > 16000 * 180 or media_samples / 16000 > self.clock() - media_start + 1:
+                        raise ValueError("local-voice-audio-budget")
+                    final, text = recognizer.feed(message)
+                    if final and text:
+                        fragments.append(text)
+                        if len(fragments) > 64 or sum(map(len, fragments)) > 2000:
+                            raise ValueError("local-voice-transcript-bounds")
+                    combined = " ".join(fragments + ([] if final else [text]))[:2000]
+                    if text:
+                        send({"type": "transcript", "text": combined, "final": final})
+                    if final and auto and text:
+                        listening = False
+                        send({"type": "mic-stop"})
+                        turn(combined)
+                    continue
+                value = json.loads(message)
+                if type(value) is not dict:
+                    raise ValueError("local-voice-command")
+                kind = value.get("type")
+                if kind == "text" and set(value) == {"type", "text"}:
+                    turn(value["text"])
+                elif kind == "interrupt" and set(value) == {"type", "generation", "heard"}:
+                    if value["generation"] == session.generation:
+                        session.acknowledge(value["generation"], value["heard"])
+                        with work_lock:
+                            pending_text = None
+                        send(
+                            {
+                                "type": "interrupted",
+                                "generation": session.interrupt(),
+                                "external_work_cancelled": False,
+                            }
+                        )
+                elif kind == "played" and set(value) == {"type", "generation", "heard", "complete"}:
+                    session.acknowledge(value["generation"], value["heard"], complete=value["complete"])
+                elif kind == "voice-select" and set(value) == {"type", "voice_id", "language"}:
+                    send(
+                        {
+                            "type": "voice-selected",
+                            "voice": session.select_voice(value["voice_id"], value["language"]),
+                        }
+                    )
+                elif kind == "mic-start" and set(value) == {"type", "auto"} and type(value["auto"]) is bool:
+                    if not recognizer:
+                        raise ValueError("local-voice-asr-unavailable")
+                    recognizer.reset()
+                    fragments = []
+                    listening, auto, media_start, media_samples = True, value["auto"], self.clock(), 0
+                elif kind == "mic-finish" and set(value) == {"type"}:
+                    if recognizer and listening:
+                        listening = False
+                        text = " ".join(fragments + [recognizer.flush()]).strip()[:2000]
+                        send({"type": "transcript", "text": text, "final": True})
+                        if text and auto:
+                            turn(text)
+                else:
+                    raise ValueError("local-voice-command")
+        except Exception:
+            # No token, transcript, audio or provider scores in default logs.
+            try:
+                connection.close(1008, "Session ended")
+            except Exception:
+                pass
+        finally:
+            if session:
+                session.close()
+            if acquired:
+                self.slot.release()
+            if self.connection is connection:
+                self.connection = None
+            if acquired:
+                self.idle.set()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--account", required=True)
+    parser.add_argument("--port", type=int, default=8796)
+    parser.add_argument("--minutes", type=int, default=15)
+    parser.add_argument("--asr-model", type=Path)
+    parser.add_argument("--stop-file", type=Path)
+    parser.add_argument(
+        "--url-file", type=Path, required=True, help="New private file; contains an ephemeral session token"
+    )
+    args = parser.parse_args(argv)
+    if not 1024 <= args.port <= 65535 or not 1 <= args.minutes <= 30:
+        parser.error("Use a port above 1023 and a duration of 1–30 minutes")
+    from .config import read_config
+    from .google import CAPABILITIES
+    from websockets.sync.server import serve
+
+    config = read_config(args.config)
+    reasoning = config.get("reasoning", {})
+    parts = urlsplit(reasoning.get("endpoint", ""))
+    if parts.scheme != "http" or parts.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        parser.error("An already configured local reasoning endpoint is required")
+    import os
+
+    reasoner = ChatReasoner(
+        reasoning["endpoint"],
+        reasoning["model"],
+        api_key=os.environ.get(reasoning.get("api_key_env", "VANCE_LOCAL_MODEL_KEY")),
+        timeout=reasoning.get("timeout_seconds", 60),
+        max_tokens=reasoning.get("max_tokens", 384),
+    )
+    store = Store(Path(config["state_directory"]) / "pilot.sqlite3")
+    # Never config.build(): do not load provider secrets, start workers or create a connector.
+    pilot = Pilot(
+        store,
+        reasoner=reasoner,
+        sms_adapter=None,
+        capabilities=CAPABILITIES,
+        daily_model_calls=int(reasoning.get("daily_call_limit", 0)),
+    )
+    model = None
+    if args.asr_model:
+        from vosk import Model, SetLogLevel
+
+        SetLogLevel(-1)
+        model = Model(str(args.asr_model.resolve()))
+    lab = BrowserVoiceLab(pilot, args.account, port=args.port, lifetime=args.minutes * 60, model=model)
+    account = store.account(args.account)
+    if not account["enabled"] or not account["provisioned"]:
+        parser.error("The existing account must have a verified owner route and be enabled")
+    logger = logging.getLogger("vance.voice-lab.silent")
+    logger.addHandler(logging.NullHandler())
+    logger.propagate = False
+    bound = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if os.name == "nt":
+            bound.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        bound.bind(("127.0.0.1", args.port))
+        bound.listen(8)
+        server = serve(
+            lab.handle,
+            sock=bound,
+            process_request=lab.request,
+            logger=logger,
+            max_size=16384,
+            max_queue=8,
+            open_timeout=5,
+            close_timeout=1,
+        )
+    except BaseException:
+        bound.close()
+        reasoner.close()
+        raise
+    with server:
+        with args.url_file.open("x", encoding="utf-8") as output:
+            output.write(lab.origin + "/#" + lab.token)
+        print(
+            "Local voice lab ready. Open the private URL file. Hume off; external execution disabled.",
+            flush=True,
+        )
+
+        def stop():
+            if lab.session:
+                lab.session.close()
+            if lab.connection:
+                lab.connection.close(1001, "Lab stopped")
+            server.shutdown()
+
+        finished = threading.Event()
+
+        def watch():
+            while not finished.wait(0.2):
+                if args.stop_file and args.stop_file.exists():
+                    stop()
+                    return
+
+        if args.stop_file:
+            threading.Thread(target=watch, daemon=True, name="vance-lab-stop").start()
+        timer = threading.Timer(args.minutes * 60, stop)
+        timer.daemon = True
+        timer.start()
+        try:
+            server.serve_forever()
+        finally:
+            if lab.session:
+                lab.session.close()
+            finished.set()
+            timer.cancel()
+            reasoner.close()
+            args.url_file.unlink(missing_ok=True)
+            if lab.worker:
+                lab.worker.join(5)
+                if lab.worker.is_alive():
+                    raise RuntimeError("local-voice-generation-cleanup-unverified")
+
+
+if __name__ == "__main__":
+    main()

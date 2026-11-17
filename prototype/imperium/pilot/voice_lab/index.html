@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VANCE · Local voice lab</title>
+<style>
+body{font:17px/1.5 system-ui,sans-serif;max-width:850px;margin:40px auto;padding:0 22px;background:#101820;color:#edf3f5}
+h1{font-size:30px;margin-bottom:0}p{color:#bdcbd1}button,input,select{font:inherit;padding:10px;border:1px solid #66818c;border-radius:7px;background:#192b36;color:#edf3f5}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #80dbda}
+#stop{background:#603d38}form{display:flex;gap:8px}#text{flex:1;min-width:0}.controls{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}
+#thread{min-height:120px;max-height:360px;overflow:auto;border-block:1px solid #405761;padding:15px 0;white-space:pre-wrap}.entry{margin:12px 0}.owner{color:#9ce0dc}
+#status{color:#9ce0dc}label{display:inline-block;margin:7px 8px 7px 0}small{color:#bdcbd1}#metrics{white-space:pre-wrap;font:13px/1.6 ui-monospace,monospace}select{max-width:100%}
+</style></head><body>
+<h1>VANCE <small>Local voice lab</small></h1>
+<p>Microphone audio stays on this computer. Hume is off. Actions become proposals for exact SMS review; this lab does not run them.</p>
+<div id="status" role="status">Connecting…</div>
+<label>Voice <select id="voice" aria-label="Installed local voice"></select></label>
+<label><input type="checkbox" id="speak" checked> Speak replies</label>
+<label><input type="checkbox" id="auto"> Automatic end of turn (experimental)</label>
+<label><input type="checkbox" id="barge"> Keep mic open for interruption (experimental)</label>
+<label>Silence before finishing (ms) <input id="patience" type="number" min="500" max="2500" value="1100" step="100"></label>
+<label>Speech before interrupting (ms) <input id="sustain" type="number" min="150" max="600" value="240" step="30"></label>
+<div class="controls"><button id="mic" disabled>Start microphone</button><button id="finish" disabled>Finish my turn</button><button id="stop" disabled>Stop speaking</button><button id="leave">End private session</button></div>
+<p id="partial" aria-live="polite"></p>
+<div id="thread" aria-label="This session’s conversation"></div>
+<form id="form"><input id="text" maxlength="2000" autocomplete="off" placeholder="Or type here. Try: hello, style butler, talk slower" aria-label="Message"><button id="send" disabled>Send</button></form>
+<p><small>Stop speaking clears playback. It does not cancel external work. Words enter shared assistant history only after playback is acknowledged. Without word-boundary support, history retains completed speech chunks only. Use text to correct a transcript or continue by SMS.</small></p>
+<details><summary>Lab timings</summary><p>No recording or automatic upload. These timings are browser observations, not proof of handset delivery or human listening.</p><div id="metrics"></div><button id="export">Export timing samples</button></details>
+<script src="/voice.js" defer></script></body></html>

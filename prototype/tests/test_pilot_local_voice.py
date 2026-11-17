@@ -1,0 +1,458 @@
+"""Local voice behavior and real loopback transports; no provider effects."""
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import socket
+from tempfile import TemporaryDirectory
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from imperium.pilot.contracts import ProviderError
+from imperium.pilot.engine import Pilot
+from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
+from imperium.pilot.reasoning import Cancellation, ChatReasoner
+from imperium.pilot.store import Store
+
+
+class Model:
+    def __init__(self):
+        self.contexts = []
+        self.plan = {"reply": "Hello Zoë 🚀. This tail was never played.", "action": None}
+
+    def respond(self, **context):
+        self.contexts.append(context)
+        return self.plan, {"total_tokens": 12}
+
+
+class LocalVoiceTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.now = 1794844800.0
+        self.store = Store(Path(temp.name) / "pilot.sqlite3", clock=lambda: self.now)
+        self.store.register("owner", "+13125550101", "+13125550102", "AC" + "1" * 32, "America/Chicago")
+        self.store.set_provisioned("owner", verified=True)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.model = Model()
+        self.pilot = Pilot(
+            self.store,
+            reasoner=self.model,
+            sms_adapter=None,
+            daily_model_calls=20,
+            capabilities={
+                "calendar.create": {
+                    "parameters": {"properties": {"summary": {"type": "string"}}, "required": ["summary"]}
+                }
+            },
+        )
+        self.session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(self.session.close)
+
+    def turn(self, text="What do you think?"):
+        generation, event_id, token = self.session.begin(text)
+        return self.session.generate(text, generation, event_id, token)
+
+    def test_only_acknowledged_prefix_enters_shared_context(self):
+        reply = self.turn()
+        with self.store.db() as db:
+            # An abrupt process loss cannot persist the generated unplayed tail.
+            self.assertIsNone(db.execute("SELECT reply FROM local_voice_turns").fetchone()[0])
+        self.assertEqual([r["role"] for r in self.store.history("owner")], ["user"])
+        prefix = "Hello Zoë 🚀."
+        self.assertTrue(self.session.acknowledge(reply["generation"], len(prefix)))
+        old = reply["generation"]
+        self.session.interrupt()
+        self.assertFalse(self.session.acknowledge(old, len(reply["text"]), complete=True))
+        self.turn("Which name did you just say?")
+        history = self.model.contexts[-1]["history"]
+        self.assertEqual([r["content"] for r in history if r["role"] == "assistant"], [prefix])
+        self.assertFalse(any("tail was never played" in r["content"] for r in history))
+
+    def test_complete_playback_and_duplicate_out_of_order_acks(self):
+        reply = self.turn()
+        generation = reply["generation"]
+        self.session.acknowledge(generation, 5)
+        with self.assertRaises(ValueError):
+            self.session.acknowledge(generation, 4)
+        with self.assertRaises(ValueError):
+            self.session.acknowledge(generation, 5, complete=True)
+        with self.assertRaises(ValueError):
+            self.session.acknowledge(generation, 5000)
+        self.assertTrue(self.session.acknowledge(generation, len(reply["text"]), complete=True))
+        self.assertFalse(self.session.acknowledge(generation, len(reply["text"]), complete=True))
+        self.assertEqual(self.store.history("owner")[-1]["content"], reply["text"])
+
+    def test_action_is_exact_proposal_not_model_completion_or_dispatch(self):
+        self.model.plan = {
+            "reply": "I already created it.",
+            "action": {"name": "calendar.create", "arguments": {"summary": "Thursday"}},
+        }
+        reply = self.turn("Propose Thursday")
+        self.assertNotIn("already created", reply["text"])
+        self.assertEqual(reply["action_state"], "proposed")
+        task = self.store.task(reply["action_id"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"], {"summary": "Thursday"})
+        self.session.interrupt()
+        self.assertEqual(self.store.task(task["id"])["state"], "proposed")
+        self.assertIsNone(self.pilot.connector)
+
+    def test_late_model_result_cannot_propose_or_enter_history(self):
+        entered, released = threading.Event(), threading.Event()
+        original = self.model.respond
+
+        def blocked(**context):
+            entered.set()
+            released.wait(3)
+            return original(**context)
+
+        self.model.respond = blocked
+        self.model.plan["action"] = {"name": "calendar.create", "arguments": {"summary": "Thursday"}}
+        result = []
+
+        def run():
+            try:
+                self.turn()
+            except ProviderError as error:
+                result.append(error.code)
+
+        worker = threading.Thread(target=run)
+        worker.start()
+        self.assertTrue(entered.wait(2))
+        self.session.interrupt()
+        released.set()
+        worker.join(3)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(result, ["voice-turn-interrupted"])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
+        self.assertFalse(any(r["role"] == "assistant" for r in self.store.history("owner")))
+
+    def test_forget_erases_pending_reply_and_invalidates_session(self):
+        reply = self.turn()
+        self.store.remember("owner", "name", "Zoë", "owner")
+        self.store.forget("owner", "name")
+        self.assertFalse(self.session.acknowledge(reply["generation"], len(reply["text"]), complete=True))
+        self.assertEqual(self.store.history("owner"), [])
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT reply FROM local_voice_turns").fetchone()[0])
+
+    def test_revoke_expiry_and_disabled_accounts_fence_playback(self):
+        reply = self.turn()
+        self.store.revoke("owner", "google")
+        self.assertFalse(self.session.acknowledge(reply["generation"], 4))
+        with self.assertRaises(ProviderError):
+            self.session.begin("hello")
+        self.session.close()
+        self.session = LocalVoiceSession(self.pilot, "owner", lifetime=1)
+        self.now += 2
+        with self.assertRaises(ProviderError):
+            self.session.begin("hello")
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=0 WHERE id='owner'")
+        with self.assertRaises(ValueError):
+            LocalVoiceSession(self.pilot, "owner")
+
+    def test_fast_greeting_and_separate_voice_profile_preferences(self):
+        self.assertIn("Hi", self.turn("hello")["text"])
+        self.turn("style butler")
+        self.assertIn("Good day", self.turn("hello")["text"])
+        self.turn("talk slower")
+        reply = self.turn("hello")
+        self.assertLess(reply["voice"]["speed"], 1)
+        self.assertEqual(self.model.contexts, [])
+
+    def test_selected_voice_persists_separately_from_style_and_revocation(self):
+        self.session.select_voice("Microsoft local fixture", "en-GB")
+        self.turn("style robotic")
+        voice = self.turn("hello")["voice"]
+        self.assertEqual(voice["voice_id"], "Microsoft local fixture")
+        self.assertEqual(voice["language"], "en-GB")
+        with self.assertRaises(ValueError):
+            self.session.select_voice("x" * 1000, "en-GB")
+        self.store.revoke("owner", "google")
+        with self.assertRaises(ProviderError):
+            self.session.select_voice("other", "en-US")
+
+    def test_failed_reply_has_terminal_state_and_no_assistant_history(self):
+        self.model.plan = {"reply": "", "action": None}
+        with self.assertRaises(ProviderError):
+            self.turn()
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT state FROM local_voice_turns").fetchone()[0], "failed")
+        self.assertEqual([row["role"] for row in self.store.history("owner")], ["user"])
+
+    def test_single_correction_replaces_inflight_turn_without_old_effect(self):
+        try:
+            from websockets.sync.client import connect
+            from websockets.sync.server import serve
+        except ImportError:
+            self.skipTest("optional voice-lab dependency not installed")
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def model(**context):
+            text = context["history"][-1]["content"]
+            if "Thursday" in text:
+                entered.set()
+                release.wait(3)
+            return {
+                "reply": "This must not bypass review.",
+                "action": {"name": "calendar.create", "arguments": {"summary": text}},
+            }, {}
+
+        self.model.respond = model
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        lab = BrowserVoiceLab(self.pilot, "owner", port=port)
+        with serve(lab.handle, "127.0.0.1", port, process_request=lab.request, close_timeout=0.2) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                with connect(f"ws://127.0.0.1:{port}/session", origin=lab.origin, proxy=None) as ws:
+
+                    def send(value):
+                        ws.send(json.dumps(value))
+
+                    send({"token": lab.token})
+                    self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "ready")
+                    send({"type": "text", "text": "Thursday"})
+                    old = json.loads(ws.recv(timeout=2))
+                    self.assertTrue(entered.wait(2))
+                    send({"type": "interrupt", "generation": old["generation"], "heard": 0})
+                    self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "interrupted")
+                    send({"type": "text", "text": "actually, Friday"})
+                    self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "waiting")
+                    release.set()
+                    repaired = json.loads(ws.recv(timeout=2))
+                    reply = json.loads(ws.recv(timeout=2))
+                    self.assertEqual(repaired["text"], "actually, Friday")
+                    self.assertEqual(reply["type"], "reply")
+                    task = self.store.task(reply["action_id"])
+                    self.assertEqual(task["args"]["arguments"], {"summary": "actually, Friday"})
+                    self.assertEqual(task["state"], "proposed")
+                    with self.store.db() as db:
+                        self.assertEqual(
+                            db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 1
+                        )
+                    # An old interrupt cannot cancel the repaired generation.
+                    send({"type": "interrupt", "generation": old["generation"], "heard": 0})
+                    send(
+                        {
+                            "type": "played",
+                            "generation": reply["generation"],
+                            "heard": len(reply["text"]),
+                            "complete": True,
+                        }
+                    )
+                    send(
+                        {"type": "interrupt", "generation": reply["generation"], "heard": len(reply["text"])}
+                    )
+                    self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "interrupted")
+            finally:
+                release.set()
+                server.shutdown()
+                thread.join(3)
+                self.assertTrue(lab.idle.wait(3))
+
+    def test_loopback_websocket_auth_origin_host_and_history(self):
+        try:
+            from websockets.sync.client import connect
+            from websockets.sync.server import serve
+            from websockets.exceptions import InvalidStatus, ConnectionClosed
+        except ImportError:
+            self.skipTest("optional voice-lab websockets dependency not installed")
+        import requests
+
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        lab = BrowserVoiceLab(self.pilot, "owner", port=port, lifetime=30)
+
+        class Recognizer:
+            def __init__(self, model):
+                pass
+
+            def reset(self):
+                pass
+
+            def feed(self, pcm):
+                return True, "hello"
+
+        lab.model = object()
+        with (
+            patch("imperium.pilot.local_voice.OfflineRecognizer", Recognizer),
+            serve(
+                lab.handle,
+                "127.0.0.1",
+                port,
+                process_request=lab.request,
+                max_size=16384,
+                max_queue=8,
+                close_timeout=0.2,
+            ) as server,
+        ):
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{port}"
+                response = requests.get(url, timeout=2)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+                self.assertEqual(requests.get(url, headers={"Host": "evil.test"}, timeout=2).status_code, 403)
+                with self.assertRaises(InvalidStatus):
+                    connect(f"ws://127.0.0.1:{port}/session", origin="https://evil.test", proxy=None)
+                with connect(f"ws://127.0.0.1:{port}/session", origin=url, proxy=None) as ws:
+                    ws.send(json.dumps({"token": "wrong"}))
+                    with self.assertRaises(ConnectionClosed):
+                        ws.recv(timeout=2)
+                with connect(f"ws://127.0.0.1:{port}/session", origin=url, proxy=None) as ws:
+                    ws.send(json.dumps({"token": lab.token}))
+                    self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "ready")
+                    ws.send(json.dumps({"type": "text", "text": "hello"}))
+                    turn = json.loads(ws.recv(timeout=2))
+                    reply = json.loads(ws.recv(timeout=2))
+                    self.assertEqual(reply["type"], "reply")
+                    self.assertEqual(reply["generation"], turn["generation"])
+                    ws.send(
+                        json.dumps(
+                            {
+                                "type": "played",
+                                "generation": reply["generation"],
+                                "heard": len(reply["text"]),
+                                "complete": True,
+                            }
+                        )
+                    )
+                    ws.send(
+                        json.dumps(
+                            {
+                                "type": "interrupt",
+                                "generation": reply["generation"],
+                                "heard": len(reply["text"]),
+                            }
+                        )
+                    )
+                    self.assertEqual(json.loads(ws.recv(timeout=2))["external_work_cancelled"], False)
+                    ws.send(json.dumps({"type": "mic-start", "auto": True}))
+                    ws.send(bytes(3200))
+                    ws.send(bytes(3200))  # Late capture packet after ASR finalization.
+                    events = []
+                    while not events or events[-1]["type"] != "reply":
+                        events.append(json.loads(ws.recv(timeout=2)))
+                    self.assertEqual(
+                        [e["type"] for e in events if e["type"] != "waiting"],
+                        ["transcript", "mic-stop", "turn", "reply"],
+                    )
+                    reply = events[-1]
+                    ws.send(
+                        json.dumps(
+                            {
+                                "type": "played",
+                                "generation": reply["generation"],
+                                "heard": len(reply["text"]),
+                                "complete": True,
+                            }
+                        )
+                    )
+                    ws.send(
+                        json.dumps(
+                            {
+                                "type": "interrupt",
+                                "generation": reply["generation"],
+                                "heard": len(reply["text"]),
+                            }
+                        )
+                    )
+                    self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "interrupted")
+                self.assertEqual(self.store.history("owner")[-1]["content"], reply["text"])
+            finally:
+                server.shutdown()
+                thread.join(3)
+                self.assertTrue(
+                    lab.idle.wait(3), "WebSocket handler cleanup must finish before database removal"
+                )
+
+
+class StreamingReasonerTests(unittest.TestCase):
+    def test_real_sse_and_cancellation_close_owned_socket(self):
+        accepted, disconnected = threading.Event(), threading.Event()
+        requests_seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                value = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                requests_seen.append(value)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                if "block" in value["messages"][-1]["content"]:
+                    self.wfile.write(b": ready\n\n")
+                    self.wfile.flush()
+                    accepted.set()
+                    try:
+                        while True:
+                            self.wfile.write(b": heartbeat\n\n")
+                            self.wfile.flush()
+                            time.sleep(0.01)
+                    except OSError:
+                        disconnected.set()
+                    return
+                plan = json.dumps({"action": None, "reply": "Local reply."})
+                for part in (plan[:16], plan[16:]):
+                    self.wfile.write(
+                        ("data: " + json.dumps({"choices": [{"delta": {"content": part}}]}) + "\n\n").encode()
+                    )
+                self.wfile.write(
+                    b'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"total_tokens":9}}\n\n'
+                )
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        reasoner = ChatReasoner(f"http://127.0.0.1:{server.server_port}/v1/chat/completions", "test")
+        self.addCleanup(reasoner.close)
+        context = dict(memories=[], capabilities={}, now="2026-11-16T00:00:00Z", timezone="America/Chicago")
+        plan, usage = reasoner.respond(
+            history=[{"role": "user", "content": "hi"}], cancellation=Cancellation(), **context
+        )
+        self.assertEqual(plan["reply"], "Local reply.")
+        self.assertEqual(usage["total_tokens"], 9)
+        token, errors = Cancellation(), []
+
+        def run():
+            try:
+                reasoner.respond(
+                    history=[{"role": "user", "content": "block"}], cancellation=token, **context
+                )
+            except ProviderError as error:
+                errors.append(error.code)
+
+        worker = threading.Thread(target=run)
+        worker.start()
+        self.assertTrue(accepted.wait(2))
+        started = time.perf_counter()
+        token.cancel()
+        worker.join(1)
+        self.assertFalse(worker.is_alive())
+        self.assertLess(time.perf_counter() - started, 1)
+        self.assertTrue(disconnected.wait(2))
+        self.assertEqual(errors, ["voice-turn-interrupted"])
+        self.assertEqual(len(requests_seen), 2)
+        self.assertTrue(all(r["stream"] for r in requests_seen))
+
+
+if __name__ == "__main__":
+    unittest.main()

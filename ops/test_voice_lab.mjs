@@ -1,0 +1,90 @@
+/* Deterministic browser-contract tests. No browser, microphone or network IO. */
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import {Blob, Buffer} from 'node:buffer';
+import {URL} from 'node:url';
+
+const root = new URL('../prototype/imperium/pilot/voice_lab/', import.meta.url);
+const source = await readFile(new URL('voice.js',root),'utf8');
+const capture = await readFile(new URL('capture.js',root),'utf8');
+const elements = new Map();
+function element(id){if(!elements.has(id))elements.set(id,{
+  value:'',checked:id==='speak',disabled:false,textContent:'',children:[],
+  append(value){this.children.push(value);if(!this.value&&value.value)this.value=value.value;},
+  replaceChildren(){this.children=[];this.value='';},scrollIntoView(){},click(){},
+});return elements.get(id);}
+let sockets=[],utterances=[],events=[],clock=1000, voiceListener;
+const remote={name:'Cloud',voiceURI:'remote',localService:false};
+const local={name:'Installed',voiceURI:'installed',lang:'en-US',localService:true};
+let available=[];
+const context={
+  document:{getElementById:element,createElement:()=>({scrollIntoView(){},click(){}})},
+  location:{hash:'#test-token',pathname:'/',host:'127.0.0.1:8796'},history:{replaceState(){}},
+  window:{addEventListener(){}},navigator:{},performance:{now:()=>clock},
+  setTimeout(){},Blob,URL,Option:class{constructor(text,value){this.textContent=text;this.value=value;}},
+  SpeechSynthesisUtterance:class{constructor(text){this.text=text;}},
+  speechSynthesis:{speaking:false,getVoices:()=>available,
+    addEventListener(_kind,listener){voiceListener=listener;},
+    speak(value){utterances.push(value);},cancel(){events.push('cancel');}},
+  WebSocket:class{static OPEN=1;constructor(){sockets.push(this);this.readyState=1;this.bufferedAmount=0;}
+    send(value){events.push(JSON.parse(value));}close(){this.readyState=3;}},
+};
+vm.createContext(context);vm.runInContext(source,context);
+assert.equal(element('speak').disabled,true);
+available=[remote,local];voiceListener();
+assert.equal(element('speak').disabled,false);
+assert.equal(element('speak').checked,true);
+assert.equal(element('voice').children.length,1);
+assert.equal(element('voice').value,'installed');
+const socket=sockets[0];socket.onopen();
+assert.equal(events.at(-1).token,'test-token');
+const receive=value=>socket.onmessage({data:JSON.stringify(value)});
+receive({type:'ready',asr:true,expires_in:60});
+element('voice').onchange();assert.equal(events.at(-1).type,'voice-select');
+assert.equal(events.at(-1).voice_id,'installed');
+function turn(generation,text){receive({type:'turn',generation,text:'hello'});receive({type:'reply',generation,text,voice:{speed:.9},timing:{}});}
+turn(1,'Zoë 🚀 says hello. Never played.');
+assert.equal(utterances.length,1);
+const first=utterances[0];assert.equal(first.voice,local);assert.equal(first.rate,.9);
+first.onstart();first.onboundary({name:'word',charIndex:7});
+assert.equal(events.at(-1).heard,6); // UTF-16 surrogate pair converted to Unicode points.
+element('stop').onclick();
+assert.equal(events.at(-2),'cancel');
+assert.equal(events.at(-1).type,'interrupt');
+const before=events.length;
+first.onend();first.onboundary({name:'word',charIndex:20});
+assert.equal(events.length,before);
+receive({type:'reply',generation:1,text:'Late words',voice:{},timing:{}});
+assert.equal(utterances.length,1);
+receive({type:'interrupted',generation:2});
+turn(3,'A short reply.');
+const beforeLateStart=events.length;first.onstart();assert.equal(events.length,beforeLateStart);
+receive({type:'error',generation:1,message:'stale'});
+assert.notEqual(element('status').textContent,'stale');
+utterances.at(-1).onend();
+assert.equal(events.at(-1).complete,true);
+assert.equal(events.at(-1).heard,'A short reply.'.length);
+
+function resample(rate,block){
+  let Processor,frames=[];
+  const worklet={sampleRate:rate,AudioWorkletProcessor:class{constructor(){this.port={postMessage(value){if(value.pcm)frames.push(value.pcm);}};}},
+    registerProcessor(_name,constructor){Processor=constructor;}};
+  vm.createContext(worklet);vm.runInContext(capture,worklet);
+  const instance=new Processor();
+  const signal=Float32Array.from({length:rate},(_,i)=>.3*Math.sin(2*Math.PI*512*i/rate));
+  for(let start=0;start<signal.length;start+=block)instance.process([[signal.subarray(start,start+block)]]);
+  return {frames,signal};
+}
+const a=resample(48000,128),b=resample(48000,223);
+assert.equal(a.frames.length,10);assert.equal(b.frames.length,10);
+for(let i=0;i<10;i++)assert.deepEqual(Buffer.from(a.frames[i]),Buffer.from(b.frames[i]));
+const firstFrame=new DataView(a.frames[0]);
+for(let i=0;i<1600;i++){
+  const value=(a.signal[3*i]+a.signal[3*i+1]+a.signal[3*i+2])/3;
+  assert.equal(firstFrame.getInt16(i*2,true),Math.round(value*(value<0?32768:32767)));
+}
+assert.equal(resample(44100,128).frames.length,10);
+export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode',
+ 'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
+ '48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};

@@ -12,14 +12,12 @@ import json
 from pathlib import Path
 import re
 import secrets
-import time
 
 from ..text_channel import TwilioWebhook
 from .contracts import ProviderError
-from .profiles import effective_profile, parse_preference_command
-from .engine import validate_arguments
-from .policy import contact_decision, parse_contact_request
-from .store import encode, utc
+from .policy import contact_decision
+from .store import encode
+from .voice_conversation import control_reply, respond as voice_respond
 from .voice import TwilioVoiceAdapter
 
 
@@ -288,19 +286,7 @@ class VoiceRuntime:
         return event_id
 
     def _control_reply(self, text, account):
-        if re.fullmatch(r"(?is)remember\s+([^:]{1,80}):\s*(.{1,2000})", text) or text.lower().startswith(
-            "forget "
-        ):
-            return "To change saved memory, send Remember name: fact or Forget name by SMS. I use that same memory here."
-        if text.upper() in {"STOP", "START", "HELP", "STATUS"} or re.fullmatch(
-            r"(?i)(approve|cancel|status)\s+[a-f0-9]{32}", text
-        ):
-            return "Send that control command by SMS. Voice requests for actions need the exact SMS approval before they run."
-        if parse_contact_request(text, self.store.clock(), account["timezone"]) is not None:
-            return (
-                "To change contact preferences, send this request by SMS or use your local account controls."
-            )
-        return None
+        return control_reply(text, account, self.store.clock)
 
     def handle_turn(self, text, event_id, current):
         if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or not _EVENT.fullmatch(event_id):
@@ -349,77 +335,16 @@ class VoiceRuntime:
             )
         action_id = None
         try:
-            if not current():
-                raise ProviderError("voice-turn-interrupted")
-            preferences = json.loads(account["preferences"])
-            presentation = parse_preference_command(text, preferences, channel="voice")
-            if presentation is not None:
-                if presentation["kind"] == "update":
-                    self.store.set_preferences(
-                        self.account_id,
-                        {"communication": presentation["preferences"]["communication"]},
-                        source=event_id,
-                        expected_epoch=account["epoch"],
-                    )
-                reply = presentation["reply"]
-            elif text.lower().rstrip(".! ") in {"wait", "give me a second", "just listen"}:
-                reply = "I'll pause here. Pending work hasn't been cancelled. What would you like changed?"
-            else:
-                reply = self._control_reply(text, account)
-            if reply is None:
-                if not current():
-                    raise ProviderError("voice-turn-interrupted")
-                if not self.store.reserve_reasoning(self.account_id, event_id, self.pilot.daily_model_calls):
-                    raise ProviderError("reasoning-usage-limit")
-                if not current():
-                    raise ProviderError("voice-turn-interrupted")
-                started = time.monotonic()
-                history = self.store.history(self.account_id, event_id=event_id)
-                if not history or history[-1]["role"] != "user" or history[-1]["content"] != text:
-                    history.append({"role": "user", "content": text, "created": self.store.clock()})
-                plan, usage = self.pilot.reasoner.respond(
-                    history=history,
-                    memories=self.store.memories(self.account_id),
-                    capabilities=self.pilot.capabilities,
-                    now=utc(self.store.clock()),
-                    timezone=account["timezone"],
-                    wording_profile=effective_profile(preferences, "voice"),
-                    channel="voice",
-                )
-                self.store.record_usage(
-                    {"account_id": self.account_id, "id": event_id},
-                    "reasoning-tokens",
-                    units=usage.get("total_tokens"),
-                    unit="token",
-                    outcome="completed",
-                    latency_ms=(time.monotonic() - started) * 1000,
-                )
-                if not current():
-                    raise ProviderError("voice-turn-interrupted")
-                action = plan.get("action")
-                if action is None:
-                    reply = plan["reply"]
-                else:
-                    name, args = action["name"], action["arguments"]
-                    if name not in self.pilot.capabilities:
-                        raise ProviderError("unknown-capability")
-                    validate_arguments(self.pilot.capabilities[name]["parameters"], args)
-                    if len(name + encode(args)) > 1000:
-                        reply = (
-                            "That action is too long for the exact SMS review. Please shorten the request."
-                        )
-                    else:
-                        action_id = self.store.propose_from_channel(
-                            self.account_id, event_id, name, args, current=current, source="voice"
-                        )
-                        if action_id is None:
-                            raise ProviderError("voice-turn-interrupted")
-                        reply = (
-                            "I've saved a proposal for SMS review. It has not run. "
-                            "Approve the exact action by SMS; the review follows your contact preferences."
-                        )
-            if type(reply) is not str or not reply.strip() or len(reply) > 3000 or "\x00" in reply:
-                raise ProviderError("voice-invalid-reply")
+            account = dict(account)
+            account["preferences"] = json.loads(account["preferences"])
+            reply, action_id = voice_respond(
+                self.pilot,
+                self.account_id,
+                text,
+                event_id,
+                account,
+                current,
+            )
             with self.store.db() as db:
                 db.execute("BEGIN IMMEDIATE")
                 if not self._account(db) or not current():

@@ -12,6 +12,7 @@ dependencies = ["requests>=2.32,<3", "twilio>=9,<10", "cryptography>=44", "googl
 [project.optional-dependencies]
 dev = ["ruff>=0.11", "mypy>=1.15", "types-requests"]
 expression = ["websockets==15.0.1"]
+voice-lab = ["websockets==15.0.1", "vosk==0.3.45"]
 
 [project.scripts]
 vance = "imperium.pilot.cli:main"
@@ -19,6 +20,9 @@ vance = "imperium.pilot.cli:main"
 [tool.setuptools.packages.find]
 where = ["prototype"]
 include = ["imperium*"]
+
+[tool.setuptools.package-data]
+"imperium.pilot" = ["voice_lab/*.html", "voice_lab/*.js"]
 
 [tool.ruff]
 target-version = "py311"
