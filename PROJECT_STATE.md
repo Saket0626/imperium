@@ -2,7 +2,9 @@
 
 ## Active increment — whole-turn timing and patience
 
-Implementation commit pending remote checkpoint below. Full goal active/all A/B/C
+Implementation `f7e59ef9d49980574ec9d344d8ffb2c4fad784e2` pushed to main and
+verified against `git ls-remote`; private `.vance/turns-evidence-index.json` binds
+final source/artifact hashes, full-state checks and timing failures. Full goal active/all A/B/C
 open. Previous turn was progress: local speech timing and its false-intent limits
 were pushed at db2468b/checkpoint c415047, not accepted voice.
 
@@ -60,7 +62,7 @@ Commands/evidence/limits/next: `docs/voice-turn-timing.md`. Private definitive r
 `.vance/turns-frozen` holds client/server/cases/frozen-baseline source; earlier
 initial/verified/final runs stay preserved. Additional logs: `turns-regression-verified.txt`,
 `turns-mypy-frozen.txt`, `turns-js-frozen.json`, `turns-wheel-frozen` and
-`turns-wheel-smoke-frozen.json`. Evidence index will bind hashes to remote commit.
+`turns-wheel-smoke-frozen.json`. Evidence index binds hashes to remote commit.
 
 Task Disabled, SMS0/public origin empty, owned helpers/listeners stopped. Original
 uncertain SMS SHA and recorded403 untouched. No real owner changes/deletions,
