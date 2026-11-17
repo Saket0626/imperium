@@ -2,7 +2,9 @@
 
 ## Active increment — exact local replies and real model startup evidence
 
-Implementation identifier will be recorded after remote push verification. Full
+Implementation `b66ace24e44ce0b2bf3b5b7b36954b987bcc563e` pushed to main and
+verified against `git ls-remote`; private `reply-evidence-index.json` binds final
+source/artifact hashes and preserved failed startup/earlier timing runs. Full
 goal active/all A/B/C open. The previous conversational scale explanation changed
 no implementation state; this turn revalidated the checkout/origin and progressed
 the requirement12 shared reply path. Existing Mac access is available later for
