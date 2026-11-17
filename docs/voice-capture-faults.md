@@ -129,6 +129,10 @@ acknowledgement/while queued.
 
 ## Automatic interruption remains unaccepted
 
+The next [recognition-gated increment](recognition-interruption.md) compares the
+same waveform hashes through real ASR and phone decoding. It preserves this RMS
+baseline and reports its own latency and counterexample failures separately.
+
 Thirteen new source-VM groups exercise real worklet/main source, tail-before-finish,
 nonce/sample framing, microphone promise races, old playback/capture events,
 contiguous preroll and synthetic control timing. The existing15 browser contract

@@ -1,0 +1,314 @@
+import unittest
+import time
+import json
+import secrets
+import threading
+from unittest.mock import Mock, patch
+
+import test_pilot_voice_analysis as fixtures
+import test_pilot_revisions as revisions
+from copy import deepcopy
+
+from imperium.pilot.voice_interruption import InterruptionGate
+
+
+class RecognitionGateTests(unittest.TestCase):
+    def test_quiet_recognized_request_needs_no_energy_threshold(self):
+        self.assertEqual(InterruptionGate().offer("could you stay")["basis"], "local-recognition")
+
+    def test_backchannel_and_filler_variations_do_not_confirm(self):
+        for text in ("", "mm", "mmm", "mm him", "mm-hm", "uh huh", "um uh"):
+            with self.subTest(text=text):
+                self.assertIsNone(InterruptionGate().offer(text, final=True))
+
+    def test_one_word_pause_is_immediate_but_not_authority(self):
+        self.assertEqual(InterruptionGate().offer("Wait.")["review_required"], False)
+
+    def test_echo_including_a_control_word_does_not_confirm(self):
+        self.assertIsNone(InterruptionGate().offer("wait", reply="Please wait a second."))
+
+    def test_echo_segment_alignment_and_partial_last_word(self):
+        gate = InterruptionGate()
+        ref = "We can talk for a while or leave a little quiet. You can stop whenever you like."
+        for text in ("we can", "we can talk for a while or leave a little quieter", "you can stop when"):
+            self.assertIsNone(gate.offer(text, reply=ref))
+        self.assertIsNone(gate.offer("you can stop whenever you like", final=True, reply=ref))
+        self.assertFalse(gate.contaminated)
+
+    def test_a_changed_date_is_not_discarded_as_an_echo_substitution(self):
+        self.assertIsNotNone(
+            InterruptionGate().offer("we can move it to friday", reply="we can move it to thursday")
+        )
+
+    def test_actual_recognizer_preserves_bounds_for_host_rejection_and_short_tails(self):
+        from imperium.pilot.local_voice import OfflineRecognizer
+
+        decoder = Mock()
+        decoder.AcceptWaveform.return_value = False
+        decoder.PartialResult.return_value = json.dumps({"partial": "x" * 2001})
+        decoder.FinalResult.return_value = json.dumps({"text": "x" * 2001})
+        with patch("vosk.KaldiRecognizer", return_value=decoder):
+            recognizer = OfflineRecognizer(object())
+            self.assertEqual(len(recognizer.feed(bytes(2))[1]), 2001)
+            self.assertEqual(len(recognizer.flush()), 2001)
+
+    def test_mixed_echo_and_new_words_require_review_without_stripping(self):
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("we can", reply="we can talk"))
+        self.assertTrue(gate.offer("we can actually friday", reply="we can talk")["review_required"])
+
+    def test_single_unknown_word_waits_and_confirmation_is_single_use(self):
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("the"))
+        self.assertIsNotNone(gate.offer("is a"))
+        self.assertIsNone(gate.offer("another phrase"))
+
+    def test_bounds_and_untrusted_strings_cannot_grant_permissions(self):
+        for text in (None, "x" * 2001, "a\x00b"):
+            with self.assertRaisesRegex(ValueError, "text-bounds"):
+                InterruptionGate().offer(text)
+        self.assertEqual(set(InterruptionGate().offer("send money now")), {"review_required", "basis"})
+
+
+class WatchTransportTests(unittest.TestCase):
+    setUp = fixtures.VoiceAnalysisTests.setUp
+    lab = fixtures.VoiceAnalysisTests.lab
+    send = fixtures.VoiceAnalysisTests.send
+    audio = fixtures.VoiceAnalysisTests.audio
+    until = fixtures.VoiceAnalysisTests.until
+
+    def watch(self, ws, generation=0, auto=False):
+        self.send(ws, {"type": "mic-start", "auto": auto, "watch": True, "generation": generation})
+
+    def test_unconfirmed_backchannel_never_enters_history(self):
+        with patch.object(fixtures.Recognizer, "text", "mm him"), self.lab(None) as (_, ws):
+            self.watch(ws)
+            self.audio(ws, bytes(3200))
+            self.send(ws, {"type": "mic-finish"})
+            self.assertEqual(self.until(ws, "watch-ended")["capture"], self.capture_id)
+            self.assertFalse(any(e["type"] == "speech-confirmed" for e in self.events))
+            self.assertEqual(self.store.history("owner"), [])
+
+    def test_confirmed_capture_survives_playback_stop_with_original_words(self):
+        with patch.object(fixtures.Recognizer, "text", "wait actually friday"), self.lab(None) as (_, ws):
+            self.send(ws, {"type": "text", "text": "hello"})
+            reply = self.until(ws, "reply")
+            self.watch(ws, reply["generation"])
+            self.audio(ws, bytes(3200))
+            confirmed = self.until(ws, "speech-confirmed")
+            self.assertFalse(confirmed["review_required"])
+            self.send(
+                ws,
+                {
+                    "type": "interrupt",
+                    "capture": self.capture_id,
+                    "generation": reply["generation"],
+                    "heard": 5,
+                },
+            )
+            stopped = self.until(ws, "interrupted")
+            self.assertFalse(stopped["external_work_cancelled"])
+            self.assertGreater(stopped["generation"], reply["generation"])
+            self.send(ws, {"type": "mic-finish"})
+            final = self.until(ws, "transcript")
+            while not final.get("final"):
+                final = self.until(ws, "transcript")
+            self.assertEqual(final["text"], "wait actually friday")
+            self.assertEqual(self.store.history("owner")[-1]["content"], reply["text"][:5])
+            self.assertEqual(lab_tasks(self.store), 0)
+
+    def test_unconfirmed_nonce_cannot_preserve_audio_on_stop(self):
+        with self.lab(None) as (_, ws):
+            self.watch(ws)
+            self.send(ws, {"type": "interrupt", "capture": self.capture_id, "generation": 0, "heard": 0})
+            self.send(ws, {"type": "voice-select", "voice_id": "fixture", "language": "en-US"})
+            self.until(ws, "voice-selected")
+            self.assertFalse(any(e["type"] == "interrupted" for e in self.events))
+
+    def test_stale_generation_watch_is_rejected_without_processing(self):
+        with self.lab(None) as (_, ws):
+            self.watch(ws, 999)
+            self.until(ws, "watch-ended")
+            self.assertEqual(self.store.history("owner"), [])
+
+    def test_stale_new_watch_cannot_abandon_an_active_manual_capture(self):
+        with self.lab(None) as (_, ws):
+            self.send(ws, {"type": "mic-start", "auto": False})
+            self.audio(ws, bytes(3200))
+            self.until(ws, "transcript")
+            current = self.capture_id
+            ws.send(
+                json.dumps(
+                    {
+                        "type": "mic-start",
+                        "auto": False,
+                        "capture": secrets.token_hex(12),
+                        "format": "pcm16",
+                        "watch": True,
+                        "generation": 999,
+                    }
+                )
+            )
+            self.until(ws, "watch-ended")
+            self.send(ws, {"type": "mic-finish", "capture": current})
+            self.assertEqual(self.until(ws, "transcript")["text"], "hello")
+
+    def test_old_watch_cannot_interrupt_newer_typed_turn(self):
+        with patch.object(fixtures.Recognizer, "text", "wait"), self.lab(None) as (_, ws):
+            self.watch(ws)
+            old = self.capture_id
+            self.send(ws, {"type": "text", "text": "hello"})
+            reply = self.until(ws, "reply")
+            self.send(ws, {"type": "interrupt", "capture": old, "generation": 0, "heard": 0})
+            self.send(
+                ws,
+                {
+                    "type": "played",
+                    "generation": reply["generation"],
+                    "heard": len(reply["text"]),
+                    "complete": True,
+                },
+            )
+            self.send(ws, {"type": "voice-select", "voice_id": "fixture", "language": "en-US"})
+            self.until(ws, "voice-selected")
+            self.assertEqual(self.store.history("owner")[-1]["content"], reply["text"])
+
+    def test_ignored_watch_is_bounded_and_has_no_transcript(self):
+        with patch.object(fixtures.Recognizer, "text", "um"), self.lab(None) as (lab, ws):
+            now = [time.monotonic()]
+            lab.clock = lambda: now[0]
+            self.watch(ws)
+            for _ in range(120):
+                now[0] += 0.1
+                self.audio(ws, bytes(3200))
+                self.send(ws, {"type": "voice-select", "voice_id": "fixture", "language": "en-US"})
+                self.until(ws, "voice-selected")
+            self.assertEqual(sum(e["type"] == "watch-ended" for e in self.events), 1)
+            self.assertEqual(lab.capture_stats["source_samples"], 192000)
+            self.assertFalse(any(e["type"] in {"transcript", "speech-confirmed"} for e in self.events))
+            self.assertEqual(self.store.history("owner"), [])
+            self.assertEqual(lab_tasks(self.store), 0)
+
+    def test_echo_then_new_words_requires_review_and_cannot_auto_submit(self):
+        with self.lab(None) as (_, ws):
+            self.send(ws, {"type": "text", "text": "hello"})
+            reply = self.until(ws, "reply")
+            prefix = " ".join(reply["text"].split()[:2])
+            mixed = prefix + " actually friday"
+            frames = iter([(False, prefix), (False, mixed)])
+            with (
+                patch.object(fixtures.Recognizer, "feed", lambda _, pcm: next(frames)),
+                patch.object(fixtures.Recognizer, "flush", lambda _: mixed),
+            ):
+                self.watch(ws, reply["generation"], auto=True)
+                self.audio(ws, bytes(3200))
+                self.audio(ws, bytes(3200))
+                confirmed = self.until(ws, "speech-confirmed")
+                self.assertTrue(confirmed["review_required"])
+                self.send(
+                    ws,
+                    {
+                        "type": "interrupt",
+                        "capture": self.capture_id,
+                        "generation": reply["generation"],
+                        "heard": 5,
+                    },
+                )
+                self.until(ws, "interrupted")
+                self.send(ws, {"type": "mic-finish"})
+                final = self.until(ws, "transcript")
+                self.assertEqual(final["text"], mixed)
+                self.assertTrue(final["final"])
+                self.send(ws, {"type": "voice-select", "voice_id": "fixture", "language": "en-US"})
+                self.until(ws, "voice-selected")
+            self.assertEqual(sum(r["role"] == "user" for r in self.store.history("owner")), 1)
+            self.assertEqual(lab_tasks(self.store), 0)
+
+    def test_recognized_repair_preserves_task_until_new_turn_then_requires_fresh_review(self):
+        model = revisions.Model()
+        model.plan["action"] = {"name": "calendar.create", "arguments": deepcopy(revisions.THURSDAY)}
+        self.pilot.reasoner = model
+        self.pilot.daily_model_calls = 10
+        self.pilot.capabilities = revisions.CAPABILITIES
+        with (
+            patch.object(fixtures.Recognizer, "text", "actually, Friday December 4, same time"),
+            self.lab(None) as (_, ws),
+        ):
+            self.send(
+                ws,
+                {
+                    "type": "text",
+                    "text": "Propose Practice on Thursday December 3 at 2 PM America/Chicago; invite sam@example.test and send all updates.",
+                },
+            )
+            original = self.until(ws, "reply")
+            old = original["action_id"]
+            self.assertEqual(self.store.task(old)["state"], "proposed")
+            self.watch(ws, original["generation"], auto=True)
+            self.audio(ws, bytes(3200))
+            self.until(ws, "speech-confirmed")
+            self.send(
+                ws,
+                {
+                    "type": "interrupt",
+                    "capture": self.capture_id,
+                    "generation": original["generation"],
+                    "heard": 5,
+                },
+            )
+            self.until(ws, "interrupted")
+            self.assertEqual(self.store.task(old)["state"], "proposed")
+            model.plan["action"]["arguments"] = deepcopy(revisions.FRIDAY)
+            self.send(ws, {"type": "mic-finish"})
+            corrected = self.until(ws, "reply")
+            self.assertEqual(self.store.task(old)["state"], "cancelled")
+            replacement = self.store.task(corrected["action_id"])
+            self.assertNotEqual(replacement["id"], old)
+            self.assertEqual(replacement["args"]["arguments"], revisions.FRIDAY)
+            self.assertEqual(replacement["state"], "proposed")
+            self.assertIsNone(replacement["approved_until"])
+            self.assertTrue(replacement["args"]["approval_required"])
+            self.assertFalse(self.store.approve("owner", old))
+            self.assertIsNone(self.pilot.connector)
+
+    def test_old_reply_reference_cannot_suppress_new_generation_input(self):
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        class Reasoner:
+            def respond(self, **context):
+                entered.set()
+                release.wait(3)
+                return {"reply": "A fixture reply", "action": None}, {}
+
+        with self.lab(None) as (_, ws):
+            self.send(ws, {"type": "text", "text": "hello"})
+            old = self.until(ws, "reply")
+            self.pilot.reasoner, self.pilot.daily_model_calls = Reasoner(), 10
+            self.send(ws, {"type": "text", "text": "A new fixture question"})
+            turn = self.until(ws, "turn")
+            self.assertTrue(entered.wait(2))
+            with patch.object(fixtures.Recognizer, "text", " ".join(old["text"].split()[:2])):
+                self.watch(ws, turn["generation"])
+                self.audio(ws, bytes(3200))
+                self.assertEqual(self.until(ws, "speech-confirmed")["generation"], turn["generation"])
+            self.send(
+                ws,
+                {
+                    "type": "interrupt",
+                    "capture": self.capture_id,
+                    "generation": turn["generation"],
+                    "heard": 0,
+                },
+            )
+            self.until(ws, "interrupted")
+            release.set()
+
+
+def lab_tasks(store):
+    with store.db() as db:
+        return db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
+
+
+if __name__ == "__main__":
+    unittest.main()

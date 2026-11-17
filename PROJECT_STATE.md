@@ -1,5 +1,74 @@
 # VANCE project state
 
+## Active increment — recognition-confirmed interruption
+
+Implementation commit pending remote checkpoint below. Full goal remains active;
+all A/B/C stay open. The previous turn was progress: sequenced capture and its
+failures were committed/pushed at1d7de3e with checkpoint d827fab, not accepted voice.
+
+Current local server advertises `vance-recognition-interruption-v1`. An explicit
+Keep mic open selection starts bounded local ASR watch capture, using the same
+nonce/sample clock and PCM/phone decoder. Loudness alone no longer stops playback
+on this path. Filler and current-generation matching echo are ignored; arbitrary
+word/date substitutions are not discarded. Mixed echo/new words require full
+transcript review, with automatic submission disabled. No words are silently
+removed. Old references cannot suppress input in another generation.
+
+Confirmation preserves the same recognizer/capture when playback and generation
+stop, so opening correction words survive. The handler atomically fences reply
+work, acknowledges only heard prefixes and leaves external tasks unchanged. A
+controlled transport/workflow test keeps Thursday proposed at Stop, then cancels
+it only on the actual correction and creates Friday proposed/unapproved with
+fresh review; no connector/executor runs. Stale/unconfirmed capture preservation
+is rejected. Watch renewal, expiry, disable, private-context change, priority mute
+and microphone-promise cleanup are fenced. Source transcripts remain outside
+shared history/analysis/model/tasks while unconfirmed. Actual one-sample tails
+work without padding; overlong final ASR reaches the host rejection boundary.
+
+Seven original synthetic PCM waveforms now have retained hashes/media and a
+reproduced RMS baseline (8 failures/14 configurations). Through actual WebSocket
+and real Vosk, all7 match fixture intent: four intended detections, backchannel/
+echo/noise ignored. Four phone-transformed runs also match. Intended PCM source
+positions700,900,700,900 ms give median800/p95900,n4, including leading silence.
+This is not acoustic stopping time and misses the initial roughly300-ms target.
+Names/time recognition errors remain preserved, not normalized into exact facts.
+
+Two deliberate identical-waveform counterexamples fail: another speaker's words
+trigger a stop; a user repeating the reply is ignored as echo. These relabeled
+synthetic signals do not prove real speaker separation or AEC. A one-sample-tail
+diagnostic passes. All14 real-loopback runs retain exact five-character heard
+prefixes/reject late full acknowledgements, create0 tasks/model-usage rows and
+never submit ASR user history. The reply is an injected fixture, not model output.
+Automatic modes stay off and **unaccepted**. No physical mic, actual carrier call,
+human comfort, first intelligible audio, live Hume or handset acceptance. Prior
+native CUA final recheck remains unverified after its URL-confidence safety stop;
+no bypass/retry. Hume-independent/manual/text operation remains available.
+
+Frozen460 collected:458 passed/two existing scheduler skips,113.794 s. Twenty new
+Python tests and36 JS source-VM groups (13 capture,15 existing voice,eight new
+interruption) pass. Eight-module mypy/lint/format/compile/dependencies/build pass;
+full mypy retains the same57 normalized existing diagnostics in six files,31
+modules checked. All36 packaged Python/HTML/JS files byte-match source; actual
+isolated wheel ZIP import verifies gate/changed-date behavior, phone boundary and
+three assets. Wheel SHA256:
+`5bd394972ab0e3d7a1fd56127f48a0964de719427e2111afea47ee60195e9519`.
+An initial no-isolation build failed for missing bdist_wheel; its log is preserved,
+and the established isolated build succeeds without upgrading the runtime.
+
+Commands/evidence/limits/next: `docs/recognition-interruption.md`. Private artifacts
+under `.vance`: `interruption-baseline-waveforms.json`, `interruption-recognition-verified.json`,
+`interruption-phone-verified.json`, `interruption-regression-verified.txt`,
+`interruption-mypy-verified.txt`, `interruption-js-frozen.json`,
+`interruption-wheel-final` and `interruption-wheel-smoke-final.json`. The evidence
+index will bind final hashes to the remotely verified implementation commit.
+
+No new model inference/provider calls, human ratings, owner settings/deletions or
+spending. Task Disabled, SMS0/public origin empty, owned helpers/listeners stopped;
+original uncertain SMS SHA and recorded403 intact. Next independent gate: evaluate
+a faster local speech/activity boundary on these same hashed inputs while retaining
+lexical confirmation, review and false-stop checks. Real overlap/speaker/physical
+listening and live provider/consent/retention/$0 gates remain explicitly separate.
+
 ## Active increment — sequenced capture and streaming fault evidence
 
 Implementation `1d7de3e77208887871e69877096203aa9930f9ac` is pushed to main and

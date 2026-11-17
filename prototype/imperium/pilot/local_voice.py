@@ -29,6 +29,7 @@ from .voice_conversation import respond
 from .company_controls import view as company_view
 from .voice_analysis import CaptureAnalysis, FIXTURES
 from .voice_capture import CAPTURE_ID, PROTOCOL, CaptureError, CaptureStream
+from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSION
 
 
 SCHEMA = """
@@ -273,14 +274,14 @@ class OfflineRecognizer:
         self.decoder = KaldiRecognizer(model, 16000)
 
     def feed(self, pcm):
-        if type(pcm) is not bytes or not 320 <= len(pcm) <= 6400 or len(pcm) % 2:
+        if type(pcm) is not bytes or not 2 <= len(pcm) <= 6400 or len(pcm) % 2:
             raise ValueError("local-voice-pcm-frame")
         final = self.decoder.AcceptWaveform(pcm)
         value = json.loads(self.decoder.Result() if final else self.decoder.PartialResult())
-        return bool(final), value.get("text" if final else "partial", "")[:2000]
+        return bool(final), value.get("text" if final else "partial", "")
 
     def flush(self):
-        value = json.loads(self.decoder.FinalResult()).get("text", "")[:2000]
+        value = json.loads(self.decoder.FinalResult()).get("text", "")
         self.decoder.Reset()
         return value
 
@@ -362,13 +363,60 @@ class BrowserVoiceLab:
         captures: set[str] = set()
         listening, auto = False, False
         fragments: list[str] = []
+        watch: InterruptionGate | None = None
+        watch_generation = None
+        confirmed_capture = None
+        echo_reply: tuple[int, str] | None = None
 
         def send(value):
             with send_lock:
                 connection.send(json.dumps(value, ensure_ascii=False))
 
         def feed_frames(frames):
+            nonlocal watch, confirmed_capture, auto, fragments
+            if session is None:
+                return
             for frame in frames:
+                if watch is not None:
+                    if watch_generation != session.generation:
+                        capture = media.capture
+                        abandon()
+                        send({"type": "watch-ended", "capture": capture})
+                        return
+                    final, text = recognizer.feed(frame.pcm)
+                    try:
+                        reference = (
+                            echo_reply[1][:2000] if echo_reply and echo_reply[0] == watch_generation else ""
+                        )
+                        decision = watch.offer(text, final=final, reply=reference)
+                    except ValueError as error:
+                        raise CaptureError("capture-transcript-bounds") from error
+                    if decision is None:
+                        if final:
+                            recognizer.reset()
+                        if media.output_samples >= 16000 * 12:
+                            capture = media.capture
+                            abandon()
+                            send({"type": "watch-ended", "capture": capture})
+                            return
+                        continue
+                    watch = None
+                    confirmed_capture = media.capture
+                    auto = auto and not decision["review_required"]
+                    if final and text:
+                        fragments.append(text)
+                    send(
+                        {
+                            "type": "speech-confirmed",
+                            "capture": media.capture,
+                            "generation": watch_generation,
+                            "review_required": decision["review_required"],
+                            "source_samples": media.output_samples,
+                        }
+                    )
+                    # Keep the same decoder/sample clock, including the beginning
+                    # of the utterance. No transcript, tool or memory is executed.
+                    continue
                 analysis.offer(frame.pcm, captured_at=frame.captured_at)
                 if self.analysis_fixture and analysis.binding is not None:
                     send(
@@ -388,7 +436,7 @@ class BrowserVoiceLab:
                     send({"type": "transcript", "capture": media.capture, "text": combined, "final": False})
 
         def abandon():
-            nonlocal media, listening, reviewed_capture, fragments
+            nonlocal media, listening, reviewed_capture, fragments, watch, confirmed_capture
             if media:
                 media.stop()
                 self.capture_stats = media.snapshot()
@@ -396,6 +444,8 @@ class BrowserVoiceLab:
             listening = False
             reviewed_capture = None
             fragments = []
+            watch = None
+            confirmed_capture = None
             analysis.invalidate()
             if recognizer:
                 recognizer.reset()
@@ -435,7 +485,7 @@ class BrowserVoiceLab:
                 worker_busy = True
 
             def generate():
-                nonlocal pending_text, worker_busy
+                nonlocal pending_text, worker_busy, echo_reply
                 try:
                     while session._valid():
                         with work_lock:
@@ -463,6 +513,7 @@ class BrowserVoiceLab:
                                     reply["delivery"] = analysis.delivery(capture)
                                     reply["analysis"] = analysis.snapshot()
                                 reply["request"] = request_id
+                                echo_reply = (generation, reply["text"])
                                 send(reply)
                                 if analysis and capture == analysis.binding:
                                     analysis.invalidate()
@@ -530,6 +581,7 @@ class BrowserVoiceLab:
                     "type": "ready",
                     "asr": recognizer is not None,
                     "capture_protocol": PROTOCOL,
+                    "interruption_protocol": INTERRUPTION_VERSION,
                     "analysis": analysis.snapshot(),
                     "company": company_view(self.pilot.store, self.account_id),
                     "external_execution": False,
@@ -548,6 +600,7 @@ class BrowserVoiceLab:
                     # An authenticated text/control context change also fences this browser.
                     session.interrupt()
                     abandon()
+                    echo_reply = None
                     with work_lock:
                         pending_text = None
                     send(
@@ -601,19 +654,31 @@ class BrowserVoiceLab:
                         media = None
                     listening = False
                     turn(value["text"], capture, request_id)
-                elif kind == "interrupt" and set(value) == {"type", "generation", "heard"}:
-                    if value["generation"] == session.generation:
-                        session.acknowledge(value["generation"], value["heard"])
-                        with work_lock:
+                elif kind == "interrupt" and set(value) in (
+                    {"type", "generation", "heard"},
+                    {"type", "generation", "heard", "capture"},
+                ):
+                    with work_lock:
+                        if value["generation"] == session.generation:
+                            keep_capture = (
+                                value.get("capture") is not None
+                                and media is not None
+                                and value["capture"] == confirmed_capture == media.capture
+                            )
+                            if "capture" in value and not keep_capture:
+                                continue
+                            session.acknowledge(value["generation"], value["heard"])
                             pending_text = None
-                        abandon()
-                        send(
-                            {
-                                "type": "interrupted",
-                                "generation": session.interrupt(),
-                                "external_work_cancelled": False,
-                            }
-                        )
+                            new_generation = session.interrupt()
+                            if not keep_capture:
+                                abandon()
+                            send(
+                                {
+                                    "type": "interrupted",
+                                    "generation": new_generation,
+                                    "external_work_cancelled": False,
+                                }
+                            )
                 elif kind == "played" and set(value) == {"type", "generation", "heard", "complete"}:
                     session.acknowledge(value["generation"], value["heard"], complete=value["complete"])
                 elif kind == "voice-select" and set(value) == {"type", "voice_id", "language"}:
@@ -625,7 +690,11 @@ class BrowserVoiceLab:
                     )
                 elif (
                     kind == "mic-start"
-                    and set(value) == {"type", "auto", "capture", "format"}
+                    and set(value)
+                    in (
+                        {"type", "auto", "capture", "format"},
+                        {"type", "auto", "capture", "format", "watch", "generation"},
+                    )
                     and type(value["auto"]) is bool
                 ):
                     if not recognizer:
@@ -637,7 +706,16 @@ class BrowserVoiceLab:
                         continue  # Duplicate start cannot reset current recognition.
                     if len(captures) >= 256:
                         raise ValueError("local-voice-capture-limit")
+                    if "watch" in value:
+                        if value["watch"] is not True or type(value["generation"]) is not int:
+                            raise ValueError("local-voice-watch-fields")
+                        if value["generation"] != session.generation:
+                            send({"type": "watch-ended", "capture": capture})
+                            continue
                     abandon()
+                    if "watch" in value:
+                        watch = InterruptionGate()
+                        watch_generation = session.generation
                     captures.add(capture)
                     binding = analysis.start()
                     try:
@@ -668,6 +746,11 @@ class BrowserVoiceLab:
                             )
                 elif kind == "mic-finish" and set(value) == {"type", "capture"}:
                     if recognizer and listening and media and value["capture"] == media.capture:
+                        if watch is not None:
+                            capture = media.capture
+                            abandon()
+                            send({"type": "watch-ended", "capture": capture})
+                            continue
                         try:
                             feed_frames(media.finish(value["capture"]))
                         except CaptureError as error:

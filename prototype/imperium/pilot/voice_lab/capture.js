@@ -6,7 +6,7 @@ class VanceCapture extends AudioWorkletProcessor {
     this.capture=null;this.position=0;
     this.port.onmessage=({data})=>{
       if(data.type==='start'){
-        if(this.capture!==null&&this.capture!==data.capture){this.offset=0;this.weight=0;this.sum=0;}
+        if(data.fresh||(this.capture!==null&&this.capture!==data.capture)){this.offset=0;this.weight=0;this.sum=0;}
         this.capture=data.capture;
       }else if(data.type==='cancel'&&this.capture===data.capture){
         this.capture=null;this.offset=0;this.weight=0;this.sum=0;

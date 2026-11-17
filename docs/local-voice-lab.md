@@ -1,5 +1,9 @@
 # Local browser voice lab — partial Batch B evidence
 
+The [recognition-confirmed interruption comparison](recognition-interruption.md)
+continues this harness. Automatic interruption/end-of-turn remain experimental,
+off by default and unaccepted; detection lag and shared-speaker/echo gaps persist.
+
 This is an implemented, reproducible local transcription → shared reasoning →
 chunked local synthesis path. It is a lab, with experimental end-of-turn and
 interruption detection. Batch B remains incomplete. No live owner microphone,
