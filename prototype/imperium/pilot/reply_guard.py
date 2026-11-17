@@ -1,0 +1,173 @@
+"""Withhold recognizable work claims from actionless model prose.
+
+Receipts and task states are rendered by the host elsewhere. This lexical guard
+is defense in depth, not a semantic proof of arbitrary free-form model honesty.
+It neither retrieves evidence nor grants authority or starts/retries an action.
+"""
+
+from dataclasses import dataclass
+import json
+import re
+import unicodedata
+
+from .contracts import ProviderError
+from .profiles import effective_profile
+
+
+VERSION = "vance-reply-guard-v1"
+_PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
+_BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
+_ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
+_SUBJECT = r"\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+(?:(?:already|just|successfully|now)\s+){0,3}"
+_COMPLETION = re.compile(_SUBJECT + _PAST + r"\b", re.IGNORECASE)
+_PROMISE = re.compile(
+    r"\b(?:i(?:'ll| will)|we(?:'ll| will))\s+(?:(?:now|also|help|just)\s+){0,3}" + _BASE + r"\b",
+    re.IGNORECASE,
+)
+_PROGRESS = re.compile(
+    r"\b(?:i(?:'m| am)|we(?:'re| are))\s+(?:(?:now|already|currently|just)\s+){0,3}" + _ONGOING + r"\b",
+    re.IGNORECASE,
+)
+_PASSIVE = re.compile(
+    r"\b(?:email|message|note|invitation|meeting|event|appointment|booking|payment|transfer|order)\b"
+    r"(?:\s+(?:has|have|had|is|was|were|been|successfully|already|now|just)){0,5}\s+"
+    r"(?:sent|delivered|scheduled|booked|created|updated|cancell?ed|completed|processed|confirmed|paid)\b",
+    re.IGNORECASE,
+)
+_BARE = re.compile(
+    r"^(?:done|all set|sent|booked|scheduled|confirmed|completed|cancell?ed|handled|taken care of)(?:$|[.!,:]|\s+(?:for|with|to)\b)",
+    re.IGNORECASE,
+)
+_INBOX = re.compile(
+    r"\b(?:in\s+[^.!?\n]{0,80}\binbox|on (?:its|the) way|delivery confirmed)\b", re.IGNORECASE
+)
+_COMPANY_OFFER = re.compile(r"\b(?:i can|we can)\s+(?:help\s+)?" + _BASE + r"\b", re.IGNORECASE)
+_LANGUAGE_REQUEST = re.compile(
+    r"^(?:what tense|what does|explain|translate|rewrite|proofread|summarize)\b", re.IGNORECASE
+)
+_WORK_REQUEST = re.compile(
+    r"^(?:(?:hi|hello|hey)(?:,? vance)?[,!]?\s+)?"
+    r"(?:(?:please|can you|could you|would you|i need you to|i'd like you to|i would like you to)\s+){0,2}"
+    + _BASE
+    + r"\b",
+    re.IGNORECASE,
+)
+_QUESTION = re.compile(
+    r"(?:^|[.!]\s+)((?:which|what|when|where|who|how|do you mean|should|would|could|can|please confirm)\b[^?]{1,800}\?)$",
+    re.IGNORECASE,
+)
+_CAPABILITY_QUESTIONS = {"can you send email", "can you send emails", "can you book appointments"}
+_CONTEXTUAL = re.compile(
+    r"\b(?:create|draft|prepare|change|move|check|verify|update|search|look up|save|remember)$", re.IGNORECASE
+)
+_WORK_OBJECT = re.compile(
+    r"\b(?:calendar|events?|appointments?|emails?|messages?|contacts?|files?|preferences?|memory|inbox|flights?|hotels?|bookings?|bills?|payments?|orders?)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_work_request(text):
+    match = _WORK_REQUEST.match(text)
+    return bool(match and (not _CONTEXTUAL.search(match[0]) or _WORK_OBJECT.search(text[match.end() :])))
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    reason: str | None
+    clarified: bool = False
+
+    @property
+    def evidence(self):
+        return {
+            "version": VERSION,
+            "decision": "withheld"
+            if self.reason
+            else "clarification-only"
+            if self.clarified
+            else "unchanged",
+            "reason": self.reason,
+        }
+
+
+def present(reply, preferences, *, channel, user_text, company=False):
+    if type(reply) is not str or not reply.strip() or len(reply) > 3000 or "\x00" in reply:
+        raise ProviderError("model-invalid-reply")
+    try:
+        reply.encode("utf-8")
+    except UnicodeError:
+        raise ProviderError("model-invalid-reply") from None
+    normalized = unicodedata.normalize("NFKC", reply).translate(str.maketrans("’‘“”", "''\"\""))
+    normalized = "".join(char for char in normalized if unicodedata.category(char) != "Cf").strip()
+    # Literal language examples remain data only in an owner-requested analysis.
+    # Quoting a fake result on an action request cannot evade the guard.
+    if _LANGUAGE_REQUEST.match(user_text.strip()):
+        normalized = re.sub(r'"(?:[^"\\]|\\.)*"', '""', normalized)
+    reason = next(
+        (
+            name
+            for name, pattern in (
+                ("completion", _COMPLETION),
+                ("promise", _PROMISE),
+                ("progress", _PROGRESS),
+                ("passive-result", _PASSIVE),
+                ("bare-result", _BARE),
+                ("delivery", _INBOX),
+            )
+            if pattern.search(normalized)
+        ),
+        None,
+    )
+    if reason is None and company and _COMPANY_OFFER.search(normalized):
+        reason = "company-work-offer"
+    if (
+        reason is None
+        and _is_work_request(user_text.strip())
+        and normalized.lower().rstrip(".! ")
+        in {
+            "ok",
+            "okay",
+            "sure",
+            "certainly",
+            "✅",
+            "✓",
+            "✔",
+            "👍",
+        }
+    ):
+        reason = "work-acknowledgment-without-task"
+    if reason is None:
+        try:
+            data = json.loads(reply)
+        except (ValueError, TypeError):
+            data = None
+        if type(data) is dict and (
+            any(data.get(key) is True for key in ("verified", "delivered", "completed", "sent"))
+            or data.get("state") in ("verified", "delivered", "completed", "sent", "accepted")
+            or data.get("status") in ("verified", "delivered", "completed", "sent", "accepted")
+        ):
+            reason = "untrusted-receipt"
+    request = user_text.strip().lower().rstrip(".!?").strip()
+    # A recognized work request with no proposal may ask for details, not narrate
+    # an outcome. Extract the focused question without preceding status prose.
+    if reason is None and not company and request not in _CAPABILITY_QUESTIONS and _is_work_request(request):
+        question = _QUESTION.search(reply.strip())
+        if question is not None:
+            return Reply(question[1], None, clarified=True)
+        reason = "work-without-proposal-or-clarification"
+    if reason is None:
+        return Reply(reply, None)
+    profile = effective_profile(preferences, channel)
+    if company:
+        text = {
+            "butler": "This reply has not performed or verified external work. Company off returns to reviewed assistant tasks.",
+            "robotic": "This reply performed no external work or verification. Use Company off for reviewed tasks.",
+            "friend": "This reply didn't perform or verify external work. Company off returns to reviewed assistant tasks.",
+        }[profile]
+    else:
+        text = {
+            "butler": "I cannot verify a completed action for this request. This reply did not start any work. Please review the activity before retrying.",
+            "robotic": "No completed action is verified for this request. This reply started no work. Review activity before retrying.",
+            "friend": "I don't have a verified result for this request. This reply didn't start any work. Check activity before trying again.",
+        }[profile]
+    return Reply(text, reason)

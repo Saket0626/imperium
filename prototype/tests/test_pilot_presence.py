@@ -323,7 +323,7 @@ class PresenceTests(unittest.TestCase):
         self.assertIn("Nothing has run", result["result"]["reply"])
         self.model.plan = {"action": None, "reply": "I've contacted home."}
         result = self.sms("What happened?")
-        self.assertIn("haven't performed", result["result"]["reply"])
+        self.assertIn("reply didn't perform", result["result"]["reply"])
         self.assertFalse(self.actions())
         self.assertFalse(self.mailbox.messages)
 

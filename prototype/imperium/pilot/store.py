@@ -991,6 +991,23 @@ class Store:
                 return False
             from .presence import current_db
 
+            if task["kind"] == "conversation":
+                live = db.execute(
+                    "SELECT enabled,epoch FROM accounts WHERE id=?", (task["account_id"],)
+                ).fetchone()
+                if (
+                    not live
+                    or not live["enabled"]
+                    or live["epoch"] != task["epoch"]
+                    or task["lease_until"] is None
+                    or task["lease_until"] <= self.clock()
+                ):
+                    db.execute(
+                        "UPDATE tasks SET state='cancelled',lease=NULL,error='conversation-authority-changed' "
+                        "WHERE id=? AND state='running' AND lease=?",
+                        (task["id"], task["lease"]),
+                    )
+                    return False
             if task["kind"] == "conversation" and not current_db(db, task["account_id"], task["id"]):
                 db.execute(
                     "UPDATE tasks SET state='cancelled',lease=NULL,error='company-context-changed' "

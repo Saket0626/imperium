@@ -1,5 +1,71 @@
 # VANCE project state
 
+## Active increment — receipt-grounded status and actionless reply boundaries
+
+Implementation identifier will be recorded after remote push verification. Full
+goal active/all A/B/C open. Previous goal turn was progress: shared exact replies
+were pushed at b66ace2/checkpoint e0a617b, with actual model startup blocked by
+current host signing policy. This turn reused the environment/receipts/tests and
+verified clean main/origin and disabled owner runtime before editing.
+
+New `work_status.py` reads only owned/current-epoch/unblocked normal-context action
+records, with bounded recent host links/correction lineage or explicit task ID.
+Natural ambiguity asks for an ID rather than choosing a recipient. SMS/local voice/
+signed phone baseline distinguish proposal/queue/issuing/uncertain/failure/cancel;
+verified labels alone cannot supply outcome facts. Existing receipt validation
+checks provider/scope/recipient/time, and saved proofs disclose no fresh provider
+check. Google Sent-folder evidence never establishes recipient delivery. Exact
+timestamps/IDs stay structured. No model/provider call, approval, dispatch, retry,
+reconciliation or external cancellation is caused by a status lookup.
+
+New `reply_guard.py` shares actionless prose presentation across SMS/local/phone/
+company. Recognized work requests retain focused clarification only, or truthful
+host fallback scoped to this reply; generic conversation retains a lexical defense
+against common unsupported results/progress/promises/delivery/JSON/Unicode claims.
+Quoted language examples and ordinary replies remain usable; profile/channel
+settings stay independent. No raw rejected prose in conversation or routine logs,
+no second model call/authority. This bounded intent/lexical layer is not a semantic
+proof; broader model/intent/language/creative/human evaluation remains unverified.
+
+An epoch-after-status-lookup test exposed a stale SMS reply persistence gap. Moving
+the check only into Store.current did not close it; preserved failed test proves
+that. Store.finish's existing conversation transaction now rechecks enabled/current
+epoch/live lease before saving reply/queuing SMS. Stale work cancels; external action
+journals/completion are unchanged. Corresponding voice result is generation fenced.
+
+Original V1 synthetic20×3profiles×2channels baseline48/120 exposed72 unsupported
+replies/history entries; initial guard120/120. Original files/reports preserved.
+V2 adds2 implicit-success cases and useful-question extraction; final132/132 with
+0 actual inference/provider writes/action tasks/dispatch. Stronger grader rejects
+even a warning-prefixed raw leak and checks substring absence in full SQL history.
+These are synthetic injections, not owner handset exposures. Seventeen new reply/
+evidence tests plus one signed/PIN phone test; actual GoogleConnector/in-memory
+mailbox fixture requires exact approval, sends once, grades To/Subject/body and
+then status across SMS/voice without extra provider/model calls. No live write.
+
+Final531 collected:529 passed/two existing scheduler skips,131.362s. Initial530
+passed528/two skips before work-contract strengthening; subsequent531 run exposed
+one obsolete expectation for mixed-work arbitrary prose. Updated test now checks
+the reasoner was called, no proposal and host fallback. Final green rerun preserved.
+Six changed modules pass targeted mypy; whole package same57 normalized existing
+diagnostics in six files,36 modules. Lint/format/compile/pip/build pass;41 packaged
+Python/HTML/JS byte matches and actual isolated ZIP imports/assets smoke. Wheel SHA:
+`9119943eebabe66d853b644a8b2b70e5df68fd3713e431f43d08f71384272102`.
+Post-regression leak-grader assertions pass in the17-test focused suite.
+
+Reproduction/contracts/limits: `docs/receipt-grounded-replies.md`. Private
+`claims-{baseline,initial,frozen,verified}.json`, targeted/regression logs, mypy/
+package/build reports and evidence index bind sources/artifacts/pushed commit.
+No JS changes; previous ASR/acoustic/human/provider evidence is not relabeled.
+Owner task Disabled/SMS0/public origin empty; original uncertain SMS hash/recorded
+403 preserved. No local-model retry/security bypass/replacement/model switch,
+owner/provider action, real mic/Hume/live call/public ingress or spending. Existing
+trusted-runtime dependency still blocks actual Qwen evaluation. All handset/native
+messaging/call/Hume/human/semantic/scale gates stay open. Exact next independent
+step: acceptance→crash→read-only reconciliation→status with independently graded
+inbox state, duplicate/out-of-order callbacks and interrupted/late reply ordering;
+rerun actual-model suites only when the trusted-runtime dependency clears.
+
 ## Active increment — exact local replies and real model startup evidence
 
 Implementation `b66ace24e44ce0b2bf3b5b7b36954b987bcc563e` pushed to main and

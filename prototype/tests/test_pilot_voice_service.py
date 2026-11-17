@@ -173,6 +173,35 @@ class VoiceServiceTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
 
+    def test_signed_phone_claim_is_withheld_and_status_is_host_rendered(self):
+        self.model.plan = {"action": None, "reply": "Your appointment was booked."}
+        self.authenticate()
+        self.turn("Book an appointment.")
+        self.assertEqual(self.wait_turn(), "ready")
+        _, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertNotIn("Your appointment was booked", body)
+        task_id = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "calendar.create", "arguments": {"summary": "Fixture"}},
+            "fixture-appointment",
+            state="proposed",
+        )
+        self.turn("status " + task_id, sequence=2)
+        self.assertEqual(self.wait_turn(sequence=2), "ready")
+        _, body = self.request(f"/voice/result?call={CALL}&turn=2")
+        self.assertIn("waiting for exact approval", body)
+        self.assertEqual(len(self.model.contexts), 1)
+        self.assertEqual(self.store.task(task_id)["attempts"], 0)
+        with self.store.db() as db:
+            rows = db.execute(
+                "SELECT detail FROM activity WHERE event='voice-presentation' ORDER BY id"
+            ).fetchall()
+        self.assertEqual(len(rows), 2)
+        self.assertIn('"decision":"withheld"', rows[0][0])
+        self.assertIn(task_id, rows[1][0])
+        self.assertNotIn("Your appointment was booked", rows[0][0])
+
     def test_spoken_answer_uses_sms_history_memory_and_persists_once_without_sms_echo(self):
         self.store.remember("owner", "project", "Iris", "owner-sms")
         with self.store.db() as db:

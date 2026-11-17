@@ -97,8 +97,10 @@ class QuickReplyTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(answer(text, {}, channel="voice", now=self.now, timezone_name="UTC"))
         result = self.voice("Hi Vance, email Alex.")
-        self.assertEqual(result["text"], "A model answer.")
         self.assertEqual(len(self.model.contexts), 1)
+        self.assertIn("didn't start any work", result["text"])
+        self.assertEqual(result["timing"]["model_guard"]["reason"], "work-without-proposal-or-clarification")
+        self.assertIsNone(result["action_id"])
 
     def test_profiles_and_channel_override_change_wording_not_arithmetic(self):
         self.store.set_preferences(

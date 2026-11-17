@@ -161,8 +161,11 @@ class Pilot:
                 outcomes.append("ignored")
         return outcomes
 
-    def _reply(self, task, text):
-        self.store.finish(task, "verified", result={"reply": text}, reply=text)
+    def _reply(self, task, text, *, presentation=None):
+        result = {"reply": text}
+        if presentation is not None:
+            result["presentation"] = presentation
+        self.store.finish(task, "verified", result=result, reply=text)
 
     def _conversation(self, task):
         self.sync_google_disconnect(task["account_id"])
@@ -190,6 +193,12 @@ class Pilot:
                 result["presentation"] = presentation_evidence
             self.store.finish(task, "verified", result=result, reply=reply)
             return
+        from .work_status import respond as work_status
+
+        status = work_status(self.store, account, text, task["args"]["event_id"], channel="sms")
+        if status is not None:
+            reply, evidence = status
+            return self._reply(task, reply, presentation={"work_status": evidence})
         presentation = parse_preference_command(text, account["preferences"], channel="sms")
         if presentation is not None:
             if presentation["kind"] == "update":
@@ -363,11 +372,14 @@ class Pilot:
             return
         action = plan.get("action")
         if action is None:
-            reply = plan["reply"]
+            from .reply_guard import present
+
+            guarded = present(plan["reply"], account["preferences"], channel="sms", user_text=text)
+            reply = guarded.text
             if revision:
                 revisions.awaiting_details(self.store, revision)
                 reply = revisions.clarification_reply(revision, reply)
-            return self._reply(task, reply)
+            return self._reply(task, reply, presentation={"model_guard": guarded.evidence})
         name, args = action["name"], action["arguments"]
         if name not in self.capabilities:
             raise ProviderError("unknown-capability")

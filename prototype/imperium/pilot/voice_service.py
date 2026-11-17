@@ -344,6 +344,7 @@ class VoiceRuntime:
         try:
             account = dict(account)
             account["preferences"] = json.loads(account["preferences"])
+            presentation_evidence: dict[str, object] = {}
             reply, action_id = voice_respond(
                 self.pilot,
                 self.account_id,
@@ -352,6 +353,7 @@ class VoiceRuntime:
                 account,
                 current,
                 fast=True,
+                timings=presentation_evidence,
             )
             with self.store.db() as db:
                 db.execute("BEGIN IMMEDIATE")
@@ -359,6 +361,16 @@ class VoiceRuntime:
 
                 if not self._account(db) or not current() or not current_db(db, self.account_id, event_id):
                     raise ProviderError("voice-turn-interrupted")
+                details = {
+                    key: presentation_evidence[key]
+                    for key in ("work_status", "model_guard")
+                    if key in presentation_evidence
+                }
+                if details:
+                    db.execute(
+                        "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'voice-presentation',?,?)",
+                        (self.account_id, event_id, encode(details), self.store.clock()),
+                    )
                 db.execute(
                     "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'assistant',?,?)",
                     (self.account_id, event_id, reply, self.store.clock()),

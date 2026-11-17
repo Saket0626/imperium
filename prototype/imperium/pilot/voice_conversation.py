@@ -58,6 +58,14 @@ def respond(
     )
     if company is not None:
         return company
+    from .work_status import respond as work_status
+
+    status = work_status(pilot.store, account, text, event_id, channel="voice")
+    if status is not None:
+        reply, evidence = status
+        if timings is not None:
+            timings["work_status"] = evidence
+        return reply, None
     presentation = parse_preference_command(text, preferences, channel="voice")
     normalized = text.lower().rstrip(".! ")
     if normalized in {"priority mute", "human channel"}:
@@ -165,9 +173,12 @@ def respond(
         raise ProviderError("voice-turn-interrupted")
     action = plan.get("action")
     if action is None:
-        reply = plan["reply"]
-        if type(reply) is not str or not reply.strip() or len(reply) > 3000 or "\x00" in reply:
-            raise ProviderError("voice-invalid-reply")
+        from .reply_guard import present
+
+        guarded = present(plan["reply"], preferences, channel="voice", user_text=text)
+        reply = guarded.text
+        if timings is not None:
+            timings["model_guard"] = guarded.evidence
         if revision:
             revisions.awaiting_details(pilot.store, revision)
             reply = revisions.clarification_reply(revision, reply)

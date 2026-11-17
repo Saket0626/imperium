@@ -640,27 +640,14 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
             "For that work, use Company off and make the request in your normal assistant context. Nothing has run.",
             None,
         )
-    reply = plan.get("reply")
-    if type(reply) is not str or not reply.strip() or len(reply) > 3000 or "\x00" in reply:
-        raise ProviderError("company-invalid-reply")
-    if re.search(
-        r"(?i)\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+(?:already\s+)?"
-        r"(?:sent|created|updated|booked|checked|verified|scheduled|cancelled|contacted)\b",
-        reply,
-    ):
-        return (
-            "I haven't performed or verified external work in this conversation. Company off returns to reviewed assistant tasks.",
-            None,
-        )
-    if re.search(
-        r"(?i)\b(?:i(?:'ll| will| can)|we (?:can|will))\s+(?:help\s+)?(?:connect|contact|call|send|schedule|book)\b",
-        reply,
-    ):
-        return (
-            "Company conversations cannot contact anyone or run tasks. Company off returns to the normal reviewed action path.",
-            None,
-        )
-    return reply, None
+    from .reply_guard import present
+
+    guarded = present(
+        plan.get("reply"), account["preferences"], channel=channel, user_text=text, company=True
+    )
+    if timings is not None:
+        timings["model_guard"] = guarded.evidence
+    return guarded.text, None
 
 
 def _loopback(endpoint):
