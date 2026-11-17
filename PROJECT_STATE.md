@@ -41,7 +41,12 @@ batch is complete. Next independent gates: owner mic/acoustic/listening scenario
 state-aware repair after persisted proposals/dispatch, tool waits while talking,
 richer delivery, Hume fixture attachment/comparisons and offline companion analogs.
 
-Implementation/pushed commit will be recorded after remote verification below.
+Implementation committed/pushed on `main` at
+`cf7b2d0c53006239f12ad39ace99cbc717dbbfcd`; `git ls-remote` matched. Only source,
+synthetic tests and documentation were staged. Private clips/reports/configuration,
+tokens, credentials and the separate vault remain outside Git. The final source
+also passed a fresh actual WebSocket smoke for persisted voice selection,
+RAM-only unplayed reply, acknowledged prefix history and split timing fields.
 
 ## Active increment — expression boundary verified locally
 
