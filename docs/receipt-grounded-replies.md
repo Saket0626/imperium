@@ -80,6 +80,9 @@ generation/context fences reject the corresponding stale voice result.
 The initial placement of the new check in `Store.current` did not close this race;
 the failing test/report is preserved. It was moved to the actual final persistence
 transaction and the targeted test now passes for SMS and local voice.
+The same-account normal→company transition during an in-flight status reply needs
+its own ordering replay; the account-epoch test does not establish that behavior.
+It remains an explicit next fault scenario, separate from external cancellation.
 
 ## Verification and reproduction
 

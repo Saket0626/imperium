@@ -2,7 +2,9 @@
 
 ## Active increment — receipt-grounded status and actionless reply boundaries
 
-Implementation identifier will be recorded after remote push verification. Full
+Implementation `f86d6cd605c18680cfdffdbf8b25f51a530157ff` pushed to main and
+verified against `git ls-remote`; private `claims-evidence-index.json` binds final
+source/artifact hashes and preserved failures. Full
 goal active/all A/B/C open. Previous goal turn was progress: shared exact replies
 were pushed at b66ace2/checkpoint e0a617b, with actual model startup blocked by
 current host signing policy. This turn reused the environment/receipts/tests and
@@ -64,6 +66,8 @@ trusted-runtime dependency still blocks actual Qwen evaluation. All handset/nati
 messaging/call/Hume/human/semantic/scale gates stay open. Exact next independent
 step: acceptance→crash→read-only reconciliation→status with independently graded
 inbox state, duplicate/out-of-order callbacks and interrupted/late reply ordering;
+include normal→company handoff during a status reply as an unverified context-
+transition case rather than inferring it from the account-epoch race test;
 rerun actual-model suites only when the trusted-runtime dependency clears.
 
 ## Active increment — exact local replies and real model startup evidence
