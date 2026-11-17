@@ -106,8 +106,8 @@ try {
         Enable-ScheduledTask -TaskName $vanceTaskName | Out-Null
         $vanceRuntime = Get-VanceRuntimeStatus
         if (-not $vanceRuntime.active) { Start-ScheduledTask -TaskName $vanceTaskName }
-        # Hashing/loading the pinned CPU model takes longer than web startup.
-        for ($vanceAttempt = 0; $vanceAttempt -lt 90; $vanceAttempt++) {
+        # Managed readiness includes up to three bounded local inference probes.
+        for ($vanceAttempt = 0; $vanceAttempt -lt 420; $vanceAttempt++) {
             $vanceRuntime = Get-VanceRuntimeStatus
             if ($vanceRuntime.ready) { break }
             Start-Sleep -Milliseconds 500

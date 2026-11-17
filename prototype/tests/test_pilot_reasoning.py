@@ -93,17 +93,24 @@ class ReasoningTests(unittest.TestCase):
         response = connection.getresponse.return_value
         response.status = 200
         response.getheader.return_value = "text/event-stream"
-        response.readline.return_value = b'data: {"choices":[{"delta":{"content":"{"}}]}\n'
+        now = [0.0]
+
+        def late_chunk(*args):
+            now[0] = 61.0
+            return b'data: {"choices":[{"delta":{"content":"{"}}]}\n'
+
+        response.read1.side_effect = late_chunk
         cancellation = Cancellation()
         with (
             patch("imperium.pilot.reasoning.http.client.HTTPConnection", return_value=connection),
-            patch("imperium.pilot.reasoning.time.monotonic", side_effect=[0.0, 61.0]),
+            patch("imperium.pilot.reasoning.time.monotonic", side_effect=lambda: now[0]),
             self.assertRaises(ProviderError) as error,
         ):
             _stream_local("http://127.0.0.1:8089/v1/chat/completions", {}, {}, 60, cancellation)
         self.assertEqual(error.exception.code, "reasoning-deadline-exceeded")
         self.assertFalse(error.exception.retryable)  # Preserve the existing retry policy.
         connection.close.assert_called_once()
+        response.close.assert_called_once()
         self.assertIsNone(cancellation.hook)
 
     def test_saved_status_is_a_model_selected_closed_read_tool(self):
@@ -116,12 +123,92 @@ class ReasoningTests(unittest.TestCase):
         self.assertEqual(len(self.session.calls), 1)
         request = self.session.calls[0][1]["json"]
         self.assertIn("task.status", json.dumps(request["response_format"]))
-        self.assertIn("vance-core-2026-11-17-v8", request["messages"][0]["content"])
+        self.assertIn("vance-core-2026-11-17-v9", request["messages"][0]["content"])
         self.assertIn("refreshes the provider", request["messages"][0]["content"])
         # A transport fixture verifies the actual request/parser contract, not inference quality.
         self.session.response = Response(plan)
         with self.assertRaises(ProviderError):
             self.respond(capabilities={})
+
+    def test_deadline_starts_before_headers_and_rejects_a_late_complete_plan(self):
+        now = [0.0]
+        original = self.session.post
+
+        def late_headers(*args, **kwargs):
+            now[0] = 21.0
+            return original(*args, **kwargs)
+
+        self.session.post = late_headers
+        with (
+            patch("imperium.pilot.reasoning.time.monotonic", side_effect=lambda: now[0]),
+            self.assertRaises(ProviderError) as error,
+        ):
+            self.respond()
+        self.assertEqual(error.exception.code, "reasoning-deadline-exceeded")
+        self.assertTrue(self.response.closed)
+
+    def test_lost_readiness_rejects_even_a_valid_completed_plan(self):
+        ready = [True]
+        self.reasoner.readiness = lambda: ready[0]
+        original = self.session.post
+
+        def lost(*args, **kwargs):
+            ready[0] = False
+            return original(*args, **kwargs)
+
+        self.session.post = lost
+        with self.assertRaises(ProviderError) as error:
+            self.respond()
+        self.assertEqual(error.exception.code, "reasoning-not-ready")
+        self.assertTrue(self.response.closed)
+
+    def test_wall_resume_expires_request_even_if_monotonic_clock_did_not_advance(self):
+        now = [100.0]
+        original = self.session.post
+
+        def resumed(*args, **kwargs):
+            now[0] = 200.0
+            return original(*args, **kwargs)
+
+        self.session.post = resumed
+        with (
+            patch("imperium.pilot.reasoning.time.time", side_effect=lambda: now[0]),
+            patch("imperium.pilot.reasoning.time.monotonic", return_value=0.0),
+            self.assertRaises(ProviderError) as error,
+        ):
+            self.respond()
+        self.assertEqual(error.exception.code, "reasoning-deadline-exceeded")
+        self.assertTrue(self.response.closed)
+
+    def test_backward_wall_clock_cannot_extend_monotonic_budget(self):
+        mono, wall = [0.0], [100.0]
+        original = self.session.post
+
+        def changed(*args, **kwargs):
+            mono[0], wall[0] = 21.0, 1.0
+            return original(*args, **kwargs)
+
+        self.session.post = changed
+        with (
+            patch("imperium.pilot.reasoning.time.time", side_effect=lambda: wall[0]),
+            patch("imperium.pilot.reasoning.time.monotonic", side_effect=lambda: mono[0]),
+            self.assertRaises(ProviderError),
+        ):
+            self.respond()
+        self.assertTrue(self.response.closed)
+
+    def test_trace_is_content_free_and_common_catalog_precedes_profile(self):
+        from imperium.pilot.profiles import profile_instruction
+
+        metrics = {}
+        self.respond(metrics=metrics, memories=[{"content": "private fixture note"}])
+        prompt = self.session.calls[0][1]["json"]["messages"][0]["content"]
+        profile = profile_instruction({"communication": {"version": 1, "wording_profile": "friend"}}, "sms")
+        self.assertLess(prompt.index("Available capabilities:"), prompt.index(profile))
+        self.assertIn("started_at_utc", metrics)
+        self.assertIn("ended_at_utc", metrics)
+        self.assertIn("complete_ms", metrics)
+        self.assertNotIn("private fixture note", json.dumps(metrics))
 
     def test_request_is_bounded_nonredirecting_and_configured_model_is_explicit(self):
         plan, usage = self.respond()

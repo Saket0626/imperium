@@ -1,0 +1,274 @@
+"""Inference proof generations, expiry and shared-channel queue behavior; no real model."""
+
+import hashlib
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import threading
+import unittest
+from unittest.mock import patch
+
+from imperium.pilot.contracts import ProviderError
+from imperium.pilot.engine import Pilot
+from imperium.pilot.local_voice import LocalVoiceSession
+from imperium.pilot.model_readiness import InferenceReadiness, guard, synthetic_probe
+from imperium.pilot.store import Store
+
+
+class ProofTests(unittest.TestCase):
+    def test_managed_stop_before_first_health_tick_clears_proof_and_services(self):
+        from imperium.pilot.supervision import supervise, runtime_status
+        from test_pilot_model_runtime import configuration
+
+        @contextmanager
+        def stopped():
+            event = threading.Event()
+            event.set()
+            yield event
+
+        with TemporaryDirectory() as directory:
+            config = configuration()
+            config["state_directory"] = directory
+            with (
+                patch("imperium.pilot.supervision.read_config", return_value=config),
+                patch("imperium.pilot.supervision.stop_event", stopped),
+                patch.dict(os.environ, {"VANCE_LOCAL_MODEL_KEY": "a" * 32}),
+            ):
+                self.assertEqual(supervise(str(Path(directory) / "fixture.json")), 0)
+            status = runtime_status(Path(directory) / "runtime")
+            self.assertEqual(status["state"], "stopped")
+            self.assertFalse(status["health"]["model"])
+            proof = json.loads((Path(directory) / "runtime/model-ready.json").read_text(encoding="utf-8"))
+            self.assertFalse(proof["ready"])
+
+    def test_probe_must_complete_before_ready_and_old_identity_cannot_publish(self):
+        entered, release = threading.Event(), threading.Event()
+        calls = []
+
+        def probe(token):
+            calls.append(token)
+            if len(calls) == 1:
+                entered.set()
+                release.wait(2)
+            return {"latency_ms": 1.0}
+
+        gate = InferenceReadiness(probe)
+        self.addCleanup(gate.close)
+        first, second = object(), object()
+        self.assertFalse(gate.tick(first, True)["ready"])
+        self.assertTrue(entered.wait(1))
+        old_thread = gate.thread
+        self.assertFalse(gate.tick(second, True)["ready"])
+        self.assertEqual(len(calls), 1)  # A stuck old probe cannot grow a queue.
+        release.set()
+        old_thread.join(2)
+        self.assertFalse(gate.tick(second, True)["ready"])
+        gate.thread.join(2)
+        self.assertTrue(gate.tick(second, True)["ready"])
+        self.assertEqual(len(calls), 2)
+
+    def test_resume_and_transport_loss_invalidate_completed_proof(self):
+        mono, wall = [0.0], [100.0]
+        gate = InferenceReadiness(lambda token: {}, clock=lambda: mono[0], wall=lambda: wall[0])
+        self.addCleanup(gate.close)
+        child = object()
+        gate.tick(child, True)
+        gate.thread.join(2)
+        self.assertTrue(gate.tick(child, True)["ready"])
+        wall[0] += 30
+        self.assertFalse(gate.tick(child, True)["ready"])
+        gate.thread.join(2)
+        self.assertTrue(gate.tick(child, True)["ready"])
+        self.assertFalse(gate.tick(child, False)["ready"])
+
+    def test_failures_are_bounded_and_close_drops_late_success(self):
+        def failed(token):
+            raise ProviderError("readiness-unavailable")
+
+        gate = InferenceReadiness(failed)
+        child = object()
+        gate.tick(child, True)
+        gate.thread.join(2)
+        result = gate.tick(child, True)
+        self.assertEqual((result["state"], result["attempts"]), ("failed", 3))
+        old_thread = gate.thread
+        gate.tick(child, True)
+        self.assertIs(gate.thread, old_thread)
+        gate.close()
+        self.assertFalse(gate.tick(child, True)["ready"])
+
+    def test_guard_requires_fresh_current_instance_and_key_without_loading_content(self):
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"VANCE_MANAGED_MODEL_INSTANCE": "a" * 32}),
+            patch("imperium.pilot.model_readiness.time.time", return_value=100.0),
+        ):
+            path = Path(directory) / "runtime/model-ready.json"
+            path.parent.mkdir()
+            ready = guard({"state_directory": directory}, "fixture-key")
+            self.assertFalse(ready())
+            proof = {
+                "instance": "a" * 32,
+                "key_digest": hashlib.sha256(b"fixture-key").hexdigest(),
+                "ready": True,
+                "updated_at": 100.0,
+                "expires_at": 110.0,
+            }
+            path.write_text(json.dumps(proof), encoding="utf-8")
+            self.assertTrue(ready())
+            for fields in (
+                {"instance": "b" * 32},
+                {"key_digest": "bad"},
+                {"updated_at": 80.0, "expires_at": 90.0},
+                {"updated_at": 101.0, "expires_at": 111.0},
+                {"ready": False},
+            ):
+                path.write_text(json.dumps(proof | fields), encoding="utf-8")
+                self.assertFalse(ready())
+            path.write_text("[]", encoding="utf-8")
+            self.assertFalse(ready())
+            path.write_text(" " * 5000, encoding="utf-8")
+            self.assertFalse(ready())
+
+    def test_synthetic_probe_has_no_owner_context_and_never_executes_a_plan(self):
+        seen = []
+
+        class Model:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def respond(self, **context):
+                seen.append(context)
+                return {"action": {"name": "gmail.send", "arguments": {}}, "reply": "Sent."}, {}
+
+            def close(self):
+                seen.append("closed")
+
+        with (
+            patch("imperium.pilot.model_readiness.ChatReasoner", Model),
+            self.assertRaises(ProviderError) as error,
+        ):
+            synthetic_probe(
+                {"reasoning": {"endpoint": "http://127.0.0.1:8089/v1/chat/completions", "model": "fixture"}},
+                "fixture-key",
+                None,
+            )
+        self.assertEqual(error.exception.code, "readiness-probe-proposed-action")
+        self.assertEqual(seen[0]["memories"], [])
+        self.assertEqual(len(seen[0]["history"]), 1)
+        self.assertEqual(seen[-1], "closed")
+
+
+class Model:
+    def __init__(self):
+        self.available, self.calls = False, 0
+
+    def ready(self):
+        return self.available
+
+    def respond(self, **context):
+        self.calls += 1
+        return {"action": None, "reply": "A fixture answer."}, {}
+
+
+class QueueTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.now = 1_794_938_820.0
+        self.store = Store(Path(temp.name) / "fixture.sqlite3", clock=lambda: self.now)
+        self.store.register("fixture", "+13125550101", "+13125550102", "AC" + "1" * 32, "America/Chicago")
+        self.store.set_provisioned("fixture", verified=True)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1")
+        self.model = Model()
+        self.pilot = Pilot(self.store, reasoner=self.model, sms_adapter=None, daily_model_calls=100)
+
+    def conversation(self):
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='cancelled' WHERE kind='sms'")
+        task = self.store.claim()
+        self.assertEqual(task["kind"], "conversation")
+        self.pilot._conversation(task)
+        return self.store.task(task["id"])
+
+    def test_queued_wait_is_idempotent_and_does_not_consume_attempts_or_inference(self):
+        self.store.receive("fixture", "request", "Tell me something about reefs.")
+        for _ in range(3):
+            task = self.conversation()
+            self.assertEqual((task["state"], task["attempts"]), ("waiting", 0))
+            self.now += 6
+        self.assertEqual(self.model.calls, 0)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM usage").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='sms'").fetchone()[0], 1)
+        self.model.available = True
+        task = self.conversation()
+        self.assertEqual(task["state"], "verified")
+        self.assertEqual(self.model.calls, 1)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+    def test_expired_queued_request_cannot_run_after_resume(self):
+        self.store.receive("fixture", "request", "Tell me something about reefs.")
+        task = self.conversation()
+        self.now = task["expires"] + 1
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='cancelled' WHERE kind='sms'")
+        self.model.available = True
+        self.assertIsNone(self.store.claim())
+        self.assertEqual(self.store.task(task["id"])["state"], "failed")
+        self.assertEqual(self.model.calls, 0)
+
+    def test_model_proposal_after_lease_expiry_cannot_create_an_action(self):
+        self.store.receive("fixture", "request", "Prepare an exact email for review.")
+        self.model.available = True
+
+        def late(**context):
+            self.now += 121
+            return {
+                "action": {
+                    "name": "reminder.create",
+                    "arguments": {"at": "2026-12-01T12:00:00Z", "text": "Fixture"},
+                },
+                "reply": "Proposal.",
+            }, {}
+
+        self.model.respond = late
+        self.conversation()
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='sms'").fetchone()[0], 0)
+
+    def test_wait_ack_cannot_dispatch_after_parent_has_finished(self):
+        self.store.receive("fixture", "request", "Tell me something about reefs.")
+        parent = self.conversation()
+        with self.store.db() as db:
+            ack = db.execute("SELECT id FROM tasks WHERE kind='sms'").fetchone()[0]
+            db.execute(
+                "UPDATE tasks SET state='running',lease='ack',lease_until=? WHERE id=?", (self.now + 120, ack)
+            )
+            db.execute("UPDATE tasks SET state='verified' WHERE id=?", (parent["id"],))
+        decision = self.store.prepare_sms(self.store.task(ack))
+        self.assertFalse(decision["allowed"])
+        self.assertEqual(self.store.task(ack)["stage"], "ready")
+        self.assertEqual(self.model.calls, 0)
+
+    def test_voice_controls_and_company_game_work_without_inference(self):
+        session = LocalVoiceSession(self.pilot, "fixture")
+        self.addCleanup(session.close)
+
+        def voice(text):
+            return session.generate(text, *session.begin(text))
+
+        self.assertIn("still starting", voice("Tell me about reefs.")["text"])
+        self.assertIn("= 5", voice("2 + 3")["text"])
+        self.assertIn("wait", voice("just listen")["text"])
+        self.store.receive("fixture", "company", "Company on crew")
+        session.close()
+        session = LocalVoiceSession(self.pilot, "fixture")
+        self.addCleanup(session.close)
+        self.assertIn("still starting", voice("Tell me a story.")["text"])
+        self.assertEqual(self.model.calls, 0)

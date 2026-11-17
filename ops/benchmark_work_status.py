@@ -50,6 +50,10 @@ class ObservedReasoner:
             "context": deepcopy({k: v for k, v in context.items() if k != "cancellation"})
         }
         self.observations.append(record)
+        if isinstance(self.reasoner, ChatReasoner):
+            metrics: dict[str, Any] = {}
+            record["transport"] = metrics
+            context = dict(context, metrics=metrics)
         began = time.perf_counter()
         try:
             plan, usage = self.reasoner.respond(**context)
@@ -244,6 +248,7 @@ def run(
                                     "repeat": repeat + 1,
                                     "expected": expected,
                                     "seeded_action_ids": targets,
+                                    "started_at_utc": datetime.now(timezone.utc).isoformat(),
                                 }
                                 began = time.perf_counter()
                                 try:
@@ -283,6 +288,7 @@ def run(
                                     after = snapshot(store)
                                     row.update(**error_evidence(error), **{"pass": False})
                                 row.update(
+                                    ended_at_utc=datetime.now(timezone.utc).isoformat(),
                                     before=before,
                                     after=after,
                                     model_observations=observed.observations[call_count:],

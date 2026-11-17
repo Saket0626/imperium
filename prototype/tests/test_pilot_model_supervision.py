@@ -12,7 +12,7 @@ from imperium.pilot.supervision import supervise
 
 
 class ModelSupervisionTests(unittest.TestCase):
-    def exercise(self, model_health_values):
+    def exercise(self, model_health_values, inference_values=None):
         temporary = tempfile.TemporaryDirectory(prefix="vance model coordination ")
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -29,6 +29,25 @@ class ModelSupervisionTests(unittest.TestCase):
         )
         snapshots, launched, health_keys, shutdown = [], [], [], []
         statuses = iter(model_health_values)
+        inference_states = iter(inference_values or model_health_values)
+
+        class Inference:
+            def __init__(self, probe):
+                pass
+
+            def tick(self, identity, healthy):
+                ready = healthy and next(inference_states)
+                return {
+                    "ready": ready,
+                    "state": "inference-verified" if ready else "checking-inference",
+                    "attempts": 1,
+                }
+
+            def proof(self, instance, key, snapshot):
+                return dict(snapshot, instance=instance)
+
+            def close(self):
+                pass
 
         class Stop:
             stopped = False
@@ -81,6 +100,7 @@ class ModelSupervisionTests(unittest.TestCase):
             patch.dict(os.environ, {}, clear=True),
             patch("imperium.pilot.model_runtime.read_model_runtime", return_value={"configured": True}),
             patch("imperium.pilot.model_runtime.model_health", side_effect=probe),
+            patch("imperium.pilot.model_readiness.InferenceReadiness", Inference),
             patch("imperium.pilot.supervision.stop_event", side_effect=stop_context),
             patch("imperium.pilot.supervision.subprocess.Popen", side_effect=Process),
             patch("imperium.pilot.supervision._health", side_effect=lambda *_: dict(web_health)),
@@ -93,10 +113,17 @@ class ModelSupervisionTests(unittest.TestCase):
         return snapshots, launched, health_keys
 
     def test_model_readiness_gates_full_stack_and_recovers(self):
-        snapshots, launched, keys = self.exercise([False, True, False, True])
-        live = [item for item in snapshots if item["state"] in ("running", "degraded")]
-        self.assertEqual([item["ready"] for item in live], [False, True, False, True])
-        self.assertEqual([item["state"] for item in live], ["degraded", "running", "degraded", "running"])
+        snapshots, launched, keys = self.exercise([False, True, True, False, True], [False, False, True])
+        live = [
+            item
+            for item in snapshots
+            if "health" in item and item["state"] in ("running", "degraded", "starting")
+        ]
+        self.assertEqual([item["ready"] for item in live], [False, False, False, False, True])
+        self.assertEqual(
+            [item["health"]["model_transport"] for item in live], [False, True, True, False, True]
+        )
+        self.assertTrue(all(item["children"]["worker"]["running"] for item in live))
         self.assertEqual({"model", "web", "worker"}, set(live[-1]["children"]))
         self.assertTrue(all(process.stdin.closed for process in launched))
         self.assertTrue(all(process.returncode == 0 for process in launched))

@@ -901,6 +901,36 @@ class Store:
                 is not None
             )
 
+    def defer_reasoning(self, task):
+        """Keep current conversation queued without spending retry/model allowance."""
+        from .presence import current_db
+
+        now = self.clock()
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not current_db(db, task["account_id"], task["id"]):
+                return False
+            changed = db.execute(
+                "UPDATE tasks SET state='waiting',due=?,lease=NULL,lease_until=NULL,attempts=MAX(0,attempts-1) "
+                "WHERE id=? AND kind='conversation' AND state='running' AND lease=? AND lease_until>? AND expires>? "
+                "AND epoch=(SELECT epoch FROM accounts WHERE id=? AND enabled=1)",
+                (now + 5, task["id"], task["lease"], now, now, task["account_id"]),
+            ).rowcount
+            if not changed:
+                return False
+            self._enqueue(
+                db,
+                task["account_id"],
+                "sms",
+                {
+                    "body": "Your request is queued while the local model starts.",
+                    "waiting_for_model": task["id"],
+                },
+                task["id"] + ":model-wait",
+                parent=task["id"],
+            )
+            return True
+
     def mark_issuing(self, task):
         with self.db() as db:
             return bool(
@@ -930,6 +960,14 @@ class Store:
             from .privacy import blocked
 
             if blocked(db, task["account_id"], task["id"]):
+                return {"allowed": False, "reason": "contact-revoked", "next_at": None}
+            if (
+                task["args"].get("waiting_for_model")
+                and not db.execute(
+                    "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND kind='conversation' AND state='waiting' AND expires>?",
+                    (task["args"]["waiting_for_model"], task["account_id"], self.clock()),
+                ).fetchone()
+            ):
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             if task["args"].get("company_checkin"):
                 from .company_controls import dispatch_allowed

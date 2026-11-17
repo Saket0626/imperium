@@ -140,6 +140,10 @@ def respond(
         if timings is not None:
             timings["proposal_ms"] = (time.monotonic() - began) * 1000
         return revision_reply(preferences), action_id
+    from .model_readiness import available, WAIT_REPLY
+
+    if not available(pilot.reasoner):
+        return WAIT_REPLY, None
     if not pilot.store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
         raise ProviderError("reasoning-usage-limit")
     if not current():

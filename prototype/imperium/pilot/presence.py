@@ -630,6 +630,10 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
             "Local conversation isn't available in this configuration. The short routine, game and home drafts still work offline.",
             None,
         )
+    from .model_readiness import available, WAIT_REPLY
+
+    if not available(pilot.reasoner):
+        return WAIT_REPLY, None
     if not store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
         raise ProviderError("reasoning-usage-limit")
     history = store.history(account_id, event_id=event_id)

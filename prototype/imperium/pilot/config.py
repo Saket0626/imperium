@@ -171,12 +171,16 @@ def build(config, *, with_reasoning=True):
     reasoning = config.get("reasoning", {})
     reasoner = UnconfiguredReasoner()
     if with_reasoning and reasoning.get("endpoint") and reasoning.get("model"):
+        from .model_readiness import guard
+
+        model_key = secret(reasoning, "api_key_env") if reasoning.get("api_key_env") else None
         reasoner = ChatReasoner(
             reasoning["endpoint"],
             reasoning["model"],
-            api_key=secret(reasoning, "api_key_env") if reasoning.get("api_key_env") else None,
+            api_key=model_key,
             timeout=int(reasoning.get("timeout_seconds", 60)),
             max_tokens=int(reasoning.get("max_tokens", 384)),
+            readiness=guard(config, model_key) if reasoning.get("local_runtime") else None,
         )
     connector, capabilities, token_store = None, {}, None
     if config.get("google", {}).get("encryption_key_env"):

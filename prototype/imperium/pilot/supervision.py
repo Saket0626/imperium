@@ -200,6 +200,15 @@ def supervise(config_path, *, port=8787):
     if not lock.claim():
         raise ValueError("runtime-already-running")
     instance = uuid.uuid4().hex
+    inference = None
+    inference_snapshot = {"ready": False, "state": "waiting-for-transport", "attempts": 0}
+    if managed_model:
+        from .model_readiness import InferenceReadiness, synthetic_probe
+
+        model_environment["VANCE_MANAGED_MODEL_INSTANCE"] = instance
+        model_key = model_environment[config["reasoning"]["api_key_env"]]
+        inference = InferenceReadiness(lambda token: synthetic_probe(config, model_key, token))
+        _write(directory / "model-ready.json", inference.proof(instance, model_key, inference_snapshot))
     handler = RotatingFileHandler(directory / "events.log", maxBytes=131072, backupCount=2, encoding="utf-8")
     logger = logging.Logger("vance-runtime")
     logger.addHandler(handler)
@@ -233,7 +242,7 @@ def supervise(config_path, *, port=8787):
             "public_origin_configured": bool(config.get("public_base_url")),
             "live_acceptance": "unverified-by-runtime-health",
         },
-        "readiness_scope": "web-worker-managed-model" if managed_model else "web-worker-only",
+        "readiness_scope": "web-worker-managed-model-inference" if managed_model else "web-worker-only",
     }
 
     def record(event, role=None, **fields):
@@ -328,14 +337,23 @@ def supervise(config_path, *, port=8787):
                 )
                 status["health"] = health
                 if managed_model:
+                    assert inference is not None
                     # Only probe when the owning wrapper is alive; the generated
                     # per-run key prevents accepting an unrelated local listener.
                     model_process = roles["model"]["process"]
-                    health["model"] = (
+                    transport_ready = (
                         model_process is not None
                         and model_process.poll() is None
                         and model_health(config, environment=model_environment).get("ready") is True
                     )
+                    inference_snapshot = inference.tick(model_process, transport_ready)
+                    _write(
+                        directory / "model-ready.json",
+                        inference.proof(instance, model_key, inference_snapshot),
+                    )
+                    health["model_transport"] = transport_ready
+                    health["model_inference"] = inference_snapshot
+                    health["model"] = transport_ready and inference_snapshot["ready"]
                 else:
                     health["model"] = None
                 status["ready"] = (
@@ -349,10 +367,27 @@ def supervise(config_path, *, port=8787):
                     )
                     and (health["model"] is True if managed_model else True)
                 )
-                status["state"] = "running" if status["ready"] else "degraded"
+                status["state"] = (
+                    "running"
+                    if status["ready"]
+                    else "starting"
+                    if managed_model
+                    and inference_snapshot["state"] in {"waiting-for-transport", "checking-inference"}
+                    and not any(item["failed"] for item in roles.values())
+                    else "degraded"
+                )
                 publish()
                 stop.wait(0.5)
     finally:
+        if inference is not None:
+            inference.close()
+            try:
+                _write(
+                    directory / "model-ready.json",
+                    inference.proof(instance, model_key, {"ready": False, "state": "stopped"}),
+                )
+            except OSError:
+                pass
         status["state"], status["ready"] = "stopping", False
         try:
             publish()
@@ -378,6 +413,12 @@ def supervise(config_path, *, port=8787):
                 item["last_exit"] = process.returncode
                 record("child-stopped", name, exit_code=process.returncode, forced=item["forced_stop"])
             status["state"] = "stopped"
+            if managed_model:
+                status.setdefault("health", {}).update(
+                    model=False,
+                    model_transport=False,
+                    model_inference={"ready": False, "state": "stopped"},
+                )
             try:
                 publish()
                 record("stopped")

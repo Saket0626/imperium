@@ -1,5 +1,44 @@
 # VANCE project state
 
+## Active increment — inference readiness, lifetime and independent work
+
+Prior turn was progress at926f0c5/checkpointe68f73e. Clean main/origin, full scope,
+applicable instructions and stopped owner runtime revalidated. All33 requirements
+and A/B/C remain open; goal active/$0.
+
+Managed startup now distinguishes transport from validated inference. One bounded
+synthetic probe worker (no owner history/tools executed) publishes instance/key-bound
+fresh proof; generation/identity/transport/poll-gap checks discard old success.
+Supervised reasoning checks proof before/after a request. Worker and independent
+authorized work remain available; only model-dependent SMS waits, without consuming
+retry/inference quota, with one parent/context-fenced acknowledgment. Voice/controls/
+offline routines remain usable. Absolute mono/wall request lifetime spans headers,
+body and validation; owned SMS/voice share bounded incremental SSE and close handles.
+Actual UTC/stage metadata separates host suspend from model time. SYSTEM v9 moves
+the shared catalog before profile settings; no new execution authority or training.
+
+Actual signed/Qwen empty-account runtime: final readiness107.422s after one expired
+probe/one27.797s success; worker alive before proof. Guarded synthetic mail-state
+conversation3/3. Prior prototype's three-profile23/24 includes an eight-minute real
+standby gap rejected without accepting a partial plan. Its worker-held startup policy
+is superseded, raw evidence/source retained. Independent local-reminder executor
+works with injected approval/model unavailable, no provider call. Exact evaluated
+neural requests27; total requests at least32 because reset probes lack a cumulative
+counter. No speed/first-audio/human/carrier/Google/scale acceptance claim.
+
+Final580 collected:578 passed/two existing scheduler skips,500.096s;19 new tests.
+Initial579 had one stale coordination fixture failure/socket warnings, preserved;
+final has no ResourceWarning. Lint/format/compile/pip/PowerShell parse and targeted
+mypy pass; whole mypy same57 diagnostics/six files/37 modules.42 pilot package byte
+matches and actual isolated ZIP readiness/control smoke pass; wheel SHA
+93ee331d2707228b4c69ea94bcbac38381937aa0263ffd85869d97f519c1bd51.
+
+Both owned trial stacks stopped cleanly; root owner task/config/SMS0/public origin,
+uncertain SMS journal and distinct403 preserved. No power setting or provider change,
+owner work, live mic/Hume/public ingress or spend. Details/commands/evidence limits:
+docs/inference-readiness.md. Next controlled latency/voice continuation against the
+same whole turns; startup and audio targets and all live/native-channel gates remain.
+
 ## Active increment — real model status and deadline classification
 
 Implementation `926f0c5d6b79ca46efc908ccf8530843e4ef4cd5` pushed/remotely verified;

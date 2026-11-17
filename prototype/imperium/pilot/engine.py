@@ -343,6 +343,10 @@ class Pilot:
             return self.store.propose(
                 task, action["name"], action["arguments"], False, revision_id=revision["id"]
             )
+        from .model_readiness import available
+
+        if not available(self.reasoner):
+            return self.store.defer_reasoning(task)
         if not self.store.reserve_reasoning(account_id, task["id"], self.daily_model_calls):
             raise ProviderError("reasoning-usage-limit")
         started = time.monotonic()

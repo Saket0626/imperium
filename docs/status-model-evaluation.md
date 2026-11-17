@@ -1,5 +1,9 @@
 # Model-selected status evaluation
 
+The next increment adds managed inference proof, request lifetime enforcement and
+SYSTEM v9 prefix layout. See [inference readiness](inference-readiness.md). The v7/v8
+records below remain historical evidence, including failed cases.
+
 This increment evaluates the actual configured Qwen3-4B weights against saved task
 state through both shared SMS and local voice. It extends the model-selected
 `task.status` implementation; all33 requirements and Batches A/B/C remain open.

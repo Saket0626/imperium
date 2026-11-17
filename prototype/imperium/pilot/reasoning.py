@@ -6,13 +6,14 @@ import time
 import threading
 import http.client
 import socket
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 import requests
 
 from .contracts import ProviderError
 
 
-INSTRUCTION_VERSION = "vance-core-2026-11-17-v8"
+INSTRUCTION_VERSION = "vance-core-2026-11-17-v9"
 SYSTEM = """You are Vance, one personal assistant across life, school and business.
 Respond conversationally and concisely for SMS. Use context across turns. Introduce yourself when appropriate.
 Never claim a message was delivered, an action completed, a source checked or a figure current without evidence.
@@ -83,7 +84,9 @@ Output: {"action":{"name":"calendar.create","arguments":{"summary":"Practice","s
 
 
 class ChatReasoner:
-    def __init__(self, endpoint, model, *, api_key=None, session=None, timeout=30, max_tokens=600):
+    def __init__(
+        self, endpoint, model, *, api_key=None, session=None, timeout=30, max_tokens=600, readiness=None
+    ):
         if type(endpoint) is not str or not endpoint.isascii() or any(ord(char) <= 32 for char in endpoint):
             raise ValueError("reasoning-endpoint-requires-https-or-loopback")
         try:
@@ -131,6 +134,15 @@ class ChatReasoner:
             # Do not route private loopback context through inherited proxies or load netrc credentials.
             self.session.trust_env = False
         self.timeout, self.max_tokens = timeout, max_tokens
+        if readiness is not None and not callable(readiness):
+            raise ValueError("invalid-reasoning-readiness")
+        self.readiness = readiness
+
+    def ready(self):
+        try:
+            return self.readiness is None or self.readiness() is True
+        except Exception:
+            return False
 
     def close(self):
         if self.owns_session:
@@ -148,7 +160,10 @@ class ChatReasoner:
         channel="sms",
         cancellation=None,
         conversation_mode="assistant",
+        metrics=None,
     ):
+        if not self.ready():
+            raise ProviderError("reasoning-not-ready", retryable=True)
         try:
             from .profiles import profile_instruction
 
@@ -163,6 +178,8 @@ class ChatReasoner:
                 raise ValueError()
             if conversation_mode not in {"assistant", "company"}:
                 raise ValueError()
+            if metrics is not None and type(metrics) is not dict:
+                raise ValueError()
             prompt = SYSTEM + "\nInstruction version: " + INSTRUCTION_VERSION
             if conversation_mode == "company":
                 from .presence import INSTRUCTION, VERSION
@@ -170,15 +187,17 @@ class ChatReasoner:
                 if capabilities:
                     raise ValueError()
                 prompt += "\nHost-selected conversation contract " + VERSION + ": " + INSTRUCTION
-            prompt += "\n" + profile_instruction(
-                {"communication": {"version": 1, "wording_profile": wording_profile}}, channel
-            )
             compact_capabilities = {
                 name: {"description": value["description"], "parameters": value["parameters"]}
                 for name, value in capabilities.items()
             }
             prompt += "\nAvailable capabilities: " + json.dumps(
                 compact_capabilities, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+            )
+            # Keep the common tool catalog ahead of variable delivery settings.
+            # Prefix caching must never substitute for explicit history/context.
+            prompt += "\n" + profile_instruction(
+                {"communication": {"version": 1, "wording_profile": wording_profile}}, channel
             )
             # Keep the static prefix reusable by local runtimes while retaining exact current time.
             prompt += "\nCurrent UTC: " + now + "; owner timezone: " + timezone
@@ -220,10 +239,21 @@ class ChatReasoner:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
+        budget = _Deadline(self.timeout, retryable=cancellation is None, metrics=metrics)
         try:
+            # Owned local requests share the same bounded SSE transport on both
+            # channels. Explicit injected sessions retain their test/provider contract.
+            local = urlsplit(self.endpoint).scheme == "http"
             response = (
-                _stream_local(self.endpoint, request, headers, self.timeout, cancellation)
-                if cancellation
+                _stream_local(
+                    self.endpoint,
+                    request,
+                    headers,
+                    self.timeout,
+                    cancellation or Cancellation(),
+                    budget=budget,
+                )
+                if cancellation or self.owns_session and local
                 else self.session.post(
                     self.endpoint,
                     json=request,
@@ -234,6 +264,7 @@ class ChatReasoner:
                 )
             )
             try:
+                budget.check()
                 if response.status_code in (429, 502, 503, 504):
                     raise ProviderError("reasoning-temporarily-unavailable", retryable=True)
                 if response.status_code != 200:
@@ -247,10 +278,8 @@ class ChatReasoner:
                 if declared is not None and (not declared.isdigit() or int(declared) > 65536):
                     raise ProviderError("reasoning-request-rejected")
                 body = bytearray()
-                deadline = time.monotonic() + self.timeout
                 for chunk in response.iter_content(chunk_size=4096):
-                    if time.monotonic() >= deadline:
-                        raise ProviderError("reasoning-transport-unavailable", retryable=True)
+                    budget.check()
                     if len(body) + len(chunk) > 65536:
                         raise ProviderError("reasoning-request-rejected")
                     body.extend(chunk)
@@ -296,11 +325,18 @@ class ChatReasoner:
                     if type(count) is not int or not 0 <= count <= 1_000_000_000:
                         raise ValueError()
                     observed[name] = count
+            budget.check()
+            if not self.ready():
+                raise ProviderError("reasoning-not-ready", retryable=True)
+            budget.mark("complete_ms")
             return value, observed
         except requests.RequestException:
+            budget.check()
             raise ProviderError("reasoning-transport-unavailable", retryable=True) from None
         except (AttributeError, KeyError, IndexError, TypeError, ValueError, UnicodeError, RecursionError):
             raise ProviderError("reasoning-invalid-response") from None
+        finally:
+            budget.finish()
 
 
 class Cancellation:
@@ -344,7 +380,43 @@ class _PlanResponse:
         pass
 
 
-def _stream_local(endpoint, request, headers, timeout, cancellation):
+class _Deadline:
+    """One request budget across stages; a backward wall-clock change cannot extend it."""
+
+    def __init__(self, timeout, *, retryable=False, metrics=None):
+        self.started = time.monotonic()
+        self.wall_started = time.time()
+        self.ends = self.started + timeout
+        self.wall_ends = self.wall_started + timeout
+        self.retryable, self.metrics = retryable, metrics
+        if metrics is not None:
+            metrics.update(
+                started_at_utc=datetime.fromtimestamp(self.wall_started, timezone.utc).isoformat(),
+                timeout_seconds=timeout,
+            )
+
+    def remaining(self):
+        remaining = min(self.ends - time.monotonic(), self.wall_ends - time.time())
+        if remaining <= 0:
+            raise ProviderError("reasoning-deadline-exceeded", retryable=self.retryable)
+        return remaining
+
+    def check(self):
+        self.remaining()
+
+    def mark(self, field):
+        if self.metrics is not None:
+            self.metrics[field] = (time.monotonic() - self.started) * 1000
+
+    def finish(self):
+        if self.metrics is not None:
+            self.metrics.update(
+                ended_at_utc=datetime.now(timezone.utc).isoformat(),
+                elapsed_ms=(time.monotonic() - self.started) * 1000,
+            )
+
+
+def _stream_local(endpoint, request, headers, timeout, cancellation, *, budget=None):
     """Cancellable SSE on an explicitly local endpoint, without proxy or redirect.
 
     Shutting down the owned socket unblocks a read even during model prefill.
@@ -354,12 +426,16 @@ def _stream_local(endpoint, request, headers, timeout, cancellation):
     parts = urlsplit(endpoint)
     if parts.scheme != "http" or parts.hostname not in {"127.0.0.1", "::1", "localhost"}:
         raise ProviderError("voice-reasoning-requires-loopback")
+    budget = budget or _Deadline(timeout)
     cancellation.check()
-    connection = http.client.HTTPConnection(parts.hostname, parts.port, timeout=5)
+    connection = http.client.HTTPConnection(parts.hostname, parts.port, timeout=min(5, budget.remaining()))
     transport = None
+    response = None
     try:
         connection.connect()
         transport = connection.sock
+        budget.check()
+        budget.mark("connect_ms")
 
         def shutdown():
             try:
@@ -369,23 +445,46 @@ def _stream_local(endpoint, request, headers, timeout, cancellation):
 
         cancellation.bind(shutdown)
         cancellation.check()
-        transport.settimeout(timeout)
+        transport.settimeout(budget.remaining())
         request = dict(request, stream=True, stream_options={"include_usage": True})
         connection.request("POST", parts.path or "/", json.dumps(request).encode(), headers)
+        transport.settimeout(budget.remaining())
         response = connection.getresponse()
+        budget.check()
+        budget.mark("headers_ms")
         if response.status != 200:
             raise ProviderError("reasoning-request-rejected")
         if response.getheader("Content-Type", "").split(";")[0].strip() != "text/event-stream":
             raise ProviderError("reasoning-invalid-response")
-        content, usage, total, finish = [], {}, 0, None
-        deadline = time.monotonic() + timeout
-        while True:
+        content: list[str] = []
+        usage, total, finish = {}, 0, None
+
+        def lines():
+            pending, received = bytearray(), 0
+            while True:
+                cancellation.check()
+                transport.settimeout(budget.remaining())
+                chunk = response.read1(4096)
+                budget.check()
+                if not chunk:
+                    raise ProviderError("reasoning-invalid-response")
+                received += len(chunk)
+                if received > 262144:
+                    raise ProviderError("reasoning-invalid-response")
+                pending.extend(chunk)
+                while b"\n" in pending:
+                    index = pending.index(b"\n")
+                    if index > 8191:
+                        raise ProviderError("reasoning-invalid-response")
+                    line = bytes(pending[: index + 1])
+                    del pending[: index + 1]
+                    yield line
+                if len(pending) > 8192:
+                    raise ProviderError("reasoning-invalid-response")
+
+        for line in lines():
             cancellation.check()
-            line = response.readline(8193)
-            if time.monotonic() > deadline:
-                raise ProviderError("reasoning-deadline-exceeded")
-            if not line or len(line) > 8192:
-                raise ProviderError("reasoning-invalid-response")
+            budget.check()
             total += len(line)
             if total > 262144:
                 raise ProviderError("reasoning-invalid-response")
@@ -406,6 +505,8 @@ def _stream_local(endpoint, request, headers, timeout, cancellation):
                 fragment = delta.get("content") or ""
                 if type(fragment) is not str:
                     raise ValueError()
+                if fragment and not any(content):
+                    budget.mark("first_fragment_ms")
                 content.append(fragment)
                 if sum(map(len, content)) > 16384:
                     raise ValueError()
@@ -414,6 +515,7 @@ def _stream_local(endpoint, request, headers, timeout, cancellation):
             if data.get("usage"):
                 usage = data["usage"]
         cancellation.check()
+        budget.check()
         if finish != "stop":
             raise ValueError()
         return _PlanResponse(
@@ -426,9 +528,12 @@ def _stream_local(endpoint, request, headers, timeout, cancellation):
         )
     except (OSError, http.client.HTTPException):
         cancellation.check()
+        budget.check()
         raise ProviderError("reasoning-transport-unavailable", retryable=True) from None
     finally:
         cancellation.bind(None)
+        if response is not None:
+            response.close()
         connection.close()
 
 
