@@ -45,7 +45,11 @@ Next: owner mic/listening/acoustic scenarios, actual correction/approval/receipt
 on the handset when the provider dependency clears, plus independent Hume
 fixtures, companion/offline analogs and continued model delivery work.
 
-Implementation/pushed checkpoint will be recorded after remote verification.
+Implementation committed/pushed to `main` at
+`917671a6e85b632f75774d9ea7fcfd5a41682efc`; `git ls-remote` matched. Source,
+documentation and public synthetic fixtures only were staged. Model reports,
+private configuration, credentials, original SMS journal and vault remain outside
+Git. Frozen test run completed in90.337 s; model supervisor handles all returned0.
 
 ## Active increment — local browser voice path exercised
 
