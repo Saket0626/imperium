@@ -30,6 +30,7 @@ from .company_controls import view as company_view
 from .voice_analysis import CaptureAnalysis, FIXTURES
 from .voice_capture import CAPTURE_ID, PROTOCOL, CaptureError, CaptureStream
 from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSION
+from .voice_activity import SpeechActivity, SileroActivity, VERSION as ACTIVITY_VERSION
 
 
 SCHEMA = """
@@ -302,6 +303,7 @@ class BrowserVoiceLab:
         model=None,
         clock=time.monotonic,
         analysis_fixture=None,
+        activity_factory=None,
     ):
         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
         self.model, self.clock = model, clock
@@ -319,6 +321,9 @@ class BrowserVoiceLab:
         self.analysis_fixture = analysis_fixture
         self.analysis = None
         self.capture_stats = None
+        self.activity_factory = activity_factory
+        self.activity = None
+        self.activity_stats = None
 
     def request(self, connection, request):
         host = request.headers.get("Host")
@@ -367,16 +372,41 @@ class BrowserVoiceLab:
         watch_generation = None
         confirmed_capture = None
         echo_reply: tuple[int, str] | None = None
+        activity = self.activity
+        activity_failure_sent = None
 
         def send(value):
             with send_lock:
                 connection.send(json.dumps(value, ensure_ascii=False))
+
+        def poll_activity():
+            nonlocal activity_failure_sent
+            if activity is None or media is None or not listening or activity.binding != media.binding:
+                return
+            for observation in activity.drain():
+                send(
+                    {
+                        "type": "speech-activity",
+                        "capture": media.capture,
+                        "phase": observation.phase,
+                        "source_start_sample": observation.start_sample,
+                        "source_end_sample": observation.end_sample,
+                        "mode": "shadow",
+                    }
+                )
+            self.activity_stats = activity.snapshot()
+            if activity.status not in {"shadow", "closed"} and activity_failure_sent != media.capture:
+                activity_failure_sent = media.capture
+                send({"type": "speech-activity-unavailable", "capture": media.capture})
 
         def feed_frames(frames):
             nonlocal watch, confirmed_capture, auto, fragments
             if session is None:
                 return
             for frame in frames:
+                if activity is not None and media is not None and activity.binding == media.binding:
+                    activity.offer(frame)
+                    poll_activity()
                 if watch is not None:
                     if watch_generation != session.generation:
                         capture = media.capture
@@ -384,6 +414,7 @@ class BrowserVoiceLab:
                         send({"type": "watch-ended", "capture": capture})
                         return
                     final, text = recognizer.feed(frame.pcm)
+                    poll_activity()
                     try:
                         reference = (
                             echo_reply[1][:2000] if echo_reply and echo_reply[0] == watch_generation else ""
@@ -427,6 +458,7 @@ class BrowserVoiceLab:
                         }
                     )
                 final, text = recognizer.feed(frame.pcm)
+                poll_activity()
                 if final and text:
                     fragments.append(text)
                     if len(fragments) > 64 or sum(map(len, fragments)) > 2000:
@@ -444,6 +476,9 @@ class BrowserVoiceLab:
             listening = False
             reviewed_capture = None
             fragments = []
+            if activity is not None:
+                activity.close()
+                self.activity_stats = activity.snapshot()
             watch = None
             confirmed_capture = None
             analysis.invalidate()
@@ -582,6 +617,10 @@ class BrowserVoiceLab:
                     "asr": recognizer is not None,
                     "capture_protocol": PROTOCOL,
                     "interruption_protocol": INTERRUPTION_VERSION,
+                    "activity": {
+                        "protocol": ACTIVITY_VERSION,
+                        "mode": "shadow" if self.activity_factory else "off",
+                    },
                     "analysis": analysis.snapshot(),
                     "company": company_view(self.pilot.store, self.account_id),
                     "external_execution": False,
@@ -611,8 +650,9 @@ class BrowserVoiceLab:
                         }
                     )
                 try:
-                    message = connection.recv(timeout=1)
+                    message = connection.recv(timeout=0.1 if self.activity_factory else 1)
                 except TimeoutError:
+                    poll_activity()
                     continue
                 if isinstance(message, bytes):
                     if not recognizer:
@@ -726,6 +766,22 @@ class BrowserVoiceLab:
                     if self.analysis_fixture:
                         send({"type": "capture", "capture": binding.turn, "analysis": analysis.snapshot()})
                     listening, auto = True, value["auto"]
+                    if self.activity_factory:
+                        if activity is None or activity.done.is_set():
+                            activity = SpeechActivity(
+                                media.binding,
+                                self.activity_factory,
+                                current=lambda binding: (
+                                    media is not None
+                                    and listening
+                                    and not session.closed
+                                    and media.binding == binding
+                                ),
+                                clock=self.clock,
+                            )
+                            self.activity = activity
+                        else:
+                            send({"type": "speech-activity-unavailable", "capture": capture})
                 elif kind == "mic-cancel" and set(value) == {"type", "capture"}:
                     if media and value["capture"] == media.capture:
                         abandon()
@@ -783,6 +839,9 @@ class BrowserVoiceLab:
                 self.capture_stats = media.snapshot()
             if analysis:
                 analysis.close()
+            if activity is not None:
+                activity.close(timeout=0.1)
+                self.activity_stats = activity.snapshot()
             if acquired:
                 self.slot.release()
             if self.connection is connection:
@@ -801,6 +860,11 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=8796)
     parser.add_argument("--minutes", type=int, default=15)
     parser.add_argument("--asr-model", type=Path)
+    parser.add_argument(
+        "--activity-model",
+        type=Path,
+        help="Pinned local speech-timing graph; shadow only, no playback control",
+    )
     parser.add_argument(
         "--analysis-fixture",
         choices=FIXTURES,
@@ -846,6 +910,7 @@ def main(argv=None):
 
         SetLogLevel(-1)
         model = Model(str(args.asr_model.resolve()))
+    activity_model = SileroActivity(args.activity_model) if args.activity_model else None
     lab = BrowserVoiceLab(
         pilot,
         args.account,
@@ -853,6 +918,7 @@ def main(argv=None):
         lifetime=args.minutes * 60,
         model=model,
         analysis_fixture=args.analysis_fixture,
+        activity_factory=activity_model.stream if activity_model else None,
     )
     account = store.account(args.account)
     if not account["enabled"] or not account["provisioned"]:

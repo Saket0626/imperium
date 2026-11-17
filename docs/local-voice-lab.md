@@ -1,5 +1,8 @@
 # Local browser voice lab — partial Batch B evidence
 
+Optional [local speech timing](local-speech-activity.md) runs beside recognition
+with `--activity-model`; it is off by default and has no playback/tool authority.
+
 The [recognition-confirmed interruption comparison](recognition-interruption.md)
 continues this harness. Automatic interruption/end-of-turn remain experimental,
 off by default and unaccepted; detection lag and shared-speaker/echo gaps persist.

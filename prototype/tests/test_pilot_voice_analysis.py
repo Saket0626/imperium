@@ -57,7 +57,7 @@ class VoiceAnalysisTests(unittest.TestCase):
             db.execute("UPDATE accounts SET preferences=? WHERE id='owner'", (json.dumps(prefs),))
 
     @contextmanager
-    def lab(self, mode="confusion"):
+    def lab(self, mode="confusion", activity_factory=None):
         from websockets.sync.client import connect
         from websockets.sync.server import serve
 
@@ -65,7 +65,13 @@ class VoiceAnalysisTests(unittest.TestCase):
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         lab = BrowserVoiceLab(
-            self.pilot, "owner", port=port, lifetime=30, model=object(), analysis_fixture=mode
+            self.pilot,
+            "owner",
+            port=port,
+            lifetime=30,
+            model=object(),
+            analysis_fixture=mode,
+            activity_factory=activity_factory,
         )
         with (
             patch("imperium.pilot.local_voice.OfflineRecognizer", Recognizer),

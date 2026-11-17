@@ -1,5 +1,71 @@
 # VANCE project state
 
+## Active increment — local speech timing beside recognition
+
+Implementation commit pending remote checkpoint below. Full goal active; all
+A/B/C remain open. The previous turn was progress: recognition-confirmed capture
+and explicit counterexample failures were pushed at e9a7e47/checkpoint643cc5f.
+
+New optional `voice_activity.py` verifies a pinned local Silero ONNX graph before
+loading on CPU, with independent recurrent state per capture. Model/notice bytes
+and original Git blob hashes were checked. Runtime has no downloader/remote
+fallback. Explicit setup and `--activity-model` enable shadow timing; default off.
+Optional packages are isolated in `.vance/activity-env`; owner `.venv` still has
+neither NumPy nor ONNX Runtime and no owner config/preference was changed.
+
+The bounded worker holds3 frames/8 observations, checks binding/sample/time
+continuity and source freshness before inference, after inference and at delivery.
+Old/blocked workers prevent replacement rather than accumulating threads. Failure,
+backlog or expiry disables timing only; ASR/text/priority mute remain available.
+Raw audio/scores/state never enter durable memory/default logs. The browser
+accepts only current-capture shadow timing, bounds export to100 records without
+audio/scores and clears these on private-context erase/exit. Shadow metadata has
+no playback/generation/action authority. Recognition still decides interruption.
+
+On the same seven synthetic waveform hashes, four fixed settings (.5/.8 probability
+threshold crossed with96/160-ms sustain) all flag backchannel/assistant echo as
+interruption intent:2/7 failed outcomes each. The96-ms policy detects intended
+speech at256/224/192/256 ms (median240/p95256,n4), ignores seeded noise, and retains
+both unwanted speech detections. These are source windows, not acoustic stopping
+time or proof of the roughly300-ms interruption target. The recognition gate
+still takes700–900 ms; previous identical-waveform speaker/repeated-reply failures
+remain. Automatic voice modes remain off and **unaccepted**.
+
+Final real graph benchmark: constructor/import217.91 ms and first inference0.838 ms
+(n1 each), warm window median0.168/p950.208 ms,n700. Independent state, short-window
+rejection/no padding and zeroed close state are verified. Actual loopback adds real
+Vosk + shadow activity to10 PCM/four phone cases; all retain exact heard prefixes,
+reject late full acks and create0 tasks/language-model usage. The reply is an
+injected fixture. All workers cleaned up with0 stale inputs in this run. Source
+boundaries and client receipt since first replay packet are separate measurements.
+Final benchmark uses2,214 local detector inferences; actual wheel smoke uses4 more.
+Earlier initial/verified runs remain preserved; no language-model/connected-service
+calls, human ratings, actual mic, carrier, live Hume or listening acceptance.
+Prior native CUA final recheck stays unverified after its URL-confidence safety stop.
+
+Frozen480 collected:478 passed/two existing scheduler skips,116.388 s. Twenty new
+Python tests and41 source-VM groups (13 capture,15 voice,eight recognition,five new
+activity) pass. Nine-module mypy/lint/format/compile/pip/build pass; full mypy
+retains57 normalized old diagnostics in six files,32 modules checked. All37
+packaged Python/HTML/JS files byte-match. Isolated wheel ZIP import runs the real
+graph/worker and checks cleanup/current assets. Wheel SHA256:
+`20a7c960869f06296f328977776ef0069b5f40a8b0ce349682afe24541cb559f`.
+Initial binary-only research install failed on source-distributed srt; normal
+isolated install succeeded, with both logs preserved and owner environment intact.
+
+Commands/sources/limits/next: `docs/local-speech-activity.md`. Private artifacts:
+`.vance/activity-loopback-final.json`, earlier initial/verified reports,
+`activity-regression-frozen.txt`, `activity-mypy-frozen.txt`, `activity-js-frozen.json`,
+`activity-wheel-frozen`, `activity-wheel-smoke-frozen.json` and pinned asset manifest.
+The evidence index will bind final source/artifact hashes to the remote commit.
+
+No owner settings/deletions, paid access or spending. Task Disabled, SMS0/public
+origin empty, owned helpers/listeners stopped; original uncertain SMS SHA and
+recorded403 preserved. Next independent gate: whole-turn timing/patience using
+these separate activity observations and existing recognition/action guards.
+Real overlap/speaker/echo/listening, carrier/action/follow-up, Hume account/retention/
+consent/$0 and native-channel acceptance remain separate missing evidence.
+
 ## Active increment — recognition-confirmed interruption
 
 Implementation `e9a7e477b339415fe77b9a81a885d498c5eff010` is pushed to main and

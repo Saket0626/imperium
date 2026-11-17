@@ -1,5 +1,9 @@
 # Recognition-confirmed local interruption
 
+The subsequent [local speech timing comparison](local-speech-activity.md) measures
+a faster optional provider in shadow mode. It preserves this recognition gate and
+reports backchannel/echo failures explicitly; it does not grant playback authority.
+
 This continues Batch B without accepting voice, phone or human comfort. The
 [previous RMS failures](voice-capture-faults.md) remain preserved. All A/B/C and
 the full goal stay open. No owner mic, live provider, new model inference, account

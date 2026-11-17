@@ -76,7 +76,7 @@ def stats(values):
     }
 
 
-def run(model_path, manifest_path, *, phone_only=False):
+def run(model_path, manifest_path, *, phone_only=False, activity_factory=None):
     from vosk import Model, SetLogLevel
     from websockets.sync.client import connect
     from websockets.sync.server import serve
@@ -117,7 +117,9 @@ def run(model_path, manifest_path, *, phone_only=False):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
-            lab = BrowserVoiceLab(pilot, "fixture", port=port, lifetime=45, model=model)
+            lab = BrowserVoiceLab(
+                pilot, "fixture", port=port, lifetime=45, model=model, activity_factory=activity_factory
+            )
             with (
                 patch("imperium.pilot.local_voice.OfflineRecognizer", MeasuredRecognizer),
                 patch("imperium.pilot.local_voice.respond", return_value=(REPLY, None)),
@@ -134,6 +136,7 @@ def run(model_path, manifest_path, *, phone_only=False):
                 thread = threading.Thread(target=server.serve_forever)
                 thread.start()
                 events, confirmed = [], None
+                capture_started = None
                 try:
                     with connect(
                         f"ws://127.0.0.1:{port}/session", origin=lab.origin, proxy=None, close_timeout=0.2
@@ -145,6 +148,10 @@ def run(model_path, manifest_path, *, phone_only=False):
                         def until(kind):
                             for _ in range(200):
                                 event = json.loads(ws.recv(timeout=5))
+                                if event["type"] == "speech-activity" and capture_started is not None:
+                                    event["client_received_since_first_packet_ms"] = (
+                                        time.monotonic() - capture_started
+                                    ) * 1000
                                 events.append(event)
                                 if event["type"] == "capture-error":
                                     raise ValueError("synthetic-capture-failed:" + event["code"])
@@ -173,6 +180,7 @@ def run(model_path, manifest_path, *, phone_only=False):
                             }
                         )
                         began = time.monotonic()
+                        capture_started = began
                         stopped = False
                         for sequence, start in enumerate(range(0, len(data), chunk)):
                             body = data[start : start + chunk]
@@ -229,6 +237,8 @@ def run(model_path, manifest_path, *, phone_only=False):
                         with store.db() as db:
                             assert db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0] == 0
                             assert db.execute("SELECT COUNT(*) FROM usage").fetchone()[0] == 0
+                        if lab.activity is not None:
+                            lab.activity.close(timeout=0.5)
                         reports.append(
                             {
                                 **row,
@@ -246,6 +256,8 @@ def run(model_path, manifest_path, *, phone_only=False):
                                 "late_ack_ignored": True,
                                 "tasks": 0,
                                 "model_usage_rows": 0,
+                                "local_activity": lab.activity.snapshot() if lab.activity else None,
+                                "activity_events": [e for e in events if e["type"] == "speech-activity"],
                             }
                         )
                 finally:
@@ -259,7 +271,9 @@ def run(model_path, manifest_path, *, phone_only=False):
         "cases": reports,
         "automatic_interruption_accepted": False,
         "spend": "$0",
-        "new_model_inference": 0,
+        "new_model_inference": sum(r["local_activity"]["windows"] for r in reports if r["local_activity"]),
+        "new_language_model_inference": 0,
+        "activity_mode": "shadow" if activity_factory else "off",
         "live_provider_calls": 0,
         "human_listening": False,
         "carrier_connection": False,
