@@ -1,5 +1,9 @@
 # Model-backed dialogue and work continuity
 
+The status question-table description below is historical. The next increment
+replaces it with a model-selected internal read tool; see
+[model-selected status](model-selected-status.md) for current behavior and evidence.
+
 The November17 owner direction is explicit: VANCE is an application layer around
 a general foundation model. The model generates conversation, clarification and
 structured proposals. Application code supplies versioned instructions, relevant

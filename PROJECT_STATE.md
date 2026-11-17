@@ -1,5 +1,50 @@
 # VANCE project state
 
+## Active increment — model-selected status and trusted runtime trial
+
+The previous owner-architecture clarification turn made no source changes. This
+continuation revalidated clean main/origin, applicable instructions, full goal and
+disabled owner worker, then implemented the next independent model-layer step.
+All33 requirements and Batches A/B/C remain open; the full goal stays active.
+
+Natural status questions now reach the foundation model and can select the closed
+internal task.status capability. Removed the natural-language phrase table. The
+host resolves owned/current-epoch/context-safe saved tasks and correction lineage,
+asks on ambiguity, validates selector arguments and renders receipt/state facts.
+Model prose cannot assert the outcome. No action/approval/provider request is
+created; executor rejects a persisted internal read. Literal STATUS <id> remains
+available without inference. Company mode remains work-isolated. Versioned SYSTEM
+v7 explains saved status versus a fresh provider read.
+
+Ten new tests; final555 collected:553 passed/two existing scheduler skips,161.986s.
+Focused status27/27, reasoning21/21. Ruff lint/format, compile, pip check and targeted
+mypy on three modules pass; full mypy same57 existing diagnostics/six files/36
+modules, compared after normalizing line numbers. Engine's old typing diagnostic
+remains. New wheel41 source byte matches and actual isolated ZIP shared-voice/tool
+smoke pass; SHAe2a76ecc4a83fde6d822bc0d038675e12e64977d80a6c6993ffaa044743fe7e5.
+Both failed focused fixture runs are preserved, not described as live-model tests.
+
+The official Ollama v0.40.16 portable archive matched its published SHA;32 CPU
+files extracted,all28 executables/DLL signatures Valid/Ollama Inc. The signed
+bundled llama-server runs version/help and the existing run_model wrapper with the
+same Qwen GGUF/auth/offline/no-agent/no-webui/no-MCP/no-autoload flags. Isolated
+readiness12.328s, unauthenticated models401. This avoids changing Windows policy or
+altering/retrying the blocked original DLL. No Ollama server, installer, startup
+service, owner configuration, connected provider, microphone or paid service is
+activated. Actual frozen dialogue benchmark uses synthetic accounts and saves raw
+plans/state separately from injected status tests:25/28 automated checks,24 model
+requests. First observed greeting ProviderError at60.534s (category not captured);
+two identity failures are the preserved VANCE-versus-Vance case-sensitive fixture.
+Exact proposals/corrections/recipients, ambiguity and thread checks pass both runs.
+Successful model reply-text n23 median8.581s/p9525.026s; not audio or cold/warm proof.
+Wrapper exited0/readiness false; no owned service listeners after cleanup. No live
+provider/owner writes; full details in docs/model-selected-status.md/private reports.
+
+Next: real model-selected status threads with independently seeded work/receipts,
+then measured interpretation/first-turn failures and runtime promotion gates. The
+owner task stays Disabled/SMS0; original uncertain SMS and distinct403 remain.
+Handset/native/call/Hume/human/scale acceptance is still open. No money spent.
+
 ## Active increment — model-backed dialogue, context handoff and abrupt recovery
 
 Implementation `5753de71b72d0359bd93b73ee410d5d9533630ac` pushed to main and

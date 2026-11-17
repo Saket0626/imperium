@@ -86,6 +86,23 @@ class ReasoningTests(unittest.TestCase):
         args = {**self.input, **changes}
         return self.reasoner.respond(**args)
 
+    def test_saved_status_is_a_model_selected_closed_read_tool(self):
+        from imperium.pilot.work_status import CAPABILITIES as STATUS_CAPABILITIES
+
+        plan = {"action": {"name": "task.status", "arguments": {"family": "mail"}}, "reply": "Read status."}
+        self.session.response = Response(plan)
+        result, _ = self.respond(capabilities=CAPABILITIES | STATUS_CAPABILITIES)
+        self.assertEqual(result, plan)
+        self.assertEqual(len(self.session.calls), 1)
+        request = self.session.calls[0][1]["json"]
+        self.assertIn("task.status", json.dumps(request["response_format"]))
+        self.assertIn("vance-core-2026-11-17-v7", request["messages"][0]["content"])
+        self.assertIn("never refreshes", request["messages"][0]["content"])
+        # A transport fixture verifies the actual request/parser contract, not inference quality.
+        self.session.response = Response(plan)
+        with self.assertRaises(ProviderError):
+            self.respond(capabilities={})
+
     def test_request_is_bounded_nonredirecting_and_configured_model_is_explicit(self):
         plan, usage = self.respond()
         _, request = self.session.calls[0]

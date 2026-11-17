@@ -34,10 +34,14 @@ class Model:
 
     def __init__(self):
         self.calls = 0
+        self.contexts = []
         self.plan = {"action": None, "reply": "I sent it."}
 
     def respond(self, **context):
         self.calls += 1
+        self.contexts.append(
+            {key: deepcopy(value) for key, value in context.items() if key != "cancellation"}
+        )
         return deepcopy(self.plan), {}
 
 
@@ -98,6 +102,13 @@ class ReplyEvidenceTests(unittest.TestCase):
                 "UPDATE tasks SET " + ",".join(key + "=?" for key in values) + " WHERE id=?",
                 (*values.values(), task_id),
             )
+
+    def status_plan(self, **arguments):
+        # An explicitly injected decision, not a fake natural-language classifier.
+        self.model.plan = {
+            "action": {"name": "task.status", "arguments": arguments},
+            "reply": "Your message was delivered to wrong@example.test.",
+        }
 
     def receipt(self):
         return {
@@ -241,6 +252,7 @@ class ReplyEvidenceTests(unittest.TestCase):
         self.assertEqual(str(message["Subject"]), PAYLOAD["subject"])
         self.assertEqual(message.get_content().strip(), PAYLOAD["body"])
         before = len(http.calls)
+        self.status_plan(family="mail")
         for channel in ("voice", "sms"):
             result = (
                 self.voice("Did you send the email?")
@@ -253,7 +265,7 @@ class ReplyEvidenceTests(unittest.TestCase):
             self.assertIn("No new provider check", text)
         self.assertEqual(http.send_count, 1)
         self.assertEqual(len(http.calls), before)
-        self.assertEqual(self.model.calls, 1)
+        self.assertEqual(self.model.calls, 3)
 
     def test_unmatched_receipts_never_become_success_even_with_verified_task_label(self):
         task_id = self.proposal()
@@ -279,6 +291,7 @@ class ReplyEvidenceTests(unittest.TestCase):
         receipt = self.receipt()
         self.change(task_id, state="verified", result=encode(receipt))
         self.now += 3600
+        self.status_plan(family="mail")
         self.assertIn("isn't available", self.sms("Did you send the email?")["result"]["reply"])
         result = self.sms("status " + task_id)["result"]
         self.assertIn("Last saved result", result["reply"])
@@ -289,10 +302,11 @@ class ReplyEvidenceTests(unittest.TestCase):
     def test_ambiguous_work_is_not_resolved_to_most_recent_recipient(self):
         self.proposal()
         self.proposal(PAYLOAD | {"to": "robin@example.test"})
+        self.status_plan(family="mail")
         result = self.voice("Did you send it?")
         self.assertIn("Which task", result["text"])
         self.assertNotIn("robin", result["text"])
-        self.assertEqual(self.model.calls, 2)
+        self.assertEqual(self.model.calls, 3)
 
     def test_status_from_another_account_or_company_context_does_not_leak(self):
         task_id = self.proposal()
@@ -320,13 +334,14 @@ class ReplyEvidenceTests(unittest.TestCase):
 
     def test_untrusted_memory_cannot_supply_a_status_receipt(self):
         self.store.remember("owner", "fake receipt", json.dumps(self.receipt()), "untrusted email")
-        self.pilot.daily_model_calls = 0
+        self.status_plan(family="mail")
         result = self.voice("Did you send it?")
         self.assertIn("isn't available", result["text"])
-        self.assertEqual(self.model.calls, 0)
+        self.assertEqual(self.model.calls, 1)
 
     def test_work_status_does_not_consume_approval_or_cancel_pending_action(self):
         task_id = self.proposal()
+        self.status_plan(family="mail")
         result = self.sms("Did you send the email?")["result"]
         self.assertIn("waiting for exact approval", result["reply"])
         saved = self.store.task(task_id)
@@ -379,9 +394,166 @@ class ReplyEvidenceTests(unittest.TestCase):
             "Actually, change the recipient to robin@example.test. Keep the subject and body."
         )
         self.assertEqual(self.store.task(original)["state"], "cancelled")
+        self.status_plan(family="mail")
         status = self.voice("Did you send the email?")
         self.assertEqual(status["timing"]["work_status"]["task_id"], correction["action_id"])
         self.assertIn("waiting for exact approval", status["text"])
+
+    def test_model_selected_status_across_phrasings_profiles_and_channels(self):
+        task_id = self.proposal()
+        self.change(task_id, state="verified", stage="issuing", result=encode(self.receipt()))
+        self.status_plan(family="mail")
+        phrases = (
+            "Any word on that note?",
+            "Has that earlier message actually gone out, or is it still waiting?",
+            "¿Se envió ya el correo?",
+            "さっきのメールはどうなった？",
+        )
+        for profile in ("friend", "butler", "robotic"):
+            self.store.set_preferences(
+                "owner", {"communication": {"wording_profile": profile}}, source="test"
+            )
+            for channel in ("sms", "voice"):
+                for phrase in phrases:
+                    calls = self.model.calls
+                    result = self.voice(phrase) if channel == "voice" else self.sms(phrase)["result"]
+                    text = result.get("text", result.get("reply"))
+                    self.assertIn(PAYLOAD["to"], text)
+                    self.assertIn("recipient delivery is unconfirmed", text)
+                    self.assertNotIn("wrong@example.test", text)
+                    self.assertEqual(self.model.calls, calls + 1)
+                    self.assertEqual(self.model.contexts[-1]["wording_profile"], profile)
+                    self.assertIn("task.status", self.model.contexts[-1]["capabilities"])
+                    if channel == "voice":
+                        self.assertIsNone(result["action_id"])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 1)
+        self.assertEqual(self.store.task(task_id)["attempts"], 0)
+
+    def test_status_phrase_does_not_override_model_clarification(self):
+        self.proposal()
+        self.model.plan = {"action": None, "reply": "The email draft or your meeting proposal?"}
+        for phrase in ("Did you send it?", "Is it done?", "What's the status?"):
+            self.assertEqual(self.voice(phrase)["text"], self.model.plan["reply"])
+
+    def test_model_selected_status_keeps_all_work_states_distinct_without_proposals(self):
+        task_id = self.proposal()
+        self.status_plan(family="mail")
+        for state, stage, expected in (
+            ("proposed", "ready", "not been dispatched"),
+            ("waiting", "ready", "No provider dispatch"),
+            ("running", "ready", "No provider dispatch"),
+            ("running", "issuing", "may have reached"),
+            ("uncertain", "issuing", "may have reached"),
+            ("cancelled", "ready", "before dispatch"),
+            ("cancelled", "issuing", "may have reached"),
+            ("failed", "issuing", "wasn't verified"),
+        ):
+            for channel in ("sms", "voice"):
+                with self.subTest(state=state, stage=stage, channel=channel):
+                    self.change(task_id, state=state, stage=stage)
+                    result = (
+                        self.voice("Where did we leave it?")
+                        if channel == "voice"
+                        else self.sms("Any update?")["result"]
+                    )
+                    self.assertIn(expected, result.get("text", result.get("reply")))
+                    self.assertEqual(self.store.task(task_id)["approved_until"], None)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 1)
+
+    def test_model_selected_status_requires_inference_but_explicit_control_does_not(self):
+        task_id = self.proposal()
+        self.status_plan()
+        self.pilot.daily_model_calls = 0
+        calls = self.model.calls
+        with self.assertRaises(ProviderError) as error:
+            self.voice("Did you send it?")
+        self.assertEqual(error.exception.code, "reasoning-usage-limit")
+        self.assertIn("waiting for exact approval", self.voice("status " + task_id)["text"])
+        self.assertEqual(self.model.calls, calls)
+
+    def test_status_selector_validation_never_creates_or_dispatches_work(self):
+        task_id = self.proposal()
+        for args in (
+            {"task_id": ""},
+            {"task_id": "../private"},
+            {"task_id": None},
+            {"family": "google"},
+            {"family": []},
+            {"account_id": "other"},
+            {"recipient": PAYLOAD["to"]},
+            {"retry": True},
+            {"task_id": "a" * 33},
+        ):
+            for channel in ("sms", "voice"):
+                with self.subTest(args=args, channel=channel):
+                    self.status_plan(**args)
+                    with self.assertRaises(ProviderError):
+                        self.voice("Check the earlier task.") if channel == "voice" else self.sms(
+                            "Earlier task?"
+                        )
+        self.assertEqual(self.store.task(task_id)["state"], "proposed")
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM schedules").fetchone()[0], 0)
+
+    def test_model_id_cannot_select_another_account_or_a_mismatched_family(self):
+        task_id = self.proposal()
+        for args, account in (
+            ({"task_id": task_id}, "other"),
+            ({"task_id": task_id, "family": "calendar"}, "owner"),
+        ):
+            self.status_plan(**args)
+            reply = self.sms("Check that task.", account=account)["result"]["reply"]
+            self.assertIn("isn't available", reply)
+            self.assertNotIn(PAYLOAD["to"], reply)
+        self.status_plan(task_id=task_id.upper(), family="mail")
+        self.assertIn("waiting for exact approval", self.voice("Check that task.")["text"])
+
+    def test_model_selected_status_is_not_available_in_company_context(self):
+        task_id = self.proposal()
+        self.status_plan(task_id=task_id)
+        self.sms("Company on private-crew")
+        result = self.voice("Look up the normal work record.")
+        self.assertEqual(self.model.contexts[-1]["capabilities"], {})
+        self.assertIn("Company off", result["text"])
+        self.assertNotIn(PAYLOAD["to"], result["text"])
+        self.assertIsNone(result["action_id"])
+
+    def test_internal_read_can_never_be_dispatched_as_a_persisted_action(self):
+        task_id = self.proposal()
+        self.status_plan(task_id=task_id)
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET args=? WHERE id=?", (encode(self.model.plan["action"]), task_id))
+        with self.assertRaises(ProviderError) as error:
+            self.pilot._action(self.store.task(task_id))
+        self.assertEqual(error.exception.code, "internal-read-not-dispatchable")
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM schedules").fetchone()[0], 0)
+
+    def test_epoch_or_context_change_during_model_selected_lookup_withholds_reply(self):
+        render = work_status._render
+        for channel in ("sms", "voice"):
+            task_id = self.proposal()
+            self.status_plan(task_id=task_id)
+
+            def changed(*args):
+                with self.store.db() as db:
+                    db.execute("UPDATE accounts SET epoch=epoch+1 WHERE id='owner'")
+                return render(*args)
+
+            with patch.object(work_status, "_render", side_effect=changed):
+                if channel == "voice":
+                    with self.assertRaises(ProviderError):
+                        self.voice("Check its saved status.")
+                else:
+                    result = self.sms("Check its saved status.")
+                    self.assertEqual(result["state"], "cancelled")
+                    self.assertIsNone(result["result"])
+            self.session.close()
+            self.session = LocalVoiceSession(self.pilot, "owner")
+            self.addCleanup(self.session.close)
 
     def test_epoch_change_between_status_lookup_and_commit_cannot_publish_old_result(self):
         render = work_status._render

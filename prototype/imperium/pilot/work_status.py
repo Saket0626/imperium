@@ -7,25 +7,37 @@ import re
 from .profiles import effective_profile, render_event
 from .receipts import render_receipt
 from .store import utc
+from .contracts import ProviderError
 
 
-VERSION = "vance-work-status-v1"
+VERSION = "vance-work-status-v2"
 _EXPLICIT = re.compile(r"(?:work )?status\s+([a-f0-9]{32})", re.IGNORECASE)
-_MAIL = {"gmail.send", "gmail.reply"}
-_CALENDAR = {"calendar.create", "calendar.update"}
-_QUESTIONS = {
-    "did you send it": _MAIL,
-    "did you send the email": _MAIL,
-    "was the email sent": _MAIL,
-    "has it been delivered": _MAIL,
-    "did you book it": _CALENDAR,
-    "did you schedule it": _CALENDAR,
-    "did you check my calendar": {"calendar.availability", "calendar.list"},
-    "did it go through": None,
-    "is it done": None,
-    "what's the status": None,
-    "what is the status": None,
-    "did you cancel it": None,
+_FAMILIES = {
+    "any": None,
+    "mail": {"gmail.send", "gmail.reply", "gmail.search", "gmail.read"},
+    "calendar": {"calendar.create", "calendar.update", "calendar.availability", "calendar.list"},
+    "reminder": {"reminder.create"},
+    "briefing": {"briefing.schedule"},
+}
+CAPABILITIES = {
+    "task.status": {
+        "description": (
+            "Read saved status/evidence of the owner's existing work; never execute, retry, "
+            "cancel or contact a provider. Use for questions about whether earlier work happened. "
+            "Omit task_id to resolve recent host-linked work; supply an exact known activity ID "
+            "only when available. Optional family narrows the lookup; ambiguity asks the owner. "
+            "This is saved evidence, not a fresh inbox/calendar/delivery check."
+        ),
+        "mutation": False,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string", "pattern": "^[a-fA-F0-9]{32}$"},
+                "family": {"type": "string", "enum": list(_FAMILIES)},
+            },
+            "additionalProperties": False,
+        },
+    }
 }
 
 
@@ -94,12 +106,26 @@ def _render(task, account, now, channel):
 
 
 def respond(store, account, text, event_id, *, channel):
+    """Only the explicit STATUS <id> control bypasses model interpretation."""
     normalized = text.strip().lower().rstrip(".!?").strip()
     explicit = _EXPLICIT.fullmatch(normalized)
-    if explicit is None and normalized not in _QUESTIONS:
+    if explicit is None:
         return None
+    return resolve(store, account, {"task_id": explicit[1]}, event_id, channel=channel)
+
+
+def resolve(store, account, arguments, event_id, *, channel):
+    """Interpret validated tool arguments as selectors, never as authority or facts."""
+    from .engine import validate_arguments
     from .privacy import blocked
     from .revisions import latest_target
+    from .presence import current_db
+
+    validate_arguments(CAPABILITIES["task.status"]["parameters"], arguments)
+    task_id = arguments.get("task_id")
+    if task_id is not None and re.fullmatch(r"[a-fA-F0-9]{32}", task_id) is None:
+        raise ProviderError("invalid-action-arguments")
+    kinds = _FAMILIES[arguments.get("family", "any")]
 
     with store.db() as db:
         live = db.execute("SELECT enabled,epoch FROM accounts WHERE id=?", (account["id"],)).fetchone()
@@ -108,21 +134,22 @@ def respond(store, account, text, event_id, *, channel):
             or not live["enabled"]
             or live["epoch"] != account["epoch"]
             or blocked(db, account["id"], event_id)
+            or not current_db(db, account["id"], event_id)
         ):
-            return None  # The caller's existing current/epoch fence rejects stale work.
+            raise ProviderError("work-status-context-changed")
         if db.execute(
             "SELECT 1 FROM company_turns WHERE account_id=? AND event_id=?", (account["id"], event_id)
         ).fetchone():
-            return None
-        if explicit:
-            targets = [explicit[1]]
+            raise ProviderError("work-status-context-changed")
+        current = db.execute(
+            "SELECT id FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+            (account["id"], event_id),
+        ).fetchone()
+        if current is None:
+            raise ProviderError("work-status-context-changed")
+        if task_id is not None:
+            targets = [task_id.lower()]
         else:
-            current = db.execute(
-                "SELECT id FROM messages WHERE account_id=? AND event_id=? AND role='user'",
-                (account["id"], event_id),
-            ).fetchone()
-            if current is None:
-                return None
             rows = db.execute(
                 "SELECT l.action_id FROM messages m JOIN owner_action_links l ON l.account_id=m.account_id AND l.event_id=m.event_id "
                 "WHERE m.account_id=? AND m.role='user' AND m.id<? AND m.created>=? "
@@ -149,7 +176,6 @@ def respond(store, account, text, event_id, *, channel):
                 continue
             try:
                 task = _task(row)
-                kinds = None if explicit else _QUESTIONS[normalized]
                 if kinds is None or task["args"]["name"] in kinds:
                     tasks.append(task)
             except (KeyError, TypeError, ValueError):

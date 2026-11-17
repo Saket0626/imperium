@@ -186,6 +186,15 @@ def respond(
     name, args = action["name"], action["arguments"]
     if name not in pilot.capabilities:
         raise ProviderError("unknown-capability")
+    if name == "task.status":
+        from .work_status import resolve
+
+        reply, evidence = resolve(pilot.store, account, args, event_id, channel="voice")
+        if not current():
+            raise ProviderError("voice-turn-interrupted")
+        if timings is not None:
+            timings["work_status"] = evidence
+        return reply, None
     if not revision:
         validate_arguments(pilot.capabilities[name]["parameters"], args)
     if revision:

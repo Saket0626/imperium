@@ -12,6 +12,7 @@ from .policy import next_occurrence, parse_contact_request, render_briefing
 from .profiles import effective_profile, parse_preference_command, render_event
 from .receipts import render_receipt
 from . import revisions
+from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
 
 
 LOCAL_CAPABILITIES = {
@@ -72,7 +73,7 @@ class Pilot:
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
         self.connector = connector
-        self.capabilities = dict(capabilities or {}) | LOCAL_CAPABILITIES
+        self.capabilities = dict(capabilities or {}) | LOCAL_CAPABILITIES | INTERNAL_READ_CAPABILITIES
         self.daily_model_calls = daily_model_calls
         self.local_token_store = local_token_store
 
@@ -383,6 +384,11 @@ class Pilot:
         name, args = action["name"], action["arguments"]
         if name not in self.capabilities:
             raise ProviderError("unknown-capability")
+        if name == "task.status":
+            from .work_status import resolve
+
+            reply, evidence = resolve(self.store, account, args, task["args"]["event_id"], channel="sms")
+            return self._reply(task, reply, presentation={"work_status": evidence})
         if not revision:
             validate_arguments(self.capabilities[name]["parameters"], args)
         if revision:
@@ -419,6 +425,8 @@ class Pilot:
 
     def _action(self, task):
         name, args = task["args"]["name"], task["args"]["arguments"]
+        if name in INTERNAL_READ_CAPABILITIES:
+            raise ProviderError("internal-read-not-dispatchable")
         if not self._action_authorized(task):
             raise ProviderError("permission-missing-or-revoked")
         validate_arguments(self.capabilities[name]["parameters"], args)
