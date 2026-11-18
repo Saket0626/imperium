@@ -4,7 +4,7 @@ Provider calls happen outside transactions. A durable issuing marker fences
 non-idempotent writes; a dead worker leaves an uncertain action, never a retry.
 """
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS receipts (
 CREATE TABLE IF NOT EXISTS messages (
  id INTEGER PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
  event_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created REAL NOT NULL,
+ intake_timezone TEXT, prior_message_id INTEGER,
  UNIQUE(account_id,event_id,role)
 );
 CREATE TABLE IF NOT EXISTS memories (
@@ -178,6 +179,8 @@ class Store:
                 ("accounts", "number_verify_until", "REAL"),
                 ("tasks", "sms_previous", "TEXT"),
                 ("tasks", "sms_review_action", "TEXT"),
+                ("messages", "intake_timezone", "TEXT"),
+                ("messages", "prior_message_id", "INTEGER"),
             ):
                 columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
                 if name not in columns:
@@ -203,6 +206,18 @@ class Store:
         result = dict(row)
         result["preferences"] = json.loads(result["preferences"])
         return result
+
+    def intake_context(self, account_id, db=None):
+        """Host-only interpretation boundary; no content, permissions or model fields."""
+        with nullcontext(db) if db is not None else self.db() as db:
+            row = db.execute(
+                "SELECT timezone,(SELECT COALESCE(MAX(id),0) FROM messages WHERE account_id=?) "
+                "FROM accounts WHERE id=?",
+                (account_id, account_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("unknown-account")
+            return tuple(row)
 
     def heartbeat(self):
         with self.db() as db:
@@ -470,9 +485,11 @@ class Store:
                 return "link-proved"
             if not account["enabled"]:
                 return "disabled"
+            intake_zone, prior_message_id = self.intake_context(account_id, db)
             db.execute(
-                "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'user',?,?)",
-                (account_id, event_id, text, now),
+                "INSERT INTO messages(account_id,event_id,role,content,created,intake_timezone,prior_message_id) "
+                "VALUES(?,?,'user',?,?,?,?)",
+                (account_id, event_id, text, now, intake_zone, prior_message_id),
             )
             payload = {"event_id": event_id, "text": text}
             from .revisions import prepare as prepare_revision
@@ -502,7 +519,7 @@ class Store:
         with self.db() as db:
             current = (
                 db.execute(
-                    "SELECT m.id,m.role,m.content,m.created,c.context FROM messages m LEFT JOIN company_turns c "
+                    "SELECT m.id,m.role,m.content,m.created,m.prior_message_id,c.context FROM messages m LEFT JOIN company_turns c "
                     "ON c.account_id=m.account_id AND c.event_id=m.event_id "
                     "WHERE m.account_id=? AND m.event_id=? AND m.role='user'",
                     (account_id, event_id),
@@ -515,12 +532,22 @@ class Store:
                 "ON c.account_id=m.account_id AND c.event_id=m.event_id WHERE m.account_id=? "
                 "AND COALESCE(c.context,'')=? AND NOT EXISTS(SELECT 1 FROM company_recall_exclusions x "
                 "WHERE x.account_id=m.account_id AND x.event_id=m.event_id) "
-                "AND (m.id<? OR (?='' AND m.role!='user')) ORDER BY m.id DESC LIMIT ?",
+                "AND (m.id<? OR (?='' AND m.role!='user')) "
+                "AND (? IS NULL OR m.id<=? OR (m.role='assistant' AND EXISTS("
+                "SELECT 1 FROM messages source WHERE source.account_id=m.account_id "
+                "AND source.role='user' AND source.id<=? AND (source.event_id=m.event_id OR EXISTS("
+                "SELECT 1 FROM tasks reply_task WHERE reply_task.account_id=m.account_id AND reply_task.id=m.event_id "
+                "AND reply_task.kind='conversation' AND json_extract(reply_task.args,'$.event_id')=source.event_id) OR EXISTS("
+                "SELECT 1 FROM owner_action_links l WHERE l.account_id=m.account_id AND l.action_id=m.event_id "
+                "AND l.event_id=source.event_id))))) ORDER BY m.id DESC LIMIT ?",
                 (
                     account_id,
                     (current["context"] or "") if current else "",
                     current["id"] if current else 2**63 - 1,
                     (current["context"] or "") if current else "",
+                    current["prior_message_id"] if current else None,
+                    current["prior_message_id"] if current else None,
+                    current["prior_message_id"] if current else None,
                     min(limit, 100),
                 ),
             ).fetchall()

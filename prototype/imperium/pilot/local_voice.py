@@ -154,7 +154,7 @@ class LocalVoiceSession:
             ).fetchone()
             return row[0] if row else 0
 
-    def begin(self, text, *, expected_context=None, received_at=_RECEIVE_NOW):
+    def begin(self, text, *, expected_context=None, received_at=_RECEIVE_NOW, intake_context=None):
         if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
             raise ValueError("local-voice-text-bounds")
         if expected_context is not None and (type(expected_context) is not int or expected_context < 0):
@@ -174,6 +174,8 @@ class LocalVoiceSession:
 
         if not valid_intake():
             raise ProviderError("voice-intake-time-unavailable")
+        if intake_context is None:
+            intake_context = self.store.intake_context(self.account_id)
         with self.lock:
             if not self._valid():
                 raise ProviderError("voice-session-expired")
@@ -198,8 +200,9 @@ class LocalVoiceSession:
                         (self.event_id, self.id, self.account_id, generation, self.store.clock()),
                     )
                     db.execute(
-                        "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'user',?,?)",
-                        (self.account_id, self.event_id, text.strip(), received_at),
+                        "INSERT INTO messages(account_id,event_id,role,content,created,intake_timezone,prior_message_id) "
+                        "VALUES(?,?,'user',?,?,?,?)",
+                        (self.account_id, self.event_id, text.strip(), received_at, *intake_context),
                     )
                     from .revisions import prepare as prepare_revision
 
@@ -655,10 +658,11 @@ class BrowserVoiceLab:
             if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
                 raise ValueError("local-voice-text-bounds")
             expected_context = session.context_generation()
+            intake_context = self.pilot.store.intake_context(session.account_id)
             with work_lock:
                 if analysis and capture is None:
                     analysis.invalidate()
-                pending_text = (text, capture, request_id, expected_context, received_at)
+                pending_text = (text, capture, request_id, expected_context, received_at, intake_context)
                 if worker_busy:
                     session.interrupt()
                     send(
@@ -680,12 +684,22 @@ class BrowserVoiceLab:
                             if pending is None:
                                 worker_busy = False
                                 return
-                            current_text, capture, request_id, expected_context, received_at = pending
+                            (
+                                current_text,
+                                capture,
+                                request_id,
+                                expected_context,
+                                received_at,
+                                intake_context,
+                            ) = pending
                             # Starting the journal and publishing its generation are
                             # atomic with respect to a stop or replacement request.
                             try:
                                 generation, event_id, token = session.begin(
-                                    current_text, expected_context=expected_context, received_at=received_at
+                                    current_text,
+                                    expected_context=expected_context,
+                                    received_at=received_at,
+                                    intake_context=intake_context,
                                 )
                             except ProviderError as error:
                                 changed = error.code == "voice-context-changed"

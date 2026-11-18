@@ -1,5 +1,67 @@
 # VANCE project state
 
+## Active increment — queued timezone and task references
+
+Component implementation on confirmed main; pushed commit is recorded after
+verification.
+
+Full updated goal active/all A/B/C open. Keep $0/Disabled owner/SMS0/public origin
+empty/d36b563/original uncertain SMS/provider403. Reference be86d5a preserved.
+
+- Archived prior-runtime ZIP reproduces both wrong interpretation cases. Independent
+  SQL probe proves the queued correction leaves original work proposed and cancels
+  a later unrelated proposal. Corrected-clock baseline2/2 fail; original stale-clock
+  fixture log and missing-module focused-command error retained separately.
+- New user-message intake_timezone/prior_message_id metadata binds host timezone
+  and account message order before browser/phone worker delay. SMS saves it inside
+  intake; phone duplicate provenance never changes. Additive message/phone migrations
+  leave old metadata NULL. Unknown unstarted phone input requires fresh utterance;
+  cached completed replies and exact approved payloads/reviews remain unchanged.
+- Turn-specific history excludes later input and its replies, appending the actual
+  current input. Late replies tied to earlier input stay available through persisted
+  source events, conversation-task input IDs or owned action links. Implicit corrections/status identify earlier work from
+  the captured message boundary, including equal-clock intakes. Status then renders
+  current state/receipts; no execution. Later replacements cannot inherit an older
+  correction; newer focus cannot be overwritten/cleared by older queued input.
+- Default-zone change asks which timezone to use, with no new calendar payload.
+  Explicit owner zones still work; model-supplied/quoted payload zones cannot hide
+  the change. Unknown legacy default requires fresh source. No broad language/zone
+  semantics guarantee. Existing source/hash/proposal/approval/dispatch/time/context/
+  privacy fences stay. Ordinary dialogue remains model-generated, weights unchanged.
+- Intermediate quoted-zone and newer-focus failures retained, then corrected.
+  Eleven new methods repeated3times:33/33,17.541s, actual ChatReasoner calls forbidden/
+  zero. Earlier affected91 pass88.095s before final focus/history strengthening.
+  First broad675:672 pass/one continuity failure/two skips,407.498s, retained.
+  Initial history guard loses earlier SMS answer; first direct-ID repair still fails.
+  Final source-correlated fix passes24 intake/adversarial tests, existing continuity
+  test unchanged. Strengthened later-assistant fixtures plus existing continuity
+  case repeated3times:36/36,18.847s, actual ChatReasoner calls forbidden/zero.
+  Final frozen675:673 passed/two existing scheduler skips,370.987s; all runtime
+  sources match the final v3 archive through completion.
+- Seven-file Ruff/format/five changed-module mypy/compile/pip checks pass. Whole mypy
+  same57 old diagnostics. All43 package files match built wheel; actual isolated ZIP
+  smoke checks nullable legacy-message migration, zone clarification, history/task
+  order and prior intake/context/control/source/review/expiry. First harness reused
+  unfinished session; preserved, v2 opens fresh session without runtime changes.
+  Final wheel SHAfdede528d9ffd865236719ddb7da0f4b37c5d78ddf4225c7b87a70545ecfb7a8.
+  First39 archive captures38 runtime Python+new test; v2 adds five unchanged nested
+  browser resources; final v3 captures repaired history/strengthened test,44 byte
+  matches. No JS change/rerun or unchanged neural sweep.
+- No real model/provider/audio/Hume, new consent/ingress, owner runtime upgrade,
+  promotion or spend. Fixture transport/SQL/package evidence does not prove a heard
+  call, native/handset reply, live booking, subjective comfort or production scale.
+
+Record: docs/intake-settings.md and private .vance/intake-settings-* original
+negative/SQL/baseline ZIP, focused/repeat/broad/static/source and wheel artifacts.
+Commands: focused/full test_pilot*.py discovery; new module3times with ChatReasoner
+forbidden; Ruff/format/targeted and whole mypy/compile/pip check/isolated pip wheel/
+actual -I ZIP smoke. Original uncertain SMS receipt SHA verified unchanged.
+
+Next return to measured whole-turn voice/ASR timing on this shared executor. Keep
+original watch/stale-media causes unresolved; cold startup/slow model, actual mic/
+handset/native/carrier conversation, Hume access/consent/retention/budget, human
+comfort/offline crew/scale gates stay separately open. No owner runtime promotion.
+
 ## Active increment — voice intake time and signed phone provenance
 
 Implementation `6c40b63256b132a143aeb3934b5b2a79bfc5c6a4` pushed/remotely verified on confirmed main.

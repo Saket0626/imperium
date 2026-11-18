@@ -109,15 +109,23 @@ def held(db, task_id):
     return bool(db.execute("SELECT 1 FROM revision_holds WHERE target_id=? LIMIT 1", (task_id,)).fetchone())
 
 
-def latest_target(db, account_id, target):
+def latest_target(db, account_id, target, *, before_message_id=None):
     for _ in range(8):
         latest = db.execute(
-            "SELECT replacement_id FROM action_revisions WHERE account_id=? AND target_id=? "
+            "SELECT replacement_id,event_id FROM action_revisions WHERE account_id=? AND target_id=? "
             "AND replacement_id IS NOT NULL ORDER BY created DESC,rowid DESC LIMIT 1",
             (account_id, target),
         ).fetchone()
         if not latest:
             return target
+        if (
+            before_message_id is not None
+            and not db.execute(
+                "SELECT 1 FROM messages WHERE account_id=? AND event_id=? AND role='user' AND id<=?",
+                (account_id, latest[1], before_message_id),
+            ).fetchone()
+        ):
+            return None  # Do not apply an older queued correction to a newer replacement.
         target = latest[0]
     return None
 
@@ -126,11 +134,23 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms"):
     """Caller has authenticated the owner/current epoch in this same transaction."""
     explicit, repair = EXPLICIT.fullmatch(text.strip()), REPAIR.fullmatch(text.strip())
     current = db.execute(
-        "SELECT id,content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+        "SELECT id,content,created,prior_message_id FROM messages WHERE account_id=? AND event_id=? AND role='user'",
         (account_id, event_id),
     ).fetchone()
     if not current or current["content"] != text:
         raise ProviderError("revision-owner-turn-required")
+    boundary = current["prior_message_id"]
+    if boundary is None:
+        boundary = current["id"] - 1  # Historical rows retain their existing journal order.
+
+    def clear_focus():
+        db.execute(
+            "DELETE FROM revision_focus WHERE account_id=? AND EXISTS("
+            "SELECT 1 FROM action_revisions r JOIN messages m ON m.account_id=r.account_id AND m.event_id=r.event_id "
+            "WHERE r.id=revision_focus.revision_id AND m.role='user' AND m.id<=?)",
+            (account_id, boundary),
+        )
+
     saved = db.execute(
         "SELECT revision_id FROM revision_turns WHERE account_id=? AND event_id=?", (account_id, event_id)
     ).fetchone()
@@ -147,7 +167,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms"):
         return None  # Company corrections cannot target unrelated business work.
     normalized_control = control_text(text).lower().rstrip(".! ")
     if normalized_control in {"let's drop it", "lets drop it"}:
-        db.execute("DELETE FROM revision_focus WHERE account_id=?", (account_id,))
+        clear_focus()
         return None  # Leave the topic; no task or dispatch hold is cancelled.
     if control_text(text) != text:
         return None  # Pausing speech or changing style never cancels work.
@@ -163,27 +183,28 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms"):
     ):
         return None  # Ordinary chat can continue beside a held operation.
     previous = db.execute(
-        "SELECT event_id FROM messages WHERE account_id=? AND role='user' AND id<? AND created>=? "
+        "SELECT event_id FROM messages WHERE account_id=? AND role='user' AND id<=? AND created>=? "
         "ORDER BY id DESC LIMIT 6",
-        (account_id, current[0], store.clock() - 900),
+        (account_id, boundary, current["created"] - 900),
     ).fetchall()
     if not explicit and not repair:
         if re.match(r"(?i)^new request\s*:", text.strip()):
-            db.execute("DELETE FROM revision_focus WHERE account_id=?", (account_id,))
+            clear_focus()
             return None
         # One conversational clarification at a time. Arbitrary source content,
         # memories and model output never enter this authenticated intake path.
         if previous:
             focus = db.execute(
                 "SELECT r.id,r.target_id,r.state FROM revision_focus f JOIN action_revisions r ON r.id=f.revision_id "
-                "WHERE f.account_id=? AND r.epoch=? AND r.state IN ('ready','awaiting-details','effect-verified','reconcile-required')",
-                (account_id, account["epoch"]),
+                "WHERE f.account_id=? AND r.epoch=? AND r.state IN ('ready','awaiting-details','effect-verified','reconcile-required') "
+                "AND EXISTS(SELECT 1 FROM messages m WHERE m.account_id=r.account_id AND m.event_id=r.event_id AND m.role='user' AND m.id<=?)",
+                (account_id, account["epoch"], boundary),
             ).fetchone()
             if focus:
                 if focus["state"] == "effect-verified" and re.match(
                     r"(?i)^(?:yes[,\s]+)?(?:draft|prepare)\s+(?:a\s+)?follow[ -]?up", text.strip()
                 ):
-                    db.execute("DELETE FROM revision_focus WHERE account_id=?", (account_id,))
+                    clear_focus()
                     return None
                 db.execute("INSERT INTO revision_turns VALUES(?,?,?)", (account_id, event_id, focus[0]))
                 return focus[0]
@@ -202,7 +223,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms"):
                 (account_id, row[0], account["epoch"]),
             ).fetchone()
             if match and match[0] not in targets:
-                leaf = latest_target(db, account_id, match[0])
+                leaf = latest_target(db, account_id, match[0], before_message_id=boundary)
                 if leaf and leaf not in targets:
                     targets.append(leaf)
                 if index == 0:  # Immediate previous request has a host-bound action.
@@ -216,11 +237,12 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms"):
         )
         focus = db.execute(
             "SELECT r.target_id FROM revision_focus f JOIN action_revisions r ON r.id=f.revision_id "
-            "WHERE f.account_id=? AND r.epoch=? AND r.state IN ('ready','awaiting-details','effect-verified','reconcile-required')",
-            (account_id, account["epoch"]),
+            "WHERE f.account_id=? AND r.epoch=? AND r.state IN ('ready','awaiting-details','effect-verified','reconcile-required') "
+            "AND EXISTS(SELECT 1 FROM messages m WHERE m.account_id=r.account_id AND m.event_id=r.event_id AND m.role='user' AND m.id<=?)",
+            (account_id, account["epoch"], boundary),
         ).fetchone()
         if focus and focus[0] and not immediate:
-            targets = [latest_target(db, account_id, focus[0])]
+            targets = [latest_target(db, account_id, focus[0], before_message_id=boundary)]
         if unclear_repair and not immediate and not focus:
             return None  # A factual chat correction does not select older work.
     from .privacy import blocked
@@ -228,7 +250,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms"):
     targets = [
         target
         for target in targets
-        if not blocked(db, account_id, target)
+        if target is not None and not blocked(db, account_id, target)
         if db.execute(
             "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND kind='action' AND epoch=?",
             (target, account_id, account["epoch"]),
@@ -250,7 +272,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms"):
     target = targets[0] if len(targets) == 1 and not unclear_repair else None
     if target:
         # Follow this work's replacement lineage, not a model-selected task.
-        target = latest_target(db, account_id, target)
+        target = latest_target(db, account_id, target, before_message_id=boundary)
         if target is None:
             target, targets = None, []
     state = "clarification" if not targets else ("ambiguous" if not target else "preparing")
@@ -269,8 +291,10 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms"):
     )
     db.execute("INSERT INTO revision_turns VALUES(?,?,?)", (account_id, event_id, revision_id))
     db.execute(
-        "INSERT INTO revision_focus VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET revision_id=excluded.revision_id",
-        (account_id, revision_id),
+        "INSERT INTO revision_focus VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET revision_id=excluded.revision_id "
+        "WHERE NOT EXISTS(SELECT 1 FROM action_revisions r JOIN messages m ON m.account_id=r.account_id AND m.event_id=r.event_id "
+        "WHERE r.id=revision_focus.revision_id AND m.role='user' AND m.id>?)",
+        (account_id, revision_id, boundary),
     )
     if not target:
         for candidate in targets:

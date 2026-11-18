@@ -91,7 +91,8 @@ focused/new unittest modules, full test_pilot*.py discovery, repeated intake sui
 Ruff/format, targeted/whole mypy, compile/pip checks, isolated pip wheel and actual
 -I wheel-ZIP smoke. Sources and all original negatives remain archived.
 
-Next grade queued requests when the owner's default timezone or referenced task
-changes before processing; do not assume time pinning also proves those cases.
+The [intake settings increment](intake-settings.md) separately reproduces and
+addresses queued default-timezone and referenced-task changes. Time pinning alone
+does not prove those cases; see that record's explicit acceptance limits.
 Keep the original watch/stale-media causes, cold startup/slow turns, physical mic/
 handset/native/carrier/Hume/human comfort/offline crew/scale gates separately open.

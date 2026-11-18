@@ -19,6 +19,8 @@ WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", 
 
 
 def clarification(error):
+    if error.code == "calendar-plan-timezone-changed":
+        return "Your default timezone changed while that request was waiting. Which timezone should I use? No new calendar action was queued."
     if error.code == "calendar-wall-time-needs-clarification":
         return "That local time is repeated or unavailable because of a clock change. Please specify another time or the UTC offset. No new calendar action was queued."
     if error.code in {"calendar-plan-source-unavailable", "calendar-plan-needs-fresh-review"}:
@@ -306,7 +308,7 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False):
         if blocked(db, account["id"], event_id):
             raise ProviderError("calendar-plan-source-unavailable")
         source = db.execute(
-            "SELECT content,created FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+            "SELECT content,created,intake_timezone FROM messages WHERE account_id=? AND event_id=? AND role='user'",
             (account["id"], event_id),
         ).fetchone()
     if not source:
@@ -329,6 +331,21 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False):
         raise ProviderError("calendar-plan-reference-required")
     if not 0 <= store.clock() - source[1] < 86400:
         raise ProviderError("calendar-plan-needs-fresh-review")
+    # A model-supplied zone alone cannot turn a changed default into owner intent.
+    if type(action.get("arguments")) is not dict:
+        raise ProviderError("invalid-calendar-plan")
+    explicit_zone = action["arguments"].get("timezone")
+    zone_source = re.sub(r'"(?:[^"\\]|\\.)*"', " ", source[0])
+    zone_source = re.sub(
+        r"\b(?:summary|description)\s+(?:exactly|is|:)\s*[^.!?;\n]*", " ", zone_source, flags=re.IGNORECASE
+    )
+    if source[2] != account["timezone"] and not (
+        type(explicit_zone) is str
+        and re.search(r"(?<![\w/])" + re.escape(explicit_zone) + r"(?![\w/])", zone_source)
+    ):
+        raise ProviderError(
+            "calendar-plan-source-unavailable" if source[2] is None else "calendar-plan-timezone-changed"
+        )
     try:
         effective, reference = _effective_action(action, source[0], source[1], account["timezone"])
     except (KeyError, TypeError, ValueError, OverflowError):

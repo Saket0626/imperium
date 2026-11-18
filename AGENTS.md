@@ -1,5 +1,27 @@
 # VANCE working agreement
 
+- Latest increment: docs/intake-settings.md/newest PROJECT_STATE. Archived prior
+  runtime reproduces queued default-zone drift and wrong unrelated cancellation;
+  SQL proves original proposed/later cancelled. Host timezone/prior-message boundary
+  now persists with new input across SMS/browser/phone. Unknown legacy metadata
+  stays NULL; unstarted phone input must be fresh, cached replies remain frozen.
+  New turn history/correction/status exclude newer input/replies, retaining late
+  replies tied to earlier input through saved source IDs. Status still reports
+  current state. Older correction cannot follow a newer replacement or overwrite/
+  clear newer focus. Changed default asks for timezone; actual explicit zone works,
+  quoted/model-supplied zone cannot grant owner intent. Existing approval/dispatch/
+  privacy/time/context fences unchanged; no ordinary dialogue lookup tables.
+  Initial eleven methods3runs33/33; first broad has one real history regression.
+  Existing continuity test unchanged; source-correlated fix passes24 affected tests.
+  Final eleven+existing continuity3runs36/36,18.847s, zero forbidden foundation calls.
+  Earlier affected91 pass; final frozen675:673 pass/two skips,370.987s. Seven-file Ruff/
+  format/five target typing/compile/pip/build/43 matches/actual ZIP pass; same57 whole
+  mypy errors. Original harness/negative failures retained, final44 sources match.
+  No JS/model/provider/audio/Hume/consent/ingress/spend/owner promotion. Goal active/
+  all A/B/C open/$0/Disabled/SMS0/original uncertain SMS403 intact. Next whole-turn/
+  ASR timing; original watch/stale-media, cold/slow turns and live/human/Hume/native/
+  offline crew/scale gates remain open.
+
 - Latest increment: docs/voice-intake-time.md/newest PROJECT_STATE. Queued
   browser and signed/PIN phone fixtures reproduce next-day calendar drift; phone
   worker delay also rebinds context. Host intake time/context now survive queues;

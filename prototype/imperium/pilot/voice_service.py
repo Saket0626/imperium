@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS voice_pins (
 CREATE TABLE IF NOT EXISTS voice_events (
  account_id TEXT NOT NULL, event_id TEXT NOT NULL, call_sid TEXT NOT NULL,
  sequence INTEGER NOT NULL, created REAL NOT NULL, context_generation INTEGER,
+ intake_timezone TEXT, prior_message_id INTEGER,
  PRIMARY KEY(account_id,event_id));
 CREATE TABLE IF NOT EXISTS voice_bridge_turns (
  account_id TEXT NOT NULL, event_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
@@ -97,8 +98,13 @@ class VoiceRuntime:
         with self.store.db() as db:
             db.executescript(_SCHEMA)
             db.execute("BEGIN IMMEDIATE")
-            if "context_generation" not in {row[1] for row in db.execute("PRAGMA table_info(voice_events)")}:
-                db.execute("ALTER TABLE voice_events ADD COLUMN context_generation INTEGER")
+            for name, declaration in (
+                ("context_generation", "INTEGER"),
+                ("intake_timezone", "TEXT"),
+                ("prior_message_id", "INTEGER"),
+            ):
+                if name not in {row[1] for row in db.execute("PRAGMA table_info(voice_events)")}:
+                    db.execute(f"ALTER TABLE voice_events ADD COLUMN {name} {declaration}")
         self.adapter = TwilioVoiceAdapter(
             database,
             account_sid=self.binding["provider_account"],
@@ -312,10 +318,21 @@ class VoiceRuntime:
             context = db.execute(
                 "SELECT generation FROM company_state WHERE account_id=?", (self.account_id,)
             ).fetchone()
+            intake_zone, prior_message_id = self.store.intake_context(self.account_id, db)
             db.execute(
                 "INSERT OR IGNORE INTO voice_events"
-                "(account_id,event_id,call_sid,sequence,created,context_generation) VALUES(?,?,?,?,?,?)",
-                (self.account_id, event_id, call_sid, sequence, received_at, context[0] if context else 0),
+                "(account_id,event_id,call_sid,sequence,created,context_generation,intake_timezone,prior_message_id) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    self.account_id,
+                    event_id,
+                    call_sid,
+                    sequence,
+                    received_at,
+                    context[0] if context else 0,
+                    intake_zone,
+                    prior_message_id,
+                ),
             )
         return event_id
 
@@ -359,7 +376,10 @@ class VoiceRuntime:
             context = db.execute(
                 "SELECT generation FROM company_state WHERE account_id=?", (self.account_id,)
             ).fetchone()
-            if provenance["context_generation"] is None:
+            if any(
+                provenance[key] is None
+                for key in ("context_generation", "intake_timezone", "prior_message_id")
+            ):
                 raise ProviderError("voice-intake-context-unavailable")
             if provenance["context_generation"] != (context[0] if context else 0):
                 raise ProviderError("voice-context-changed")
@@ -368,8 +388,16 @@ class VoiceRuntime:
                 (self.account_id, event_id, fingerprint, self.store.clock()),
             )
             db.execute(
-                "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'user',?,?)",
-                (self.account_id, event_id, text, received_at),
+                "INSERT INTO messages(account_id,event_id,role,content,created,intake_timezone,prior_message_id) "
+                "VALUES(?,?,'user',?,?,?,?)",
+                (
+                    self.account_id,
+                    event_id,
+                    text,
+                    received_at,
+                    provenance["intake_timezone"],
+                    provenance["prior_message_id"],
+                ),
             )
             from .revisions import prepare as prepare_revision
 

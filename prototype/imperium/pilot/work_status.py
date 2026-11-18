@@ -142,7 +142,7 @@ def resolve(store, account, arguments, event_id, *, channel):
         ).fetchone():
             raise ProviderError("work-status-context-changed")
         current = db.execute(
-            "SELECT id FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+            "SELECT id,created,prior_message_id FROM messages WHERE account_id=? AND event_id=? AND role='user'",
             (account["id"], event_id),
         ).fetchone()
         if current is None:
@@ -152,10 +152,16 @@ def resolve(store, account, arguments, event_id, *, channel):
         else:
             rows = db.execute(
                 "SELECT l.action_id FROM messages m JOIN owner_action_links l ON l.account_id=m.account_id AND l.event_id=m.event_id "
-                "WHERE m.account_id=? AND m.role='user' AND m.id<? AND m.created>=? "
+                "WHERE m.account_id=? AND m.role='user' AND m.id<=? AND m.created>=? "
                 "AND NOT EXISTS(SELECT 1 FROM company_turns c WHERE c.account_id=m.account_id AND c.event_id=m.event_id) "
                 "ORDER BY m.id DESC LIMIT 6",
-                (account["id"], current["id"], store.clock() - 900),
+                (
+                    account["id"],
+                    current["prior_message_id"]
+                    if current["prior_message_id"] is not None
+                    else current["id"] - 1,
+                    current["created"] - 900,
+                ),
             ).fetchall()
             targets = list(dict.fromkeys(latest_target(db, account["id"], row[0]) for row in rows))
         tasks = []
