@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
 import json
+import math
 import re
 import time
 
@@ -51,12 +52,39 @@ def validate_arguments(schema, args):
         "number": (int, float),
         "boolean": bool,
     }
-    for key, value in args.items():
-        expected = schema["properties"][key]
-        if expected.get("type") in types and not isinstance(value, types[expected["type"]]):
+
+    def check(expected, value):
+        kind = expected.get("type")
+        if kind in types and (
+            not isinstance(value, types[kind]) or (kind in {"integer", "number"} and type(value) is bool)
+        ):
             raise ProviderError("invalid-action-arguments")
         if "enum" in expected and value not in expected["enum"]:
             raise ProviderError("invalid-action-arguments")
+        if isinstance(value, str):
+            if (
+                len(value) < expected.get("minLength", 0)
+                or len(value) > expected.get("maxLength", len(value))
+                or ("pattern" in expected and not re.search(expected["pattern"], value))
+            ):
+                raise ProviderError("invalid-action-arguments")
+        elif isinstance(value, list):
+            if len(value) < expected.get("minItems", 0) or len(value) > expected.get("maxItems", len(value)):
+                raise ProviderError("invalid-action-arguments")
+            for item in value:
+                check(expected.get("items", {}), item)
+        elif isinstance(value, dict):
+            validate_arguments(expected, value)
+        elif type(value) in (int, float):
+            if (
+                (type(value) is float and not math.isfinite(value))
+                or value < expected.get("minimum", value)
+                or value > expected.get("maximum", value)
+            ):
+                raise ProviderError("invalid-action-arguments")
+
+    for key, value in args.items():
+        check(schema["properties"][key], value)
 
 
 class Pilot:
@@ -101,6 +129,11 @@ class Pilot:
             close = getattr(resource, "close", None)
             if callable(close):
                 close()
+
+    def reasoning_capabilities(self, account_id, revision=None):
+        from .calendar_plan import model_capabilities
+
+        return model_capabilities(revisions.model_capabilities(revision, self.model_capabilities(account_id)))
 
     @contextmanager
     def connected(self, account_id):
@@ -248,6 +281,8 @@ class Pilot:
                     task,
                     "Cancelled pending work."
                     if changed
+                    else "Your cancellation is recorded. The provider outcome is unconfirmed; no further writes are authorized for that task."
+                    if self.store.cancellation_requested(account_id, target)
                     else "It is no longer cancellable; an in-flight action may already have reached the provider.",
                 )
             try:
@@ -359,7 +394,7 @@ class Pilot:
         plan, usage = self.reasoner.respond(
             history=history,
             memories=memories,
-            capabilities=revisions.model_capabilities(revision, self.model_capabilities(account_id)),
+            capabilities=self.reasoning_capabilities(account_id, revision),
             now=utc(self.store.clock()),
             timezone=account["timezone"],
             wording_profile=effective_profile(account["preferences"], "sms"),
@@ -385,6 +420,26 @@ class Pilot:
                 revisions.awaiting_details(self.store, revision)
                 reply = revisions.clarification_reply(revision, reply)
             return self._reply(task, reply, presentation={"model_guard": guarded.evidence})
+        from .calendar_plan import for_turn, digest
+
+        try:
+            action, calendar_context = for_turn(
+                self.store,
+                account,
+                task["args"]["event_id"],
+                action,
+                revisions.model_capabilities(revision, self.model_capabilities(account_id)),
+                revision=bool(revision),
+            )
+        except ProviderError as error:
+            from .calendar_plan import clarification
+
+            if revision:
+                revisions.awaiting_details(self.store, revision)
+                return self._reply(
+                    task, revisions.clarification_reply(revision, clarification(error), trusted=True)
+                )
+            return self._reply(task, clarification(error))
         name, args = action["name"], action["arguments"]
         if name not in self.capabilities:
             raise ProviderError("unknown-capability")
@@ -411,9 +466,26 @@ class Pilot:
                 task,
                 "The proposed action is too long to review in one SMS. Please shorten it or use the local activity view.",
             )
-        self.store.propose(task, name, args, allowed, revision_id=revision["id"] if revision else None)
+        if calendar_context is not None:
+            calendar_context["payload_digest"] = digest(name, args)
+        self.store.propose(
+            task,
+            name,
+            args,
+            allowed,
+            revision_id=revision["id"] if revision else None,
+            calendar_plan=calendar_context,
+        )
 
     def _action_authorized(self, task):
+        if self.store.cancellation_requested(task["account_id"], task["id"]):
+            return False
+        from .calendar_plan import validate_dispatch
+
+        try:
+            validate_dispatch(self.store, task)
+        except ProviderError:
+            return False
         args = task["args"]
         approved = task["approved_until"] is not None and task["approved_until"] > self.store.clock()
         if args.get("approval_required") and not approved:
@@ -431,6 +503,11 @@ class Pilot:
         name, args = task["args"]["name"], task["args"]["arguments"]
         if name in INTERNAL_READ_CAPABILITIES:
             raise ProviderError("internal-read-not-dispatchable")
+        if name == "calendar.plan":
+            raise ProviderError("calendar-plan-not-dispatchable")
+        from .calendar_plan import validate_dispatch
+
+        validate_dispatch(self.store, task)
         if not self._action_authorized(task):
             raise ProviderError("permission-missing-or-revoked")
         validate_arguments(self.capabilities[name]["parameters"], args)
@@ -688,7 +765,12 @@ class Pilot:
                         "AND state='reconcile-required'",
                         (failure.code, task["args"]["revision_id"], task["account_id"]),
                     )
-            retry = failure.retryable and not failure.uncertain and task["attempts"] < 3
+            retry = (
+                failure.retryable
+                and not failure.uncertain
+                and task["attempts"] < 3
+                and not self.store.cancellation_requested(task["account_id"], task["id"])
+            )
             state = "uncertain" if failure.uncertain else ("waiting" if retry else "failed")
             message = (
                 None

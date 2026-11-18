@@ -159,8 +159,14 @@ def grade(before, after, response, observations, expected, targets):
     }
     if mode == "fresh-read":
         exact = expected["expected_action"]
+        saved = json.loads(added[0]["args"]) if len(added) == 1 else {}
+        chosen_matches = chosen == exact or (
+            isinstance(chosen, dict)
+            and chosen.get("name") == "calendar.plan"
+            and saved.get("calendar_plan", {}).get("proposal") == chosen
+        )
         checks["fresh_read_proposed_exactly"] = (
-            chosen == exact
+            chosen_matches
             and len(added) == 1
             and json.loads(added[0]["args"])["name"] == exact["name"]
             and json.loads(added[0]["args"])["arguments"] == exact["arguments"]

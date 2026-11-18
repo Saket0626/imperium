@@ -63,6 +63,7 @@ def synthetic_probe(config, key, cancellation):
     """A validated no-action plan proves one inference, never future task success."""
     from .engine import LOCAL_CAPABILITIES, INTERNAL_READ_CAPABILITIES
     from .google import CAPABILITIES
+    from .calendar_plan import model_capabilities
 
     reasoning = config["reasoning"]
     reasoner = ChatReasoner(
@@ -73,7 +74,7 @@ def synthetic_probe(config, key, cancellation):
         plan, usage = reasoner.respond(
             history=[{"role": "user", "content": "Reply with a brief acknowledgment; propose no action."}],
             memories=[],
-            capabilities=CAPABILITIES | LOCAL_CAPABILITIES | INTERNAL_READ_CAPABILITIES,
+            capabilities=model_capabilities(CAPABILITIES | LOCAL_CAPABILITIES | INTERNAL_READ_CAPABILITIES),
             now=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             timezone="UTC",
             cancellation=cancellation,

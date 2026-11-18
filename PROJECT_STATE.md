@@ -1,5 +1,71 @@
 # VANCE project state
 
+## Active increment — calendar intent and dispatch proof
+
+Component implementation on confirmed main; the exact pushed commit is added
+after remote verification. Full updated goal remains active; Batches A/B/C stay
+open. Research baseline d36b563, original uncertain SMS and HTTP403 are preserved.
+
+- Shared SMS/voice model registry now offers calendar.plan for supported temporal
+  calendar operations. SYSTEM v14 asks the same local Qwen for symbolic days;
+  host compiles local dates/offsets and DST folds/gaps from the authenticated owner
+  source. No model execution authority, extra confirmation inference or new
+  ordinary-conversation reply table. New module is packaged in the existing app.
+- Raw intent, source anchor/hash, conservative reference, exact outgoing payload,
+  approval/review digest and provider result remain separate. Save/approval and
+  each dispatch boundary check provenance/freshness. Midnight/restart does not
+  move a saved date. Source mutation/deletion/default-zone change/24-hour age
+  blocks the new contract. Legacy frozen journals remain untouched. Exact SMS
+  approval still gates voice; existing text standing grants remain scoped.
+- Cancellation after durable issuing now persists an account/task fence, blocks
+  later writes/retries and reports uncertainty rather than claiming undo.
+  Tests cancel before HTTP (zero effects), and after provider acceptance (one
+  event, uncertain, explicit GET-only reconciliation, no duplicate create).
+- Actual signed CPU/Qwen v13 baseline Friend15/24, selected profiles4/4. V14
+  Friend22/24, selected profiles3/4. Remaining three failures: create proposals
+  include update-only empty event_id/etag, rejected before an executable action.
+  That path is NOT accepted. Hardened source holdout4/4 over two runs.63 actual
+  neural requests total (six startup/57 evaluated); first startup in each run
+  reaches its deadline. All three wrappers exit0/port closed/no forced stops.
+  Friend v14 text median24.874s/p9535.405s,n22; holdout24.070/25.314s,n4. These
+  are not first-audio/human/clean-load speed results. Source ZIPs/hashes preserve
+  evaluated versions. Recorded-plan replay28 turns preserves22/24 and3/4 with
+  zero new neural/provider calls; replay timing is not inference performance.
+- Conservative source cross-check does not infer through negation, competing
+  dates or unquoted labeled payloads. Owner quotations/addresses are data; model
+  fields cannot mask instructions. Initial five failing negative assertions and
+  the correction-default regression are preserved. A source parser is not a
+  universal semantic guarantee; absolute dates, zones, contacts and multilingual
+  interpretation still need measured coverage and exact review.
+- Final idle615 collected:613 passed/two existing scheduler skips,407.868s.
+  New25 calendar tests plus two grader tests. Earlier concurrent run has one
+  stale-media voice failure/778.145s; affected idle15/15 in16.312s. Keep the
+  failure and load limitation; production media guards unchanged. Initial
+  fixture/schema failures and v13 full607 pass are preserved separately.
+- 13 changed Python files pass Ruff/format; compile/pip/three-module mypy pass.
+  Whole mypy retains the same57 normalized diagnostics in six files (38 modules).
+  Wheel builds; all43 pilot Python/HTML/JS sources byte-match; actual isolated
+  ZIP import verifies source/review/expiry. Wheel SHA256
+  0c1c932ddf7818c368c196c051191cfaec541019fc7007ad7f8cd24fc46fba4c.
+- Owner Scheduled Task Disabled/root config SMS0/public origin empty; no runtime
+  promotion, provider write, new consent, ingress, live audio/Hume or spend.
+  Full handset/native messaging, voice comfort/latency, Hume and scale gates stay
+  open. No relevant power event was returned in the bounded trial-window query;
+  sleep is not an established cause of the concurrent QA failure.
+
+Commands/evidence: docs/calendar-intent-contract.md; fixtures/calendar_plans_v1.json
+and calendar_plan_holdouts_v1.json; private .vance/calendar-plan-* reports/source
+ZIPs, wheel and regression logs. Actual inference uses the existing pinned signed
+runtime/weights with isolated local config, no owner connector. Commands:
+`python -m unittest discover -s prototype/tests -p 'test_pilot*.py' -v`, changed-file
+Ruff/format, three-module mypy, whole-pilot mypy/normalized comparison,
+compileall/pip check, pip wheel --no-deps and actual -I wheel smoke.
+
+Exact next step: make calendar planning schemas operation-specific so create
+cannot emit update identifiers; rerun the same frozen cases and compare exact
+saved payloads, then continue voice/load integration. Do not accept/discard
+unknown fields to make model scores green. Preserve every live/provider gate.
+
 ## Active increment — history reuse and host calendar facts
 
 Implementation `d0241492fc27d5c71cc6859ce51a384c3ee08a2d` pushed/remotely verified; three Vault notes

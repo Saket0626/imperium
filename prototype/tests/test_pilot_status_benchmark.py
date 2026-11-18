@@ -26,6 +26,19 @@ def plans(suite, channels):
             for expected in case["turns"]:
                 mode = expected.get("mode", "status")
                 action = None if mode == "chat" else expected.get("expected_action")
+                if mode == "fresh-read":
+                    args = action["arguments"]
+                    action = {
+                        "name": "calendar.plan",
+                        "arguments": {
+                            "operation": "calendar.availability",
+                            "day": {"kind": "date", "value": args["time_min"][:10]},
+                            "start_time": args["time_min"][11:16],
+                            "end_time": args["time_max"][11:16],
+                            "timezone": "America/Chicago",
+                            "calendar_ids": args["calendar_ids"],
+                        },
+                    }
                 if mode == "status":
                     action = {
                         "name": "task.status",

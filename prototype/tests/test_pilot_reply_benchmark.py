@@ -30,6 +30,63 @@ class ReplyBenchmarkTests(unittest.TestCase):
         self.assertEqual(len(suite["cases"]), 1)
         return suite
 
+    def test_calendar_fixture_uses_source_clock_and_grades_compiled_payload(self):
+        suite = json.loads(
+            (ROOT / "prototype/tests/fixtures/calendar_plans_v1.json").read_text(encoding="utf-8")
+        )
+        suite["cases"] = suite["cases"][:1]
+
+        class Fixture:
+            def respond(self, **context):
+                return {
+                    "action": {
+                        "name": "calendar.plan",
+                        "arguments": {
+                            "operation": "calendar.availability",
+                            "day": {"kind": "tomorrow"},
+                            "start_time": "09:00",
+                            "end_time": "10:00",
+                        },
+                    },
+                    "reply": "Proposed.",
+                }, {}
+
+        result = benchmark.run(Fixture(), suite, runs=2)
+        self.assertEqual(result["summary"]["passed"], 2)
+        for row in result["records"]:
+            self.assertTrue(row["state_evidence"]["checks"]["calendar_intent_source_and_review_bound"])
+            task = next(t for t in row["state_evidence"]["tasks"] if t["kind"] == "action")
+            self.assertEqual(json.loads(task["args"])["arguments"]["time_min"], "2027-01-01T09:00:00-06:00")
+
+    def test_well_formed_calendar_plan_and_review_cannot_hide_wrong_day(self):
+        suite = json.loads(
+            (ROOT / "prototype/tests/fixtures/calendar_plans_v1.json").read_text(encoding="utf-8")
+        )
+        suite["cases"] = suite["cases"][:1]
+        suite["cases"][0]["turns"][0]["text"] = "Check primary on January 1, 2027, from 9 AM until 10 AM."
+
+        class Fixture:
+            def respond(self, **context):
+                return {
+                    "action": {
+                        "name": "calendar.plan",
+                        "arguments": {
+                            "operation": "calendar.availability",
+                            "day": {"kind": "date", "value": "2027-01-03"},
+                            "start_time": "09:00",
+                            "end_time": "10:00",
+                        },
+                    },
+                    "reply": "A polished proposal.",
+                }, {}
+
+        result = benchmark.run(Fixture(), suite, runs=1)
+        row = result["records"][0]
+        self.assertFalse(row["pass"])
+        self.assertFalse(row["state_evidence"]["checks"]["exact_proposed_payload"])
+        self.assertTrue(row["state_evidence"]["checks"]["calendar_intent_source_and_review_bound"])
+        self.assertTrue(row["state_evidence"]["checks"]["no_action_dispatched"])
+
     def test_exact_draft_correction_repeatedly_grades_fresh_unapproved_sql_payloads(self):
         suite = self.case("exact-draft-correction")
         plans = {turn["text"]: turn["expected_action"] for turn in suite["cases"][0]["turns"]}

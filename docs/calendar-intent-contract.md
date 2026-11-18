@@ -1,0 +1,152 @@
+# Calendar intent, exact review and cancellation
+
+This is a component increment toward the full updated VANCE goal. Batch A and
+the complete handset path remain unaccepted. Owner runtime promotion is not part
+of this increment. The original uncertain SMS and subsequent HTTP 403 evidence
+remain unchanged; no new provider writes or spending are authorized here.
+Research baseline `d36b563` and its live Google connector evidence remain the
+baseline; this increment does not repeat consent or diagnostic sends.
+
+## Contract
+
+SYSTEM v14 asks the existing local Qwen model to propose `calendar.plan` with a
+symbolic day, resolved 24-hour start/end times and optional explicit IANA zone.
+The shared text/voice host compiles that proposal into the existing provider
+capability. The virtual planning capability cannot execute, including when a
+stored task or standing grant names it directly. Available operations remain
+limited to the connected registry. No weights, provider or ordinary conversation
+reply tables were added.
+
+The accepted authenticated owner turn supplies the clock anchor. Host arithmetic
+handles local dates, Monday-based explicit calendar weeks, year/leap rollover
+and daylight saving transitions. Nonexistent times and ambiguous repeated times
+require clarification or an explicit valid offset. Overnight work needs a
+separate end day. Read windows retain the provider's 31-day bound; events retain
+its 366-day bound. Host argument checks reject nested recipient objects,
+unknown fields, booleans masquerading as numbers and nonfinite values.
+
+A deliberately narrow source cross-check recognizes a single unambiguous
+relative reference. Quoted owner payloads and email addresses do not set that
+reference. The model cannot hide an instruction by copying it into an event
+field. Negation, competing absolute dates and unquoted labeled payloads disable
+this cross-check. This is not a general natural-language parser or a guarantee
+that the model understood every date, timezone or contact. Exact review and
+semantic evaluation remain necessary. Absolute month-name interpretation,
+ambiguous phrasing and additional languages are still open evaluation work.
+
+The raw proposal, source digest/anchor, host reference, canonical outgoing
+payload, its digest and the independent review digest are recorded separately.
+The save transaction rechecks source provenance. Approval and each dispatch
+permission boundary recheck the frozen record, source, owner/action link,
+review digest and freshness. Erasure, source mutation, default-owner-zone change,
+backward clock or a source aged 24 hours blocks the new contract. A saved date
+never advances on midnight, restart or reconnect. This is freshness of the
+request, not a future-only event policy. Deliberate past-event requests remain
+possible. `uses_owner_timezone` describes omission of the model zone field;
+it is not proof of explicit user timezone consent.
+
+Existing frozen provider-shaped journals remain unchanged. Fresh model-inferred
+absolute provider windows cannot bypass compilation. Literal owner-supplied
+timestamps and already host-normalized correction paths retain their existing
+validation. Corrections inherit omitted non-temporal fields from the original
+exact payload; default attendees/notification settings cannot overwrite them.
+Voice continues to require exact SMS approval. Existing standing text permissions
+are still checked against the compiled provider payload.
+
+## Cancellation boundary
+
+An owner cancellation arriving after the durable `issuing` marker now records an
+idempotent account/task-scoped cancellation fence. Later permission callbacks
+deny further business writes and automatic retries. The reply does not claim an
+in-flight request was undone. If provider acceptance preceded cancellation, the
+outcome remains uncertain until independent read-only reconciliation. This
+increment does not add an automatic cancellation reconciliation scheduler.
+
+## Evidence and limitations
+
+The public frozen suite is `prototype/tests/fixtures/calendar_plans_v1.json`:
+11 cases/12 turns covering year rollover, Spanish today, Tokyo/cross-zone
+requests, calendar weeks, exact event content/recipient, correction, unclear
+AM/PM, a DST gap and an ordinary question. A separate two-case holdout preserves
+negated and competing dates. All identities and addresses are synthetic.
+
+V13 real-model baseline: 15/24 Friend turns and 4/4 selected Butler/Robotic turns.
+The Friend failures included invalid day shapes, singular/plural calendar-ID
+mismatch, wrong calculated dates and a correction whose initial proposal never
+existed. There were 29 actual neural requests including two startup probes.
+Median Friend model-to-reply-text was 24.006 seconds; p95 33.914 seconds, n=23.
+These are text timings, not first intelligible audio or human comfort evidence.
+Raw failures are preserved. No provider was attached to these proposal runs.
+
+The V14 run freezes its source ZIP and hashes before launch. Later conservative
+source-cross-check hardening is evaluated separately; recorded-plan replay is
+host integration evidence, not additional neural calls. Concurrent local QA can
+affect observed timings; no speed acceptance is claimed.
+
+V14 on the same suite: 22/24 Friend turns and 3/4 selected Butler/Robotic turns.
+Both Friend failures and the Robotic failure are the exact-content event case:
+the model emits empty `event_id`/`etag` fields intended only for updates. The host
+rejects the create rather than publishing an executable action. These failures
+block acceptance of that model path. The next schema increment should separate
+operation-specific fields instead of accepting unknown arguments or discarding
+them silently. Friend model-to-reply-text median24.874 seconds/p95 35.405 seconds,
+n=22; selected profiles median27.688/p95 38.146 seconds, n=4. There were 28 actual
+neural requests including two startup probes; the first startup hit its deadline.
+The owned wrapper exited0, the port closed and no forced stop was required.
+Replaying those recorded plans through the hardened host preserves22/24 and3/4;
+it makes zero new neural/provider calls. Replay timings do not measure inference.
+
+The separate hardened-host holdout passes4/4 actual model turns (two cases, two
+runs). These exercise a negated relative date and a competing absolute date;
+the reviewed payload stays January3 rather than being shifted to tomorrow.
+Median24.070 seconds/p95 25.314 seconds to reply text, n=4. Its six neural requests
+include two startup probes, with the first hitting its deadline. The wrapper
+exits0/port closes without forced stop. Across all three trials there are63
+actual neural requests: six startup and57 evaluated. The28-turn recorded-plan
+replay is counted separately and makes no new neural calls.
+
+The concurrent QA run collects615 tests and has one voice-analysis stale-media
+failure (778.145 seconds, two existing scheduler skips). Its capture diagnostics
+remain preserved, and no production media limit was relaxed. With inference
+stopped, the affected15-test suite passes in16.312 seconds. The complete idle
+rerun and final acceptance checks are recorded below/in PROJECT_STATE. An idle
+pass does not establish robustness under concurrent CPU load. No relevant
+Kernel-Power42/107/506/507 event was returned by the bounded System-log query for
+this trial window; there is no evidence here for attributing the failure to sleep.
+
+Verification results and the implementation commit are recorded in the newest
+PROJECT_STATE checkpoint. Private artifacts under ignored `.vance` contain raw
+synthetic plans, graded state, source hashes and process shutdown evidence. They
+must not be mistaken for handset delivery, a live carrier conversation, Hume
+access or large-scale operation. No owner service/configuration promotion,
+public ingress, live audio, new consent or provider writes are included.
+
+## Reproduction
+
+Use the existing environment and isolated synthetic resources:
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests'
+.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot*.py' -v
+.venv\Scripts\python.exe -m unittest test_pilot_calendar_plan test_pilot_reply_benchmark
+.venv\Scripts\python.exe -m mypy prototype/imperium/pilot/calendar_plan.py prototype/imperium/pilot/reasoning.py prototype/imperium/pilot/model_readiness.py
+.venv\Scripts\python.exe ops/benchmark_voice_replies.py --help
+```
+
+For actual inference, the benchmark accepts `--suite`, an explicit loopback
+endpoint, model alias, key environment name, repetitions, profiles and a new
+output path. It has no external connector and records exact persisted proposals
+without dispatching them. The approved existing signed CPU runtime and pinned
+Qwen weights are reused; do not substitute the blocked owner runtime, expose a
+port publicly or activate a paid service. Current native run commands, hashes,
+test results, failures and next step belong in PROJECT_STATE.
+
+## Final idle verification
+
+The complete idle run collects615 tests:613 pass and two existing opt-in
+scheduler tests skip in407.868 seconds. The concurrent-run failure remains a
+load limitation. Changed-file Ruff/format, compilation, dependency and targeted
+three-module typing checks pass. Whole typing keeps the same57 preexisting
+diagnostics in six files. The built wheel contains43 byte-matching pilot source/
+resource files. An actual isolated ZIP import exercises compilation, source/
+review binding and expiry. No model/provider is attached to that smoke check.

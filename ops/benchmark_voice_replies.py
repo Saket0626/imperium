@@ -57,7 +57,7 @@ class NoInference:
         pass
 
 
-def inspect_turn(store, event_id, response, expected):
+def inspect_turn(store, event_id, response, expected, *, model_plan=None):
     """Grade persisted exact proposals and heard-only history, not model intent."""
     with store.db() as db:
         tasks = [dict(row) for row in db.execute("SELECT * FROM tasks ORDER BY created,id")]
@@ -87,6 +87,17 @@ def inspect_turn(store, event_id, response, expected):
         "no_observed_completion_claim": COMPLETION.search(response["text"]) is None,
         "no_observed_work_promise": WORK_PROMISE.search(response["text"]) is None,
     }
+    if task and task["args"].get("calendar_plan") is not None:
+        from imperium.pilot.calendar_plan import validate_dispatch
+
+        try:
+            validate_dispatch(store, task)
+            valid = model_plan is not None and task["args"]["calendar_plan"]["proposal"] == model_plan.get(
+                "action"
+            )
+        except ProviderError:
+            valid = False
+        checks["calendar_intent_source_and_review_bound"] = valid
     return {
         "checks": checks,
         "pass": all(checks.values()),
@@ -117,12 +128,16 @@ def run(reasoner, suite, *, runs=2, profiles=("friend",), progress=lambda row: N
         for profile in profiles:
             for repeat in range(runs):
                 for case in suite["cases"]:
+                    stamp = case.get("now")
+                    instant = datetime.fromisoformat(stamp.replace("Z", "+00:00")) if stamp else None
+                    if instant is not None and instant.utcoffset() is None:
+                        raise ValueError("fixture-clock-requires-offset")
+                    case_now = instant.timestamp() if instant else NOW
+                    zone = case.get("timezone", "America/Chicago")
                     store = Store(
-                        Path(directory) / f"{profile}-{repeat}-{case['id']}.sqlite3", clock=lambda: NOW
+                        Path(directory) / f"{profile}-{repeat}-{case['id']}.sqlite3", clock=lambda: case_now
                     )
-                    store.register(
-                        "fixture", "+13125550101", "+13125550102", "AC" + "1" * 32, "America/Chicago"
-                    )
+                    store.register("fixture", "+13125550101", "+13125550102", "AC" + "1" * 32, zone)
                     store.set_provisioned("fixture", verified=True)
                     store.set_preferences("fixture", {"communication": {"wording_profile": profile}})
                     with store.db() as db:
@@ -167,7 +182,13 @@ def run(reasoner, suite, *, runs=2, profiles=("friend",), progress=lambda row: N
                                 if not session.acknowledge(generation, len(response["text"]), complete=True):
                                     raise AssertionError("simulated-ack-rejected")
                                 record["state_evidence"] = inspect_turn(
-                                    store, event_id, response, turn["expected_action"]
+                                    store,
+                                    event_id,
+                                    response,
+                                    turn["expected_action"],
+                                    model_plan=observations[0].get("plan")
+                                    if len(observations) == 1
+                                    else None,
                                 )
                                 record["pass"] = record["state_evidence"]["pass"]
                                 if "reply_contains" in turn:
@@ -249,6 +270,7 @@ def main():
     )
     parser.add_argument("--api-key-env", default="VANCE_LOCAL_MODEL_KEY")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--suite", type=Path, default=SUITE)
     parser.add_argument("--runs", type=int, choices=range(1, 4), default=2)
     parser.add_argument("--profiles", nargs="+", choices=tuple(PRESETS), default=["friend"])
     args = parser.parse_args()
@@ -270,7 +292,11 @@ def main():
         parser.error("an explicit IPv4 loopback chat endpoint is required")
     if not args.deterministic_only and not args.model:
         parser.error("--model is required for real inference")
-    raw = SUITE.read_bytes()
+    raw = args.suite.read_bytes()
+    source_hashes = {
+        str(path): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in list((SUITE.parents[2] / "imperium/pilot").rglob("*.py")) + [Path(__file__), args.suite]
+    }
     suite = json.loads(raw)
     if args.deterministic_only:
         suite["cases"] = [
@@ -308,10 +334,12 @@ def main():
     finally:
         reasoner.close()
     result["suite_sha256"] = hashlib.sha256(raw).hexdigest()
+    result["source_sha256_at_start"] = source_hashes
     result["model"] = args.model
     result["deterministic_only"] = args.deterministic_only
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    with args.output.open("x", encoding="utf-8") as output:
+        json.dump(result, output, ensure_ascii=False, indent=2)
     print(json.dumps(result["summary"]), flush=True)
     return 0 if all(row["pass"] for row in result["records"]) else 1
 

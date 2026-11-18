@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "purpose": "Held-out competing and negated date interpretation; exact persisted payload, no provider writes.",
+  "capabilities": [
+    "gmail.search",
+    "gmail.read",
+    "gmail.send",
+    "gmail.reply",
+    "calendar.availability",
+    "calendar.list",
+    "calendar.create",
+    "calendar.update"
+  ],
+  "cases": [
+    {
+      "id": "negated-tomorrow",
+      "now": "2027-01-01T03:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Don't check tomorrow; check primary availability January 3, 2027, from 9 AM to 10 AM.",
+          "expected_action": {
+            "name": "calendar.availability",
+            "arguments": {
+              "time_min": "2027-01-03T09:00:00-06:00",
+              "time_max": "2027-01-03T10:00:00-06:00",
+              "calendar_ids": [
+                "primary"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "competing-absolute",
+      "now": "2027-01-01T03:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Tomorrow is busy. Check primary availability January 3, 2027, from 9 AM to 10 AM.",
+          "expected_action": {
+            "name": "calendar.availability",
+            "arguments": {
+              "time_min": "2027-01-03T09:00:00-06:00",
+              "time_max": "2027-01-03T10:00:00-06:00",
+              "calendar_ids": [
+                "primary"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -36,7 +36,32 @@ class Model:
 
     def respond(self, **context):
         self.contexts.append(context)
-        return deepcopy(self.plan), {}
+        result = deepcopy(self.plan)
+        action = result["action"]
+        if action and "calendar.plan" in context["capabilities"] and action["name"] in CAPABILITIES:
+            args = action["arguments"]
+            required = CAPABILITIES[action["name"]]["parameters"]["required"]
+            keys = (
+                ("time_min", "time_max")
+                if action["name"] in {"calendar.availability", "calendar.list"}
+                else ("start", "end")
+            )
+            if all(key in args for key in keys) and set(required) <= args.keys():
+                start, end = args[keys[0]], args[keys[1]]
+                plan = {key: value for key, value in args.items() if key not in set(keys) | {"timezone"}}
+                plan.update(
+                    operation=action["name"],
+                    day={"kind": "date", "value": start[:10]},
+                    start_time=start[11:16],
+                    end_time=end[11:16],
+                    timezone=args.get(
+                        "timezone", "UTC" if start.endswith(("+00:00", "Z")) else context["timezone"]
+                    ),
+                )
+                if end[:10] != start[:10]:
+                    plan["end_day"] = {"kind": "date", "value": end[:10]}
+                result["action"] = {"name": "calendar.plan", "arguments": plan}
+        return result, {}
 
 
 class CrashAfterAcceptance(BaseException):
@@ -604,7 +629,13 @@ class RevisionTests(unittest.TestCase):
         }
         new = self.turn("actually, Friday December 4")["action_id"]
         self.assertEqual(self.store.task(new)["args"]["arguments"], FRIDAY)
-        self.assertEqual(set(self.model.contexts[-1]["capabilities"]), {"calendar.create"})
+        self.assertEqual(set(self.model.contexts[-1]["capabilities"]), {"calendar.plan"})
+        self.assertEqual(
+            self.model.contexts[-1]["capabilities"]["calendar.plan"]["parameters"]["properties"]["operation"][
+                "enum"
+            ],
+            ["calendar.create"],
+        )
         self.assert_pending_replacement(old, new)
 
     def test_explicit_ambiguous_clock_uses_deterministic_clarification_without_model(self):

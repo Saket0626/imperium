@@ -152,7 +152,7 @@ def respond(
     context = dict(
         history=pilot.store.history(account_id, event_id=event_id),
         memories=pilot.store.memories(account_id),
-        capabilities=revisions.model_capabilities(revision, pilot.model_capabilities(account_id)),
+        capabilities=pilot.reasoning_capabilities(account_id, revision),
         now=utc(pilot.store.clock()),
         timezone=account["timezone"],
         wording_profile=effective_profile(preferences, "voice"),
@@ -187,6 +187,24 @@ def respond(
             revisions.awaiting_details(pilot.store, revision)
             reply = revisions.clarification_reply(revision, reply)
         return reply, None
+    from .calendar_plan import for_turn, digest
+
+    try:
+        action, calendar_context = for_turn(
+            pilot.store,
+            account,
+            event_id,
+            action,
+            revisions.model_capabilities(revision, pilot.model_capabilities(account_id)),
+            revision=bool(revision),
+        )
+    except ProviderError as error:
+        from .calendar_plan import clarification
+
+        if revision:
+            revisions.awaiting_details(pilot.store, revision)
+            return revisions.clarification_reply(revision, clarification(error), trusted=True), None
+        return clarification(error), None
     name, args = action["name"], action["arguments"]
     if name not in pilot.capabilities:
         raise ProviderError("unknown-capability")
@@ -211,6 +229,8 @@ def respond(
     if len(name + encode(args)) > 1000:
         return "That action is too long for the exact SMS review. Please shorten the request.", None
     proposal_started = time.monotonic()
+    if calendar_context is not None:
+        calendar_context["payload_digest"] = digest(name, args)
     action_id = pilot.store.propose_from_channel(
         account_id,
         event_id,
@@ -219,6 +239,7 @@ def respond(
         current=current,
         source="voice",
         revision_id=revision["id"] if revision else None,
+        calendar_plan=calendar_context,
     )
     if action_id is None:
         raise ProviderError("voice-turn-interrupted")

@@ -1,5 +1,20 @@
 # VANCE working agreement
 
+- Latest active increment: docs/calendar-intent-contract.md records host-compiled
+  calendar plans with source/anchor/hash, separate raw intent/payload/review and
+  dispatch freshness; midnight/restart never moves an approved date. Issuing-time
+  cancellation now fences later writes/retries without claiming undo. SYSTEM v14,
+  same Qwen/weights, no scripted ordinary conversation/new execution authority.
+  Native v13 Friend15/24; v14 22/24 and selected profiles3/4; empty update-only
+  create fields remain rejected/unaccepted. Hardened source holdout4/4;63 actual
+  neural requests/six startup,0 provider writes. Recorded-plan replay is separate.
+  Idle615:613 pass/two skips,407.868s; concurrent stale-media failure retained,
+  affected idle15/15, no production guard relaxation/load acceptance.13-file
+  Ruff/format/three-module mypy/compile/pip/43 package matches/actual ZIP pass;
+  whole mypy same57 diagnostics. Owner Disabled/SMS0/origin empty/uncertain SMS403/
+  $0 preserved. Full goal active/all A/B/C open. Next operation-specific calendar
+  schemas against the same cases, then voice/load work; no runtime promotion.
+
 - Latest active increment: docs/prompt-cache-latency.md records controlled Qwen history reuse and the discovered UTC/local/year-rollover errors. SYSTEM v12 preserves full explicit history, moves fresh host clock after retained history, supplies host-computed local date/time/offset and tomorrow, and fails invalid clocks before inference. Optional numeric diagnostics distinguish prompt/cache/output without content or authority. V10 repeated long-history50.453s→6.750s warm median is historical, not v12 audio/general-speed acceptance; mixed13/13 both layouts has a worse candidate p95. Preserve v10/v11 wrong-date proposals, standby timeouts and initial failed regression. Final v12 clock14/14 (two runs), saved-state3/3, exact correction2/2;115 counted neural requests/eight startup,24 injected setup decisions,0 provider writes. Eight new tests;588 collected/586 pass/two skips,151.603s; voice fixture now paces independently of cadence responses, production guards unchanged. Four-file lint/format, targeted mypy/compile/pip/42 package matches/actual ZIP pass; whole mypy same57 diagnostics. Owner runtime Disabled/SMS0/origin empty, original uncertain SMS/403/$0 intact; no promotion. Full goal active/all33/A/B/C open. Next host-resolved relative-calendar contract and freshness at dispatch, never silently shifting approved absolute payloads.
 
 - Latest active increment: managed model readiness now requires one validated synthetic no-action inference, separate from HTTP/auth/alias health. Instance/key-bound fresh proof, owned-process/generation fence, bounded3-attempt worker, poll-gap invalidation; supervised reasoning checks it before/after the request. Worker/independent authorized work stay available; only model-dependent SMS defers without retry/quota consumption, one parent-fenced ack; voice/controls/offline routines remain usable. One total mono/wall request budget, incremental bounded local SSE on SMS/voice, explicit response cleanup, UTC/stage metadata; v9 puts shared catalog before profile. Actual signed/Qwen empty-account supervision boots107.422s, then guarded3-state thread3/3; prior three-profile23/24 includes a real standby gap safely rejected. No latency speed/audio/live/provider acceptance claim; startup still slow. Final580:578 pass/two existing skips;19 new tests, same57 mypy diagnostics/37 modules,42 package byte matches/actual ZIP smoke. Source/results/remaining gates: docs/inference-readiness.md/newest PROJECT_STATE. Owner task Disabled/root pilot.local.json SMS0/public origin empty/uncertain SMS/403 intact; $0/full goal active/all A/B/C open. Next controlled latency/voice continuation; no owner runtime promotion yet.

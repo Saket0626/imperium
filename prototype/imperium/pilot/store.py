@@ -689,6 +689,22 @@ class Store:
 
             if held(db, task_id):
                 return False
+            frozen = db.execute(
+                "SELECT args FROM tasks WHERE account_id=? AND id=?", (account_id, task_id)
+            ).fetchone()
+            if frozen:
+                arguments = json.loads(frozen[0])
+                if arguments.get("calendar_plan") is not None:
+                    from .calendar_plan import review_valid, validate_dispatch
+
+                    if not review_valid(db, account_id, task_id, arguments["name"], arguments["arguments"]):
+                        return False
+                    from .contracts import ProviderError
+
+                    try:
+                        validate_dispatch(self, self.task(task_id))
+                    except ProviderError:
+                        return False
             account = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()
             if account and account[0] == "bandwidth":
                 reviews = db.execute(
@@ -710,6 +726,15 @@ class Store:
             return self._cancel(db, account_id, task_id)
 
     def _cancel(self, db, account_id, task_id):
+        # Issuing is an uncertainty boundary, not permission to ignore a later
+        # owner cancellation. Fence later network calls without claiming undo.
+        db.execute(
+            "INSERT INTO activity(account_id,task_id,event,detail,created) "
+            "SELECT account_id,id,'cancellation-requested','{}',? FROM tasks WHERE account_id=? AND id=? "
+            "AND kind='action' AND stage='issuing' AND state IN ('running','uncertain') "
+            "AND NOT EXISTS(SELECT 1 FROM activity WHERE account_id=? AND task_id=? AND event='cancellation-requested')",
+            (self.clock(), account_id, task_id, account_id, task_id),
+        )
         changed = db.execute(
             "UPDATE tasks SET state='cancelled',error='owner-cancelled' WHERE id=? AND account_id=? "
             "AND state IN ('proposed','waiting','running') AND stage!='issuing'",
@@ -730,8 +755,26 @@ class Store:
         changed += db.execute("SELECT changes()").fetchone()[0]
         return bool(changed)
 
+    def cancellation_requested(self, account_id, task_id):
+        with self.db() as db:
+            return bool(
+                db.execute(
+                    "SELECT 1 FROM activity WHERE account_id=? AND task_id=? AND event='cancellation-requested'",
+                    (account_id, task_id),
+                ).fetchone()
+            )
+
     def propose_from_channel(
-        self, account_id, event_id, name, args, *, current, source="voice", revision_id=None
+        self,
+        account_id,
+        event_id,
+        name,
+        args,
+        *,
+        current,
+        source="voice",
+        revision_id=None,
+        calendar_plan=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
         if len(name + encode(args)) > 1000:
@@ -745,11 +788,17 @@ class Store:
                 return None
             if not account or not account[0] or not current():
                 return None
+            self._calendar_proof(db, account_id, event_id, name, args, calendar_plan)
             action_id = self._enqueue(
                 db,
                 account_id,
                 "action",
-                {"name": name, "arguments": args, "approval_required": True},
+                {
+                    "name": name,
+                    "arguments": args,
+                    "approval_required": True,
+                    **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
+                },
                 source + ":" + event_id,
                 state="proposed",
             )
@@ -763,14 +812,62 @@ class Store:
                 db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
             )
             review = review_text(saved["name"], saved["arguments"], action_id, False, preferences, source)
-            self._enqueue(db, account_id, "sms", {"body": review}, action_id + ":review", parent=action_id)
+            self._enqueue(
+                db,
+                account_id,
+                "sms",
+                {
+                    "body": review,
+                    **(
+                        {
+                            "calendar_review_action": action_id,
+                            "calendar_review_digest": saved["calendar_plan"]["payload_digest"],
+                        }
+                        if saved.get("calendar_plan") is not None
+                        else {}
+                    ),
+                },
+                action_id + ":review",
+                parent=action_id,
+            )
             db.execute(
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'channel-proposal',?,?)",
                 (account_id, action_id, encode({"source": source, "event_id": event_id}), self.clock()),
             )
             return action_id
 
-    def propose(self, task, name, args, allowed, *, revision_id=None):
+    def _calendar_proof(self, db, account_id, event_id, name, args, metadata):
+        if metadata is None:
+            return
+        from .calendar_plan import validate_saved
+        from .google import CAPABILITIES
+        from .privacy import blocked
+        from .contracts import ProviderError
+
+        if blocked(db, account_id, event_id):
+            raise ProviderError("calendar-plan-source-unavailable")
+
+        source = db.execute(
+            "SELECT content,created FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+            (account_id, event_id),
+        ).fetchone()
+        account = db.execute("SELECT timezone FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if source is None or account is None:
+            raise ProviderError("calendar-plan-source-unavailable")
+        if not 0 <= self.clock() - source[1] < 86400:
+            raise ProviderError("calendar-plan-needs-fresh-review")
+        validate_saved(
+            metadata,
+            name,
+            args,
+            event_id=event_id,
+            source_created=source[1],
+            source_text=source[0],
+            owner_timezone=account[0],
+            capabilities=CAPABILITIES,
+        )
+
+    def propose(self, task, name, args, allowed, *, revision_id=None, calendar_plan=None):
         """Commit the exact action, review text and conversation result as one transaction."""
         if len(name + encode(args)) > 1000:
             raise ValueError("action-too-long-for-sms-review")
@@ -783,6 +880,7 @@ class Store:
             ).fetchone()
             if not active:
                 return False
+            self._calendar_proof(db, task["account_id"], task["args"]["event_id"], name, args, calendar_plan)
             from .presence import current_db
 
             if not current_db(db, task["account_id"], task["id"]):
@@ -796,7 +894,12 @@ class Store:
                 db,
                 task["account_id"],
                 "action",
-                {"name": name, "arguments": args, **({"approval_required": True} if revision_id else {})},
+                {
+                    "name": name,
+                    "arguments": args,
+                    **({"approval_required": True} if revision_id else {}),
+                    **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
+                },
                 task["id"],
                 state="waiting" if allowed and not revision_id else "proposed",
                 parent=task["id"],
@@ -826,7 +929,17 @@ class Store:
                 db,
                 task["account_id"],
                 "sms",
-                {"body": reply},
+                {
+                    "body": reply,
+                    **(
+                        {
+                            "calendar_review_action": action_id,
+                            "calendar_review_digest": exact["calendar_plan"]["payload_digest"],
+                        }
+                        if exact.get("calendar_plan") is not None
+                        else {}
+                    ),
+                },
                 task["id"] + ":reply",
                 parent=action_id
                 if db.execute(

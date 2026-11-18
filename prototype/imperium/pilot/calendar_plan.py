@@ -1,0 +1,499 @@
+"""Compile model calendar intent into frozen provider arguments; never execute it."""
+
+from copy import deepcopy
+from datetime import date, datetime, time, timedelta, timezone
+import hashlib
+import json
+import math
+import re
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from .contracts import ProviderError
+
+
+VERSION = 2
+NAME = "calendar.plan"
+OPERATIONS = {"calendar.availability", "calendar.list", "calendar.create", "calendar.update"}
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def clarification(error):
+    if error.code == "calendar-wall-time-needs-clarification":
+        return "That local time is repeated or unavailable because of a clock change. Please specify another time or the UTC offset. No new calendar action was queued."
+    if error.code in {"calendar-plan-source-unavailable", "calendar-plan-needs-fresh-review"}:
+        return "That calendar request is no longer current. Please make a fresh request. No new calendar action was queued."
+    return "I couldn't resolve an exact calendar window. Please specify the date, start/end times and timezone. No new calendar action was queued."
+
+
+DAY_SCHEMA = {
+    "anyOf": [
+        {
+            "type": "object",
+            "properties": {"kind": {"type": "string", "enum": ["today", "tomorrow", "yesterday"]}},
+            "required": ["kind"],
+            "additionalProperties": False,
+        },
+        {
+            "type": "object",
+            "properties": {
+                "kind": {"const": "date"},
+                "value": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+            },
+            "required": ["kind", "value"],
+            "additionalProperties": False,
+        },
+        {
+            "type": "object",
+            "properties": {
+                "kind": {"const": "offset"},
+                "days": {"type": "integer", "minimum": -31, "maximum": 366},
+            },
+            "required": ["kind", "days"],
+            "additionalProperties": False,
+        },
+        {
+            "type": "object",
+            "properties": {
+                "kind": {"const": "weekday"},
+                "weekday": {"type": "string", "enum": list(WEEKDAYS)},
+                "week": {"type": "string", "enum": ["this", "next"]},
+            },
+            "required": ["kind", "weekday", "week"],
+            "additionalProperties": False,
+        },
+    ]
+}
+PROPERTIES: dict[str, dict[str, Any]] = {
+    "operation": {"type": "string"},
+    "day": DAY_SCHEMA,
+    "start_time": {"type": "string", "description": "Resolved 24-hour HH:MM; ask about unclear AM/PM."},
+    "end_time": {"type": "string", "description": "Resolved 24-hour HH:MM."},
+    "end_day": DAY_SCHEMA,
+    "timezone": {"type": "string", "description": "IANA zone only if explicitly specified; otherwise omit."},
+    "start_offset": {
+        "type": "string",
+        "description": "Explicit UTC offset for repeated DST time, e.g. -05:00.",
+    },
+    "end_offset": {"type": "string"},
+    "calendar_id": {
+        "type": "string",
+        "description": "One calendar ID; defaults to primary. For availability use this or calendar_ids, not conflicting values.",
+    },
+    "calendar_ids": {"type": "array", "items": {"type": "string"}},
+    "summary": {"type": "string"},
+    "description": {"type": "string"},
+    "attendees": {"type": "array", "items": {"type": "string"}},
+    "send_updates": {"type": "string", "enum": ["none", "all"]},
+    "event_id": {"type": "string"},
+    "etag": {"type": "string"},
+}
+
+
+def model_capabilities(capabilities):
+    operations = sorted(
+        name for name in OPERATIONS & capabilities.keys() if _supports_window(name, capabilities)
+    )
+    result = {k: v for k, v in capabilities.items() if k not in operations}
+    if operations:
+        properties = deepcopy(PROPERTIES)
+        properties["operation"]["enum"] = operations
+        result[NAME] = {
+            "description": (
+                "Propose calendar work for host compilation, never execution. Use day references instead of "
+                "calculating dates or UTC offsets. today/tomorrow/yesterday/offset bind to the accepted owner "
+                "request time. For weekday choose explicit this/next calendar week (Monday-based); clarify "
+                "if uncertain. Omit irrelevant fields. Host computes exact dates and obtains needed approval."
+                " For create include summary; update also needs the journal's exact event_id, etag and attendees. "
+                "Never invent contact addresses or event identifiers."
+            ),
+            "mutation": True,
+            "parameters": {
+                "type": "object",
+                "properties": properties,
+                "required": ["operation", "day", "start_time", "end_time"],
+                "additionalProperties": False,
+            },
+        }
+    return result
+
+
+def _supports_window(name, capabilities):
+    keys = (
+        {"time_min", "time_max"} if name in {"calendar.availability", "calendar.list"} else {"start", "end"}
+    )
+    return keys <= capabilities.get(name, {}).get("parameters", {}).get("properties", {}).keys()
+
+
+def _day(value, anchor):
+    if type(value) is not dict or type(value.get("kind")) is not str:
+        raise ValueError()
+    kind = value["kind"]
+    if kind in {"today", "tomorrow", "yesterday"} and set(value) == {"kind"}:
+        return anchor + timedelta(days={"today": 0, "tomorrow": 1, "yesterday": -1}[kind])
+    if (
+        kind == "offset"
+        and set(value) == {"kind", "days"}
+        and type(value["days"]) is int
+        and -31 <= value["days"] <= 366
+    ):
+        return anchor + timedelta(days=value["days"])
+    if (
+        kind == "date"
+        and set(value) == {"kind", "value"}
+        and type(value["value"]) is str
+        and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value["value"])
+    ):
+        return date.fromisoformat(value["value"])
+    if (
+        kind == "weekday"
+        and set(value) == {"kind", "weekday", "week"}
+        and value["weekday"] in WEEKDAYS
+        and value["week"] in {"this", "next"}
+    ):
+        return (
+            anchor
+            - timedelta(days=anchor.weekday())
+            + timedelta(days=WEEKDAYS.index(value["weekday"]) + (7 if value["week"] == "next" else 0))
+        )
+    raise ValueError()
+
+
+def _instant(day, clock, zone, offset):
+    if type(clock) is not str or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", clock):
+        raise ValueError()
+    if offset is not None and (type(offset) is not str or not re.fullmatch(r"[+-]\d{2}:[0-5]\d", offset)):
+        raise ValueError()
+    wall = datetime.combine(day, time.fromisoformat(clock))
+    candidates = {}
+    for fold in (0, 1):
+        candidate = wall.replace(tzinfo=zone, fold=fold)
+        if candidate.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) != wall:
+            continue  # Nonexistent spring-forward wall time.
+        formatted = candidate.isoformat()[-6:]
+        if offset is None or formatted == offset:
+            candidates[candidate.timestamp()] = candidate
+    if len(candidates) != 1:
+        raise ProviderError("calendar-wall-time-needs-clarification")
+    return next(iter(candidates.values()))
+
+
+def digest(name, arguments):
+    return hashlib.sha256(
+        json.dumps(
+            [name, arguments], sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        ).encode()
+    ).hexdigest()
+
+
+def _source_reference(text, plan):
+    # This is a calendar argument cross-check, never an action/conversation router.
+    # Quoted data and composed payloads cannot redefine the requested day.
+    masked = re.sub(
+        r'\b(?:summary|description)\s+(?:exactly|is|:)\s*"(?:[^"\\]|\\.)*"',
+        " ",
+        text,
+        flags=re.IGNORECASE,
+    )
+    masked = re.sub(r'"(?:[^"\\]|\\.)*"', " ", masked).casefold()
+    masked = re.sub(r"[\w.+%-]+@[\w.-]+\.[a-z]{2,}", " ", masked)
+    # Only owner-delimited text is masked. Model-selected event fields must not
+    # decide which parts of the owner's request count as instructions.
+    # This deliberately narrow cross-check does not resolve negation, competing
+    # absolute dates or unquoted literal payloads; leave those to interpretation
+    # and exact review rather than silently replacing the selected day.
+    if re.search(r"\b(?:not|never|instead|except|rather|don't|do\s+not|cannot|can't)\b", masked):
+        return None
+    if re.search(
+        r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
+        r"aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d"
+        r"|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}\b"
+        r"|\b(?:summary|description)\s+(?:exactly|is|:)",
+        masked,
+    ):
+        return None
+    references = []
+    for match in re.finditer(r"\b(today|tomorrow|yesterday)\b", masked):
+        references.append({"kind": match[1]})
+    if re.search(r"\bhoy\s+(?:de|a|entre)(?:\s+las)?\s+\d", masked):
+        references.append({"kind": "today"})
+    weekdays = "|".join(WEEKDAYS)
+    for match in re.finditer(r"\bthis\s+(" + weekdays + r")\b", masked):
+        references.append({"kind": "weekday", "weekday": match[1], "week": "this"})
+    for match in re.finditer(r"\b(" + weekdays + r")\s+(this|next)\s+week\b", masked):
+        references.append({"kind": "weekday", "weekday": match[1], "week": match[2]})
+    unique = {json.dumps(ref, sort_keys=True): ref for ref in references}
+    return next(iter(unique.values())) if len(unique) == 1 else None
+
+
+def _effective_action(action, source_text, anchor, owner_timezone):
+    effective = deepcopy(action)
+    plan = effective["arguments"]
+    zone = ZoneInfo(plan.get("timezone", owner_timezone))
+    local_day = datetime.fromtimestamp(anchor, zone).date()
+    _day(plan["day"], local_day)  # Reject invalid structures rather than repairing them.
+    reference = _source_reference(source_text, plan)
+    if reference is not None:
+        plan["day"] = reference
+    return effective, reference
+
+
+def for_turn(store, account, event_id, action, capabilities, *, revision=False):
+    """Only an authenticated owner's persisted turn can supply the planning anchor."""
+    if action["name"] not in OPERATIONS | {NAME}:
+        return action, None
+    if action["name"] in OPERATIONS and action["name"] not in capabilities:
+        raise ProviderError("calendar-plan-operation-unavailable")
+    if action["name"] in OPERATIONS and not _supports_window(action["name"], capabilities):
+        return action, None
+    with store.db() as db:
+        from .privacy import blocked
+
+        if blocked(db, account["id"], event_id):
+            raise ProviderError("calendar-plan-source-unavailable")
+        source = db.execute(
+            "SELECT content,created FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+            (account["id"], event_id),
+        ).fetchone()
+    if not source:
+        raise ProviderError("calendar-plan-source-unavailable")
+    if action["name"] != NAME:
+        # Legacy explicit payloads and host-normalized corrections do not need
+        # model date arithmetic. Fresh inferred timestamps cannot use this path.
+        keys = (
+            ("time_min", "time_max")
+            if action["name"] in {"calendar.availability", "calendar.list"}
+            else ("start", "end")
+        )
+        if revision or all(
+            type(action["arguments"].get(k)) is str
+            and len(action["arguments"][k]) >= 20
+            and action["arguments"][k] in source[0]
+            for k in keys
+        ):
+            return action, None
+        raise ProviderError("calendar-plan-reference-required")
+    if not 0 <= store.clock() - source[1] < 86400:
+        raise ProviderError("calendar-plan-needs-fresh-review")
+    try:
+        effective, reference = _effective_action(action, source[0], source[1], account["timezone"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise ProviderError("invalid-calendar-plan") from None
+    compiled, metadata = compile_plan(
+        effective,
+        anchor=source[1],
+        owner_timezone=account["timezone"],
+        event_id=event_id,
+        capabilities=capabilities,
+        create_defaults=not revision,
+    )
+    metadata.update(
+        proposal=deepcopy(action),
+        anchor_reference=reference,
+        source_digest=hashlib.sha256(source[0].encode()).hexdigest(),
+    )
+    return compiled, metadata
+
+
+def validate_saved(
+    metadata, name, arguments, *, event_id, source_created, source_text, owner_timezone, capabilities
+):
+    """Check the host record against the same source and frozen date references."""
+    try:
+        if type(metadata) is not dict or set(metadata) != {
+            "version",
+            "source_event_id",
+            "anchor",
+            "zone",
+            "uses_owner_timezone",
+            "proposal",
+            "payload_digest",
+            "anchor_reference",
+            "source_digest",
+        }:
+            raise ValueError()
+        if (
+            type(metadata["version"]) is not int
+            or metadata["version"] != VERSION
+            or metadata["source_event_id"] != event_id
+            or metadata["anchor"] != source_created
+        ):
+            raise ValueError()
+        if type(metadata["anchor"]) not in (int, float) or not math.isfinite(metadata["anchor"]):
+            raise ValueError()
+        if metadata["payload_digest"] != digest(name, arguments):
+            raise ValueError()
+        if type(metadata["uses_owner_timezone"]) is not bool or (
+            metadata["uses_owner_timezone"] and metadata["zone"] != owner_timezone
+        ):
+            raise ValueError()
+        if metadata["source_digest"] != hashlib.sha256(source_text.encode()).hexdigest():
+            raise ValueError()
+        effective, reference = _effective_action(
+            metadata["proposal"], source_text, source_created, metadata["zone"]
+        )
+        if metadata["anchor_reference"] != reference:
+            raise ValueError()
+        resolved, proof = compile_plan(
+            effective,
+            anchor=source_created,
+            owner_timezone=metadata["zone"],
+            event_id=event_id,
+            capabilities=capabilities,
+        )
+        if (
+            resolved["name"] != name
+            or proof["zone"] != metadata["zone"]
+            or proof["uses_owner_timezone"] != metadata["uses_owner_timezone"]
+        ):
+            raise ValueError()
+        keys = (
+            ("time_min", "time_max")
+            if name in {"calendar.availability", "calendar.list"}
+            else ("start", "end", "timezone")
+        )
+        if any(resolved["arguments"].get(k) != arguments.get(k) for k in keys):
+            raise ValueError()
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, ProviderError):
+        raise ProviderError("calendar-plan-needs-fresh-review") from None
+
+
+def review_valid(db, account_id, action_id, name, arguments):
+    reviews = db.execute(
+        "SELECT args FROM tasks WHERE account_id=? AND kind='sms' AND json_extract(args,'$.calendar_review_action')=?",
+        (account_id, action_id),
+    ).fetchall()
+    expected = digest(name, arguments)
+    return bool(reviews) and all(
+        json.loads(row[0]).get("calendar_review_digest") == expected for row in reviews
+    )
+
+
+def compile_plan(action, *, anchor, owner_timezone, event_id, capabilities, create_defaults=True):
+    """Only the caller supplies the authenticated request anchor; model data cannot."""
+    try:
+        if action.get("name") != NAME or type(action.get("arguments")) is not dict:
+            raise ValueError()
+        plan = action["arguments"]
+        if set(plan) - PROPERTIES.keys() or not {"operation", "day", "start_time", "end_time"} <= plan.keys():
+            raise ValueError()
+        operation = plan["operation"]
+        if operation not in OPERATIONS or operation not in capabilities:
+            raise ValueError()
+        if type(anchor) not in (int, float) or not math.isfinite(anchor):
+            raise ValueError()
+        zone_name = plan.get("timezone", owner_timezone)
+        if type(zone_name) is not str:
+            raise ValueError()
+        zone = ZoneInfo(zone_name)
+        local_day = datetime.fromtimestamp(anchor, zone).date()
+        start = _instant(_day(plan["day"], local_day), plan["start_time"], zone, plan.get("start_offset"))
+        end = _instant(
+            _day(plan.get("end_day", plan["day"]), local_day), plan["end_time"], zone, plan.get("end_offset")
+        )
+        maximum = 31 if operation in {"calendar.availability", "calendar.list"} else 366
+        if not 0 < end.timestamp() - start.timestamp() <= maximum * 86400:
+            raise ValueError()
+        temporal = {
+            "operation",
+            "day",
+            "start_time",
+            "end_time",
+            "end_day",
+            "timezone",
+            "start_offset",
+            "end_offset",
+        }
+        if operation == "calendar.availability":
+            allowed = {"calendar_ids", "calendar_id"}
+            calendars = deepcopy(plan.get("calendar_ids", [plan.get("calendar_id", "primary")]))
+            if "calendar_id" in plan and "calendar_ids" in plan and calendars != [plan["calendar_id"]]:
+                raise ValueError()
+            arguments = {
+                "time_min": start.isoformat(),
+                "time_max": end.isoformat(),
+                "calendar_ids": calendars,
+            }
+        elif operation == "calendar.list":
+            allowed = {"calendar_id"}
+            arguments = {
+                "time_min": start.isoformat(),
+                "time_max": end.isoformat(),
+                "calendar_id": plan.get("calendar_id", "primary"),
+            }
+        else:
+            allowed = {"summary", "description", "attendees", "send_updates", "calendar_id"}
+            if operation == "calendar.update":
+                allowed |= {"event_id", "etag"}
+            arguments = {k: deepcopy(v) for k, v in plan.items() if k in allowed}
+            arguments.update(start=start.isoformat(), end=end.isoformat(), timezone=zone_name)
+            # A correction inherits omitted fields from the original exact
+            # payload in canonical_replacement; defaults must not replace them.
+            if operation == "calendar.create" and create_defaults:
+                arguments.setdefault("calendar_id", "primary")
+                arguments.setdefault("attendees", [])
+                arguments.setdefault("send_updates", "none")
+        if set(plan) - temporal - allowed:
+            raise ValueError()
+        from .engine import validate_arguments
+
+        validate_arguments(capabilities[operation]["parameters"], arguments)
+        metadata = {
+            "version": VERSION,
+            "source_event_id": event_id,
+            "anchor": anchor,
+            "zone": zone_name,
+            "uses_owner_timezone": "timezone" not in plan,
+            "proposal": deepcopy(action),
+            "payload_digest": digest(operation, arguments),
+        }
+        return {"name": operation, "arguments": arguments}, metadata
+    except ProviderError:
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        raise ProviderError("invalid-calendar-plan") from None
+
+
+def validate_dispatch(store, task):
+    """Revalidate frozen intent. Never advance a saved relative date on reconnect."""
+    metadata = task["args"].get("calendar_plan")
+    if metadata is None:
+        return  # Existing, already frozen provider-shaped records remain unchanged.
+    try:
+        account = store.account(task["account_id"])
+        with store.db() as db:
+            from .privacy import blocked
+
+            if blocked(db, task["account_id"], metadata["source_event_id"]):
+                raise ValueError()
+            source = db.execute(
+                "SELECT content,created FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+                (task["account_id"], metadata["source_event_id"]),
+            ).fetchone()
+            saved = db.execute("SELECT args FROM tasks WHERE id=?", (task["id"],)).fetchone()
+            linked = db.execute(
+                "SELECT 1 FROM owner_action_links WHERE account_id=? AND event_id=? AND action_id=?",
+                (task["account_id"], metadata["source_event_id"], task["id"]),
+            ).fetchone()
+            if not linked or not review_valid(
+                db, task["account_id"], task["id"], task["args"]["name"], task["args"]["arguments"]
+            ):
+                raise ValueError()
+        if not source or not saved or json.loads(saved[0]) != task["args"] or source[1] != metadata["anchor"]:
+            raise ValueError()
+        from .google import CAPABILITIES
+
+        validate_saved(
+            metadata,
+            task["args"]["name"],
+            task["args"]["arguments"],
+            event_id=metadata["source_event_id"],
+            source_created=source[1],
+            source_text=source[0],
+            owner_timezone=account["timezone"],
+            capabilities=CAPABILITIES,
+        )
+        if not 0 <= store.clock() - metadata["anchor"] < 86400:
+            raise ValueError()
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise ProviderError("calendar-plan-needs-fresh-review") from None

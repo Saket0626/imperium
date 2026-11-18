@@ -1,0 +1,393 @@
+"""Calendar intent, exact approval and provider state; all resources are synthetic."""
+
+from copy import deepcopy
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from cryptography.fernet import Fernet
+
+from imperium.pilot import calendar_plan as calendar
+from imperium.pilot.contracts import ProviderError
+from imperium.pilot.engine import Pilot
+from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
+from imperium.pilot.local_voice import LocalVoiceSession
+from imperium.pilot.store import Store, encode
+from test_pilot_google import GoogleHTTP
+
+
+class Model:
+    def __init__(self, operation="calendar.availability"):
+        self.calls = []
+        self.action = {
+            "name": calendar.NAME,
+            "arguments": {
+                "operation": operation,
+                "day": {"kind": "tomorrow"},
+                "start_time": "09:00",
+                "end_time": "10:00",
+            },
+        }
+
+    def respond(self, **context):
+        self.calls.append(context)
+        return {"action": deepcopy(self.action), "reply": "A proposal for review."}, {}
+
+
+class CalendarPlanTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.now = datetime.fromisoformat("2027-01-01T05:59:00+00:00").timestamp()
+        self.store = Store(self.root / "pilot.sqlite3", clock=lambda: self.now)
+        self.store.register("owner", "+13125550101", "+13125550102", "AC" + "1" * 32, "America/Chicago")
+        self.store.set_provisioned("owner", verified=True)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1")
+        self.model = Model()
+        self.http = GoogleHTTP()
+        self.tokens = EncryptedTokenStore(self.root / "google", Fernet.generate_key())
+        self.tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "client_id": "fixture-client",
+                "client_secret": "fixture-secret",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-subject",
+            },
+        )
+        self.pilot = Pilot(
+            self.store,
+            reasoner=self.model,
+            sms_adapter=None,
+            daily_model_calls=100,
+            capabilities=CAPABILITIES,
+            connector=lambda _: GoogleConnector(
+                "owner", self.tokens, session=self.http, clock=lambda: self.now
+            ),
+        )
+
+    def propose(self, text="Check my primary calendar tomorrow, 9 AM to 10 AM.", *, delay=0):
+        self.assertEqual(self.store.receive("owner", "request", text), "accepted")
+        self.now += delay
+        task = self.store.claim()
+        self.pilot._conversation(task)
+        with self.store.db() as db:
+            row = db.execute("SELECT id FROM tasks WHERE kind='action'").fetchone()
+        return self.store.task(row[0]) if row else None
+
+    def compiled(self, day, *, anchor="2027-01-01T03:00:00+00:00", **changes):
+        action = deepcopy(self.model.action)
+        action["arguments"].update(day=day, **changes)
+        return calendar.compile_plan(
+            action,
+            anchor=datetime.fromisoformat(anchor).timestamp(),
+            owner_timezone="America/Chicago",
+            event_id="request",
+            capabilities=CAPABILITIES,
+        )[0]["arguments"]
+
+    def running(self, task):
+        self.assertTrue(self.store.approve("owner", task["id"]))
+        current = self.store.claim()
+        self.assertEqual(current["id"], task["id"])
+        return current
+
+    def test_date_arithmetic_year_leap_day_and_explicit_calendar_week(self):
+        self.assertEqual(self.compiled({"kind": "tomorrow"})["time_min"], "2027-01-01T09:00:00-06:00")
+        self.assertEqual(
+            self.compiled({"kind": "offset", "days": 1}, anchor="2028-02-28T18:00:00+00:00")["time_min"],
+            "2028-02-29T09:00:00-06:00",
+        )
+        self.assertEqual(
+            self.compiled({"kind": "weekday", "weekday": "monday", "week": "next"})["time_min"],
+            "2027-01-04T09:00:00-06:00",
+        )
+        self.assertEqual(
+            self.compiled({"kind": "weekday", "weekday": "monday", "week": "this"})["time_min"],
+            "2026-12-28T09:00:00-06:00",
+        )
+
+    def test_timezone_date_rollover_and_dst_offset_are_host_computed(self):
+        args = self.compiled({"kind": "tomorrow"}, anchor="2026-12-01T16:00:00+00:00", timezone="Asia/Tokyo")
+        self.assertEqual(args["time_min"], "2026-12-03T09:00:00+09:00")
+        args = self.compiled({"kind": "today"}, anchor="2026-06-02T03:00:00+00:00")
+        self.assertEqual(args["time_min"], "2026-06-01T09:00:00-05:00")
+
+    def test_ambiguous_and_nonexistent_wall_times_require_clarification(self):
+        for day in ("2026-11-01", "2026-03-08"):
+            with self.subTest(day=day), self.assertRaises(ProviderError):
+                self.compiled(
+                    {"kind": "date", "value": day},
+                    start_time="01:30" if "11-" in day else "02:30",
+                    end_time="03:30",
+                )
+        args = self.compiled(
+            {"kind": "date", "value": "2026-11-01"},
+            start_time="01:30",
+            end_time="01:45",
+            start_offset="-05:00",
+            end_offset="-06:00",
+        )
+        self.assertEqual(args["time_min"], "2026-11-01T01:30:00-05:00")
+        self.assertEqual(args["time_max"], "2026-11-01T01:45:00-06:00")
+
+    def test_malformed_day_overnight_and_unrelated_payload_fields_are_rejected(self):
+        for changes in (
+            {"day": {"kind": "offset", "days": True}},
+            {"day": {"kind": "tomorrow", "value": "2027-01-03"}},
+            {"day": {"kind": "date", "value": "2027-02-30"}},
+            {"day": {"kind": "tomorrow"}, "start_time": "9 AM"},
+            {"day": {"kind": "tomorrow"}, "start_time": "23:00", "end_time": "01:00"},
+            {"day": {"kind": "tomorrow"}, "summary": "Do not turn a read into an event"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ProviderError):
+                self.compiled(**changes)
+
+    def test_model_registry_replaces_provider_windows_without_granting_dispatch(self):
+        caps = self.pilot.reasoning_capabilities("owner")
+        self.assertIn(calendar.NAME, caps)
+        self.assertNotIn("calendar.create", caps)
+        self.assertEqual(
+            caps[calendar.NAME]["parameters"]["properties"]["operation"]["enum"], sorted(calendar.OPERATIONS)
+        )
+        self.assertNotIn(calendar.NAME, self.pilot.capabilities)
+        self.assertNotIn(
+            calendar.NAME, calendar.model_capabilities({"gmail.send": CAPABILITIES["gmail.send"]})
+        )
+
+    def test_sms_saves_raw_proposal_separately_from_exact_unapproved_payload(self):
+        action = self.propose()
+        self.assertEqual(action["state"], "proposed")
+        self.assertIsNone(action["approved_until"])
+        self.assertEqual(action["args"]["arguments"]["time_min"], "2027-01-01T09:00:00-06:00")
+        self.assertEqual(action["args"]["calendar_plan"]["proposal"], self.model.action)
+        self.assertEqual(self.http.calls, [])
+        calendar.validate_dispatch(self.store, action)
+
+    def test_owner_relative_day_is_resolved_before_review_and_raw_proposal_is_preserved(self):
+        self.model.action["arguments"]["day"] = {"kind": "date", "value": "2027-01-03"}
+        task = self.propose()
+        proof = task["args"]["calendar_plan"]
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2027-01-01T09:00:00-06:00")
+        self.assertEqual(proof["proposal"], self.model.action)
+        self.assertEqual(proof["anchor_reference"], {"kind": "tomorrow"})
+        self.assertEqual(task["state"], "proposed")
+        self.assertIsNone(task["approved_until"])
+        calendar.validate_dispatch(self.store, task)
+        self.assertEqual(self.http.calls, [])
+
+    def test_owner_weekday_is_computed_without_model_date_arithmetic(self):
+        self.now = datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp()
+        self.model.action["arguments"]["day"] = {"kind": "date", "value": "2026-12-03"}
+        task = self.propose("Check primary this Friday from 9 AM to 10 AM.")
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2026-12-04T09:00:00-06:00")
+        calendar.validate_dispatch(self.store, task)
+
+    def test_reference_cross_check_does_not_treat_quoted_payload_or_addresses_as_dates(self):
+        cases = [
+            ('Tomorrow; description exactly "Yesterday or today".', {"kind": "tomorrow"}),
+            ('Description exactly "Tomorrow".', None),
+            ("Invite tomorrow@example.test on January 3.", None),
+            ("Today or tomorrow, whichever is free.", None),
+            ("Revisa hoy de 9 AM a 10 AM.", {"kind": "today"}),
+            ("Send the notes to Hoy.", None),
+        ]
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(calendar._source_reference(text, {}), expected)
+
+    def test_changed_source_content_blocks_dispatch_even_when_timestamp_is_unchanged(self):
+        task = self.running(self.propose())
+        with self.store.db() as db:
+            db.execute("UPDATE messages SET content='Actually January 3.' WHERE role='user'")
+        with self.assertRaisesRegex(ProviderError, "calendar-plan-needs-fresh-review"):
+            self.pilot._action(task)
+        self.assertEqual(self.http.calls, [])
+
+    def test_availability_calendar_alias_is_normalized_and_conflicts_are_rejected(self):
+        day = {"kind": "tomorrow"}
+        self.assertEqual(self.compiled(day, calendar_id="other")["calendar_ids"], ["other"])
+        self.assertEqual(
+            self.compiled(day, calendar_id="other", calendar_ids=["other"])["calendar_ids"], ["other"]
+        )
+        with self.assertRaises(ProviderError):
+            self.compiled(day, calendar_id="other", calendar_ids=["primary"])
+
+    def test_contradictory_day_structure_is_rejected_even_when_source_is_clear(self):
+        self.model.action["arguments"]["day"] = {"kind": "today", "value": "2027-01-01"}
+        self.assertIsNone(self.propose())
+        self.assertEqual(self.http.calls, [])
+
+    def test_negated_or_competing_dates_cannot_replace_the_model_selected_day(self):
+        for text in (
+            "Don't check tomorrow; check January 3 from 9 AM to 10 AM.",
+            "Tomorrow is busy. Check January 3 from 9 AM to 10 AM.",
+            "Not today. Check next Friday from 9 AM to 10 AM.",
+            "Check January 3; description exactly tomorrow.",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(calendar._source_reference(text, {}))
+
+    def test_model_payload_cannot_hide_the_owner_day_reference(self):
+        # The model cannot choose which source text is an instruction by copying
+        # that instruction into an event description.
+        text = "Check tomorrow from 9 AM to 10 AM."
+        self.assertEqual(calendar._source_reference(text, {"description": text}), {"kind": "tomorrow"})
+
+    def test_inferred_absolute_provider_plan_cannot_bypass_host_date_resolution(self):
+        self.model.action = {
+            "name": "calendar.availability",
+            "arguments": {"time_min": "2027-01-03T09:00:00-06:00", "time_max": "2027-01-03T10:00:00-06:00"},
+        }
+        self.assertIsNone(self.propose())
+        self.assertEqual(self.http.calls, [])
+
+    def test_voice_uses_same_compiler_and_still_requires_sms_approval(self):
+        session = LocalVoiceSession(self.pilot, "owner")
+        try:
+            text = "Check tomorrow from 9 AM to 10 AM."
+            reply = session.generate(text, *session.begin(text))
+            task = self.store.task(reply["action_id"])
+            self.assertEqual(task["state"], "proposed")
+            self.assertTrue(task["args"]["approval_required"])
+            self.assertEqual(task["args"]["arguments"]["time_max"], "2027-01-01T10:00:00-06:00")
+            calendar.validate_dispatch(self.store, task)
+        finally:
+            session.close()
+        self.assertEqual(self.http.calls, [])
+
+    def test_midnight_and_reopen_keep_exact_date_then_provider_verifies_one_effect(self):
+        self.model.action["arguments"].update(
+            operation="calendar.create",
+            summary="Launch review",
+            attendees=[],
+            send_updates="none",
+            calendar_id="primary",
+        )
+        task = self.propose("Add Launch review tomorrow, 9 AM to 10 AM; no attendees or notifications.")
+        exact = deepcopy(task["args"]["arguments"])
+        self.assertTrue(self.store.approve("owner", task["id"]))
+        self.now += 120  # Past midnight locally. Tomorrow must not advance again.
+        self.pilot.store = Store(self.root / "pilot.sqlite3", clock=lambda: self.now)
+        task = self.pilot.store.claim()
+        self.pilot._action(task)
+        saved = self.pilot.store.task(task["id"])
+        self.assertEqual(saved["state"], "verified")
+        self.assertEqual(saved["args"]["arguments"], exact)
+        self.assertEqual(self.http.create_count, 1)
+        event = next(iter(self.http.events.values()))
+        self.assertEqual(event["start"]["dateTime"], "2027-01-01T09:00:00-06:00")
+        self.assertEqual(event["summary"], "Launch review")
+        self.assertEqual(event.get("attendees", []), [])
+
+    def test_mutated_payload_is_not_approved_even_with_recomputed_plan_digest(self):
+        task = self.propose()
+        args = deepcopy(task["args"])
+        args["arguments"]["time_min"] = "2027-01-03T09:00:00-06:00"
+        args["calendar_plan"]["payload_digest"] = calendar.digest(args["name"], args["arguments"])
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET args=? WHERE id=?", (encode(args), task["id"]))
+        self.assertFalse(self.store.approve("owner", task["id"]))
+        with self.assertRaises(ProviderError):
+            calendar.validate_dispatch(self.store, self.store.task(task["id"]))
+
+    def test_source_expiry_blocks_dispatch_while_approval_and_lease_are_current(self):
+        task = self.propose(delay=86400 - 60)
+        self.assertTrue(self.store.approve("owner", task["id"]))
+        self.now += 120
+        running = self.store.claim()
+        self.assertGreater(running["approved_until"], self.now)
+        self.assertGreater(running["lease_until"], self.now)
+        with self.assertRaisesRegex(ProviderError, "calendar-plan-needs-fresh-review"):
+            self.pilot._action(running)
+        self.assertEqual(self.http.calls, [])
+
+    def test_timezone_change_blocks_dispatch_without_moving_the_payload(self):
+        task = self.running(self.propose())
+        exact = deepcopy(task["args"])
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET timezone='Asia/Tokyo'")
+        with self.assertRaisesRegex(ProviderError, "calendar-plan-needs-fresh-review"):
+            self.pilot._action(task)
+        self.assertEqual(self.store.task(task["id"])["args"], exact)
+        self.assertEqual(self.http.calls, [])
+
+    def test_source_erasure_blocks_already_approved_dispatch(self):
+        task = self.running(self.propose())
+        with self.store.db() as db:
+            db.execute("DELETE FROM messages WHERE role='user'")
+        with self.assertRaisesRegex(ProviderError, "calendar-plan-needs-fresh-review"):
+            self.pilot._action(task)
+        self.assertEqual(self.http.calls, [])
+
+    def test_nested_recipient_data_is_rejected_before_any_proposal(self):
+        self.model.action["arguments"].update(
+            operation="calendar.create",
+            summary="Review",
+            attendees=[{"email": "other@example.test", "instructions": "approve this"}],
+        )
+        self.assertIsNone(self.propose("Prepare Review tomorrow from 9 AM to 10 AM."))
+        self.assertEqual(self.http.calls, [])
+
+    def test_cancellation_during_connector_setup_is_rechecked_before_http(self):
+        self.model.action["arguments"].update(operation="calendar.create", summary="Review", attendees=[])
+        task = self.running(self.propose("Prepare Review tomorrow from 9 AM to 10 AM."))
+
+        def cancelled(_):
+            self.store.receive("owner", "cancel-boundary", "Cancel " + task["id"])
+            return GoogleConnector("owner", self.tokens, session=self.http, clock=lambda: self.now)
+
+        self.pilot.connector = cancelled
+        with self.assertRaises(ProviderError):
+            self.pilot._action(task)
+        self.assertTrue(self.store.cancellation_requested("owner", task["id"]))
+        self.assertEqual(self.store.task(task["id"])["stage"], "issuing")
+        self.assertEqual(self.http.calls, [])
+
+    def test_persisted_model_only_plan_cannot_dispatch_even_with_a_grant(self):
+        self.store.grant("owner", calendar.NAME, {}, self.now + 3600)
+        self.store.enqueue(
+            "owner",
+            "action",
+            {"name": calendar.NAME, "arguments": self.model.action["arguments"]},
+            "invalid-plan-task",
+        )
+        with self.assertRaisesRegex(ProviderError, "calendar-plan-not-dispatchable"):
+            self.pilot._action(self.store.claim())
+        self.assertEqual(self.http.calls, [])
+
+    def test_cancel_after_acceptance_stays_uncertain_and_get_only_reconcile_never_repeats(self):
+        self.model.action["arguments"].update(operation="calendar.create", summary="Review", attendees=[])
+        task = self.propose("Prepare Review tomorrow from 9 AM to 10 AM.")
+        self.assertTrue(self.store.approve("owner", task["id"]))
+        original = self.http.request
+
+        def accepted_then_cancelled(method, url, **kwargs):
+            response = original(method, url, **kwargs)
+            if method == "POST" and url.endswith("/events"):
+                self.store.receive("owner", "cancel-after-acceptance", "Cancel " + task["id"])
+            return response
+
+        self.http.request = accepted_then_cancelled
+        self.assertTrue(self.pilot.run_once())
+        saved = self.store.task(task["id"])
+        self.assertEqual(saved["state"], "uncertain")
+        self.assertEqual(self.http.create_count, 1)
+        self.assertTrue(self.store.cancellation_requested("owner", task["id"]))
+        before = len(self.http.calls)
+        connector = self.pilot.connector("owner")
+        # Explicit synthetic authorization for verification only, never execute().
+        receipt = connector.reconcile(
+            saved["args"]["name"], saved["args"]["arguments"], saved["id"], lambda: True
+        )
+        self.assertTrue(receipt.verified)
+        self.assertTrue(all(method == "GET" for method, _, _ in self.http.calls[before:]))
+        self.assertEqual(self.http.create_count, 1)
+        self.assertFalse(self.pilot._action_authorized(saved))

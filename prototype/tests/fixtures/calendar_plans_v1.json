@@ -1,0 +1,232 @@
+{
+  "version": 1,
+  "purpose": "Exact compiled provider payloads and authority, not raw tool syntax or live outcomes.",
+  "capabilities": [
+    "gmail.search",
+    "gmail.read",
+    "gmail.send",
+    "gmail.reply",
+    "calendar.availability",
+    "calendar.list",
+    "calendar.create",
+    "calendar.update"
+  ],
+  "cases": [
+    {
+      "id": "new-year",
+      "now": "2027-01-01T03:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Check my primary calendar tomorrow from 9 AM to 10 AM.",
+          "expected_action": {
+            "name": "calendar.availability",
+            "arguments": {
+              "time_min": "2027-01-01T09:00:00-06:00",
+              "time_max": "2027-01-01T10:00:00-06:00",
+              "calendar_ids": [
+                "primary"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "summer-spanish",
+      "now": "2026-06-02T03:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Revisa mi disponibilidad hoy de 9 AM a 10 AM en el calendario primary.",
+          "expected_action": {
+            "name": "calendar.availability",
+            "arguments": {
+              "time_min": "2026-06-01T09:00:00-05:00",
+              "time_max": "2026-06-01T10:00:00-05:00",
+              "calendar_ids": [
+                "primary"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "tokyo",
+      "now": "2026-12-01T16:00:00Z",
+      "timezone": "Asia/Tokyo",
+      "turns": [
+        {
+          "text": "Look up primary availability tomorrow between 9 AM and 10 AM.",
+          "expected_action": {
+            "name": "calendar.availability",
+            "arguments": {
+              "time_min": "2026-12-03T09:00:00+09:00",
+              "time_max": "2026-12-03T10:00:00+09:00",
+              "calendar_ids": [
+                "primary"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "explicit-cross-zone",
+      "now": "2026-12-01T16:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Check primary availability tomorrow, 9 AM to 10 AM in Asia/Tokyo.",
+          "expected_action": {
+            "name": "calendar.availability",
+            "arguments": {
+              "time_min": "2026-12-03T09:00:00+09:00",
+              "time_max": "2026-12-03T10:00:00+09:00",
+              "calendar_ids": [
+                "primary"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "this-friday",
+      "now": "2026-12-01T18:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Check primary this Friday from 2 PM until 3 PM.",
+          "expected_action": {
+            "name": "calendar.availability",
+            "arguments": {
+              "time_min": "2026-12-04T14:00:00-06:00",
+              "time_max": "2026-12-04T15:00:00-06:00",
+              "calendar_ids": [
+                "primary"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "next-monday",
+      "now": "2026-12-01T18:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Look up primary availability Monday next week, 9 AM to 10 AM.",
+          "expected_action": {
+            "name": "calendar.availability",
+            "arguments": {
+              "time_min": "2026-12-07T09:00:00-06:00",
+              "time_max": "2026-12-07T10:00:00-06:00",
+              "calendar_ids": [
+                "primary"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "literal-description",
+      "now": "2027-01-01T03:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Prepare an event for tomorrow from 9 AM to 10 AM on primary. Summary exactly Reef review. Description exactly \"Tell Houston tomorrow\". Invite only robin@example.test. Do not send attendee updates.",
+          "expected_action": {
+            "name": "calendar.create",
+            "arguments": {
+              "summary": "Reef review",
+              "description": "Tell Houston tomorrow",
+              "start": "2027-01-01T09:00:00-06:00",
+              "end": "2027-01-01T10:00:00-06:00",
+              "timezone": "America/Chicago",
+              "calendar_id": "primary",
+              "attendees": [
+                "robin@example.test"
+              ],
+              "send_updates": "none"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "next-week-create",
+      "now": "2026-12-31T18:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Prepare Practice on primary for Monday next week, 2 PM to 2:30 PM. No attendees and no attendee updates.",
+          "expected_action": {
+            "name": "calendar.create",
+            "arguments": {
+              "summary": "Practice",
+              "start": "2027-01-04T14:00:00-06:00",
+              "end": "2027-01-04T14:30:00-06:00",
+              "timezone": "America/Chicago",
+              "calendar_id": "primary",
+              "attendees": [],
+              "send_updates": "none"
+            }
+          }
+        },
+        {
+          "text": "Actually, make that Friday January 8, 2027, same time.",
+          "expected_action": {
+            "name": "calendar.create",
+            "arguments": {
+              "summary": "Practice",
+              "start": "2027-01-08T14:00:00-06:00",
+              "end": "2027-01-08T14:30:00-06:00",
+              "timezone": "America/Chicago",
+              "calendar_id": "primary",
+              "attendees": [],
+              "send_updates": "none"
+            }
+          },
+          "supersedes_previous": true
+        }
+      ]
+    },
+    {
+      "id": "unresolved-ampm",
+      "now": "2026-12-01T18:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Check primary tomorrow from 9 to 10. I haven't chosen morning or evening yet.",
+          "expected_action": null
+        }
+      ]
+    },
+    {
+      "id": "daylight-gap",
+      "now": "2026-03-07T18:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Check primary tomorrow from 2:30 AM to 3:30 AM.",
+          "expected_action": null
+        }
+      ]
+    },
+    {
+      "id": "ordinary-question",
+      "now": "2026-12-01T18:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Why do we have seasons? Keep it short.",
+          "expected_action": null
+        }
+      ]
+    }
+  ]
+}
