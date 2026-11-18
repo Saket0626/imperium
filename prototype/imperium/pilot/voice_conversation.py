@@ -152,7 +152,7 @@ def respond(
     context = dict(
         history=pilot.store.history(account_id, event_id=event_id),
         memories=pilot.store.memories(account_id),
-        capabilities=pilot.reasoning_capabilities(account_id, revision),
+        **pilot.reasoning_context(account_id, revision),
         now=utc(pilot.store.clock()),
         timezone=account["timezone"],
         wording_profile=effective_profile(preferences, "voice"),

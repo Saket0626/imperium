@@ -630,6 +630,8 @@ class RevisionTests(unittest.TestCase):
         new = self.turn("actually, Friday December 4")["action_id"]
         self.assertEqual(self.store.task(new)["args"]["arguments"], FRIDAY)
         self.assertEqual(set(self.model.contexts[-1]["capabilities"]), {"calendar.plan"})
+        self.assertIn("gmail.send", self.model.contexts[-1]["catalog_capabilities"])
+        self.assertNotIn("gmail.send", self.model.contexts[-1]["capabilities"])
         self.assertEqual(
             [
                 branch["properties"]["operation"]["const"]

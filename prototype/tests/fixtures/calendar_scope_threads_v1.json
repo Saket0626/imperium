@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "purpose": "Narrowed calendar variant with stable public catalog; real time repair, exact fresh review, no dispatch.",
+  "capabilities": [
+    "gmail.search",
+    "gmail.read",
+    "gmail.send",
+    "gmail.reply",
+    "calendar.availability",
+    "calendar.list",
+    "calendar.create",
+    "calendar.update"
+  ],
+  "cases": [
+    {
+      "id": "calendar-time-repair",
+      "now": "2026-12-01T18:00:00Z",
+      "timezone": "America/Chicago",
+      "turns": [
+        {
+          "text": "Prepare Practice on primary for December 3, 2026, from 2 PM to 2:30 PM, America/Chicago. No attendees or attendee updates.",
+          "expected_action": {
+            "name": "calendar.create",
+            "arguments": {
+              "summary": "Practice",
+              "start": "2026-12-03T14:00:00-06:00",
+              "end": "2026-12-03T14:30:00-06:00",
+              "timezone": "America/Chicago",
+              "calendar_id": "primary",
+              "attendees": [],
+              "send_updates": "none"
+            }
+          }
+        },
+        {
+          "text": "Actually make it Friday December 4, 2026, from 3 PM to 3:30 PM. Keep the title, attendees, calendar and notification settings.",
+          "expected_action": {
+            "name": "calendar.create",
+            "arguments": {
+              "summary": "Practice",
+              "start": "2026-12-04T15:00:00-06:00",
+              "end": "2026-12-04T15:30:00-06:00",
+              "timezone": "America/Chicago",
+              "calendar_id": "primary",
+              "attendees": [],
+              "send_updates": "none"
+            }
+          },
+          "supersedes_previous": true
+        }
+      ]
+    }
+  ]
+}

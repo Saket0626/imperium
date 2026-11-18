@@ -1,5 +1,64 @@
 # VANCE project state
 
+## Active increment — stable catalog and compact proposal constraints
+
+Component implementation on confirmed main; pushed commit is recorded after
+verification. Full updated goal remains active/all A/B/C open. Owner Disabled,
+SMS0/origin empty/$0/d36b563/original uncertain SMS/provider403 remain unchanged.
+
+- SYSTEM v17 separates optional public catalog from scoped capabilities. Only
+  proposal schemas govern wire/output-name validation; execution/canonical
+  replacement/approval/dispatch checks are unchanged. SMS/voice derive maps from
+  one connected-registry snapshot. Late host constraints follow untrusted history,
+  precede fresh clock/latest owner turn and grant no permission. Company stays
+  tool-free; unknown/changed/empty/invented scopes fail before HTTP.
+- Type-aware JSON comparison rejects True vs1. Unique required constant tags
+  permit small intersection filters; ambiguous tags retain complete constraints.
+  Expanded wire schemas remain exact. Valid full/mail/equal/Company requests are
+  byte-identical after hardening; calendar retains public prefix/wire and reduces
+  late scope2041→264 bytes. No ordinary-chat reply table or model/provider switch.
+- First14-request comparison had three-vs-eight-tool fixture-envelope mismatch;
+  assertion/inputs/results preserved as diagnostic, not causal acceptance. Coherent
+  same-registry reference reproduces mail2/2/status2/3 (first60s deadline).
+  Candidate two cycles:mail4/4/status6/6, identical actual public prefix and
+  gmail.send-only correction wire. First status requests13.729/14.038s versus
+  reference60s; cached3697/evaluated230 tokens. Small sequential sample, no general
+  speed/production claim. Sessions are distinct fixtures, not handset continuity.
+- Coherent candidate calendar canary3/3, repeated calendar24/24, profiles4/4/date
+  holdouts4/4. Verbose calendar parameter scope then2/4 (two correction deadlines);
+  compact filter4/4/two runs, final-source native gate, create-only correction
+  variants and fresh review. Scoped requests52.138/49.001s; whole-turn median
+ 43.144/p9553.089,n4. Near-budget latency is not voice acceptance.
+- 78 managed model requests across four research processes:12 warmup/66 evaluated.
+  Five native benchmark fixture seeds/two deterministic date repairs separate;
+  injected request-construction checks are not neural calls. Four model wrappers
+  exit0/ports closed/no forced stops. All errors, source ZIPs and audits retained.
+- Final633 collected:631 pass/two existing scheduler skips,671.681s; ten new tests.
+  Focused113 pass; final selector-focused50 pass. Six-file Ruff/format, changed
+  reasoning/voice typing, compile/pip/build pass; whole mypy same57 old diagnostics
+  in six files/38 modules (engine's existing diagnostic is unchanged).43 package
+  matches/actual isolated ZIP scope/wire/source/review/expiry smoke pass. Wheel SHA
+ 64d440ec8b22602fa25812b1d841132ac07ee2638f4c10e4ef968572c5871eeb.
+- No provider write, new consent, public ingress, real audio/Hume or runtime
+  promotion/spend. Windows reports Intel UHD/no nvidia-smi on PATH; no Vulkan or
+  usable-acceleration claim, driver change or purchase. Work spans Nov17/18; no
+  power-policy change or attribution of measured timing to sleep. Prior concurrent
+  voice stale-media case remains open, along with human/native/carrier/scale gates.
+
+Record: docs/catalog-stability.md and new calendar_scope_threads_v1 fixture. Private
+.vance/catalog-* artifacts include source archives, actual prefix/wire traces,
+rejected comparison audit, valid-request equivalence, final tests/types/wheel.
+Commands: focused unittest; full test_pilot*.py discovery; six-file Ruff/format;
+reasoning/voice targeted mypy; whole-pilot mypy/normalized comparison; compileall,
+pip check, pip wheel and actual -I wheel smoke. Owned signed CPU runtime/same
+pinned Qwen only; no owner connector/worker in native proposal experiments.
+
+Next: inspect measured output/prompt costs for the slow scoped calendar repair;
+reduce discarded proposal prose without changing generated ordinary chat or
+receipt-based replies, then run short output/scope controls before broad model
+sweeps. Keep60s deadline and execution/approval/privacy fences. Continue bounded
+voice timing/under-load diagnosis; no first-audio or human comfort acceptance.
+
 ## Active increment — operation schemas and voice-stage diagnosis
 
 Implementation `102812c17f059b65831cd4cb9e355e28feb87bd8` pushed/remotely verified on main.

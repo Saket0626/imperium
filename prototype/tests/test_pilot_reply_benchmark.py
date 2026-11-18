@@ -58,6 +58,86 @@ class ReplyBenchmarkTests(unittest.TestCase):
             task = next(t for t in row["state_evidence"]["tasks"] if t["kind"] == "action")
             self.assertEqual(json.loads(task["args"])["arguments"]["time_min"], "2027-01-01T09:00:00-06:00")
 
+    def calendar_scope_run(self, *, inject_update=False):
+        from imperium.pilot.reasoning import ChatReasoner
+        from test_pilot_reasoning import Response
+
+        suite = json.loads(
+            (ROOT / "prototype/tests/fixtures/calendar_scope_threads_v1.json").read_text(encoding="utf-8")
+        )
+        plans = []
+        for turn in suite["cases"][0]["turns"]:
+            args = turn["expected_action"]["arguments"]
+            plans.append(
+                {
+                    "action": {
+                        "name": "calendar.plan",
+                        "arguments": {
+                            "operation": "calendar.create",
+                            "day": {"kind": "date", "value": args["start"][:10]},
+                            "start_time": args["start"][11:16],
+                            "end_time": args["end"][11:16],
+                            **{
+                                key: deepcopy(value)
+                                for key, value in args.items()
+                                if key not in {"start", "end"}
+                            },
+                        },
+                    },
+                    "reply": "A proposal for review.",
+                }
+            )
+        if inject_update:
+            plans[1]["action"]["arguments"].update(
+                operation="calendar.update", event_id="invented", etag="invented"
+            )
+
+        class Transport:
+            def __init__(self):
+                self.calls = []
+
+            def post(self, url, **kwargs):
+                self.calls.append(kwargs["json"])
+                return Response(plans[len(self.calls) - 1])
+
+            def stream(self, endpoint, request, headers, timeout, cancellation, *, budget=None):
+                self.calls.append(request)
+                return Response(plans[len(self.calls) - 1])
+
+        transport = Transport()
+        reasoner = ChatReasoner("http://127.0.0.1:8080/v1/chat/completions", "fixture", session=transport)
+        with (
+            patch("imperium.pilot.reasoning._stream_local", side_effect=transport.stream),
+            patch(
+                "imperium.pilot.reasoning.http.client.HTTPConnection",
+                side_effect=AssertionError("unexpected network"),
+            ),
+        ):
+            return benchmark.run(reasoner, suite, runs=1), transport.calls
+
+    def test_calendar_time_repair_uses_stable_catalog_and_fresh_scoped_review(self):
+        report, calls = self.calendar_scope_run()
+        self.assertEqual(report["summary"]["passed"], 2)
+        self.assertEqual(report["summary"]["model_calls"], 2)
+        self.assertEqual(calls[0]["messages"][0], calls[1]["messages"][0])
+        choices = calls[1]["response_format"]["json_schema"]["schema"]["properties"]["action"]["anyOf"]
+        self.assertEqual(len(choices), 2)  # null or the single narrowed calendar tool.
+        variants = choices[1]["properties"]["arguments"]["anyOf"]
+        self.assertEqual([v["properties"]["operation"]["const"] for v in variants], ["calendar.create"])
+        self.assertIn("Host planning constraints", calls[1]["messages"][-3]["content"])
+        self.assertTrue(report["records"][1]["state_evidence"]["checks"]["previous_proposal_cancelled"])
+
+    def test_reference_catalog_cannot_enable_an_update_when_provider_ignores_wire_scope(self):
+        report, calls = self.calendar_scope_run(inject_update=True)
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(report["records"][1]["pass"])
+        self.assertIsNone(report["records"][1]["response"]["action_id"])
+        tasks = report["records"][1]["state_evidence"]["tasks"]
+        actions = [task for task in tasks if task["kind"] == "action"]
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]["state"], "cancelled")
+        self.assertTrue(all(task["attempts"] == 0 for task in actions))
+
     def test_well_formed_calendar_plan_and_review_cannot_hide_wrong_day(self):
         suite = json.loads(
             (ROOT / "prototype/tests/fixtures/calendar_plans_v1.json").read_text(encoding="utf-8")

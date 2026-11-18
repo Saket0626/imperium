@@ -131,9 +131,16 @@ class Pilot:
                 close()
 
     def reasoning_capabilities(self, account_id, revision=None):
+        return self.reasoning_context(account_id, revision)["capabilities"]
+
+    def reasoning_context(self, account_id, revision=None):
         from .calendar_plan import model_capabilities
 
-        return model_capabilities(revisions.model_capabilities(revision, self.model_capabilities(account_id)))
+        connected = self.model_capabilities(account_id)
+        context = {"capabilities": model_capabilities(revisions.model_capabilities(revision, connected))}
+        if revision:
+            context["catalog_capabilities"] = model_capabilities(connected)
+        return context
 
     @contextmanager
     def connected(self, account_id):
@@ -394,7 +401,7 @@ class Pilot:
         plan, usage = self.reasoner.respond(
             history=history,
             memories=memories,
-            capabilities=self.reasoning_capabilities(account_id, revision),
+            **self.reasoning_context(account_id, revision),
             now=utc(self.store.clock()),
             timezone=account["timezone"],
             wording_profile=effective_profile(account["preferences"], "sms"),

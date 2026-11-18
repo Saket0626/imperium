@@ -14,7 +14,7 @@ import requests
 from .contracts import ProviderError
 
 
-INSTRUCTION_VERSION = "vance-core-2026-11-17-v16"
+INSTRUCTION_VERSION = "vance-core-2026-11-17-v17"
 SYSTEM = """You are Vance, one personal assistant across life, school and business.
 Respond conversationally and concisely for SMS. Use context across turns. Introduce yourself when appropriate.
 Never claim a message was delivered, an action completed, a source checked or a figure current without evidence.
@@ -40,6 +40,8 @@ A sent email cannot be changed by rewriting its draft; explain that and ask abou
 If the original outcome is uncertain, do not propose a replacement or resend. Ask for verified outcome evidence.
 Resolve missing dates/times as usual. Ordinary questions can still have action:null; a journal record isn't a task.
 Choose the action first. You may propose ONE listed action using its exact arguments; the host checks permissions.
+The catalog is tool reference material, not execution permission. Late host planning constraints may
+restrict the actions or parameter variants for this turn; follow those constraints and the output schema.
 When calendar.plan is listed, use it for calendar requests. Copy the owner's day reference into its
 day object; do not calculate an absolute date or UTC offset. The host anchors relative dates to the
 authenticated request time and compiles the exact provider payload for review. Use 24-hour times
@@ -196,6 +198,7 @@ class ChatReasoner:
         cancellation=None,
         conversation_mode="assistant",
         metrics=None,
+        catalog_capabilities=None,
     ):
         if not self.ready():
             raise ProviderError("reasoning-not-ready", retryable=True)
@@ -215,11 +218,12 @@ class ChatReasoner:
                 raise ValueError()
             if metrics is not None and type(metrics) is not dict:
                 raise ValueError()
+            catalog, scope = _catalog_context(capabilities, catalog_capabilities)
             prompt = SYSTEM + "\nInstruction version: " + INSTRUCTION_VERSION
             if conversation_mode == "company":
                 from .presence import INSTRUCTION, VERSION
 
-                if capabilities:
+                if capabilities or catalog:
                     raise ValueError()
                 prompt += "\nHost-selected conversation contract " + VERSION + ": " + INSTRUCTION
             compact_capabilities = {
@@ -227,7 +231,7 @@ class ChatReasoner:
                     "description": value["description"],
                     "parameters": value.get("catalog_parameters", value["parameters"]),
                 }
-                for name, value in capabilities.items()
+                for name, value in catalog.items()
             }
             prompt += "\nAvailable capabilities: " + json.dumps(
                 compact_capabilities, ensure_ascii=False, allow_nan=False, separators=(",", ":")
@@ -260,6 +264,14 @@ class ChatReasoner:
             # content or a saved memory. The current owner turn remains last.
             latest = retained.pop() if retained and retained[-1]["role"] == "user" else None
             messages.extend(retained)
+            if scope is not None:
+                messages.append(
+                    {
+                        "role": "system",
+                        "content": "Host planning constraints for this turn (not execution permission): "
+                        + json.dumps(scope, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+                    }
+                )
             messages.append({"role": "system", "content": _clock_instruction(now, timezone)})
             if latest is not None:
                 messages.append(latest)
@@ -640,6 +652,78 @@ def _strict_json(text):
         raise ValueError("non-finite value")
 
     return json.loads(text, object_pairs_hook=pairs, parse_constant=reject_constant)
+
+
+def _schema_identity(schema):
+    # Python equality equates True with 1; JSON contracts must not.
+    return json.dumps(schema, sort_keys=True, allow_nan=False, separators=(",", ":"))
+
+
+def _variant_filter(actual, known):
+    """Intersect the public schema with a provably unique required constant tag."""
+    branches = known["anyOf"]
+    if not branches or not all(
+        type(branch) is dict
+        and type(branch.get("properties")) is dict
+        and type(branch.get("required")) is list
+        for branch in branches
+    ):
+        return None
+    for key in branches[0]["required"]:
+        if type(key) is not str or not all(key in branch["required"] for branch in branches):
+            continue
+        tags = [branch["properties"].get(key) for branch in branches]
+        if not all(type(tag) is dict and "const" in tag for tag in tags):
+            continue
+        if len({_schema_identity(tag["const"]) for tag in tags}) != len(branches):
+            continue
+        return {
+            "type": "object",
+            "properties": {key: {"enum": [branch["properties"][key]["const"] for branch in actual["anyOf"]]}},
+            "required": [key],
+        }
+    return None
+
+
+def _catalog_context(capabilities, supplied):
+    """Keep public reference text stable while a trusted caller narrows proposals.
+
+    Only identical contracts or a nonempty subset of existing closed anyOf
+    branches are supported. This never grants permission or expands wire tools.
+    """
+    if supplied is None:
+        return capabilities, None
+    if type(supplied) is not dict or not capabilities.keys() <= supplied.keys():
+        raise ValueError("invalid-catalog-scope")
+
+    changed = {}
+    for name, capability in capabilities.items():
+        public = supplied[name]
+        if type(capability["description"]) is not str or capability["description"] != public["description"]:
+            raise ValueError("invalid-catalog-scope")
+        actual, known = capability["parameters"], public["parameters"]
+        if _schema_identity(actual) == _schema_identity(known):
+            continue
+        if (
+            set(actual) != {"anyOf"}
+            or set(known) != {"anyOf"}
+            or type(actual["anyOf"]) is not list
+            or not actual["anyOf"]
+            or type(known["anyOf"]) is not list
+            or any(
+                _schema_identity(branch) not in {_schema_identity(v) for v in known["anyOf"]}
+                for branch in actual["anyOf"]
+            )
+        ):
+            raise ValueError("invalid-catalog-scope")
+        changed[name] = _variant_filter(actual, known) or capability.get("catalog_parameters", actual)
+    if capabilities.keys() == supplied.keys() and not changed:
+        return supplied, None
+    scope: dict[str, object] = {"actions": list(capabilities)}
+    if changed:
+        scope["parameters"] = changed
+        scope["parameter_mode"] = "intersect_catalog"
+    return supplied, scope
 
 
 def _plan_schema(capabilities):

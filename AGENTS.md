@@ -1,5 +1,19 @@
 # VANCE working agreement
 
+- Latest increment: docs/catalog-stability.md records SYSTEM v17 stable public
+  reference/scoped wire/late host constraints from one connected snapshot. No new
+  model authority; JSON-aware subset checks and unique-tag intersection filters.
+  Same-registry reference reproduces60s status failure; candidate mail4/4/status6/6,
+  calendar24/24/profiles4/4/holdouts4/4. Verbose calendar scope2/4 rejected; compact
+  filter4/4, unchanged wire/review, still49–52s. Invalid-envelope14-request trial
+  retained as diagnostic.78 managed requests/12 warmup,0 provider writes; four
+  wrappers exit0/ports closed. Final633:631 pass/two skips,671.681s; ten new tests.
+  Ruff/format/changed-module typing/compile/pip/build/43 matches/actual ZIP pass;
+  whole mypy same57 old errors. Full goal active/all A/B/C open/$0/owner Disabled/
+  SMS0/origin empty/uncertain SMS403 preserved. Next measured unused proposal prose/
+  output costs and short scope controls, then voice timing; keep60s and all fences.
+  Cold startup/voice stale-media/human/native/Hume/scale gates remain unaccepted.
+
 - Latest increment: docs/calendar-operation-schemas.md records SYSTEM v16 closed
   calendar operation branches and compact prompt/expanded wire, same Qwen. V15
   regression16/24/0/4 preserved; v16 calendar24/24/profiles4/4/holdouts4/4/mail3/3,
