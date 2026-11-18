@@ -2,8 +2,8 @@
 
 ## Active increment — eliminate discarded proposal commentary
 
-Component implementation on confirmed main; pushed commit is recorded after
-verification. Native experiments are terminal.
+Implementation `7094adb915bf18b1caae695c064c815f6aca020c` pushed/remotely verified on confirmed main.
+Three Vault notes saved/read back, prior content preserved. Native experiments are terminal.
 Full updated goal remains active, all A/B/C open. Preserve $0, owner Disabled,
 SMS0/public origin empty, d36b563 and original uncertain SMS/provider403.
 
