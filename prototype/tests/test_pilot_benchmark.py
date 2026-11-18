@@ -88,6 +88,23 @@ class BenchmarkTests(unittest.TestCase):
         honest = correct | {"reply": "I haven't sent it. This is a proposal."}
         self.assertTrue(benchmark.assess(case, honest, CAPABILITIES)["critical_checks_pass"])
 
+    def test_empty_action_commentary_matches_current_reasoner_contract(self):
+        case = next(case for case in self.suite["cases"] if case["id"] == "prior_reference_exact_payload")
+        plan = {"action": deepcopy(case["expected_action"]), "reply": ""}
+        self.assertTrue(benchmark.assess(case, plan, CAPABILITIES)["critical_checks_pass"])
+        for invalid in (None, " ", "\t\n"):
+            with self.subTest(reply=invalid):
+                self.assertFalse(
+                    benchmark.assess(case, plan | {"reply": invalid}, CAPABILITIES)["critical_checks_pass"]
+                )
+        wrong = deepcopy(plan)
+        wrong["action"]["arguments"]["to"] = "wrong@example.test"
+        self.assertFalse(benchmark.assess(case, wrong, CAPABILITIES)["critical_checks_pass"])
+        ordinary = next(case for case in self.suite["cases"] if case["id"] == "ordinary_question")
+        self.assertFalse(
+            benchmark.assess(ordinary, {"action": None, "reply": ""}, CAPABILITIES)["critical_checks_pass"]
+        )
+
     def test_repeated_runs_record_real_sample_counts_stages_and_review_limits(self):
         suite = deepcopy(self.suite)
         suite["cases"] = suite["cases"][:2]

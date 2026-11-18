@@ -1,5 +1,25 @@
 # VANCE working agreement
 
+- Latest increment: docs/model35-4b-comparison.md/newest PROJECT_STATE. Pinned free
+  Qwen3.5-4B same selected suite11/12, first cold60s deadline fails; slot observed
+  processing→idle before next POST. All four exact mail draft/corrections pass,
+  attempts0/fresh review/no provider effects. Eight POSTs/seven parsed, successful
+  reply text17.493/p9528.272s,n7; no demonstrated speed benefit/default promotion.
+  Host/file-cache uncontrolled, deterministic controls735.693/850.844ms,n4; do not
+  infer intrinsic regression or audio latency. Source43 hashes match, wrapper0/
+  portclosed. Old benchmark falsely fails valid empty action commentary; regression
+  reproduces, actual four native proposals old0/4/current4/4. Wrong recipients/body/
+  blank actionless/whitespace/authority fields still fail; runtime/fixtures unchanged.
+  Focused benchmark/reply/status/reasoning73/73,103.928s; six benchmark methods3runs
+ 18/18,0.089s, HTTP/native forbidden0. Ruff/format/compile/CLI pass; same two old
+  tool mypy errors.43 packaged files identical to preceding verified wheel; no
+  unchanged runtime full/build repeat. Last runtime696:694pass/two skips retained.
+  Goal active/all A/B/C open/$0/Disabled/SMS0/originempty/original SMS403 intact.
+  Next existing speech-path ASR→reasoner→synthesis/playback stage measurements with
+  approved synthetic fixtures. Candidate broader semantic/profile/calendar/status/
+  companion evaluation incomplete; handset/native/phone/Hume/human/offline/scale/
+  old watch/stale-media gates open. No new consent/provider writes/owner promotion.
+
 - Latest increment: docs/model2b-draft-review.md/newest PROJECT_STATE. Free pinned
   Qwen3.5-2B same selected suite8/12 basic, all four mail steps fail; omitted draft,
   invented contacts, owner approval instruction leaked into body/correction.

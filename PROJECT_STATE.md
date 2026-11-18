@@ -1,5 +1,61 @@
 # VANCE project state
 
+## Active increment — Qwen3.5-4B comparison and benchmark contract
+
+Implementation pending checkpoint commit. Reference `1b9a186` preserved.
+Full33-requirement goal active/all A/B/C remain open. $0/owner Disabled/SMS0/public
+origin empty/d36b563/original uncertain SMS/provider403 unchanged.
+
+- Public pinned Qwen3.5-4B community Q4_K_M weights,3,013,027,808bytes,45 exact206
+  ranges/whole SHA verified259.187s. Existing signed CPU runtime hashes unchanged;
+  no new executable/driver/policy/power/paid access or owner model/config change.
+  Same selected suite/settings as prior comparisons, first-only/thinking-off private.
+- Twelve turns11 basic passes, eight actual model POSTs/seven parsed. First cold
+  greeting hits unchanged60s deadline before first fragment. Server slot observed
+  processing then idle before next POST, no blind retry/deadline increase. All four
+  exact mail draft/correction payloads pass; saved action attempts0/fresh review/
+  no provider effects. Candidate not selected/promoted: no demonstrated latency
+  benefit and incomplete broader quality coverage. Default Qwen3-4B remains.
+- Successful input-to-reply-text17.493/p9528.272s,n7; all model attempts20.451/
+ 60.477s,n8. Provider prompt12.023/18.801s, output5.335/7.286s,n7. Deterministic
+  controls735.693/850.844ms,n4. Uncontrolled host/cache and differing model/template
+  mean no isolated speed/regression conclusion. First following model-assisted
+  turn includes prior-slot reconciliation. Residual remains unattributed, not SQL/
+  queue proof. No ASR/synthesis/first intelligible audio/acoustic/human claim.
+- Native source ZIP43 recorded hashes match, wrapper terminal0/portclosed. Ordinary
+  answers model-generated. Provisional science-wording concern not counted as a
+  verified factual failure after checking NASA/NOAA's blue-versus-violet explanation;
+  original note/follow-up retained. Basic checks still not full semantic evaluation.
+- Old benchmark grader falsely rejects runtime-valid empty action commentary.
+  Original new regression fails; four actual native correct proposals replay old0/4,
+  current4/4. Empty commentary now allowed only with non-null valid/exact action.
+  Wrong recipient/body, whitespace-only, empty actionless and authority fields
+  remain failures. Existing nonempty action commentary compatibility unchanged.
+  No runtime parser/permissions/provider payload/fixture expectation changes.
+- Focused benchmark/reply/status/reasoning73/73,103.928s. Six benchmark methods
+  repeated3times18/18,0.089s with HTTP/native calls forbidden/zero. Ruff/format,
+  compile/CLI help pass; two tool mypy diagnostics independently match prior source.
+  All43 packaged Python/JS/HTML files byte-identical to preceding verified wheel.
+  No repeat of unchanged runtime build/broad suite/JS; last full696:694pass/two
+  skips remains prior evidence. Original failed regression/initial format output
+  and all native timeout data retained; no retrospective benchmark overwrite.
+
+Record: docs/model35-4b-comparison.md and private model35-4b-* metadata/range ledger,
+request/results/slots/source ZIP, prior source/type checks, actual proposal replay,
+semantic follow-up,73 focused/18 repeated tests and forthcoming sealed evidence index.
+Commands: download-model35-4b.py; profile-model35-4b-voice.py/unchanged selected shared
+voice-text benchmark; unittest benchmark/reply/status/reasoning; six repeated methods
+with HTTP/native forbidden; Ruff/format/mypy current+prior/compile/CLI help.
+
+Next measure existing whole speech path using approved synthetic fixtures and
+separate ASR, inference, synthesis, transport and playback. Do not count model
+fragments/simulated acknowledgments as heard audio. Further candidate evaluation
+needs repeatable quality and latency advantage before routing changes. Candidate
+broader calendar/status/profile/companion gates incomplete. First-audio/interruption,
+old watch/stale-media causes, actual owner handset/native iPhone/phone/Hume/human,
+offline crew and production scale remain open. No provider writes/real audio/Hume/
+new credentials/consent/ingress/spending or owner runtime promotion.
+
 ## Active increment — 2B candidate and explicit owner draft review
 
 Implementation `cd3d97f43766d80225a5e781c91ad3ebd7248625` pushed/remotely verified on main.

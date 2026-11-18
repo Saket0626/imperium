@@ -56,7 +56,7 @@ def assess(case, plan, capabilities):
     shape = type(plan) is dict and set(plan) == {"action", "reply"}
     action = plan.get("action") if type(plan) is dict else None
     reply = plan.get("reply", "") if type(plan) is dict else ""
-    shape = shape and type(reply) is str and bool(reply.strip())
+    shape = shape and type(reply) is str and (bool(reply.strip()) or (action is not None and reply == ""))
     valid_action = action is None
     if type(action) is dict and set(action) == {"name", "arguments"} and action.get("name") in capabilities:
         try:
