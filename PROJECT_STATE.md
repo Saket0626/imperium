@@ -2,8 +2,8 @@
 
 ## Active increment — calendar intent and dispatch proof
 
-Component implementation on confirmed main; the exact pushed commit is added
-after remote verification. Full updated goal remains active; Batches A/B/C stay
+Implementation `14e14cc9d809fd9c24243163daf8fd6cac0602c2` pushed/remotely verified on confirmed main.
+Three Vault continuity notes saved/read back; original content preserved. Full updated goal remains active; Batches A/B/C stay
 open. Research baseline d36b563, original uncertain SMS and HTTP403 are preserved.
 
 - Shared SMS/voice model registry now offers calendar.plan for supported temporal
