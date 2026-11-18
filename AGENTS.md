@@ -1,5 +1,25 @@
 # VANCE working agreement
 
+- Latest increment: docs/voice-model-timing.md/newest PROJECT_STATE. Native4B
+  selected suite11/12 basic; first cold-process timeout, parsed replies14.235s median/
+ 28.884s p95,n7. Free pinned0.8B2.860/10.365s,n8 but all four mail actions omitted,
+  invented contact/refused science; rejected/no promotion. Six phases34 model POST
+  attempts incl template rejects/diagnostics, all wrappers0/ports closed. First-only
+  host-system mode and local thinking bool are explicit/default-off compatibility,
+  not new authority; config/readiness agree. Benchmark stage metrics numeric-only,
+  failed/completed separate, residual not queue proof. Ordinary dialogue generated.
+  First685 has real stale-pending poll race; archived baseline reproduced. Worker
+  identity recheck fixes it; Store reads outside control lock, privacy fences intact.
+  Final686:684 pass/two skips220.891s; eleven new+old context case3runs36/36,7.138s,
+  model/provider HTTP forbidden/zero. Nine-file lint/format/four target typing/build/
+ 43 package matches/actual ZIP incl poll race pass; same57 whole mypy. Final49 source
+  hashes exact; failures/download resume/harness errors kept. JS unchanged/no rerun.
+  Full goal active/all A/B/C open/$0/Disabled/SMS0/original uncertain SMS403 intact.
+  No paid access/provider writes/real audio/Hume/consent/ingress/driver/policy change/
+  owner promotion. Next more capable free candidate on same task gates, then actual
+  ASR/synthesis timing; all original live/human/offline/scale/watch/stale-media gates
+  stay open. Never choose model/claim completion from speed or structural checks.
+
 - Latest increment: docs/intake-settings.md/newest PROJECT_STATE. Archived prior
   runtime reproduces queued default-zone drift and wrong unrelated cancellation;
   SQL proves original proposed/later cancelled. Host timezone/prior-message boundary

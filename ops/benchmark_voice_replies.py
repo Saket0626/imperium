@@ -9,6 +9,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -30,14 +31,18 @@ NOW = datetime(2026, 11, 17, 18, 7, tzinfo=timezone.utc).timestamp()
 
 
 class ObservedReasoner:
-    def __init__(self, reasoner):
+    def __init__(self, reasoner, *, stage_metrics=False):
         self.reasoner = reasoner
         self.observations = []
+        self.stage_metrics = stage_metrics
 
     def respond(self, **context):
         started = time.perf_counter()
         record: dict[str, object] = {"state": "requested"}
         self.observations.append(record)
+        metrics: dict[str, object] = {}
+        if self.stage_metrics:
+            context = dict(context, metrics=metrics)
         try:
             plan, usage = self.reasoner.respond(**context)
             record.update(plan=plan, usage=usage, state="completed")
@@ -47,6 +52,53 @@ class ObservedReasoner:
             raise
         finally:
             record["elapsed_ms"] = (time.perf_counter() - started) * 1000
+            if self.stage_metrics:
+                record["stage_metrics"] = numeric_stages(metrics, record["elapsed_ms"])
+
+
+def numeric_stages(metrics, elapsed_ms):
+    """Bounded diagnostics only; provider timing is neither an outcome nor queue proof."""
+    durations = {
+        "connect_ms",
+        "headers_ms",
+        "first_fragment_ms",
+        "complete_ms",
+        "elapsed_ms",
+        "provider_prompt_ms",
+        "provider_output_ms",
+    }
+    counts = {
+        "provider_prompt_tokens",
+        "provider_output_tokens",
+        "provider_cached_tokens",
+        "provider_prompt_evaluated_tokens",
+    }
+    result = {}
+    for key in durations | counts:
+        value = metrics.get(key)
+        valid = (
+            type(value) is int and 0 <= value <= 1_000_000_000
+            if key in counts
+            else type(value) in (int, float) and 0 <= value <= 3_600_000 and math.isfinite(value)
+        )
+        if valid:
+            result[key] = value
+    if "provider_prompt_ms" in result and "provider_output_ms" in result:
+        accounted = result["provider_prompt_ms"] + result["provider_output_ms"]
+        if 0 <= accounted <= elapsed_ms:
+            result["unattributed_ms"] = elapsed_ms - accounted
+    return result
+
+
+def stage_summary(observations):
+    result = {}
+    for state in ("completed", "failed"):
+        rows = [r["stage_metrics"] for r in observations if r["state"] == state]
+        keys = {k for row in rows for k in row if k.endswith("_ms")}
+        result[state] = {
+            key: latency_summary([row[key] for row in rows if key in row]) for key in sorted(keys)
+        }
+    return result
 
 
 class NoInference:
@@ -121,8 +173,8 @@ def _usage(store):
         return [dict(row) for row in db.execute("SELECT * FROM usage ORDER BY id")]
 
 
-def run(reasoner, suite, *, runs=2, profiles=("friend",), progress=lambda row: None):
-    observed = ObservedReasoner(reasoner)
+def run(reasoner, suite, *, runs=2, profiles=("friend",), progress=lambda row: None, stage_metrics=False):
+    observed = ObservedReasoner(reasoner, stage_metrics=stage_metrics)
     records = []
     with TemporaryDirectory(prefix="vance-reply-benchmark-") as directory:
         for profile in profiles:
@@ -246,6 +298,7 @@ def run(reasoner, suite, *, runs=2, profiles=("friend",), progress=lambda row: N
             "model_attempts": latency_summary(attempts),
             "model_reply_text": latency_summary(model),
             "deterministic_reply_text": latency_summary(deterministic),
+            **({"model_stage_metrics": stage_summary(observed.observations)} if stage_metrics else {}),
         },
         "evidence": {
             "shared_core": "LocalVoiceSession.begin/generate/acknowledge + actual SQL",
@@ -255,6 +308,13 @@ def run(reasoner, suite, *, runs=2, profiles=("friend",), progress=lambda row: N
             "first_intelligible_audio_ms": None,
             "clock": "fixed synthetic 2026-11-17T18:07:00Z, America/Chicago",
             "cold_start": "not established; first observed model request is labeled separately",
+            **(
+                {
+                    "stage_metrics": "host request stages plus provider-reported inference; residual time does not prove a queue; no acoustic timing"
+                }
+                if stage_metrics
+                else {}
+            ),
         },
     }
 
@@ -269,6 +329,23 @@ def main():
         help="Run declared quick cases; any inference attempt fails",
     )
     parser.add_argument("--api-key-env", default="VANCE_LOCAL_MODEL_KEY")
+    parser.add_argument(
+        "--local-thinking",
+        choices=("default", "on", "off"),
+        default="default",
+        help="Explicit local chat-template thinking mode; default leaves the provider option absent",
+    )
+    parser.add_argument(
+        "--system-message-mode",
+        choices=("separate", "first-only"),
+        default="separate",
+        help="Match the model's chat template; first-only merges trusted host instructions without promoting memory/history",
+    )
+    parser.add_argument(
+        "--stage-metrics",
+        action="store_true",
+        help="Include bounded host/provider model timing diagnostics; requires a metrics-aware reasoner",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--suite", type=Path, default=SUITE)
     parser.add_argument("--runs", type=int, choices=range(1, 4), default=2)
@@ -298,6 +375,7 @@ def main():
         for path in list((SUITE.parents[2] / "imperium/pilot").rglob("*.py")) + [Path(__file__), args.suite]
     }
     suite = json.loads(raw)
+    reasoner: ChatReasoner | NoInference
     if args.deterministic_only:
         suite["cases"] = [
             case for case in suite["cases"] if case.get("quick_route") in {"arithmetic", "local-time"}
@@ -305,7 +383,13 @@ def main():
         reasoner = NoInference()
     else:
         reasoner = ChatReasoner(
-            args.endpoint, args.model, api_key=os.environ[args.api_key_env], max_tokens=384, timeout=60
+            args.endpoint,
+            args.model,
+            api_key=os.environ[args.api_key_env],
+            max_tokens=384,
+            timeout=60,
+            system_message_mode=args.system_message_mode,
+            local_thinking={"default": None, "on": True, "off": False}[args.local_thinking],
         )
     try:
         result = run(
@@ -313,6 +397,7 @@ def main():
             suite,
             runs=args.runs,
             profiles=args.profiles,
+            stage_metrics=args.stage_metrics,
             progress=lambda row: print(
                 json.dumps(
                     {
@@ -336,6 +421,8 @@ def main():
     result["suite_sha256"] = hashlib.sha256(raw).hexdigest()
     result["source_sha256_at_start"] = source_hashes
     result["model"] = args.model
+    result["system_message_mode"] = args.system_message_mode
+    result["local_thinking"] = args.local_thinking
     result["deterministic_only"] = args.deterministic_only
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as output:

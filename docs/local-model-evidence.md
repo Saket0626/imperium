@@ -1,5 +1,9 @@
 # Local reasoning evidence
 
+Current voice timing and experimental template compatibility are recorded in
+[voice model timing](voice-model-timing.md). The results below are historical;
+neither component evidence nor a faster candidate establishes voice acceptance.
+
 Recorded 15 November 2026 America/Chicago (16 November UTC). These runs used actual local model inference. Twilio and Google effects in the integrated probe were explicitly synthetic. No real phone message, email, calendar request, billing event, or public listener was created.
 
 ## Verified assets and environment

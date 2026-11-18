@@ -124,7 +124,17 @@ def _clock_instruction(now, owner_timezone):
 
 class ChatReasoner:
     def __init__(
-        self, endpoint, model, *, api_key=None, session=None, timeout=30, max_tokens=600, readiness=None
+        self,
+        endpoint,
+        model,
+        *,
+        api_key=None,
+        session=None,
+        timeout=30,
+        max_tokens=600,
+        readiness=None,
+        system_message_mode="separate",
+        local_thinking=None,
     ):
         if type(endpoint) is not str or not endpoint.isascii() or any(ord(char) <= 32 for char in endpoint):
             raise ValueError("reasoning-endpoint-requires-https-or-loopback")
@@ -156,6 +166,10 @@ class ChatReasoner:
             or not 1 <= timeout <= 60
             or type(max_tokens) is not int
             or not 1 <= max_tokens <= 2048
+            or type(system_message_mode) is not str
+            or system_message_mode not in ("separate", "first-only")
+            or (local_thinking is not None and type(local_thinking) is not bool)
+            or (local_thinking is not None and parts.scheme != "http")
             or (
                 api_key is not None
                 and (
@@ -173,6 +187,8 @@ class ChatReasoner:
             # Do not route private loopback context through inherited proxies or load netrc credentials.
             self.session.trust_env = False
         self.timeout, self.max_tokens = timeout, max_tokens
+        self.system_message_mode = system_message_mode
+        self.local_thinking = local_thinking
         if readiness is not None and not callable(readiness):
             raise ValueError("invalid-reasoning-readiness")
         self.readiness = readiness
@@ -277,6 +293,14 @@ class ChatReasoner:
             messages.append({"role": "system", "content": _clock_instruction(now, timezone)})
             if latest is not None:
                 messages.append(latest)
+            if self.system_message_mode == "first-only":
+                # Some templates require all trusted host instructions first.
+                # History/memory are already restricted to user/assistant data;
+                # never promote them into the system instruction.
+                trusted = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+                messages = [{"role": "system", "content": trusted}] + [
+                    m for m in messages if m["role"] != "system"
+                ]
             request = {
                 "model": self.model,
                 "messages": messages,
@@ -291,6 +315,8 @@ class ChatReasoner:
                     },
                 },
             }
+            if self.local_thinking is not None:
+                request["chat_template_kwargs"] = {"enable_thinking": self.local_thinking}
             if len(json.dumps(request, allow_nan=False).encode("utf-8")) > 262144:
                 raise ValueError()
         except (KeyError, TypeError, ValueError, OverflowError, UnicodeError, RecursionError):

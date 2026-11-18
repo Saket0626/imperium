@@ -1,5 +1,72 @@
 # VANCE project state
 
+## Active increment — model timing, template options and voice poll race
+
+Component implementation on confirmed main; pushed commit is recorded after
+verification.
+
+Full updated goal active/all A/B/C open. $0/owner Disabled/SMS0/public origin empty,
+d36b563/original uncertain SMS/provider403 remain. Reference f106ed3 preserved.
+
+- Actual owned Qwen3-4B shared-voice baseline: selected unchanged five cases/two
+  cycles,12 turns11 basic passes,8 model POST attempts/seven parsed replies. First
+  cold-process request times out60s; later slot observed idle before next request.
+  Parsed model reply text median14.235/p9528.884s,n7; prompt processing5.243/19.094s,
+  output7.825/9.970s,n7. Most routine delay is inference; under-one-second first
+  audio is unproved. No ASR/synthesis/playback/carrier/human result here.
+- A pinned free Qwen3.5-0.8B community Q4_K_M artifact is isolated research only.
+  Initial download breaks; exact206 resume and complete SHA pin pass. Initial role
+  template rejects8 requests; one diagnostic identifies first-system-only policy.
+  First-only format then generates reasoning-only until output budget; one raw
+  synthetic diagnostic verifies length finish/no final content. Truncation rejected.
+- Explicit first-only+thinking-off parses8/8, median2.860/p9510.365s,n8, but only8/12
+  basic cases pass: all four mail actions/corrections omitted. Candidate also invents
+  a contact and refuses a science question which the structural grader misses.
+  Actual candidate actions0; no acceptance/promotion/router/default change. Faster
+  failed-task latencies cannot establish a usable speed improvement. Same source
+  suite; model+template options differ, not a single-variable model experiment.
+- Closed optional system_message_mode separate(default)/first-only combines only
+  host instructions, never history/memory roles. local_thinking null(default)
+  emits nothing; explicit bool is local-only chat-template option. Config build and
+  readiness probe agree. Schemas/source/approval/dispatch/deadline checks unchanged.
+  Benchmark --stage-metrics filters bounded numeric data, separates failures from
+  completions and labels residual as unattributed, not queue proof. No extra model
+  call, raw-reasoning logging or execution authority. Example defaults stay current.
+- First685:682 pass/one context-notification failure/two skips,186.435s, retained.
+  Coordinated archived f106ed3 replay reproduces stale pending poll snapshot
+  interrupting a newly published Company control reply. Snapshot published starts
+  under worker lock; Store reads outside it; recheck item/event identity before
+  fencing. Genuine context invalidation persists. Early fixture barrier timing
+  failure kept; corrected baseline fails1/1, affected59 pass34.218s.
+- Final frozen686:684 pass/two existing scheduler skips,220.891s. Eleven new methods
+  plus original context test repeat3times:36/36,7.138s; live provider HTTP/native
+  model calls forbidden/zero. Earlier focused74 pass3.911s/30 repeats2.234s.
+  Nine-file Ruff/format/four target mypy/compile/pip/build pass; whole same57 old
+  diagnostics. Final49 source hashes match through broad completion.43 package
+  matches and actual -I ZIP template/config/default-contract/poll-race smoke pass.
+  Final wheel SHAc9b1a6d60ff245f0563a6cada430a960a24d42cc93895e56920364815fb6eed4.
+  JavaScript unchanged/no rerun of unchanged VM groups.
+- Six distinct native phases:34 model POST attempts, including9 template-rejected
+  requests, two single-request diagnostics and all failed runs. Source ZIPs audited;
+  all six wrappers terminal0/ports closed. No paid API, provider write, actual owner
+  data/audio/Hume, new credentials/consent/ingress, driver/security/power change or
+  owner runtime promotion. Original uncertain SMS receipt hash stays unchanged.
+
+Record: docs/voice-model-timing.md; private voice-latency-* reports/configs/sources,
+pinned candidate metadata/download/resume receipt, comparison/semantic audit,
+first/final full runs, original failures, repeats and actual wheel evidence.
+Commands: six bounded owned model-run helpers/current reply benchmark selected
+suite; --deterministic-only --stage-metrics CLI; targeted/full test_pilot*.py unittest;
+repeated settings/poll/context cases with outbound model HTTP forbidden; Ruff/format,
+targeted/whole mypy, compile/pip check/isolated wheel/actual -I ZIP smoke.
+
+Next inspect a more capable free candidate's official license/pin, then run this
+same suite and broader calendar/status/companion controls before changing routes.
+Carry only a quality-passing model into ASR/synthesis first-audio measurements.
+Keep0.8B rejected; under-one-second/audio interruption, cold startup/slow model,
+original watch/stale-media causes, actual mic/native/handset/carrier/Hume/human/
+offline crew/production scale remain open. Full33-requirement goal stays active.
+
 ## Active increment — queued timezone and task references
 
 Implementation `14559359dec7e2c40dd47c06d155f19d65420f95` pushed/remotely verified on confirmed main.

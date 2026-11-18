@@ -67,7 +67,13 @@ def synthetic_probe(config, key, cancellation):
 
     reasoning = config["reasoning"]
     reasoner = ChatReasoner(
-        reasoning["endpoint"], reasoning["model"], api_key=key, timeout=60, max_tokens=128
+        reasoning["endpoint"],
+        reasoning["model"],
+        api_key=key,
+        timeout=60,
+        max_tokens=128,
+        system_message_mode=reasoning.get("system_message_mode", "separate"),
+        local_thinking=reasoning.get("local_thinking"),
     )
     metrics: dict[str, Any] = {}
     try:

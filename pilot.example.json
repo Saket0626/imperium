@@ -12,6 +12,8 @@
   "reasoning": {
     "endpoint": "",
     "model": "",
+    "system_message_mode": "separate",
+    "local_thinking": null,
     "daily_call_limit": 0
   }
 }

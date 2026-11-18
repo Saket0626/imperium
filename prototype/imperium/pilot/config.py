@@ -180,6 +180,8 @@ def build(config, *, with_reasoning=True):
             api_key=model_key,
             timeout=int(reasoning.get("timeout_seconds", 60)),
             max_tokens=int(reasoning.get("max_tokens", 384)),
+            system_message_mode=reasoning.get("system_message_mode", "separate"),
+            local_thinking=reasoning.get("local_thinking"),
             readiness=guard(config, model_key) if reasoning.get("local_runtime") else None,
         )
     connector, capabilities, token_store = None, {}, None

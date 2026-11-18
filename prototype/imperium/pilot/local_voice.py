@@ -834,19 +834,26 @@ class BrowserVoiceLab:
                 poll_progress()
                 from .presence import current as company_current
 
-                pending = pending_text
+                # Snapshot only published starts; begin/publish share this lock.
+                with work_lock:
+                    pending, active_event = pending_text, session.event_id
                 stale_pending = pending is not None and pending[3] != session.context_generation()
-                if (
-                    stale_pending
-                    or session.event_id
-                    and not company_current(self.pilot.store, self.account_id, session.event_id)
-                ):
+                stale_active = active_event is not None and not company_current(
+                    self.pilot.store, self.account_id, active_event
+                )
+                # Store reads stay outside the control lock. A worker may consume
+                # pending/start a different turn while those reads are in flight.
+                with work_lock:
+                    changed = (stale_pending and pending_text is pending) or (
+                        stale_active and session.event_id == active_event
+                    )
+                    if changed:
+                        session.interrupt()
+                        pending_text = None
+                if changed:
                     # An authenticated text/control context change also fences this browser.
-                    session.interrupt()
                     abandon()
                     echo_reply = None
-                    with work_lock:
-                        pending_text = None
                     send(
                         {
                             "type": "context-changed",

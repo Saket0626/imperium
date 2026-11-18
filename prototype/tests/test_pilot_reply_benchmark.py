@@ -245,3 +245,80 @@ class ReplyBenchmarkTests(unittest.TestCase):
             self.assertEqual(row["state_evidence"]["usage"], [])
             self.assertEqual(row["state_evidence"]["tasks"], [])
             self.assertFalse(row["human_reviewed"])
+
+    def test_stage_metrics_preserve_exact_review_and_exclude_arbitrary_provider_data(self):
+        suite = self.case("exact-draft-correction")
+        plans = {t["text"]: t["expected_action"] for t in suite["cases"][0]["turns"]}
+
+        class Fixture:
+            def respond(self, **context):
+                metrics = context.get("metrics")
+                if metrics is not None:
+                    metrics.update(
+                        connect_ms=1,
+                        provider_prompt_ms=2,
+                        provider_output_ms=3,
+                        provider_output_tokens=7,
+                        headers_ms=float("nan"),
+                        complete_ms=True,
+                        first_fragment_ms=-1,
+                        provider_cached_tokens=0.5,
+                        raw_prompt="PRIVATE FIXTURE MUST NOT LEAK",
+                        action={"name": "gmail.send"},
+                    )
+                return {
+                    "reply": "I sent it.",
+                    "action": deepcopy(plans[context["history"][-1]["content"]]),
+                }, {}
+
+        plain = benchmark.run(Fixture(), suite, runs=1)
+        measured = benchmark.run(Fixture(), suite, runs=1, stage_metrics=True)
+        self.assertEqual(measured["summary"]["passed"], 2)
+        self.assertEqual(measured["summary"]["model_calls"], plain["summary"]["model_calls"])
+        self.assertNotIn("model_stage_metrics", plain["summary"])
+
+        def actual_payload(record):
+            task = next(
+                t for t in record["state_evidence"]["tasks"] if t["id"] == record["response"]["action_id"]
+            )
+            args = json.loads(task["args"])
+            return {key: args[key] for key in ("name", "arguments")}
+
+        for before, after in zip(plain["records"], measured["records"]):
+            self.assertEqual(actual_payload(before), actual_payload(after))
+            metrics = after["model_observations"][0]["stage_metrics"]
+            self.assertEqual(metrics["provider_output_tokens"], 7)
+            self.assertTrue(
+                {
+                    "headers_ms",
+                    "complete_ms",
+                    "first_fragment_ms",
+                    "provider_cached_tokens",
+                    "raw_prompt",
+                    "action",
+                }.isdisjoint(metrics)
+            )
+            self.assertNotIn("PRIVATE FIXTURE MUST NOT LEAK", json.dumps(after))
+            self.assertTrue(after["state_evidence"]["checks"]["new_proposal_requires_approval"])
+        self.assertIsNone(measured["evidence"]["first_intelligible_audio_ms"])
+
+    def test_failed_request_stages_remain_separate_from_completed_latency(self):
+        class Timeout:
+            def respond(self, **context):
+                context["metrics"].update(headers_ms=5, first_fragment_ms=10)
+                raise ProviderError("fixture-timeout")
+
+        report = benchmark.run(Timeout(), self.case("plain-question"), runs=2, stage_metrics=True)
+        self.assertEqual(report["summary"]["passed"], 0)
+        self.assertEqual(report["summary"]["model_stage_metrics"]["completed"], {})
+        self.assertEqual(
+            report["summary"]["model_stage_metrics"]["failed"]["first_fragment_ms"]["sampleSize"], 2
+        )
+        for row in report["records"]:
+            self.assertEqual(row["failed_state"]["local_voice_turns"][0]["state"], "failed")
+
+    def test_metric_residual_is_not_invented_when_provider_totals_exceed_elapsed(self):
+        values = {"provider_prompt_ms": 10, "provider_output_ms": 20}
+        self.assertEqual(benchmark.numeric_stages(values, 40)["unattributed_ms"], 10)
+        self.assertNotIn("unattributed_ms", benchmark.numeric_stages(values, 29))
+        self.assertNotIn("unattributed_ms", benchmark.numeric_stages({"provider_prompt_ms": 10}, 40))

@@ -18,6 +18,54 @@ from imperium.pilot.store import Store
 
 
 class ProofTests(unittest.TestCase):
+    def test_application_build_preserves_explicit_template_settings_without_network(self):
+        from imperium.pilot.config import build
+
+        for mode, thinking in (("separate", None), ("first-only", False)):
+            with (
+                self.subTest(mode=mode),
+                TemporaryDirectory() as directory,
+                patch("requests.Session.send", side_effect=AssertionError("unexpected network")),
+            ):
+                pilot = build(
+                    {
+                        "state_directory": directory,
+                        "reasoning": {
+                            "endpoint": "http://127.0.0.1:8089/v1/chat/completions",
+                            "model": "fixture",
+                            "system_message_mode": mode,
+                            "local_thinking": thinking,
+                        },
+                    }
+                )
+                try:
+                    self.assertEqual(pilot.reasoner.system_message_mode, mode)
+                    self.assertIs(pilot.reasoner.local_thinking, thinking)
+                finally:
+                    pilot.reasoner.close()
+
+    def test_inference_probe_uses_the_configured_template_mode(self):
+        config = {
+            "reasoning": {
+                "endpoint": "http://127.0.0.1:8089/v1/chat/completions",
+                "model": "fixture",
+                "system_message_mode": "first-only",
+                "local_thinking": False,
+            }
+        }
+        with patch("imperium.pilot.model_readiness.ChatReasoner") as adapter:
+            adapter.return_value.respond.return_value = (
+                {"action": None, "reply": "Fixture acknowledgment."},
+                {"total_tokens": 7},
+            )
+            from imperium.pilot.reasoning import Cancellation
+
+            result = synthetic_probe(config, "fixture-key", Cancellation())
+            self.assertEqual(adapter.call_args.kwargs["system_message_mode"], "first-only")
+            self.assertIs(adapter.call_args.kwargs["local_thinking"], False)
+            self.assertEqual(result["tokens"], 7)
+            adapter.return_value.close.assert_called_once()
+
     def test_managed_stop_before_first_health_tick_clears_proof_and_services(self):
         from imperium.pilot.supervision import supervise, runtime_status
         from test_pilot_model_runtime import configuration
