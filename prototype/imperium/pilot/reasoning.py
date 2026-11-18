@@ -6,14 +6,15 @@ import time
 import threading
 import http.client
 import socket
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 import requests
 
 from .contracts import ProviderError
 
 
-INSTRUCTION_VERSION = "vance-core-2026-11-17-v9"
+INSTRUCTION_VERSION = "vance-core-2026-11-17-v12"
 SYSTEM = """You are Vance, one personal assistant across life, school and business.
 Respond conversationally and concisely for SMS. Use context across turns. Introduce yourself when appropriate.
 Never claim a message was delivered, an action completed, a source checked or a figure current without evidence.
@@ -81,6 +82,32 @@ Owner: Propose an event with only summary Practice; start 2026-12-01T14:00:00-06
 end 2026-12-01T15:00:00-06:00; timezone America/Chicago; calendar_id primary; attendees []; send_updates none.
 Output: {"action":{"name":"calendar.create","arguments":{"summary":"Practice","start":"2026-12-01T14:00:00-06:00","end":"2026-12-01T15:00:00-06:00","timezone":"America/Chicago","attendees":[],"send_updates":"none","calendar_id":"primary"}},"reply":"Here is the event proposal for review."}
 """
+
+
+def _clock_instruction(now, owner_timezone):
+    instant = datetime.fromisoformat(now.replace("Z", "+00:00"))
+    if instant.utcoffset() is None:
+        raise ValueError("reasoning-clock-requires-offset")
+    local = instant.astimezone(ZoneInfo(owner_timezone))
+    tomorrow = local.date() + timedelta(days=1)
+    return (
+        "Current owner local date: "
+        + local.date().isoformat()
+        + " ("
+        + local.strftime("%A")
+        + "); current local time: "
+        + local.isoformat().partition("T")[2]
+        + "; owner timezone: "
+        + owner_timezone
+        + "; Current UTC: "
+        + instant.astimezone(timezone.utc).isoformat()
+        + "; tomorrow in owner timezone: "
+        + tomorrow.isoformat()
+        + ". Use these explicit owner-local dates for today/tomorrow, not the UTC date. "
+        "Resolve other relative dates using the local calendar, "
+        "unless the owner specifies a different timezone. Historical dates and external notes "
+        "do not override this host clock."
+    )
 
 
 class ChatReasoner:
@@ -199,8 +226,6 @@ class ChatReasoner:
             prompt += "\n" + profile_instruction(
                 {"communication": {"version": 1, "wording_profile": wording_profile}}, channel
             )
-            # Keep the static prefix reusable by local runtimes while retaining exact current time.
-            prompt += "\nCurrent UTC: " + now + "; owner timezone: " + timezone
             messages = [{"role": "system", "content": prompt}]
             if memories:
                 messages.append(
@@ -210,6 +235,7 @@ class ChatReasoner:
                         + json.dumps(memories, allow_nan=False),
                     }
                 )
+            retained = []
             for row in history[-24:]:
                 if (
                     type(row) is not dict
@@ -217,7 +243,15 @@ class ChatReasoner:
                     or type(row.get("content")) is not str
                 ):
                     raise ValueError()
-                messages.append({"role": row["role"], "content": row["content"][:6000]})
+                retained.append({"role": row["role"], "content": row["content"][:6000]})
+            # Changing clock values must not invalidate retained history's reusable
+            # prefix. Keep the clock in its own host instruction, never in owner
+            # content or a saved memory. The current owner turn remains last.
+            latest = retained.pop() if retained and retained[-1]["role"] == "user" else None
+            messages.extend(retained)
+            messages.append({"role": "system", "content": _clock_instruction(now, timezone)})
+            if latest is not None:
+                messages.append(latest)
             request = {
                 "model": self.model,
                 "messages": messages,
@@ -234,7 +268,7 @@ class ChatReasoner:
             }
             if len(json.dumps(request, allow_nan=False).encode("utf-8")) > 262144:
                 raise ValueError()
-        except (KeyError, TypeError, ValueError, UnicodeError, RecursionError):
+        except (KeyError, TypeError, ValueError, OverflowError, UnicodeError, RecursionError):
             raise ProviderError("reasoning-invalid-input") from None
         headers = {"Content-Type": "application/json"}
         if self.api_key:
@@ -328,6 +362,7 @@ class ChatReasoner:
             budget.check()
             if not self.ready():
                 raise ProviderError("reasoning-not-ready", retryable=True)
+            _record_model_metrics(data, metrics)
             budget.mark("complete_ms")
             return value, observed
         except requests.RequestException:
@@ -380,6 +415,45 @@ class _PlanResponse:
         pass
 
 
+def _record_model_metrics(data, metrics):
+    """Optional provider-reported numbers, never context, authority or completion proof."""
+    if metrics is None:
+        return
+    usage = data.get("usage")
+    if isinstance(usage, dict):
+        for source, target in (
+            ("prompt_tokens", "provider_prompt_tokens"),
+            ("completion_tokens", "provider_output_tokens"),
+        ):
+            value = usage.get(source)
+            if type(value) is int and 0 <= value <= 1_000_000_000:
+                metrics[target] = value
+        details = usage.get("prompt_tokens_details")
+        cached = details.get("cached_tokens") if isinstance(details, dict) else None
+        prompt = usage.get("prompt_tokens")
+        if type(cached) is int and type(prompt) is int and 0 <= cached <= prompt <= 1_000_000_000:
+            metrics["provider_cached_tokens"] = cached
+    timings = data.get("timings")
+    if isinstance(timings, dict):
+        for source, target in (
+            ("prompt_ms", "provider_prompt_ms"),
+            ("predicted_ms", "provider_output_ms"),
+            ("prompt_n", "provider_prompt_evaluated_tokens"),
+        ):
+            value = timings.get(source)
+            if source == "prompt_n":
+                valid = type(value) is int and 0 <= value <= 1_000_000_000
+            else:
+                valid = (
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and 0 <= value <= 3_600_000
+                    and math.isfinite(value)
+                )
+            if valid:
+                metrics[target] = value
+
+
 class _Deadline:
     """One request budget across stages; a backward wall-clock change cannot extend it."""
 
@@ -390,6 +464,7 @@ class _Deadline:
         self.wall_ends = self.wall_started + timeout
         self.retryable, self.metrics = retryable, metrics
         if metrics is not None:
+            metrics.clear()
             metrics.update(
                 started_at_utc=datetime.fromtimestamp(self.wall_started, timezone.utc).isoformat(),
                 timeout_seconds=timeout,
@@ -458,6 +533,7 @@ def _stream_local(endpoint, request, headers, timeout, cancellation, *, budget=N
             raise ProviderError("reasoning-invalid-response")
         content: list[str] = []
         usage, total, finish = {}, 0, None
+        provider_metrics: dict[str, int | float] = {}
 
         def lines():
             pending, received = bytearray(), 0
@@ -514,10 +590,13 @@ def _stream_local(endpoint, request, headers, timeout, cancellation, *, budget=N
                     finish = choice["finish_reason"]
             if data.get("usage"):
                 usage = data["usage"]
+            _record_model_metrics(data, provider_metrics)
         cancellation.check()
         budget.check()
         if finish != "stop":
             raise ValueError()
+        if budget.metrics is not None:
+            budget.metrics.update(provider_metrics)
         return _PlanResponse(
             json.dumps(
                 {

@@ -27,11 +27,27 @@ class DeadlineTests(unittest.TestCase):
                 if text == "headers-delay":
                     time.sleep(0.7)
                 content = json.dumps({"action": None, "reply": "A fixture reply."})
+                telemetry = {
+                    "choices": [],
+                    "usage": {
+                        "prompt_tokens": 250,
+                        "completion_tokens": 12,
+                        "total_tokens": 262,
+                        "prompt_tokens_details": {"cached_tokens": 200},
+                    },
+                    "timings": {"prompt_n": 50, "prompt_ms": 125.5, "predicted_ms": 240.0},
+                    "private_context": "Never copy this field into metrics.",
+                }
+                if text == "bad-telemetry":
+                    telemetry["usage"]["prompt_tokens_details"]["cached_tokens"] = 251
+                    telemetry["timings"] = {"prompt_n": True, "prompt_ms": "NaN", "predicted_ms": -1}
                 packet = (
                     b"data: "
                     + json.dumps(
                         {"choices": [{"delta": {"content": content}, "finish_reason": "stop"}]}
                     ).encode()
+                    + b"\n\ndata: "
+                    + json.dumps(telemetry).encode()
                     + b"\n\ndata: [DONE]\n\n"
                 )
                 try:
@@ -82,6 +98,27 @@ class DeadlineTests(unittest.TestCase):
             self.ask("headers-delay", {})
         self.assertEqual(error.exception.code, "reasoning-deadline-exceeded")
         self.assertLess(time.monotonic() - began, 1.8)
+
+    def test_native_telemetry_is_numeric_content_free_and_separate_from_usage(self):
+        metrics = {}
+        plan, usage = self.ask("telemetry", metrics)
+        self.assertEqual(plan["action"], None)
+        self.assertEqual(usage, {"prompt_tokens": 250, "completion_tokens": 12, "total_tokens": 262})
+        self.assertEqual(metrics["provider_cached_tokens"], 200)
+        self.assertEqual(metrics["provider_prompt_evaluated_tokens"], 50)
+        self.assertEqual(metrics["provider_prompt_ms"], 125.5)
+        self.assertEqual(metrics["provider_output_ms"], 240.0)
+        self.assertNotIn("Never copy", json.dumps(metrics))
+
+    def test_invalid_optional_telemetry_does_not_change_plan_or_grant_authority(self):
+        metrics = {}
+        plan, usage = self.ask("bad-telemetry", metrics)
+        self.assertEqual(plan, {"action": None, "reply": "A fixture reply."})
+        self.assertEqual(usage["total_tokens"], 262)
+        self.assertNotIn("provider_cached_tokens", metrics)
+        self.assertNotIn("provider_prompt_evaluated_tokens", metrics)
+        self.assertNotIn("provider_prompt_ms", metrics)
+        self.assertNotIn("provider_output_ms", metrics)
 
     def test_dripping_incomplete_line_cannot_restart_timeout(self):
         began = time.monotonic()

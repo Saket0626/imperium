@@ -1,5 +1,50 @@
 # VANCE project state
 
+## Active increment — history reuse and host calendar facts
+
+Implementation prepared; commit/remote and Vault checkpoint recorded after push.
+Full expanded goal remains active: all33 requirements and Batches A/B/C open/$0.
+
+Revalidated clean main/origin, working agreement, actual stopped runtime and completed
+historical agents after the status-only turn. SYSTEM v12 retains explicit history/
+memory, puts fresh host clock after retained history/before the latest owner turn,
+and supplies local date/weekday/time/offset plus host-computed tomorrow and UTC.
+Invalid/naive/overflowed clocks fail before inference. No dialogue phrase table,
+new model call, fine-tuning, provider switch or execution authority. Optional bounded
+numeric provider metrics separate prompt/cache/output from host transport timing.
+
+Controlled v10 experiment: three reference long-history completions median50.453s;
+five warmed candidate completions6.750s, prompt evaluation927→41 tokens. This is
+historical v10 component evidence, not final v12/general/first-audio speed. Standard
+SMS13/13 on both layouts: medians11.555/11.210s, p9551.395/56.985s (candidate worse).
+Three-profile voice23/24 includes one real standby-rejected science turn/no action;
+all9 independently changed task states pass. Seven dialogue/correction cases7/7.
+V10 then failed both local-date/tomorrow probes, including a one-day-late proposal.
+V11 fixed Chicago but repeated a wrong New Year proposal twice (12/14). Preserve
+all failures; none dispatched. V12 supplies tomorrow explicitly:14/14 clock cases
+over two runs, changing-state3/3 and exact recipient correction2/2. Public frozen
+calendar_clock_v1 fixture matches both recorded repeats.115 counted neural calls,
+eight startup requests and24 separate injected setup decisions;0 provider writes.
+
+Final588 collected:586 passed/two existing skips,151.603s/no ResourceWarning. Initial
+full run had3 failures/1 error in voice-analysis fixtures; isolation reproduced the
+round-trip-paced synthetic capture problem. Test source now schedules100-ms frames
+independently; production stale/consent/expiry guards remain unchanged. A paced run
+crossed another real standby and failed; preserved. Healthy focused15/15, then full
+verified pass. Four-file lint/format/compile/pip and changed-module mypy pass; whole
+mypy same57 diagnostics/six files/37 modules.42 package byte matches/actual isolated
+ZIP local-date/readiness/control checks pass; wheel SHA
+b1d68c917749ea3fb9f5c5bfaddab0a64ac96dab4f18511e90800c760136f374.
+
+All four trial wrappers exited0/ports closed, no forced wrapper stops. Owner task
+Disabled/root pilot.local.json SMS0/public origin empty; original uncertain SMS hash
+and distinct403 preserved. No runtime promotion, power-policy change, owner work,
+live mic/Hume/carrier/native messaging/public ingress or spend. Details/commands/
+evidence limits: docs/prompt-cache-latency.md and private clock evidence index.
+Next: host-resolved relative-calendar arguments and dispatch-time freshness checks,
+without silently changing approved absolute payloads. Broader temporal expressions,
+cold startup, audio targets and all live/native/human/scale gates remain open.
+
 ## Active increment — inference readiness, lifetime and independent work
 
 Implementation `2ef90abac931433c72f2d6d34aa135737ddeedf6` pushed/remotely verified;

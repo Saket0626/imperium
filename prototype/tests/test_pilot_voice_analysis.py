@@ -128,7 +128,11 @@ class VoiceAnalysisTests(unittest.TestCase):
 
     def until(self, ws, kind):
         for _ in range(30):
-            event = json.loads(ws.recv(timeout=3))
+            try:
+                event = json.loads(ws.recv(timeout=3))
+            except TimeoutError as error:
+                recent = [(event["type"], event.get("code")) for event in self.events[-8:]]
+                raise AssertionError(f"Missing {kind}; recent event types/codes: {recent}") from error
             self.events.append(event)
             if event["type"] == kind:
                 return event
@@ -139,11 +143,17 @@ class VoiceAnalysisTests(unittest.TestCase):
         if lab.analysis_fixture:
             self.until(ws, "capture")
         # Same 100-ms s16le frames as the browser worklet, paced in real time.
+        # Analysis responses must not become capture backpressure. Waiting for
+        # each cadence adds round-trip/Store time to every sample interval and
+        # eventually (correctly) trips the production stale-frame fence.
+        started = time.monotonic()
         for i in range(4):
-            if i:
-                time.sleep(0.105)
+            remaining = started + i * 0.1 - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
             self.audio(ws, bytes(3200))
-            if lab.analysis_fixture:
+        if lab.analysis_fixture:
+            for _ in range(4):
                 self.until(ws, "cadence")
         self.send(ws, {"type": "mic-finish"})
         return lab.analysis.binding
