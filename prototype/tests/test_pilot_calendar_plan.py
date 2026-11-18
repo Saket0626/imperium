@@ -154,13 +154,76 @@ class CalendarPlanTests(unittest.TestCase):
         caps = self.pilot.reasoning_capabilities("owner")
         self.assertIn(calendar.NAME, caps)
         self.assertNotIn("calendar.create", caps)
+        variants = caps[calendar.NAME]["parameters"]["anyOf"]
         self.assertEqual(
-            caps[calendar.NAME]["parameters"]["properties"]["operation"]["enum"], sorted(calendar.OPERATIONS)
+            [variant["properties"]["operation"]["const"] for variant in variants], sorted(calendar.OPERATIONS)
         )
         self.assertNotIn(calendar.NAME, self.pilot.capabilities)
         self.assertNotIn(
             calendar.NAME, calendar.model_capabilities({"gmail.send": CAPABILITIES["gmail.send"]})
         )
+
+    def test_create_schema_cannot_emit_update_identifiers_or_read_windows(self):
+        from imperium.pilot.reasoning import _plan_schema
+
+        caps = self.pilot.reasoning_capabilities("owner")
+        schema = _plan_schema(caps)
+        plan = next(
+            choice
+            for choice in schema["properties"]["action"]["anyOf"]
+            if choice.get("properties", {}).get("name", {}).get("const") == calendar.NAME
+        )
+        branches = plan["properties"]["arguments"]["anyOf"]
+        create = next(
+            branch for branch in branches if branch["properties"]["operation"]["const"] == "calendar.create"
+        )
+        self.assertFalse(create["additionalProperties"])
+        self.assertTrue({"summary", "day", "start_time", "end_time"} <= set(create["required"]))
+        self.assertTrue(
+            {"event_id", "etag", "calendar_ids", "time_min", "time_max"}.isdisjoint(create["properties"])
+        )
+
+    def test_only_update_schema_exposes_and_requires_exact_identifiers(self):
+        variants = self.pilot.reasoning_capabilities("owner")[calendar.NAME]["parameters"]["anyOf"]
+        for variant in variants:
+            operation = variant["properties"]["operation"]["const"]
+            with self.subTest(operation=operation):
+                if operation == "calendar.update":
+                    self.assertTrue({"event_id", "etag", "attendees"} <= set(variant["required"]))
+                else:
+                    self.assertTrue({"event_id", "etag"}.isdisjoint(variant["properties"]))
+
+    def test_schema_copies_do_not_mutate_the_connected_capability_registry(self):
+        original = deepcopy(CAPABILITIES)
+        first = calendar.model_capabilities(CAPABILITIES)
+        first[calendar.NAME]["parameters"]["anyOf"][0]["properties"]["day"]["anyOf"].clear()
+        fresh = calendar.model_capabilities(CAPABILITIES)
+        self.assertEqual(len(fresh[calendar.NAME]["parameters"]["anyOf"][0]["properties"]["day"]["anyOf"]), 4)
+        self.assertEqual(CAPABILITIES, original)
+
+    def test_old_model_create_with_blank_update_fields_is_still_rejected(self):
+        self.model.action["arguments"].update(
+            operation="calendar.create", summary="Reef review", event_id="", etag=""
+        )
+        self.assertIsNone(self.propose("Prepare Reef review tomorrow, 9 AM to 10 AM."))
+        self.assertEqual(self.http.calls, [])
+
+    def test_compact_prompt_catalog_expands_to_the_exact_wire_contract(self):
+        cap = self.pilot.reasoning_capabilities("owner")[calendar.NAME]
+        display = deepcopy(cap["catalog_parameters"])
+        definitions = display.pop("$defs")
+        for branch in display["anyOf"]:
+            for key in ("day", "end_day"):
+                self.assertEqual(branch["properties"][key], {"$ref": "#/$defs/calendar_day"})
+                branch["properties"][key] = deepcopy(definitions["calendar_day"])
+        self.assertEqual(display, cap["parameters"])
+        self.assertNotIn("$ref", encode(cap["parameters"]))
+
+    def test_operation_descriptions_remain_bound_to_the_connected_provider(self):
+        variants = self.pilot.reasoning_capabilities("owner")[calendar.NAME]["parameters"]["anyOf"]
+        for variant in variants:
+            operation = variant["properties"]["operation"]
+            self.assertEqual(operation["description"], CAPABILITIES[operation["const"]]["description"])
 
     def test_sms_saves_raw_proposal_separately_from_exact_unapproved_payload(self):
         action = self.propose()
@@ -189,6 +252,26 @@ class CalendarPlanTests(unittest.TestCase):
         task = self.propose("Check primary this Friday from 9 AM to 10 AM.")
         self.assertEqual(task["args"]["arguments"]["time_min"], "2026-12-04T09:00:00-06:00")
         calendar.validate_dispatch(self.store, task)
+
+    def test_non_temporal_event_labels_do_not_hide_the_requested_relative_day(self):
+        self.model.action["arguments"].update(
+            operation="calendar.create",
+            day={"kind": "today"},
+            summary="Reef review",
+            description="Tell Houston tomorrow",
+            attendees=["robin@example.test"],
+            send_updates="none",
+        )
+        task = self.propose(
+            "Prepare an event tomorrow, 9 AM to 10 AM. Summary exactly Reef review. "
+            'Description exactly "Tell Houston tomorrow". Invite only robin@example.test. '
+            "Do not send attendee updates."
+        )
+        self.assertEqual(task["args"]["arguments"]["start"], "2027-01-01T09:00:00-06:00")
+        self.assertEqual(task["args"]["arguments"]["description"], "Tell Houston tomorrow")
+        self.assertEqual(task["args"]["calendar_plan"]["proposal"], self.model.action)
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(self.http.calls, [])
 
     def test_reference_cross_check_does_not_treat_quoted_payload_or_addresses_as_dates(self):
         cases = [

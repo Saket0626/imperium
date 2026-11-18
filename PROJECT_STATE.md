@@ -1,5 +1,58 @@
 # VANCE project state
 
+## Active increment — operation schemas and voice-stage diagnosis
+
+Component implementation on confirmed main; pushed commit is recorded after
+verification. Full updated goal stays active/all A/B/C open; $0, d36b563 baseline,
+original uncertain SMS/provider403 and owner runtime restrictions remain.
+
+- SYSTEM v16/same local Qwen: closed per-operation calendar.plan branches keep
+  create free of update IDs, preserve exact update identifiers/requirements and
+  reuse provider descriptions. Compact prompt day definitions expand to the
+  exact wire contract; response_format remains fully expanded. No new execution
+  authority, ordinary-chat reply tables or silent argument sanitization.
+- Source checking separates date-bearing negation from unrelated negative event
+  settings/non-temporal labels. Wrong raw day remains inspectable; host computes
+  the reviewed date before approval. Prior approved payloads are never moved.
+- Rejected v15 Friend16/24/profiles0/4/holdout4/4 preserved. Retained v16 canary3/3,
+  Friend24/24 (two runs), selected profiles4/4, date holdouts4/4, mail controls3/3.
+  Status2/3: first full-catalog read after scoped mail correction reaches60s;
+  next two pass. That transition remains UNACCEPTED. Catalog/cache explanation
+  is an inference, not a proved cause. No budget/permission/deadline relaxation.
+- 74 actual neural requests across v15/v16: five startup/69 evaluated; four
+  deterministic calendar repairs and one injected status seed separate. Two
+  owned wrappers exit0/port closed/no forced stop. V16 startup prompt3819 vs
+  v15 5064 tokens (-24.6%); text construction16704 vs21485 bytes (-22.3%). V16
+  Friend text median23.161/p9527.127s,n22; one short concurrent synthetic trace.
+  No clean-load speed, first-audio, human or scale acceptance. Startup still slow.
+- Reproducible ops/benchmark_voice_stages.py traces synthetic capture/analysis/
+  account/session/client stages, bounded numeric rows and source hashes, never
+  real audio/scores. Three loaded tests pass (24 frames,max entry age440ms);
+  three idle pass (24,max110ms). Original full-suite stale-media failure remains
+  unreproduced/unresolved. CLI output is exclusive; skipped fixtures cannot pass.
+- Final623 collected:621 pass/two scheduler skips,531.304s; eight new tests;
+  focused97 pass. Six-file Ruff/format, targeted three-file typing, compile/pip/
+  build pass. Whole mypy same57 old diagnostics in six files/38 modules.43 package
+  byte matches/actual ZIP schema/source/review/expiry smoke pass. Wheel SHA256
+  802093f93253200cd33632a3f755c996e201b10bdc741f2a11fb251477f14546.
+- Native source ZIPs/at-start hashes verified; current pilot matches v16. Owner
+  Disabled/SMS0/origin empty, original uncertain SMS/403 preserved. No provider
+  write, new consent, live audio/Hume/ingress, runtime promotion or spend.
+
+Record: docs/calendar-operation-schemas.md. Private .vance/calendar-schema-* and
+voice-stage-* artifacts hold rejected results, actual neural requests, source
+archives, stage traces, final tests and wheel evidence. Commands: focused unittest,
+full test_pilot*.py discovery, six-file Ruff/format, targeted mypy; whole-pilot
+mypy with normalized baseline comparison; compileall/pip check/pip wheel;
+-I wheel smoke and public benchmark_voice_stages.py (fixture only).
+
+Exact next step: controlled mail-correction→status catalog-switch experiment.
+Keep stable public catalog text separate from scoped proposal grammar/late host
+constraints, preserving canonical-replacement/dispatch/permission checks and the
+60-second budget. Run short transition controls before a full sweep. Continue
+voice-stage timing diagnosis without weakening media freshness or claiming a
+human/carrier result. Handset/native/Hume/human/offline/scale acceptance stays open.
+
 ## Active increment — calendar intent and dispatch proof
 
 Implementation `14e14cc9d809fd9c24243163daf8fd6cac0602c2` pushed/remotely verified on confirmed main.

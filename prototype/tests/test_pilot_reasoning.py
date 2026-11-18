@@ -123,7 +123,7 @@ class ReasoningTests(unittest.TestCase):
         self.assertEqual(len(self.session.calls), 1)
         request = self.session.calls[0][1]["json"]
         self.assertIn("task.status", json.dumps(request["response_format"]))
-        self.assertIn("vance-core-2026-11-17-v14", request["messages"][0]["content"])
+        self.assertIn("vance-core-2026-11-17-v16", request["messages"][0]["content"])
         self.assertIn("refreshes the provider", request["messages"][0]["content"])
         # A transport fixture verifies the actual request/parser contract, not inference quality.
         self.session.response = Response(plan)
@@ -209,6 +209,25 @@ class ReasoningTests(unittest.TestCase):
         self.assertIn("ended_at_utc", metrics)
         self.assertIn("complete_ms", metrics)
         self.assertNotIn("private fixture note", json.dumps(metrics))
+
+    def test_compact_catalog_does_not_replace_the_expanded_wire_schema(self):
+        from copy import deepcopy
+        from imperium.pilot.calendar_plan import NAME, model_capabilities
+        from imperium.pilot.google import CAPABILITIES as GOOGLE_CAPABILITIES
+        from imperium.pilot.reasoning import _plan_schema
+
+        capabilities = model_capabilities(GOOGLE_CAPABILITIES)
+        before = deepcopy(capabilities)
+        self.respond(capabilities=capabilities)
+        request = self.session.calls[0][1]["json"]
+        prompt = request["messages"][0]["content"]
+        catalog, _ = json.JSONDecoder().raw_decode(prompt.split("Available capabilities:", 1)[1].lstrip())
+        self.assertEqual(catalog[NAME]["parameters"], capabilities[NAME]["catalog_parameters"])
+        wire = request["response_format"]["json_schema"]["schema"]
+        self.assertEqual(wire, _plan_schema(capabilities))
+        self.assertNotIn("$ref", json.dumps(wire))
+        self.assertNotIn("catalog_parameters", json.dumps(wire))
+        self.assertEqual(capabilities, before)
 
     def test_fresh_host_clock_preserves_history_prefix_and_current_owner_turn(self):
         history = [

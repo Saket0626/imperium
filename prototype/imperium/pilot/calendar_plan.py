@@ -88,6 +88,56 @@ PROPERTIES: dict[str, dict[str, Any]] = {
     "event_id": {"type": "string"},
     "etag": {"type": "string"},
 }
+TEMPORAL_FIELDS = {
+    "operation",
+    "day",
+    "start_time",
+    "end_time",
+    "end_day",
+    "timezone",
+    "start_offset",
+    "end_offset",
+}
+OPERATION_FIELDS = {
+    "calendar.availability": {"calendar_id", "calendar_ids"},
+    "calendar.list": {"calendar_id"},
+    "calendar.create": {"summary", "description", "attendees", "send_updates", "calendar_id"},
+    "calendar.update": {
+        "summary",
+        "description",
+        "attendees",
+        "send_updates",
+        "calendar_id",
+        "event_id",
+        "etag",
+    },
+}
+
+
+def _operation_schema(operation, capability):
+    fields = TEMPORAL_FIELDS | OPERATION_FIELDS[operation]
+    properties = {key: deepcopy(value) for key, value in PROPERTIES.items() if key in fields}
+    properties["operation"] = {"type": "string", "const": operation, "description": capability["description"]}
+    required = ["operation", "day", "start_time", "end_time"]
+    required += [
+        key for key in capability["parameters"].get("required", []) if key in OPERATION_FIELDS[operation]
+    ]
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": False,
+    }
+
+
+def _catalog_schema(parameters):
+    """Share repeated day definitions in prompt text; wire grammar stays expanded."""
+    catalog = deepcopy(parameters)
+    for branch in catalog["anyOf"]:
+        for key in ("day", "end_day"):
+            branch["properties"][key] = {"$ref": "#/$defs/calendar_day"}
+    catalog["$defs"] = {"calendar_day": deepcopy(DAY_SCHEMA)}
+    return catalog
 
 
 def model_capabilities(capabilities):
@@ -96,8 +146,7 @@ def model_capabilities(capabilities):
     )
     result = {k: v for k, v in capabilities.items() if k not in operations}
     if operations:
-        properties = deepcopy(PROPERTIES)
-        properties["operation"]["enum"] = operations
+        parameters = {"anyOf": [_operation_schema(name, capabilities[name]) for name in operations]}
         result[NAME] = {
             "description": (
                 "Propose calendar work for host compilation, never execution. Use day references instead of "
@@ -108,12 +157,8 @@ def model_capabilities(capabilities):
                 "Never invent contact addresses or event identifiers."
             ),
             "mutation": True,
-            "parameters": {
-                "type": "object",
-                "properties": properties,
-                "required": ["operation", "day", "start_time", "end_time"],
-                "additionalProperties": False,
-            },
+            "parameters": parameters,
+            "catalog_parameters": _catalog_schema(parameters),
         }
     return result
 
@@ -202,14 +247,23 @@ def _source_reference(text, plan):
     # This deliberately narrow cross-check does not resolve negation, competing
     # absolute dates or unquoted literal payloads; leave those to interpretation
     # and exact review rather than silently replacing the selected day.
-    if re.search(r"\b(?:not|never|instead|except|rather|don't|do\s+not|cannot|can't)\b", masked):
+    day_words = r"\b(?:today|tomorrow|yesterday|hoy|" + "|".join(WEEKDAYS) + r")\b"
+    if any(
+        re.search(day_words, clause)
+        and re.search(r"\b(?:not|never|instead|except|rather|don't|do\s+not|cannot|can't)\b", clause)
+        for clause in re.split(r"[.!?;\n]", masked)
+    ):
         return None
     if re.search(
         r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
         r"aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d"
-        r"|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}\b"
-        r"|\b(?:summary|description)\s+(?:exactly|is|:)",
+        r"|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}\b",
         masked,
+    ):
+        return None
+    if any(
+        re.search(day_words, match[1])
+        for match in re.finditer(r"\b(?:summary|description)\s+(?:exactly|is|:)\s*([^.!?;\n]*)", masked)
     ):
         return None
     references = []
@@ -394,16 +448,7 @@ def compile_plan(action, *, anchor, owner_timezone, event_id, capabilities, crea
         maximum = 31 if operation in {"calendar.availability", "calendar.list"} else 366
         if not 0 < end.timestamp() - start.timestamp() <= maximum * 86400:
             raise ValueError()
-        temporal = {
-            "operation",
-            "day",
-            "start_time",
-            "end_time",
-            "end_day",
-            "timezone",
-            "start_offset",
-            "end_offset",
-        }
+        temporal = TEMPORAL_FIELDS
         if operation == "calendar.availability":
             allowed = {"calendar_ids", "calendar_id"}
             calendars = deepcopy(plan.get("calendar_ids", [plan.get("calendar_id", "primary")]))

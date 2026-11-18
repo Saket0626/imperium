@@ -631,8 +631,9 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(self.store.task(new)["args"]["arguments"], FRIDAY)
         self.assertEqual(set(self.model.contexts[-1]["capabilities"]), {"calendar.plan"})
         self.assertEqual(
-            self.model.contexts[-1]["capabilities"]["calendar.plan"]["parameters"]["properties"]["operation"][
-                "enum"
+            [
+                branch["properties"]["operation"]["const"]
+                for branch in self.model.contexts[-1]["capabilities"]["calendar.plan"]["parameters"]["anyOf"]
             ],
             ["calendar.create"],
         )

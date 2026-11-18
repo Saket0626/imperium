@@ -1,5 +1,19 @@
 # VANCE working agreement
 
+- Latest increment: docs/calendar-operation-schemas.md records SYSTEM v16 closed
+  calendar operation branches and compact prompt/expanded wire, same Qwen. V15
+  regression16/24/0/4 preserved; v16 calendar24/24/profiles4/4/holdouts4/4/mail3/3,
+  but status2/3 has a60s full-catalog-after-correction timeout and is unaccepted.
+ 74 actual neural calls/five startup,0 provider writes; no deadline relaxation.
+  Source negation/payload checks refined before approval; old payloads never move.
+  Public fixture-only voice-stage tracer: three loaded/three idle pass, max age
+ 440/110ms; old concurrent stale failure unresolved. Final623:621 pass/two skips,
+ 531.304s, eight new tests. Six-file Ruff/format, targeted typing/compile/pip/build/
+ 43 package matches/actual ZIP pass; whole mypy same57. Full goal active/all A/B/C
+  open/$0/owner Disabled/SMS0/origin empty/uncertain SMS403 preserved. Next short
+  catalog-switch control with stable catalog text/scoped wire constraints and
+  unchanged host permissions/canonical replacement, then voice timing work.
+
 - Latest active increment: docs/calendar-intent-contract.md records host-compiled
   calendar plans with source/anchor/hash, separate raw intent/payload/review and
   dispatch freshness; midnight/restart never moves an approved date. Issuing-time
