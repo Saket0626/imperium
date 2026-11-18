@@ -2,8 +2,8 @@
 
 ## Active increment — voice intake time and signed phone provenance
 
-Component implementation on confirmed main; pushed commit is recorded after
-verification.
+Implementation `6c40b63256b132a143aeb3934b5b2a79bfc5c6a4` pushed/remotely verified on confirmed main.
+Three Vault notes saved/read back with prior bodies preserved.
 
 Full updated goal active/all A/B/C open. Preserve d36b563, the original uncertain
 SMS journal and provider403. Owner task Disabled/SMS0/public origin empty/$0.
