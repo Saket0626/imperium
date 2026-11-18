@@ -123,7 +123,7 @@ class ReasoningTests(unittest.TestCase):
         self.assertEqual(len(self.session.calls), 1)
         request = self.session.calls[0][1]["json"]
         self.assertIn("task.status", json.dumps(request["response_format"]))
-        self.assertIn("vance-core-2026-11-17-v17", request["messages"][0]["content"])
+        self.assertIn("vance-core-2026-11-18-v18", request["messages"][0]["content"])
         self.assertIn("refreshes the provider", request["messages"][0]["content"])
         # A transport fixture verifies the actual request/parser contract, not inference quality.
         self.session.response = Response(plan)
@@ -650,9 +650,34 @@ class ReasoningTests(unittest.TestCase):
             self.respond()
 
     def test_empty_control_surrogate_and_long_replies_are_rejected(self):
-        for reply in (" ", "private\x00text", "\ud800", "x" * 1401):
+        for reply in ("", " ", "private\x00text", "\ud800", "x" * 1401):
             with self.subTest(reply=repr(reply)):
                 self.session.response = Response({"reply": reply, "action": None})
+                with self.assertRaises(ProviderError):
+                    self.respond()
+
+    def test_empty_internal_proposal_reply_preserves_exact_action_and_wire_contract(self):
+        from imperium.pilot.reasoning import _plan_schema
+
+        action = {"name": "calendar.availability", "arguments": {"start": "fixture"}}
+        self.session.response = Response({"action": action, "reply": ""})
+        plan, _ = self.respond()
+        self.assertEqual(plan, {"action": action, "reply": ""})
+        self.assertEqual(len(self.session.calls), 1)
+        schema = self.session.calls[0][1]["json"]["response_format"]["json_schema"]["schema"]
+        self.assertEqual(schema["properties"]["action"], _plan_schema(CAPABILITIES)["properties"]["action"])
+        self.assertEqual(schema["properties"]["reply"]["minLength"], 0)
+
+    def test_empty_reply_cannot_bypass_action_validation_or_text_boundaries(self):
+        for action, reply in (
+            ({"name": "shell.exec", "arguments": {}}, ""),
+            ({"name": "calendar.availability", "arguments": []}, ""),
+            ({"name": "calendar.availability", "arguments": {}}, " "),
+            ({"name": "calendar.availability", "arguments": {}}, "private\x00text"),
+            ({"name": "calendar.availability", "arguments": {}}, None),
+        ):
+            with self.subTest(action=action, reply=reply):
+                self.session.response = Response({"action": action, "reply": reply})
                 with self.assertRaises(ProviderError):
                     self.respond()
 

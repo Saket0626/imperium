@@ -58,7 +58,7 @@ class ReplyBenchmarkTests(unittest.TestCase):
             task = next(t for t in row["state_evidence"]["tasks"] if t["kind"] == "action")
             self.assertEqual(json.loads(task["args"])["arguments"]["time_min"], "2027-01-01T09:00:00-06:00")
 
-    def calendar_scope_run(self, *, inject_update=False):
+    def calendar_scope_run(self, *, inject_update=False, proposal_reply="A proposal for review."):
         from imperium.pilot.reasoning import ChatReasoner
         from test_pilot_reasoning import Response
 
@@ -84,7 +84,7 @@ class ReplyBenchmarkTests(unittest.TestCase):
                             },
                         },
                     },
-                    "reply": "A proposal for review.",
+                    "reply": proposal_reply,
                 }
             )
         if inject_update:
@@ -137,6 +137,16 @@ class ReplyBenchmarkTests(unittest.TestCase):
         self.assertEqual(len(actions), 1)
         self.assertEqual(actions[0]["state"], "cancelled")
         self.assertTrue(all(task["attempts"] == 0 for task in actions))
+
+    def test_empty_model_proposal_reply_still_renders_review_and_requires_new_approval(self):
+        report, calls = self.calendar_scope_run(proposal_reply="")
+        self.assertEqual(report["summary"]["passed"], 2)
+        self.assertEqual(len(calls), 2)
+        for row in report["records"]:
+            self.assertTrue(row["response"]["text"].strip())
+            self.assertEqual(row["response"]["action_state"], "proposed")
+            self.assertTrue(row["state_evidence"]["checks"]["new_proposal_requires_approval"])
+            self.assertTrue(row["state_evidence"]["checks"]["no_action_dispatched"])
 
     def test_well_formed_calendar_plan_and_review_cannot_hide_wrong_day(self):
         suite = json.loads(

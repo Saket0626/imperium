@@ -77,6 +77,18 @@ class StatusBenchmarkTests(unittest.TestCase):
         self.assertEqual(report["evidence"]["provider_writes"], 0)
         self.assertFalse(report["evidence"]["human_reviewed"])
 
+    def test_empty_internal_reply_keeps_sms_and_voice_status_and_review_rendering(self):
+        suite = json.loads(probe.SUITE.read_text(encoding="utf-8"))
+        channels = ("sms", "voice")
+        decisions = plans(suite, channels)
+        for plan in decisions:
+            if plan["action"] is not None:
+                plan["reply"] = ""
+        report = probe.run(Decisions(decisions), suite, runs=1, channels=channels)
+        self.assertTrue(all(row["pass"] for row in report["records"]))
+        self.assertEqual(report["summary"]["turns"], 26)
+        self.assertEqual(report["evidence"]["provider_writes"], 0)
+
     def row(self):
         suite = json.loads(probe.SUITE.read_text(encoding="utf-8"))
         suite["cases"] = [suite["cases"][1]]

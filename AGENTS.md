@@ -1,5 +1,20 @@
 # VANCE working agreement
 
+- Latest increment: docs/proposal-output.md / newest PROJECT_STATE.
+  SYSTEM v18 removes discarded non-null-action commentary, not ordinary dialogue.
+  Native calendar4/4, controls5/5, status6/6; exact actions/wire/review unchanged.
+  Correction115→70 tokens,51.210→41.068/40.345s; still slow/unaccepted for voice.
+ 23 actual model calls/six warmup, two fixture seeds; initial driver argument error
+  preserved, corrected followup passed, both model wrappers terminal0/ports closed.
+  Four-file lint/format/reasoning typing pass, same57 whole-pilot errors. Interrupted
+  full run601 IDs plus exact36 remainder cover637:634 pass/one voice-watch failure
+  with cleanup error/two skips; not green. Isolated failed case3/3, no ChatReasoner
+  calls; still unresolved.43 package matches/actual ZIP pass; initial missing-wheel
+  build error retained, established isolated build passes. Goal active/all A/B/C
+  open/$0/owner Disabled/SMS0/original SMS403 intact. Next trace120 watch round trips
+  and handler cleanup, retain separate old stale-media case; do not
+  weaken freshness/permissions/deadlines or claim human/native/live/scale proof.
+
 - Latest increment: docs/catalog-stability.md records SYSTEM v17 stable public
   reference/scoped wire/late host constraints from one connected snapshot. No new
   model authority; JSON-aware subset checks and unique-tag intersection filters.

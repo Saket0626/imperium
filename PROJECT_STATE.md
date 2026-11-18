@@ -1,5 +1,58 @@
 # VANCE project state
 
+## Active increment — eliminate discarded proposal commentary
+
+Component implementation on confirmed main; pushed commit is recorded after
+verification. Native experiments are terminal.
+Full updated goal remains active, all A/B/C open. Preserve $0, owner Disabled,
+SMS0/public origin empty, d36b563 and original uncertain SMS/provider403.
+
+- SYSTEM v18 asks for empty internal reply only with non-null actions. Ordinary
+  chat and focused clarifications stay model-generated/nonempty. Parser permits
+  empty commentary only for valid listed actions; whitespace/invalid text and
+  unknown/malformed actions still fail. Nonempty legacy commentary stays compatible.
+  Same envelope/action grammar/executor; no extra model call, permission or retry.
+- Archived v17/current-host calendar reference2/2; candidate4/4 over two runs.
+  Raw actions and wire tool/variant lists exactly match. Output initial89→81 and
+  correction115→70 tokens; reference correction51.210s vs41.068/40.345s. Candidate
+  whole-turn median34.379/p9541.567,n4, reference40.514/51.667,n2. Small sequential
+  sample and changed instruction/schema; no general speed or voice acceptance.
+- Existing ordinary question/contact ambiguity/current uncertainty/exact mail
+  repair controls5/5. Weather honestly lacks access but adds irrelevant scheduling;
+  cadence/human acceptance remains open. No scripted ordinary conversation added.
+- Initial driver exits1 before status due missing required suite argument; its
+  wrapper exits0/closes port. Original driver/report/error retained. Corrected
+  explicit-suite status holdout6/6 over two cycles; two fixture seed calls separate.
+  Both wrappers exit0/close ports without forced stops.23 actual model requests:
+  six warmup/17 evaluated. Three startup deadlines preserved; no promotion.
+- Focused53 pass before the added both-channel fixture test. Four added regressions
+  cover empty proposal parsing, action/text boundaries, fresh voice review and
+  SMS/voice journal/review rendering. Four-file Ruff/format and reasoning mypy pass;
+  whole-pilot mypy same57 old diagnostics. The full run was interrupted after601
+  completed IDs; its tool handle/process were absent on continuation. Exact36
+  remaining IDs ran on unchanged sources:33 pass,2 skips, one voice-watch failure
+  plus its cleanup error. Combined637 covered:634 pass,1 fail,2 skips; NOT a green
+  full run. Isolated failed case3/3 with ChatReasoner patched to fail if called,
+  zero calls; failure remains unresolved. Original logs and manifest preserved.
+- Compile/pip/isolated wheel build pass,43 package byte matches and actual ZIP
+  parser/source/review/expiry smoke pass. Initial no-isolation packaging lacked
+  bdist_wheel; first missing-wheel smoke and proper isolated rebuild recorded.
+  Wheel SHA2b344587c2200b2096efa47603135febec767b7eadaa13f3ccb4b8ba7e77eafd.
+  No runtime source changed after the native snapshot or package verification.
+
+Record: docs/proposal-output.md; private proposal-empty/proposal-status-followup
+reports/source ZIPs/driver and raw-action audits. Original control fixture and
+changed effective full-Google envelope recorded separately. No provider writes,
+real audio/Hume, consent, ingress, owner configuration change or spending.
+
+Next: trace test_ignored_watch_is_bounded_and_has_no_transcript across its120
+voice-select round trips, Store calls and handler cleanup; retain the original
+voice-analysis stale-media case as a separate failure. Use bounded stage traces,
+controlled local load and no model calls for watch isolation. Keep media freshness,
+60s model budget, execution/approval/source/privacy fences. Do not spend another
+broad model sweep on unchanged code; cold startup and40s repairs remain open.
+Physical/carrier/native/Hume/human/crew/offline/scale gates stay separate.
+
 ## Active increment — stable catalog and compact proposal constraints
 
 Implementation `152be44c786795f1f179c630a290198bfce55a2f` pushed/remotely verified on confirmed main.
