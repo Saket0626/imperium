@@ -1,5 +1,22 @@
 # VANCE working agreement
 
+- Latest increment: docs/voice-control-contention.md/newest PROJECT_STATE. Held
+  SQLite writer independently reproduces control stall; original sporadic watch
+  cause unproved.50ms local control-write busy waits/default10s elsewhere; RAM
+  generation/token/closed/reply fences first. Context/journal uncertainty separate
+  from speech stop/external work. Duplicate completed ack does no writer; settings
+  failure restores confirmed choice. Cleanup stages independent; pending/failed
+  never called closed. Default Stage CLI preserved; new watch scenario/DB timings.
+  Broad645:643 pass/two skips before final no-reply-ack shortcut; final affected103
+  pass/eight new tests. Six browser VM suites61 groups, Ruff/format/target typing/
+  compile/pip/build/43 byte matches/actual ZIP pass; whole mypy same57. Final held
+  writer active Stop209.410/p95218.513ms,n3; not acoustic timing. Idle/load3/3 each
+  with controlled3-thread bounded helper exit0; no root-cause/speed/phone claim.
+  Archive/harness failures retained/v2 exact source verified. Goal active/all A/B/C
+  open/$0/owner Disabled/SMS0/origin empty/uncertain SMS403 unchanged. Next busy-
+  Store cancellation/context races; retain old watch/stale-media and live/Hume/
+  human/offline/scale gates. No promotion, new inference/provider/audio or spend.
+
 - Latest increment: docs/proposal-output.md / newest PROJECT_STATE.
   SYSTEM v18 removes discarded non-null-action commentary, not ordinary dialogue.
   Native calendar4/4, controls5/5, status6/6; exact actions/wire/review unchanged.

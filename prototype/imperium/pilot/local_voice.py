@@ -8,6 +8,7 @@ phone voice. Browser playback acknowledgments alone enter assistant history.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from http import HTTPStatus
 from importlib.resources import files
 import json
@@ -15,6 +16,7 @@ import logging
 from pathlib import Path
 import secrets
 import socket
+import sqlite3
 import threading
 import time
 from urllib.parse import urlsplit
@@ -48,6 +50,16 @@ CREATE TABLE IF NOT EXISTS local_voice_turns (
 """
 
 
+# Ordinary writes measured under 10 ms in the local watch trace. Keep contention
+# waits short because Stop can require both a played-prefix and a journal write.
+CONTROL_WRITE_TIMEOUT = 0.05
+
+
+def _sqlite_busy(error):
+    code = getattr(error, "sqlite_errorcode", None)
+    return type(code) is int and code & 255 in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
+
+
 class LocalVoiceSession:
     """One owner, one active generation; bounded and independently cancellable."""
 
@@ -60,6 +72,9 @@ class LocalVoiceSession:
         self.generation, self.event_id = 0, None
         self.token = Cancellation()
         self.closed = False
+        self.close_persisted = False
+        self.history_persisted = True
+        self.interruption_persisted = True
         self.busy = False
         self.reply = None
         self.request_id = None
@@ -80,10 +95,10 @@ class LocalVoiceSession:
                 (self.id, account_id, self.epoch, self.expires),
             )
 
-    def _valid(self):
+    def _valid(self, db=None):
         if self.closed or self.store.clock() >= self.expires:
             return False
-        with self.store.db() as db:
+        with nullcontext(db) if db is not None else self.store.db() as db:
             return bool(
                 db.execute(
                     "SELECT 1 FROM local_voice_sessions s JOIN accounts a ON a.id=s.account_id "
@@ -105,19 +120,27 @@ class LocalVoiceSession:
 
     def interrupt(self):
         with self.lock:
-            self.token.cancel()
+            event_id = self.event_id
             self.reply = None
-            if self.event_id:
-                with self.store.db() as db:
-                    db.execute(
-                        "UPDATE local_voice_turns SET state='interrupted',reply=NULL WHERE event_id=? "
-                        "AND state IN ('generating','ready')",
-                        (self.event_id,),
-                    )
             self.generation += 1
             self.event_id = None
             self.request_id = None
+            self.token.cancel()
             self.token = Cancellation()
+            self.interruption_persisted = event_id is None
+            if event_id:
+                try:
+                    with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                        db.execute(
+                            "UPDATE local_voice_turns SET state='interrupted',reply=NULL WHERE event_id=? "
+                            "AND state IN ('generating','ready')",
+                            (event_id,),
+                        )
+                except sqlite3.OperationalError as error:
+                    if not _sqlite_busy(error):
+                        raise
+                else:
+                    self.interruption_persisted = True
             return self.generation
 
     def begin(self, text):
@@ -209,62 +232,101 @@ class LocalVoiceSession:
     def acknowledge(self, generation, heard, *, complete=False):
         if type(generation) is not int or type(heard) is not int or type(complete) is not bool:
             raise ValueError("local-voice-playback-ack")
-        with self.lock, self.store.db() as db:
-            db.execute("BEGIN IMMEDIATE")
-            if not self.current(generation) or not self.event_id:
+        with self.lock:
+            if self.closed or generation != self.generation or not self.event_id or self.reply is None:
                 return False
-            row = db.execute("SELECT * FROM local_voice_turns WHERE event_id=?", (self.event_id,)).fetchone()
-            if row["state"] != "ready" or self.reply is None:
+            try:
+                with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if not self.current(generation):
+                        return False
+                    row = db.execute(
+                        "SELECT * FROM local_voice_turns WHERE event_id=?", (self.event_id,)
+                    ).fetchone()
+                    if row["state"] != "ready" or self.reply is None:
+                        return False
+                    if not row["heard"] <= heard <= len(self.reply) or (
+                        complete and heard != len(self.reply)
+                    ):
+                        raise ValueError("local-voice-playback-ack")
+                    if heard:
+                        db.execute(
+                            "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'assistant',?,?) "
+                            "ON CONFLICT(account_id,event_id,role) DO UPDATE SET content=excluded.content",
+                            (self.account_id, self.event_id, self.reply[:heard], self.store.clock()),
+                        )
+                    db.execute(
+                        "UPDATE local_voice_turns SET heard=?,state=?,reply=NULL WHERE event_id=?",
+                        (heard, "played" if complete else "ready", self.event_id),
+                    )
+            except sqlite3.OperationalError as error:
+                if not _sqlite_busy(error):
+                    raise
+                self.history_persisted = False
                 return False
-            if not row["heard"] <= heard <= len(self.reply) or (complete and heard != len(self.reply)):
-                raise ValueError("local-voice-playback-ack")
-            if heard:
-                db.execute(
-                    "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'assistant',?,?) "
-                    "ON CONFLICT(account_id,event_id,role) DO UPDATE SET content=excluded.content",
-                    (self.account_id, self.event_id, self.reply[:heard], self.store.clock()),
-                )
-            db.execute(
-                "UPDATE local_voice_turns SET heard=?,state=?,reply=NULL WHERE event_id=?",
-                (heard, "played" if complete else "ready", self.event_id),
-            )
+            self.history_persisted = True
             if complete:
                 self.reply = None
             return True
 
     def close(self):
         with self.lock:
-            self.interrupt()
+            # The live fence and private RAM cleanup cannot depend on a writer lock.
             self.closed = True
-            with self.store.db() as db:
-                db.execute("UPDATE local_voice_sessions SET expires=0 WHERE id=?", (self.id,))
+            self.reply = None
+            self.event_id = self.request_id = None
+            self.generation += 1
+            self.close_persisted = False
+            self.token.cancel()
+            try:
+                with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                    db.execute(
+                        "UPDATE local_voice_turns SET state='interrupted',reply=NULL WHERE session_id=? "
+                        "AND state IN ('generating','ready')",
+                        (self.id,),
+                    )
+                    db.execute("UPDATE local_voice_sessions SET expires=0 WHERE id=?", (self.id,))
+            except sqlite3.OperationalError as error:
+                if not _sqlite_busy(error):
+                    raise
+                return False
+            self.close_persisted = True
+            return True
 
     def select_voice(self, voice_id, language):
-        with self.lock, self.store.db() as db:
-            db.execute("BEGIN IMMEDIATE")
-            if not self._valid():
-                raise ProviderError("voice-session-expired")
-            # Validate and save under the same session fence. There is no provider
-            # call, installation or authority change in this presentation setting.
-            from .profiles import update_preferences
+        try:
+            with self.lock, self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                db.execute("BEGIN IMMEDIATE")
+                if not self._valid(db):
+                    raise ProviderError("voice-session-expired")
+                # Read and write under one session fence and transaction.
+                from .profiles import update_preferences
 
-            account = self.store.account(self.account_id)
-            prefs = update_preferences(
-                account["preferences"],
-                {
-                    "communication": {"voice": {"voice_id": voice_id, "language": language}},
-                },
-            )
-            db.execute("UPDATE accounts SET preferences=? WHERE id=?", (json.dumps(prefs), self.account_id))
-            db.execute(
-                "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'preferences-updated',?,?)",
-                (
-                    self.account_id,
-                    json.dumps({"source": "local-voice-session", "fields": ["communication.voice"]}),
-                    self.store.clock(),
-                ),
-            )
-            return validate_communication(prefs["communication"])["voice"]
+                preferences = json.loads(
+                    db.execute("SELECT preferences FROM accounts WHERE id=?", (self.account_id,)).fetchone()[
+                        0
+                    ]
+                )
+                prefs = update_preferences(
+                    preferences,
+                    {"communication": {"voice": {"voice_id": voice_id, "language": language}}},
+                )
+                db.execute(
+                    "UPDATE accounts SET preferences=? WHERE id=?", (json.dumps(prefs), self.account_id)
+                )
+                db.execute(
+                    "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'preferences-updated',?,?)",
+                    (
+                        self.account_id,
+                        json.dumps({"source": "local-voice-session", "fields": ["communication.voice"]}),
+                        self.store.clock(),
+                    ),
+                )
+                return validate_communication(prefs["communication"])["voice"]
+        except sqlite3.OperationalError as error:
+            if not _sqlite_busy(error):
+                raise
+            raise ProviderError("voice-preferences-busy", retryable=True) from None
 
 
 class OfflineRecognizer:
@@ -317,6 +379,7 @@ class BrowserVoiceLab:
         self.connection = None
         self.idle = threading.Event()
         self.idle.set()
+        self.cleanup_stats = {}
         if analysis_fixture is not None and analysis_fixture not in FIXTURES:
             raise ValueError("invalid-analysis-fixture")
         self.analysis_fixture = analysis_fixture
@@ -630,6 +693,7 @@ class BrowserVoiceLab:
                 connection.close(1013, "Session occupied")
                 return
             session = LocalVoiceSession(self.pilot, self.account_id, lifetime=self.lifetime)
+            self.cleanup_stats = {}
             self.idle.clear()
             self.session = session
             self.connection = connection
@@ -750,15 +814,38 @@ class BrowserVoiceLab:
                                     "type": "interrupted",
                                     "generation": new_generation,
                                     "external_work_cancelled": False,
+                                    "context_saved": session.history_persisted,
+                                    "journal_saved": session.interruption_persisted,
                                 }
                             )
                 elif kind == "played" and set(value) == {"type", "generation", "heard", "complete"}:
                     session.acknowledge(value["generation"], value["heard"], complete=value["complete"])
+                    if not session.history_persisted:
+                        send(
+                            {
+                                "type": "history-unavailable",
+                                "generation": value["generation"],
+                                "message": "I couldn't save the played portion of that reply to context.",
+                            }
+                        )
                 elif kind == "voice-select" and set(value) == {"type", "voice_id", "language"}:
+                    try:
+                        voice = session.select_voice(value["voice_id"], value["language"])
+                    except ProviderError as error:
+                        if error.code != "voice-preferences-busy":
+                            raise
+                        send(
+                            {
+                                "type": "voice-selection-error",
+                                "code": error.code,
+                                "message": "I couldn't save the voice change. You can try again.",
+                            }
+                        )
+                        continue
                     send(
                         {
                             "type": "voice-selected",
-                            "voice": session.select_voice(value["voice_id"], value["language"]),
+                            "voice": voice,
                         }
                     )
                 elif (
@@ -898,16 +985,26 @@ class BrowserVoiceLab:
             except Exception:
                 pass
         finally:
+
+            def cleanup(name, callback):
+                try:
+                    result = callback()
+                    self.cleanup_stats[name] = "pending" if result is False else "closed"
+                except Exception:
+                    # One failed cleanup cannot retain the other private resources.
+                    self.cleanup_stats[name] = "failed"
+
             if session:
-                session.close()
+                cleanup("session", session.close)
+                self.cleanup_stats["session_persisted"] = session.close_persisted
             if media:
-                media.stop()
-                self.capture_stats = media.snapshot()
+                cleanup("media", media.stop)
+                cleanup("capture_stats", lambda: setattr(self, "capture_stats", media.snapshot()))
             if analysis:
-                analysis.close()
+                cleanup("analysis", analysis.close)
             if activity is not None:
-                activity.close(timeout=0.1)
-                self.activity_stats = activity.snapshot()
+                cleanup("activity", lambda: activity.close(timeout=0.1))
+                cleanup("activity_stats", lambda: setattr(self, "activity_stats", activity.snapshot()))
             if acquired:
                 self.slot.release()
             if self.connection is connection:

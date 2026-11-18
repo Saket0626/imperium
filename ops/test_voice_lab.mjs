@@ -44,6 +44,13 @@ const receive=value=>socket.onmessage({data:JSON.stringify(value)});
 receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',expires_in:60});
 element('voice').onchange();assert.equal(events.at(-1).type,'voice-select');
 assert.equal(events.at(-1).voice_id,'installed');
+receive({type:'voice-selected',voice:{voice_id:'installed'}});
+element('voice').value='unsaved';
+vm.runInContext('pending=true',context);
+receive({type:'voice-selection-error',message:"I couldn't save the voice change. You can try again."});
+assert.equal(element('voice').value,'installed');
+assert.equal(vm.runInContext('pending',context),true);
+assert.equal(element('status').textContent,"I couldn't save the voice change. You can try again.");
 function turn(generation,text){receive({type:'turn',generation,text:'hello'});receive({type:'reply',generation,text,voice:{speed:.9},timing:{}});}
 turn(1,'Zoë 🚀 says hello. Never played.');
 assert.equal(utterances.length,1);
@@ -59,6 +66,12 @@ assert.equal(events.length,before);
 receive({type:'reply',generation:1,text:'Late words',voice:{},timing:{}});
 assert.equal(utterances.length,1);
 receive({type:'interrupted',generation:2});
+receive({type:'history-unavailable',generation:1,message:'stale history warning'});
+assert.notEqual(element('status').textContent,'stale history warning');
+receive({type:'history-unavailable',generation:2,message:'Current context could not be saved.'});
+assert.equal(element('status').textContent,'Current context could not be saved.');
+receive({type:'interrupted',generation:2,context_saved:false,journal_saved:false});
+assert.match(element('status').textContent,/Speech stopped.*couldn't be saved/);
 turn(3,'A short reply.');
 const beforeLateStart=events.length;first.onstart();assert.equal(events.length,beforeLateStart);
 receive({type:'error',generation:1,message:'stale'});
@@ -156,7 +169,7 @@ for(let i=0;i<1600;i++){
   assert.equal(firstFrame.getInt16(i*2,true),Math.round(value*(value<0?32768:32767)));
 }
 assert.equal(resample(44100,128).frames.length,10);
-export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode',
+export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','voice-save-failure-restores-confirmed-selection','history-save-warning-fences',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',
  'same-local-voice-bounded-delivery-rate','capture-patience-and-stale-cues','explicit-patience-precedence',

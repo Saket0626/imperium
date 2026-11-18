@@ -1,5 +1,60 @@
 # VANCE project state
 
+## Active increment — voice control contention and cleanup
+
+Component implementation on confirmed main; pushed commit is recorded after
+verification. Full goal active/all A/B/C open. $0/owner Disabled/SMS0/origin empty,
+d36b563, original uncertain SMS and provider403 remain unchanged.
+
+- A controlled SQLite writer reproduces a distinct control-loop stall: no voice
+  choice or following Stop acknowledgment within500ms, both arrive after release.
+  This is not proof of the original sporadic watch timeout's cause. Pre-fix tests
+  also reproduce cleanup skipping analysis/slot release after session-close error.
+- Local preference/played-prefix/interrupt/close writes use50ms SQLite busy waits;
+  ordinary Store operations retain10s. Live generation/token/reply RAM fence first.
+  Busy local persistence is reported separately, never as external cancellation.
+  Cumulative played prefixes save once on later acknowledgment; completed duplicate
+  acks require no writer. Voice-save failure restores confirmed choice without
+  clearing a pending reply. Revoked sessions remain rejected in the same write txn.
+- Each cleanup stage is attempted independently; bounded RAM flags distinguish
+  closed/pending/failed, including unpersisted session cleanup. Connection setup
+  failures close SQLite handles. No external write/retry/permission/durability or
+  media freshness fence is relaxed. Actual provider deletion remains unverified.
+- Native fixture control acknowledgments under a held writer: final active-reply
+  median209.410/p95218.513ms,n3; failed-choice→Stop109.601/115.189ms,n3. Initial100ms
+  cap gives342.213/344.123ms; initial50ms212.334/213.534ms retained. Backend loopback,
+  not acoustic playback or carrier timing. No actual neural/provider calls or spend.
+- Stage CLI adds --scenario watch, preserves default analysis, bounded numeric
+  DB/control/client/session traces only. Idle3/3 and bounded three-thread hash-load
+  3/3 pass;363 waits each, median5.627/p957.783ms idle,5.254/6.540ms loaded. Load
+  independently observed live throughout2.453s/capped20s/exits0. Synthetic sample
+  clock; real perf_counter stage times. No causal speed or original-root-cause claim.
+- Broad645:643 pass/two scheduler skips,415.577s on archived50ms candidate before
+  the final duplicate-ack shortcut. Final affected103 tests pass44.211s on final
+  sources, eight new regressions. Six browser VM modules/61 groups pass. Four-file
+  Ruff/format, local_voice/stage typing, compile/pip/build pass; whole mypy same57.
+ 43 package matches/actual ZIP controls/source/review/expiry smoke pass. Wheel SHA
+ 0ce18cfbf7df64ad4af74efaff9cb515a87404c2c6ed06d4619c56c9d925843e.
+- Original negative, first incomplete fix, source collector errors and two wheel
+  harness failures are preserved. v2 archive has final source plus hash-verified
+  broad-run module; original malformed reconstruction is not evidence. Final
+  probe/archive match current sources. No owner config/consent/ingress/real audio/
+  Hume/model/provider/spend or runtime promotion.
+
+Record: docs/voice-control-contention.md; .vance/voice-contention-* evidence,
+probe-voice-control* and probe-voice-watch-load.py. Commands: focused unittest,
+full test_pilot*.py discovery, stage CLI watch idle/load/default-analysis smoke,
+private held-writer probes; six VM modules via existing Node REPL (node binary not
+on current PATH; no install); four-file Ruff/format, targeted/whole mypy, compile,
+pip check, isolated pip wheel and actual -I ZIP smoke. All owned helpers terminal.
+
+Next: exercise model-worker cancellation and context-change races while the local
+Store is busy; keep live fences independent from pending local journal cleanup.
+Retain the original watch timeout and older analysis stale-media case as unresolved,
+with exact traces. Then continue measured whole-turn/ASR timing. No unchanged-code
+broad neural sweep is needed. Cold startup/40s repairs, actual mic/handset/native/
+carrier/Hume/human comfort/offline crew and scale gates stay separately open.
+
 ## Active increment — eliminate discarded proposal commentary
 
 Implementation `7094adb915bf18b1caae695c064c815f6aca020c` pushed/remotely verified on confirmed main.

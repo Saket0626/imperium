@@ -6,7 +6,7 @@ No raw media, transcript or expression score is retained.
 """
 
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import math
@@ -23,6 +23,7 @@ from imperium.pilot.store import Store
 from imperium.pilot.voice_analysis import CaptureAnalysis
 from imperium.pilot.voice_capture import CaptureStream, HEADER
 from test_pilot_voice_analysis import VoiceAnalysisTests
+from test_pilot_voice_interruption import WatchTransportTests
 
 
 def main():
@@ -30,6 +31,7 @@ def main():
     parser.add_argument("--label", required=True, choices=("loaded", "idle"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--runs", type=int, choices=range(1, 11), default=3)
+    parser.add_argument("--scenario", choices=("analysis", "watch"), default="analysis")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     output = args.output
@@ -45,6 +47,8 @@ def main():
         def measured(self, *values, **kwargs):
             stack = getattr(context, "stack", [])
             row = {"stage": label, "parent": stack[-1] if stack else None}
+            if label == "control_ack_wait":
+                row["event_type"] = values[1]
             if label == "capture_offer":
                 _, _, sequence, start, _ = HEADER.unpack(values[0][: HEADER.size])
                 row["sequence"] = sequence
@@ -67,11 +71,49 @@ def main():
 
         return patch.object(cls, name, measured)
 
-    suite = unittest.TestSuite(
-        VoiceAnalysisTests("test_opt_in_same_text_and_voice_only_ephemeral_rate_changes")
-        for _ in range(args.runs)
+    original_db = Store.db
+
+    @contextmanager
+    def database(self, *values, **kwargs):
+        began = time.perf_counter()
+        closing = None
+        stack = getattr(context, "stack", [])
+        parent = stack[-1] if stack else None
+        try:
+            with original_db(self, *values, **kwargs) as db:
+                with lock:
+                    if len(rows) < 10000:
+                        rows.append(
+                            {
+                                "stage": "database_open",
+                                "parent": parent,
+                                "elapsed_ms": (time.perf_counter() - began) * 1000,
+                            }
+                        )
+                try:
+                    yield db
+                finally:
+                    closing = time.perf_counter()
+        finally:
+            if closing is not None:
+                with lock:
+                    if len(rows) < 10000:
+                        rows.append(
+                            {
+                                "stage": "database_commit_close",
+                                "parent": parent,
+                                "elapsed_ms": (time.perf_counter() - closing) * 1000,
+                            }
+                        )
+
+    cls, method = (
+        (WatchTransportTests, "test_ignored_watch_is_bounded_and_has_no_transcript")
+        if args.scenario == "watch"
+        else (VoiceAnalysisTests, "test_opt_in_same_text_and_voice_only_ephemeral_rate_changes")
     )
+    suite = unittest.TestSuite(cls(method) for _ in range(args.runs))
     with ExitStack() as patches:
+        patches.enter_context(patch.object(Store, "db", database))
         for cls, name, label in (
             (CaptureStream, "_offer", "capture_offer"),
             (CaptureAnalysis, "offer", "analysis_offer"),
@@ -79,6 +121,12 @@ def main():
             (LocalVoiceSession, "_valid", "session_valid"),
             (Store, "account", "account_lookup"),
             (VoiceAnalysisTests, "audio", "client_send"),
+            (WatchTransportTests, "audio", "client_send"),
+            (LocalVoiceSession, "select_voice", "voice_preference"),
+            (LocalVoiceSession, "acknowledge", "played_ack"),
+            (LocalVoiceSession, "interrupt", "interrupt"),
+            (LocalVoiceSession, "close", "session_close"),
+            (WatchTransportTests, "until", "control_ack_wait"),
         ):
             patches.enter_context(trace(cls, name, label))
         result = unittest.TextTestRunner(verbosity=1).run(suite)
@@ -98,6 +146,12 @@ def main():
     data = {
         "evidence_type": "instrumented synthetic loopback test; no microphone/carrier/Hume/human result",
         "label": args.label,
+        "scenario": args.scenario,
+        "clock_evidence": (
+            "watch fixture uses a synthetic sample clock; stage durations use perf_counter"
+            if args.scenario == "watch"
+            else "paced synthetic capture uses monotonic time; stage durations use perf_counter"
+        ),
         "test_runs": result.testsRun,
         "passed": passed,
         "failures": len(result.failures),
@@ -114,6 +168,8 @@ def main():
                 root / "prototype/imperium/pilot/voice_analysis.py",
                 root / "prototype/imperium/pilot/local_voice.py",
                 root / "prototype/tests/test_pilot_voice_analysis.py",
+                root / "prototype/tests/test_pilot_voice_interruption.py",
+                root / "prototype/imperium/pilot/store.py",
                 Path(__file__).resolve(),
             ]
         },
