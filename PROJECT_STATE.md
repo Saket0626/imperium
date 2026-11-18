@@ -2,8 +2,9 @@
 
 ## Active increment — decoder worker and retained phone/noise failures
 
-Implementation pending commit/push; final source and artifact verification complete.
-Vault continuity pending. Reference `8253fdd` preserved.
+Implementation `1f596353723e327e9d85fe577b3a223cbdf9283e` pushed/remotely verified on main.
+Three Vault notes saved/read back with every prior byte preserved.
+Reference `8253fdd` preserved; final source and artifact verification complete.
 Full33-requirement goal active/all A/B/C open. $0/owner Disabled/SMS0/public origin
 empty/d36b563/original uncertain SMS/provider403 unchanged; no owner promotion.
 
