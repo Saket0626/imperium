@@ -2,7 +2,9 @@
 
 ## Active increment — history reuse and host calendar facts
 
-Implementation prepared; commit/remote and Vault checkpoint recorded after push.
+Implementation `d0241492fc27d5c71cc6859ce51a384c3ee08a2d` pushed/remotely verified; three Vault notes
+updated/read back. Private clock index verifies source/report/artifact hashes.
+All owned trial processes stopped; owner runtime/config unchanged.
 Full expanded goal remains active: all33 requirements and Batches A/B/C open/$0.
 
 Revalidated clean main/origin, working agreement, actual stopped runtime and completed
