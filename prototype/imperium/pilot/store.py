@@ -894,6 +894,28 @@ class Store:
             capabilities=CAPABILITIES,
         )
 
+    @staticmethod
+    def _owner_review_only(name, text):
+        from .google import CAPABILITIES
+        from .policy import explicit_review_only
+
+        return CAPABILITIES.get(name, {}).get("mutation") is True and explicit_review_only(text)
+
+    def review_required(self, task):
+        """Recheck old queued writes against their persisted owner conversation."""
+        if task["args"].get("approval_required"):
+            return True
+        with self.db() as db:
+            source = db.execute(
+                "SELECT parent.args FROM tasks action JOIN tasks parent ON parent.id=action.parent "
+                "AND parent.account_id=action.account_id WHERE action.id=? AND action.account_id=? "
+                "AND parent.kind='conversation'",
+                (task["id"], task["account_id"]),
+            ).fetchone()
+        return source is not None and self._owner_review_only(
+            task["args"]["name"], json.loads(source[0]).get("text")
+        )
+
     def propose(self, task, name, args, allowed, *, revision_id=None, calendar_plan=None):
         """Commit the exact action, review text and conversation result as one transaction."""
         if len(name + encode(args)) > 1000:
@@ -901,12 +923,13 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             active = db.execute(
-                "SELECT 1 FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? AND t.lease=? "
+                "SELECT t.args FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? AND t.lease=? "
                 "AND t.state='running' AND t.lease_until>? AND t.epoch=a.epoch AND a.enabled=1",
                 (task["id"], task["lease"], self.clock()),
             ).fetchone()
             if not active:
                 return False
+            owner_review = self._owner_review_only(name, json.loads(active[0]).get("text"))
             self._calendar_proof(db, task["account_id"], task["args"]["event_id"], name, args, calendar_plan)
             from .presence import current_db
 
@@ -924,11 +947,12 @@ class Store:
                 {
                     "name": name,
                     "arguments": args,
-                    **({"approval_required": True} if revision_id else {}),
+                    **({"approval_required": True} if revision_id or owner_review else {}),
+                    **({"review_policy": "owner-review-only-v1"} if owner_review else {}),
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
                 },
                 task["id"],
-                state="waiting" if allowed and not revision_id else "proposed",
+                state="waiting" if allowed and not revision_id and not owner_review else "proposed",
                 parent=task["id"],
             )
             from .revisions import commit_replacement, link_action

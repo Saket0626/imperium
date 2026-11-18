@@ -495,7 +495,7 @@ class Pilot:
             return False
         args = task["args"]
         approved = task["approved_until"] is not None and task["approved_until"] > self.store.clock()
-        if args.get("approval_required") and not approved:
+        if not approved and self.store.review_required(task):
             return False
         if "lead_workflow" in args:
             from .leads import workflow_dispatch_allowed

@@ -1,5 +1,61 @@
 # VANCE project state
 
+## Active increment — 2B candidate and explicit owner draft review
+
+Implementation pending checkpoint commit. Reference `e2f83d3` preserved.
+Full updated goal active/all33 requirements and A/B/C remain open. $0/owner task
+Disabled/SMS0/public origin empty/d36b563/original uncertain SMS/provider403 intact.
+
+- Pinned free Qwen3.5-2B research weights downloaded/whole hash verified; existing
+  signed CPU runtime reused. No executable/driver/power/security policy changes.
+  Same effective selected suite as4B/0.8B,12 turns8 basic passes,8 native POSTs all
+  parsed. All four mail draft/correction steps fail: omission/invented contacts,
+  then owner approval instruction copied into body and retained by correction.
+  Saved actions require review/attempt0/no provider effects. Candidate rejected;
+  default Qwen3-4B/config/routes unchanged. No broader candidate sweep after failure.
+- Model input-to-reply text median5.933/p9523.063s,n8 includes failed tasks. Prompt
+  4.111/21.731s, output1.818/2.428s,n8. Deterministic controls43.869/84.299ms,n4.
+  Small nearest-rank p95s, not population tails or audio. Source ZIP41 hashes match;
+  wrapper terminal0/portclosed. Different model/template settings, no isolated
+  performance attribution, no human listening/first-audio/carrier evidence.
+- Separate signed SMS synthetic baseline dispatches one fake connector write for
+  an explicit owner draft under a standing send grant, without fresh approval.
+  Original failing test/SQL payload evidence retained. Host now adds fresh review
+  for clear owner draft/review intent from persisted authenticated conversation,
+  with outer approval metadata separate from provider payload. Dispatch checks
+  legacy queued parent intent too; approval expiry cannot fall back to standing
+  permission. Unknown text restricts known Google mutation; independent workflow
+  parents keep contracts. No journal rewrite/uncertain retry/undo or auto-migration.
+- Narrow English restriction only, quoted payload stays data, no universal semantic
+  or multilingual guarantee. Clear draft-and-send still needs a valid grant.
+  No conversation lookup tables, extra inference or model execution authority;
+  candidate's bad message-body boundaries remain unfixed/unaccepted.
+- Frozen final696:694 pass/two existing scheduler skips,369.660s. Ten new cases
+  repeated3times30/30,45.806s, actual HTTP/native calls forbidden/zero. Focused10
+  pass2.835s; earlier65 pass28.016s. Exact approval/replay, expiry, standing sends,
+  quote/data boundary, calendar mutation and legacy restart exercised. Model,
+  connector and SMS fixtures; no real Google/inbox/delivery acceptance claim.
+- Four-file Ruff/format, compile/dependency checks pass; whole mypy same57 previous
+  diagnostics.44 frozen source hashes match. Fresh wheel43 byte matches and actual
+  isolated ZIP10/10 pass2.489s, no provider/native calls. Early missing-wheel smoke
+  failed before build finished; original log retained separately from final success.
+  Wheel SHA5c1e366b3c3ab9360b2b639892fd7ac4737c91c500a3d816e47fcb9b14a980e9.
+  JavaScript unchanged; no repeat of unchanged VM suites.
+
+Record: docs/model2b-draft-review.md, model2b-* private metadata/download receipts,
+native report/results/source ZIP, original negative/SQL probe, final source archive,
+targeted/full/repeated runs, mypy comparison and actual wheel evidence.
+Commands: bounded profile-model2b-voice.py; unchanged reply benchmark selected suite;
+unittest test_pilot_draft_review and discover test_pilot*.py; repeated fixtures with
+HTTP/native forbidden; Ruff/format, compile/pip, isolated pip wheel/-I ZIP tests.
+
+Next test a more capable free candidate on the same exact task gates before broader
+calendar/status/companion quality evaluation or routing changes; keep outgoing body
+and owner instructions separate. Under-one-second first audio/interruption, actual
+ASR/synthesis, old watch/stale-media causes, owner handset/native iPhone/carrier,
+live Hume/human comfort, offline crew and production scale remain open. No new
+credentials/consent/ingress/paid access/provider writes/owner runtime promotion.
+
 ## Active increment — model timing, template options and voice poll race
 
 Implementation `034ece94a50846669898c619594c908660bcce63` pushed/remotely verified on confirmed main.

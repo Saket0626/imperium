@@ -1,5 +1,24 @@
 # VANCE working agreement
 
+- Latest increment: docs/model2b-draft-review.md/newest PROJECT_STATE. Free pinned
+  Qwen3.5-2B same selected suite8/12 basic, all four mail steps fail; omitted draft,
+  invented contacts, owner approval instruction leaked into body/correction.
+  Rejected/no default or routing change. Eight parsed native POSTs, reply text
+  5.933/p9523.063s,n8 includes failed tasks; no audio claim. Source41 matches,
+  wrapper0/portclosed. Separate synthetic baseline proves standing grant dispatched
+  explicit draft once without fresh approval. Persisted owner draft/review now
+  restricts registered Google mutations at proposal and dispatch, including old
+  queued parent intent/restart; expired approval cannot use standing grant. Narrow
+  English recognizer/quoted data, not general semantic guarantee or body repair.
+  Authorized direct/draft-and-send needs valid grant; ordinary dialogue generated.
+  Final696:694 pass/two skips369.660s; ten new cases3runs30/30,45.806s, zero HTTP/native;
+  actual wheel10/10,2.489s,43 package matches,44 frozen source hashes. Four-file
+  lint/format/compile/pip pass; same57 old mypy. Early missing-wheel smoke retained.
+  Full goal/all A/B/C open/$0/Disabled/SMS0/originempty/original SMS403 preserved.
+  No real provider writes/audio/Hume/consent/ingress/spend/owner promotion. Next a
+  more capable free candidate on same task gates, then broader quality and actual
+  ASR/synthesis timing; handset/native/human/offline/scale gates stay open.
+
 - Latest increment: docs/voice-model-timing.md/newest PROJECT_STATE. Native4B
   selected suite11/12 basic; first cold-process timeout, parsed replies14.235s median/
  28.884s p95,n7. Free pinned0.8B2.860/10.365s,n8 but all four mail actions omitted,

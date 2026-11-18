@@ -25,6 +25,38 @@ _SOURCE_ORDER = ("news", "markets", "meetings", "business")
 _MAX_AGE = {"news": 4 * 3600, "markets": 30 * 60, "meetings": 12 * 3600, "business": 86400}
 
 
+def explicit_review_only(text):
+    """Restrict clear English owner draft/review requests; never grant permission.
+
+    Literal quoted payload is data. This is not a general language/intent parser;
+    unfamiliar requests still need the ordinary model and exact review policy.
+    """
+    if type(text) is not str:
+        return True
+    instructions = re.sub(
+        r'"(?:[^"\\]|\\.)*"|`[^`]*`|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\'\n]*\'(?!\w)',
+        " ",
+        text,
+    ).casefold()
+    if re.search(
+        r"\b(?:do not|don't|don’t|never)\s+send\b|\b(?:for|pending|awaiting)\s+(?:(?:my|your|owner|explicit)\s+)?(?:review|approval|confirmation)\b|\blet me (?:review|approve)\b|\bshow me (?:before|first)\b",
+        instructions,
+    ):
+        return True
+    intro = r"^\s*(?:(?:please|just|can you|could you|would you|i want you to|i need you to|i(?:'d|’d| would) like you to|help me)\s+)*"
+    if re.match(intro + r"(?:draft|compose|prepare)\s+(?:and|then)\s+send\b", instructions):
+        return False  # Still requires a separate valid standing grant.
+    return bool(
+        re.match(
+            intro
+            + r"(?:draft|compose)\b|"
+            + intro
+            + r"prepare\s+(?:(?:an?|the|this)\s+)?(?:email|message|reply|invitation|event)\b",
+            instructions,
+        )
+    )
+
+
 def _epoch(value: Any) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError("invalid time")
