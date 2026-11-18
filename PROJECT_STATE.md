@@ -2,7 +2,9 @@
 
 ## Active increment — Qwen3.5-4B comparison and benchmark contract
 
-Implementation pending checkpoint commit. Reference `1b9a186` preserved.
+Implementation `0e6f95e8acb529f544d7d7907e952c83e59a6080` pushed/remotely verified on main.
+Three Vault notes saved/read back with prior bodies preserved.
+Reference `1b9a186` preserved.
 Full33-requirement goal active/all A/B/C remain open. $0/owner Disabled/SMS0/public
 origin empty/d36b563/original uncertain SMS/provider403 unchanged.
 
