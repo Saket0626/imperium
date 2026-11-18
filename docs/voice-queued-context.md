@@ -90,9 +90,8 @@ and actual -I ZIP smoke. Existing Node REPL imports the six VM modules; no runti
 installation or owner upgrade. Commit/hash/continuity details are in PROJECT_STATE
 and the private voice-worker-storage evidence index.
 
-Next check intake-time anchoring for queued calendar requests across midnight:
-context is now pinned, while begin currently timestamps the journal at dequeue.
-Grade the actual canonical date before deciding whether another change is needed.
+The intake-time gap noted in this increment was verified and addressed in
+[voice-intake-time.md](voice-intake-time.md), with browser and signed phone fixtures.
 Retain the original sporadic watch and analysis stale-media failures as unresolved.
 Cold startup/slow model turns, actual mic/handset/native/carrier conversation,
 Hume access/retention/consent, human comfort/offline crew and scale gates stay open.

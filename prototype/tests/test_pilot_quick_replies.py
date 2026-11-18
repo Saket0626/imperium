@@ -134,7 +134,12 @@ class QuickReplyTests(unittest.TestCase):
         self.assertEqual(source["local_at"], "2026-11-17T12:07:00-06:00")
         offsets = []
         for hour in (6, 7):
+            # These are independent DST clock samples, not a live session whose
+            # authenticated clock moves sixteen days before its intake boundary.
+            self.session.close()
             self.now = datetime(2026, 11, 1, hour, 30, tzinfo=timezone.utc).timestamp()
+            self.session = LocalVoiceSession(self.pilot, "owner")
+            self.addCleanup(self.session.close)
             result = self.voice("What time is it?")
             self.assertIn("1:30 AM", result["text"])
             offsets.append(result["timing"]["fact_sources"][0]["local_at"][-6:])

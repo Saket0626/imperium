@@ -1,5 +1,24 @@
 # VANCE working agreement
 
+- Latest increment: docs/voice-intake-time.md/newest PROJECT_STATE. Queued
+  browser and signed/PIN phone fixtures reproduce next-day calendar drift; phone
+  worker delay also rebinds context. Host intake time/context now survive queues;
+  transaction rechecks precede source text/inference. Processing/model clocks stay
+  current; approved payload/review never moves. Additive phone context migration
+  preserves legacy NULLs/duplicate provenance and frozen completed replies; unknown
+  unstarted old input requires fresh utterance. Clock rollback requires a new
+  private session, no silent date fallback. Original negatives/harness errors kept.
+  First664 has one old DST fixture error; independent samples now use fresh sessions
+  without weakening guard. Final664:662 pass/two skips,489.174s; eleven new methods
+  repeat3times33/33,40.253s, zero forbidden ChatReasoner calls. Final affected73 pass;
+  four-file Ruff/format/two runtime typing/compile/pip/43 byte matches/actual ZIP
+  queued date and phone migration/context smoke pass; same57 whole mypy errors.
+  No JavaScript change/rerun, real model/provider/audio/Hume/consent/ingress/spend/
+  promotion. Goal active/all A/B/C open/$0/Disabled/SMS0/original SMS403 intact.
+  Next grade queued default timezone/referenced-task changes; time pinning alone
+  does not prove them. Old watch/stale-media causes, voice latency and live/human/
+  native/Hume/offline crew/scale gates stay open.
+
 - Latest increment: docs/voice-queued-context.md/newest PROJECT_STATE. Queued
   text carries trusted intake context; write transaction rechecks before journal/
   inference. SQL-graded baseline leaked synthetic queued text into personal gen1;

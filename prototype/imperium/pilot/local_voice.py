@@ -13,6 +13,7 @@ from http import HTTPStatus
 from importlib.resources import files
 import json
 import logging
+import math
 from pathlib import Path
 import secrets
 import socket
@@ -53,6 +54,7 @@ CREATE TABLE IF NOT EXISTS local_voice_turns (
 # Ordinary writes measured under 10 ms in the local watch trace. Keep contention
 # waits short because Stop can require both a played-prefix and a journal write.
 CONTROL_WRITE_TIMEOUT = 0.05
+_RECEIVE_NOW = object()
 
 
 def _sqlite_busy(error):
@@ -83,7 +85,8 @@ class LocalVoiceSession:
         if not account["enabled"] or not account["provisioned"]:
             raise ValueError("local-voice-owner-route-not-verified")
         self.epoch = account["epoch"]
-        self.expires = self.store.clock() + lifetime
+        self.started_at = self.store.clock()
+        self.expires = self.started_at + lifetime
         with self.store.db() as db:
             db.executescript(SCHEMA)
             db.execute(
@@ -151,11 +154,26 @@ class LocalVoiceSession:
             ).fetchone()
             return row[0] if row else 0
 
-    def begin(self, text, *, expected_context=None):
+    def begin(self, text, *, expected_context=None, received_at=_RECEIVE_NOW):
         if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
             raise ValueError("local-voice-text-bounds")
         if expected_context is not None and (type(expected_context) is not int or expected_context < 0):
             raise ValueError("local-voice-context-generation")
+        if received_at is _RECEIVE_NOW:
+            received_at = self.store.clock()
+
+        def valid_intake():
+            now = self.store.clock()
+            return (
+                type(received_at) in (int, float)
+                and math.isfinite(received_at)
+                and type(now) in (int, float)
+                and math.isfinite(now)
+                and self.started_at <= received_at <= now
+            )
+
+        if not valid_intake():
+            raise ProviderError("voice-intake-time-unavailable")
         with self.lock:
             if not self._valid():
                 raise ProviderError("voice-session-expired")
@@ -172,6 +190,8 @@ class LocalVoiceSession:
                         raise ProviderError("voice-session-expired")
                     if self.context_generation(db) != expected_context:
                         raise ProviderError("voice-context-changed")
+                    if not valid_intake():
+                        raise ProviderError("voice-intake-time-unavailable")
                     db.execute(
                         "INSERT INTO local_voice_turns(event_id,session_id,account_id,generation,state,created) "
                         "VALUES(?,?,?,?,'generating',?)",
@@ -179,7 +199,7 @@ class LocalVoiceSession:
                     )
                     db.execute(
                         "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'user',?,?)",
-                        (self.account_id, self.event_id, text.strip(), self.store.clock()),
+                        (self.account_id, self.event_id, text.strip(), received_at),
                     )
                     from .revisions import prepare as prepare_revision
 
@@ -631,13 +651,14 @@ class BrowserVoiceLab:
             nonlocal pending_text, worker_busy
             if not session:
                 return
+            received_at = self.pilot.store.clock()
             if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
                 raise ValueError("local-voice-text-bounds")
             expected_context = session.context_generation()
             with work_lock:
                 if analysis and capture is None:
                     analysis.invalidate()
-                pending_text = (text, capture, request_id, expected_context)  # One bounded replacement.
+                pending_text = (text, capture, request_id, expected_context, received_at)
                 if worker_busy:
                     session.interrupt()
                     send(
@@ -659,12 +680,12 @@ class BrowserVoiceLab:
                             if pending is None:
                                 worker_busy = False
                                 return
-                            current_text, capture, request_id, expected_context = pending
+                            current_text, capture, request_id, expected_context, received_at = pending
                             # Starting the journal and publishing its generation are
                             # atomic with respect to a stop or replacement request.
                             try:
                                 generation, event_id, token = session.begin(
-                                    current_text, expected_context=expected_context
+                                    current_text, expected_context=expected_context, received_at=received_at
                                 )
                             except ProviderError as error:
                                 changed = error.code == "voice-context-changed"
@@ -676,7 +697,11 @@ class BrowserVoiceLab:
                                         "message": (
                                             "The conversation context changed. Please send that message again."
                                             if changed
-                                            else "I couldn't save that message, so I haven't started it. You can try again."
+                                            else (
+                                                "I couldn't verify this message's timing. Start a new private session and send it again."
+                                                if error.code == "voice-intake-time-unavailable"
+                                                else "I couldn't save that message, so I haven't started it. You can try again."
+                                            )
                                         ),
                                         **(
                                             {

@@ -1,5 +1,60 @@
 # VANCE project state
 
+## Active increment — voice intake time and signed phone provenance
+
+Component implementation on confirmed main; pushed commit is recorded after
+verification.
+
+Full updated goal active/all A/B/C open. Preserve d36b563, the original uncertain
+SMS journal and provider403. Owner task Disabled/SMS0/public origin empty/$0.
+
+- Actual browser queue and signed/PIN phone fixtures reproduce tomorrow becoming
+  January2 instead of January1 across Chicago New Year midnight. The phone delay
+  also reproduces private context rebinding. All negative logs retained; earlier
+  misplaced test-class errors are separate harness failures, not product evidence.
+- Browser bounded pending input carries host intake time and context generation.
+  Begin rechecks time inside its write transaction; messages.created uses intake,
+  processing journals/current model clock remain current. Missing, nonfinite,
+  future or pre-session explicit time never falls back to the processing date.
+  Clock rollback asks for a new private session without storing queued text.
+- Signed phone routing captures host time/context before worker delay. Additive
+  migration leaves legacy context NULL; unknown unstarted events need fresh input.
+  Duplicate callbacks preserve original provenance. New turns reject changed
+  contexts before text/inference. Completed legacy replies remain frozen and keep
+  existing context replay checks. Signature/PIN/epoch/permissions stay unchanged.
+- Canonical SQL/payload/source/review tests cover New Year/month/week/DST, invalid
+  clocks, transaction-time changes, reopen/expiry, migration and duplicates.
+  Saved approved payloads never shift; stale plans require fresh review. No schema
+  migration backfill, provider dispatch, automatic retry or mixed-version hot swap.
+- First broad664:661 passed/one error/two skips,363.249s, retained. Its old DST test
+  rewinds16days while reusing a session; independent samples now create fresh
+  sessions, with production rollback rejection intact. Final664:662 passed/two
+  existing scheduler skips,489.174s, on archived unchanged runtime sources. Final
+  affected73 pass29.468s; initial78 pass33.711s. Eleven new methods repeated3times:
+  33/33,40.253s, foundation calls explicitly forbidden/zero observed.
+- Four-file Ruff/format, two runtime-module mypy, compile/dependency checks pass.
+  Whole mypy same57 old diagnostics. Final source archive matches45 files (43
+  package files/two test modules). Actual isolated wheel ZIP imports pass queued
+  midnight anchor, phone migration/context rejection and prior control/source/
+  review/expiry checks. Wheel SHA
+  0a033d1e088084a5447bbd7ad8939d8b181b5a26bb7b508b1a1f35bcadc2dd7e.
+  JavaScript unchanged; prior62 VM groups are not rerun in this increment.
+- These are synthetic accounts/model responses and actual local transports/SQL,
+  not foundation quality, a heard call, a live booking or native carrier evidence.
+  No real model/provider/audio/Hume/consent/ingress/owner upgrade/spend/promotion.
+
+Record: docs/voice-intake-time.md, private .vance/voice-intake-* original negatives,
+source archives, full/focused/repeat logs, static checks and actual wheel evidence.
+Commands: focused unittest/full test_pilot*.py discovery/repeated new module with
+ChatReasoner forbidden; Ruff/format, targeted/whole mypy, compile/pip check, isolated
+pip wheel and actual -I ZIP smoke. Original SMS receipt hash verified unchanged.
+
+Next: grade queued requests when default owner timezone or a referenced task
+changes before processing. Time pinning alone does not prove those cases. Then
+continue whole-turn/ASR timing. Original watch and older stale-media causes stay
+unresolved, alongside cold startup/slow model, physical mic/handset/native/carrier,
+Hume access/consent/retention/budget, human comfort/offline crew/scale gates.
+
 ## Active increment — queued voice context and durable worker starts
 
 Implementation `ff959466c074dca40d1b88bad0fb9250bc7544ba` pushed/remotely verified on confirmed main.

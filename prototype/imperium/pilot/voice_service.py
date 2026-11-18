@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 from pathlib import Path
 import re
 import secrets
@@ -41,7 +42,8 @@ CREATE TABLE IF NOT EXISTS voice_pins (
  consumed INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS voice_events (
  account_id TEXT NOT NULL, event_id TEXT NOT NULL, call_sid TEXT NOT NULL,
- sequence INTEGER NOT NULL, created REAL NOT NULL, PRIMARY KEY(account_id,event_id));
+ sequence INTEGER NOT NULL, created REAL NOT NULL, context_generation INTEGER,
+ PRIMARY KEY(account_id,event_id));
 CREATE TABLE IF NOT EXISTS voice_bridge_turns (
  account_id TEXT NOT NULL, event_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
  state TEXT NOT NULL, reply TEXT, action_id TEXT, created REAL NOT NULL,
@@ -94,6 +96,9 @@ class VoiceRuntime:
         self._close_transport = close_transport
         with self.store.db() as db:
             db.executescript(_SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            if "context_generation" not in {row[1] for row in db.execute("PRAGMA table_info(voice_events)")}:
+                db.execute("ALTER TABLE voice_events ADD COLUMN context_generation INTEGER")
         self.adapter = TwilioVoiceAdapter(
             database,
             account_sid=self.binding["provider_account"],
@@ -299,11 +304,18 @@ class VoiceRuntime:
 
     def note_turn(self, call_sid, sequence):
         """Record signed routing provenance; transcript waits for the adapter's PIN fence."""
+        received_at = self.store.clock()
+        if type(received_at) not in (int, float) or not math.isfinite(received_at):
+            raise ProviderError("voice-intake-time-unavailable")
         event_id = voice_event_id(self.binding["provider_account"], call_sid, sequence)
         with self.store.db() as db:
+            context = db.execute(
+                "SELECT generation FROM company_state WHERE account_id=?", (self.account_id,)
+            ).fetchone()
             db.execute(
-                "INSERT OR IGNORE INTO voice_events VALUES(?,?,?,?,?)",
-                (self.account_id, event_id, call_sid, sequence, self.store.clock()),
+                "INSERT OR IGNORE INTO voice_events"
+                "(account_id,event_id,call_sid,sequence,created,context_generation) VALUES(?,?,?,?,?,?)",
+                (self.account_id, event_id, call_sid, sequence, received_at, context[0] if context else 0),
             )
         return event_id
 
@@ -337,13 +349,27 @@ class VoiceRuntime:
                         raise ProviderError("company-context-changed")
                     return existing["reply"]
                 raise ProviderError("voice-turn-already-started")
+            received_at = provenance["created"]
+            if (
+                type(received_at) not in (int, float)
+                or not math.isfinite(received_at)
+                or not 0 <= self.store.clock() - received_at < 86400
+            ):
+                raise ProviderError("voice-intake-time-unavailable")
+            context = db.execute(
+                "SELECT generation FROM company_state WHERE account_id=?", (self.account_id,)
+            ).fetchone()
+            if provenance["context_generation"] is None:
+                raise ProviderError("voice-intake-context-unavailable")
+            if provenance["context_generation"] != (context[0] if context else 0):
+                raise ProviderError("voice-context-changed")
             db.execute(
                 "INSERT INTO voice_bridge_turns VALUES(?,?,?,'running',NULL,NULL,?)",
                 (self.account_id, event_id, fingerprint, self.store.clock()),
             )
             db.execute(
                 "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'user',?,?)",
-                (self.account_id, event_id, text, self.store.clock()),
+                (self.account_id, event_id, text, received_at),
             )
             from .revisions import prepare as prepare_revision
 
