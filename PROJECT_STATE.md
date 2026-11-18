@@ -2,8 +2,8 @@
 
 ## Active increment — voice control contention and cleanup
 
-Component implementation on confirmed main; pushed commit is recorded after
-verification. Full goal active/all A/B/C open. $0/owner Disabled/SMS0/origin empty,
+Implementation `6bec910e651745777767c9856741b5d9a3f6ddbc` pushed/remotely verified on confirmed main.
+Three Vault notes saved/read back with prior content preserved. Full goal active/all A/B/C open. $0/owner Disabled/SMS0/origin empty,
 d36b563, original uncertain SMS and provider403 remain unchanged.
 
 - A controlled SQLite writer reproduces a distinct control-loop stall: no voice
