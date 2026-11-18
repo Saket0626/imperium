@@ -1,5 +1,22 @@
 # VANCE working agreement
 
+- Latest increment: docs/voice-queued-context.md/newest PROJECT_STATE. Queued
+  text carries trusted intake context; write transaction rechecks before journal/
+  inference. SQL-graded baseline leaked synthetic queued text into personal gen1;
+  retained/unaccepted. Current queue/recheck/transition tests keep marker out;
+  valid new-context input still runs once. Start/ready/cleanup local writes bounded,
+  correlated start failure visible; no unjournaled inference or automatic retry.
+  Durable accounting unchanged/no control lock/quota bypass. Stop drops late model
+  proposal; already-proposed exact work remains reviewed/undispatched, not cancelled.
+  Runtime Python frozen through653:651 pass/two skips,354.792s. Eight strengthened
+  methods repeated3times24/24 incl four context transitions and precise accounting/
+  publication boundaries; zero ChatReasoner calls. Six VM modules62 groups; two-file
+  Ruff/format/type/compile/pip/build/43 package matches/actual ZIP pass; same57 whole
+  mypy errors. Goal active/all A/B/C open/$0/owner Disabled/SMS0/origin empty/original
+  SMS403 unchanged. Next verify queued calendar intake clock across midnight against
+  canonical payload; then whole-turn voice. Old watch/stale-media and actual mic/
+  native/carrier/Hume/human/offline/scale gates open. No model/provider/spend/promotion.
+
 - Latest increment: docs/voice-control-contention.md/newest PROJECT_STATE. Held
   SQLite writer independently reproduces control stall; original sporadic watch
   cause unproved.50ms local control-write busy waits/default10s elsewhere; RAM

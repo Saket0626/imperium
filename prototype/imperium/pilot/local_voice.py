@@ -75,6 +75,7 @@ class LocalVoiceSession:
         self.close_persisted = False
         self.history_persisted = True
         self.interruption_persisted = True
+        self.generation_cleanup = "saved"
         self.busy = False
         self.reply = None
         self.request_id = None
@@ -143,34 +144,56 @@ class LocalVoiceSession:
                     self.interruption_persisted = True
             return self.generation
 
-    def begin(self, text):
+    def context_generation(self, db=None):
+        with nullcontext(db) if db is not None else self.store.db() as db:
+            row = db.execute(
+                "SELECT generation FROM company_state WHERE account_id=?", (self.account_id,)
+            ).fetchone()
+            return row[0] if row else 0
+
+    def begin(self, text, *, expected_context=None):
         if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
             raise ValueError("local-voice-text-bounds")
+        if expected_context is not None and (type(expected_context) is not int or expected_context < 0):
+            raise ValueError("local-voice-context-generation")
         with self.lock:
             if not self._valid():
                 raise ProviderError("voice-session-expired")
             if self.busy:
                 raise ProviderError("voice-generation-still-stopping")
+            if expected_context is None:
+                expected_context = self.context_generation()
             generation = self.interrupt()
             self.event_id = "local-voice:" + self.id + ":" + str(generation)
-            with self.store.db() as db:
-                db.execute("BEGIN IMMEDIATE")
-                if not self.current(generation):
-                    raise ProviderError("voice-session-expired")
-                db.execute(
-                    "INSERT INTO local_voice_turns(event_id,session_id,account_id,generation,state,created) "
-                    "VALUES(?,?,?,?,'generating',?)",
-                    (self.event_id, self.id, self.account_id, generation, self.store.clock()),
-                )
-                db.execute(
-                    "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'user',?,?)",
-                    (self.account_id, self.event_id, text.strip(), self.store.clock()),
-                )
-                from .revisions import prepare as prepare_revision
+            try:
+                with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if not self.current(generation):
+                        raise ProviderError("voice-session-expired")
+                    if self.context_generation(db) != expected_context:
+                        raise ProviderError("voice-context-changed")
+                    db.execute(
+                        "INSERT INTO local_voice_turns(event_id,session_id,account_id,generation,state,created) "
+                        "VALUES(?,?,?,?,'generating',?)",
+                        (self.event_id, self.id, self.account_id, generation, self.store.clock()),
+                    )
+                    db.execute(
+                        "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'user',?,?)",
+                        (self.account_id, self.event_id, text.strip(), self.store.clock()),
+                    )
+                    from .revisions import prepare as prepare_revision
 
-                prepare_revision(
-                    self.store, db, self.account_id, self.event_id, text.strip(), channel="voice"
-                )
+                    prepare_revision(
+                        self.store, db, self.account_id, self.event_id, text.strip(), channel="voice"
+                    )
+            except Exception as error:
+                self.event_id = self.request_id = None
+                self.reply = None
+                self.token.cancel()
+                if isinstance(error, sqlite3.OperationalError) and _sqlite_busy(error):
+                    raise ProviderError("voice-journal-busy", retryable=True) from None
+                raise
+            self.generation_cleanup = "saved"
             self.busy = True
             return generation, self.event_id, self.token
 
@@ -193,14 +216,19 @@ class LocalVoiceSession:
             with self.lock:
                 if not self.current(generation):
                     raise ProviderError("voice-turn-interrupted")
-                with self.store.db() as db:
-                    db.execute("BEGIN IMMEDIATE")
-                    if not self.current(generation):
-                        raise ProviderError("voice-turn-interrupted")
-                    db.execute(
-                        "UPDATE local_voice_turns SET state='ready',reply=NULL,action_id=? WHERE event_id=?",
-                        (action_id, event_id),
-                    )
+                try:
+                    with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                        db.execute("BEGIN IMMEDIATE")
+                        if not self.current(generation):
+                            raise ProviderError("voice-turn-interrupted")
+                        db.execute(
+                            "UPDATE local_voice_turns SET state='ready',reply=NULL,action_id=? WHERE event_id=?",
+                            (action_id, event_id),
+                        )
+                except sqlite3.OperationalError as error:
+                    if not _sqlite_busy(error):
+                        raise
+                    raise ProviderError("voice-journal-busy", retryable=True) from None
                 self.reply = reply  # Never journal generated text before playback acknowledgment.
                 return {
                     "type": "reply",
@@ -219,11 +247,20 @@ class LocalVoiceSession:
                 }
         except Exception:
             self.reply = None
-            with self.store.db() as db:
-                db.execute(
-                    "UPDATE local_voice_turns SET state=?,reply=NULL WHERE event_id=? AND state='generating'",
-                    ("failed" if self.current(generation) else "interrupted", event_id),
+            try:
+                with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                    db.execute(
+                        "UPDATE local_voice_turns SET state=?,reply=NULL WHERE event_id=? AND state='generating'",
+                        ("failed" if self.current(generation) else "interrupted", event_id),
+                    )
+            except Exception as cleanup_error:
+                self.generation_cleanup = (
+                    "pending"
+                    if isinstance(cleanup_error, sqlite3.OperationalError) and _sqlite_busy(cleanup_error)
+                    else "failed"
                 )
+            else:
+                self.generation_cleanup = "saved"
             raise
         finally:
             with self.lock:
@@ -596,10 +633,11 @@ class BrowserVoiceLab:
                 return
             if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
                 raise ValueError("local-voice-text-bounds")
+            expected_context = session.context_generation()
             with work_lock:
                 if analysis and capture is None:
                     analysis.invalidate()
-                pending_text = (text, capture, request_id)  # One bounded replacement.
+                pending_text = (text, capture, request_id, expected_context)  # One bounded replacement.
                 if worker_busy:
                     session.interrupt()
                     send(
@@ -621,10 +659,37 @@ class BrowserVoiceLab:
                             if pending is None:
                                 worker_busy = False
                                 return
-                            current_text, capture, request_id = pending
+                            current_text, capture, request_id, expected_context = pending
                             # Starting the journal and publishing its generation are
                             # atomic with respect to a stop or replacement request.
-                            generation, event_id, token = session.begin(current_text)
+                            try:
+                                generation, event_id, token = session.begin(
+                                    current_text, expected_context=expected_context
+                                )
+                            except ProviderError as error:
+                                changed = error.code == "voice-context-changed"
+                                send(
+                                    {
+                                        "type": "error",
+                                        "request": request_id,
+                                        "code": error.code,
+                                        "message": (
+                                            "The conversation context changed. Please send that message again."
+                                            if changed
+                                            else "I couldn't save that message, so I haven't started it. You can try again."
+                                        ),
+                                        **(
+                                            {
+                                                "context_changed": True,
+                                                "live_generation": session.generation,
+                                                "company": company_view(self.pilot.store, self.account_id),
+                                            }
+                                            if changed
+                                            else {}
+                                        ),
+                                    }
+                                )
+                                continue
                             session.request_id = request_id
                             reply_work = (generation, request_id, self.clock())
                             send(
@@ -730,8 +795,12 @@ class BrowserVoiceLab:
                 poll_progress()
                 from .presence import current as company_current
 
-                if session.event_id and not company_current(
-                    self.pilot.store, self.account_id, session.event_id
+                pending = pending_text
+                stale_pending = pending is not None and pending[3] != session.context_generation()
+                if (
+                    stale_pending
+                    or session.event_id
+                    and not company_current(self.pilot.store, self.account_id, session.event_id)
                 ):
                     # An authenticated text/control context change also fences this browser.
                     session.interrupt()
@@ -997,6 +1066,7 @@ class BrowserVoiceLab:
             if session:
                 cleanup("session", session.close)
                 self.cleanup_stats["session_persisted"] = session.close_persisted
+                self.cleanup_stats["generation_journal"] = session.generation_cleanup
             if media:
                 cleanup("media", media.stop)
                 cleanup("capture_stats", lambda: setattr(self, "capture_stats", media.snapshot()))

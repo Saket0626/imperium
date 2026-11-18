@@ -169,7 +169,22 @@ for(let i=0;i<1600;i++){
   assert.equal(firstFrame.getInt16(i*2,true),Math.round(value*(value<0?32768:32767)));
 }
 assert.equal(resample(44100,128).frames.length,10);
+vm.runInContext("submittedRequest={id:'bbbbbbbbbbbbbbbbbbbbbbbb',auto:true};pending=true;entry('You','Old context fixture');",context);
+element('text').value='Old draft';element('partial').textContent='Old partial';
+receive({type:'error',request:'aaaaaaaaaaaaaaaaaaaaaaaa',context_changed:true,live_generation:41,company:{active:false},message:'stale context error'});
+assert.notEqual(element('thread').children.length,0);
+assert.equal(vm.runInContext('pending',context),true);
+receive({type:'error',request:'bbbbbbbbbbbbbbbbbbbbbbbb',context_changed:true,live_generation:42,company:{active:false},message:'Conversation changed; please send again.'});
+assert.equal(element('thread').children.length,0);
+assert.equal(element('text').value,'');assert.equal(element('partial').textContent,'');
+assert.equal(vm.runInContext('pending',context),false);
+assert.equal(vm.runInContext('generation',context),42);
+assert.equal(element('speak').checked,false);
+element('text').value='Another old draft';element('partial').textContent='Another partial';
+receive({type:'context-changed',generation:43,company:{active:false}});
+assert.equal(element('text').value,'');assert.equal(element('partial').textContent,'');
 export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','voice-save-failure-restores-confirmed-selection','history-save-warning-fences',
+ 'queued-context-error-is-request-scoped',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',
  'same-local-voice-bounded-delivery-rate','capture-patience-and-stale-cues','explicit-patience-precedence',

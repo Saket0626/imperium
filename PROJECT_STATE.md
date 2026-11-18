@@ -1,5 +1,57 @@
 # VANCE project state
 
+## Active increment — queued voice context and durable worker starts
+
+Component implementation on confirmed main; pushed commit is recorded after
+verification. Full updated goal active/all A/B/C open. Owner Disabled/SMS0/origin
+empty/$0/d36b563/original uncertain SMS/provider403 preserved.
+
+- Original negative2 cases: silent blocked start and missing queued-context notice.
+  Separate SQL race puts queued synthetic private text in personal generation1
+  before the old poll catches the change; that baseline path fails acceptance.
+  Reference43703b1 and all negative logs retained. No actual owner data involved.
+- A bounded pending message now carries host-read intake context generation.
+  Poll drops stale pending input; begin rechecks inside the write transaction,
+  before storing user text or reserving inference. Away→back also rejects old
+  generation; genuinely new-context input still runs once without old history.
+- Start/ready writes and failure cleanup use50ms local SQLite busy waits; source
+  epoch/current/approval/dispatch checks stay unchanged. Failed starts report a
+  request-correlated error without an unpublished generation; no delayed replay.
+  Failure cleanup pending/failed status cannot mask the original reply error.
+- Durable usage accounting remains unchanged and can wait without the control
+  lock. Final test waits for accounting entry before Stop and verifies one reserved
+  request/exact11-token receipt. No quota bypass, dropped charge or extra model.
+  Late proposals after Stop create no task. Already-committed proposals survive
+  voice-publication failure/Stop as exact proposed payloads, fresh review waiting,
+  approval required and zero attempts; speech stop never claims external cancel.
+- Browser ignores stale request errors. Real context changes clear old thread,
+  draft/partial text and stop speech/capture. Final six VM suites62 groups pass.
+  Runtime Python unchanged throughout653 discovery:651 pass/two scheduler skips,
+ 354.792s. Final test-only strengthening/expanded publication case then repeats
+  eight methods3times:24/24,23.188s, including four-transition subcases; actual
+  ChatReasoner calls0. Earlier affected57 pass20.705s/first8 pass2.547s retained.
+- Two-file Ruff/format/local_voice typing pass; whole mypy same57 old diagnostics.
+  Compile/pip/build/43 package matches and actual -I wheel ZIP context-pin/busy/
+  close/scope/source/review/expiry smoke pass. Wheel SHA
+ 01f855ccac6a59a6c86b3fe59a02b032ddcc7a8097d1c761fc669e85f523cca3.
+  Broad-start/final resource/strengthened test archives distinct; final v3 exact.
+  No actual foundation-model inference/provider writes/audio/Hume/consent/ingress,
+  owner config/upgrade, runtime promotion or spend. All owned helpers terminal.
+
+Record: docs/voice-queued-context.md; private .vance/voice-worker-storage-* logs,
+source archives, repeated SQL-graded cases, JS, mypy, wheel smoke/evidence. Commands:
+focused unittest; full test_pilot*.py discovery; repeated TestSuite with ChatReasoner
+forbidden; six VM imports via existing Node REPL; Ruff/format, targeted/whole mypy,
+compile/pip check, isolated pip wheel and actual -I ZIP smoke. Baseline synthetic
+leak remains documented; tested current queues show no cross-context marker.
+
+Next: test queued calendar intake-time anchoring across local midnight against the
+actual canonical payload. Context is pinned, but begin timestamps at dequeue;
+verify rather than assume the date. Preserve the original sporadic watch and old
+analysis stale-media failures as unexplained. Continue whole-turn/ASR timing after
+that. Cold start/slow model turns, mic/handset/native/carrier/Hume/human comfort/
+offline crew/scale gates stay separately open. No unchanged-code neural sweep.
+
 ## Active increment — voice control contention and cleanup
 
 Implementation `6bec910e651745777767c9856741b5d9a3f6ddbc` pushed/remotely verified on confirmed main.
