@@ -1,5 +1,73 @@
 # VANCE project state
 
+## Active increment — decoder worker and retained phone/noise failures
+
+Implementation pending commit/push; final source and artifact verification complete.
+Vault continuity pending. Reference `8253fdd` preserved.
+Full33-requirement goal active/all A/B/C open. $0/owner Disabled/SMS0/public origin
+empty/d36b563/original uncertain SMS/provider403 unchanged; no owner promotion.
+
+- One bounded recognition thread owns reset/feed/flush; host acknowledgment orders
+  watch segment resets before the next frame. The authenticated handler receives
+  Stop/settings/text during decoding. Capture/serial/binding/context/expiry fences
+  reject cancelled results; typed replacement also invalidates pending audio.
+  New sessions cannot claim idle until the prior native decoder thread is terminal.
+  A busy/rejected connection cannot close another session's resources.
+- Eight queued operations/one in-flight result; PCM frames<=3,200bytes. Existing
+  one-second ingress/feed-start freshness remains. Already-running computation is
+  not mistaken for cancellation; flush is not newly arrived audio. Trusted Finish
+  receipt anchors relative dates before slow queued work, while model time remains
+  current. No parser/dispatch permissions or ordinary conversation templates added.
+- Actual archived-source loopback test blocks Stop while feed is held. Separate
+  archived midnight test proposes November20 instead of19 after delayed flush;
+  current keeps the correct intake date/fresh review/zero attempts. These defects
+  do not establish the cause of older native experiment/watch failures.
+- First full715:712pass/one flush-age failure/two existing skips494.360s. Original
+  failure/direct delayed-Finish reproduction retained; incorrect flush media-age
+  check removed and new silence-before-Finish regression added. Final frozen716:
+ 714pass/two skips282.281s. New17 methods plus original analysis case3runs54/54,
+ 11.892s, forbidden HTTP/native inference0. Final focused32/32,18.288s.
+- Held synthetic feed Stop ACK13.848/p9518.505ms,n3; held flush9.487/11.044ms,n3.
+  Actual Vosk three independent authenticated sessions verify Stop ACK inside
+  real feed interval3/3,2.726/10.272ms,n3, with typed fallback and terminal cleanup.
+  No artificial decoder delay in that probe; neither measurement is acoustic stop.
+- Ruff/format/three runtime modules' typing/compile/pip pass; same57 prior whole
+  mypy diagnostics/six files,39 modules checked. Frozen99 runtime/tests and54 native
+  archive hashes match. Actual isolated wheel37/37,3.843s,44 packaged byte matches,
+  HTTP/native0. SHA2245e94d5354c2f03b21f4741838a4b526527cffcdbd8ff7ee1dbdd581ef8962.
+  First no-build-isolation attempt lacks bdist_wheel; retained, established isolated
+  build succeeds without runtime upgrades. No JS edit; prior66 groups remain prior.
+- Actual same-connection native pipeline attempts clean greeting/clock,8k mu-law
+  clock and paused/seeded-noise clock twice each.7/8 complete,6/8 exact transcripts.
+  First greeting backlog: ingress age~103ms, decoder1,106.918ms, bounded queue fills.
+  Next clock transcript 'look what time is it' invokes model; cause of extra word
+  unproved. Later captures usable. Source54 matches, wrapper0/portclosed;0tasks/
+  unplayed assistant rows/provider writes/spend. Failures preserved, not accepted.
+- Two actual Qwen calls41.577s/6.497s. Successful greeting Finish→reply7.238s,n1;
+  clean clock inexact/model42.511s versus exact/fast687.636ms. Mu-law clock958.647/
+ 1124.526ms,n2; paused/noise328.579/368.534ms,n2. Host/cache uncontrolled; small p95
+  nearest rank, no causal comparison. Phone fixture averaging+mu-law is not carrier
+  acoustics; noise annotation is not semantic speech end. WAV files never played/
+  acknowledged; first-intelligible/acoustic-stop remain unverified. No native mic/
+  human/call/Hume/full-catalog/tool-assisted performance claim.
+
+Record: docs/recognition-worker.md and private asr-control-*, asr-real-controls*,
+asr-native*, profile-asr-native.py, verify-asr-control-final.py. Includes all raw
+failures/harness errors, old/final source archives/wheels, full/focused/repeated/
+type/package results, actual native input/output WAVs/trace/SQL, forthcoming sealed
+evidence index. No private audio/config/SQL/tokens are committed.
+Commands: unittest test_pilot*.py and recognition/control/capture; repeated17+1
+with HTTP/native forbidden; Ruff/format/mypy/compile/pip; isolated pip wheel and
+actual python -I wheel tests; actual Vosk controls and owned Qwen pipeline wrapper.
+
+Next isolate first-capture decoder initialization versus steady-state work on the
+same pinned inputs, with per-frame timings and failures. Evaluate preparation only
+against capture quality, Stop/text responsiveness and unchanged freshness/queue
+limits. Keep model delay and whole speech-path performance visible. Native/heard/
+owner handset/iPhone/carrier/Hume/human/offline crew/scale and older watch/stale-media
+acceptance remain open; full goal active. No new provider consent/ingress/spend or
+runtime promotion.
+
 ## Active increment — speech stages and actual synthetic software pipeline
 
 Implementation `cc3807ab87519f4b569a81710a31831e1d688929` pushed/remotely verified on main.

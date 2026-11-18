@@ -6,6 +6,7 @@ It never records audio, authorizes work, invents missing samples or retries medi
 
 from collections import OrderedDict
 import hashlib
+import math
 import re
 import struct
 import time
@@ -56,6 +57,8 @@ class CaptureStream:
         self.receipts: OrderedDict[int, tuple] = OrderedDict()
         self.final = False
         self.state = "listening"
+        self.last_packet_age_ms: float | None = None
+        self.failure: str | None = None
         self.counts = {"received": 0, "duplicates": 0, "stale": 0, "emitted": 0}
 
     def _frames(self, pcm):
@@ -78,7 +81,8 @@ class CaptureStream:
     def offer(self, raw):
         try:
             return self._offer(raw)
-        except CaptureError:
+        except CaptureError as error:
+            self.failure = str(error)
             self.stop()
             self.state = "failed"
             raise
@@ -112,6 +116,7 @@ class CaptureStream:
             if self.format == "mulaw8":
                 self.decoder = PhoneMulawFrames(self.binding, self.started)
         age = now - (self.started + start / self.rate)
+        self.last_packet_age_ms = age * 1000 if math.isfinite(age) else None
         if (
             self.source_samples + samples > self.rate * 180
             or self.next_sequence >= 10000
@@ -160,4 +165,6 @@ class CaptureStream:
             "source_samples": self.source_samples,
             "output_samples": self.output_samples,
             "buffered_bytes": len(self.buffer),
+            "last_packet_age_ms": self.last_packet_age_ms,
+            "failure": self.failure,
         }

@@ -27,6 +27,7 @@ from .contracts import ProviderError
 from .engine import Pilot
 from .profiles import validate_communication
 from .reasoning import Cancellation, ChatReasoner
+from .recognition import RecognitionError, RecognitionWorker
 from .store import Store
 from .voice_conversation import respond
 from .company_controls import view as company_view
@@ -447,6 +448,8 @@ class BrowserVoiceLab:
         self.slot = threading.Lock()
         self.session = None
         self.worker = None
+        self.recognition = None
+        self.recognition_stats = None
         self.connection = None
         self.idle = threading.Event()
         self.idle.set()
@@ -492,6 +495,7 @@ class BrowserVoiceLab:
 
     def handle(self, connection):
         session, acquired = None, False
+        owns_session = False
         send_lock = threading.Lock()
         work_lock = threading.Lock()
         pending_text = None
@@ -508,11 +512,19 @@ class BrowserVoiceLab:
         watch_generation = None
         confirmed_capture = None
         echo_reply: tuple[int, str] | None = None
-        activity = self.activity
+        activity = None
         activity_failure_sent = None
         endpoint = EndpointPolicy()
         reply_work: tuple[int, str | None, float] | None = None
         progress_generation = None
+        finishing_capture = None
+        capture_finish_intake = None
+        capture_context = None
+
+        def recognition_closed():
+            with work_lock:
+                if handler_done and not worker_busy:
+                    self.idle.set()
 
         def send(value):
             with send_lock:
@@ -560,83 +572,150 @@ class BrowserVoiceLab:
                 )
 
         def feed_frames(frames):
-            nonlocal watch, confirmed_capture, auto, fragments
             if session is None:
                 return
             for frame in frames:
                 if activity is not None and media is not None and activity.binding == media.binding:
                     activity.offer(frame)
                     poll_activity()
-                if watch is not None:
-                    if watch_generation != session.generation:
+                if watch is None:
+                    analysis.offer(frame.pcm, captured_at=frame.captured_at)
+                    if self.analysis_fixture and analysis.binding is not None:
+                        send(
+                            {
+                                "type": "cadence",
+                                "capture": analysis.binding.turn,
+                                **analysis.delivery(analysis.binding),
+                            }
+                        )
+                recognizer.offer(media.capture, frame)
+
+        def decoded(frame, final, text):
+            nonlocal watch, confirmed_capture, auto, fragments
+            if session is None:
+                return False
+            if watch is not None:
+                if watch_generation != session.generation:
+                    capture = media.capture
+                    abandon()
+                    send({"type": "watch-ended", "capture": capture})
+                    return False
+                reference = echo_reply[1][:2000] if echo_reply and echo_reply[0] == watch_generation else ""
+                try:
+                    decision = watch.offer(text, final=final, reply=reference)
+                except ValueError as error:
+                    raise CaptureError("capture-transcript-bounds") from error
+                if decision is None:
+                    if frame.start_sample + frame.samples >= 16000 * 12:
                         capture = media.capture
                         abandon()
                         send({"type": "watch-ended", "capture": capture})
-                        return
-                    final, text = recognizer.feed(frame.pcm)
-                    poll_activity()
-                    try:
-                        reference = (
-                            echo_reply[1][:2000] if echo_reply and echo_reply[0] == watch_generation else ""
-                        )
-                        decision = watch.offer(text, final=final, reply=reference)
-                    except ValueError as error:
-                        raise CaptureError("capture-transcript-bounds") from error
-                    if decision is None:
-                        if final:
-                            recognizer.reset()
-                        if media.output_samples >= 16000 * 12:
-                            capture = media.capture
-                            abandon()
-                            send({"type": "watch-ended", "capture": capture})
-                            return
-                        continue
-                    watch = None
-                    confirmed_capture = media.capture
-                    auto = auto and not decision["review_required"]
-                    if final and text:
-                        fragments.append(text)
-                    endpoint.observe(text, frame.start_sample + frame.samples)
-                    send(
-                        {
-                            "type": "speech-confirmed",
-                            "capture": media.capture,
-                            "generation": watch_generation,
-                            "review_required": decision["review_required"],
-                            "source_samples": media.output_samples,
-                        }
-                    )
-                    # Keep the same decoder/sample clock, including the beginning
-                    # of the utterance. No transcript, tool or memory is executed.
-                    continue
-                analysis.offer(frame.pcm, captured_at=frame.captured_at)
-                if self.analysis_fixture and analysis.binding is not None:
-                    send(
-                        {
-                            "type": "cadence",
-                            "capture": analysis.binding.turn,
-                            **analysis.delivery(analysis.binding),
-                        }
-                    )
-                final, text = recognizer.feed(frame.pcm)
-                poll_activity()
+                        return False
+                    return final
+                watch = None
+                confirmed_capture = media.capture
+                auto = auto and not decision["review_required"]
                 if final and text:
                     fragments.append(text)
-                    if len(fragments) > 64 or sum(map(len, fragments)) > 2000:
-                        raise CaptureError("capture-transcript-bounds")
-                combined = " ".join(fragments + ([] if final else [text]))[:2000]
-                endpoint.observe(combined, frame.start_sample + frame.samples)
-                if text:
-                    send({"type": "transcript", "capture": media.capture, "text": combined, "final": False})
+                endpoint.observe(text, frame.start_sample + frame.samples)
+                send(
+                    {
+                        "type": "speech-confirmed",
+                        "capture": media.capture,
+                        "generation": watch_generation,
+                        "review_required": decision["review_required"],
+                        "source_samples": frame.start_sample + frame.samples,
+                    }
+                )
+                return False
+            if final and text:
+                fragments.append(text)
+                if len(fragments) > 64 or sum(map(len, fragments)) > 2000:
+                    raise CaptureError("capture-transcript-bounds")
+            combined = " ".join(fragments + ([] if final else [text]))[:2000]
+            endpoint.observe(combined, frame.start_sample + frame.samples)
+            if text:
+                send({"type": "transcript", "capture": media.capture, "text": combined, "final": False})
+            return False
+
+        def poll_recognition():
+            nonlocal listening, reviewed_capture, finishing_capture, capture_finish_intake
+            if recognizer is None or session is None:
+                return
+            if recognizer.done.is_set() and media and listening:
+                audio_error(CaptureError("capture-recognition-unavailable"))
+            if media and capture_context != session.context_generation():
+                abandon()
+                send(
+                    {
+                        "type": "context-changed",
+                        "generation": session.generation,
+                        "company": company_view(self.pilot.store, self.account_id),
+                    }
+                )
+            for _ in range(8):
+                results = recognizer.drain()
+                if not results:
+                    break
+                for result in results:
+                    reset_segment = False
+                    try:
+                        if (
+                            not recognizer.current(result)
+                            or not media
+                            or not listening
+                            or result.capture != media.capture
+                        ):
+                            continue
+                        if result.error:
+                            audio_error(CaptureError(result.error))
+                            continue
+                        if result.kind == "feed":
+                            reset_segment = decoded(result.frame, result.final, result.text)
+                        elif result.kind == "flush" and finishing_capture == media.capture:
+                            if watch is not None:
+                                capture = media.capture
+                                abandon()
+                                send({"type": "watch-ended", "capture": capture})
+                                continue
+                            self.capture_stats = media.snapshot()
+                            self.endpoint_stats = endpoint.snapshot()
+                            listening = False
+                            text = " ".join(fragments + [result.text]).strip()
+                            if len(text) > 2000 or "\x00" in text:
+                                audio_error(CaptureError("capture-transcript-bounds"))
+                                continue
+                            reviewed_capture = (text, analysis.binding) if text else None
+                            send(
+                                {
+                                    "type": "transcript",
+                                    "capture": media.capture,
+                                    "text": text,
+                                    "final": True,
+                                    "timing": result.timing,
+                                }
+                            )
+                            intake, capture_finish_intake = capture_finish_intake, None
+                            finishing_capture = None
+                            if text and auto:
+                                send({"type": "mic-stop"})
+                                turn(text, analysis.binding, media.capture, intake=intake)
+                    except (CaptureError, RecognitionError) as error:
+                        audio_error(error)
+                    finally:
+                        recognizer.acknowledge(result, reset_segment=reset_segment)
+            self.recognition_stats = recognizer.snapshot()
 
         def abandon():
             nonlocal media, listening, reviewed_capture, fragments, watch, confirmed_capture, endpoint
+            nonlocal finishing_capture, capture_finish_intake, capture_context
             if media:
                 media.stop()
                 self.capture_stats = media.snapshot()
             media = None
             listening = False
             reviewed_capture = None
+            finishing_capture = capture_finish_intake = capture_context = None
             fragments = []
             if activity is not None:
                 activity.close()
@@ -647,7 +726,8 @@ class BrowserVoiceLab:
             endpoint = EndpointPolicy()
             analysis.invalidate()
             if recognizer:
-                recognizer.reset()
+                self.recognition_stats = recognizer.snapshot()
+                recognizer.cancel()
 
         def audio_error(error):
             capture = media.capture if media else None
@@ -661,15 +741,21 @@ class BrowserVoiceLab:
                 }
             )
 
-        def turn(text, capture=None, request_id=None):
+        def turn(text, capture=None, request_id=None, *, intake=None):
             nonlocal pending_text, worker_busy
             if not session:
                 return
-            received_at = self.pilot.store.clock()
             if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
                 raise ValueError("local-voice-text-bounds")
-            expected_context = session.context_generation()
-            intake_context = self.pilot.store.intake_context(session.account_id)
+            received_at, expected_context, intake_context = (
+                intake
+                if intake is not None
+                else (
+                    self.pilot.store.clock(),
+                    session.context_generation(),
+                    self.pilot.store.intake_context(session.account_id),
+                )
+            )
             with work_lock:
                 if analysis and capture is None:
                     analysis.invalidate()
@@ -786,7 +872,11 @@ class BrowserVoiceLab:
                     with work_lock:
                         if self.worker is threading.current_thread():
                             worker_busy = False
-                        if handler_done and not worker_busy:
+                        if (
+                            handler_done
+                            and not worker_busy
+                            and (recognizer is None or recognizer.done.is_set())
+                        ):
                             self.idle.set()
 
             self.worker = threading.Thread(target=generate, daemon=True, name="vance-local-reasoning")
@@ -804,10 +894,16 @@ class BrowserVoiceLab:
                 connection.close(1008, "Unauthorized")
                 return
             acquired = self.slot.acquire(blocking=False)
-            if not acquired or (self.worker and self.worker.is_alive()):
+            if (
+                not acquired
+                or (self.worker and self.worker.is_alive())
+                or (self.recognition and self.recognition.thread.is_alive())
+            ):
                 connection.close(1013, "Session occupied")
                 return
             session = LocalVoiceSession(self.pilot, self.account_id, lifetime=self.lifetime)
+            owns_session = True
+            activity = self.activity
             self.cleanup_stats = {}
             self.idle.clear()
             self.session = session
@@ -820,7 +916,10 @@ class BrowserVoiceLab:
             )
             self.analysis = analysis
             if self.model is not None:
-                recognizer = OfflineRecognizer(self.model)
+                recognizer = RecognitionWorker(
+                    OfflineRecognizer(self.model), clock=lambda: self.clock(), on_closed=recognition_closed
+                )
+                self.recognition = recognizer
             send(
                 {
                     "type": "ready",
@@ -872,8 +971,13 @@ class BrowserVoiceLab:
                             "company": company_view(self.pilot.store, self.account_id),
                         }
                     )
+                poll_recognition()
                 try:
-                    message = connection.recv(timeout=0.1 if self.activity_factory else 1)
+                    message = connection.recv(
+                        timeout=0.02
+                        if recognizer and recognizer.pending()
+                        else (0.1 if self.activity_factory else 1)
+                    )
                 except TimeoutError:
                     poll_activity()
                     continue
@@ -886,7 +990,7 @@ class BrowserVoiceLab:
                         continue
                     try:
                         feed_frames(media.offer(message))
-                    except CaptureError as error:
+                    except (CaptureError, RecognitionError) as error:
                         audio_error(error)
                     # ASR segment boundaries are not conversational end-of-turn.
                     # The browser patience/manual finish command owns that decision.
@@ -914,7 +1018,10 @@ class BrowserVoiceLab:
                     if media:
                         media.stop()
                         self.capture_stats = media.snapshot()
+                        if recognizer:
+                            recognizer.cancel()
                         media = None
+                    finishing_capture = capture_finish_intake = None
                     listening = False
                     turn(value["text"], capture, request_id)
                 elif kind == "interrupt" and set(value) in (
@@ -1006,7 +1113,9 @@ class BrowserVoiceLab:
                     binding = analysis.start()
                     try:
                         media = CaptureStream(capture, binding, value["format"], clock=self.clock)
-                    except CaptureError as error:
+                        capture_context = session.context_generation()
+                        recognizer.start(capture, binding)
+                    except (CaptureError, RecognitionError) as error:
                         audio_error(error)
                         continue
                     if self.analysis_fixture:
@@ -1080,36 +1189,19 @@ class BrowserVoiceLab:
                         )
                 elif kind == "mic-finish" and set(value) == {"type", "capture"}:
                     if recognizer and listening and media and value["capture"] == media.capture:
-                        if watch is not None:
-                            capture = media.capture
-                            abandon()
-                            send({"type": "watch-ended", "capture": capture})
+                        if finishing_capture == media.capture:
                             continue
                         try:
+                            capture_finish_intake = (
+                                self.pilot.store.clock(),
+                                capture_context,
+                                self.pilot.store.intake_context(session.account_id),
+                            )
                             feed_frames(media.finish(value["capture"]))
-                        except CaptureError as error:
+                            finishing_capture = media.capture
+                            recognizer.finish(media.capture)
+                        except (CaptureError, RecognitionError) as error:
                             audio_error(error)
-                            continue
-                        self.capture_stats = media.snapshot()
-                        self.endpoint_stats = endpoint.snapshot()
-                        listening = False
-                        text = " ".join(fragments + [recognizer.flush()]).strip()
-                        if len(text) > 2000 or "\x00" in text:
-                            audio_error(CaptureError("capture-transcript-bounds"))
-                            continue
-                        reviewed_capture = (text, analysis.binding) if text else None
-                        send(
-                            {
-                                "type": "transcript",
-                                "capture": media.capture,
-                                "text": text,
-                                "final": True,
-                                "timing": getattr(recognizer, "timing", lambda: {})(),
-                            }
-                        )
-                        if text and auto:
-                            send({"type": "mic-stop"})
-                            turn(text, analysis.binding, media.capture)
                 else:
                     raise ValueError("local-voice-command")
         except Exception:
@@ -1140,14 +1232,19 @@ class BrowserVoiceLab:
             if activity is not None:
                 cleanup("activity", lambda: activity.close(timeout=0.1))
                 cleanup("activity_stats", lambda: setattr(self, "activity_stats", activity.snapshot()))
+            if recognizer is not None:
+                cleanup("recognition", recognizer.close)
+                cleanup(
+                    "recognition_stats", lambda: setattr(self, "recognition_stats", recognizer.snapshot())
+                )
             if acquired:
                 self.slot.release()
             if self.connection is connection:
                 self.connection = None
-            if acquired:
+            if acquired and owns_session:
                 with work_lock:
                     handler_done = True
-                    if not worker_busy:
+                    if not worker_busy and (recognizer is None or recognizer.done.is_set()):
                         self.idle.set()
 
 

@@ -1,0 +1,255 @@
+"""Bounded local decoder work, isolated from voice controls and action authority."""
+
+from collections import deque
+from dataclasses import dataclass, field
+import math
+import threading
+import time
+
+from .audio import PcmFrame
+
+
+class RecognitionError(ValueError):
+    """Fixed categories only; never decoder text, PCM or provider exceptions."""
+
+
+@dataclass(frozen=True)
+class RecognitionResult:
+    serial: int
+    capture: str
+    kind: str
+    frame: PcmFrame | None = field(default=None, repr=False)
+    final: bool = False
+    text: str = field(default="", repr=False)
+    timing: dict = field(default_factory=dict)
+    error: str | None = None
+
+
+class RecognitionWorker:
+    """One decoder thread; results need host acknowledgment before more decoding.
+
+    Reset, feed and flush are ordered on that thread. Cancellation fences results
+    immediately; it does not pretend to kill a native decoder call already running.
+    """
+
+    def __init__(self, decoder, *, clock=time.monotonic, on_closed=lambda: None):
+        self.decoder, self.clock, self.on_closed = decoder, clock, on_closed
+        self.condition = threading.Condition()
+        self.queue: deque = deque()
+        self.results: deque[RecognitionResult] = deque()
+        self.serial = 0
+        self.capture = self.binding = None
+        self.closed = self.failed = self.finishing = False
+        self.waiting = None
+        self.segment_reset = False
+        self.busy = False
+        self.operation = None
+        self.last_decode_serial = 0
+        self.done = threading.Event()
+        self.counts = {"offered": 0, "decoded": 0, "discarded": 0, "failures": 0}
+        self.times = {"last_decode_ms": 0.0, "max_decode_ms": 0.0, "last_frame_age_ms": None}
+        self.last_error = None
+        self.thread = threading.Thread(target=self._run, name="vance-local-recognition", daemon=True)
+        self.thread.start()
+
+    def _clear(self):
+        self.counts["discarded"] += len(self.queue) + len(self.results)
+        self.queue.clear()
+        self.results.clear()
+        self.waiting = None
+        self.segment_reset = False
+
+    def start(self, capture, binding):
+        with self.condition:
+            if self.closed or self.done.is_set():
+                raise RecognitionError("capture-recognition-unavailable")
+            self.serial += 1
+            self._clear()
+            self.capture, self.binding = capture, binding
+            self.failed = self.finishing = False
+            self.last_error = None
+            self.queue.append((self.serial, capture, "reset", None))
+            self.condition.notify_all()
+
+    def cancel(self):
+        with self.condition:
+            self.serial += 1
+            self._clear()
+            self.capture = self.binding = None
+            self.finishing = False
+            if not self.closed and not self.done.is_set():
+                self.queue.append((self.serial, None, "reset", None))
+            self.condition.notify_all()
+
+    def offer(self, capture, frame):
+        with self.condition:
+            if self.closed or self.failed or capture != self.capture or self.finishing:
+                return False
+            if type(frame) is not PcmFrame or len(frame.pcm) > 3200:
+                raise RecognitionError("capture-recognition-frame")
+            if frame.binding != self.binding:
+                raise RecognitionError("capture-recognition-binding")
+            if len(self.queue) >= 8:
+                raise RecognitionError("capture-recognition-backlog")
+            self.queue.append((self.serial, capture, "feed", frame))
+            self.counts["offered"] += 1
+            self.condition.notify_all()
+            return True
+
+    def finish(self, capture):
+        with self.condition:
+            if self.closed or self.failed or capture != self.capture or self.finishing:
+                return False
+            if len(self.queue) >= 8:
+                raise RecognitionError("capture-recognition-backlog")
+            self.finishing = True
+            self.queue.append((self.serial, capture, "flush", None))
+            self.condition.notify_all()
+            return True
+
+    def drain(self):
+        with self.condition:
+            result = list(self.results)
+            self.results.clear()
+            return result
+
+    def pending(self):
+        with self.condition:
+            return bool(self.queue or self.results or self.busy or self.waiting is not None)
+
+    def current(self, result):
+        with self.condition:
+            return not self.closed and result.serial == self.serial and result.capture == self.capture
+
+    def acknowledge(self, result, *, reset_segment=False):
+        with self.condition:
+            if self.waiting is result:
+                self.waiting = None
+                self.segment_reset = reset_segment
+                self.condition.notify_all()
+
+    def fresh(self, frame):
+        if frame is None:
+            return True
+        age = self.clock() - frame.captured_at
+        with self.condition:
+            self.times["last_frame_age_ms"] = age * 1000 if math.isfinite(age) else None
+        return -1.000001 <= age <= 1.000001
+
+    def _timing(self):
+        method = getattr(self.decoder, "timing", None)
+        try:
+            raw = method() if callable(method) else {}
+            return {
+                key: raw[key]
+                for key in ("asr_feed_ms", "asr_feed_calls", "asr_flush_ms")
+                if type(raw.get(key)) in (int, float) and math.isfinite(raw[key]) and 0 <= raw[key] <= 3600000
+            }
+        except Exception:
+            return {}
+
+    def _publish(self, result):
+        with self.condition:
+            if self.closed or result.serial != self.serial or result.capture != self.capture:
+                self.counts["discarded"] += 1
+                return False
+            self.results.append(result)
+            self.waiting = result
+            while self.waiting is result and not self.closed:
+                self.condition.wait()
+            reset_segment, self.segment_reset = self.segment_reset, False
+            return reset_segment
+
+    def _run(self):
+        try:
+            while True:
+                with self.condition:
+                    while not self.queue and not self.closed:
+                        self.condition.wait()
+                    if self.closed:
+                        return
+                    serial, capture, kind, frame = self.queue.popleft()
+                    self.busy = True
+                    self.operation = kind
+                reset_segment = False
+                try:
+                    if kind == "reset":
+                        self.decoder.reset()
+                        continue
+                    if kind == "feed" and not self.fresh(frame):
+                        raise RecognitionError("capture-recognition-stale")
+                    began = time.perf_counter()
+                    if kind == "feed":
+                        final, text = self.decoder.feed(frame.pcm)
+                    else:
+                        final, text = True, self.decoder.flush()
+                    elapsed = (time.perf_counter() - began) * 1000
+                    with self.condition:
+                        self.times["last_decode_ms"] = elapsed
+                        self.times["max_decode_ms"] = max(self.times["max_decode_ms"] or 0.0, elapsed)
+                        self.counts["decoded"] += kind == "feed"
+                        self.last_decode_serial = serial
+                    if type(text) is not str or len(text) > 2000 or "\x00" in text:
+                        raise RecognitionError("capture-transcript-bounds")
+                    result = RecognitionResult(
+                        serial, capture, kind, frame, bool(final), text, self._timing()
+                    )
+                    reset_segment = self._publish(result)
+                    if reset_segment:
+                        self.decoder.reset()
+                except Exception as error:
+                    code = (
+                        str(error)
+                        if isinstance(error, RecognitionError)
+                        and str(error) in {"capture-recognition-stale", "capture-transcript-bounds"}
+                        else "capture-recognition-failed"
+                    )
+                    with self.condition:
+                        if serial != self.serial or self.closed:
+                            continue
+                        self.counts["failures"] += 1
+                        self.last_error = code
+                        self.failed = True
+                        self.queue.clear()
+                    self._publish(RecognitionResult(serial, capture, kind, error=code, timing=self._timing()))
+                finally:
+                    with self.condition:
+                        self.busy = False
+                        self.operation = None
+        finally:
+            try:
+                self.decoder.reset()
+            except Exception:
+                pass
+            self.decoder = None
+            with self.condition:
+                self._clear()
+                self.closed = True
+                self.capture = self.binding = None
+            self.done.set()
+            self.on_closed()
+
+    def close(self, timeout=0.1):
+        with self.condition:
+            self.closed = True
+            self.serial += 1
+            self._clear()
+            self.capture = self.binding = None
+            self.condition.notify_all()
+        return self.done.wait(timeout)
+
+    def snapshot(self):
+        with self.condition:
+            return {
+                **self.counts,
+                **self.times,
+                "queued": len(self.queue),
+                "waiting_for_host": self.waiting is not None,
+                "busy": self.busy,
+                "operation": self.operation,
+                "serial": self.serial,
+                "last_decode_serial": self.last_decode_serial,
+                "closed": self.closed,
+                "done": self.done.is_set(),
+                "failure": self.last_error,
+            }

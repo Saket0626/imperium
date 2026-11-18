@@ -1,5 +1,8 @@
 # Speech stage accounting — partial Batch B evidence
 
+Subsequent recognition/control work and its incomplete phone/noise pipeline
+results are recorded in [recognition worker](recognition-worker.md).
+
 Reference `5d3b0b9`. The full VANCE goal and Batches A/B/C remain open. This increment
 measures software stages without treating callbacks, generated files or simulated
 acknowledgments as sound heard. Owner runtime remains disabled; $0, SMS0, empty

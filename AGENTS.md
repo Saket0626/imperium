@@ -1,5 +1,26 @@
 # VANCE working agreement
 
+- Latest increment: docs/recognition-worker.md/newest PROJECT_STATE. Local ASR now
+  runs on one bounded worker, leaving Stop/settings/text responsive. Host ACK orders
+  watch resets; capture/serial/context/expiry and ownership fences discard obsolete
+  results. Cancellation does not kill native calls or cancel external work. Keep
+  eight-operation limit and one-second ingress/feed-start freshness; Finish is not
+  new media. Trusted Finish intake anchors relative dates before delayed flush.
+  Archived inline source reproduces blocked Stop and midnight wrong-day proposal.
+  First715 run fails flush-age case; original/direct negative retained, fixed final
+ 716:714pass/two skips282.281s. New17+that case3runs54/54,11.892s, HTTP/native0.
+  Actual Vosk Stop overlaps active decoder3/3,2.726/p9510.272ms,n3; not acoustic.
+  Final isolated wheel37/37,3.843s,44 byte matches;99 frozen/54 native source hashes
+  match, same57 old typing diagnostics. Real synthetic pipeline7/8 completed,6/8
+  exact: first greeting backlog after1,106.918ms decode; next clock extra 'look',
+  cause unproved. Failures preserved; no voice acceptance. Two Qwen calls complete,
+  wrapper0/portclosed,0tasks/unplayed assistant rows/provider writes/spend. No browser
+  changes/new model or action authority/owner promotion. Full33/A/B/C open, owner
+  Disabled/SMS0/public origin empty/original SMS403 unchanged. Next isolate startup
+  versus steady-state decoder work on same inputs, then test any preparation fix
+  without weakening media fences. Model latency/native/heard/carrier/iPhone/Hume/
+  human/offline/scale and older watch/stale-media gates remain open.
+
 - Latest increment: docs/speech-pipeline-timing.md/newest PROJECT_STATE. Per-capture
   decoder feed/flush/counts and pinned per-turn browser stages; export v2 numeric
   only, no work receipts/raw model data. First Stop/terminal callback retained:
