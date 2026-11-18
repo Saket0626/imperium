@@ -2,8 +2,8 @@
 
 ## Active increment — stable catalog and compact proposal constraints
 
-Component implementation on confirmed main; pushed commit is recorded after
-verification. Full updated goal remains active/all A/B/C open. Owner Disabled,
+Implementation `152be44c786795f1f179c630a290198bfce55a2f` pushed/remotely verified on confirmed main.
+Three Vault continuity notes saved/read back with prior content preserved. Full updated goal remains active/all A/B/C open. Owner Disabled,
 SMS0/origin empty/$0/d36b563/original uncertain SMS/provider403 remain unchanged.
 
 - SYSTEM v17 separates optional public catalog from scoped capabilities. Only
