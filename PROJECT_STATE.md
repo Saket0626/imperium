@@ -2,7 +2,9 @@
 
 ## Active increment — speech stages and actual synthetic software pipeline
 
-Implementation pending checkpoint commit. Reference `5d3b0b9` preserved.
+Implementation `cc3807ab87519f4b569a81710a31831e1d688929` pushed/remotely verified on main.
+Three Vault notes saved/read back with prior bodies preserved.
+Reference `5d3b0b9` preserved.
 Full33-requirement goal active/all A/B/C open. $0/owner Disabled/SMS0/public origin
 empty/d36b563/original uncertain SMS/provider403 unchanged; no owner promotion.
 
