@@ -1,0 +1,60 @@
+/* Browser event timing contracts; synthetic clocks, no microphone or hearing. */
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {harness} from './test_voice_capture.mjs';
+
+const make=()=>harness();
+function text(h,generation=1,body='A short answer.',timing={}){
+  h.element('text').value='A synthetic question';h.element('form').onsubmit({preventDefault(){}});
+  const request=h.events.findLast(e=>e.type==='text').request;
+  h.advance(20);h.receive({type:'turn',request,generation,text:'A synthetic question'});
+  h.advance(80);h.receive({type:'reply',request,generation,text:body,voice:{speed:1},timing});
+}
+const samples=h=>JSON.parse(vm.runInContext('JSON.stringify(samples)',h.ctx));
+
+// First Stop and first terminal callback stay fixed across duplicate callbacks.
+const cancelled=make();text(cancelled);const old=cancelled.utterances[0];old.onstart();
+cancelled.advance(100);cancelled.element('stop').onclick();cancelled.advance(20);old.onerror();
+assert.equal(samples(cancelled)[0].stop_to_synthesis_event_ms,20);
+cancelled.advance(100);old.onend();
+assert.equal(samples(cancelled)[0].stop_to_synthesis_event_ms,20);
+cancelled.element('stop').onclick();cancelled.advance(100);old.onend();
+assert.equal(samples(cancelled)[0].cancel_requested_at,200);
+assert.equal(samples(cancelled)[0].stop_to_synthesis_event_ms,20);
+
+const typed=make();text(typed,1,'First sentence. Second sentence.',{model_ms:50,proposal_ms:2,tool_ms:null,work_status:{private:'never-export'},received_reply_ms:99999});
+assert.equal(samples(typed)[0].received_reply_ms,100);
+assert.equal(samples(typed)[0].submit_to_turn_ms,20);
+assert.equal(samples(typed)[0].turn_to_reply_ms,80);
+assert.equal(samples(typed)[0].reply_to_synthesis_request_ms,0);
+vm.runInContext('endSpeech=999999',typed.ctx); // Legacy mutable clock cannot rebase this turn.
+typed.advance(30);typed.utterances[0].onstart();typed.advance(10);typed.utterances[0].onboundary({name:'word',charIndex:2});
+typed.advance(50);typed.utterances[0].onboundary({name:'word',charIndex:5});
+assert.equal(samples(typed)[0].synthesis_start_ms,130);
+assert.equal(samples(typed)[0].synthesis_request_to_start_event_ms,30);
+assert.equal(samples(typed)[0].synthesis_start_to_first_word_event_ms,10);
+typed.utterances[0].onend();assert.equal(samples(typed)[0].synthesis_request_to_end_event_ms,null);
+typed.advance(100);typed.utterances[1].onstart();typed.utterances[1].onend();
+assert.equal(samples(typed)[0].synthesis_request_to_end_event_ms,190);
+assert.equal(samples(typed)[0].model_ms,50);
+assert.equal(samples(typed)[0].first_intelligible_audio_ms,null);
+assert.equal(samples(typed)[0].acoustic_stop_ms,null);
+assert.ok(!JSON.stringify(samples(typed)).includes('never-export'));
+
+const captured=make();captured.element('auto').checked=true;await captured.element('mic').onclick();
+captured.feed(Float32Array.from({length:3200},(_,i)=>.2*Math.sin(2*Math.PI*320*i/16000)));
+captured.element('finish').onclick();const capture=captured.events.find(e=>e.type==='mic-finish').capture;
+captured.advance(30);captured.receive({type:'transcript',capture:'f'.repeat(24),final:true,text:'stale',timing:{asr_feed_ms:999}});
+captured.receive({type:'transcript',capture,final:true,text:'hello',timing:{asr_feed_ms:5.5,asr_feed_calls:2,asr_flush_ms:1,private_text:'never-export'}});
+captured.receive({type:'turn',request:capture,generation:1,text:'hello'});
+captured.advance(40);captured.receive({type:'reply',request:capture,generation:1,text:'A reply.',voice:{speed:1},timing:{model_ms:-1,proposal_ms:'2',tool_ms:Infinity}});
+const audio=samples(captured)[0];assert.equal(audio.input_kind,'audio');assert.equal(audio.finish_send_to_transcript_ms,30);
+assert.equal(audio.asr_feed_ms,5.5);assert.equal(audio.asr_feed_calls,2);assert.equal(audio.asr_flush_ms,1);
+assert.equal(audio.model_ms,undefined);assert.ok(!JSON.stringify(audio).includes('never-export'));
+assert.ok(audio.activity_to_finish_request_ms>=0);
+
+const silent=make();silent.element('speak').checked=false;text(silent);
+assert.equal(silent.utterances.length,0);assert.equal(samples(silent)[0].synthesis_start_ms,null);
+assert.equal(samples(silent)[0].reply_to_synthesis_request_ms,null);
+assert.equal(samples(silent)[0].first_intelligible_audio_ms,null);
+console.log(JSON.stringify({passed:true,checks:['first-cancel-event','pinned-turn-stages','capture-correlated-decoder','text-only-no-audio-claim']}));

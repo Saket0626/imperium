@@ -1,5 +1,26 @@
 # VANCE working agreement
 
+- Latest increment: docs/speech-pipeline-timing.md/newest PROJECT_STATE. Per-capture
+  decoder feed/flush/counts and pinned per-turn browser stages; export v2 numeric
+  only, no work receipts/raw model data. First Stop/terminal callback retained:
+  archived source20→120ms on duplicate; current20 stable (VM, not acoustic). Null
+  first-intelligible/acoustic-stop remain. Ordinary conversation generated; no
+  action/parser/permission changes. Final699:697pass/two skips339.554s;66 browser
+  groups, four new groups3fresh kernels12 observations; two decoder tests3runs6/6
+  with HTTP/native forbidden0. Actual ZIP22/22,3.895s,43 byte matches; lint/format/
+  local_voice typing/compile/pip pass; same57 whole mypy. Renderer JSON target
+  guard and actual mono16k waveform independently verified; no playback.
+  First native0-model timeout/cleanup error retained; diagnostic greeting passes,
+  next capture fails then ignored-error timeout; root causes unproved. Corrected
+  persistent-state/trace/one-connection probe8/8 exact transcripts,4 actual Qwen
+  POSTs,0tasks/unplayed assistant rows/provider writes. Warm greeting Finish→reply
+ 7.344/p958.291s,n3; clock67.323/74.224ms,n4. First inference51.234s; WAV completion
+  is not heard audio.50 native source hashes match; both wrappers0/portsclosed.
+  Goal/all A/B/C open/$0/Disabled/SMS0/originempty/original SMS403 intact. Next trace
+  per-frame decoder/capture/control failures, then phone-quality/noise/pause replay;
+  no freshness relaxation or model promotion. Native/heard/carrier/Hume/human/
+  offline/scale and old watch/stale-media gates remain open.
+
 - Latest increment: docs/model35-4b-comparison.md/newest PROJECT_STATE. Pinned free
   Qwen3.5-4B same selected suite11/12, first cold60s deadline fails; slot observed
   processing→idle before next POST. All four exact mail draft/corrections pass,

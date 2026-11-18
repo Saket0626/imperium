@@ -396,21 +396,32 @@ class OfflineRecognizer:
         from vosk import KaldiRecognizer
 
         self.decoder = KaldiRecognizer(model, 16000)
+        self._timing = {"asr_feed_ms": 0.0, "asr_feed_calls": 0, "asr_flush_ms": 0.0}
 
     def feed(self, pcm):
         if type(pcm) is not bytes or not 2 <= len(pcm) <= 6400 or len(pcm) % 2:
             raise ValueError("local-voice-pcm-frame")
+        began = time.perf_counter()
         final = self.decoder.AcceptWaveform(pcm)
         value = json.loads(self.decoder.Result() if final else self.decoder.PartialResult())
+        self._timing["asr_feed_ms"] += (time.perf_counter() - began) * 1000
+        self._timing["asr_feed_calls"] += 1
         return bool(final), value.get("text" if final else "partial", "")
 
     def flush(self):
+        began = time.perf_counter()
         value = json.loads(self.decoder.FinalResult()).get("text", "")
         self.decoder.Reset()
+        self._timing["asr_flush_ms"] += (time.perf_counter() - began) * 1000
         return value
+
+    def timing(self):
+        """Capture-local decoder work, without audio, text or an acoustic claim."""
+        return dict(self._timing)
 
     def reset(self):
         self.decoder.Reset()
+        self._timing = {"asr_feed_ms": 0.0, "asr_feed_calls": 0, "asr_flush_ms": 0.0}
 
 
 class BrowserVoiceLab:
@@ -1087,7 +1098,15 @@ class BrowserVoiceLab:
                             audio_error(CaptureError("capture-transcript-bounds"))
                             continue
                         reviewed_capture = (text, analysis.binding) if text else None
-                        send({"type": "transcript", "capture": media.capture, "text": text, "final": True})
+                        send(
+                            {
+                                "type": "transcript",
+                                "capture": media.capture,
+                                "text": text,
+                                "final": True,
+                                "timing": getattr(recognizer, "timing", lambda: {})(),
+                            }
+                        )
                         if text and auto:
                             send({"type": "mic-stop"})
                             turn(text, analysis.binding, media.capture)

@@ -1,5 +1,9 @@
 # Local browser voice lab — partial Batch B evidence
 
+The [speech stage accounting record](speech-pipeline-timing.md) separates decoder,
+transport, reasoning and synthesis events. Engine callbacks and generated WAVs
+remain distinct from sound heard.
+
 The [whole-turn timing record](voice-turn-timing.md) adds bounded ASR end checks,
 quiet-speech handling and truthful local-reply progress. Automatic modes remain
 experimental/off; manual Finish/Stop and existing action permissions still apply.
@@ -81,8 +85,8 @@ enable the regular Scheduled Task or change Google/Bandwidth settings.
 `voice_conversation.py` is shared with the existing authenticated Twilio voice
 runtime. It uses the current instruction version, account timezone, relevant
 Store memory/history, wording profile, capability schemas and usage limits.
-Genuinely simple greetings and presentation commands have deterministic fast
-paths in the lab. Other requests use the configured Qwen. The SSE transport is
+Exact arithmetic, clock queries and presentation controls have deterministic fast
+paths. Ordinary greetings and conversation use the configured Qwen. The SSE transport is
 loopback-only, bounded, cancellable by shutting down its owned socket, and still
 validates the **complete** structured plan before any reply enters synthesis.
 Unvalidated tokens are never spoken as action results.

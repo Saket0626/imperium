@@ -27,7 +27,7 @@ export function harness(hooks={}){
   const receive=v=>socket.onmessage({data:JSON.stringify(v)});
   receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',expires_in:60});
   function feed(pcm){for(let i=0;i<pcm.length;i+=128){const block=pcm.subarray(i,i+128);now+=block.length/16;nodes.at(-1).processor.process([[block]]);}}
-  return {ctx,events,nodes,tracks,contexts,timers,utterances,element,receive,feed,setRequest(fn){request=fn;},setModule(fn){moduleReady=fn;},disconnect(){socket.onclose();},pagehide(){pageEvents.pagehide();},now:()=>now};
+  return {ctx,events,nodes,tracks,contexts,timers,utterances,element,receive,feed,advance(ms){now+=ms;},setRequest(fn){request=fn;},setModule(fn){moduleReady=fn;},disconnect(){socket.onclose();},pagehide(){pageEvents.pagehide();},now:()=>now};
 }
 function header(event){const v=new DataView(event.buffer);return {magic:String.fromCharCode(...new Uint8Array(event.buffer,0,4)),id:Buffer.from(event.buffer,4,12).toString('hex'),seq:v.getUint32(16),start:v.getUint32(20),final:v.getUint8(24),samples:(event.buffer.byteLength-25)/2};}
 const sine=n=>Float32Array.from({length:n},(_,i)=>.2*Math.sin(2*Math.PI*320*i/16000));

@@ -1,5 +1,8 @@
 # Whole-turn timing and patience — partial Batch B evidence
 
+Follow-up: [speech stage accounting](speech-pipeline-timing.md) adds capture-local
+decoder diagnostics and separate browser synthesis-event intervals.
+
 This extends the [local timing](local-speech-activity.md) and
 [recognition/capture](recognition-interruption.md) work. It does not accept voice,
 an actual call, human comfort or a live tool workflow. All A/B/C remain open.

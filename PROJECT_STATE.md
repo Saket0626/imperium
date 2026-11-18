@@ -1,5 +1,77 @@
 # VANCE project state
 
+## Active increment — speech stages and actual synthetic software pipeline
+
+Implementation pending checkpoint commit. Reference `5d3b0b9` preserved.
+Full33-requirement goal active/all A/B/C open. $0/owner Disabled/SMS0/public origin
+empty/d36b563/original uncertain SMS/provider403 unchanged; no owner promotion.
+
+- Decoder feed/flush/counts are capture-local, copied before final export/reset,
+  without audio/text. Browser sample origins pinned per turn, capture/transcript/
+  submission/turn/reply/synthesis-event stages separated. Export v2 copies bounded
+  numeric host fields, not raw work receipts/model text. Manual reviewed input
+  remains a typed submission. First-intelligible/acoustic-stop stay null; callbacks
+  and WAV files cannot prove hearing. No new inference/action authority or parser/
+  approval/dispatch changes. Ordinary conversation remains model-generated.
+- Archived prior source reproduces first cancellation callback20ms overwritten
+  as120ms by duplicate callback. Current first Stop/callback remain stable20ms in
+  synthetic VM tests, not acoustic latency. Repeated Stop, chunk completion,
+  stale-capture metadata and text-only no-playback behavior covered.
+- Final idle699:697pass/two existing scheduler skips,339.554s. Focused decoder/
+  capture22/22,4.248s; two decoder methods3runs6/6 with real HTTP/native forbidden0.
+  Seven browser suites66 groups; four new groups repeat3fresh kernels12 observations.
+  Early unavailable-node/unsupported-process/query-cache harness attempts retained;
+  explicit archived-source injection proves the real baseline defect separately.
+- Ruff/format/changed runtime typing/compile/dependency checks pass; same57 whole
+  mypy diagnostics.43 packaged file byte matches; actual isolated ZIP22/22 pass
+ 3.895s without HTTP/native calls. Wheel SHA
+  e0265c0cb5ccfb2ac8b8e2cc44ab9f5b7e6d0b486a77ec87b211d4e721c13c5d.
+  Final source snapshot47; runtime/browser/test stayed frozen. Renderer guard added while
+  Python regression ran and independently exercised before native run. Invalid
+  WAV target and existing metrics rejected; local nonzero mono16k WAV verified.
+- First owned native experiment stalls pre-model, then temp DB cleanup fails.
+  Original log/source/state retained; read-only failed state copy has no turns/
+  messages/tasks. Wrapper0/portclosed, model POSTs0. Separate real-ASR/injected-
+  reply diagnostic completes greeting but next capture fails after4 accepted
+  frames; probe ignores capture-error and waits. Exact causes remain unproved.
+  Neither is attributed to older watch/stale-media failures or permission gates.
+- Corrected private probe keeps durable fixture DB/metadata trace, handles capture
+  failure immediately and uses one authenticated conversation connection. Distinct
+  native run8/8 completed/exact transcripts: four greetings/four clock questions.
+  Four actual Qwen3-4B POSTs all parsed; first inference51.234s, first Finish→reply
+ 51.348s. Warm greeting Finish→reply7.344/p958.291s,n3; clock67.323/74.224ms,n4 and
+  no model call. Actual decoder feed109.887/641.685ms and flush12.465/18.595ms,n8.
+- Monotonic shared-process loopback Finish→server4.109/12.274ms, server→final send
+ 13.796/20.705ms, final send→client0.636/0.706ms, reply send→client0.915/1.431ms,n8.
+  Warm greeting synthesis-to-WAV13.999/15.242ms,n3; subprocess631.505/652.629ms,n3.
+  Annotated signal-end→WAV8.681/9.648s,n3; clock1.183/1.235s,n4. About703ms input
+  tail precedes explicit Finish; not endpoint-policy/bare synthesis/audio timing.
+  Vosk model load451.787ms/setup183.636ms before samples; no clean under1s audio
+  acceptance. Small nearest-rank p95s, not population/scale results. Different
+  lifecycle and uncontrolled host/cache prevent causal attribution of recovery.
+- Native source50 hashes match, wrapper0/portclosed,0tasks/provider writes/unplayed
+  assistant history. WAV files rendered, never played/acknowledged. Only reasoning
+  usage4+4token rows. Same configured model, three fixture connector contracts,
+  no owner account/secrets, full-catalog/tool-assisted/phone/native/heard/Hume claim.
+
+Record: docs/speech-pipeline-timing.md; private speech-path-* initial/final source,
+negative/JS/focused/full/repeated/type/package evidence, source50 native archives,
+all failed native/diagnostic attempts, successful v2 input/output WAVs, actual
+transport traces and SQL state. Original uncertain SMS journal unchanged.
+Commands: unittest decoder/capture and full test_pilot*.py; seven actual-source
+browser VM suites/fresh-kernel repeats; Ruff/format/mypy/compile/pip/wheel/-I ZIP;
+actual PowerShell renderer guard; owned profile-speech-path.py, diagnostic and
+profile-speech-path-v2.py. No private audio/tokens/DB/config committed.
+
+Next reproduce capture failures with per-frame decoder/capture/control diagnostics,
+then extend retained-session tests to phone-quality/noisy/paused inputs. Keep all
+media freshness fences; do not infer a general fix from8 successful samples. Model
+inference remains the main observed ordinary-turn delay; alternatives need quality
+and latency evidence before routing changes. First-audio/acoustic interruption,
+actual native/microphone/owner handset/iPhone/carrier/Hume/human/offline crew/scale
+and older watch/stale-media gates remain open. No new consent/ingress/spend/owner
+runtime promotion; full goal remains active.
+
 ## Active increment — Qwen3.5-4B comparison and benchmark contract
 
 Implementation `0e6f95e8acb529f544d7d7907e952c83e59a6080` pushed/remotely verified on main.
