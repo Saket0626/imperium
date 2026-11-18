@@ -2,7 +2,9 @@
 
 ## Active increment — 2B candidate and explicit owner draft review
 
-Implementation pending checkpoint commit. Reference `e2f83d3` preserved.
+Implementation `cd3d97f43766d80225a5e781c91ad3ebd7248625` pushed/remotely verified on main.
+Three Vault notes saved/read back with prior bodies preserved.
+Reference `e2f83d3` preserved.
 Full updated goal active/all33 requirements and A/B/C remain open. $0/owner task
 Disabled/SMS0/public origin empty/d36b563/original uncertain SMS/provider403 intact.
 
