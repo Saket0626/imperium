@@ -1,5 +1,43 @@
 # VANCE project state
 
+## Active increment — Calendar paraphrases and startup timing
+
+Fixture and evidence commit `f827e1ffaa68e01f59a16cb1b9d05e02b8e4586e` pushed and
+verified on main. Full 33-requirement goal active. All batches remain open. $0,
+no provider writes, owner task disabled and original uncertain SMS preserved.
+
+- Three unseen Calendar phrasings passed all six actual local Qwen checks with
+  the default runtime. SMS and voice text input both followed the same task
+  through verified, uncertain and restored receipt states with zero dispatch
+  attempts. A checked-in regression repeats this with injected decisions.
+- Ten prompt-processing threads, with six generation threads in both arms,
+  passed 5/6 Calendar checks. Both cold greetings timed out at 60 s. First
+  observed idle slot after the greeting deadline was 36.111 s and 1.985 s,
+  respectively. The ten-thread run also timed out on its first Calendar turn.
+  The audit verifies five identical request bodies and 71 source hashes per
+  arm. Both owned wrappers exited zero and released their port. The application
+  uses its existing thread settings.
+- Managed candidates tried authenticated idle-slot gating, then an initial
+  smaller prompt before the full readiness probe. Two unprimed runs reached the
+  end of their retry wait with one attempt. The diagnostic run showed the native
+  slot still busy 124.172 s after launch. The primed run observed idle before
+  the second attempt, but the full probe then timed out. All three managed
+  candidates shut down cleanly and remain in the private archives. Existing
+  managed behavior remains in use.
+- Final 28 tests passed in 25.962 s on the published fixture and runtime. An
+  earlier 93-case result is scoped to the experimental slot guard. Three Vault
+  continuity notes saved and read back.
+
+Commands and results are in [model slot recovery](docs/model-slot-recovery.md).
+Private `cold-catalog-batch-v2-*` and `readiness-slot-*` files preserve all native
+requests, sampled slot state, stage transitions, test logs and source snapshots.
+
+Next measure one full no-action startup probe with a distinct bounded lab budget
+and the unchanged 60-second user-turn deadline. Keep warm startup and user
+response latency separate. Repeat prepared audio after passing readiness.
+Bandwidth outbound 403, native handset/phone, live Hume and human comfort,
+offline crew and scale gates remain open.
+
 ## Active increment — current work status across SMS and voice
 
 Implementation `ff4567aa6dcb426f27cb19c4119a342c35c70584` pushed and verified on
