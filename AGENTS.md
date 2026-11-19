@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
+  The shared compiler grounds supported single-turn Calendar corrections
+  before exact review and asks for unclear dates or clock windows.
+  The raw model proposal stays separate. Version 3 proof binds the
+  repaired payload and version 2 proof retains its prior semantics.
+  The signed fixture passed review, revised approval, Calendar verification
+  and matching text delivery. Full pilot 792 passed with two skips, and
+  all 171 wheel checks passed. Owner disabled, $0. Physical call and
+  handset delivery remain open.
+
 - Latest increment in docs/current-work-status.md and PROJECT_STATE.
   Browser status offers carry no cached wording. A one-use playback
   request refreshes the selected task and rechecks the session/context.

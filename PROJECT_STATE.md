@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Active increment — correct the date within one Calendar request
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider writes and original uncertain SMS preserved.
+
+- The shared Calendar compiler uses the final explicit date and clock
+  window in a clear single-turn correction before exact review. A partial
+  time change gets a focused clarification. The raw model proposal and
+  the reviewed payload have separate records.
+- The signed call fixture now offers Thursday at 2:00 PM despite a
+  Wednesday model proposal. A subsequent Friday correction retires the
+  old approval. A new signed approval leads to one verified fixture
+  Calendar effect and a matching fixture text with delivery evidence.
+- Two regressions reproduce on `1ea72d0`. New version 3 proof validates
+  the corrected window at dispatch. Existing version 2 proof retains
+  the previously reviewed payload.
+- Full pilot 792 passed with two scheduler skips. All 171 wheel checks
+  passed, including six extra repeats of the signed call and text scenario.
+
+See [single-turn correction evidence](docs/signed-call-correction.md#correction-within-one-finalized-turn).
+Next test held-out local recognition and model interpretation against the
+same reviewed timestamps. The physical call still needs a compatible
+voice-capable number, authorized HTTPS voice ingress and observation on
+the approved handset. Bandwidth outbound 403, trusted Mac and RCS remain open.
+
 ## Active increment — refresh saved status at local playback
 
 Full goal active and all batches open. Owner service disabled, $0, zero

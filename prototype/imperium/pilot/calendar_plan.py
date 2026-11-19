@@ -7,15 +7,61 @@ import json
 import math
 import re
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .contracts import ProviderError
 
 
-VERSION = 2
+VERSION = 3
 NAME = "calendar.plan"
 OPERATIONS = {"calendar.availability", "calendar.list", "calendar.create", "calendar.update"}
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+MONTHS = (
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+)
+_WEEKDAYS = "|".join(WEEKDAYS)
+_MONTHS = "|".join(MONTHS)
+_DAY_MENTION = re.compile(
+    rf"\b(?:{_WEEKDAYS}|today|tomorrow|yesterday|\d{{4}}-\d{{2}}-\d{{2}}|"
+    rf"(?:{_MONTHS})\s+\d|\d{{1,2}}/\d{{1,2}})\b"
+)
+_REPAIR = re.compile(r"\b(?:actually|make that|correction)\b[\s,:—–-]*", re.IGNORECASE)
+_DATE_REPAIR = re.compile(
+    rf"(?:(?P<label>{_WEEKDAYS}),?\s+)?"
+    rf"(?:(?P<iso>\d{{4}}-\d{{2}}-\d{{2}})|"
+    rf"(?P<month>{_MONTHS})\s+(?P<day>\d{{1,2}})(?:st|nd|rd|th)?,?\s+(?P<year>\d{{4}}))\b"
+)
+_DAY_REPAIR = re.compile(rf"(?:(this|next)\s+)?({_WEEKDAYS})(?:\s+(this|next)\s+week)?\b")
+_HOURS = {
+    word: hour
+    for hour, word in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)
+}
+_CLOCK = re.compile(
+    r"(?<![\w:+-])(?:"
+    rf"(?:(\d{{1,2}})(?::([0-5]\d))?|({'|'.join(_HOURS)})(?:\s+(fifteen|thirty|forty[- ]five))?)"
+    r"\s*([ap])\.?\s*m\b\.?|([01]\d|2[0-3]):([0-5]\d)\b)"
+)
+_CLOCK_CUE = re.compile(
+    r"\b(?:at|from|between|until|after|before|morning|afternoon|evening|noon|midnight|later|earlier|hours?|minutes?)\b"
+    rf"|\b(?:\d{{1,2}}|{'|'.join(_HOURS)})\s+(?:to|through|and|instead)\b|\d:\d"
+)
+_EXPLICIT_ZONE = re.compile(r"(?<![\w/])(?:[A-Za-z][A-Za-z_]+(?:/[\w+-]+)+|UTC)(?![\w/])")
+_ZONE_CUE = re.compile(
+    r"\b(?:(?:[ECMP][DS]T|GMT|BST|CET|IST|JST|AEST)|(?:eastern|central|mountain|pacific)\s+time|time\s*zone)\b",
+    re.IGNORECASE,
+)
+_OFFSET = re.compile(r"(?<!\d)[+-]\d{2}:[0-5]\d\b")
 
 
 def clarification(error):
@@ -23,6 +69,12 @@ def clarification(error):
         return "Your default timezone changed while that request was waiting. Which timezone should I use? No new calendar action was queued."
     if error.code == "calendar-wall-time-needs-clarification":
         return "That local time is repeated or unavailable because of a clock change. Please specify another time or the UTC offset. No new calendar action was queued."
+    if error.code == "calendar-inline-repair-date":
+        return "Which exact date should I use for the correction? No new calendar action was queued."
+    if error.code == "calendar-inline-repair-time":
+        return "What are the final start and end times, including AM or PM or 24-hour time? No new calendar action was queued."
+    if error.code == "calendar-inline-repair-zone":
+        return "Which time zone should I use for the corrected window? No new calendar action was queued."
     if error.code in {"calendar-plan-source-unavailable", "calendar-plan-needs-fresh-review"}:
         return "That calendar request is no longer current. Please make a fresh request. No new calendar action was queued."
     return "I couldn't resolve an exact calendar window. Please specify the date, start/end times and timezone. No new calendar action was queued."
@@ -282,12 +334,144 @@ def _source_reference(text, plan):
     return next(iter(unique.values())) if len(unique) == 1 else None
 
 
-def _effective_action(action, source_text, anchor, owner_timezone):
+def _repair_clocks(text):
+    matches = list(_CLOCK.finditer(text))
+    if len(matches) != 2:
+        raise ProviderError("calendar-inline-repair-time")
+    separator = text[matches[0].end() : matches[1].start()].strip()
+    if separator not in {"to", "until", "through", "-", "–", "—"} and not (
+        separator == "and" and re.search(r"\bbetween\s*$", text[: matches[0].start()])
+    ):
+        raise ProviderError("calendar-inline-repair-time")
+    clocks = []
+    for match in matches:
+        clock, minutes, spoken_hour, spoken_minute, period, hour_24, minutes_24 = match.groups()
+        if period is not None:
+            hour = _HOURS[spoken_hour] if spoken_hour else int(clock)
+            if not 1 <= hour <= 12:
+                raise ProviderError("calendar-inline-repair-time")
+            if spoken_minute:
+                minutes = {"fifteen": "15", "thirty": "30"}.get(spoken_minute, "45")
+            clocks.append(f"{hour % 12 + (12 if period == 'p' else 0):02d}:{minutes or '00'}")
+        else:
+            clocks.append(f"{int(hour_24):02d}:{minutes_24}")
+    if all(m[5] is None for m in matches) and not (
+        any(clock[:2] == "00" or clock[:2] >= "13" for clock in clocks) or re.search(r"\b24[- ]hour\b", text)
+    ):
+        raise ProviderError("calendar-inline-repair-time")
+    if clocks[0] >= clocks[1] or re.search(r"\b(?:or|not|maybe|around|about|later|earlier)\b", text):
+        raise ProviderError("calendar-inline-repair-time")
+    return clocks
+
+
+def _inline_day_repair(text):
+    """Accept a clear day self-correction in the owner's calendar request."""
+    masked = re.sub(r'"(?:[^"\\]|\\.)*"|“[^”]*”|‘[^’]*’', " ", text)
+    masked = re.sub(r"[\w.+%-]+@[\w.-]+\.[a-z]{2,}", " ", masked)
+    masked = re.sub(
+        r"\b(?:(?:summary|description|title)\s*(?:exactly|is\b|:)|titled|named|called)\s+[^.!?;\n]*",
+        " ",
+        masked,
+        flags=re.IGNORECASE,
+    )
+    # Use case-insensitive extraction without changing the spelling of IANA zones.
+    markers = list(_REPAIR.finditer(masked))
+    if not markers:
+        return None
+    before, after = masked[: markers[0].start()], masked[markers[0].end() :].lstrip()
+    after = re.sub(r"^(?:on|for)\s+", "", after, flags=re.IGNORECASE)
+    if not _DAY_MENTION.search(before.lower()):
+        return None
+
+    explicit = _DATE_REPAIR.match(after.lower())
+    relative = re.match(r"\b(today|tomorrow|yesterday)\b", after.lower())
+    weekday = _DAY_REPAIR.match(after.lower())
+    chosen = explicit or relative or weekday
+    if chosen is None:
+        if _DAY_MENTION.match(re.sub(r"^not\s+", "", after.lower())):
+            raise ProviderError("calendar-inline-repair-date")
+        return None
+    tail = after[chosen.end() :]
+    if (
+        len(markers) != 1
+        or _DAY_MENTION.search(tail.lower())
+        or re.match(r"\s+(?:this|next)\s+week\b", tail.lower())
+    ):
+        raise ProviderError("calendar-inline-repair-date")
+    if explicit:
+        try:
+            corrected = (
+                date.fromisoformat(explicit["iso"])
+                if explicit["iso"]
+                else date(int(explicit["year"]), MONTHS.index(explicit["month"]) + 1, int(explicit["day"]))
+            )
+        except ValueError:
+            raise ProviderError("calendar-inline-repair-date") from None
+        if explicit["label"] and WEEKDAYS[corrected.weekday()] != explicit["label"]:
+            raise ProviderError("calendar-inline-repair-date")
+        reference = {"kind": "date", "value": corrected.isoformat()}
+    elif relative:
+        reference = {"kind": relative[1]}
+    else:
+        assert weekday is not None
+        first_week, day, last_week = weekday.groups()
+        if first_week and last_week and first_week != last_week:
+            raise ProviderError("calendar-inline-repair-date")
+        prior = _source_reference(before, {}) or {}
+        # "Next Friday" can mean either week. "Friday next week" is explicit.
+        week = last_week or first_week or prior.get("week")
+        if first_week == "next" and last_week is None:
+            raise ProviderError("calendar-inline-repair-date")
+        if not week:
+            raise ProviderError("calendar-inline-repair-date")
+        reference = {"kind": "weekday", "weekday": day, "week": week}
+
+    if _CLOCK_CUE.search(tail.lower()) or _CLOCK.search(tail.lower()):
+        clocks = _repair_clocks(tail.lower())
+    else:
+        clocks = _repair_clocks(before.lower())
+    if _OFFSET.search(masked):
+        # Offset-specific or overnight corrections need a separately specified
+        # window. An offset selected by the model cannot resolve a DST fold.
+        raise ProviderError("calendar-inline-repair-time")
+    zone_source = tail if _EXPLICIT_ZONE.search(tail) or _ZONE_CUE.search(tail) else before
+    zones = set(_EXPLICIT_ZONE.findall(zone_source))
+    if (
+        len(zones) > 1
+        or _ZONE_CUE.search(_EXPLICIT_ZONE.sub(" ", zone_source))
+        or (zones and re.search(r"\b(?:not|or|maybe)\b", zone_source, re.IGNORECASE))
+    ):
+        raise ProviderError("calendar-inline-repair-zone")
+    return reference, clocks, next(iter(zones), None)
+
+
+def _effective_action(action, source_text, anchor, owner_timezone, *, version=VERSION):
     effective = deepcopy(action)
     plan = effective["arguments"]
-    zone = ZoneInfo(plan.get("timezone", owner_timezone))
-    local_day = datetime.fromtimestamp(anchor, zone).date()
+    repaired = _inline_day_repair(source_text) if version >= 3 else None
+    zone_name = plan.get("timezone", owner_timezone)
+    if repaired is not None:
+        reference, clocks, explicit_zone = repaired
+        if explicit_zone is None:
+            if zone_name != owner_timezone:
+                raise ProviderError("calendar-inline-repair-zone")
+            plan.pop("timezone", None)
+        else:
+            plan["timezone"] = explicit_zone
+        zone_name = explicit_zone or owner_timezone
+    try:
+        local_day = datetime.fromtimestamp(anchor, ZoneInfo(zone_name)).date()
+    except ZoneInfoNotFoundError:
+        raise ProviderError("calendar-inline-repair-zone" if repaired else "invalid-calendar-plan") from None
     _day(plan["day"], local_day)  # Reject invalid structures rather than repairing them.
+    if repaired is not None:
+        if "end_day" in plan and _day(plan["end_day"], local_day) != _day(reference, local_day):
+            raise ProviderError("calendar-inline-repair-time")
+        plan.pop("start_offset", None)
+        plan.pop("end_offset", None)
+        plan["day"] = reference
+        plan["start_time"], plan["end_time"] = clocks
+        return effective, reference
     reference = _source_reference(source_text, plan)
     if reference is not None:
         plan["day"] = reference
@@ -321,6 +505,8 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False):
             if action["name"] in {"calendar.availability", "calendar.list"}
             else ("start", "end")
         )
+        if not revision and _inline_day_repair(source[0]) is not None:
+            raise ProviderError("calendar-plan-reference-required")
         if revision or all(
             type(action["arguments"].get(k)) is str
             and len(action["arguments"][k]) >= 20
@@ -334,7 +520,11 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False):
     # A model-supplied zone alone cannot turn a changed default into owner intent.
     if type(action.get("arguments")) is not dict:
         raise ProviderError("invalid-calendar-plan")
-    explicit_zone = action["arguments"].get("timezone")
+    try:
+        effective, reference = _effective_action(action, source[0], source[1], account["timezone"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise ProviderError("invalid-calendar-plan") from None
+    explicit_zone = effective["arguments"].get("timezone")
     zone_source = re.sub(r'"(?:[^"\\]|\\.)*"', " ", source[0])
     zone_source = re.sub(
         r"\b(?:summary|description)\s+(?:exactly|is|:)\s*[^.!?;\n]*", " ", zone_source, flags=re.IGNORECASE
@@ -346,10 +536,6 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False):
         raise ProviderError(
             "calendar-plan-source-unavailable" if source[2] is None else "calendar-plan-timezone-changed"
         )
-    try:
-        effective, reference = _effective_action(action, source[0], source[1], account["timezone"])
-    except (KeyError, TypeError, ValueError, OverflowError):
-        raise ProviderError("invalid-calendar-plan") from None
     compiled, metadata = compile_plan(
         effective,
         anchor=source[1],
@@ -385,7 +571,7 @@ def validate_saved(
             raise ValueError()
         if (
             type(metadata["version"]) is not int
-            or metadata["version"] != VERSION
+            or metadata["version"] not in {2, VERSION}
             or metadata["source_event_id"] != event_id
             or metadata["anchor"] != source_created
         ):
@@ -401,7 +587,7 @@ def validate_saved(
         if metadata["source_digest"] != hashlib.sha256(source_text.encode()).hexdigest():
             raise ValueError()
         effective, reference = _effective_action(
-            metadata["proposal"], source_text, source_created, metadata["zone"]
+            metadata["proposal"], source_text, source_created, metadata["zone"], version=metadata["version"]
         )
         if metadata["anchor_reference"] != reference:
             raise ValueError()

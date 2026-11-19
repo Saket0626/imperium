@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 from datetime import datetime
+import hashlib
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -252,6 +254,109 @@ class CalendarPlanTests(unittest.TestCase):
         task = self.propose("Check primary this Friday from 9 AM to 10 AM.")
         self.assertEqual(task["args"]["arguments"]["time_min"], "2026-12-04T09:00:00-06:00")
         calendar.validate_dispatch(self.store, task)
+
+    def test_inline_repair_inherits_an_explicit_week_and_clock_window(self):
+        self.now = datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp()
+        self.model.action["arguments"]["day"] = {"kind": "date", "value": "2026-12-03"}
+        task = self.propose(
+            "Check primary this Thursday from two p m to two thirty p m, actually Friday, same time."
+        )
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2026-12-04T14:00:00-06:00")
+        self.assertEqual(task["args"]["arguments"]["time_max"], "2026-12-04T14:30:00-06:00")
+        proof = task["args"]["calendar_plan"]
+        self.assertEqual(proof["version"], 3)
+        self.assertEqual(proof["anchor_reference"], {"kind": "weekday", "weekday": "friday", "week": "this"})
+        self.assertEqual(proof["proposal"], self.model.action)
+        self.assertTrue(proof["uses_owner_timezone"])
+        self.assertEqual((task["state"], task["approved_until"]), ("proposed", None))
+        self.assertEqual(self.http.calls, [])
+        calendar.validate_dispatch(self.store, task)
+
+    def test_inline_repair_uses_the_final_explicit_day_window_and_zone(self):
+        self.model.action["arguments"].update(
+            day={"kind": "date", "value": "2026-12-03"},
+            timezone="America/Chicago",
+        )
+        task = self.propose(
+            "Check December 3, 2026 at 10 AM to 11 AM America/Chicago. "
+            "Correction, December 4, 2026 from 14:15 to 15:30 America/Los_Angeles."
+        )
+        args = task["args"]
+        self.assertEqual(args["arguments"]["time_min"], "2026-12-04T14:15:00-08:00")
+        self.assertEqual(args["arguments"]["time_max"], "2026-12-04T15:30:00-08:00")
+        self.assertEqual(args["calendar_plan"]["zone"], "America/Los_Angeles")
+        self.assertFalse(args["calendar_plan"]["uses_owner_timezone"])
+        self.assertEqual(args["calendar_plan"]["proposal"], self.model.action)
+        calendar.validate_dispatch(self.store, task)
+
+    def test_inline_repair_asks_for_final_times_instead_of_reusing_an_old_window(self):
+        self.assertIsNone(
+            self.propose("Check primary this Thursday from 2 PM to 2:30 PM, actually Friday at 4.")
+        )
+        with self.store.db() as db:
+            replies = [
+                json.loads(row[0])["body"] for row in db.execute("SELECT args FROM tasks WHERE kind='sms'")
+            ]
+        self.assertTrue(any("final start and end times" in reply for reply in replies), replies)
+        self.assertEqual(self.http.calls, [])
+
+    def test_inline_repair_refuses_ambiguous_date_or_clock_and_ignores_composed_payload(self):
+        for prefix, suffix, missing in (
+            ("Thursday", "Friday", "date"),
+            ("this Thursday", "Friday or Saturday", "date"),
+            ("this Thursday", "Friday December 5, 2026", "date"),
+            ("this Thursday", "Friday December 4", "date"),
+            ("this Thursday", "next Friday", "date"),
+            ("this Thursday", "not Friday", "date"),
+            ("this Thursday", "Friday morning", "time"),
+            ("this Thursday", "Friday from 2 to 3 PM", "time"),
+            ("this Thursday", "Friday one to two", "time"),
+            ("this Thursday", "Friday an hour later", "time"),
+            ("this Thursday", "Friday after lunch", "time"),
+            ("this Thursday", "Friday at 2 PM and 3 PM", "time"),
+            ("this Thursday", "Friday from 02:30 to 03:15", "time"),
+            ("this Thursday", "Friday from 23:30 to 00:15", "time"),
+            ("this Thursday", "Friday Eastern time", "zone"),
+            ("this Thursday", "Friday, same time, not America/Los_Angeles", "zone"),
+        ):
+            with (
+                self.subTest(prefix=prefix, suffix=suffix),
+                self.assertRaisesRegex(ProviderError, f"calendar-inline-repair-{missing}"),
+            ):
+                calendar._inline_day_repair(f"Check {prefix} from 2 PM to 3 PM, actually {suffix}.")
+        for text in (
+            'Create this Thursday from 2 PM to 3 PM, summary exactly "Actually, Friday".',
+            "Create this Thursday from 2 PM to 3 PM. Description is actually Friday.",
+            "Create this Thursday from 2 PM to 3 PM with “Actually Friday” as the title.",
+            "Create this Thursday from 2 PM to 3 PM for an event called Actually Friday.",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(calendar._inline_day_repair(text))
+
+    def test_version_two_proof_keeps_its_original_resolution_rules(self):
+        self.now = datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp()
+        text = "Check this Thursday from 2 PM to 2:30 PM, actually Friday, same time."
+        proposal = deepcopy(self.model.action)
+        proposal["arguments"]["day"] = {"kind": "date", "value": "2026-12-03"}
+        prev, reference = calendar._effective_action(proposal, text, self.now, "America/Chicago", version=2)
+        resolved, proof = calendar.compile_plan(
+            prev, anchor=self.now, owner_timezone="America/Chicago", event_id="v2", capabilities=CAPABILITIES
+        )
+        proof.update(
+            version=2, anchor_reference=reference, source_digest=hashlib.sha256(text.encode()).hexdigest()
+        )
+        source = dict(
+            event_id="v2",
+            source_created=self.now,
+            source_text=text,
+            owner_timezone="America/Chicago",
+            capabilities=CAPABILITIES,
+        )
+        self.assertEqual(resolved["arguments"]["time_min"], "2026-12-03T09:00:00-06:00")
+        calendar.validate_saved(proof, resolved["name"], resolved["arguments"], **source)
+        proof["version"] = 3
+        with self.assertRaisesRegex(ProviderError, "calendar-plan-needs-fresh-review"):
+            calendar.validate_saved(proof, resolved["name"], resolved["arguments"], **source)
 
     def test_non_temporal_event_labels_do_not_hide_the_requested_relative_day(self):
         self.model.action["arguments"].update(

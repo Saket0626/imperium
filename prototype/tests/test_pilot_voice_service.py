@@ -362,9 +362,9 @@ class VoiceServiceTests(unittest.TestCase):
                 "name": "calendar.plan",
                 "arguments": {
                     "operation": "calendar.create",
-                    "day": {"kind": "date", "value": "2026-12-03"},
-                    "start_time": "14:00",
-                    "end_time": "14:30",
+                    "day": {"kind": "date", "value": "2026-12-02"},
+                    "start_time": "13:00",
+                    "end_time": "13:30",
                     "timezone": "America/Chicago",
                     "calendar_id": "primary",
                     "summary": "Radio practice",
@@ -375,7 +375,8 @@ class VoiceServiceTests(unittest.TestCase):
         }
         initial = speak(
             1,
-            "Create Radio practice on Thursday December 3, 2026, from 2 PM to 2:30 PM America/Chicago on my primary calendar.",
+            "Create Radio practice on Wednesday December 2, 2026, actually Thursday December 3, 2026, "
+            "from 2 PM to 2:30 PM America/Chicago on my primary calendar.",
         )
         self.assertIn("Approve the exact action by SMS", initial)
         [old] = [row for row in self.tasks() if row["kind"] == "action"]
@@ -384,6 +385,9 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertIn("APPROVE " + old["id"], first_review["body"])
         self.assertEqual(
             json.loads(first_review["body"].splitlines()[1])["start"], "2026-12-03T14:00:00-06:00"
+        )
+        self.assertEqual(
+            self.store.task(old["id"])["args"]["calendar_plan"]["proposal"], self.model.plan["action"]
         )
         deliver(first_review)
         old_approval = sms(100, "APPROVE " + old["id"])
