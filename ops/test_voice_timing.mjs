@@ -14,13 +14,13 @@ const samples=h=>JSON.parse(vm.runInContext('JSON.stringify(samples)',h.ctx));
 
 // Stop during playback must cancel locally before any reply teardown reaches transport.
 const transportDelay=300;
-const delayed=harness({send(payload){if(JSON.parse(payload).type==='cancel-reply')delayed.advance(transportDelay);}});
+const delayed=harness({send(payload){if(JSON.parse(payload).type==='interrupt')delayed.advance(transportDelay);}});
 text(delayed);delayed.utterances[0].onstart();
 delayed.utterances[0].onboundary({name:'word',charIndex:2});
 const beforeStop=delayed.events.length;
 delayed.element('stop').onclick();
-assert.deepEqual(delayed.events.slice(beforeStop).map(event=>event.type),['cancel-playback','cancel-reply','interrupt']);
-assert.equal(delayed.events.at(-1).heard,2);
+assert.deepEqual(delayed.events.slice(beforeStop).map(event=>event.type),['cancel-playback','interrupt','cancel-reply']);
+assert.equal(delayed.events.at(-2).heard,2);
 assert.equal(delayed.events.at(-1).at-delayed.events[beforeStop].at,transportDelay);
 assert.equal(samples(delayed)[0].stop_command_to_cancel_return_ms,0);
 
@@ -52,6 +52,10 @@ assert.equal(samples(typed)[0].model_ms,50);
 assert.equal(samples(typed)[0].first_intelligible_audio_ms,null);
 assert.equal(samples(typed)[0].acoustic_stop_ms,null);
 assert.ok(!JSON.stringify(samples(typed)).includes('never-export'));
+typed.element('stop').onclick();
+assert.equal(samples(typed)[0].cancel_requested_at,undefined);
+assert.equal(samples(typed)[0].stop_command_to_cancel_return_ms,undefined);
+assert.equal(samples(typed)[0].interrupted,undefined);
 
 const captured=make();captured.element('auto').checked=true;await captured.element('mic').onclick();
 captured.feed(Float32Array.from({length:3200},(_,i)=>.2*Math.sin(2*Math.PI*320*i/16000)));
@@ -96,4 +100,4 @@ gated.receive(fresh);assert.equal(gated.utterances.length,1);
 const stopped=make();const late=statusOffer(stopped,1);stopped.element('stop').onclick();stopped.receive(late);
 assert.equal(stopped.utterances.length,0);
 assert.ok(!stopped.events.some(e=>e.type==='played'));
-console.log(JSON.stringify({passed:true,checks:['local-stop-before-reply-teardown','first-cancel-event','pinned-turn-stages','capture-correlated-decoder','text-only-no-audio-claim','status-requires-fresh-playback','stop-fences-status-playback']}));
+console.log(JSON.stringify({passed:true,checks:['local-stop-and-prefix-before-request-cancel','first-cancel-event','pinned-turn-stages','idle-stop-excluded','capture-correlated-decoder','text-only-no-audio-claim','status-requires-fresh-playback','stop-fences-status-playback']}));

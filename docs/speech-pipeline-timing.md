@@ -3,6 +3,10 @@
 Subsequent recognition/control work and its incomplete phone/noise pipeline
 results are recorded in [recognition worker](recognition-worker.md).
 
+The [browser interruption measurements](#recognized-interruptions-in-chrome)
+below link real local ASR confirmation, synthesis cancellation and the
+conversation journal.
+
 Reference `5d3b0b9`. The full VANCE goal and Batches A/B/C remain open. This increment
 measures software stages without treating callbacks, generated files or simulated
 acknowledgments as sound heard. Owner runtime remains disabled; $0, SMS0, empty
@@ -152,6 +156,95 @@ environment uses the provided Node REPL because `node` is not on shell PATH.
 These are source-VM tests with mocked browser media/playback, not browser automation.
 Private native helpers, inputs, outputs, trace/report and source ZIP make the exact
 local experiment inspectable without committing generated audio or session tokens.
+
+## Recognized interruptions in Chrome
+
+The voice lab cancels local synthesis first and sends the browser's latest
+cumulative word-boundary prefix before retiring the request. Request-based
+cancellation is still available when the browser has yet to receive a turn
+generation. Its reply reports whether history and the interruption journal
+were saved. Speech recognized after normal playback continues the same
+capture and leaves the completed turn's timing intact.
+
+Synthetic recordings from the earlier interruption comparison were paced
+through the shipping browser's binary framing and the authenticated loopback
+server. Real Vosk recognized the inputs. Installed local Chrome speech ran
+muted using a fixed reply fixture. Its word-boundary and cancellation events
+were checked against the SQLite journal. The owner microphone, system-wide
+audio, foundation model and provider services remained unused.
+
+The browser and socket tests reproduce three problems on `8b999fc`. A
+confirmed turn after playback added stop metrics to the finished reply.
+Manual Stop sent request cancellation before the last prefix could be
+saved. Request-based cancellation omitted persistence status when SQLite
+was busy.
+
+An additional matched browser test holds the SQLite writer lock until
+a positive prefix acknowledgment fails, then releases it before Stop.
+The test pauses the isolated synthesis engine after that failed write to
+hold the word-boundary position. These contention trials grade the saved
+sequence and do not enter the interruption timing sample.
+
+Both baseline contention trials lost the latest prefix. The updated
+browser saved the exact prefix in all three repeats and cleared the
+unplayed reply. The busy request-based Python fixture also confirms that
+the stop takes effect and reports the failed writes accurately.
+
+The other 14 browser trials cover four recognized interruptions, six
+negative cases, two button stops and two cases of speech after completion.
+Each of the four interruptions and two button stops saved the latest
+engine-confirmed prefix. The backchannel, injected assistant echo and
+continuous noise had zero false stops in six trials. Speech after
+completion left both finished replies and their metrics intact.
+
+| Software boundary | Median / p95 | n |
+| --- | ---: | ---: |
+| Synthetic input start to browser confirmation observer | 862.9 / 951.7 ms | 4 |
+| Source media admitted when Vosk confirmed | 800 / 900 ms | 4 |
+| Synthetic input start to browser calling cancel | 862.7 / 951.7 ms | 4 |
+| Browser cancel to engine terminal event after recognition | 0.35 / 0.80 ms | 4 |
+| Button dispatch to browser calling cancel | 0.30 / 0.30 ms | 2 |
+| Browser cancel to engine terminal event after the button | 0.50 / 0.60 ms | 2 |
+
+The source clock includes any leading silence in the fixture, and p95
+uses nearest rank. The wait for recognized words dominates the measured
+software path. The engine ran muted. Speaker-output stop and human
+intelligibility remain unmeasured. Windows Application Control blocked
+the experimental process-only recorder before capture with error 4551.
+The run ended without taking a system-wide capture. Microsoft documents
+process-scoped capture and the audio packet clock. [Application loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/) · [Packet clock](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiocaptureclient-getbuffer)
+
+In a separate offline replay, reducing Vosk feed size from 100 ms to
+50 or 20 ms preserved all 22 expected decisions per size. This included
+two repeats each of seven synthetic PCM clips and four phone-format
+variants. Median/p95 source positions across 12 intended stops were
+800/900, 775/900 and 760/880 ms respectively. The small gain leaves the
+spoken interruption target open. Browser PCM and Vosk feeds stay at 100 ms.
+
+Browser fixture commands use the ignored local assets and fresh output
+directories. The first command compares Vosk behavior on synthetic input
+through the actual browser. The second holds and releases the write lock
+before issuing Stop. Source-VM tests and the Python contention suite
+exercise the same contracts without a browser.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-browser-recognition-stop.py .vance/NEW-stop --repeat 2
+.\.venv\Scripts\python.exe .vance/probe-browser-recognition-stop.py .vance/NEW-busy --contention --repeat 3
+.\.venv\Scripts\python.exe .vance/probe-watch-frame-sizes.py .vance/NEW-frame-sizes.json
+.\.venv\Scripts\python.exe -m unittest test_pilot_voice_contention test_pilot_voice_interruption test_pilot_voice_capture -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-browser-interruption
+```
+
+The full pilot had 804 passes and two existing scheduler skips. Seven
+browser source suites, 51 focused Python checks and 113 wheel checks
+passed. The packaged run checks the current runtime and browser
+asset bytes and repeats the busy request-cancellation regression six
+times. Ruff, formatting, targeted typing, compilation and dependency
+checks passed. Runtime stayed disabled and the original SMS journal
+and configuration matched their protected hashes. There was no spend
+or live provider traffic.
 
 Wheel SHA-256: `e0265c0cb5ccfb2ac8b8e2cc44ab9f5b7e6d0b486a77ec87b211d4e721c13c5d`.
 

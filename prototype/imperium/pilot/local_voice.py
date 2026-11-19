@@ -1288,6 +1288,8 @@ class BrowserVoiceLab:
                                     "type": "interrupted",
                                     "generation": session.interrupt(),
                                     "external_work_cancelled": False,
+                                    "context_saved": session.history_persisted,
+                                    "journal_saved": session.interruption_persisted,
                                 }
                             )
                 elif kind == "mic-end-check" and set(value) == {

@@ -121,6 +121,25 @@ class VoiceContentionTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT state FROM local_voice_turns").fetchone()[0], "interrupted")
             self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
 
+    def test_request_cancel_reports_busy_journal(self):
+        request = "a" * 24
+        with self.lab(None) as (lab, ws):
+            self.send(ws, {"type": "text", "text": "Fixture question", "request": request})
+            reply = self.until(ws, "reply")
+            generation = reply["generation"]
+            with self.writer():
+                self.send(ws, {"type": "played", "generation": generation, "heard": 5, "complete": False})
+                self.until(ws, "history-unavailable")
+                self.send(ws, {"type": "cancel-reply", "request": request})
+                stopped = self.until(ws, "interrupted")
+                self.assertFalse(stopped["context_saved"])
+                self.assertFalse(stopped["journal_saved"])
+                self.assertFalse(stopped["external_work_cancelled"])
+                self.assertFalse(lab.session.current(generation))
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT state FROM local_voice_turns").fetchone()[0], "interrupted")
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
+
     def test_busy_playback_ack_is_reported_and_same_cumulative_ack_can_save_once(self):
         with self.lab(None) as (lab, ws):
             self.send(ws, {"type": "text", "text": "Fixture question"})

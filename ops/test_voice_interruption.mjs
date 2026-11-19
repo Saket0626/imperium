@@ -1,5 +1,6 @@
 /* Recognition-gated real worklet/browser source VM, not a microphone or listener. */
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import {harness} from './test_voice_capture.mjs';
 
 const sine=(n,amplitude=.2)=>Float32Array.from({length:n},(_,i)=>amplitude*Math.sin(2*Math.PI*320*i/16000));
@@ -44,6 +45,17 @@ const {h:p,capture:pc}=await watching();p.element('priority').onclick();
 assert.equal(p.tracks[0].stops,1);assert.equal(p.element('speak').checked,false);
 const after=p.events.length;p.receive({type:'speech-confirmed',capture:pc.capture,generation:1,review_required:false});assert.equal(p.events.length,after);
 
+const {h:n,capture:nc}=await watching();
+n.receive({type:'reply',generation:1,text:'A complete reply.',voice:{speed:1}});
+n.utterances[0].onstart();n.utterances[0].onend();
+n.receive({type:'speech-confirmed',capture:nc.capture,generation:1,review_required:false,source_samples:14400});
+assert.equal(n.events.findLast(v=>v.type==='interrupt').capture,nc.capture);
+assert.equal(n.element('finish').disabled,false);
+const finished=JSON.parse(vm.runInContext('JSON.stringify(samples.at(-1))',n.ctx));
+assert.equal(finished.interruption_basis,undefined);
+assert.equal(finished.detection_source_samples,undefined);
+assert.equal(finished.cancel_requested_at,undefined);
+
 export const report={passed:true,checks:['loud-alone-does-not-stop-recognition-mode','stale-confirmation-cannot-stop-current-turn','confirmed-stop-preserves-capture-and-sample-sequence',
- 'echo-contamination-forces-manual-review','bounded-watch-renewal-does-not-cancel-reply','watch-disable-closes-microphone','quiet-confirmed-turn-retains-patience','priority-mute-rejects-late-watch-results'],
+ 'echo-contamination-forces-manual-review','bounded-watch-renewal-does-not-cancel-reply','watch-disable-closes-microphone','quiet-confirmed-turn-retains-patience','priority-mute-rejects-late-watch-results','recognition-after-completion-keeps-capture-without-stop-metrics'],
  evidence:'real browser/worklet source VM, simulated recognition events; no acoustic or human proof'};

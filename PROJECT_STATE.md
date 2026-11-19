@@ -1,5 +1,33 @@
 # VANCE project state
 
+## Active increment — save the played prefix when voice stops
+
+The full goal and all batches remain open. The owner service stayed
+disabled. Spending and live provider traffic were zero.
+
+- The browser stops local playback first, then sends its latest prefix
+  before cancelling the request. The corrected path saved the exact
+  prefix in three Chrome trials after a blocked write. Both baseline
+  trials lost the prefix. A busy request-cancellation response now
+  reports persistence failure.
+- In four spoken replays, the browser called cancel at a median 863 ms
+  from fixture start.
+  Muted Chrome reported a terminal engine event within 0.8 ms of
+  cancellation in all four. Six negative trials caused no stop.
+  Two utterances after playback entered the next capture without
+  rewriting the previous turn's interruption metrics.
+- Cutting Vosk feed size to 20 ms saved 40 ms at the median source
+  position in offline replay. The current 100 ms browser PCM path
+  stays in place. Windows blocked the process-only audio recorder
+  before capture, leaving speaker output and intelligibility unmeasured.
+- Full pilot 804 passed with two scheduler skips. Seven browser source
+  suites and 113 packaged checks passed.
+
+See [browser interruption evidence](docs/speech-pipeline-timing.md#recognized-interruptions-in-chrome).
+Next evaluate recognition with a shorter acoustic window and measure
+audible output using an allowed isolated capture route. Physical
+call, Bandwidth outbound 403, trusted Mac and RCS remain open.
+
 ## Active increment — open a focused Calendar question without inference
 
 All batches remain open. The owner service is disabled. Spending and

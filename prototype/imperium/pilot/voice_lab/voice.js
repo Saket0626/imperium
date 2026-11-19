@@ -95,16 +95,22 @@ speechSynthesis.addEventListener('voiceschanged',loadVoices);loadVoices();
 function codepoints(text){return Array.from(text).length;}
 function acknowledge(complete=false){send({type:'played',generation,heard,complete});}
 function stopSpeaking(notify=true,keepCapture=false){
-  const began=performance.now(),active=pending||speechSynthesis.speaking; ++playEpoch;
-  const clock=sample&&sampleClocks.get(sample),firstCancel=clock&&clock.cancelledAt===null;
+  const began=performance.now(),clock=sample&&sampleClocks.get(sample);++playEpoch;
+  const playing=!!clock&&clock.requestedAt!==null&&clock.cancelledAt===null&&sample.synthesis_request_to_end_event_ms===null;
+  const active=pending||playing,firstCancel=active&&clock&&clock.cancelledAt===null;
   if(firstCancel){clock.cancelledAt=began;sample.cancel_requested_at=began;}
   speechSynthesis.cancel(); // Clear local playback before sending any cancellation frames.
   if(firstCancel)sample.stop_command_to_cancel_return_ms=performance.now()-began;
-  if(keepCapture){submittedRequest=null;awaitingTranscript=null;}else cancelCapture();
+  const request=submittedRequest?.id;
+  submittedRequest=null;
+  if(keepCapture)awaitingTranscript=null;else cancelCapture();
+  // Let the host save the latest cumulative prefix before request teardown can retire it.
   if(notify&&connected)send({type:'interrupt',generation,heard,...(keepCapture?{capture:wireCapture.id}:{})});
+  if(!keepCapture&&request)send({type:'cancel-reply',request});
   pending=false;
-  if(sample){if(active)sample.interrupted=true;metrics();}
+  if(sample&&active){sample.interrupted=true;metrics();}
   status('Paused. Pending work has not been cancelled.');
+  return active;
 }
 function speak(text,voiceSettings,delivery={}){
   const epoch=++playEpoch,turnSample=sample,clock=sample&&sampleClocks.get(sample); let offset=0;
@@ -222,9 +228,9 @@ ws.onmessage=({data})=>{
   if(value.type==='recognition-state'){recognitionState(value);return;}
   if(value.type==='speech-confirmed'){
     if(!wireCapture?.watch||value.capture!==wireCapture.id||value.generation!==generation)return;
-    stopSpeaking(true,true);wireCapture.watch=false;wireCapture.confirmed=true;if(value.review_required)wireCapture.auto=false;
+    const interrupted=stopSpeaking(true,true);wireCapture.watch=false;wireCapture.confirmed=true;if(value.review_required)wireCapture.auto=false;
     transcribing=true;hadSpeech=true;voicedMs=0;silenceMs=0;lastVoice=performance.now();el('finish').disabled=false;
-    if(sample){sample.interruption_basis='local-recognition';sample.detection_source_samples=value.source_samples;metrics();}
+    if(sample&&interrupted){sample.interruption_basis='local-recognition';sample.detection_source_samples=value.source_samples;metrics();}
     status(value.review_required?'Listening. Review the transcript before sending; it may include playback.':'Listening locally…');return;
   }
   if(value.type==='watch-ended'){

@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/speech-pipeline-timing.md and PROJECT_STATE.
+  Browser Stop sends the latest played prefix before retiring its
+  request. Three real Chrome writer-lock trials recovered it. New
+  speech after completion leaves the completed playback metrics
+  intact. Spoken interruption remains slow and speaker output was
+  unmeasured after an Application Control block. Full pilot 804 passed
+  with two skips and 113 packaged checks passed. Owner disabled, $0.
+
 - Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
   Five phone-audio replays opened the focused primary-calendar clock
   question with the model absent. Three complete answers verified the
