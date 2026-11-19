@@ -21,6 +21,8 @@ from .audio import PcmFrame, SAMPLE_RATE, TurnBinding
 
 ENDPOINT = "wss://api.cloud.hume.ai/v1/expression/audio/realtime"
 _AUDIO = {"type": "audio/pcm", "encoding": "s16le", "sample_rate": SAMPLE_RATE, "channels": 1}
+_MAX_WINDOW_MS = 10000
+_UNRELIABLE_RECORDING = ("multiple speakers", "in a crowd", "background noise", "unintelligible")
 _WORKER_SLOTS = threading.BoundedSemaphore(2)
 
 
@@ -235,6 +237,8 @@ def cadence(cue, *, current, now, max_age=1.5, explicit=None):
     """Uncertain observations can only suggest bounded, reversible presentation."""
     if explicit or cue is None or cue.binding != current or not 0 <= now - cue.captured_end_at <= max_age:
         return CadenceAdjustment()
+    if any(cue.voice_attributes.get(name, 0) >= 0.85 for name in _UNRELIABLE_RECORDING):
+        return CadenceAdjustment()
     # These are delivery heuristics to evaluate, not conclusions about inner state.
     hesitation = cue.expressions.get("hesitation", 0) >= 0.8 or cue.expressions.get("uncertainty", 0) >= 0.8
     simplify = cue.expressions.get("confusion", 0) >= 0.8
@@ -381,6 +385,7 @@ class HumeExpression:
             if (
                 any(type(v) is not int or v < 0 for v in (measurement, utterance, start, end))
                 or start >= end
+                or end - start > _MAX_WINDOW_MS
                 or end > self.sent_ms + 0.001
                 or message.get("trigger") not in {"interval", "speech_ended"}
             ):
@@ -512,19 +517,25 @@ class ExpressionSidecar:
         if self._stop.is_set() or not self.current(frame.binding):
             return False
         with self._lock:
+            # A current-binding check can race retirement. Do not enqueue
+            # after retirement drains the last retained media.
+            if self._stop.is_set():
+                return False
             self._counts["offered"] += 1
-        try:
-            self._frames.put_nowait(frame)
-            return True
-        except queue.Full:
-            self._retire("backpressure")
-            return False
+            try:
+                self._frames.put_nowait(frame)
+                return True
+            except queue.Full:
+                pass
+        self._retire("backpressure")
+        return False
 
     def take(self, binding):
         with self._lock:
             cue, self._cue = self._cue, None
         if (
             cue
+            and not self._stop.is_set()
             and self._enabled_now()
             and cue.binding == binding
             and self.current(binding)
@@ -578,15 +589,19 @@ class ExpressionSidecar:
                     if not self.current(frame.binding):
                         self._retire("stale-turn")
                         break
+                    if self._stop.is_set():
+                        break
                     self.provider.send(frame)
                     next_frame_at = self.clock() + frame.duration
                     with self._lock:
                         self._counts["sent"] += 1
+                    frame = None
                 cue = self.provider.poll()
                 if cue is not None and self.current(cue.binding):
                     with self._lock:
-                        self._cue = cue
-                        self._counts["measurements"] += 1
+                        if not self._stop.is_set():
+                            self._cue = cue
+                            self._counts["measurements"] += 1
         except Exception as error:
             # Only fixed adapter categories; never include provider payloads or
             # arbitrary exception text in routine status or logs.

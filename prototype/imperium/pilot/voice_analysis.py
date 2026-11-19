@@ -19,7 +19,7 @@ from .audio import PcmFrame, TurnBinding
 from .expression import AnalysisPermit, ExpressionSidecar, HumeExpression, cadence
 
 
-FIXTURES = ("hesitation", "confusion", "lag", "loss", "throttle")
+FIXTURES = ("hesitation", "confusion", "lag", "loss", "throttle", "overlap")
 
 
 class FixtureTransport:
@@ -50,20 +50,22 @@ class FixtureTransport:
             else:
                 self.measurement += 1
                 end = self.samples // 16
+                expressions = (
+                    ("hesitation", "confusion")
+                    if self.mode == "overlap"
+                    else ("confusion" if self.mode == "confusion" else "hesitation",)
+                )
                 result = {
                     "type": "measurement.result",
                     "measurement_id": self.measurement,
                     "utterance_id": 0,
-                    "audio_start_ms": 0,
+                    "audio_start_ms": max(0, end - 10000),
                     "audio_end_ms": end,
                     "trigger": "interval",
-                    "expressions": [
-                        {
-                            "name": "confusion" if self.mode == "confusion" else "hesitation",
-                            "probability": 0.9,
-                        }
-                    ],
-                    "voice_attributes": [],
+                    "expressions": [{"name": name, "probability": 0.9} for name in expressions],
+                    "voice_attributes": [{"name": "multiple speakers", "probability": 0.9}]
+                    if self.mode == "overlap"
+                    else [],
                 }
             # Bounded even when an intentionally lagging fixture is never drained.
             if len(self.messages) >= 8:

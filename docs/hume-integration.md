@@ -50,6 +50,14 @@ Expression usage bills submitted media duration, including silence, with a
 dollar rate: account-specific price/free allowance remains unresolved.
 [Expression billing](https://dev.hume.ai/expression-measurement/docs/billing).
 
+A November 19 documentation recheck confirmed the 10-second measurement-window
+limit and the distinction between expression and recording-quality attributes.
+VANCE uses high overlap, crowd, noise or unintelligibility scores only to keep
+delivery at the user's normal settings. The local cutoff of 0.85 is a lab
+heuristic. The published scores describe estimated attribute intensity.
+[Audio measurements](https://dev.hume.ai/expression-measurement/docs/audio/measurements),
+[measurement scores](https://dev.hume.ai/expression-measurement/docs/scores).
+
 Audio Decisions returns structured probability/score/span answers, not a transcript
 or conversational reply. Its current limits allow one MP3/WAV, 1 second–5 minutes,
 25 MB, up to 20 ordinary questions plus five span questions, and 600 requests/minute.

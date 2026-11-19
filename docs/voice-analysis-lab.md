@@ -25,7 +25,7 @@ Reuse the existing environment and ASR asset; no new download is needed here:
 # voice analysis off stops analysis. End private session stops capture/playback.
 ```
 
-Other scripted cases: `confusion`, `lag`, `loss`, `throttle`. The page explicitly
+Other scripted cases include `confusion`, `overlap`, `lag`, `loss` and `throttle`. The page explicitly
 labels these as synthetic cues, not measurements of the person. No preference
 alone opens a network connection. Starting another capture creates a new binding;
 if prior cleanup has not finished, that capture proceeds without fresh analysis.
@@ -54,6 +54,11 @@ There is no automatic reconnect, replay or renewal inside a failed capture.
   chosen speed from a filled default; old stored speeds are conservatively explicit.
   `voice speed adaptive` resets speed to normal and permits these opt-in temporary
   adjustments. Wording profile/reset remain separate from voice and analysis.
+- `-AnalysisFixture overlap` returns a scripted `multiple speakers` score together
+  with strong expression scores. The local cadence policy stays neutral. Crowd,
+  strong background noise and unintelligibility follow the same policy. The
+  fixture simulates an attribute response. It provides no speaker identification
+  or measurement of the recording.
 - Simplification and check-in hypotheses from the component are not applied by
   this lab: it cannot rewrite verified text, append a question, alter a payload,
   approve work or grant the model authority. No additional inference call is used.
@@ -64,6 +69,25 @@ There is no automatic reconnect, replay or renewal inside a failed capture.
   Stopping speech/capture never proves external work was cancelled.
 
 ## Evidence and limitations
+
+The November 19 increment reproduces four failing checks on the prior code and
+passes them on the current code. Results wider than the documented 10-second
+window are ignored. Retirement drains pending PCM, and a result returned by a
+provider poll after retirement cannot publish for playback. The loopback overlap
+fixture receives measurements, keeps capture running and preserves neutral
+delivery. Raw media and cue scores stay out of durable state. The 59 focused
+tests and 100 packaged checks include the new regressions. These checks used
+synthetic cues and no provider access.
+
+One matched replay through real Vosk and loopback WebSocket produced the same
+nonempty transcript with analysis off, scripted hesitation and scripted overlap.
+Hesitation added silence on 44 capture updates. Overlap received 28 measurements
+and added no silence before analysis ended with a stale-frame category. Both
+sidecars closed with zero queued frames, and the replay produced no tasks or
+model calls. Earlier attempts encountered recognizer startup, a capture error,
+and a permit error during retirement. The matched run establishes the local
+cadence decision with synthetic cues; reliable long-capture timing and human
+listening remain open. Raw replay evidence stays in `.vance/`.
 
 Fifteen new tests drive actual loopback voice WebSockets, the real Store/shared
 proposal path and the real expression parser with scripted local transport.

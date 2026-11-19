@@ -7,7 +7,7 @@ param(
     [switch]$NoModel,
     [ValidatePattern('^[a-z][a-z0-9_-]{0,31}$')][string]$CrewProfile,
     [string]$CrewTimezone = 'UTC',
-    [ValidateSet('hesitation','confusion','lag','loss','throttle')][string]$AnalysisFixture
+    [ValidateSet('hesitation','confusion','lag','loss','throttle','overlap')][string]$AnalysisFixture
 )
 $ErrorActionPreference = 'Stop'
 $vanceRepo = Split-Path $PSScriptRoot

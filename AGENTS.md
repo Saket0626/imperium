@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-analysis-lab.md and PROJECT_STATE.
+  Strong recording-quality flags keep cadence neutral. The parser drops
+  windows over ten seconds. Retiring analysis fences pending PCM and
+  late cues. 840 pilot passes with two scheduler skips and 100 packaged
+  checks passed. These used synthetic cues. Owner disabled, $0.
+
 - Latest increment in docs/company-offline-analogs.md and PROJECT_STATE.
   Company browser sessions can save, open and correct private drafts.
   The fields stay outside chat history. Context changes clear the pane,

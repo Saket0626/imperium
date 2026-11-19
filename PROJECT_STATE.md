@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — keep voice cadence neutral for ambiguous audio
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- High scripted recording-quality scores for overlapping voices, crowd noise,
+  background noise or unintelligibility keep cadence at the user's settings.
+  The parser drops measurements wider than ten seconds. Audio and cues that
+  race analysis retirement cannot enter the pending frame queue or publish
+  for playback after retirement.
+- Four regression checks captured failures on the prior code. Full pilot 840
+  passed with two scheduler skips. The 59 focused checks and 100 packaged checks
+  passed. All 143 package paths matched the source.
+- A paced synthetic clip yielded the same real Vosk transcript with analysis
+  off, hesitation and overlap. The overlap condition kept neutral cadence.
+  A stale frame ended that analysis early without queued audio or external work.
+
+See [local expression evidence](docs/voice-analysis-lab.md#evidence-and-limitations).
+Live Hume still requires product access, verified $0 eligibility, consent and
+retention/deletion details. Physical call and handset acceptance remain open.
+
 ## Active increment — edit private drafts in the Company browser
 
 All batches and the full goal remain open. Owner runtime stayed

@@ -17,6 +17,7 @@ from imperium.pilot.expression import (
     AnalysisPermit,
     AnalysisUnavailable,
     CadenceAdjustment,
+    ExpressionCue,
     ENDPOINT,
     ExpressionSidecar,
     HumeExpression,
@@ -210,6 +211,37 @@ class ExpressionTests(unittest.TestCase):
             cadence(cue, current=replace(BINDING, generation=2), now=self.now), CadenceAdjustment()
         )
         self.assertEqual(cadence(cue, current=BINDING, now=1002.0), CadenceAdjustment())
+
+    def test_recording_quality_flags_keep_cadence_neutral(self):
+        self.provider.open()
+        self.send(4)
+        for measurement, attribute in enumerate(
+            ("multiple speakers", "in a crowd", "background noise", "unintelligible")
+        ):
+            with self.subTest(attribute=attribute):
+                self.wire.result(
+                    end=400,
+                    measurement=measurement,
+                    expressions=[
+                        {"name": "confusion", "probability": 0.95},
+                        {"name": "hesitation", "probability": 0.9},
+                    ],
+                    voice_attributes=[{"name": attribute, "probability": 0.9}],
+                )
+                cue = self.provider.poll()
+                self.assertEqual(cadence(cue, current=BINDING, now=self.now), CadenceAdjustment())
+
+    def test_provider_window_cannot_exceed_ten_seconds(self):
+        self.permit = AnalysisPermit(BINDING.session, expires_at=1100.0, max_audio_ms=20000, fixture=True)
+        self.provider = HumeExpression(self.wire, self.permit, clock=lambda: self.now)
+        self.addCleanup(self.provider.close)
+        self.provider.open()
+        self.send(105)
+        self.wire.result(start=500, end=10500)
+        self.assertEqual(self.provider.poll().start_ms, 500)
+        self.wire.result(start=499, end=10500, measurement=1)
+        with self.assertRaisesRegex(AnalysisUnavailable, "analysis-invalid-measurement"):
+            self.provider.poll()
 
     def test_actual_phone_boundary_preserves_provider_window_alignment(self):
         self.provider.open()
@@ -434,6 +466,51 @@ class ExpressionTests(unittest.TestCase):
         self.assertTrue(sidecar.close())
         self.assertFalse(any(type(v) is bytes for v in self.wire.sent))
         self.assertNotIn("expressions", json.dumps(sidecar.snapshot()))
+
+    def test_invalidated_sidecar_cannot_retain_an_offer_that_was_already_in_progress(self):
+        checked, release = threading.Event(), threading.Event()
+        received = []
+
+        def current(_binding):
+            checked.set()
+            release.wait(2)
+            return True
+
+        sidecar = ExpressionSidecar(self.provider, enabled=True, current=current, clock=lambda: self.now)
+        producer = threading.Thread(target=lambda: received.append(sidecar.offer(self.frame())))
+        producer.start()
+        try:
+            self.assertTrue(checked.wait(1))
+            sidecar.invalidate()
+        finally:
+            release.set()
+            producer.join(3)
+        self.addCleanup(sidecar.close)
+        self.assertEqual(received, [False])
+        self.assertEqual(sidecar.snapshot()["queued"], 0)
+
+    def test_provider_result_returned_after_invalidation_is_discarded(self):
+        entered, release = threading.Event(), threading.Event()
+        cue = ExpressionCue(BINDING, SESSION, 0, 0, 100, self.now, {"hesitation": 0.9}, {})
+
+        def late_poll():
+            entered.set()
+            release.wait(2)
+            return cue
+
+        sidecar = ExpressionSidecar(
+            self.provider, enabled=True, current=lambda _: True, clock=lambda: self.now
+        )
+        with patch.object(self.provider, "poll", side_effect=late_poll):
+            self.assertTrue(sidecar.start())
+            try:
+                self.assertTrue(entered.wait(1))
+                sidecar.invalidate()
+            finally:
+                release.set()
+                self.assertTrue(sidecar.close())
+        self.assertEqual(sidecar.snapshot()["measurements"], 0)
+        self.assertIsNone(sidecar.take(BINDING))
 
     @unittest.skipUnless(find_spec("websockets"), "optional expression transport dependency")
     def test_actual_loopback_websocket_handshake_and_binary_frames(self):

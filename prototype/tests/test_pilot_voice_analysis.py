@@ -171,6 +171,7 @@ class VoiceAnalysisTests(unittest.TestCase):
         for marker in (
             "hesitation",
             "confusion",
+            "multiple speakers",
             "expressions",
             "voice_attributes",
             "probability",
@@ -252,6 +253,19 @@ class VoiceAnalysisTests(unittest.TestCase):
                 self.assertIsNone(reply["action_id"])
                 if mode != "lag":
                     self.assertEqual(reply["analysis"]["sidecar"]["status"], "unavailable")
+        self.assert_no_effects_or_scores()
+
+    def test_overlap_fixture_keeps_current_capture_and_reply_neutral(self):
+        self.preferences()
+        with self.lab("overlap") as (lab, ws):
+            self.capture(lab, ws)
+            reply = self.until(ws, "reply")
+            self.assertGreater(reply["analysis"]["sidecar"]["measurements"], 0)
+            self.assertEqual(reply["delivery"], {"extra_silence_ms": 0, "speed_factor": 1.0})
+            cues = [event for event in self.events if event["type"] == "cadence"]
+            self.assertTrue(cues)
+            self.assertTrue(all(event["extra_silence_ms"] == 0 for event in cues))
+            self.assertIsNone(reply["action_id"])
         self.assert_no_effects_or_scores()
 
     def test_asr_segment_does_not_cut_off_a_sentence_before_patience_finish(self):
