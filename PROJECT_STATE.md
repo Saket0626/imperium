@@ -1,5 +1,47 @@
 # VANCE project state
 
+## Active increment — current work status across SMS and voice
+
+Implementation `ff4567aa6dcb426f27cb19c4119a342c35c70584` pushed and verified on
+main. Full 33-requirement goal active. All batches remain open. Owner task
+disabled, original uncertain SMS journal preserved, no provider writes and $0.
+
+- A controlled full-catalog comparison passed 4/6 with the original layout and
+  3/6 with an experimental Calendar layout. The smaller layout proposed a fresh
+  Calendar read on a saved-status turn. The original layout repeated a stale
+  busy interval through reply guard v3. Store and model observations captured
+  the actual result. The experimental layout stays in the lab.
+- SMS and voice model history now replace host-rendered outcomes with journal
+  references. Transcript and activity retain their original contents. New
+  result replies are marked at SMS/phone commit or on browser playback ack.
+  A pre-marker schema migration and legacy reference lookup were checked on
+  fixtures. Both channels withhold the exact captured split-sentence claim.
+- A matched Qwen3-4B run with the current revision passes 5/6, including the
+  exact draft, correction, fresh Calendar proposal and both saved-status turns.
+  The verified and uncertain replies resolve the same record in 20.899 s and
+  14.096 s. Both histories contained a journal reference and no busy interval;
+  the stored result was still visible in the fixture transcript. The cold
+  greeting timed out again. One text-input run with fixture receipts, no provider
+  execution or listening. All six response schemas and 69 archived source hashes
+  matched. Clean model shutdown, port released.
+- The expanded regression passed 292 tests in 284.218 s. Ruff, format, compile,
+  dependency and SQLite migration checks passed. Targeted mypy passed seven
+  edited sources, and the remaining `engine.py` diagnostic matches the baseline.
+  Three continuity notes saved and read back.
+- The observed Bandwidth 403 still blocks the handset reply. A private unsent
+  support draft records the verified inbound route, rejection and next evidence
+  needed. No resends or account changes.
+
+Commands and evidence are in [current work status](docs/current-work-status.md)
+and [catalog comparison](docs/catalog-layout-comparison.md). Private
+`journal-history-projection-*` files preserve model requests, fixture transcripts,
+source snapshots and tests. `catalog-layout-*` retains both prior arms.
+
+Next repeat the current-status test with unseen phrasings and repeated state
+changes, reduce cold inference latency and retest prepared audio. Keep native
+messaging, live handset and phone, Hume/human comparison, offline crew and scale
+as separate gates within the full goal.
+
 ## Active increment — compact planning and authenticated Calendar status selection
 
 Implementation `861595a262b1bc75f1a87eec7b396a775501b0c2` pushed and verified on main.
