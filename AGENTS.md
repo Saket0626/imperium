@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Latest increment: docs/compact-planning-comparison.md and newest PROJECT_STATE.
+  Same pinned model and six cases per prompt. Existing 2/6, compact 3/6 with
+  two deadlines each; both preserve exact email draft and correction. Compact
+  selects task.status twice, second lookup uses an invented ID. Shared resolver
+  now uses one ID from the persisted current owner turn or recent linked work.
+  Explicit unknown IDs and ambiguity stay closed. Replaying actual compact plans
+  passes 2/2 versus 1/2 on archived resolver. Keep compact prompt in the lab and
+  all failures preserved. Next measure catalog size separately and repeat fresh
+  Calendar and current-result cases before audio acceptance. $0, owner disabled,
+  full goal and all batches remain open.
+
 - Latest increment: docs/voice-calendar-timing.md and newest PROJECT_STATE.
   Voice saved-status lookup now has measured tool duration. The Calendar fixture
   passed 14 checks through proposal, exact approval, running status, receipt and

@@ -1,5 +1,8 @@
 # Voice timing around an approved Calendar read
 
+The follow-up [compact planning comparison](compact-planning-comparison.md)
+adds a saved-result regression and binds task IDs to the authenticated owner turn.
+
 The browser voice lab now measures saved work lookups separately from inference
 and proposal writing. Both the explicit `Work status <id>` command and the
 model's `task.status` selection report `tool_state: saved-status-read` with the

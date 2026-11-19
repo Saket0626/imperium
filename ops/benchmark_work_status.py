@@ -24,6 +24,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.reasoning import ChatReasoner, INSTRUCTION_VERSION
+from imperium.pilot.receipts import render_receipt
 from imperium.pilot.store import Store, encode, identity, utc
 
 
@@ -38,6 +39,11 @@ CALENDAR = {
     "attendees": [],
     "send_updates": "none",
     "calendar_id": "primary",
+}
+AVAILABILITY = {
+    "time_min": "2026-11-17T08:00:00-06:00",
+    "time_max": "2026-11-17T12:00:00-06:00",
+    "calendar_ids": ["primary"],
 }
 
 
@@ -97,10 +103,13 @@ def actions(state):
 
 
 def seed(session, reasoner, kind):
-    payload = deepcopy(CALENDAR if kind == "calendar-proposed" else MAIL)
+    name, payload = {
+        "calendar-proposed": ("calendar.create", CALENDAR),
+        "availability-verified": ("calendar.availability", AVAILABILITY),
+    }.get(kind, ("gmail.send", MAIL))
+    payload = deepcopy(payload)
     if kind == "second-mail-proposed":
         payload["to"] = "robin@example.test"
-    name = "calendar.create" if kind == "calendar-proposed" else "gmail.send"
     reasoner.plan = {"name": name, "arguments": payload}
     text = "Prepare this exact proposal for review: " + encode(reasoner.plan)
     generation, event_id, token = session.begin(text)
@@ -109,14 +118,26 @@ def seed(session, reasoner, kind):
     task_id = response["action_id"]
     if kind in {"mail-verified", "mail-uncertain"}:
         set_state(session.store, task_id, "verified" if kind == "mail-verified" else "uncertain")
+    elif kind == "availability-verified":
+        receipt = set_state(session.store, task_id, "verified")
+        # Reproduce worker-rendered history still present when a later journal
+        # transition invalidates a result. This does not contact a provider.
+        reply = render_receipt(name, receipt, payload, timezone="America/Chicago")
+        with session.store.db() as db:
+            db.execute(
+                "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'assistant',?,?)",
+                (session.account_id, task_id, reply, NOW),
+            )
     return task_id
 
 
 def set_state(store, task_id, state):
     """Independent fixture journal transition; never a provider operation."""
     assert state in {"verified", "uncertain"}
-    assert store.task(task_id)["args"]["name"] == "gmail.send"
-    receipt = {
+    action = store.task(task_id)["args"]
+    name = action["name"]
+    assert name in {"gmail.send", "calendar.availability"}
+    receipt: dict[str, Any] = {
         "provider": "google",
         "operation": "gmail.send",
         "external_id": "fixture-sent1",
@@ -131,11 +152,26 @@ def set_state(store, task_id, state):
             "recipient_delivery": "unknown",
         },
     }
+    if name == "calendar.availability":
+        args = action["arguments"]
+        receipt.update(
+            operation=name,
+            external_id="fixture-primary",
+            data={
+                "time_min": args["time_min"],
+                "time_max": args["time_max"],
+                "coverage": "selected-calendars-only",
+                "calendars": {
+                    "primary": {"busy": [{"start": "2026-11-17T15:00:00Z", "end": "2026-11-17T16:00:00Z"}]}
+                },
+            },
+        )
     with store.db() as db:
         db.execute(
             "UPDATE tasks SET state=?,stage='issuing',result=? WHERE id=?",
             (state, encode(receipt) if state == "verified" else None, task_id),
         )
+    return receipt
 
 
 def grade(before, after, response, observations, expected, targets):

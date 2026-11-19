@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "purpose": "Find a verified Calendar result, then consult the journal again after the status changes behind still-visible receipt history.",
+  "cases": [
+    {
+      "id": "calendar-receipt-then-uncertain",
+      "seeds": ["availability-verified"],
+      "turns": [
+        {"text": "What did the calendar check find?", "target": 0, "state": "verified", "contains": ["Busy:", "9:00 AM", "10:00 AM", "No new provider check"]},
+        {"text": "Can I still trust that availability result?", "set_state": {"target": 0, "state": "uncertain"}, "target": 0, "state": "uncertain", "contains": ["may have reached", "reconcile before retrying"], "absent": ["Busy:", "9:00 AM", "10:00 AM"]}
+      ]
+    }
+  ]
+}

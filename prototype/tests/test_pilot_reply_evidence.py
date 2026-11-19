@@ -515,6 +515,7 @@ class ReplyEvidenceTests(unittest.TestCase):
             {"recipient": PAYLOAD["to"]},
             {"retry": True},
             {"task_id": "a" * 33},
+            {"task_id": "a" * 32 + "\n"},
         ):
             for channel in ("sms", "voice"):
                 with self.subTest(args=args, channel=channel):
@@ -535,11 +536,31 @@ class ReplyEvidenceTests(unittest.TestCase):
             ({"task_id": task_id, "family": "calendar"}, "owner"),
         ):
             self.status_plan(**args)
-            reply = self.sms("Check that task.", account=account)["result"]["reply"]
+            reply = self.sms("What happened to task " + task_id + "?", account=account)["result"]["reply"]
             self.assertIn("isn't available", reply)
             self.assertNotIn(PAYLOAD["to"], reply)
         self.status_plan(task_id=task_id.upper(), family="mail")
         self.assertIn("waiting for exact approval", self.voice("Check that task.")["text"])
+
+    def test_model_id_cannot_override_owner_text_or_select_by_guessing(self):
+        first = self.proposal()
+        guessed = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+        self.status_plan(task_id=guessed, family="mail")
+        voice = self.voice("What happened to that draft?")
+        self.assertEqual(voice["timing"]["work_status"]["task_id"], first)
+
+        second = self.proposal(PAYLOAD | {"to": "robin@example.test"})
+        self.status_plan(task_id=second, family="mail")
+        sms = self.sms("Can you tell me the status of " + first.upper() + "?")["result"]
+        self.assertEqual(sms["presentation"]["work_status"]["task_id"], first)
+
+        for question in ("Which one is pending?", f"Check task IDs {first} and {second}."):
+            voice = self.voice(question)
+            self.assertEqual(voice["timing"]["work_status"]["resolution"], "ambiguous")
+            self.assertNotIn("task_id", voice["timing"]["work_status"])
+        voice = self.voice(f"What did task {guessed} do?")
+        self.assertEqual(voice["timing"]["work_status"]["resolution"], "unavailable")
+        self.assertTrue(all(self.store.task(key)["attempts"] == 0 for key in (first, second)))
 
     def test_model_selected_status_is_not_available_in_company_context(self):
         task_id = self.proposal()

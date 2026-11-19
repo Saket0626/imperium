@@ -10,8 +10,10 @@ from .store import utc
 from .contracts import ProviderError
 
 
-VERSION = "vance-work-status-v2"
+VERSION = "vance-work-status-v3"
 _EXPLICIT = re.compile(r"(?:work )?status\s+([a-f0-9]{32})", re.IGNORECASE)
+_OWNER_ID = re.compile(r"(?<![A-Za-z0-9])[a-fA-F0-9]{32}(?![A-Za-z0-9])")
+_AMBIGUOUS = "Which task do you mean? Give me one task ID from activity."
 _FAMILIES = {
     "any": None,
     "mail": {"gmail.send", "gmail.reply", "gmail.search", "gmail.read"},
@@ -24,15 +26,20 @@ CAPABILITIES = {
         "description": (
             "Read saved status/evidence of the owner's existing work; never execute, retry, "
             "cancel or contact a provider. Use for questions about whether earlier work happened. "
-            "Omit task_id to resolve recent host-linked work; supply an exact known activity ID "
-            "only when available. Optional family narrows the lookup; ambiguity asks the owner. "
+            "Copy task_id only from the current owner message, otherwise omit it. The host reads "
+            "the owner's ID or resolves recent linked work. Optional family narrows the lookup. "
             "This is saved evidence, not a fresh inbox/calendar/delivery check."
         ),
         "mutation": False,
         "parameters": {
             "type": "object",
             "properties": {
-                "task_id": {"type": "string", "pattern": "^[a-fA-F0-9]{32}$"},
+                "task_id": {
+                    "type": "string",
+                    "minLength": 32,
+                    "maxLength": 32,
+                    "pattern": "^[a-fA-F0-9]{32}$",
+                },
                 "family": {"type": "string", "enum": list(_FAMILIES)},
             },
             "additionalProperties": False,
@@ -115,16 +122,13 @@ def respond(store, account, text, event_id, *, channel):
 
 
 def resolve(store, account, arguments, event_id, *, channel):
-    """Interpret validated tool arguments as selectors, never as authority or facts."""
+    """Select by the current owner turn or by recent journal links."""
     from .engine import validate_arguments
     from .privacy import blocked
     from .revisions import latest_target
     from .presence import current_db
 
     validate_arguments(CAPABILITIES["task.status"]["parameters"], arguments)
-    task_id = arguments.get("task_id")
-    if task_id is not None and re.fullmatch(r"[a-fA-F0-9]{32}", task_id) is None:
-        raise ProviderError("invalid-action-arguments")
     kinds = _FAMILIES[arguments.get("family", "any")]
 
     with store.db() as db:
@@ -142,13 +146,18 @@ def resolve(store, account, arguments, event_id, *, channel):
         ).fetchone():
             raise ProviderError("work-status-context-changed")
         current = db.execute(
-            "SELECT id,created,prior_message_id FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+            "SELECT id,created,prior_message_id,content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
             (account["id"], event_id),
         ).fetchone()
         if current is None:
             raise ProviderError("work-status-context-changed")
-        if task_id is not None:
-            targets = [task_id.lower()]
+        # The model may invent a valid-looking ID or copy one from untrusted
+        # history. Only the persisted current owner turn can name the target.
+        owner_ids = {_id.lower() for _id in _OWNER_ID.findall(current["content"])}
+        if len(owner_ids) > 1:
+            return _AMBIGUOUS, {"version": VERSION, "resolution": "ambiguous", "as_of": utc(store.clock())}
+        if owner_ids:
+            targets = list(owner_ids)
         else:
             rows = db.execute(
                 "SELECT l.action_id FROM messages m JOIN owner_action_links l ON l.account_id=m.account_id AND l.event_id=m.event_id "
@@ -193,7 +202,7 @@ def resolve(store, account, arguments, event_id, *, channel):
         )
     if len(tasks) != 1:
         return (
-            "Which task do you mean? Give me its task ID from activity.",
+            _AMBIGUOUS,
             {"version": VERSION, "resolution": "ambiguous", "as_of": utc(store.clock())},
         )
     return _render(tasks[0], account, store.clock(), channel)
