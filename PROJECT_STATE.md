@@ -1,5 +1,38 @@
 # VANCE project state
 
+## Active increment — clarify Calendar dates across messaging midnight
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- Authenticated Bandwidth and RCS fixtures reproduced a message sent shortly
+  before midnight proposing a Calendar window one day later than the earlier
+  timestamp implied. The planner now asks for the exact date when the two
+  clocks produce different days in the proposed timezone. Absolute dates and
+  relative windows that agree continue through review.
+- The signed RCS fixture recovered with a short date reply and kept the earlier
+  request in context. Delivery proof and a fresh approval preceded one exact
+  fixture Calendar write. A clock-only reply could not complete an ambiguous
+  window.
+- Three prior-wheel trials each wrote a shifted fixture Calendar event after
+  exact approval. Updated source and wheel each reopened six snapshots and
+  blocked the ambiguous operation before Calendar. Original receipts and
+  exact reviewed arguments survived reopening.
+- The full pilot passed 877 tests with two existing scheduler skips. The
+  focused source checks passed 155 tests. The isolated package passed 161
+  checks and matched 145 source paths. Targeted typing retained the existing
+  engine diagnostic.
+- The pinned local Qwen passed one of two signed RCS threads. Its cold
+  request hit 60 seconds. The warm run asked for the date in 21.9 seconds
+  and prepared the exact follow-up review in 23.6 seconds. Both threads
+  made zero Calendar calls. The isolated model port closed after the run.
+
+See [date handling and replay commands](docs/calendar-intent-contract.md#messages-that-arrive-across-midnight).
+The next live step remains Bandwidth diagnosis of the existing free Build
+HTTP 403, followed by one authorized handset conversation. RCS approval and
+Calendar state here are fixtures. The next independent model gate is
+time-to-clarification from managed cold startup with the full tool catalog.
+
 ## Active increment — save and preview pronunciations across channels
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

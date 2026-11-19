@@ -2,6 +2,7 @@
 
 import base64
 from dataclasses import replace
+from datetime import datetime
 import hmac
 import json
 from types import SimpleNamespace
@@ -194,6 +195,74 @@ class RbmTests(unittest.TestCase):
             self.assertEqual(
                 db.execute("SELECT COUNT(*) FROM messages WHERE content=?", (stale,)).fetchone()[0], 0
             )
+
+    def test_signed_midnight_delay_requires_date_then_exact_calendar_review(self):
+        self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()
+        self.plan = {
+            "action": {
+                "name": "calendar.plan",
+                "arguments": {
+                    "operation": "calendar.create",
+                    "day": {"kind": "tomorrow"},
+                    "start_time": "09:00",
+                    "end_time": "10:00",
+                    "summary": "Workshop prep",
+                },
+            },
+            "reply": "The event is set.",
+        }
+        delayed = {"sendTime": utc(self.now - 24)}
+        text = "Schedule Workshop prep tomorrow from 9 AM to 10 AM."
+        self.assertEqual(self.incoming("midnight", text, **delayed), "accepted")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertEqual(self.incoming("midnight", text, **delayed), "duplicate")
+        self.drain()
+        self.assertIn("Which exact calendar date should I use?", self.requests[-1][1])
+        self.assertEqual(self.http.create_count, 0)
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM tasks WHERE kind='action'").fetchone())
+
+        self.plan["action"]["arguments"]["day"] = {"kind": "date", "value": "2026-11-19"}
+        exact = "Use November 19, 2026."
+        self.assertEqual(self.incoming("absolute", exact, **delayed), "accepted")
+        self.drain()
+        self.assertIn(text, [message["content"] for message in self.model_inputs[-1]["history"]])
+        review = self.requests[-1][0]
+        action = self.store.task(review)["sms_review_action"]
+        before = self.store.task(action)
+        self.assertEqual(before["args"]["arguments"]["start"], "2026-11-19T09:00:00-06:00")
+        self.assertEqual(before["state"], "proposed")
+        self.assertEqual(self.http.create_count, 0)
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 2
+        self.assertEqual(self.incoming("approval", "APPROVE " + action), "accepted")
+        self.drain()
+        self.assertEqual(self.http.create_count, 1)
+        after = self.store.task(action)
+        self.assertEqual(after["state"], "verified")
+        self.assertEqual(after["args"], before["args"])
+        event = next(iter(self.http.events.values()))
+        self.assertEqual(event["start"]["dateTime"], "2026-11-19T09:00:00-06:00")
+        self.assertEqual(event["summary"], "Workshop prep")
+        self.assertFalse(self.sms_attempts)
+
+    def test_delayed_clock_repair_needs_the_date_before_remembering_a_clock_question(self):
+        self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()
+        text = "Check my primary calendar today from 10 AM to 11 AM, actually tomorrow at four."
+        self.assertEqual(self.incoming("repair", text, sendTime=utc(self.now - 24)), "accepted")
+        self.drain()
+        self.assertIn("Which exact calendar date should I use?", self.requests[-1][1])
+        self.now += 2
+        self.assertEqual(self.incoming("time-only", "4 to 4:30 PM."), "accepted")
+        self.drain()
+        self.assertIn("Which exact calendar date should I use?", self.requests[-1][1])
+        self.assertEqual(self.model_inputs, [])
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM tasks WHERE kind='action'").fetchone())
+            self.assertIsNone(
+                db.execute("SELECT 1 FROM activity WHERE event='calendar-clock-question'").fetchone()
+            )
+        self.assertEqual(self.http.calls, [])
 
     def test_voice_continues_context_and_handoff_delivers_to_rcs(self):
         self.assertEqual(self.incoming("chat", "Tell me about the workshop."), "accepted")

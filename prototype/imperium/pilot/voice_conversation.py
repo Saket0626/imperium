@@ -186,7 +186,6 @@ def respond(
             timings["proposal_ms"] = (time.monotonic() - began) * 1000
         return revision_reply(preferences), action_id
     from .calendar_plan import (
-        CLOCK_QUESTION_REPLY,
         clarification,
         clock_answer_action,
         digest,
@@ -195,12 +194,12 @@ def respond(
         record_clock_question,
     )
 
-    if not revision and open_clock_question(pilot, account, event_id, text):
+    if not revision and (question := open_clock_question(pilot, account, event_id, text)):
         if not current():
             raise ProviderError("voice-turn-interrupted")
         if timings is not None:
             timings["planning_path"] = "calendar-clock-question"
-        return CLOCK_QUESTION_REPLY, None
+        return question, None
 
     try:
         action = clock_answer_action(pilot, account, event_id, text) if not revision else None
@@ -291,8 +290,8 @@ def respond(
         if revision:
             revisions.awaiting_details(pilot.store, revision)
             return revisions.clarification_reply(revision, clarification(error), trusted=True), None
-        record_clock_question(pilot.store, account, event_id, action, error)
-        return clarification(error), None
+        question = record_clock_question(pilot.store, account, event_id, action, error)
+        return question or clarification(error), None
     name, args = action["name"], action["arguments"]
     if name not in pilot.capabilities:
         raise ProviderError("unknown-capability")

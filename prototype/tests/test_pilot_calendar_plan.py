@@ -671,6 +671,32 @@ class CalendarPlanTests(unittest.TestCase):
             session.close()
         self.assertEqual(self.http.calls, [])
 
+    def test_provider_calendar_clocks_compare_dates_in_the_requested_timezone(self):
+        arrival = self.now + 75  # Midnight passed in Chicago and UTC already rolled over.
+        action = deepcopy(self.model.action)
+        action["arguments"]["timezone"] = "America/Los_Angeles"
+
+        def compile_window():
+            return calendar.compile_plan(
+                action,
+                anchor=arrival,
+                provider_time=self.now,
+                owner_timezone="America/Chicago",
+                event_id="request",
+                capabilities=CAPABILITIES,
+            )[0]["arguments"]
+
+        self.assertEqual(compile_window()["time_min"], "2027-01-01T09:00:00-08:00")
+        action["arguments"].update(
+            timezone="America/Chicago",
+            day={"kind": "date", "value": "2027-01-01"},
+            end_day={"kind": "tomorrow"},
+        )
+        with self.assertRaisesRegex(ProviderError, "calendar-text-date-conflict"):
+            compile_window()
+        action["arguments"]["end_day"] = action["arguments"]["day"]
+        self.assertEqual(compile_window()["time_max"], "2027-01-01T10:00:00-06:00")
+
     def test_midnight_and_reopen_keep_exact_date_then_provider_verifies_one_effect(self):
         self.model.action["arguments"].update(
             operation="calendar.create",

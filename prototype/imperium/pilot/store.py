@@ -1149,7 +1149,7 @@ class Store:
     def _calendar_proof(self, db, account_id, event_id, name, args, metadata):
         if metadata is None:
             return
-        from .calendar_plan import CLOCK_FOLLOWUP_VERSION, clock_followup, validate_saved
+        from .calendar_plan import CLOCK_FOLLOWUP_VERSION, clock_followup, source_turn, validate_saved
         from .google import CAPABILITIES
         from .privacy import blocked
         from .contracts import ProviderError
@@ -1157,10 +1157,7 @@ class Store:
         if blocked(db, account_id, event_id):
             raise ProviderError("calendar-plan-source-unavailable")
 
-        source = db.execute(
-            "SELECT content,created FROM messages WHERE account_id=? AND event_id=? AND role='user'",
-            (account_id, event_id),
-        ).fetchone()
+        source = source_turn(db, account_id, event_id)
         account = db.execute("SELECT timezone FROM accounts WHERE id=?", (account_id,)).fetchone()
         if source is None or account is None:
             raise ProviderError("calendar-plan-source-unavailable")
@@ -1175,6 +1172,7 @@ class Store:
             source_text=source[0],
             owner_timezone=account[0],
             capabilities=CAPABILITIES,
+            provider_time=source["provider_time"],
             followup=(
                 clock_followup(db, account_id, event_id, account[0])
                 if type(metadata) is dict and metadata.get("version") == CLOCK_FOLLOWUP_VERSION

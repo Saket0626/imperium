@@ -445,7 +445,6 @@ class Pilot:
                 source_current=messages_current,
             )
         from .calendar_plan import (
-            CLOCK_QUESTION_REPLY,
             clarification,
             clock_answer_action,
             digest,
@@ -454,10 +453,10 @@ class Pilot:
             record_clock_question,
         )
 
-        if not revision and open_clock_question(self, account, task["args"]["event_id"], text):
+        if not revision and (question := open_clock_question(self, account, task["args"]["event_id"], text)):
             if not messages_current():
                 raise ProviderError("text-authority-changed")
-            return self._reply(task, CLOCK_QUESTION_REPLY)
+            return self._reply(task, question)
 
         try:
             action = (
@@ -539,8 +538,8 @@ class Pilot:
                 return self._reply(
                     task, revisions.clarification_reply(revision, clarification(error), trusted=True)
                 )
-            record_clock_question(self.store, account, task["args"]["event_id"], action, error)
-            return self._reply(task, clarification(error))
+            question = record_clock_question(self.store, account, task["args"]["event_id"], action, error)
+            return self._reply(task, question or clarification(error))
         name, args = action["name"], action["arguments"]
         if name not in self.capabilities:
             raise ProviderError("unknown-capability")

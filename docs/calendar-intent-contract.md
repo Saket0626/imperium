@@ -25,6 +25,62 @@ separate end day. Read windows retain the provider's 31-day bound; events retain
 its 366-day bound. Host argument checks reject nested recipient objects,
 unknown fields, booleans masquerading as numbers and nonfinite values.
 
+### Messages that arrive across midnight
+
+Bandwidth records message creation time separately from the callback event
+time. Google RCS supplies the send time in the authenticated user message.
+VANCE preserves the provider time and its own intake time in the admitted
+receipt. Both remain available after restart.
+[Bandwidth callback fields](https://dev.bandwidth.com/docs/messaging/webhooks/#callback-parameters) ·
+[Google RCS UserMessage](https://developers.google.com/business-communications/rcs-business-messaging/reference/rest/v1/UserMessage).
+
+VANCE resolves each calendar day in the timezone of the proposed window using
+both clocks. If a relative reference produces two different dates, it asks
+for the exact date before starting a Calendar action. An explicit date or a
+relative reference that resolves to the same day can go through the usual
+review. Both ends of an overnight window are checked. A clock-only answer
+cannot fill in the times for an unresolved date. Voice and channels without a
+trusted provider timestamp use their recorded intake time.
+
+The save, approval and dispatch boundaries recheck the same evidence. The
+existing approval ordering still uses the recorded local receipt and delivery
+times. An older ambiguous proposal stays frozen and cannot be approved. An
+already queued ambiguous action stops before calling Calendar.
+
+Authenticated Bandwidth WSGI and signed RCS fixtures reproduced a one-day
+shift in the prior version. The updated RCS thread kept the original request
+in context when the owner supplied just the date. It created one fixture
+event after a delivered review and fresh approval. Three prior-wheel RCS
+runs each wrote the shifted event to a fixture Calendar after approval.
+Source and package each reopened three still-proposed and three
+already-approved snapshots. Replayed callbacks kept the original timestamp
+and frozen payload. All twelve attempts stopped before a Calendar call.
+These runs use fixture messages, model plans and Calendar state.
+
+The pinned local Qwen ran two signed RCS fixture threads. The cold first
+request hit its 60-second deadline. A later explicit date still led to the
+exact proposal, with zero Calendar calls. The warm thread asked for the date
+in 21.9 seconds and used the short date reply to prepare the exact review
+in 23.6 seconds. One of two complete threads passed. Both proposed the
+correct date after it was supplied and neither was approved. Cold model
+latency remains open. The loopback model process was stopped and its port
+closed after the run.
+
+The private replay expects the previously verified `pronunciation-verified`
+wheel. Use a new output directory for each matched comparison.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-provider-day
+$calendarReplay = '.vance/calendar-provider-day-replay'
+.\.venv\Scripts\python.exe .vance/probe-calendar-provider-day.py baseline $calendarReplay
+.\.venv\Scripts\python.exe .vance/probe-calendar-provider-day.py source $calendarReplay
+.\.venv\Scripts\python.exe .vance/probe-calendar-provider-day.py wheel $calendarReplay
+.\.venv\Scripts\python.exe .vance/probe-calendar-provider-day-qwen.py
+```
+
+### Source and review
+
 A deliberately narrow source cross-check recognizes a single unambiguous
 relative reference. Quoted owner payloads and email addresses do not set that
 reference. The model cannot hide an instruction by copying it into an event

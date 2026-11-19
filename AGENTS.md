@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest increment in docs/calendar-intent-contract.md and PROJECT_STATE.
+  Bandwidth and RCS date planning checks trusted message and local receipt
+  times in the Calendar window's timezone. Ambiguous dates require an exact
+  date before review. Twelve source and wheel journal reopens stopped old
+  ambiguous proposals or queued actions before Calendar. The pilot passed
+  877 tests with two skips. Owner disabled, $0. The Bandwidth 403 remains open.
+
 - Latest increment in docs/local-voice-lab.md and PROJECT_STATE.
   Owner text or the lab can save, preview and reset pronunciations. Local
   playback keeps the original text and preserves exact work wording. Six

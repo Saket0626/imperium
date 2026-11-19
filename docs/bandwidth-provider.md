@@ -264,6 +264,11 @@ for the account. This uses the same age and clock-skew limits as the RCS
 tester route. Equal creation times retain receipt-ID deduplication.
 [Bandwidth webhook timestamp fields](https://dev.bandwidth.com/docs/messaging/webhooks/#callback-parameters).
 
+An admitted relative Calendar request uses these timestamps to catch a date
+change between provider creation and local arrival. VANCE asks for the
+exact date if the two interpretations differ in the window's timezone.
+[Calendar date handling after midnight](calendar-intent-contract.md#messages-that-arrive-across-midnight).
+
 An ignored message gets a deduplicated receipt and a reason in local
 activity. Its text stays out of conversation history and cannot change
 preferences, revise or cancel work, prove a phone link, or grant approval.

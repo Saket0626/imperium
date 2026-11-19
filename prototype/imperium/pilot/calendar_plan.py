@@ -92,6 +92,8 @@ def _clock_response(text):
 
 
 def clarification(error):
+    if error.code == "calendar-text-date-conflict":
+        return "Which exact calendar date should I use? The message and its arrival fall on different dates."
     if error.code == "calendar-plan-timezone-changed":
         return "Your default timezone changed while that request was waiting. Which timezone should I use? No new calendar action was queued."
     if error.code == "calendar-wall-time-needs-clarification":
@@ -285,6 +287,17 @@ def _day(value, anchor):
             + timedelta(days=WEEKDAYS.index(value["weekday"]) + (7 if value["week"] == "next" else 0))
         )
     raise ValueError()
+
+
+def _agreed_day(reference, local_day, provider_day):
+    chosen = _day(reference, local_day)
+    if provider_day is not None and provider_day != local_day and _day(reference, provider_day) != chosen:
+        raise ProviderError("calendar-text-date-conflict")
+    return chosen
+
+
+def _provider_day(timestamp, zone):
+    return datetime.fromtimestamp(timestamp, zone).date() if timestamp is not None else None
 
 
 def _instant(day, clock, zone, offset):
@@ -535,17 +548,25 @@ def _effective_action(action, source_text, anchor, owner_timezone, *, version=VE
     return effective, reference
 
 
+_TURN_SOURCE = (
+    "SELECT m.content,m.created,m.intake_timezone,m.id,m.prior_message_id,m.event_id,"
+    "COALESCE(r.bandwidth_created_at,r.rcs_sent_at) AS provider_time "
+    "FROM messages m LEFT JOIN receipts r ON r.account_id=m.account_id AND r.event_id=m.event_id "
+    "WHERE m.account_id=? AND m.role='user'"
+)
+
+
+def source_turn(db, account_id, event_id):
+    return db.execute(_TURN_SOURCE + " AND m.event_id=?", (account_id, event_id)).fetchone()
+
+
 def _owner_source(store, account_id, event_id):
     with store.db() as db:
         from .privacy import blocked
 
         if blocked(db, account_id, event_id):
             return None
-        return db.execute(
-            "SELECT content,created,intake_timezone FROM messages "
-            "WHERE account_id=? AND event_id=? AND role='user'",
-            (account_id, event_id),
-        ).fetchone()
+        return source_turn(db, account_id, event_id)
 
 
 def _direct_clock_opening(before, after):
@@ -598,8 +619,12 @@ def _clock_question_day(source, owner_timezone, *, direct=False):
                 return None
             zone = ZoneInfo(explicit_zone or owner_timezone)
             anchor = datetime.fromtimestamp(source["created"], zone).date()
-            return _day(reference, anchor), explicit_zone
-        except (ProviderError, ValueError, OverflowError, ZoneInfoNotFoundError):
+            return _agreed_day(reference, anchor, _provider_day(source["provider_time"], zone)), explicit_zone
+        except ProviderError as error:
+            if error.code == "calendar-text-date-conflict":
+                raise
+            return None
+        except (ValueError, OverflowError, ZoneInfoNotFoundError):
             return None
     return None
 
@@ -633,20 +658,25 @@ def open_clock_question(pilot, account, event_id, text):
         or re.search(r'["“”‘’]', text)
         or not _supports_window("calendar.availability", pilot.model_capabilities(account["id"]))
     ):
-        return False
+        return None
     source = _owner_source(pilot.store, account["id"], event_id)
     if (
         not source
         or source["content"].strip() != text
         or not 0 <= pilot.store.clock() - source["created"] < 86400
-        or not _clock_question_day(source, account["timezone"], direct=True)
     ):
-        return False
-    return _save_clock_question(pilot.store, account, event_id, source)
+        return None
+    try:
+        day = _clock_question_day(source, account["timezone"], direct=True)
+    except ProviderError as error:
+        return clarification(error)
+    if day and _save_clock_question(pilot.store, account, event_id, source):
+        return CLOCK_QUESTION_REPLY
+    return None
 
 
 def record_clock_question(store, account, event_id, action, error):
-    """Record the host's clarification, gated later by the actual saved reply."""
+    """Save a grounded clock question or ask for the date if its clocks disagree."""
     plan = action.get("arguments", {})
     if (
         error.code != "calendar-inline-repair-time"
@@ -655,10 +685,15 @@ def record_clock_question(store, account, event_id, action, error):
         or plan.get("calendar_id", "primary") != "primary"
         or plan.get("calendar_ids", ["primary"]) != ["primary"]
     ):
-        return
+        return None
     source = _owner_source(store, account["id"], event_id)
-    if source and _clock_question_day(source, account["timezone"]):
+    try:
+        day = _clock_question_day(source, account["timezone"]) if source else None
+    except ProviderError as conflict:
+        return clarification(conflict)
+    if day:
         _save_clock_question(store, account, event_id, source)
+    return None
 
 
 def clock_followup(db, account_id, event_id, owner_timezone):
@@ -666,16 +701,11 @@ def clock_followup(db, account_id, event_id, owner_timezone):
     from .presence import current_db
     from .store import identity
 
-    source = db.execute(
-        "SELECT content,created,id,prior_message_id,intake_timezone FROM messages "
-        "WHERE account_id=? AND event_id=? AND role='user'",
-        (account_id, event_id),
-    ).fetchone()
+    source = source_turn(db, account_id, event_id)
     if not source or not _clock_response(source["content"]):
         return None
     previous = db.execute(
-        "SELECT content,created,intake_timezone,event_id FROM messages WHERE account_id=? AND role='user' "
-        "AND id<=? AND id<? ORDER BY id DESC LIMIT 1",
+        _TURN_SOURCE + " AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT 1",
         (account_id, source["prior_message_id"], source["id"]),
     ).fetchone()
     recent_question = db.execute(
@@ -752,13 +782,14 @@ def planning_reference(store, account_id, event_id, text, owner_timezone):
             return {"needs": "time zone"}
         zone = ZoneInfo(explicit_zone or owner_timezone)
         local_day = datetime.fromtimestamp(source[1], zone).date()
-        chosen_day = _day(reference, local_day)
+        chosen_day = _agreed_day(reference, local_day, _provider_day(source["provider_time"], zone))
         for clock in clocks:
             _instant(chosen_day, clock, zone, None)
     except ProviderError as error:
         return {
             "needs": {
                 "calendar-inline-repair-date": "date",
+                "calendar-text-date-conflict": "exact calendar date",
                 "calendar-inline-repair-time": "start and end times with AM or PM",
                 "calendar-inline-repair-zone": "time zone",
                 "calendar-wall-time-needs-clarification": "unambiguous start and end times around the clock change",
@@ -875,6 +906,7 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
         event_id=event_id,
         capabilities=capabilities,
         create_defaults=not revision,
+        provider_time=source["provider_time"],
     )
     metadata.update(
         proposal=deepcopy(action),
@@ -897,6 +929,7 @@ def validate_saved(
     owner_timezone,
     capabilities,
     followup=None,
+    provider_time=None,
 ):
     """Check the host record against the same source and frozen date references."""
     try:
@@ -951,6 +984,7 @@ def validate_saved(
             owner_timezone=metadata["zone"],
             event_id=event_id,
             capabilities=capabilities,
+            provider_time=provider_time,
         )
         if (
             resolved["name"] != name
@@ -982,7 +1016,9 @@ def review_valid(db, account_id, action_id, name, arguments):
     )
 
 
-def compile_plan(action, *, anchor, owner_timezone, event_id, capabilities, create_defaults=True):
+def compile_plan(
+    action, *, anchor, owner_timezone, event_id, capabilities, create_defaults=True, provider_time=None
+):
     """Only the caller supplies the authenticated request anchor; model data cannot."""
     try:
         if action.get("name") != NAME or type(action.get("arguments")) is not dict:
@@ -1000,10 +1036,11 @@ def compile_plan(action, *, anchor, owner_timezone, event_id, capabilities, crea
             raise ValueError()
         zone = ZoneInfo(zone_name)
         local_day = datetime.fromtimestamp(anchor, zone).date()
-        start = _instant(_day(plan["day"], local_day), plan["start_time"], zone, plan.get("start_offset"))
-        end = _instant(
-            _day(plan.get("end_day", plan["day"]), local_day), plan["end_time"], zone, plan.get("end_offset")
-        )
+        provider_day = _provider_day(provider_time, zone)
+        start_day = _agreed_day(plan["day"], local_day, provider_day)
+        end_day = _agreed_day(plan["end_day"], local_day, provider_day) if "end_day" in plan else start_day
+        start = _instant(start_day, plan["start_time"], zone, plan.get("start_offset"))
+        end = _instant(end_day, plan["end_time"], zone, plan.get("end_offset"))
         maximum = 31 if operation in {"calendar.availability", "calendar.list"} else 366
         if not 0 < end.timestamp() - start.timestamp() <= maximum * 86400:
             raise ValueError()
@@ -1070,10 +1107,7 @@ def validate_dispatch(store, task):
 
             if blocked(db, task["account_id"], metadata["source_event_id"]):
                 raise ValueError()
-            source = db.execute(
-                "SELECT content,created FROM messages WHERE account_id=? AND event_id=? AND role='user'",
-                (task["account_id"], metadata["source_event_id"]),
-            ).fetchone()
+            source = source_turn(db, task["account_id"], metadata["source_event_id"])
             saved = db.execute("SELECT args FROM tasks WHERE id=?", (task["id"],)).fetchone()
             linked = db.execute(
                 "SELECT 1 FROM owner_action_links WHERE account_id=? AND event_id=? AND action_id=?",
@@ -1102,6 +1136,7 @@ def validate_dispatch(store, task):
             owner_timezone=account["timezone"],
             capabilities=CAPABILITIES,
             followup=followup,
+            provider_time=source["provider_time"],
         )
         if not 0 <= store.clock() - metadata["anchor"] < 86400:
             raise ValueError()

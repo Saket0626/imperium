@@ -4,6 +4,7 @@ from io import BytesIO
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ from imperium.pilot.bandwidth import BandwidthAdapter, BandwidthClient
 from imperium.pilot.engine import Pilot
 from imperium.pilot.config import Adapters
 from imperium.pilot.contracts import ProviderError
+from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.service import Application
 from imperium.pilot.store import Store, encode, identity, utc
 from test_pilot_bandwidth import Response, Session, token
@@ -180,6 +182,42 @@ class BandwidthIntegrationTests(unittest.TestCase):
             )
         self.assertEqual(self.post([self.event("CANCEL " + target, "new-cancel")]), "200 OK")
         self.assertEqual(self.store.task(target)["state"], "cancelled")
+
+    def test_delayed_calendar_text_asks_for_date_when_two_clocks_cross_midnight(self):
+        self.now = datetime.fromisoformat("2026-11-19T06:00:10+00:00").timestamp()
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.pilot.capabilities = CAPABILITIES
+        self.pilot.reasoner = SimpleNamespace(
+            respond=lambda **_: (
+                {
+                    "action": {
+                        "name": "calendar.plan",
+                        "arguments": {
+                            "operation": "calendar.availability",
+                            "day": {"kind": "tomorrow"},
+                            "start_time": "09:00",
+                            "end_time": "10:00",
+                        },
+                    },
+                    "reply": "I checked your calendar.",
+                },
+                {},
+            )
+        )
+        self.pilot.daily_model_calls = 4
+        text = "Check my primary calendar tomorrow from 9 AM to 10 AM."
+        callback = self.event(text, "midnight", created=self.now - 20)
+        self.assertEqual(self.post([callback]), "200 OK")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertEqual(self.post([callback]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        with self.store.db() as db:
+            plans = db.execute("SELECT args FROM tasks WHERE kind='action'").fetchall()
+            self.assertEqual(plans, [], [(json.loads(row[0])["arguments"]) for row in plans])
+            saved = db.execute("SELECT result FROM tasks WHERE kind='conversation'").fetchone()
+        self.assertIn("Which exact calendar date should I use?", json.loads(saved[0])["reply"])
+        self.assertEqual(self.payloads, [])
 
     def test_missing_or_bad_message_time_is_ignored_but_stop_still_applies(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
