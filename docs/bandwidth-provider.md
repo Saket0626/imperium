@@ -135,6 +135,47 @@ A syntactically valid candidate native ID/segment count is recorded separately.
 These observations never claim acceptance or delivery. Bodies, credentials and
 message text are excluded. A journal failure after submission remains uncertain.
 
+### Conflicting terminal callbacks
+
+The authenticated callback route now checks and saves the terminal receipt in
+one SQLite write transaction. For an issuing operation, a duplicate with the
+same status and native ID leaves the receipt unchanged. A conflicting status
+or native ID is refused. Final failed and cancelled tasks are ineligible. An
+already journaled nonretryable Bandwidth rejection also bars reconciliation
+when a worker stops before it saves the task outcome. The rejection evidence
+remains in activity, even if lease recovery labels the task uncertain.
+
+Three regressions failed on `316f428` using the actual WSGI callback route and
+temporary SQLite databases. A matching callback replaced an exact-review 403,
+the same overwrite worked after an interrupted worker and a reopen, and two
+concurrent callbacks with conflicting native IDs and statuses both returned 200.
+With the fix, the rejected part and its correlation stay intact, the suffix
+cannot dispatch, and the action remains proposed. For the concurrent case, one
+callback wins and a later duplicate of the winner leaves the row unchanged.
+The same worker-loss fixture with HTTP 500 still reconciles from authenticated
+delivery. Early terminal callback and zero-allowance behavior remain covered.
+
+The focused run passed 84 tests across Bandwidth, SMS parts, privacy and
+revisions. The full pilot suite passed 744 tests with two existing opt-in
+scheduler skips. All seven Bandwidth integration tests also passed with the
+package imported directly from its built wheel. Reproduce from this checkout.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_integration test_pilot_bandwidth test_pilot_sms_parts test_pilot_privacy test_pilot_revisions -q
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/sms-terminal-reconciliation
+```
+
+These tests use synthetic HTTP responses, local callbacks and a simulated
+worker exit. The provider authorization blocker remains. An earlier read-only
+account metadata check using the protected credential was rejected before
+execution by the automatic command policy. No fresh account-level evidence was
+obtained. The next live step is a provider diagnosis of the retained request ID
+for the existing free Build route, followed by a distinct authorized handset
+test if outbound access is confirmed.
+
 ## November 16 owner handset checkpoint
 
 An actual owner-sent nonce reached the authenticated callback, persisted a native

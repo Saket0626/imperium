@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  SMS terminal callbacks now compare and commit under one write lock. A saved
+  nonretryable Bandwidth rejection cannot turn into delivery after worker loss.
+  The exact review remains proposed. Ambiguous 500 and early callbacks
+  still reconcile, and a concurrent conflicting callback cannot replace the
+  winner. Three regression failures reproduced on the baseline. Full pilot
+  744 passed, two skips. Seven packaged checks pass. Owner disabled, $0. Automatic
+  command policy rejected the proposed protected-credential account check before
+  execution. Outbound 403 and original uncertain SMS remain unresolved and
+  separate. Next provider diagnosis of the saved request ID.
+
 - Latest increment: docs/drycrew-speech-review.md and newest PROJECT_STATE.
   Dry-crew ASR requires reviewed submission at browser and host, even when a
   client requests auto. Priority mute also blocks capture at the host. Six real

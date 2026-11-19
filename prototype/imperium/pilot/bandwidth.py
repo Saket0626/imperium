@@ -30,6 +30,10 @@ _OPERATION = re.compile(r"[0-9a-f]{32}\Z")
 _CONTENT_TYPE = re.compile(r"application/json(?:;[ \t]*charset=utf-8)?\Z", re.I)
 
 
+def final_submission_rejection(status):
+    return type(status) is int and 400 <= status < 500 and status not in (408, 429)
+
+
 def _matches(pattern, value):
     return type(value) is str and pattern.fullmatch(value) is not None
 
@@ -119,7 +123,7 @@ class BandwidthClient:
             if status != expected:
                 if writing and status == 429:
                     raise ProviderError("bandwidth-rate-limited", retryable=True)
-                if writing and 400 <= status < 500 and status != 408:
+                if writing and final_submission_rejection(status):
                     raise ProviderError(
                         "bandwidth-credit-exhausted" if status == 402 else "bandwidth-rejected"
                     )

@@ -2,20 +2,24 @@
 
 from io import BytesIO
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+from queue import Queue
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from imperium.pilot.bandwidth import BandwidthAdapter
+from imperium.pilot.bandwidth import BandwidthAdapter, BandwidthClient
 from imperium.pilot.engine import Pilot
 from imperium.pilot.config import Adapters
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.service import Application
 from imperium.pilot.store import Store
+from test_pilot_bandwidth import Response, Session, token
 
 
 class BandwidthIntegrationTests(unittest.TestCase):
@@ -86,6 +90,35 @@ class BandwidthIntegrationTests(unittest.TestCase):
         list(self.app(env, lambda code, headers: status.append(code)))
         return status[0]
 
+    def terminal(self, operation, receipt="native-id", kind="message-delivered"):
+        return {
+            "type": kind,
+            "to": "+13125550101",
+            "message": {
+                "id": receipt,
+                "owner": "+13125550102",
+                "applicationId": self.adapter.application,
+                "from": "+13125550102",
+                "to": ["+13125550101"],
+                "direction": "out",
+                "tag": operation,
+            },
+        }
+
+    def transport(self, status, *, interrupt=False):
+        def observe(operation, record):
+            self.store.record_sms_boundary("owner", operation, record)
+            if interrupt:
+                raise SystemExit(7)
+
+        response = Response(status, {"message": "synthetic response"})
+        response.headers = {"X-Request-Id": "fixture-request-1"}
+        session = Session([token(), response])
+        self.adapter.client = BandwidthClient(
+            "1234567", "fixture-id", "fixture-secret", session=session, submission_observer=observe
+        )
+        return session
+
     def test_authenticated_link_persists_parts_and_duplicate_does_not_resend(self):
         challenge = self.store.begin_link("owner")
         self.assertTrue(self.post([self.event(challenge)]).startswith("200"))
@@ -123,6 +156,108 @@ class BandwidthIntegrationTests(unittest.TestCase):
         fresh = Store(self.path, clock=lambda: self.now)
         self.assertEqual(fresh.task(task["id"])["state"], "delivered")
         self.assertEqual(self.pilot.ingest_bandwidth_events("owner", [event]), ["duplicate"])
+
+    def test_403_during_an_exact_review_cannot_reconcile_as_delivered(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        arguments = {"to": "recipient@example.test", "subject": "Exact review", "body": "Reviewed body"}
+        action = self.store.propose_from_channel(
+            "owner", "voice-review", "gmail.send", arguments, current=lambda: True
+        )
+        session = self.transport(403)
+        self.assertTrue(self.pilot.run_once())
+        operation = session.calls[1][1]["json"]["tag"]
+        rejected = self.store.task(operation)
+        self.assertEqual(rejected["sms_review_action"], action)
+        self.assertEqual((rejected["state"], rejected["error"]), ("failed", "bandwidth-rejected"))
+
+        self.assertEqual(self.post([self.terminal(operation)]), "403 Forbidden")
+        self.assertEqual(self.store.task(operation), rejected)
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(session.calls), 2)  # One token request and one send attempt.
+        with self.store.db() as db:
+            detail = db.execute(
+                "SELECT detail FROM activity WHERE task_id=? AND event='provider-boundary'", (operation,)
+            ).fetchone()[0]
+        self.assertEqual(
+            json.loads(detail),
+            {
+                "provider": "bandwidth",
+                "phase": "http-response",
+                "status": 403,
+                "correlations": {"x-request-id": "fixture-request-1"},
+            },
+        )
+
+    def test_recorded_response_controls_callback_reconciliation_after_worker_loss(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        for status, callback_http, final_state in (
+            (403, "403 Forbidden", "uncertain"),
+            (500, "200 OK", "delivered"),
+        ):
+            with self.subTest(status=status):
+                operation = self.store.enqueue("owner", "sms", {"body": "Short test"}, str(status))
+                session = self.transport(status, interrupt=True)
+                with self.assertRaises(SystemExit):
+                    self.pilot.run_once()
+                self.assertEqual(self.store.task(operation)["state"], "running")
+                self.now += 121
+                self.store = Store(self.path, clock=lambda: self.now)
+                self.pilot.store = self.store
+                self.assertIsNone(self.store.claim())
+                self.assertEqual(self.store.task(operation)["state"], "uncertain")
+                self.assertEqual(
+                    self.post([self.terminal(operation, receipt=f"native-{status}")]), callback_http
+                )
+                self.assertEqual(self.store.task(operation)["state"], final_state)
+                self.assertFalse(self.pilot.run_once())
+                self.assertEqual(len(session.calls), 2)
+
+    def test_concurrent_conflicting_callbacks_keep_one_terminal_receipt(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        task = self.store.claim()
+        self.assertTrue(self.store.prepare_sms(task)["allowed"])
+        events = (
+            self.terminal(task["id"], "native-delivered"),
+            self.terminal(task["id"], "native-failed", "message-failed"),
+        )
+        writer_waits = Queue()
+        connect = self.store.db
+
+        @contextmanager
+        def traced_db():
+            with connect() as db:
+
+                def trace(sql):
+                    if sql.startswith(("BEGIN IMMEDIATE", "UPDATE tasks SET state=")):
+                        writer_waits.put(None)
+
+                db.set_trace_callback(trace)
+                yield db
+
+        with ThreadPoolExecutor(max_workers=2) as pool, patch.object(self.store, "db", traced_db):
+            with connect() as writer:
+                writer.execute("BEGIN IMMEDIATE")
+                requests = [pool.submit(self.post, [event]) for event in events]
+                for _ in requests:
+                    writer_waits.get(timeout=5)
+            replies = [request.result(timeout=5) for request in requests]
+
+        self.assertCountEqual(replies, ["200 OK", "403 Forbidden"])
+        accepted = events[replies.index("200 OK")]
+        state = "delivered" if accepted["type"] == "message-delivered" else "undelivered"
+        result = self.store.task(task["id"])
+        self.assertEqual(
+            (result["state"], result["result"]["external_id"]), (state, accepted["message"]["id"])
+        )
+        self.now += 1
+        self.assertEqual(self.post([accepted]), "200 OK")
+        self.assertEqual(self.store.task(task["id"]), result)
 
     def test_configured_zero_allowance_never_calls_provider(self):
         config = {

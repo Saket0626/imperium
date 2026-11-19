@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Active increment — preserve terminal SMS evidence
+
+Full goal active and all batches open. Owner service disabled, $0, zero real
+provider writes and original uncertain SMS preserved.
+
+- The baseline accepted a delivery callback for a rejected exact-review SMS,
+  including after an interrupted worker and database reopen. It also accepted
+  both sides of a concurrent conflict. The callback now applies the task and
+  saved HTTP evidence checks in the same transaction as the receipt update.
+- Fixture rejection stays failed after the normal worker finishes, or retains
+  its recorded 403 and refuses delivery if the worker stopped first. The
+  exact review remains proposed and its unsent suffix stays blocked. An early
+  authenticated terminal callback and an ambiguous fixture HTTP 500 can still
+  reconcile. A duplicate leaves the original terminal receipt intact.
+- The full pilot suite passed 744 tests with two existing scheduler skips.
+  All 84 focused tests and seven packaged integration tests passed. Ruff,
+  targeted typing, compilation, dependencies and the wheel build passed.
+
+See the [Bandwidth callback record](docs/bandwidth-provider.md#conflicting-terminal-callbacks)
+for reproduction and evidence. Automatic command policy rejected an attempted
+protected-credential metadata check before execution. The live blocker is still
+the provider's outbound HTTP 403. The next provider step is diagnosis from the
+original request ID on the existing free account, then a distinct handset
+probe if authorized. The original uncertain send remains in its own journal.
+
 ## Active increment — review shared dry-crew speech before submission
 
 Full goal active and all batches open. Owner service disabled, $0, zero real

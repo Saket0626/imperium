@@ -133,6 +133,8 @@ CREATE TABLE IF NOT EXISTS activity (
  id INTEGER PRIMARY KEY, account_id TEXT NOT NULL, task_id TEXT,
  event TEXT NOT NULL, detail TEXT NOT NULL, created REAL NOT NULL
 );
+CREATE INDEX IF NOT EXISTS sms_boundary_activity ON activity(account_id,task_id)
+ WHERE event='provider-boundary';
 CREATE TABLE IF NOT EXISTS runtime_status (name TEXT PRIMARY KEY, last_seen REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS owner_action_links (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
@@ -1293,6 +1295,7 @@ class Store:
 
     def delivery(self, account_id, operation, receipt, status):
         with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 "SELECT result,state,stage FROM tasks WHERE id=? AND account_id=? AND kind='sms'",
                 (operation, account_id),
@@ -1304,6 +1307,20 @@ class Store:
                 return "refused"
             if row["state"] in ("delivered", "undelivered"):
                 return "duplicate" if row["state"] == status else "refused"
+            if row["state"] not in ("running", "submitted", "uncertain"):
+                return "refused"
+            if row["state"] != "submitted":
+                from .bandwidth import final_submission_rejection
+
+                # The response is journaled before the worker saves its final task state.
+                response = db.execute(
+                    "SELECT json_extract(detail,'$.status') FROM activity "
+                    "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+                    "AND json_extract(detail,'$.phase')='http-response' ORDER BY id DESC LIMIT 1",
+                    (account_id, operation),
+                ).fetchone()
+                if response and final_submission_rejection(response[0]):
+                    return "refused"
             result.update(external_id=receipt, delivery=status, retrieved_at=utc(self.clock()))
             db.execute(
                 "UPDATE tasks SET state=?,result=?,lease=NULL WHERE id=?", (status, encode(result), operation)
