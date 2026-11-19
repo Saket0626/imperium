@@ -401,6 +401,7 @@ class LocalVoiceTests(unittest.TestCase):
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         lab = BrowserVoiceLab(self.pilot, "owner", port=port, lifetime=30)
+        invite = lab.token
 
         class Recognizer:
             def __init__(self, model):
@@ -443,7 +444,7 @@ class LocalVoiceTests(unittest.TestCase):
                     with self.assertRaises(ConnectionClosed):
                         ws.recv(timeout=2)
                 with connect(f"ws://127.0.0.1:{port}/session", origin=url, proxy=None) as ws:
-                    ws.send(json.dumps({"token": lab.token}))
+                    ws.send(json.dumps({"token": invite}))
                     self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "ready")
                     ws.send(json.dumps({"type": "text", "text": "hello"}))
                     turn = json.loads(ws.recv(timeout=2))
@@ -506,6 +507,19 @@ class LocalVoiceTests(unittest.TestCase):
                     )
                     self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "interrupted")
                 self.assertEqual(self.store.history("owner")[-1]["content"], reply["text"])
+                self.assertTrue(lab.idle.wait(3))
+                with self.store.db() as db:
+                    sessions = db.execute("SELECT COUNT(*) FROM local_voice_sessions").fetchone()[0]
+                with connect(f"ws://127.0.0.1:{port}/session", origin=url, proxy=None) as reopened:
+                    reopened.send(json.dumps({"token": invite}))
+                    with self.assertRaises(ConnectionClosed) as closed:
+                        reopened.recv(timeout=2)
+                    self.assertEqual(closed.exception.rcvd.code, 1008)
+                with self.store.db() as db:
+                    self.assertEqual(
+                        db.execute("SELECT COUNT(*) FROM local_voice_sessions").fetchone()[0],
+                        sessions,
+                    )
             finally:
                 server.shutdown()
                 thread.join(3)

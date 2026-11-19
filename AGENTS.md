@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest increment in docs/drycrew-contact-loss.md and PROJECT_STATE.
+  Voice lab links admit one connection. Clean disconnect exits the CLI
+  and removes its launch file. Three isolated crew sequences used nine
+  real CLI processes and verified scoped recall, mute on fresh reconnect
+  and no external work. 828 pilot passes with two scheduler skips and
+  111 packaged checks passed. Owner disabled, $0.
+
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   Build trial parts account for GSM-7 extensions and the trial prefix.
   Incompatible old parts fail before quota or dispatch. Exact reviews

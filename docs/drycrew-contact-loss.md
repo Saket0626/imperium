@@ -79,3 +79,45 @@ The next dry-crew check needs agreed participants and device audio before
 testing noisy shared speech and the independent human communications channel.
 Live handset and call acceptance still depend on provider access. The simulated
 rehearsal leaves physical power loss and actual crew deployment open.
+
+## Single-use private launch links
+
+The prior browser lab accepted the same launch link in a second session
+after the first disconnected. A loopback regression exercised that
+reuse on `8a816f9`. The lab now claims the link under the same lock
+that admits its active connection. A used link cannot create another
+session. One legitimate disconnect and complete worker cleanup cause
+the CLI to exit and delete its private launch file. The operator
+launches a fresh lab for the selected account when reconnecting or
+handing the device to another crew member.
+
+Three isolated rehearsals each launched three real CLI processes.
+The operator opened the first account, switched to the second and
+returned to the first. The second process refused the first link and
+opened only with its own. Nine actual loopback reasoning requests
+used a model fixture. Each saw only the explicit fact belonging to
+the selected account. The second account's draft lookup revealed no
+details from the first. With a fresh link, the first account resumed
+in its original habitat context with priority mute still active.
+Restoring the simulated link triggered no outbound action. All nine
+session rows expired, all processes exited and their ports closed.
+The focused suite passed 85 tests. The full pilot passed 828 with
+two scheduler skips. The wheel matched 143 packaged paths to source
+and passed 111 checks, including three additional link-reuse tests.
+Targeted typing, Ruff, format, compile and dependency checks passed.
+The isolated CLI driver and its report are preserved under `.vance`.
+
+The rehearsal uses operator-selected existing accounts in one local
+database and a loopback fixture model. It demonstrates account-scoped
+retrieval and disconnect behavior. It depends on the OS session and
+the operator protecting each account's launch link and database.
+Independent crew credentials, disk isolation and deployment with
+participants remain open. There was no actual device audio, carrier,
+network outage or provider write in this increment.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_local_voice test_pilot_presence test_pilot_voice_contention test_pilot_recognition_control test_pilot_recognition_preparation test_pilot_voice_analysis test_pilot_context_handoff -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-private-voice-link
+```

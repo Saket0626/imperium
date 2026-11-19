@@ -50,8 +50,10 @@ extra into the existing environment, then prepare the official free ASR model:
 Open the private `session.url` file reported by the launcher in Chrome. It contains
 an ephemeral loopback authorization token; do not share or commit it. The page
 removes the token from its address/history entry. The lab binds only 127.0.0.1,
-checks Host/Origin, permits one authenticated connection and expires within 30
-minutes. There is no external asset, font, recognition API, analytics or Hume call.
+checks Host/Origin, and accepts the launch link once within 30 minutes. A refresh
+or disconnect ends that browser session. Launch a fresh lab and use its new
+private link to reconnect. There is no external asset, font, recognition API,
+analytics or Hume call.
 The launcher uses the pinned existing local model supervisor with a separate empty
 account database. It does not launch a worker against the owner's database.
 `-FixtureAccount` explicitly creates a synthetic account, not a real route proof.
@@ -79,10 +81,12 @@ against real noise, backchannels, accents, overlapping or second-speaker audio.
 
 End private session stops capture/playback, clears the visible conversation and
 invalidates that session. The assistant's shared, acknowledged context remains
-until deleted through the existing memory controls. To stop the whole owned lab,
-create `stop.request` in the reported run directory. The launcher shuts down the
-lab and isolated model supervisor, then removes its private URL file. It does not
-enable the regular Scheduled Task or change Google/Bandwidth settings.
+until deleted through the existing memory controls. After the session closes and
+its workers finish, the lab stops and removes the private URL file. To stop an
+unused or open lab, create `stop.request` in the reported run directory. The
+launcher shuts down its isolated model supervisor when the lab exits. It does
+not enable the regular Scheduled Task or change Google/Bandwidth settings.
+[Private session and crew switch evidence](drycrew-contact-loss.md#single-use-private-launch-links).
 
 ## Shared identity and action boundaries
 

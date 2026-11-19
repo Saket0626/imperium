@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — retire private voice links after one session
+
+All batches and the full goal remain open. The owner runtime stayed
+disabled. Spending and live provider requests were zero.
+
+- An admission consumes its private link under the connection lock.
+  After disconnect and complete worker cleanup, the CLI removes its
+  launch file and closes the listener. A fresh local launch is required
+  when switching accounts or reconnecting.
+- Three crew sequences across nine local CLI processes refused a
+  previous account's link, scoped private facts and a home-draft
+  lookup to the selected account, and kept priority mute across a
+  fresh reconnect. Restoring the analog link queued no external work.
+  The model endpoint was a local fixture.
+- Full pilot 828 passed with two scheduler skips. The built wheel
+  passed 111 checks. The rehearsal used operator-selected accounts
+  under the same local OS and database. Separate crew credentials,
+  disk isolation, and participant audio remain open.
+
+See [private crew session evidence](docs/drycrew-contact-loss.md#single-use-private-launch-links).
+The next crew acceptance step is a shared-device test with agreed
+participants, separately authenticated accounts and the independent
+human channel. Live handset and carrier call gates remain open.
+
 ## Active increment — keep Build trial replies to one segment per part
 
 All batches and the full goal remain open. Owner runtime stayed

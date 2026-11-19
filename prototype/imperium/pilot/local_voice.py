@@ -498,7 +498,7 @@ class OfflineRecognizer:
 
 
 class BrowserVoiceLab:
-    """One authenticated browser connection and one reasoning worker at a time."""
+    """One private browser admission and one reasoning worker at a time."""
 
     def __init__(
         self,
@@ -518,6 +518,7 @@ class BrowserVoiceLab:
         self.token = secrets.token_urlsafe(32)
         self.expires = clock() + lifetime
         self.slot = threading.Lock()
+        self._launch_claimed = False
         self.session = None
         self.worker = None
         self.recognition = None
@@ -999,6 +1000,12 @@ class BrowserVoiceLab:
             ):
                 connection.close(1013, "Session occupied")
                 return
+            # Consume under the slot lock. A handshake waiting on an old
+            # link cannot start a second session after the first one ends.
+            if self._launch_claimed or self.clock() >= self.expires:
+                connection.close(1008, "Unauthorized")
+                return
+            self._launch_claimed = True
             session = LocalVoiceSession(self.pilot, self.account_id, lifetime=self.lifetime)
             owns_session = True
             activity = self.activity
@@ -1537,9 +1544,11 @@ def main(argv=None):
                 if args.stop_file and args.stop_file.exists():
                     stop()
                     return
+                if lab.session is not None and lab.idle.is_set():
+                    server.shutdown()
+                    return
 
-        if args.stop_file:
-            threading.Thread(target=watch, daemon=True, name="vance-lab-stop").start()
+        threading.Thread(target=watch, daemon=True, name="vance-lab-stop").start()
         timer = threading.Timer(args.minutes * 60, stop)
         timer.daemon = True
         timer.start()

@@ -5,6 +5,10 @@ dispatch fence. Simulated link loss retires unissued approvals at intake, and
 reconnect requires a fresh review for those drafts. Work that reached issuing
 stays attached to its original operation for verification.
 
+The [private launch link rehearsal](drycrew-contact-loss.md#single-use-private-launch-links)
+exercises an operator handing a shared device between separate local accounts.
+Each restart issues a new one-use link for its selected account.
+
 Newer [company preferences](company-preferences.md) add explicit optional check-in
 times and on/facts/off recall. The default remains no check-ins.
 
