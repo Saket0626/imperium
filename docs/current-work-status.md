@@ -31,7 +31,9 @@ someone the free times, still needs a separate grounded payload and review.
 
 The [signed correction fixture](signed-call-correction.md) distinguishes an
 active issuing lease from an interrupted or uncertain operation. It lets
-the call continue while Calendar verification is pending.
+the call continue while Calendar verification is pending. The signed phone
+result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
+before generating speech.
 
 ## Matched local model check
 

@@ -14,6 +14,7 @@ VERSION = "vance-work-status-v4"
 _EXPLICIT = re.compile(r"(?:work )?status\s+([a-f0-9]{32})", re.IGNORECASE)
 _OWNER_ID = re.compile(r"(?<![A-Za-z0-9])[a-fA-F0-9]{32}(?![A-Za-z0-9])")
 _AMBIGUOUS = "Which task do you mean? Give me one task ID from activity."
+UNAVAILABLE = "That work isn't available in this context. Check the task ID in activity."
 _FAMILIES = {
     "any": None,
     "mail": {"gmail.send", "gmail.reply", "gmail.search", "gmail.read"},
@@ -131,36 +132,62 @@ def respond(store, account, text, event_id, *, channel):
     return resolve(store, account, {"task_id": explicit[1]}, event_id, channel=channel)
 
 
+def _owner_turn(db, account, event_id):
+    from .presence import current_db
+
+    current = db.execute(
+        "SELECT m.id,m.created,m.prior_message_id,m.content FROM messages m "
+        "JOIN accounts a ON a.id=m.account_id "
+        "WHERE m.account_id=? AND m.event_id=? AND m.role='user' AND a.enabled=1 AND a.epoch=? "
+        "AND NOT EXISTS(SELECT 1 FROM company_turns c WHERE c.account_id=m.account_id AND c.event_id=m.event_id)",
+        (account["id"], event_id, account["epoch"]),
+    ).fetchone()
+    if current is None or not current_db(db, account["id"], event_id):
+        raise ProviderError("work-status-context-changed")
+    return current
+
+
+def _visible_task(db, account, task_id):
+    from .privacy import blocked
+
+    if task_id is None or blocked(db, account["id"], task_id):
+        return None
+    row = db.execute(
+        "SELECT t.*,EXISTS(SELECT 1 FROM activity a WHERE a.account_id=t.account_id "
+        "AND a.task_id=t.id AND a.event='cancellation-requested') AS cancellation_requested,"
+        "EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) AS held_for_revision "
+        "FROM tasks t WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='action' "
+        "AND NOT EXISTS(SELECT 1 FROM company_turns c JOIN owner_action_links l "
+        "ON l.account_id=c.account_id AND l.event_id=c.event_id "
+        "WHERE c.account_id=t.account_id AND l.action_id=t.id)",
+        (task_id, account["id"], account["epoch"]),
+    ).fetchone()
+    if row is not None:
+        try:
+            return _task(row)
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
+def refresh(store, db, account, event_id, task_id, *, channel):
+    """Render the exact task selected for this turn by the trusted host."""
+    _owner_turn(db, account, event_id)
+    task = _visible_task(db, account, task_id)
+    return _render(task, account, store.clock(), channel)[0] if task is not None else UNAVAILABLE
+
+
 def resolve(store, account, arguments, event_id, *, channel):
     """Select by the current owner turn or by recent journal links."""
     from .engine import validate_arguments
-    from .privacy import blocked
     from .revisions import latest_target
-    from .presence import current_db
 
     validate_arguments(CAPABILITIES["task.status"]["parameters"], arguments)
     kinds = _FAMILIES[arguments.get("family", "any")]
 
     with store.db() as db:
-        live = db.execute("SELECT enabled,epoch FROM accounts WHERE id=?", (account["id"],)).fetchone()
-        if (
-            not live
-            or not live["enabled"]
-            or live["epoch"] != account["epoch"]
-            or blocked(db, account["id"], event_id)
-            or not current_db(db, account["id"], event_id)
-        ):
-            raise ProviderError("work-status-context-changed")
-        if db.execute(
-            "SELECT 1 FROM company_turns WHERE account_id=? AND event_id=?", (account["id"], event_id)
-        ).fetchone():
-            raise ProviderError("work-status-context-changed")
-        current = db.execute(
-            "SELECT id,created,prior_message_id,content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
-            (account["id"], event_id),
-        ).fetchone()
-        if current is None:
-            raise ProviderError("work-status-context-changed")
+        db.execute("BEGIN")
+        current = _owner_turn(db, account, event_id)
         # The model may invent a valid-looking ID or copy one from untrusted
         # history. Only the persisted current owner turn can name the target.
         owner_ids = {_id.lower() for _id in _OWNER_ID.findall(current["content"])}
@@ -185,32 +212,17 @@ def resolve(store, account, arguments, event_id, *, channel):
             targets = list(dict.fromkeys(latest_target(db, account["id"], row[0]) for row in rows))
         tasks = []
         for target in targets:
-            if target is None or blocked(db, account["id"], target):
-                continue
-            row = db.execute(
-                "SELECT t.*,EXISTS(SELECT 1 FROM activity a WHERE a.account_id=t.account_id "
-                "AND a.task_id=t.id AND a.event='cancellation-requested') AS cancellation_requested,"
-                "EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) AS held_for_revision "
-                "FROM tasks t WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='action'",
-                (target, account["id"], account["epoch"]),
-            ).fetchone()
-            if row is None:
-                continue
-            # Private/company work cannot be retrieved by a normal-channel ID.
-            if db.execute(
-                "SELECT 1 FROM company_turns c JOIN owner_action_links l ON l.account_id=c.account_id AND l.event_id=c.event_id WHERE l.account_id=? AND l.action_id=?",
-                (account["id"], target),
-            ).fetchone():
+            task = _visible_task(db, account, target)
+            if task is None:
                 continue
             try:
-                task = _task(row)
                 if kinds is None or task["args"]["name"] in kinds:
                     tasks.append(task)
             except (KeyError, TypeError, ValueError):
                 continue
     if not tasks:
         return (
-            "That work isn't available in this context. Check the task ID in activity.",
+            UNAVAILABLE,
             {"version": VERSION, "resolution": "unavailable", "as_of": utc(store.clock())},
         )
     if len(tasks) != 1:

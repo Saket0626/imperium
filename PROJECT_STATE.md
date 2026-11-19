@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — refresh saved status at signed phone result
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider writes and original uncertain SMS preserved.
+
+- The signed phone result re-reads the host-selected task before building
+  speech. It rechecks call and context afterward. It uses the existing
+  journal receipt with no additional inference or provider request.
+- The baseline repeated progress after verification or lease expiry and
+  replayed a removed receipt. Signed tests now read Friday after
+  verification, report uncertainty after lease or receipt loss and withhold
+  stale content when the prepared record disappears or Google is revoked.
+- Full pilot 782 passed with two scheduler skips. All 137 packaged checks
+  passed, including 15 callback repeats. Local status reply median rose
+  from 10.056 to 13.946 ms across 32 samples in each condition.
+
+See the [phone status evidence](docs/signed-call-correction.md#status-refreshed-at-phone-result).
+The physical call and handset still need approved voice transport. Delayed
+status in SMS or local audio, Bandwidth outbound 403, trusted Mac transport,
+and RCS remain open.
+
 ## Active increment — signed Calendar correction and verified text follow-up
 
 Full goal active and all batches open. Owner service disabled, $0, zero
@@ -18,8 +39,8 @@ real provider writes and original uncertain SMS preserved.
   including six additional combined scenarios.
 
 See [signed call and Calendar evidence](docs/signed-call-correction.md).
-Next refresh delayed status before speech and verify a physical call with
-mid-sentence correction. Compatible live voice ingress, Bandwidth
+The signed result refresh is recorded above. A physical call with a
+mid-sentence correction remains open. Compatible live voice ingress, Bandwidth
 outbound 403, trusted Mac transport and RCS remain open.
 
 ## Active increment — end phone listening at an accepted text handoff

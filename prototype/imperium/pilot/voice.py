@@ -48,6 +48,10 @@ def _field(value, name):
     return value.get(name) if isinstance(value, dict) else getattr(value, name, None)
 
 
+def _valid_reply(reply):
+    return type(reply) is str and bool(reply.strip()) and len(reply) <= 3000 and "\x00" not in reply
+
+
 class TwilioVoiceAdapter:
     """One account/owner/service-number binding, suitable for a pilot service.
 
@@ -64,6 +68,8 @@ class TwilioVoiceAdapter:
     executor must check current() before any tool effect, not merely the prompt.
     The optional ``handoff_state(call_sid, sequence)`` reads the durable text
     outcome for that exact turn. Reply wording cannot close the call.
+    The optional ``refresh_reply(call_sid, sequence)`` returns updated host
+    presentation or None to use the cached reply. It does not run tools.
     Threads are bounded; no transcript or PIN is written to this journal.
     """
 
@@ -83,6 +89,7 @@ class TwilioVoiceAdapter:
         handle_turn,
         reply_authorized=None,
         handoff_state=None,
+        refresh_reply=None,
         clock=time.time,
         turn_timeout=45,
         max_call_seconds=300,
@@ -108,6 +115,8 @@ class TwilioVoiceAdapter:
             and not callable(reply_authorized)
             or handoff_state is not None
             and not callable(handoff_state)
+            or refresh_reply is not None
+            and not callable(refresh_reply)
             or not 1 <= turn_timeout <= 120
             or not 30 <= max_call_seconds <= 3600
             or not 1 <= max_parallel_turns <= 8
@@ -122,6 +131,7 @@ class TwilioVoiceAdapter:
         self.authorized, self.verify_pin, self.handle_turn = authorized, verify_pin, handle_turn
         self.reply_authorized = reply_authorized
         self.handoff_state = handoff_state
+        self.refresh_reply = refresh_reply
         self.clock = clock
         self.turn_timeout, self.max_call_seconds = turn_timeout, max_call_seconds
         self._instance = secrets.token_hex(16)
@@ -451,10 +461,7 @@ class TwilioVoiceAdapter:
             event_id = "voice:" + hashlib.sha256(f"{self.account_sid}:{sid}:{sequence}".encode()).hexdigest()
             reply = self.handle_turn(text, event_id, current)
             if (
-                type(reply) is not str
-                or not reply.strip()
-                or len(reply) > 3000
-                or "\x00" in reply
+                not _valid_reply(reply)
                 or not current()
                 or not self._permit(sid, "voice.reply")
                 or not self._context_current(sid, sequence)
@@ -525,16 +532,21 @@ class TwilioVoiceAdapter:
                 return _hangup()
             handoff = self.handoff_state(sid, sequence) if self.handoff_state is not None else None
             end = handoff in {"waiting", "running", "submitted", "delivered"}
+            reply = turn["reply"]
+            if handoff is None and self.refresh_reply is not None:
+                refreshed = self.refresh_reply(sid, sequence)
+                if refreshed is not None:
+                    if not _valid_reply(refreshed):
+                        raise ProviderError("voice-turn-unavailable")
+                    reply = refreshed
             if not self._reply_current(sid, sequence, end_for_handoff=end):
                 return _hangup()
             if end:
-                reply = turn["reply"]
                 if handoff == "submitted":
                     reply = "The text is awaiting delivery."
                 elif handoff == "delivered":
                     reply = "The text was delivered. We can continue there."
                 return _hangup(reply)
-            reply = turn["reply"]
             if handoff == "uncertain":
                 reply = "I couldn't verify the text handoff. We can stay on the call."
             elif handoff is not None:

@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
+  The signed phone result refreshes the exact host-selected task before
+  returning speech and rechecks call/context afterward. No additional
+  inference or provider effect. Baseline stale completion, lease and
+  removed-receipt cases reproduced. Full pilot 782 passed with two skips,
+  and 137 packaged checks passed. Owner disabled, $0. Physical call and
+  handset gates remain open.
+
+- Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
   Signed voice and SMS plus the real Google connector on fixture HTTP
   state now cover correction, approval, provider wait and verified follow-up.
   Retired approvals suppress queued acknowledgments. An active issuing lease

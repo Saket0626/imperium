@@ -119,6 +119,7 @@ class VoiceRuntime:
             handle_turn=self.handle_turn,
             reply_authorized=self.reply_authorized,
             handoff_state=self.handoff_state,
+            refresh_reply=self.refresh_reply,
             clock=self.store.clock,
             turn_timeout=turn_timeout_seconds,
             max_call_seconds=max_call_seconds,
@@ -315,6 +316,50 @@ class VoiceRuntime:
         return self.store.voice_handoff_state(
             self.account_id, event_id, messages_current=channel.current if channel is not None else None
         )
+
+    def refresh_reply(self, call_sid, sequence):
+        """Use only the status selection already bound by the host to this call turn."""
+        from .work_status import refresh, UNAVAILABLE
+
+        event_id = voice_event_id(self.binding["provider_account"], call_sid, sequence)
+        with self.store.db() as db:
+            row = db.execute(
+                "SELECT m.journal_reply,CASE WHEN m.journal_reply THEN ("
+                "SELECT a.detail FROM activity a WHERE a.account_id=v.account_id "
+                "AND a.task_id=v.event_id AND a.event='voice-presentation' ORDER BY a.id DESC LIMIT 1"
+                ") END AS detail FROM voice_bridge_turns v LEFT JOIN messages m "
+                "ON m.account_id=v.account_id AND m.event_id=v.event_id AND m.role='assistant' "
+                "WHERE v.account_id=? AND v.event_id=? AND v.state='completed'",
+                (self.account_id, event_id),
+            ).fetchone()
+        if row is None or row["journal_reply"] is None:
+            return UNAVAILABLE
+        if not row["journal_reply"]:
+            return None
+        try:
+            snapshot = json.loads(row["detail"])["work_status"]
+            if snapshot.get("resolution") in {"ambiguous", "unavailable"} and "task_id" not in snapshot:
+                return None  # A prepared clarification has no outcome to refresh.
+            task_id = snapshot["task_id"]
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return UNAVAILABLE
+        if type(task_id) is not str or not _OPERATION.fullmatch(task_id):
+            return UNAVAILABLE
+
+        self.pilot.sync_google_disconnect(self.account_id)
+        with self.store.db() as db:
+            db.execute("BEGIN")
+            saved = self._account(db)
+            if saved is None:
+                return UNAVAILABLE
+            account = dict(saved)
+            account["preferences"] = json.loads(account["preferences"])
+            try:
+                return refresh(self.store, db, account, event_id, task_id, channel="voice")
+            except ProviderError as error:
+                if error.code != "work-status-context-changed":
+                    raise
+                return UNAVAILABLE
 
     def note_turn(self, call_sid, sequence):
         """Record signed routing provenance; transcript waits for the adapter's PIN fence."""

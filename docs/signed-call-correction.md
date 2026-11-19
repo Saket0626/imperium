@@ -12,8 +12,55 @@ When a Calendar write has an active worker lease at the issuing stage, a
 spoken status can say that work is in progress. Until Calendar verification,
 the wording makes no completion claim. A lost lease, cancellation request,
 or revision hold keeps the result uncertain. Live status is a snapshot of
-the saved task. A delayed carrier result can still have an older snapshot
-when the worker changes state between rendering and speech.
+the saved task. The signed phone callback now refreshes that snapshot before
+creating the carrier response.
+
+## Status refreshed at phone result
+
+The signed result callback reads the exact task selected by the host at
+turn preparation. It keeps that task identity through later corrections.
+The callback uses the current task state, receipt, lease and preferences
+from the shared journal, then rechecks the call and context before returning
+speech.
+
+The baseline at `f5348a2` reproduced three stale responses. It carried progress
+past verification, carried progress past lease expiry, and repeated a
+removed receipt. The signed fixtures now read the verified Friday event
+even when verification finishes after preparation. The same
+callback reports uncertainty when the lease or receipt has since been
+lost. A missing prepared record yields an unavailable status. Revoking
+Google after the refresh and before the final call check suppresses speech
+in the generated response. Connector requests and model calls stay
+flat during those result callbacks.
+
+An additional packaged probe added a replacement to the task's lineage
+after preparation. The delayed response reported that the original task
+had been cancelled before dispatch.
+
+The full pilot ran 784 tests with 782 passing and two existing scheduler
+skips. The built wheel passed 137 checks, including 15 extra signed callback
+repetitions. The three changed runtime modules matched their source bytes.
+Ruff, formatting, targeted typing, compilation, dependencies and build passed.
+
+| Local signed result | Refresh off, median / p95 | Refresh on, median / p95 |
+| --- | ---: | ---: |
+| Fast reply | 10.808 / 12.577 ms | 12.504 / 14.243 ms |
+| Work status | 10.056 / 10.855 ms | 13.946 / 15.747 ms |
+
+Each timing cell contains 32 callbacks with alternating refresh settings
+on the same warm fixture. This measures local WSGI processing.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_voice test_pilot_voice_service test_pilot_reply_evidence test_pilot_context_handoff test_pilot_privacy test_pilot_status_benchmark -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-status-refresh
+```
+
+This check establishes the contents of the generated TwiML at result time.
+Physical carrier buffering and the audio heard by the caller need live
+measurement. The activity view still records the prepared status evidence
+and the task's current receipt.
 
 ## Evidence
 
@@ -60,7 +107,6 @@ This fixture supplies finalized transcripts across signed Gather turns.
 The [local audio replay](phone-correction-playback.md) separately tested a
 spoken interruption in narrowband synthetic audio. A physical call still
 needs a compatible voice account and authorized voice webhook ingress.
-Refresh delayed status at speech time next, and repeat the entire sequence
-with a genuine mid-sentence correction and actual handset evidence once
-transport is available. The owner service stayed disabled, real provider
-writes were zero, and spending was $0.
+Repeat the entire sequence with a genuine mid-sentence correction and
+actual handset evidence once transport is available. The owner service
+stayed disabled, real provider writes were zero, and spending was $0.

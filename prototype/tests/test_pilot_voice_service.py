@@ -25,7 +25,7 @@ from imperium.pilot.google import (
     GoogleConnector,
 )
 from imperium.pilot.service import Application
-from imperium.pilot.store import Store, identity
+from imperium.pilot.store import Store, encode, identity, utc
 from imperium.pilot.voice_service import VoiceRuntime, VoiceServices, build_voice_services, voice_event_id
 from imperium.text_channel import TwilioTextAdapter
 from test_pilot_google import GoogleHTTP
@@ -462,12 +462,25 @@ class VoiceServiceTests(unittest.TestCase):
                 ordinary = speak(4, "What can I check on the radio while I wait?")
                 self.assertIn("batteries", ordinary)
                 self.assertFalse(any("Confirmed in Google Calendar" in item["body"] for item in sends))
+                self.model.plan = {
+                    "action": {"name": "task.status", "arguments": {"family": "calendar"}},
+                    "reply": "I'm still waiting.",
+                }
+                self.assertEqual(self.turn("Any update on that calendar event?", sequence=5)[0], "200 OK")
+                self.assertEqual(self.wait_turn(sequence=5), "ready")
             finally:
                 release.set()
             self.assertTrue(work.result(timeout=5))
 
         record = self.store.task(replacement["id"])
         self.assertEqual(record["state"], "verified")
+        model_calls, provider_calls = len(self.model.contexts), len(http.calls)
+        status, body = self.request(f"/voice/result?call={CALL}&turn=5", application=app)
+        self.assertEqual(status, "200 OK")
+        self.assertIn("Confirmed in Google Calendar", body)
+        self.assertIn("Fri, Dec 4, 2026", body)
+        self.assertNotIn("still working", body)
+        self.assertEqual((len(self.model.contexts), len(http.calls)), (model_calls, provider_calls))
         [((calendar, event_id), event)] = list(http.events.items())
         self.assertEqual((calendar, event_id), ("primary", record["result"]["external_id"]))
         self.assertEqual(event["summary"], expected["summary"])
@@ -494,6 +507,19 @@ class VoiceServiceTests(unittest.TestCase):
         ]
         self.assertEqual(self.store.task(receipt_task["id"])["state"], "delivered")
         self.assertEqual((http.create_count, len(http.events)), (1, 1))
+        read_status = self.runtime.adapter.refresh_reply
+
+        def revoke_after_read(*args):
+            reply = read_status(*args)
+            self.assertIn("Confirmed in Google Calendar", reply)
+            self.store.revoke("owner", "google")
+            return reply
+
+        with patch.object(self.runtime.adapter, "refresh_reply", side_effect=revoke_after_read):
+            status, body = self.request(f"/voice/result?call={CALL}&turn=5", application=app)
+        self.assertEqual(status, "200 OK")
+        self.assertEqual([element.tag for element in ElementTree.fromstring(body)], ["Hangup"])
+        self.assertEqual((len(self.model.contexts), len(http.calls)), (model_calls, provider_calls))
 
     def test_phone_issuing_status_becomes_uncertain_when_worker_lease_expires(self):
         target = self.store.enqueue(
@@ -511,12 +537,62 @@ class VoiceServiceTests(unittest.TestCase):
         _, active = self.request(f"/voice/result?call={CALL}&turn=1")
         self.assertIn("still working", active)
         self.now += 5
-        self.turn("STATUS " + target, sequence=2)
-        self.assertEqual(self.wait_turn(sequence=2), "ready")
-        _, expired = self.request(f"/voice/result?call={CALL}&turn=2")
+        _, expired = self.request(f"/voice/result?call={CALL}&turn=1")
         self.assertIn("An attempt may have reached the provider", expired)
         self.assertNotIn("still working", expired)
         self.assertEqual(self.store.task(target)["state"], "running")
+        self.assertEqual(self.model.contexts, [])
+
+    def test_phone_reply_replay_drops_a_removed_receipt(self):
+        args = {
+            "summary": "Private practice label",
+            "start": "2026-12-04T14:00:00-06:00",
+            "end": "2026-12-04T14:30:00-06:00",
+            "timezone": "America/Chicago",
+        }
+        target = self.store.enqueue(
+            "owner", "action", {"name": "calendar.create", "arguments": args}, "removed-phone-receipt"
+        )
+        receipt = {
+            "provider": "google",
+            "operation": "calendar.create",
+            "external_id": "fixture-calendar-event",
+            "verified": True,
+            "retrieved_at": utc(self.now),
+            "data": {
+                "calendar_id": "primary",
+                "event_id": "fixture-calendar-event",
+                "etag": "fixture-version",
+                "summary": args["summary"],
+                "start": {"dateTime": args["start"], "timeZone": args["timezone"]},
+                "end": {"dateTime": args["end"], "timeZone": args["timezone"]},
+                "attendees": [],
+                "status": "verified-current-event",
+            },
+        }
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(receipt), target))
+        self.authenticate()
+        self.turn("STATUS " + target)
+        self.assertEqual(self.wait_turn(), "ready")
+        result = f"/voice/result?call={CALL}&turn=1"
+        _, verified = self.request(result)
+        self.assertIn(args["summary"], verified)
+        self.assertIn("Confirmed in Google Calendar", verified)
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='uncertain',stage='issuing',result=NULL WHERE id=?", (target,))
+        _, uncertain = self.request(result)
+        self.assertIn("An attempt may have reached the provider", uncertain)
+        self.assertNotIn(args["summary"], uncertain)
+        self.assertNotIn("Confirmed in Google Calendar", uncertain)
+        with self.store.db() as db:
+            db.execute(
+                "DELETE FROM messages WHERE account_id='owner' AND event_id=? AND role='assistant'",
+                (voice_event_id(ACCOUNT, CALL, 1),),
+            )
+        _, missing = self.request(result)
+        self.assertIn("That work isn't available in this context", missing)
+        self.assertNotIn(args["summary"], missing)
         self.assertEqual(self.model.contexts, [])
 
     def test_expired_text_handoff_leaves_authenticated_call_open(self):
