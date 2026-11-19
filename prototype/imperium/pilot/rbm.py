@@ -7,6 +7,7 @@ fallback. A successful POST is submission evidence only.
 
 import base64
 from dataclasses import dataclass
+from datetime import datetime
 import hmac
 import json
 import math
@@ -35,6 +36,13 @@ _AGENT = re.compile(r"[A-Za-z0-9_-]{1,128}@rbm\.goog\Z")
 _PHONE = re.compile(r"\+[1-9][0-9]{7,14}\Z")
 _ID = re.compile(r"[0-9a-f]{32}\Z")
 _MAX_WEBHOOK_BYTES = 65536
+_FRESH_SECONDS = 300
+_CLOCK_SKEW_SECONDS = 30
+_REPLY_TTL = "300s"
+_RFC3339 = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-5][0-9])\Z"
+)
 
 
 @dataclass(frozen=True)
@@ -179,8 +187,19 @@ class RbmChannel(MessagesChannel):
             )
         return super().receive(store, account_id, event)
 
+    def fresh_text(self, event):
+        text = plain_text(event)
+        sent = event.get("sendTime")
+        if text is None or type(sent) is not str or len(sent) > 35 or not _RFC3339.fullmatch(sent):
+            return None
+        try:
+            age = self._clock() - datetime.fromisoformat(sent).timestamp()
+        except ValueError:
+            return None
+        return text if -_CLOCK_SKEW_SECONDS <= age <= _FRESH_SECONDS else None
+
     def _resolve_event(self, event):
-        identifier, text = event.get("messageId"), plain_text(event)
+        identifier, text = event.get("messageId"), self.fresh_text(event)
         if type(identifier) is not str or not 1 <= len(identifier) <= 256 or text is None:
             return None
         grant = self._grant()
@@ -226,7 +245,11 @@ class RbmChannel(MessagesChannel):
             response = self._post(
                 self._url,
                 params={"messageId": message_id, "agentId": self.agent.removesuffix("@rbm.goog")},
-                json={"contentMessage": {"text": text}, "messageTrafficType": "SERVICEREQUEST"},
+                json={
+                    "contentMessage": {"text": text},
+                    "messageTrafficType": "SERVICEREQUEST",
+                    "ttl": _REPLY_TTL,
+                },
                 timeout=(5, 15),
                 allow_redirects=False,
             )

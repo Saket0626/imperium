@@ -249,3 +249,58 @@ agent, the owner's accepted tester phone and carrier, and explicit
 HTTPS ingress authorization. Verify the real read-only launch and
 tester responses before the first send. No account enrollment,
 tester invite, public tunnel or live provider call was performed.
+
+## RCS reconnect and receipt ordering
+
+The tester route checks the signed Google `sendTime` for ordinary
+owner text. The pilot allows up to five minutes of age and 30 seconds
+of future clock skew. Stale, missing or malformed timestamps get a 200
+without starting a turn, even if the tester cache is unavailable.
+A fresh callback can still get a 503 during a cache gap. An exact
+signed Stop or unsubscribe still takes effect while the cache is down,
+including after a delay. The age check uses the signed payload field.
+[Google user message](https://developers.google.com/business-communications/rcs-business-messaging/reference/rest/v1/UserMessage)
+· [Callback retries](https://developers.google.com/business-communications/rcs-business-messaging/guides/integrate/webhooks#behavior_on_delivery_failure).
+
+The worker requests a five-minute delivery window for each new RCS
+reply. Only a signed receipt for the exact route and reserved UUID
+changes the delivery state. A revocation failure leaves the outcome
+unchanged. If revocation and delivery notifications both arrive, delivery
+confirms the device received the reply. The journal retains the earlier
+revocation timestamp if it arrived first. This updates the receipt only.
+Pending actions still require their own current approval.
+[Google message expiration](https://developers.google.com/business-communications/rcs-business-messaging/guides/build/messages/send#set_a_message_expiration)
+· [AgentMessage fields](https://developers.google.com/business-communications/rcs-business-messaging/reference/rest/v1/phones.agentMessages).
+
+Four focused assertions failed on the previous implementation. It
+accepted a stale approval, asked the provider to retry malformed
+timestamps, omitted the TTL, and discarded valid delivery following
+a revocation. Three matched fixture runs using the prior wheel each
+wrote one email after the delayed approval. The updated Gmail fixture
+verified zero writes after the stale approval and one exact write
+following fresh approval. It checked the actual recipient, subject
+and body stored in the fixture mailbox.
+Three separate Waitress and worker process runs used signed callbacks
+and synthetic provider responses. They acknowledged stale input both
+before and after tester priming, submitted one reply per fresh
+conversation with the requested TTL, and converged on delivered across
+both receipt orders. All fixture processes exited and ports closed.
+The pilot suite had 825 passes and two scheduler skips. The isolated
+wheel matched 143 packaged paths to source and passed 161 checks,
+including three extra repeats of each freshness regression. An
+initial build without isolation lacked the wheel command. The first
+packaged test runner also lacked the root path for four test fixtures.
+Both issues were corrected in the verification commands. The three
+production modules passed targeted typing, and lint, formatting,
+compilation and dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_bandwidth_integration -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-rbm-freshness
+```
+
+Real delivery and expiration behavior still need accepted tester and
+agent access, a compatible owner phone and scoped HTTPS ingress. The
+original uncertain SMS and the later Bandwidth 403 evidence are preserved.

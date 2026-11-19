@@ -13,7 +13,7 @@ import requests
 from imperium.pilot.rbm import RbmChannel, RbmTesterGrant, RbmWebhook
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.privacy import erase_company
-from imperium.pilot.store import Store
+from imperium.pilot.store import Store, utc
 import test_pilot_messages as fixtures
 
 AGENT = "vance-test@rbm.goog"
@@ -77,6 +77,8 @@ class RbmTests(unittest.TestCase):
         return RbmWebhook(body.encode("utf-8"), signature)
 
     def send_event(self, fields, *, key=TOKEN):
+        if "text" in fields:
+            fields = {"sendTime": utc(self.now)} | fields
         return self.pilot.ingest_messages("owner", self.signed(fields, key=key))
 
     def incoming(self, identifier, text, **extra):
@@ -121,6 +123,12 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(self.delivery(review), "reconciled")
         self.assertEqual(self.delivery(review), "duplicate")
         self.assertEqual(self.delivery(review, kind="TTL_EXPIRATION_REVOKED"), "refused")
+        self.assertEqual(
+            self.incoming("stale-approval", f"APPROVE {action}", sendTime=utc(self.now - 301)), "refused"
+        )
+        self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.store.task(action)["state"], "proposed")
         self.assertEqual(self.incoming("approval", f"APPROVE {action}"), "accepted")
         self.assertEqual(self.incoming("approval", f"APPROVE {action}"), "duplicate")
         self.drain()
@@ -237,7 +245,15 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(self.delivery(unverified, kind="TTL_EXPIRATION_REVOKE_FAILED"), "refused")
         self.assertEqual(self.delivery(unverified, kind="TTL_EXPIRATION_REVOKED"), "reconciled")
         self.assertEqual(self.store.task(unverified)["state"], "undelivered")
-        self.assertEqual(self.delivery(unverified), "refused")
+        revoked_at = self.store.task(unverified)["result"]["retrieved_at"]
+        self.now += 1
+        self.assertEqual(self.delivery(unverified), "reconciled")
+        delivered = self.store.task(unverified)
+        self.assertEqual(delivered["state"], "delivered")
+        self.assertEqual(delivered["result"]["revocation_received_at"], revoked_at)
+        self.assertNotEqual(delivered["result"]["retrieved_at"], revoked_at)
+        self.assertEqual(self.delivery(unverified), "duplicate")
+        self.assertEqual(self.delivery(unverified, kind="TTL_EXPIRATION_REVOKED"), "refused")
         self.assertFalse(self.sms_attempts)
 
     def test_signed_unsubscribe_reuses_owner_stop(self):

@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/messaging-channels.md and PROJECT_STATE.
+  Signed Google RCS text needs a fresh provider timestamp. Delayed
+  and malformed callbacks acknowledge without work. Signed Stop and
+  unsubscribe remain available. New replies request a five-minute
+  delivery window. Matching delivery can settle a revocation race.
+  Three loopback runs, 825 pilot passes with two scheduler skips
+  and 161 packaged checks passed. Owner disabled, $0.
+
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE.
   Explicit RCS-only loopback ingress and worker share a short-lived
   tester grant. The worker checks accepted tester and unlaunched
   agent status before POST. Three real loopback process tests,

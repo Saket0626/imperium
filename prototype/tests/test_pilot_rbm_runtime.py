@@ -20,7 +20,7 @@ from imperium.pilot.cli import main
 from imperium.pilot.config import build
 from imperium.pilot.rbm_runtime import RbmSessions
 from imperium.pilot.service import Application, WebhookIngress
-from imperium.pilot.store import Store
+from imperium.pilot.store import Store, utc
 from test_pilot_rbm import AGENT, OTHER, OWNER, TOKEN
 import test_pilot_rbm as fixtures
 
@@ -142,14 +142,16 @@ class RbmRuntimeTests(unittest.TestCase):
         )
         return statuses[0][0], payload
 
-    def text(self, identifier="fixture-text", text="bye"):
+    def text(self, identifier="fixture-text", text="bye", **extra):
         return fixtures.RbmTests.signed(
             {
                 "agentId": AGENT,
                 "senderPhoneNumber": OWNER,
                 "messageId": identifier,
                 "text": text,
+                "sendTime": utc(self.store.clock()),
             }
+            | extra
         )
 
     def test_cli_mounts_only_the_rcs_callback_and_verifies_challenge(self):
@@ -197,6 +199,7 @@ class RbmRuntimeTests(unittest.TestCase):
         self.assertEqual(len(self.provider.posts), 1)
         self.assertEqual(len(self.provider.gets), 4)
         url, sent = self.provider.posts[0]
+        self.assertEqual(sent["json"]["ttl"], "300s")
         self.assertEqual(
             url, f"https://us-rcsbusinessmessaging.googleapis.com/v1/phones/{OWNER}/agentMessages"
         )
@@ -232,6 +235,43 @@ class RbmRuntimeTests(unittest.TestCase):
         self.assertEqual(self.store.task(operation)["state"], "delivered")
         worker.close()
         self.assertTrue(self.provider.closed)
+
+    def test_expired_or_invalid_text_acknowledges_without_intake(self):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        invalid_times = (
+            None,
+            utc(now - 301),
+            utc(now + 31),
+            utc(now).removesuffix("+00:00"),
+            "2027-02-30T08:00:00Z",
+        )
+
+        def send(envelope):
+            return self.request(envelope.body, signature=envelope.signature)[0]
+
+        for index, invalid in enumerate(invalid_times):
+            self.assertEqual(send(self.text(f"before-{index}", sendTime=invalid)), "200 OK")
+
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        self.assertFalse(worker.run_once())
+        for index, invalid in enumerate(invalid_times):
+            self.assertEqual(send(self.text(f"after-{index}", sendTime=invalid)), "200 OK")
+        self.assertFalse(worker.run_once())
+        self.assertEqual(self.store.history("owner"), [])
+        self.assertEqual(self.provider.posts, [])
+
+        first = self.text("delayed", sendTime=utc(now - 250).replace("+00:00", ".012345678+00:00"))
+        now += 52
+        self.assertEqual(send(first), "200 OK")
+        self.assertFalse(worker.run_once())
+        self.assertEqual(self.store.history("owner"), [])
+        fresh = utc(now - 1).replace("+00:00", ".012345678Z")
+        self.assertEqual(send(self.text("fresh", sendTime=fresh)), "200 OK")
+        self.assertTrue(worker.run_once())
+        self.assertTrue(worker.run_once())
+        self.assertEqual(len(self.provider.posts), 1)
 
     def test_launch_or_lost_tester_blocks_after_queue_before_dispatch(self):
         for change in ("launch", "removed", "wrong-phone", "offline"):
@@ -356,7 +396,7 @@ class RbmRuntimeTests(unittest.TestCase):
         )
 
     def test_signed_stop_works_without_tester_evidence(self):
-        envelope = self.text("opt-out", "STOP")
+        envelope = self.text("opt-out", "STOP", sendTime=utc(self.store.clock() - 3600))
         self.assertEqual(self.request(envelope.body)[0], "403 Forbidden")
         for _ in range(2):
             self.assertEqual(self.request(envelope.body, signature=envelope.signature)[0], "200 OK")

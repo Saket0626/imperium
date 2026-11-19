@@ -1654,11 +1654,17 @@ class Store:
             )
             if result.get(receipt_key) not in (None, receipt):
                 return "refused"
-            if row["state"] in ("delivered", "undelivered"):
-                return "duplicate" if row["state"] == status else "refused"
-            if row["state"] not in ("running", "submitted", "uncertain"):
+            previous = row["state"]
+            if previous in ("delivered", "undelivered"):
+                if previous == status:
+                    return "duplicate"
+                # RBM can race delivery against revocation. Only delivery
+                # confirms the device actually retrieved the message.
+                if not (native and previous == "undelivered" and status == "delivered"):
+                    return "refused"
+            elif previous not in ("running", "submitted", "uncertain"):
                 return "refused"
-            if row["state"] != "submitted" and (messages_route is None or native):
+            if previous in ("running", "uncertain") and (messages_route is None or native):
                 from .bandwidth import final_submission_rejection
 
                 # The response is journaled before the worker saves its final task state.
@@ -1679,6 +1685,8 @@ class Store:
                 result["transport"] = messages_transport
             if native:
                 result["dispatch_id"] = row["id"]
+                if status == "undelivered":
+                    result["revocation_received_at"] = result["retrieved_at"]
             db.execute(
                 "UPDATE tasks SET state=?,result=?,lease=NULL WHERE id=?", (status, encode(result), row["id"])
             )

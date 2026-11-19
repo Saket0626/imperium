@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — handle delayed RCS callbacks and receipts
+
+All batches and the full goal remain open. The owner runtime stayed
+disabled. Spending and live provider requests were zero.
+
+- Ordinary owner text requires a fresh signed provider timestamp.
+  Messages older than five minutes are acknowledged without work.
+  Signed Stop and unsubscribe still take effect during a delay or
+  tester cache gap. New replies request a five-minute delivery window.
+- Three prior-wheel mailbox fixtures each sent on a stale approval.
+  The updated exact review rejected the stale approval and sent one
+  matching email after a fresh approval. Three loopback CLI runs
+  had one new submission each after duplicate fresh callbacks.
+- A signed delivery receipt confirms arrival when it follows provider
+  revocation. Both callback orders converged on delivered while
+  preserving any earlier revocation timestamp. Full pilot 825 passed
+  with two scheduler skips. The wheel passed 161 checks.
+
+See [RCS reconnect evidence](docs/messaging-channels.md#rcs-reconnect-and-receipt-ordering).
+The next live check is a read-only verification of an approved agent
+and owner tester before enabling a scoped callback and attempting
+handset delivery. Bandwidth outbound 403, trusted Mac and the physical
+call remain open.
+
 ## Active increment — run the configured RCS tester path
 
 The full goal and all batches remain open. The owner runtime stayed
