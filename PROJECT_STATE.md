@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — resolve the same voice end check after decoding
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- One capture can hold one end check for up to 350 ms while Vosk reaches
+  the admitted cursor. The result keeps its original request ID. Changes
+  to recognized speech fence the old check, and manual Finish retires it.
+- Matched native Chrome replays completed all 12 synthetic clock turns.
+  Default decisions dropped from three per capture to one, two and one.
+  Median first verified word end moved from 2,235 to 1,733 ms after the
+  input signal end. The explicit 500 ms lane kept one decision per turn.
+- All 254 voice regression tests and 112 package checks passed. Five browser
+  source suites and the delayed original-ID replay passed.
+
+See [end-check and render timing](docs/speech-pipeline-timing.md#answer-the-same-end-check-after-decode).
+Both automatic lanes remain above the one-second target in the measured sample.
+Real microphone, speaker, listening, handset and carrier tests remain open.
+
 ## Active increment — verify the opening words in local render audio
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

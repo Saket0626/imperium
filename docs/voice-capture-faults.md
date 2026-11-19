@@ -70,11 +70,12 @@ and a final or failed result wait for the host. Interruption-watch frames still
 wait for the host before the next decode, preserving the reset decision.
 
 Finish is a single control command behind accepted audio and does not take one
-of the eight PCM slots. An end check that points to received audio still awaiting
-recognition defers with `recognizer-pending`. Checks beyond the received cursor
-remain invalid. A stale frame or a full media queue still retires that capture
-and preserves the authenticated text fallback. A partial transcript cannot
+of the eight PCM slots. An end check for audio awaiting recognition can remain
+pending for up to 350 ms. A timeout returns `recognizer-pending`. Checks beyond
+the received cursor remain invalid. A stale frame or a full media queue retires
+the capture and preserves the authenticated text fallback. A partial transcript cannot
 become a review or an action after retirement.
+[End-check timing](speech-pipeline-timing.md#answer-the-same-end-check-after-decode).
 
 Six paired runs used the same synthetic 46-frame clip, real local Vosk,
 authenticated loopback WebSockets and an injected delay on the tenth

@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/speech-pipeline-timing.md and PROJECT_STATE.
+  A local end check can wait 350 ms for its admitted cursor and resolve with
+  the same ID. New words, replacement and manual Finish fence old checks.
+  Twelve matched synthetic Chrome renders verified exact replies. Default
+  median first verified word end moved from 2,235 to 1,733 ms. The 254
+  voice tests and 112 package checks passed. Owner disabled, $0. Physical
+  audio and live channels remain open.
+
+- Latest increment in docs/speech-pipeline-timing.md and PROJECT_STATE.
   Vosk recognized the exact opening independently from owned Chrome render
   output on nine warm clock replies. Median first verified word end was
   645 ms with scripted Finish, 1,127 ms at explicit 500 ms and 2,135 ms

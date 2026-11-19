@@ -73,6 +73,80 @@ class EndpointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "conflicting"):
             self.policy.check("a" * 24, 32000, 1200, 1100, True, 0)
 
+    def test_accepted_pending_cursor_resolves_once_without_a_second_request(self):
+        self.policy.observe("hello", 16000)
+        check_id = "a" * 24
+        args = (check_id, 32000, 1100, 1100, False, 0)
+        self.assertIsNone(self.policy.check(*args, received_cursor=32000))
+        self.assertIsNone(self.policy.check(*args, received_cursor=32000))
+        self.policy.observe("hello", 24000)
+        self.assertIsNone(self.policy.poll())
+        self.policy.observe("hello", 32000)
+        resolved_id, result = self.policy.poll()
+        self.assertEqual(resolved_id, check_id)
+        self.assertTrue(result["finish"])
+        self.assertEqual(self.policy.check(*args), result)
+        self.assertEqual(self.policy.snapshot()["checks"], 1)
+        self.assertIsNone(self.policy.poll())
+
+    def test_pending_check_cannot_finish_after_new_words_even_with_explicit_patience(self):
+        self.policy.observe("keep Thursday", 16000)
+        self.assertIsNone(self.policy.check("a" * 24, 32000, 1100, 500, True, 0, received_cursor=32000))
+        self.policy.observe("actually Friday", 32000)
+        _, result = self.policy.poll()
+        self.assertFalse(result["finish"])
+        self.assertEqual(result["reason"], "stale-check")
+
+    def test_pending_check_still_honors_unfinished_phrase_and_decoder_settling(self):
+        for text, observed, reason in (
+            ("tell me about", 16000, "unfinished-phrase"),
+            ("hello there", 31200, "recognizer-settling"),
+        ):
+            with self.subTest(reason=reason):
+                policy = EndpointPolicy()
+                policy.observe(text, observed)
+                self.assertIsNone(policy.check("a" * 24, 32000, 1100, 1100, False, 0, received_cursor=32000))
+                policy.observe(text, 32000)
+                _, result = policy.poll()
+                self.assertFalse(result["finish"])
+                self.assertEqual(result["reason"], reason)
+
+    def test_superseded_pending_check_does_not_reopen_on_duplicate(self):
+        first = ("a" * 24, 32000, 1100, 1100, False, 0)
+        second = ("b" * 24, 33600, 1200, 1100, False, 0)
+        self.policy.observe("hello", 16000)
+        self.assertIsNone(self.policy.check(*first, received_cursor=33600))
+        self.assertIsNone(self.policy.check(*second, received_cursor=33600))
+        self.assertFalse(self.policy.check(*first, received_cursor=33600)["finish"])
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            self.policy.check(first[0], 32000, 1050, 1100, False, 0, received_cursor=33600)
+        self.policy.observe("hello", 33600)
+        self.assertEqual(self.policy.poll()[0], second[0])
+        self.assertIsNone(self.policy.poll())
+
+    def test_pending_check_times_out_and_cannot_later_finish(self):
+        now = [20.0]
+        policy = EndpointPolicy(clock=lambda: now[0])
+        policy.observe("hello", 16000)
+        args = ("a" * 24, 32000, 1100, 1100, False, 0)
+        self.assertIsNone(policy.check(*args, received_cursor=32000))
+        now[0] += 0.40
+        _, result = policy.poll()
+        self.assertFalse(result["finish"])
+        self.assertEqual(result["reason"], "recognizer-pending")
+        policy.observe("hello", 32000)
+        self.assertIsNone(policy.poll())
+        self.assertEqual(policy.check(*args), result)
+
+    def test_manual_finish_retires_a_pending_suggestion(self):
+        self.policy.observe("hello", 16000)
+        args = ("a" * 24, 32000, 1100, 1100, False, 0)
+        self.assertIsNone(self.policy.check(*args, received_cursor=32000))
+        self.policy.cancel_pending()
+        self.policy.observe("hello", 32000)
+        self.assertIsNone(self.policy.poll())
+        self.assertFalse(self.policy.check(*args)["finish"])
+
     def test_check_cache_is_bounded_and_falls_back_to_manual_finish(self):
         self.policy.observe("", 32000)
         for _ in range(32):
@@ -159,13 +233,18 @@ class EndpointTransportTests(unittest.TestCase):
             try:
                 self.assertTrue(entered.wait(1))
                 self.end_check(ws)
-                decision = self.until(ws, "end-decision")
-                self.assertFalse(decision["finish"])
-                self.assertEqual(decision["reason"], "recognizer-pending")
+                # The cursor is admitted while ASR is still blocked.
+                self.send(ws, {"type": "voice-select", "voice_id": "fixture", "language": "en-US"})
+                self.until(ws, "voice-selected")
+                self.assertFalse(any(e["type"] == "end-decision" for e in self.events))
                 self.assertEqual(self.store.history("owner"), [])
             finally:
                 release.set()
             self.until(ws, "transcript")
+            decision = self.until(ws, "end-decision")
+            self.assertEqual(decision["check"], "a" * 24)
+            self.assertFalse(decision["finish"])
+            self.assertEqual(decision["reason"], "stale-check")
             self.send(ws, {"type": "mic-finish"})
             transcript = self.until(ws, "transcript")
             self.assertTrue(transcript["final"])
@@ -181,6 +260,38 @@ class EndpointTransportTests(unittest.TestCase):
             self.send(ws, {"type": "voice-select", "voice_id": "fixture", "language": "en-US"})
             self.until(ws, "voice-selected")
             self.assertFalse(any(e["type"] == "end-decision" for e in self.events))
+
+    def test_queued_check_resolves_in_place_for_unchanged_speech(self):
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        class HeldTailRecognizer(fixtures.Recognizer):
+            def feed(self, pcm):
+                if self.frames == 5:
+                    entered.set()
+                    if not release.wait(2):
+                        raise RuntimeError("fixture release missing")
+                return super().feed(pcm)
+
+        with patch.object(fixtures, "Recognizer", HeldTailRecognizer), self.lab(None) as (lab, ws):
+            now = lab.clock()
+            lab.clock = lambda: now
+            self.send(ws, {"type": "mic-start", "auto": False})
+            for _ in range(6):
+                self.audio(ws, bytes(3200))
+            try:
+                self.assertTrue(entered.wait(1))
+                self.end_check(ws, cursor=9600, silence_ms=550)
+                self.send(ws, {"type": "voice-select", "voice_id": "fixture", "language": "en-US"})
+                self.until(ws, "voice-selected")
+                self.assertFalse(any(e["type"] == "end-decision" for e in self.events))
+            finally:
+                release.set()
+            decision = self.until(ws, "end-decision")
+            self.assertEqual(decision["check"], "a" * 24)
+            self.assertTrue(decision["finish"])
+            self.assertEqual(lab.endpoint_stats["checks"], 1)
+            self.assertEqual(self.store.history("owner"), [])
 
     def test_status_update_is_bound_to_real_generating_reply_and_is_not_a_tool_receipt(self):
         entered, release = threading.Event(), threading.Event()

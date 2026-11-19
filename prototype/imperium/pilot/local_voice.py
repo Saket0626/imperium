@@ -597,7 +597,7 @@ class BrowserVoiceLab:
         presentation: tuple[int, str] | None = None
         activity = None
         activity_failure_sent = None
-        endpoint = EndpointPolicy()
+        endpoint = EndpointPolicy(clock=self.clock)
         reply_work: tuple[int, str | None, float] | None = None
         progress_generation = None
         finishing_capture = None
@@ -613,6 +613,11 @@ class BrowserVoiceLab:
         def send(value):
             with send_lock:
                 connection.send(json.dumps(value, ensure_ascii=False))
+
+        def publish_end_decision(check_id, decision):
+            self.endpoint_stats = endpoint.snapshot()
+            if decision is not None:
+                send({"type": "end-decision", "capture": media.capture, "check": check_id, **decision})
 
         def poll_activity():
             nonlocal activity_failure_sent
@@ -819,7 +824,7 @@ class BrowserVoiceLab:
             watch = None
             confirmed_capture = None
             self.endpoint_stats = endpoint.snapshot()
-            endpoint = EndpointPolicy()
+            endpoint = EndpointPolicy(clock=self.clock)
             analysis.invalidate()
             if recognizer:
                 self.recognition_stats = recognizer.snapshot()
@@ -1099,10 +1104,14 @@ class BrowserVoiceLab:
                         }
                     )
                 poll_recognition()
+                if listening and watch is None and finishing_capture is None:
+                    outcome = endpoint.poll()
+                    if outcome is not None:
+                        publish_end_decision(*outcome)
                 try:
                     message = connection.recv(
                         timeout=0.02
-                        if recognizer and recognizer.pending()
+                        if endpoint.pending is not None or (recognizer and recognizer.pending())
                         else (0.1 if self.activity_factory else 1)
                     )
                 except TimeoutError:
@@ -1402,7 +1411,13 @@ class BrowserVoiceLab:
                     "explicit",
                     "extra_ms",
                 }:
-                    if media and listening and watch is None and value["capture"] == media.capture:
+                    if (
+                        media
+                        and listening
+                        and watch is None
+                        and finishing_capture is None
+                        and value["capture"] == media.capture
+                    ):
                         try:
                             decision = endpoint.check(
                                 value["check"],
@@ -1416,15 +1431,7 @@ class BrowserVoiceLab:
                         except ValueError:
                             audio_error(CaptureError("capture-endpoint-invalid"))
                             continue
-                        self.endpoint_stats = endpoint.snapshot()
-                        send(
-                            {
-                                "type": "end-decision",
-                                "capture": media.capture,
-                                "check": value["check"],
-                                **decision,
-                            }
-                        )
+                        publish_end_decision(value["check"], decision)
                 elif kind == "mic-finish" and set(value) == {"type", "capture"}:
                     if recognizer and listening and media and value["capture"] == media.capture:
                         if finishing_capture == media.capture:
@@ -1436,6 +1443,7 @@ class BrowserVoiceLab:
                                 self.pilot.store.intake_context(session.account_id),
                             )
                             feed_frames(media.finish(value["capture"]))
+                            endpoint.cancel_pending()
                             finishing_capture = media.capture
                             recognizer.finish(media.capture)
                         except (CaptureError, RecognitionError) as error:

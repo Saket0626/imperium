@@ -59,9 +59,7 @@ A follow-up logged each end decision on two more exact replies. The explicit
 setting finished on its first silence decision at 609 ms after the signal end.
 The default returned `recognizer-pending` at 1,215 ms and `recognizer-settling`
 at 1,414 ms, then allowed Finish at its third check at 1,614 ms. The next
-endpoint experiment will keep one in-flight end check tied to its received
-cursor and evaluate it when decoding catches up. It must still defer on newly
-recognized speech or an incomplete phrase.
+endpoint experiment tested a bounded wait on [the same end check](#answer-the-same-end-check-after-decode).
 
 ### Reproduction
 
@@ -80,6 +78,50 @@ $env:PYTHONPATH = '.;.vance;prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe .vance/probe-render-prefix-warm.py
 .\.venv\Scripts\python.exe -m unittest test_pilot_render_grade test_pilot_local_voice test_pilot_recognition_worker test_pilot_voice_timing test_pilot_voice_endpoint -q
 ```
+
+## Answer the same end check after decode
+
+The authenticated local capture can keep one end check for up to 350 ms while
+Vosk reaches its received-audio cursor. The result returns with the same check
+ID and capture ID. A new recognized phrase makes the queued check stale.
+Unfinished phrases and recognition settling remain part of the decision.
+Manual Finish retires the queued check. Timeout gives the browser a retry
+suggestion, and a replaced or expired check cannot later finish the capture.
+
+The frozen wheel and updated source both ran the same six warm synthetic
+clock requests through native Chrome, Vosk and Windows process-loopback
+capture. Each default capture on the prior wheel received three end
+decisions. On updated source the counts were one, two and one. The second
+updated capture still needed a settling check. Every run had the exact input,
+clock reply, independent rendered opening and playback journal. Both Chrome
+and capture processes exited cleanly. No model calls, tasks, live provider
+requests or spending occurred.
+
+| Median / nearest-rank p95 | Default, prior | Default, updated | Explicit 500 ms, prior | Explicit 500 ms, updated |
+| --- | ---: | ---: | ---: | ---: |
+| Signal end to Finish | 1,626.1 / 1,640.2 ms | 1,222.0 / 1,413.2 ms | 645.1 / 695.8 ms | 620.9 / 628.7 ms |
+| Signal end to first render | 2,114.5 / 2,166.4 ms | 1,612.5 / 1,852.5 ms | 1,156.6 / 1,212.5 ms | 1,058.8 / 1,095.3 ms |
+| Signal end to first verified word end | 2,234.5 / 2,286.4 ms | 1,732.5 / 1,972.5 ms | 1,276.6 / 1,332.5 ms | 1,178.8 / 1,215.3 ms |
+
+Each table cell uses three trials. The explicit lane returned one decision per
+capture on both revisions. Absolute synthesis timings varied across runs. Both
+updated automatic lanes remained above the one-second first-render target in
+these samples. Human hearing and physical microphone and speaker timing
+remain open.
+
+All 254 source voice regression tests and 112 isolated wheel checks passed.
+The wheel matched 143 source paths. Five browser source suites passed along
+with a separate VM check that delivered the delayed response under its
+original ID and observed one Finish.
+
+```powershell
+$env:PYTHONPATH = '.;.vance;prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_voice_endpoint test_pilot_voice_capture test_pilot_local_voice test_pilot_recognition_worker -q
+.\.venv\Scripts\python.exe .vance/probe-end-check-render.py current
+```
+
+The render script uses the existing ignored synthetic waveform and owned
+Windows capture adapter. Select a fresh report directory for a new replay.
 
 ## Earlier callback and file-render evidence
 

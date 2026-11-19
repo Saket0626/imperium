@@ -5,11 +5,14 @@ No model call, transcript rewriting, speaker inference or durable memory.
 """
 
 import re
+import time
 
 from .voice_capture import CAPTURE_ID
 
 
 VERSION = "vance-asr-endpoint-v1"
+_DECODE_WAIT_SECONDS = 0.35
+_STALE = {"finish": False, "retry_ms": 200, "reason": "stale-check"}
 TRAILING = {
     "uh",
     "um",
@@ -32,10 +35,12 @@ PAUSING = ("let me think", "i was thinking", "i was uh thinking", "i mean")
 
 
 class EndpointPolicy:
-    def __init__(self):
+    def __init__(self, *, clock=time.monotonic):
+        self.clock = clock
         self.cursor = self.changed_at = self.revision = 0
         self.text = ""
         self.receipts = {}
+        self.pending: tuple[str, float] | None = None
         self.counts = {"checks": 0, "deferred": 0, "suggested_finish": 0, "stale": 0}
 
     def observe(self, text, source_end_sample):
@@ -73,20 +78,50 @@ class EndpointPolicy:
             prior_args, revision, result = self.receipts[check_id]
             if prior_args != args:
                 raise ValueError("endpoint-conflicting-check")
+            if result is None:
+                return None
             if revision != self.revision:
                 self.counts["stale"] += 1
-                return {"finish": False, "retry_ms": 200, "reason": "stale-check"}
+                return dict(_STALE)
             return dict(result)
+        self.cancel_pending()
         if len(self.receipts) >= 32:
             return {"finish": False, "retry_ms": 0, "reason": "manual-finish-required"}
         self.counts["checks"] += 1
         if cursor > self.cursor:
-            # Accepted media is still queued for recognition. Allow another
-            # check after it catches up, without granting end-of-turn authority.
+            self.pending = (check_id, self.clock() + _DECODE_WAIT_SECONDS)
+            self.receipts[check_id] = (args, self.revision, None)
+            return None
+        return self._complete(check_id, args, self._decide(*args))
+
+    def cancel_pending(self):
+        if self.pending is not None:
+            check_id, _ = self.pending
+            args, _, _ = self.receipts[check_id]
+            self.pending = None
+            self.receipts[check_id] = (args, self.revision, dict(_STALE))
+            self.counts["stale"] += 1
+
+    def poll(self):
+        if self.pending is None:
+            return None
+        check_id, deadline = self.pending
+        args, revision, _ = self.receipts[check_id]
+        if self.clock() >= deadline:
             result = {"finish": False, "retry_ms": 120, "reason": "recognizer-pending"}
-            self.counts["deferred"] += 1
-            self.receipts[check_id] = (args, self.revision, result)
-            return dict(result)
+        elif args[0] > self.cursor:
+            return None
+        elif revision != self.revision:
+            # Speech or a new transcript revision can make the original silence
+            # observation stale, including with explicitly configured patience.
+            self.counts["stale"] += 1
+            result = dict(_STALE)
+        else:
+            result = self._decide(*args)
+        self.pending = None
+        return check_id, self._complete(check_id, args, result)
+
+    def _decide(self, cursor, silence_ms, patience_ms, explicit, extra_ms):
         tokens = re.findall(r"[^\W_]+", self.text.casefold())
         normalized = " ".join(tokens)
         incomplete = bool(tokens) and (tokens[-1] in TRAILING or normalized.endswith(PAUSING))
@@ -97,12 +132,14 @@ class EndpointPolicy:
             settling = 250 - (cursor - self.changed_at) / 16
             if settling > missing:
                 missing, reason = settling, "recognizer-settling"
-        result = {
+        return {
             "finish": missing <= 0,
             "retry_ms": max(80, min(250, round(missing))) if missing > 0 else 0,
             "reason": reason,
             "required_silence_ms": required,
         }
+
+    def _complete(self, check_id, args, result):
         self.counts["suggested_finish" if result["finish"] else "deferred"] += 1
         self.receipts[check_id] = (args, self.revision, dict(result))
         return result
