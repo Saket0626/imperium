@@ -308,15 +308,18 @@ def main(argv=None):
 
             print(json.dumps(inspect(store, args.account, args.context), indent=2))
         elif args.command == "company-priority-mute":
-            from .company_controls import mute_local_crew, validate_local_crew
+            from .company_controls import settle_local_crew_mute, validate_local_crew
+            from .crew_mute import publish_request, request_path
 
+            validate_local_crew(store, args.account)
             if args.arm:
-                validate_local_crew(store, args.account)
                 print(json.dumps({"armed": True}), flush=True)
                 if sys.stdin.readline(2) != "\n":
                     raise ValueError("crew-priority-enter-required")
 
-            print(json.dumps(mute_local_crew(store, args.account)))
+            publish_request(request_path(database))
+            _, receipt = settle_local_crew_mute(store, args.account)
+            print(json.dumps(receipt))
         elif args.command in {"company-erase", "company-erasure-resume"}:
             from .privacy import erase_company
 

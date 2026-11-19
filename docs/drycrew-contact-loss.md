@@ -98,9 +98,8 @@ communications validation remain open.
 
 In a separate authenticated loopback test, a writer lock held for 563 ms
 prevented the mute from dispatching. The socket got the mute event 659 ms
-after Enter and 96 ms after the lock released. This console control depends
-on the database accepting the write. The next dry-crew test needs a separate
-media stop signal that still works during a journal stall.
+after Enter and 96 ms after the lock released. The next increment below
+addresses that delay.
 
 The synthetic drivers and timing reports are kept in the ignored `.vance`
 evidence directory. The native driver samples only the Chrome process it
@@ -115,6 +114,58 @@ node ops/test_voice_readiness.mjs
 .\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/crew-priority-verified
 .\.venv\Scripts\python.exe .vance/probe-crew-priority-wheel.py
 ```
+
+## Stop media while the journal is busy
+
+The same armed console now publishes an opaque stop request in the private
+crew profile directory before waiting for SQLite. An authenticated voice
+lab watches this file without opening the journal. On receipt, Chrome
+cancels synthesis, closes its capture track and clears the private view.
+Text and media stay suspended while the journal is saving. The matching
+journal notice reopens text, and the browser confirms receipt so the server
+can discard earlier buffered inputs. Use `Resume company` to lift the mute,
+then explicitly turn on media. Switching Company context keeps the mute.
+
+| Evidence | Trials | Median after Enter | p95 after Enter |
+| --- | ---: | ---: | ---: |
+| Authenticated stop event during a held write lock | 3 | 19.9 ms | 21.9 ms |
+| Chrome stopped speaking and its synthetic capture track had ended | 3 | 31.8 ms | 35.6 ms |
+| Last signal packet in Chrome's owned digital render stream | 3 | 134.8 ms | 135.1 ms |
+
+The p95 values use the nearest rank. In the simultaneous Chrome trials the
+writer held its lock for 562–564 ms, and the fixture confirmed the journal
+was still unmuted when media stopped. Three playback-only and three
+capture-only trials also passed. The first simultaneous attempt submitted
+text before capture initialized and produced no speech. That run is retained
+without timing credit. In later simultaneous trials, the harness waited for
+capture to start before sending text.
+
+One lock test terminated the operator process after it signaled. The active
+lab saved the mute after the lock cleared. A separate rehearsal closed the
+lab, stopped the operator before its commit, and launched a new lab. The new
+session started with media held, then recovered the mute. The Windows
+launcher verified file access for the current user and SYSTEM, a second
+profile stayed separate, and the first profile's draft survived. A database
+from the prior package kept its previous mute through migration and accepted
+an explicit resume. No rehearsal produced outbound work or called a provider.
+
+The dry-crew rehearsal used one Windows sign-in, Chrome's fake input and
+local synthetic speech. Physical acoustics, independent crew sign-ins and
+participant trials with an independent human communications channel remain
+open. The armed timing also excludes process startup.
+
+```powershell
+$env:PYTHONPATH = '.vance;.;prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-crew-signal-writer.py
+.\.venv\Scripts\python.exe .vance/probe-crew-signal-reopen.py
+.\.venv\Scripts\python.exe -X faulthandler .vance/probe-crew-signal-native.py
+.\.venv\Scripts\python.exe .vance/probe-crew-signal-upgrade.py
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/crew-signal-verified
+.\.venv\Scripts\python.exe .vance/probe-crew-signal-wheel.py
+```
+
+Use a fresh native report directory for each replay. The exact regression
+command and retained raw reports are indexed privately in `.vance`.
 
 ## Reproduce
 

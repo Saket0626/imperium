@@ -182,6 +182,7 @@ class Store:
                 ("messages", "intake_timezone", "TEXT"),
                 ("messages", "prior_message_id", "INTEGER"),
                 ("messages", "journal_reply", "INTEGER NOT NULL DEFAULT 0"),
+                ("crew_priority_signals", "request_id", "TEXT"),
             ):
                 columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
                 if name not in columns:

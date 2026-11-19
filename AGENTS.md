@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/drycrew-contact-loss.md and PROJECT_STATE.
+  The private crew stop signal reaches Chrome while SQLite is busy. The
+  digital render stopped in 134.8 ms median across three simultaneous
+  playback and fake-capture trials under a write lock. Interrupted operator
+  and fresh lab launch recovered the mute. 256 source, 104 package and
+  eight browser suites passed. Physical crew trials remain open. Owner
+  disabled, $0.
+
+- Latest increment in docs/drycrew-contact-loss.md and PROJECT_STATE.
   A separate armed console mutes the active local crew profile. Three
   Chrome runs measured 134 ms median to the last digital render signal.
   A database lock delayed mute to 659 ms on loopback. Next verify a media

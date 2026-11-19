@@ -130,7 +130,15 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
         bind_recall(db, account_id, event_id, control["context"])
         return control
     start = re.fullmatch(r"(?i)company on(?: ([a-z0-9_-]{1,32}))?[.! ]*", text.strip())
-    stop = text.strip().lower().rstrip(".! ") == "company off"
+    normalized = text.strip().lower().rstrip(".! ")
+    stop = normalized == "company off"
+    crew_muted = bool(
+        state
+        and state["muted"]
+        and channel == "voice"
+        and (start or stop or normalized == "resume company")
+        and db.execute("SELECT 1 FROM accounts WHERE id=? AND sms_provider='local'", (account_id,)).fetchone()
+    )
     if start or stop:
         context = start[1].lower() if start and start[1] else (state["context"] if state else "personal")
         pending = (
@@ -158,8 +166,8 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
         db.execute(
             "INSERT INTO company_state(account_id,context,enabled,generation,updated) VALUES(?,?,?,?,?) "
             "ON CONFLICT(account_id) DO UPDATE SET context=excluded.context,enabled=excluded.enabled,"
-            "generation=excluded.generation,muted=0,updated=excluded.updated",
-            (account_id, context, int(bool(start)), generation, store.clock()),
+            "generation=excluded.generation,muted=?,updated=excluded.updated",
+            (account_id, context, int(bool(start)), generation, store.clock(), int(crew_muted)),
         )
         command = "on" if start else "off"
         if stop:
@@ -168,18 +176,17 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
             stop_checkins(db, account_id, context, source=event_id, now=store.clock())
     elif (
         state
-        and state["enabled"]
-        and text.strip().lower().rstrip(".! ") in {"priority mute", "human channel", "resume company"}
+        and (state["enabled"] or crew_muted)
+        and normalized in {"priority mute", "human channel", "resume company"}
     ):
         context, generation = state["context"], state["generation"] + 1
-        command = "resume" if text.strip().lower().rstrip(".! ") == "resume company" else "mute"
+        command = "resume" if normalized == "resume company" else "mute"
         db.execute(
             "UPDATE company_state SET generation=?,muted=?,updated=? WHERE account_id=?",
             (generation, int(command == "mute"), store.clock(), account_id),
         )
     elif state and state["enabled"]:
         context, generation, command = state["context"], state["generation"], None
-        normalized = text.strip().lower().rstrip(".! ")
         if normalized in {"company offline", "company online"}:
             link = normalized.split()[1]
             if link == "offline" or state["link"] != "online":

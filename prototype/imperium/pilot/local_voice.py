@@ -8,7 +8,7 @@ phone voice. Browser playback acknowledgments alone enter assistant history.
 from __future__ import annotations
 
 import argparse
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from http import HTTPStatus
 from importlib.resources import files
 import json
@@ -30,9 +30,10 @@ from .reasoning import Cancellation, ChatReasoner
 from .recognition import RecognitionError, RecognitionWorker
 from .store import Store
 from .voice_conversation import respond
-from .company_controls import crew_priority_signal
+from .company_controls import acknowledged_request, settle_local_crew_mute
 from .company_controls import view as company_view
 from .company_controls import voice_capture_policy
+from .crew_mute import read_request, request_path
 from .voice_analysis import CaptureAnalysis, FIXTURES
 from .voice_capture import CAPTURE_ID, PROTOCOL, CaptureError, CaptureStream
 from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSION
@@ -57,7 +58,7 @@ CREATE TABLE IF NOT EXISTS local_voice_turns (
 # Ordinary writes measured under 10 ms in the local watch trace. Keep contention
 # waits short because Stop can require both a played-prefix and a journal write.
 CONTROL_WRITE_TIMEOUT = 0.05
-CREW_PRIORITY_POLL_SECONDS = 0.075
+CREW_PRIORITY_POLL_SECONDS = 0.025
 PLAYBACK_PROTOCOL = "vance-status-playback-v1"
 PRESENTATION_PROTOCOL = "vance-reply-presentation-v1"
 _RECEIVE_NOW = object()
@@ -209,6 +210,10 @@ class LocalVoiceSession:
                         raise ProviderError("voice-session-expired")
                     if self.context_generation(db) != expected_context:
                         raise ProviderError("voice-context-changed")
+                    if self.crew_profile:
+                        request = read_request(request_path(self.store.path))
+                        if request is not None and request != acknowledged_request(db, self.account_id):
+                            raise ProviderError("voice-priority-mute-pending")
                     if not valid_intake():
                         raise ProviderError("voice-intake-time-unavailable")
                     db.execute(
@@ -607,7 +612,9 @@ class BrowserVoiceLab:
         capture_finish_intake = None
         capture_context = None
         recognition_state = None
-        crew_priority = None
+        priority_id = None
+        priority_watch = None
+        stop_priority_watch = threading.Event()
 
         def recognition_closed():
             with work_lock:
@@ -618,12 +625,32 @@ class BrowserVoiceLab:
             with send_lock:
                 connection.send(json.dumps(value, ensure_ascii=False))
 
-        def publish_context_changed(voice_session: LocalVoiceSession):
-            nonlocal crew_priority
-            company = company_view(self.pilot.store, self.account_id)
-            if voice_session.crew_profile and company.get("muted"):
-                crew_priority = company["scope"]
-            send({"type": "context-changed", "generation": voice_session.generation, "company": company})
+        def publish_context_changed(voice_session: LocalVoiceSession, **extra):
+            send(
+                {
+                    "type": "context-changed",
+                    "generation": voice_session.generation,
+                    "company": company_view(voice_session.store, self.account_id),
+                    **extra,
+                }
+            )
+
+        def watch_priority(path):
+            nonlocal priority_id
+            # This thread has no journal access and can stop browser media
+            # while the handler or an operator is waiting on a write.
+            try:
+                while not stop_priority_watch.is_set():
+                    request = read_request(path)
+                    if request is not None and request != priority_id:
+                        with send_lock:
+                            priority_id = request
+                            connection.send(json.dumps({"type": "priority-stop", "control": request}))
+                    stop_priority_watch.wait(CREW_PRIORITY_POLL_SECONDS)
+            except Exception:
+                # A broken private signal or socket cannot re-enable media.
+                with suppress(Exception):
+                    connection.close(1011, "Crew control unavailable")
 
         def publish_end_decision(check_id, decision):
             self.endpoint_stats = endpoint.snapshot()
@@ -1046,13 +1073,15 @@ class BrowserVoiceLab:
                 self.recognition = recognizer
             readiness = recognizer.readiness() if recognizer else {"state": "unavailable", "elapsed_ms": None}
             recognition_state = readiness["state"]
+            saved_priority = cleared_priority = retired_priority = None
+            if session.crew_profile:
+                signal_path = request_path(session.store.path)
+                with session.store.db() as db:
+                    saved_priority = acknowledged_request(db, self.account_id)
+                priority_id = read_request(signal_path) or saved_priority
+                cleared_priority = retired_priority = saved_priority
             company = company_view(self.pilot.store, self.account_id)
-            if session.crew_profile and company.get("muted"):
-                crew_priority = company["scope"]
-            idle_poll = (
-                CREW_PRIORITY_POLL_SECONDS if session.crew_profile else (0.1 if self.activity_factory else 1)
-            )
-            next_crew_poll = self.clock()
+            idle_poll = 0.05 if session.crew_profile else (0.1 if self.activity_factory else 1)
             send(
                 {
                     "type": "ready",
@@ -1069,6 +1098,7 @@ class BrowserVoiceLab:
                     },
                     "analysis": analysis.snapshot(),
                     "company": company,
+                    **({"priority_pending": priority_id} if priority_id != saved_priority else {}),
                     "external_execution": False,
                     "voice": validate_communication(
                         self.pilot.store.account(self.account_id)["preferences"].get("communication", {})
@@ -1076,14 +1106,33 @@ class BrowserVoiceLab:
                     "expires_in": max(0, self.expires - self.clock()),
                 }
             )
+            if session.crew_profile:
+                priority_watch = threading.Thread(
+                    target=watch_priority, args=(signal_path,), daemon=True, name="vance-crew-priority"
+                )
+                priority_watch.start()
             while self.clock() < self.expires and session._valid():
                 from .presence import current as company_current
 
-                operator_muted = False
-                if session.crew_profile and self.clock() >= next_crew_poll:
-                    signal = crew_priority_signal(self.pilot.store, self.account_id)
-                    operator_muted = signal is not None and signal != crew_priority
-                    next_crew_poll = self.clock() + CREW_PRIORITY_POLL_SECONDS
+                request = priority_id
+                if request != saved_priority:
+                    if request != retired_priority:
+                        with work_lock:
+                            session.interrupt()
+                            pending_text = None
+                        abandon()
+                        echo_reply = None
+                        draft_scope = None
+                        retired_priority = request
+                    try:
+                        persisted, _ = settle_local_crew_mute(session.store, self.account_id, timeout=0)
+                    except sqlite3.OperationalError as error:
+                        if not _sqlite_busy(error):
+                            raise
+                    else:
+                        if request == persisted:
+                            publish_context_changed(session, control=persisted)
+                            saved_priority = persisted
                 if draft_scope is not None and draft_scope != session.context_generation():
                     draft_scope = None
                     send(
@@ -1102,10 +1151,8 @@ class BrowserVoiceLab:
                 # Store reads stay outside the control lock. A worker may consume
                 # pending/start a different turn while those reads are in flight.
                 with work_lock:
-                    changed = (
-                        operator_muted
-                        or (stale_pending and pending_text is pending)
-                        or (stale_active and session.event_id == active_event)
+                    changed = (stale_pending and pending_text is pending) or (
+                        stale_active and session.event_id == active_event
                     )
                     if changed:
                         session.interrupt()
@@ -1129,6 +1176,13 @@ class BrowserVoiceLab:
                     )
                 except TimeoutError:
                     poll_activity()
+                    continue
+                if priority_id != cleared_priority:
+                    # The browser sends this only after applying the matching
+                    # journal notice. Drain earlier buffered inputs in order.
+                    if isinstance(message, str) and saved_priority == priority_id:
+                        if json.loads(message) == {"type": "priority-received", "control": saved_priority}:
+                            cleared_priority = saved_priority
                     continue
                 if isinstance(message, bytes):
                     if not recognizer:
@@ -1352,7 +1406,7 @@ class BrowserVoiceLab:
                             continue
                     abandon()
                     capture_context, muted, review_required = voice_capture_policy(
-                        self.pilot.store, self.account_id
+                        self.pilot.store, self.account_id, local_crew=session.crew_profile
                     )
                     if muted:
                         send(
@@ -1470,6 +1524,9 @@ class BrowserVoiceLab:
             except Exception:
                 pass
         finally:
+            stop_priority_watch.set()
+            if priority_watch is not None:
+                priority_watch.join(0.1)
 
             def cleanup(name, callback):
                 try:

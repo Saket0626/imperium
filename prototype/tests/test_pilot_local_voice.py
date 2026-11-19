@@ -604,7 +604,8 @@ class LocalCrewTests(unittest.TestCase):
 
     def test_local_operator_mute_survives_reopen_without_creating_work_or_text(self):
         from imperium.pilot.cli import main
-        from imperium.pilot.company_controls import crew_priority_signal, view
+        from imperium.pilot.company_controls import acknowledged_request, view
+        from imperium.pilot.crew_mute import read_request, request_path
         from imperium.pilot.presence import inspect
 
         account = "crew-habitat"
@@ -630,14 +631,22 @@ class LocalCrewTests(unittest.TestCase):
                 self.assertEqual(main(command), 0)
             self.assertEqual(json.loads(output.getvalue()), {"muted": True, "scope": original_scope + 1})
         persisted = Store(self.path)
-        self.assertEqual(crew_priority_signal(persisted, account), original_scope + 1)
+        request = read_request(request_path(self.path))
+        self.assertIsNotNone(request)
+        with persisted.db() as db:
+            self.assertEqual(acknowledged_request(db, account), request)
         self.assertTrue(view(persisted, account)["muted"])
         self.assertEqual(persisted.history(account), before)
         self.assertEqual(inspect(persisted, account, "habitat")["drafts"], saved)
         self.assertIsNone(persisted.claim())
 
+        session.generate("Company off", *session.begin("Company off"))
+        self.assertTrue(view(persisted, account)["muted"])
+        session.generate("Company on habitat", *session.begin("Company on habitat"))
+        self.assertTrue(view(persisted, account)["muted"])
         session.generate("Resume company", *session.begin("Resume company"))
-        self.assertIsNone(crew_priority_signal(persisted, account))
+        with persisted.db() as db:
+            self.assertEqual(acknowledged_request(db, account), request)
         self.assertFalse(view(persisted, account)["muted"])
 
     def test_armed_operator_command_requires_enter(self):
@@ -673,22 +682,23 @@ class LocalCrewTests(unittest.TestCase):
         self.assertTrue(view(self.store, account)["muted"])
 
     def test_operator_control_requires_an_active_local_crew_context(self):
-        from imperium.pilot.company_controls import mute_local_crew
+        from imperium.pilot.company_controls import validate_local_crew
 
         with self.assertRaisesRegex(ValueError, "crew-company-not-active"):
-            mute_local_crew(self.store, "crew-habitat")
+            validate_local_crew(self.store, "crew-habitat")
         with self.assertRaisesRegex(ValueError, "crew-profile-required"):
-            mute_local_crew(self.store, "missing")
+            validate_local_crew(self.store, "missing")
         connected = Store(self.path.parent / "connected.sqlite3")
         connected.register("owner", "+13125550101", "+13125550102", "AC" + "1" * 32, "UTC")
         connected.set_provisioned("owner", verified=True)
         with connected.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
         with self.assertRaisesRegex(ValueError, "crew-profile-required"):
-            mute_local_crew(connected, "owner")
+            validate_local_crew(connected, "owner")
 
-    def test_idle_browser_notices_operator_mute_from_an_independent_store(self):
-        from imperium.pilot.company_controls import mute_local_crew
+    def test_idle_browser_observes_request_before_a_blocked_journal_can_commit(self):
+        from imperium.pilot.company_controls import view
+        from imperium.pilot.crew_mute import publish_request, request_path
         from websockets.sync.client import connect
         from websockets.sync.server import serve
 
@@ -710,11 +720,29 @@ class LocalCrewTests(unittest.TestCase):
                     self.assertFalse(ready["company"]["active"])
                     seed.generate("Company on drycrew", *seed.begin("Company on drycrew"))
                     seed.close()
-                    result = mute_local_crew(Store(self.path), account)
+                    original = view(self.store, account)
+                    with self.store.db() as writer:
+                        writer.execute("BEGIN IMMEDIATE")
+                        publish_request(request_path(self.path))
+                        stopped = json.loads(ws.recv(timeout=2))
+                        self.assertEqual(stopped["type"], "priority-stop")
+                        self.assertEqual(view(self.store, account), original)
+                        ws.send(json.dumps({"type": "text", "text": "Resume company"}))
+                        publish_request(request_path(self.path))
+                        latest = json.loads(ws.recv(timeout=2))
+                        self.assertEqual(latest["type"], "priority-stop")
+                        self.assertNotEqual(stopped["control"], latest["control"])
                     message = json.loads(ws.recv(timeout=2))
                     self.assertEqual(message["type"], "context-changed")
                     self.assertTrue(message["company"]["muted"])
-                    self.assertEqual(message["company"]["scope"], result["scope"])
+                    self.assertEqual(message["company"]["scope"], original["scope"] + 1)
+                    self.assertEqual(message["control"], latest["control"])
+                    ws.send(json.dumps({"type": "priority-received", "control": stopped["control"]}))
+                    ws.send(json.dumps({"type": "text", "text": "Resume company"}))
+                    ws.send(json.dumps({"type": "priority-received", "control": latest["control"]}))
+                    ws.send(json.dumps({"type": "text", "text": "Company status"}))
+                    self.assertEqual(json.loads(ws.recv(timeout=2))["text"], "Company status")
+                    self.assertTrue(json.loads(ws.recv(timeout=2))["company"]["muted"])
                     self.assertIsNone(self.store.claim())
             finally:
                 server.shutdown()

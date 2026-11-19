@@ -11,6 +11,7 @@ let wireCapture=null,finishing=false,micEpoch=0,micStarting=false,awaitingTransc
 let recognitionInterruptions=false;
 let recognitionAvailable=false;
 let closed=false,companyMuted=false,speechRequested=true,voiceReviewRequired=false;
+let priorityPending=null;
 let activitySamples=[];
 let endpointEnabled=false,endpointSamples=[];
 let replyPresentation=false;
@@ -132,7 +133,7 @@ function receiveHome(value){
 }
 function companyPreference(value){
   homePreference(value);
-  companyMuted=value?.active===true&&value.muted===true;
+  companyMuted=priorityPending!==null||value?.muted===true;
   voiceReviewRequired=value?.active===true&&value.voice_review_required===true;
   if(voiceReviewRequired)el('auto').checked=false;
   el('auto').disabled=closed||voiceReviewRequired;
@@ -144,7 +145,7 @@ function companyPreference(value){
   else el('company-state').textContent='Company is off. Start with Company on personal.';
   el('checkin-preview').disabled=!connected;el('checkin-off').disabled=!connected;
 }
-function submitText(text){if(!connected||!text)return;if(pending||speechSynthesis.speaking)stopSpeaking();else cancelCapture();endSpeech=performance.now();turnStart=0;const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');submittedRequest={id,auto:true,timing:{kind:'text',sentAt:endSpeech}};pending=true;send({type:'text',text,request:id});}
+function submitText(text){if(!connected||!text||priorityPending!==null)return;if(pending||speechSynthesis.speaking)stopSpeaking();else cancelCapture();endSpeech=performance.now();turnStart=0;const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');submittedRequest={id,auto:true,timing:{kind:'text',sentAt:endSpeech}};pending=true;send({type:'text',text,request:id});}
 function loadVoices(){
   if(closed)return;
   const chosen=preferredVoice||el('voice').value;
@@ -280,22 +281,44 @@ async function microphone(){
   finally{if(epoch===micEpoch)micStarting=false;}
 }
 ws.onopen=()=>{if(!closed)send({token,playback_protocol:'vance-status-playback-v1'});token='';};
+function clearPrivateMedia(){
+  stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();
+  heard=0;reply='';el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
+}
 function recognitionState(value){
   if(!connected||ws.readyState!==WebSocket.OPEN)return;
   recognitionAvailable=value.state==='ready'&&value.capture_protocol==='vance-capture-v2';
   el('mic').disabled=!recognitionAvailable||companyMuted;
   if(!recognitionAvailable&&stream)shutdownMic();
-  if(!pending&&!stream&&!transcribing&&!finishing)status(companyMuted?'Paused for human communication. Type Resume company to continue.':recognitionAvailable?'Ready. Microphone is off.':value.state==='preparing'?'Getting the microphone ready. You can type now.':'Microphone unavailable. You can type below.');
+  if(!pending&&!stream&&!transcribing&&!finishing)status(priorityPending!==null?'Muted for human communication. Saving the mute.':companyMuted?'Paused for human communication. Type Resume company to continue.':recognitionAvailable?'Ready. Microphone is off.':value.state==='preparing'?'Getting the microphone ready. You can type now.':'Microphone unavailable. You can type below.');
 }
 ws.onmessage=({data})=>{
   if(closed)return;
   const value=JSON.parse(data);
+  if(value.type==='priority-stop'){
+    priorityPending=value.control;
+    clearPrivateMedia();companyPreference(null);
+    el('send').disabled=true;status('Muted for human communication. Saving the mute.');
+    return;
+  }
+  if(value.type==='context-changed'){
+    if(value.control!==undefined&&value.control!==priorityPending)return;
+    if(priorityPending!==null){
+      if(value.control!==priorityPending)return;
+      send({type:'priority-received',control:priorityPending});
+      priorityPending=null;el('send').disabled=false;
+    }
+    clearPrivateMedia();companyPreference(value.company);generation=value.generation;
+    status(value.company?.muted?'Muted for human communication. Playback and microphone stopped.':'Conversation context changed. Playback and microphone stopped.');
+    return;
+  }
+  if(priorityPending!==null&&value.type!=='recognition-state')return;
   if(value.type==='home-drafts-reset'){homePreference(value.company,true);return;}
   if(value.type==='home-drafts'||value.type==='home-drafts-error'){receiveHome(value);return;}
   if(value.type==='ready')endpointEnabled=value.endpoint_protocol==='vance-asr-endpoint-v1';
   if(value.type==='ready')replyPresentation=value.presentation_protocol==='vance-reply-presentation-v1';
   if(value.type==='ready')el('activity-state').textContent=value.activity?.mode==='shadow'?'Local speech timing is ready. It observes audio only while your microphone is on.':'Local speech timing is off.';
-  if(value.type==='ready'){connected=true;recognitionInterruptions=value.interruption_protocol==='vance-recognition-interruption-v1';voicePreference(value.voice);companyPreference(value.company);el('analysis-state').textContent=value.analysis?.mode?.startsWith('fixture:')?`Synthetic local analysis: ${value.analysis.mode.slice(8)}. Type voice analysis on to opt in; voice analysis off stops it. These cues are scripted, not measurements of you.`:'Vocal analysis is off. No audio is uploaded.';el('send').disabled=false;el('stop').disabled=false;recognitionState({state:value.recognition?.state||(value.asr?'ready':'unavailable'),capture_protocol:value.capture_protocol});setTimeout(()=>ws.close(),value.expires_in*1000);return;}
+  if(value.type==='ready'){connected=true;priorityPending=value.priority_pending??null;recognitionInterruptions=value.interruption_protocol==='vance-recognition-interruption-v1';voicePreference(value.voice);companyPreference(value.company);el('analysis-state').textContent=value.analysis?.mode?.startsWith('fixture:')?`Synthetic local analysis: ${value.analysis.mode.slice(8)}. Type voice analysis on to opt in; voice analysis off stops it. These cues are scripted, not measurements of you.`:'Vocal analysis is off. No audio is uploaded.';el('send').disabled=priorityPending!==null;el('stop').disabled=false;recognitionState({state:value.recognition?.state||(value.asr?'ready':'unavailable'),capture_protocol:value.capture_protocol});setTimeout(()=>ws.close(),value.expires_in*1000);return;}
   if(value.type==='recognition-state'){recognitionState(value);return;}
   if(value.type==='speech-confirmed'){
     if(!wireCapture?.watch||value.capture!==wireCapture.id||value.generation!==generation)return;
@@ -332,7 +355,6 @@ ws.onmessage=({data})=>{
   if(value.type==='voice-selection-error'){if(confirmedVoice&&voices.some(v=>v.voiceURI===confirmedVoice))el('voice').value=confirmedVoice;status(value.message);return;}
   if(value.type==='interrupted'){generation=value.generation;heard=0;reply='';if(value.context_saved===false||value.journal_saved===false)status("Speech stopped. Part of this conversation couldn't be saved.");return;}
   if(value.type==='history-unavailable'){if(value.generation===generation)status(value.message);return;}
-  if(value.type==='context-changed'){stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();companyPreference(value.company);generation=value.generation;heard=0;reply='';el('thread').replaceChildren();el('text').value='';el('partial').textContent='';status(value.company?.muted?'Muted for human communication. Playback and microphone stopped.':'Conversation context changed. Playback and microphone stopped.');return;}
   if(value.type==='mic-stop'){transcribing=false;captureId=null;extraSilence=0;endSpeech=lastVoice||performance.now();el('finish').disabled=true;if(!el('barge').checked)shutdownMic();return;}
   if(value.type==='transcript'){if(value.capture!==(wireCapture?.id||awaitingTranscript))return;if(wireCapture&&!wireCapture.watch&&!value.final&&value.text&&value.text!==el('partial').textContent){if(!hadSpeech){silenceMs=0;lastVoice=performance.now();}wireCapture.recognized=true;hadSpeech=true;invalidateEnd();}el('partial').textContent=value.text;if(value.final){if(submittedRequest?.id===value.capture&&submittedRequest.timing){submittedRequest.timing.transcriptAt=performance.now();submittedRequest.timing.asr=value.timing;}awaitingTranscript=null;if(value.review_required===true||!submittedRequest?.auto){submittedRequest=null;el('text').value=value.text;status('Review the transcript, then send it.');}}return;}
   if(value.type==='turn'){

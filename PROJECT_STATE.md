@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Active increment — stop crew media while the journal is busy
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- A private file relays the armed console stop to the browser before
+  SQLite can write. The lab blocks buffered input until the matching
+  journal notice arrives. Explicit resume and media activation are separate.
+- Three actual Chrome trials stopped speech and a synthetic capture track
+  during a 562–564 ms journal lock. The last digital render signal arrived
+  at 134.8 ms median and 135.1 ms p95 after Enter. Three authenticated
+  loopback stop events arrived at 19.9 ms median and 21.9 ms p95.
+- The lab recovered the pending mute after the operator exited in two
+  different rehearsals. The Windows relaunch test preserved the draft and
+  verified the signal file's access rules. The previous wheel's database
+  retained its mute through migration.
+- All 256 focused source tests, 104 wheel checks and eight browser suites
+  passed. The wheel matched 144 source paths. An early native attempt sent
+  text before capture initialized. Three later simultaneous trials passed.
+
+See [lock, browser and restart evidence](docs/drycrew-contact-loss.md#stop-media-while-the-journal-is-busy).
+The next crew acceptance gate is a participant rehearsal with physical
+audio, separate Windows sign-ins and a working independent human channel.
+Live handset, phone and Hume gates remain open.
+
 ## Active increment — mute a local crew profile from a separate console
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

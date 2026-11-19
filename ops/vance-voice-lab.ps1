@@ -61,17 +61,17 @@ if ($CrewProfile) {
     $vanceOwner = [Security.Principal.WindowsIdentity]::GetCurrent().User
     $vanceCrewRoot = Get-VanceCrewDirectory (Join-Path $vanceLocal 'VanceCrew') $vanceOwner
     $vanceCrewState = Get-VanceCrewDirectory (Join-Path $vanceCrewRoot $Account) $vanceOwner
-    foreach ($vanceDbFile in @('pilot.sqlite3', 'pilot.sqlite3-wal', 'pilot.sqlite3-shm')) {
+    foreach ($vanceDbFile in @('pilot.sqlite3', 'pilot.sqlite3-wal', 'pilot.sqlite3-shm', 'pilot.crew-mute')) {
         $vanceDb = Get-Item -LiteralPath (Join-Path $vanceCrewState $vanceDbFile) -Force -ErrorAction SilentlyContinue
         if ($vanceDb -and ($vanceDb.PSIsContainer -or ($vanceDb.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
-            throw 'Invalid crew database path'
+            throw 'Invalid crew state file'
         }
         if ($vanceDb) {
             $vanceDbAcl = [IO.FileSystemAclExtensions]::GetAccessControl([IO.FileInfo]$vanceDb)
             $vanceDbRules = @($vanceDbAcl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
             if ($vanceDbAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $vanceOwner.Value -or
                 @($vanceDbRules | Where-Object { $_.IdentityReference.Value -notin @($vanceOwner.Value, 'S-1-5-18') }).Count -gt 0) {
-                throw 'Crew database permissions are not private'
+                throw 'Crew state file permissions are not private'
             }
         }
     }
