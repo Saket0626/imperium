@@ -9,6 +9,10 @@ import time
 from .audio import PcmFrame
 
 
+_QUEUED_FRAMES = 8
+_QUEUED_RESULTS = 8
+
+
 class RecognitionError(ValueError):
     """Fixed categories only; never decoder text, PCM or provider exceptions."""
 
@@ -18,7 +22,7 @@ class RecognitionResult:
     serial: int
     capture: str
     kind: str
-    frame: PcmFrame | None = field(default=None, repr=False)
+    source_end_sample: int = 0
     final: bool = False
     text: str = field(default="", repr=False)
     timing: dict = field(default_factory=dict)
@@ -26,10 +30,10 @@ class RecognitionResult:
 
 
 class RecognitionWorker:
-    """One decoder thread; results need host acknowledgment before more decoding.
+    """One decoder thread; ordinary partials can pipeline in a bounded result queue.
 
-    Reset, feed and flush are ordered on that thread. Cancellation fences results
-    immediately; it does not pretend to kill a native decoder call already running.
+    Interruption watches and segment boundaries wait for the host. Reset, feed
+    and flush stay ordered. Cancellation fences an in-flight native call's result.
     """
 
     def __init__(self, decoder, *, clock=time.monotonic, on_closed=lambda: None):
@@ -40,6 +44,7 @@ class RecognitionWorker:
         self.serial = 0
         self.capture = self.binding = None
         self.closed = self.failed = self.finishing = False
+        self.ordered_host = True
         self.waiting = None
         self.waiting_since = None
         self.segment_reset = False
@@ -72,7 +77,7 @@ class RecognitionWorker:
         self.waiting_since = None
         self.segment_reset = False
 
-    def start(self, capture, binding):
+    def start(self, capture, binding, *, ordered_host=True):
         with self.condition:
             if self.closed or self.done.is_set():
                 raise RecognitionError("capture-recognition-unavailable")
@@ -81,6 +86,7 @@ class RecognitionWorker:
             self.serial += 1
             self._clear()
             self.capture, self.binding = capture, binding
+            self.ordered_host = ordered_host
             self.failed = self.finishing = False
             self.last_error = None
             self.queue.append((self.serial, capture, "reset", None, None))
@@ -104,7 +110,7 @@ class RecognitionWorker:
                 raise RecognitionError("capture-recognition-frame")
             if frame.binding != self.binding:
                 raise RecognitionError("capture-recognition-binding")
-            if len(self.queue) >= 8:
+            if len(self.queue) >= _QUEUED_FRAMES:
                 raise RecognitionError("capture-recognition-backlog")
             self.queue.append((self.serial, capture, "feed", frame, self.clock()))
             self.counts["offered"] += 1
@@ -115,8 +121,8 @@ class RecognitionWorker:
         with self.condition:
             if self.closed or self.failed or capture != self.capture or self.finishing:
                 return False
-            if len(self.queue) >= 8:
-                raise RecognitionError("capture-recognition-backlog")
+            # Finish is a single control entry behind accepted audio. It never
+            # requires a free media slot or lets later media enter this capture.
             self.finishing = True
             self.queue.append((self.serial, capture, "flush", None, None))
             self.condition.notify_all()
@@ -187,6 +193,14 @@ class RecognitionWorker:
                 self.counts["discarded"] += 1
                 return False
             self.results.append(result)
+            if (
+                not self.ordered_host
+                and result.kind == "feed"
+                and result.error is None
+                and not result.final
+                and len(self.results) < _QUEUED_RESULTS
+            ):
+                return False
             self.waiting = result
             self.waiting_since = self.clock()
             while self.waiting is result and not self.closed:
@@ -252,9 +266,11 @@ class RecognitionWorker:
                         self.last_decode_serial = serial
                     if type(text) is not str or len(text) > 2000 or "\x00" in text:
                         raise RecognitionError("capture-transcript-bounds")
+                    source_end = frame.start_sample + frame.samples if frame is not None else 0
                     result = RecognitionResult(
-                        serial, capture, kind, frame, bool(final), text, self._timing()
+                        serial, capture, kind, source_end, bool(final), text, self._timing()
                     )
+                    frame = None
                     reset_segment = self._publish(result)
                     if reset_segment:
                         self.decoder.reset()
@@ -305,6 +321,7 @@ class RecognitionWorker:
                 **self.counts,
                 **self.times,
                 "queued": len(self.queue),
+                "queued_results": len(self.results),
                 "waiting_for_host": self.waiting is not None,
                 "busy": self.busy,
                 "operation": self.operation,

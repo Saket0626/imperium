@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — recover reviewable speech after brief decoder stalls
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- Ordinary partials can reach the host in bounded batches without PCM.
+  Interruption-watch ordering and the eight-frame input limit still apply.
+  Finish queues behind accepted frames. End checks wait on genuine queued
+  samples and reject positions beyond received audio.
+- Four real Vosk loopback replays at 480 and 720 ms produced exact transcripts
+  with analysis off and on. The prior wheel retired all four. Two 1,250 ms
+  stalls still retired capture and kept text available. The no-model native
+  launcher passed with the exact synthetic transcript and three previews.
+- The full pilot passed 848 tests with two scheduler skips. Five browser
+  source suites and a replay of the deferred end check also passed. The
+  isolated wheel passed 122 checks, with 143 matching package paths. Two
+  cue-timing assertions failed in the concurrent wheel run and passed in
+  isolation.
+
+See [decoder-delay evidence](docs/voice-capture-faults.md#recovering-from-decoder-delay).
+Actual microphone and playback timing, human listening, live Hume and
+handset/carrier acceptance remain open.
+
 ## Active increment — separate recognition and expression queue work
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

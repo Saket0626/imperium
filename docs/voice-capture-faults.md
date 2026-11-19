@@ -61,6 +61,57 @@ proposals are separate. Unscoped local probe text commands remain supported, wit
 the existing generation controls. The early-acknowledgement guarantee applies to
 scoped requests used by the GUI and automatic capture.
 
+## Recovering from decoder delay
+
+Ordinary capture can decode ahead while the host handles earlier partial
+updates. The queue holds at most eight recognition results with text and sample
+positions. It contains no PCM. A full result queue, an ASR segment boundary,
+and a final or failed result wait for the host. Interruption-watch frames still
+wait for the host before the next decode, preserving the reset decision.
+
+Finish is a single control command behind accepted audio and does not take one
+of the eight PCM slots. An end check that points to received audio still awaiting
+recognition defers with `recognizer-pending`. Checks beyond the received cursor
+remain invalid. A stale frame or a full media queue still retires that capture
+and preserves the authenticated text fallback. A partial transcript cannot
+become a review or an action after retirement.
+
+Six paired runs used the same synthetic 46-frame clip, real local Vosk,
+authenticated loopback WebSockets and an injected delay on the tenth
+decode. Each delay was tested with analysis off and with the overlap fixture.
+
+| Injected delay | Exact transcripts on prior wheel | Exact transcripts on updated source |
+| --- | ---: | ---: |
+| 480 ms | 0 of 2 | 2 of 2 |
+| 720 ms | 0 of 2 | 2 of 2 |
+| 1,250 ms | 0 of 2 | 0 of 2 |
+
+All six prior runs reached recognition backlog. On updated source, both
+1,250 ms runs retired capture and returned the exact typed style preview in
+154–247 ms, with zero late finals observed before the text reply. The four
+recovered captures returned the exact reviewable transcript in 108–142 ms
+from Finish, with a median of 115 ms and nearest-rank p95 of 142 ms (n=4).
+These are local protocol times from synthetic replay. The no-model native
+PowerShell launcher independently verified the exact synthetic transcript
+and three exact style previews. No model calls, external actions or provider
+requests were made.
+
+A separate held-decoder replay returned the typed preview before the decoder
+was released. The browser session did not receive a final transcript from
+that retired capture after release. Five browser source suites passed, plus
+a targeted VM replay that deferred and retried the same end check.
+The full pilot passed 848 tests with two scheduler skips. The isolated wheel
+passed 122 tests and matched 143 source paths. A concurrent wheel run had
+two cue-timing assertions fail when a fresh cue was unavailable by reply time.
+Those assertions passed in the isolated run.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_recognition_worker test_pilot_recognition_preparation test_pilot_voice_endpoint test_pilot_voice_capture test_pilot_voice_analysis test_pilot_voice_contention test_pilot_voice_interruption -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-stall
+```
+
 ## Worklet and microphone lifecycle
 
 Worklet packets carry capture/source positions. Finish requests flush the last

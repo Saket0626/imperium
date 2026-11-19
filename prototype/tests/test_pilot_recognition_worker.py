@@ -120,6 +120,62 @@ class RecognitionWorkerTests(unittest.TestCase):
             self.worker.offer("capture-one", self.frame())
         self.assertEqual(self.worker.snapshot()["queued"], 8)
 
+    def test_finish_can_queue_behind_eight_accepted_frames_during_a_decode(self):
+        self.decoder.release.clear()
+        self.worker.offer("capture-one", self.frame(1))
+        self.assertTrue(self.decoder.entered.wait(1))
+        for value in range(2, 10):
+            self.assertTrue(self.worker.offer("capture-one", self.frame(value)))
+        self.assertTrue(self.worker.finish("capture-one"))
+        self.assertFalse(self.worker.finish("capture-one"))
+        self.assertFalse(self.worker.offer("capture-one", self.frame(10)))
+        self.decoder.release.set()
+        for value in range(1, 10):
+            result = self.result()
+            self.assertEqual(result.text, f"PRIVATE RESULT {value}")
+            self.worker.acknowledge(result)
+        final = self.result()
+        self.assertEqual((final.kind, final.text), ("flush", "tail"))
+        self.worker.acknowledge(final)
+        self.assertEqual(self.decoder.calls, ["reset", *range(1, 10), "flush"])
+
+    def test_ordinary_partials_can_pipeline_without_retaining_pcm(self):
+        self.worker.start("capture-two", self.binding, ordered_host=False)
+        self.decoder.feed = lambda pcm: (False, str(pcm[0]))
+        for value in range(1, 5):
+            frame = PcmFrame(self.binding, (value - 1) * 1600, self.now, self.frame(value).pcm)
+            self.assertTrue(self.worker.offer("capture-two", frame))
+        end = time.monotonic() + 1
+        results = []
+        while len(results) < 4 and time.monotonic() < end:
+            results.extend(self.worker.drain())
+            time.sleep(0.002)
+        self.assertEqual(
+            [(item.text, item.source_end_sample) for item in results],
+            [(str(value), value * 1600) for value in range(1, 5)],
+        )
+        self.assertFalse(self.worker.snapshot()["waiting_for_host"])
+
+    def test_pipelined_results_still_stop_at_the_bounded_host_queue(self):
+        self.worker.start("capture-two", self.binding, ordered_host=False)
+        self.decoder.release.clear()
+        feed = self.decoder.feed
+        self.decoder.feed = lambda pcm: (False, feed(pcm)[1])
+        self.worker.offer("capture-two", self.frame(1))
+        self.assertTrue(self.decoder.entered.wait(1))
+        for value in range(2, 10):
+            self.assertTrue(self.worker.offer("capture-two", self.frame(value)))
+        self.decoder.release.set()
+        end = time.monotonic() + 1
+        state = self.worker.snapshot()
+        while not state["waiting_for_host"] and time.monotonic() < end:
+            time.sleep(0.002)
+            state = self.worker.snapshot()
+        self.assertEqual((state["decoded"], state["queued_results"], state["queued"]), (8, 8, 1))
+        results = self.worker.drain()
+        self.worker.acknowledge(results[-1])
+        self.assertEqual(self.result().text, "PRIVATE RESULT 9")
+
     def test_stale_before_decode_does_not_reach_provider(self):
         self.now += 1.01
         self.worker.offer("capture-one", self.frame())

@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-capture-faults.md and PROJECT_STATE.
+  Ordinary partials pipeline in a bounded result queue without PCM.
+  Finish stays behind received frames and end checks defer during decode lag.
+  Four scripted 480–720 ms stalls produced exact local transcripts. Both
+  1,250 ms stalls retired capture and preserved typed fallback. The no-model
+  native launcher passed. Full pilot 848 passed with two scheduler skips.
+  The isolated wheel passed 122 checks. Owner disabled, $0.
+
 - Latest increment in docs/voice-analysis-lab.md and PROJECT_STATE.
   Recognition queues audio before analysis. The analysis worker reads session
   and preferences before dispatch. The producer only offers bounded PCM.

@@ -1,6 +1,7 @@
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 import test_pilot_voice_analysis as fixtures
 from imperium.pilot.voice_endpoint import EndpointPolicy
@@ -140,6 +141,36 @@ class EndpointTransportTests(unittest.TestCase):
             self.assertEqual(self.until(ws, "capture-error")["code"], "capture-endpoint-invalid")
             self.send(ws, {"type": "text", "text": "hello"})
             self.until(ws, "reply")
+
+    def test_end_check_for_received_audio_waits_until_the_decoder_catches_up(self):
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        class HeldRecognizer(fixtures.Recognizer):
+            def feed(self, pcm):
+                entered.set()
+                if not release.wait(2):
+                    raise RuntimeError("fixture release missing")
+                return super().feed(pcm)
+
+        with patch.object(fixtures, "Recognizer", HeldRecognizer), self.lab(None) as (_, ws):
+            self.send(ws, {"type": "mic-start", "auto": False})
+            self.audio(ws, bytes(3200))
+            try:
+                self.assertTrue(entered.wait(1))
+                self.end_check(ws)
+                decision = self.until(ws, "end-decision")
+                self.assertFalse(decision["finish"])
+                self.assertEqual(decision["reason"], "recognizer-pending")
+                self.assertEqual(self.store.history("owner"), [])
+            finally:
+                release.set()
+            self.until(ws, "transcript")
+            self.send(ws, {"type": "mic-finish"})
+            transcript = self.until(ws, "transcript")
+            self.assertTrue(transcript["final"])
+            self.assertTrue(transcript["review_required"])
+            self.assertEqual(self.store.history("owner"), [])
 
     def test_stale_capture_check_cannot_finish_current_capture(self):
         with self.lab(None) as (_, ws):

@@ -674,7 +674,7 @@ class BrowserVoiceLab:
                             }
                         )
 
-        def decoded(frame, final, text):
+        def decoded(source_end_sample, final, text):
             nonlocal watch, confirmed_capture, auto, fragments
             if session is None:
                 return False
@@ -696,7 +696,7 @@ class BrowserVoiceLab:
                 except ValueError as error:
                     raise CaptureError("capture-transcript-bounds") from error
                 if decision is None:
-                    if frame.start_sample + frame.samples >= 16000 * 12:
+                    if source_end_sample >= 16000 * 12:
                         capture = media.capture
                         abandon()
                         send({"type": "watch-ended", "capture": capture})
@@ -707,14 +707,14 @@ class BrowserVoiceLab:
                 auto = auto and not decision["review_required"]
                 if final and text:
                     fragments.append(text)
-                endpoint.observe(text, frame.start_sample + frame.samples)
+                endpoint.observe(text, source_end_sample)
                 send(
                     {
                         "type": "speech-confirmed",
                         "capture": media.capture,
                         "generation": watch_generation,
                         "review_required": decision["review_required"],
-                        "source_samples": frame.start_sample + frame.samples,
+                        "source_samples": source_end_sample,
                     }
                 )
                 return False
@@ -723,7 +723,7 @@ class BrowserVoiceLab:
                 if len(fragments) > 64 or sum(map(len, fragments)) > 2000:
                     raise CaptureError("capture-transcript-bounds")
             combined = " ".join(fragments + ([] if final else [text]))[:2000]
-            endpoint.observe(combined, frame.start_sample + frame.samples)
+            endpoint.observe(combined, source_end_sample)
             if text:
                 send({"type": "transcript", "capture": media.capture, "text": combined, "final": False})
             return False
@@ -766,7 +766,7 @@ class BrowserVoiceLab:
                             audio_error(CaptureError(result.error))
                             continue
                         if result.kind == "feed":
-                            reset_segment = decoded(result.frame, result.final, result.text)
+                            reset_segment = decoded(result.source_end_sample, result.final, result.text)
                         elif result.kind == "flush" and finishing_capture == media.capture:
                             if watch is not None:
                                 capture = media.capture
@@ -1349,7 +1349,7 @@ class BrowserVoiceLab:
                     binding = analysis.start()
                     try:
                         media = CaptureStream(capture, binding, value["format"], clock=self.clock)
-                        recognizer.start(capture, binding)
+                        recognizer.start(capture, binding, ordered_host=watch is not None)
                     except (CaptureError, RecognitionError) as error:
                         audio_error(error)
                         continue
@@ -1411,6 +1411,7 @@ class BrowserVoiceLab:
                                 value["patience_ms"],
                                 value["explicit"],
                                 value["extra_ms"],
+                                received_cursor=media.output_samples,
                             )
                         except ValueError:
                             audio_error(CaptureError("capture-endpoint-invalid"))

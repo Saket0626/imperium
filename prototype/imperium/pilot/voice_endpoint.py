@@ -52,12 +52,13 @@ class EndpointPolicy:
             self.text, self.changed_at = text, source_end_sample
             self.revision += 1
 
-    def check(self, check_id, cursor, silence_ms, patience_ms, explicit, extra_ms):
+    def check(self, check_id, cursor, silence_ms, patience_ms, explicit, extra_ms, *, received_cursor=None):
+        available = self.cursor if received_cursor is None else received_cursor
         if (
             type(check_id) is not str
             or not CAPTURE_ID.fullmatch(check_id)
             or type(cursor) is not int
-            or not 0 <= cursor <= self.cursor
+            or not 0 <= cursor <= available
             or type(silence_ms) is not int
             or not 0 <= silence_ms <= cursor / 16 + 200
             or type(patience_ms) is not int
@@ -79,6 +80,13 @@ class EndpointPolicy:
         if len(self.receipts) >= 32:
             return {"finish": False, "retry_ms": 0, "reason": "manual-finish-required"}
         self.counts["checks"] += 1
+        if cursor > self.cursor:
+            # Accepted media is still queued for recognition. Allow another
+            # check after it catches up, without granting end-of-turn authority.
+            result = {"finish": False, "retry_ms": 120, "reason": "recognizer-pending"}
+            self.counts["deferred"] += 1
+            self.receipts[check_id] = (args, self.revision, result)
+            return dict(result)
         tokens = re.findall(r"[^\W_]+", self.text.casefold())
         normalized = " ".join(tokens)
         incomplete = bool(tokens) and (tokens[-1] in TRAILING or normalized.endswith(PAUSING))
