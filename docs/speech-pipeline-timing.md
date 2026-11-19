@@ -1,5 +1,88 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Independently recognized words in the local render stream
+
+An isolated Chrome profile sent a paced synthetic clock question through
+VANCE's authenticated loopback browser, Vosk and the Butler clock reply.
+Chrome used an installed local English voice. A Windows process-loopback
+capture was scoped to that Chrome process and its children. Render samples
+stayed in a bounded in-memory window, and the report kept timings.
+[Application loopback capture](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/).
+
+A fresh offline recognizer verified the exact opening `the time is` from the
+rendered bytes. Once that opening matched, the grader reported the end sample
+of its first word and of the whole opening. These positions measure words in
+the digital render independently of browser synthesis callbacks. The input
+microphone, physical speaker and listener-rated intelligibility remain
+separate acceptance checks.
+
+The first six captures played and journaled the exact reply, but this host
+returned zero for device positions across adjacent loopback packets. A second
+attempt also rejected the assumption that per-packet QPC times would stay on
+an exact 10 ms grid. The corrected probe rejects timestamp and discontinuity
+flags, checks time order, and maps each recognized word boundary to its own
+packet's timestamp and sample offset. It retains spacing variation in the
+report. A bracketed DevTools query aligns the browser's monotonic clock to
+the Windows counter. [Audio packet timestamp contract](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiocaptureclient-getbuffer).
+
+### Warm clock replies
+
+The input was the same synthetic `What time is it?` waveform in all nine
+runs. The earlier file had about 845 ms of trailing silence. The warm probe
+trimmed it to 120 ms beyond the 20 ms RMS-based signal-end estimate and
+verified that the complete question survived the trim. The ASR alignment of
+the final input word ended about 60 ms after that energy threshold. A typed
+style preview warmed Chrome's voice before the measured runs. Scripted
+Finish sent the capture as soon as the trimmed fixture arrived. Both automatic
+lanes used the shipping end-check policy and a synthetic worklet completion.
+
+| Stage | Scripted Finish | Explicit 500 ms | Default 1,100 ms |
+| --- | ---: | ---: | ---: |
+| Input signal end to Finish | 120.2 / 120.7 ms | 618.3 / 627.7 ms | 1,631.0 / 1,632.2 ms |
+| Finish to final transcript | 47.7 / 94.8 ms | 36.7 / 38.6 ms | 37.8 / 40.2 ms |
+| Final transcript to reply text | 66.3 / 67.5 ms | 60.0 / 68.8 ms | 65.0 / 79.4 ms |
+| Reply text to synthesis request | 1.7 / 1.7 ms | 1.1 / 1.9 ms | 1.2 / 1.2 ms |
+| Synthesis request to first render signal | 292.7 / 296.3 ms | 289.0 / 293.8 ms | 280.8 / 285.9 ms |
+| Input signal end to first render signal | 524.7 / 579.8 ms | 1,007.0 / 1,018.3 ms | 2,014.6 / 2,032.6 ms |
+| Input signal end to first verified word end | 644.7 / 699.8 ms | 1,127.0 / 1,138.3 ms | 2,134.6 / 2,152.6 ms |
+| Input signal end to verified three-word opening end | 1,124.7 / 1,179.8 ms | 1,607.0 / 1,618.3 ms | 2,614.6 / 2,632.6 ms |
+
+Values are median and nearest-rank p95 with three samples per lane. Each run
+had the exact input transcript and clock response, with nine exact playback
+acknowledgments in SQLite. The render grader independently found the opening
+in all nine. Model calls, tasks, live provider requests and spend were zero.
+One earlier unprimed scripted run on the longer fixture took 2.73 seconds to
+first render. Keep the cold and warm figures apart. These small samples use
+the Windows digital stream and the known synthetic input clock.
+
+A follow-up logged each end decision on two more exact replies. The explicit
+setting finished on its first silence decision at 609 ms after the signal end.
+The default returned `recognizer-pending` at 1,215 ms and `recognizer-settling`
+at 1,414 ms, then allowed Finish at its third check at 1,614 ms. The next
+endpoint experiment will keep one in-flight end check tied to its received
+cursor and evaluate it when decoding catches up. It must still defer on newly
+recognized speech or an incomplete phrase.
+
+### Reproduction
+
+Use the existing local Vosk asset and the tracked scorer for a bounded synthetic
+mono 16 kHz WAV. A verified report contains numeric boundaries and no decoded
+word values. The owned-process trial uses private scripts under `.vance`
+and saves only timings. Give new trials a fresh report directory.
+
+All 54 focused tests passed. Using the actual installed Vosk asset, the scorer
+accepted the expected question and rejected an opening that occurred later in
+the clip, silence, and an audible tone.
+
+```powershell
+$env:PYTHONPATH = '.;.vance;prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/grade_voice_render.py --model .vance/assets/vosk-model-small-en-us-0.15 --synthetic-wav .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav --opening 'what time is it'
+.\.venv\Scripts\python.exe .vance/probe-render-prefix-warm.py
+.\.venv\Scripts\python.exe -m unittest test_pilot_render_grade test_pilot_local_voice test_pilot_recognition_worker test_pilot_voice_timing test_pilot_voice_endpoint -q
+```
+
+## Earlier callback and file-render evidence
+
 Subsequent recognition/control work and its incomplete phone/noise pipeline
 results are recorded in [recognition worker](recognition-worker.md).
 

@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — verify the opening words in local render audio
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- A local render scorer matches the exact opening words and checks their
+  sample timing. Probe audio stays in memory and the report omits decoded text.
+  The native Chrome trial captured only its own Windows render stream.
+- All nine warm synthetic clock requests had exact transcripts and journaled
+  replies. Offline recognition verified the opening in each captured reply.
+  Median input signal end to first verified word end was 645 ms with scripted
+  Finish, 1,127 ms with explicit 500 ms patience and 2,135 ms at default.
+- A follow-up traced the default delay to pending recognition and settling
+  checks. An earlier unprimed whole-file trial and invalid packet-position
+  assumptions are preserved with the report.
+- All 54 focused tests passed. The actual recognizer accepted the expected
+  opening and rejected the later phrase, silence and tone controls.
+
+See [native render and clock evidence](docs/speech-pipeline-timing.md#independently-recognized-words-in-the-local-render-stream).
+The next local check targets repeated end checks without weakening recognition
+settling. Physical audio, actual listening, live Hume and carrier acceptance
+remain open.
+
 ## Active increment — recover reviewable speech after brief decoder stalls
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

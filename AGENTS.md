@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/speech-pipeline-timing.md and PROJECT_STATE.
+  Vosk recognized the exact opening independently from owned Chrome render
+  output on nine warm clock replies. Median first verified word end was
+  645 ms with scripted Finish, 1,127 ms at explicit 500 ms and 2,135 ms
+  at default patience. Default end checks waited for recognition and
+  settling. 54 focused tests passed. Physical hearing and live channels
+  stay open. Owner disabled, $0.
+
 - Latest increment in docs/voice-capture-faults.md and PROJECT_STATE.
   Ordinary partials pipeline in a bounded result queue without PCM.
   Finish stays behind received frames and end checks defer during decode lag.
