@@ -1,0 +1,397 @@
+"""Provider-shaped RBM transport and the configured split ingress/worker path."""
+
+import base64
+from dataclasses import replace
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+import requests
+
+from imperium.pilot.cli import main
+from imperium.pilot.config import build
+from imperium.pilot.rbm_runtime import RbmSessions
+from imperium.pilot.service import Application, WebhookIngress
+from imperium.pilot.store import Store
+from test_pilot_rbm import AGENT, OTHER, OWNER, TOKEN
+import test_pilot_rbm as fixtures
+
+
+class Response:
+    def __init__(self, body, status=200):
+        self.body, self.status_code = body, status
+        self.headers = {"x-goog-request-id": "fixture-rbm-request", "x-request-id": "private\ninvalid"}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def close(self):
+        pass
+
+    def json(self):
+        return self.body
+
+
+class Provider:
+    def __init__(self):
+        self.gets = []
+        self.posts = []
+        self.invite = "ACCEPTED"
+        self.phone = OWNER
+        self.states = {}
+        self.offline = False
+        self.closed = False
+        self.post_status = 200
+        self.management = SimpleNamespace(get=self.get)
+        self.messages = SimpleNamespace(post=self.post)
+
+    def get(self, url, **kwargs):
+        self.gets.append((url, kwargs))
+        if self.offline:
+            raise requests.Timeout()
+        if url.endswith("/launch"):
+            return Response(
+                {
+                    "name": "brands/fixture-brand/agents/vance-test/launch",
+                    "rcsBusinessMessaging": {"launchDetails": self.states},
+                }
+            )
+        assert url == f"https://businesscommunications.googleapis.com/v1/testers/{OWNER}"
+        return Response(
+            {
+                "name": f"testers/{OWNER}",
+                "phoneNumber": self.phone,
+                "agentId": "vance-test",
+                "inviteStatus": self.invite,
+            }
+        )
+
+    def post(self, url, **kwargs):
+        self.posts.append((url, kwargs))
+        message_id = kwargs["params"]["messageId"]
+        return Response({"name": f"phones/{OWNER}/agentMessages/{message_id}"}, self.post_status)
+
+    def close(self):
+        self.closed = True
+
+
+class RbmRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        state = Path(directory.name)
+        self.store = Store(state / "pilot.sqlite3")
+        self.store.register("owner", OWNER, OTHER, "1234567", "America/Chicago", sms_provider="bandwidth")
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1,provisioned=1")
+        self.config = {
+            "version": 1,
+            "state_directory": str(state),
+            "rbm": {
+                "owner": {
+                    "agent": AGENT,
+                    "brand_id": "fixture-brand",
+                    "region": "us",
+                    "webhook_token_env": "VANCE_FIXTURE_RBM_TOKEN",
+                    "service_account_env": "VANCE_FIXTURE_RBM_KEY",
+                }
+            },
+        }
+        self.route = "/rcs/owner/callback"
+        self.provider = Provider()
+        self.environment = patch.dict(os.environ, {"VANCE_FIXTURE_RBM_TOKEN": TOKEN})
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+        self.ingress_owner = build(self.config, with_reasoning=False, rbm_role="ingress")
+        self.addCleanup(self.ingress_owner.close)
+        self.ingress = WebhookIngress(Application(self.ingress_owner, include_sms=False))
+
+    def worker(self):
+        with (
+            patch.dict(os.environ, {"VANCE_FIXTURE_RBM_KEY": "fixture"}),
+            patch("imperium.pilot.rbm_runtime.RbmSessions", return_value=self.provider),
+        ):
+            worker = build(self.config, with_reasoning=False, rbm_role="worker")
+        self.addCleanup(worker.close)
+        return worker
+
+    def request(self, body=b"", *, app=None, path=None, kind="message_callback", signature="", **extra):
+        statuses = []
+        environ = {
+            "PATH_INFO": path or self.route,
+            "REQUEST_METHOD": "POST",
+            "wsgi.input": BytesIO(body),
+            "CONTENT_LENGTH": str(len(body)),
+            "CONTENT_TYPE": "application/json",
+            "HTTP_X_GOOG_WEBHOOK_TYPE": kind,
+            "HTTP_X_GOOG_SIGNATURE": signature,
+        } | extra
+        payload = b"".join(
+            (app or self.ingress)(environ, lambda status, headers: statuses.append((status, headers)))
+        )
+        return statuses[0][0], payload
+
+    def text(self, identifier="fixture-text", text="bye"):
+        return fixtures.RbmTests.signed(
+            {
+                "agentId": AGENT,
+                "senderPhoneNumber": OWNER,
+                "messageId": identifier,
+                "text": text,
+            }
+        )
+
+    def test_cli_mounts_only_the_rcs_callback_and_verifies_challenge(self):
+        path = Path(self.config["state_directory"]) / "fixture.json"
+        path.write_text(json.dumps(self.config | {"google": {"encryption_key_env": "FIXTURE_ABSENT"}}))
+
+        def run(app, host, port, stop):
+            self.assertEqual((host, port), ("127.0.0.1", 8790))
+            self.assertEqual(list(app.routes), [self.route])
+            for unopened in ("/health", "/sms/owner/inbound", "/voice/owner", "/rcs/other/callback"):
+                self.assertEqual(self.request(app=app, path=unopened)[0], "404 Not Found")
+            raw = json.dumps({"clientToken": TOKEN, "secret": "fixture-challenge"}).encode()
+            self.assertEqual(
+                self.request(raw, app=app, kind="verification"), ("200 OK", b"fixture-challenge")
+            )
+            self.assertEqual(
+                self.request(raw, app=app, kind="verification", QUERY_STRING="bypass=1")[0], "404 Not Found"
+            )
+            self.assertEqual(
+                self.request(raw, app=app, kind="verification", REQUEST_METHOD="GET")[0], "404 Not Found"
+            )
+            return True
+
+        with patch("imperium.pilot.lifecycle.run_web", side_effect=run):
+            self.assertEqual(main(["--config", str(path), "ingress", "--channel", "rcs"]), 0)
+        self.assertEqual(self.provider.gets, [])
+
+    def test_isolated_ingress_retries_without_tester_evidence_and_worker_posts_once(self):
+        envelope = self.text()
+        self.assertEqual(self.request(envelope.body)[0], "403 Forbidden")
+        self.assertEqual(
+            self.request(envelope.body, signature=envelope.signature)[0], "503 Service Unavailable"
+        )
+        self.assertEqual(self.store.history("owner"), [])
+        worker = self.worker()
+        self.assertFalse(worker.run_once())
+        self.assertEqual(len(self.provider.gets), 2)
+        self.assertEqual(self.provider.gets[0][1]["params"], {"agentId": "vance-test"})
+        self.assertFalse(self.provider.gets[0][1]["allow_redirects"])
+        for _ in range(2):
+            self.assertEqual(self.request(envelope.body, signature=envelope.signature)[0], "200 OK")
+        self.assertTrue(worker.run_once())
+        self.assertTrue(worker.run_once())
+        self.assertFalse(worker.run_once())
+        self.assertEqual(len(self.provider.posts), 1)
+        self.assertEqual(len(self.provider.gets), 4)
+        url, sent = self.provider.posts[0]
+        self.assertEqual(
+            url, f"https://us-rcsbusinessmessaging.googleapis.com/v1/phones/{OWNER}/agentMessages"
+        )
+        message_id = sent["params"]["messageId"]
+        with self.store.db() as db:
+            operation = db.execute(
+                "SELECT id FROM tasks WHERE native_message_id=?", (message_id,)
+            ).fetchone()[0]
+            observation = db.execute(
+                "SELECT detail FROM activity WHERE event='provider-boundary' AND task_id=?", (operation,)
+            ).fetchone()[0]
+        self.assertEqual(
+            json.loads(observation),
+            {
+                "provider": "google-rbm",
+                "phase": "http-response",
+                "status": 200,
+                "correlations": {"x-goog-request-id": "fixture-rbm-request"},
+            },
+        )
+        self.assertEqual(self.store.task(operation)["state"], "submitted")
+        delivery = fixtures.RbmTests.signed(
+            {
+                "agentId": AGENT,
+                "senderPhoneNumber": OWNER,
+                "eventType": "DELIVERED",
+                "eventId": "fixture-event",
+                "messageId": message_id,
+            }
+        )
+        for _ in range(2):
+            self.assertEqual(self.request(delivery.body, signature=delivery.signature)[0], "200 OK")
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
+        worker.close()
+        self.assertTrue(self.provider.closed)
+
+    def test_launch_or_lost_tester_blocks_after_queue_before_dispatch(self):
+        for change in ("launch", "removed", "wrong-phone", "offline"):
+            with self.subTest(change=change):
+                self.provider.states = {}
+                self.provider.invite = "ACCEPTED"
+                self.provider.phone = OWNER
+                self.provider.offline = False
+                worker = self.worker()
+                self.assertFalse(worker.run_once())
+                envelope = self.text(change)
+                self.assertEqual(self.request(envelope.body, signature=envelope.signature)[0], "200 OK")
+                self.assertTrue(worker.run_once())
+                if change == "launch":
+                    self.provider.states = {"regions/fixture": {"launchState": "LAUNCH_STATE_LAUNCHED"}}
+                elif change == "removed":
+                    self.provider.invite = "DECLINED"
+                elif change == "wrong-phone":
+                    self.provider.phone = OTHER
+                else:
+                    self.provider.offline = True
+                self.assertTrue(worker.run_once())
+                self.assertFalse(self.provider.posts)
+                retry = self.text(change + "-retry")
+                self.assertEqual(
+                    self.request(retry.body, signature=retry.signature)[0], "503 Service Unavailable"
+                )
+
+    def test_provider_revision_preserved_only_during_continuous_fresh_evidence(self):
+        worker = self.worker()
+        channel = worker.messages["owner"]
+        now = [100.0]
+        worker.store.clock = lambda: now[0]
+        self.ingress_owner.store.clock = lambda: now[0]
+        self.assertTrue(channel.refresh_if_due(force=True))
+        first = channel.binding()
+        now[0] = 131
+        self.assertTrue(channel.refresh_if_due())
+        self.assertEqual(channel.binding(), first)
+        self.assertEqual(self.ingress_owner.messages["owner"].binding(), first)
+        now[0] = 222
+        self.assertIsNone(self.ingress_owner.messages["owner"].binding())
+        self.assertTrue(channel.refresh_if_due(force=True))
+        self.assertNotEqual(channel.binding(), first)
+
+    def test_malformed_and_irrelevant_callbacks_do_not_enqueue(self):
+        raw = json.dumps({"clientToken": "wrong", "secret": "private-challenge"}).encode()
+        self.assertEqual(self.request(raw, kind="verification"), ("403 Forbidden", b""))
+        self.assertEqual(self.request(raw, kind="verification", CONTENT_LENGTH="30000")[0], "400 Bad Request")
+        self.assertEqual(
+            self.request(raw, kind="verification", CONTENT_TYPE="text/plain")[0], "415 Unsupported Media Type"
+        )
+        typing = fixtures.RbmTests.signed(
+            {"senderPhoneNumber": OWNER, "agentId": AGENT, "eventType": "IS_TYPING"}
+        )
+        self.assertEqual(self.request(typing.body, signature=typing.signature)[0], "200 OK")
+        wrong = fixtures.RbmTests.signed(
+            {"senderPhoneNumber": OTHER, "agentId": AGENT, "messageId": "x", "text": "bye"}
+        )
+        self.assertEqual(self.request(wrong.body, signature=wrong.signature)[0], "200 OK")
+        text = self.text()
+        broken = replace(text, body=text.body[:-3])
+        self.assertEqual(self.request(broken.body, signature=broken.signature)[0], "403 Forbidden")
+        self.assertFalse(self.store.history("owner"))
+
+    def test_credential_rejects_non_google_token_endpoint_before_network(self):
+        with self.assertRaisesRegex(ValueError, "invalid-rbm-service-account"):
+            RbmSessions(json.dumps({"type": "service_account", "token_uri": "https://example.test"}))
+
+    def test_scoped_oauth_transport_does_not_replay_a_message_after_401(self):
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        )
+        sessions = RbmSessions(
+            json.dumps(
+                {
+                    "type": "service_account",
+                    "client_email": "fixture@example.test",
+                    "private_key": key.decode(),
+                    "token_uri": "https://oauth2.googleapis.com/token",
+                }
+            )
+        )
+        self.addCleanup(sessions.close)
+        calls = []
+
+        def send(_adapter, request, **kwargs):
+            response = requests.Response()
+            response.url, response.request = request.url, request
+            response.status_code = 200
+            if request.url == "https://oauth2.googleapis.com/token":
+                body = request.body.decode() if isinstance(request.body, bytes) else request.body
+                claim = parse_qs(body)["assertion"][0].split(".")[1]
+                data = json.loads(base64.urlsafe_b64decode(claim + "=" * (-len(claim) % 4)))
+                scope = data["scope"].rsplit("/", 1)[-1]
+                calls.append(("token", scope))
+                result = {"access_token": "fixture-" + scope, "expires_in": 600, "token_type": "Bearer"}
+            else:
+                calls.append((request.method, request.headers["Authorization"]))
+                response.status_code = 401 if request.method == "POST" else 200
+                result = {}
+            response._content = json.dumps(result).encode()
+            return response
+
+        with patch.object(requests.adapters.HTTPAdapter, "send", autospec=True, side_effect=send):
+            with sessions.management.get(
+                "https://businesscommunications.googleapis.com/v1/testers"
+            ) as response:
+                self.assertEqual(response.status_code, 200)
+            with sessions.messages.post(
+                "https://us-rcsbusinessmessaging.googleapis.com/v1/phones"
+            ) as response:
+                self.assertEqual(response.status_code, 401)
+        self.assertEqual(
+            calls,
+            [
+                ("token", "businesscommunications"),
+                ("GET", "Bearer fixture-businesscommunications"),
+                ("token", "rcsbusinessmessaging"),
+                ("POST", "Bearer fixture-rcsbusinessmessaging"),
+            ],
+        )
+
+    def test_signed_stop_works_without_tester_evidence(self):
+        envelope = self.text("opt-out", "STOP")
+        self.assertEqual(self.request(envelope.body)[0], "403 Forbidden")
+        for _ in range(2):
+            self.assertEqual(self.request(envelope.body, signature=envelope.signature)[0], "200 OK")
+        account = self.store.account("owner")
+        self.assertFalse(account["enabled"])
+        self.assertEqual(account["epoch"], 1)
+        self.assertFalse(self.provider.posts)
+
+    def test_rbm_rejection_remains_terminal_after_recovery(self):
+        worker = self.worker()
+        self.assertFalse(worker.run_once())
+        envelope = self.text()
+        self.assertEqual(self.request(envelope.body, signature=envelope.signature)[0], "200 OK")
+        self.assertTrue(worker.run_once())
+        self.provider.post_status = 403
+        with patch.object(worker.store, "finish", return_value=False):
+            self.assertTrue(worker.run_once())
+        self.assertEqual(len(self.provider.posts), 1)
+        message_id = self.provider.posts[0][1]["params"]["messageId"]
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET lease_until=0 WHERE native_message_id=?", (message_id,))
+        self.assertFalse(worker.run_once())
+        delivery = fixtures.RbmTests.signed(
+            {
+                "agentId": AGENT,
+                "senderPhoneNumber": OWNER,
+                "eventType": "DELIVERED",
+                "eventId": "late-after-rejection",
+                "messageId": message_id,
+            }
+        )
+        self.assertEqual(self.request(delivery.body, signature=delivery.signature)[0], "200 OK")
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT state FROM tasks WHERE native_message_id=?", (message_id,)).fetchone()[0],
+                "uncertain",
+            )
+        self.assertEqual(len(self.provider.posts), 1)

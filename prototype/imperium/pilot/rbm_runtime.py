@@ -1,0 +1,230 @@
+"""Configured tester-only RBM runtime and its split-process authority cache."""
+
+import json
+import os
+import re
+import secrets
+import sqlite3
+
+from google.auth.exceptions import GoogleAuthError
+import requests
+
+from .contracts import ProviderError
+from .rbm import RbmChannel, RbmTesterGrant
+from .store import identity
+
+_MANAGEMENT = "https://businesscommunications.googleapis.com/v1"
+_TOKEN_URI = "https://oauth2.googleapis.com/token"
+_SCOPE = "https://www.googleapis.com/auth/"
+_REFRESH_SECONDS = 30
+_VALID_SECONDS = 90
+_BRAND = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
+_ENV = re.compile(r"VANCE_[A-Z0-9_]{1,96}\Z")
+
+
+def _secret(route, key):
+    name = route.get(key)
+    value = os.environ.get(name) if type(name) is str and _ENV.fullmatch(name) else None
+    if not value:
+        raise ValueError("rbm-secret-unavailable")
+    return value
+
+
+class _TokenSession(requests.Session):
+    def request(self, method, url, *args, **kwargs):
+        if args or method.upper() != "POST" or url != _TOKEN_URI:
+            raise ValueError("invalid-rbm-token-request")
+        kwargs["allow_redirects"] = False
+        return super().request(method, url, **kwargs)
+
+
+class RbmSessions:
+    def __init__(self, encoded):
+        from google.auth.transport.requests import AuthorizedSession, Request
+        from google.oauth2.service_account import Credentials
+
+        info = json.loads(encoded)
+        if (
+            type(info) is not dict
+            or info.get("type") != "service_account"
+            or info.get("token_uri") != _TOKEN_URI
+            or info.get("universe_domain", "googleapis.com") != "googleapis.com"
+        ):
+            raise ValueError("invalid-rbm-service-account")
+        try:
+            credentials = [
+                Credentials.from_service_account_info(info, scopes=[_SCOPE + scope])
+                for scope in ("businesscommunications", "rcsbusinessmessaging")
+            ]
+        except (GoogleAuthError, ValueError, TypeError):
+            raise ValueError("invalid-rbm-service-account") from None
+        self.oauth = _TokenSession()
+        self.oauth.trust_env = False
+        self.management, self.messages = (
+            AuthorizedSession(
+                credential,
+                refresh_status_codes=(),
+                max_refresh_attempts=0,
+                auth_request=Request(session=self.oauth),
+            )
+            for credential in credentials
+        )
+        for session in (self.management, self.messages):
+            session.trust_env = False
+
+    def close(self):
+        for session in (self.management, self.messages, self.oauth):
+            session.close()
+
+
+class TesterCache:
+    def __init__(self, store, scope):
+        self.store, self.scope = store, scope
+        with store.db() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS rbm_tester_cache ("
+                "scope TEXT PRIMARY KEY, revision TEXT NOT NULL, checked REAL NOT NULL, expires REAL NOT NULL)"
+            )
+
+    def lookup(self):
+        with self.store.db(timeout=0.5) as db:
+            now = self.store.clock()
+            row = db.execute(
+                "SELECT revision,expires FROM rbm_tester_cache WHERE scope=? AND checked<=? AND expires>?",
+                (self.scope, now, now),
+            ).fetchone()
+        return tuple(row) if row else None
+
+    def update(self, accepted):
+        with self.store.db(timeout=1) as db:
+            db.execute("BEGIN IMMEDIATE")
+            now = self.store.clock()
+            if not accepted:
+                db.execute("DELETE FROM rbm_tester_cache WHERE scope=?", (self.scope,))
+                return
+            db.execute(
+                "INSERT INTO rbm_tester_cache VALUES(?,?,?,?) ON CONFLICT(scope) DO UPDATE SET "
+                "revision=CASE WHEN checked<=excluded.checked AND expires>excluded.checked "
+                "THEN revision ELSE excluded.revision END, checked=excluded.checked, expires=excluded.expires",
+                (self.scope, secrets.token_hex(16), now, now + _VALID_SECONDS),
+            )
+
+
+class ConfiguredRbm(RbmChannel):
+    def __init__(self, store, account, route, *, worker=False):
+        from .rbm_webhook import RbmHttp
+
+        brand = route.get("brand_id")
+        if type(brand) is not str or not _BRAND.fullmatch(brand) or type(route.get("region")) is not str:
+            raise ValueError("invalid-rbm-brand")
+        self._cache = TesterCache(
+            store, identity(account["id"], account["owner"], brand, route["agent"], route["region"])
+        )
+        self._refresh_at = float("-inf")
+        self._sessions = None
+        self._brand = brand
+        super().__init__(
+            route["agent"],
+            account["owner"],
+            region=route["region"],
+            webhook_token=_secret(route, "webhook_token_env"),
+            tester_grant=self._cached_grant,
+            post=self._post_message,
+            clock=lambda: store.clock(),
+            submission_observer=lambda operation, record: store.record_sms_boundary(
+                account["id"], operation, record, provider="google-rbm"
+            ),
+        )
+        if worker:
+            self._sessions = RbmSessions(_secret(route, "service_account_env"))
+        self.webhook = RbmHttp(self, store, account["id"])
+
+    def close(self):
+        if self._sessions is not None:
+            self._sessions.close()
+
+    def _cached_grant(self, agent, owner):
+        value = self._cache.lookup()
+        return RbmTesterGrant(agent, owner, "ACCEPTED", *value) if value else None
+
+    def _read(self, url, **kwargs):
+        assert self._sessions is not None
+        with self._sessions.management.get(
+            url,
+            timeout=(4, 6),
+            allow_redirects=False,
+            **kwargs,
+        ) as response:
+            if response.status_code != 200:
+                return None
+            result = response.json()
+            return result if type(result) is dict else None
+
+    def refresh_if_due(self, *, force=False):
+        if self._sessions is None:
+            return False
+        now = self._clock()
+        if not force and now < self._refresh_at:
+            return False
+        self._refresh_at = now + _REFRESH_SECONDS
+        agent_id = self.agent.removesuffix("@rbm.goog")
+        tester_name = f"testers/{self.owner}"
+        launch_name = f"brands/{self._brand}/agents/{agent_id}/launch"
+        accepted = False
+        try:
+            tester = self._read(f"{_MANAGEMENT}/{tester_name}", params={"agentId": agent_id})
+            if tester and (
+                tester.get("name") == tester_name
+                and tester.get("agentId") in (agent_id, self.agent)
+                and tester.get("phoneNumber") == self.owner
+                and tester.get("inviteStatus") == "ACCEPTED"
+            ):
+                launch = self._read(f"{_MANAGEMENT}/{launch_name}")
+                if launch and launch.get("name") == launch_name:
+                    detail = launch.get("rcsBusinessMessaging")
+                    states = detail.get("launchDetails") if type(detail) is dict else None
+                    accepted = type(states) is dict and all(
+                        type(row) is dict and row.get("launchState") == "LAUNCH_STATE_UNLAUNCHED"
+                        for row in states.values()
+                    )
+        except (GoogleAuthError, requests.RequestException, OSError, ValueError):
+            pass
+        try:
+            self._cache.update(accepted)
+        except sqlite3.OperationalError:
+            return False
+        return accepted
+
+    def _post_message(self, url, **kwargs):
+        if self._sessions is None:
+            raise ProviderError("rbm-worker-required")
+        try:
+            return self._sessions.messages.post(url, **kwargs)
+        except GoogleAuthError:
+            raise ProviderError("rbm-auth-unavailable", uncertain=True) from None
+
+    def submit(self, expected, operation, body, authorize):
+        if self._sessions is None or not self.current(expected) or not self.refresh_if_due(force=True):
+            return False
+        return super().submit(expected, operation, body, authorize)
+
+
+def channels(store, config, role):
+    if role is None:
+        return {}
+    entries = config.get("rbm", {})
+    if type(entries) is not dict:
+        raise ValueError("invalid-rbm-configuration")
+    result = {}
+    try:
+        for account_id, entry in entries.items():
+            if type(entry) is not dict:
+                raise ValueError("invalid-rbm-configuration")
+            result[account_id] = ConfiguredRbm(
+                store, store.account(account_id), entry, worker=role == "worker"
+            )
+    except (ValueError, KeyError, OSError, sqlite3.Error):
+        for channel in result.values():
+            channel.close()
+        raise
+    return result

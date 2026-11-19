@@ -30,12 +30,18 @@ class PilotWebhook(TwilioWebhook):
 
 
 class Application:
-    def __init__(self, pilot, *, voice=None, runtime_instance=None):
+    def __init__(self, pilot, *, voice=None, runtime_instance=None, include_sms=True):
         self.routes = {}
         self.store = pilot.store
         self.voice = voice
         self.runtime_instance = runtime_instance
-        for account in pilot.store.accounts():
+        for channel in getattr(pilot, "messages", {}).values():
+            webhook = getattr(channel, "webhook", None)
+            if webhook is not None:
+                if webhook.path in self.routes:
+                    raise ValueError("duplicate-webhook-route")
+                self.routes[webhook.path] = webhook
+        for account in pilot.store.accounts() if include_sms else ():
             adapter = pilot.sms_adapter(account["id"])
             if account.get("sms_provider", "twilio") == "bandwidth":
                 from .bandwidth import BandwidthWebhook
@@ -81,7 +87,7 @@ class Application:
 
 
 class WebhookIngress:
-    """Dedicated tunnel target: exact registered SMS POST routes only."""
+    """Dedicated tunnel target: exact registered webhook POST routes only."""
 
     def __init__(self, application):
         self.routes = dict(application.routes)

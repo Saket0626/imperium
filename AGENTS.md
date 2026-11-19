@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/messaging-channels.md and PROJECT_STATE.
+  Explicit RCS-only loopback ingress and worker share a short-lived
+  tester grant. The worker checks accepted tester and unlaunched
+  agent status before POST. Three real loopback process tests,
+  824 pilot passes with two skips and 111 packaged checks passed.
+  Live partner, tester and ingress
+  access remain open. Owner disabled, $0.
+
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE.
   Google RCS tester adapter shares the pilot conversation, voice
   handoff, exact review and receipt path. The worker reserves the
   native UUID before POST. Signed synthetic callbacks and six

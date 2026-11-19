@@ -155,7 +155,8 @@ def parser():
     serve.add_argument("--port", type=int, default=8787)
     serve.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)
     serve.add_argument("--runtime-instance", help=argparse.SUPPRESS)
-    ingress = sub.add_parser("ingress", help="Run an SMS-only loopback tunnel target")
+    ingress = sub.add_parser("ingress", help="Run a channel-scoped loopback tunnel target")
+    ingress.add_argument("--channel", choices=("sms", "rcs"), default="sms")
     ingress.add_argument("--port", type=int, default=8790)
     ingress.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)
     worker = sub.add_parser("worker")
@@ -446,14 +447,25 @@ def main(argv=None):
                         from .model_runtime import run_model
 
                         return run_model(config, stop)
-                    pilot = build(config, with_reasoning=args.command != "ingress")
+                    rcs_ingress = args.command == "ingress" and args.channel == "rcs"
+                    rbm_role = (
+                        "ingress"
+                        if rcs_ingress
+                        else "worker"
+                        if args.command == "worker"
+                        else "web"
+                        if args.command == "serve"
+                        else None
+                    )
+                    pilot = build(config, with_reasoning=args.command != "ingress", rbm_role=rbm_role)
                     try:
                         if args.command == "ingress":
                             if not 1 <= args.port <= 65535:
                                 raise ValueError("invalid-ingress-port")
-                            drained = run_web(
-                                WebhookIngress(Application(pilot)), "127.0.0.1", args.port, stop
-                            )
+                            ingress_app = Application(pilot, include_sms=not rcs_ingress)
+                            if rcs_ingress and not ingress_app.routes:
+                                raise ValueError("rbm-ingress-route-required")
+                            drained = run_web(WebhookIngress(ingress_app), "127.0.0.1", args.port, stop)
                             if not drained:
                                 return 2
                         elif args.command == "worker":

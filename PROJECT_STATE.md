@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — run the configured RCS tester path
+
+The full goal and all batches remain open. The owner runtime stayed
+disabled. Spending and live provider requests were zero.
+
+- The worker refreshes accepted tester and explicit unlaunched-agent
+  evidence. It rechecks both before dispatch. Stale or negative evidence
+  retires the cached grant. The callback process uses the protected
+  webhook token and reads the same SQLite state.
+- Three actual loopback CLI runs verified the challenge, retried after
+  503 before the tester was primed, and submitted one message each after
+  duplicate inbound callbacks. Exact signed receipts reconciled once.
+- The worker journals provider status and sanitized correlation IDs.
+  The fixture OAuth transport used separate scopes and issued no replay
+  on HTTP 401. An observed 403 held through recovery. Full pilot 824
+  passed with two scheduler skips. The built wheel passed 111 checks.
+
+See [configured RCS evidence](docs/messaging-channels.md#configured-rcs-worker-and-callback-ingress).
+The next live test needs approved partner and unlaunched agent access,
+accepted handset status and scoped HTTPS ingress. Bandwidth outbound
+403, trusted Mac transport and the physical call remain open.
+
 ## Active increment — bind the Google RCS tester route
 
 The full goal and all batches remain open. The owner service is

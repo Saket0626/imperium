@@ -131,7 +131,7 @@ class Pilot:
         return self.capabilities
 
     def close(self):
-        for resource in (self.reasoner, self.sms_adapter):
+        for resource in (self.reasoner, self.sms_adapter, *self.messages.values()):
             close = getattr(resource, "close", None)
             if callable(close):
                 close()
@@ -869,6 +869,10 @@ class Pilot:
         )
 
     def run_once(self):
+        for channel in self.messages.values():
+            refresh = getattr(channel, "refresh_if_due", None)
+            if callable(refresh):
+                refresh()
         self.store.heartbeat()
         self.tick_schedules()
         task = self.store.claim()

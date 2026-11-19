@@ -24,7 +24,7 @@ from ..messages_conversation import (
 )
 from .contracts import ProviderError
 from .messages import MessagesChannel
-from .store import identity
+from .store import OPT_OUT_WORDS, identity
 
 _HOSTS = {
     "us": "us-rcsbusinessmessaging.googleapis.com",
@@ -86,10 +86,33 @@ def _signed_data(ingress, key):
         return None
 
 
+def plain_text(event):
+    if "eventType" not in event and not {"suggestionResponse", "userFile", "location"} & event.keys():
+        text = event.get("text")
+        if type(text) is str and "\x00" not in text:
+            return text
+    return None
+
+
+def is_opt_out(text):
+    return text is not None and text.strip().upper() in OPT_OUT_WORDS
+
+
 class RbmChannel(MessagesChannel):
     """Bind authenticated RBM callbacks and durable RCS sends to one exact owner."""
 
-    def __init__(self, agent, owner, *, region, webhook_token, tester_grant, post, clock=time.time):
+    def __init__(
+        self,
+        agent,
+        owner,
+        *,
+        region,
+        webhook_token,
+        tester_grant,
+        post,
+        clock=time.time,
+        submission_observer=None,
+    ):
         if (
             type(agent) is not str
             or not _AGENT.fullmatch(agent)
@@ -102,12 +125,14 @@ class RbmChannel(MessagesChannel):
             or not webhook_token.isprintable()
             or not callable(tester_grant)
             or not callable(post)
+            or (submission_observer is not None and not callable(submission_observer))
         ):
             raise ValueError("invalid-rbm-tester-route")
         self.agent = agent
         self._url = f"https://{_HOSTS[region]}/v1/phones/{owner}/agentMessages"
         self._key = webhook_token.encode("ascii")
         self._tester_grant, self._post, self._clock = tester_grant, post, clock
+        self._submission_observer = submission_observer
         route = MessagesRoute("google-rbm", identity(agent), identity(owner))
         super().__init__(
             route,
@@ -135,27 +160,28 @@ class RbmChannel(MessagesChannel):
         event = _signed_data(ingress, self._key)
         if not event or (event.get("agentId"), event.get("senderPhoneNumber")) != (self.agent, self.owner):
             return "refused"
-        if event.get("eventType") == "UNSUBSCRIBE":
-            identifier = event.get("eventId")
+        unsubscribe = event.get("eventType") == "UNSUBSCRIBE"
+        text = plain_text(event)
+        if unsubscribe or is_opt_out(text):
+            identifier = event.get("eventId" if unsubscribe else "messageId")
             if type(identifier) is not str or not 1 <= len(identifier) <= 256:
                 return "refused"
             try:
-                event_id = "rcs:" + identity(self.route_key, "UNSUBSCRIBE", identifier)
+                event_id = "rcs:" + (
+                    identity(self.route_key, "UNSUBSCRIBE", identifier)
+                    if unsubscribe
+                    else identity(self.route_key, identity(identifier))
+                )
             except UnicodeError:
                 return "refused"
-            return store.receive(account_id, event_id, "STOP", source_owner=self.owner)
+            return store.receive(
+                account_id, event_id, "STOP" if unsubscribe else text, source_owner=self.owner
+            )
         return super().receive(store, account_id, event)
 
     def _resolve_event(self, event):
-        if "eventType" in event or {"suggestionResponse", "userFile", "location"} & event.keys():
-            return None
-        identifier, text = event.get("messageId"), event.get("text")
-        if (
-            type(identifier) is not str
-            or not 1 <= len(identifier) <= 256
-            or type(text) is not str
-            or "\x00" in text
-        ):
+        identifier, text = event.get("messageId"), plain_text(event)
+        if type(identifier) is not str or not 1 <= len(identifier) <= 256 or text is None:
             return None
         grant = self._grant()
         if grant is None:
@@ -206,6 +232,16 @@ class RbmChannel(MessagesChannel):
             )
             try:
                 status = response.status_code
+                if self._submission_observer is not None and type(status) is int:
+                    correlations = {}
+                    for key in ("x-request-id", "x-goog-request-id"):
+                        value = getattr(response, "headers", {}).get(key)
+                        if type(value) is str and re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", value):
+                            correlations[key] = value
+                    self._submission_observer(
+                        operation,
+                        {"phase": "http-response", "status": status, "correlations": correlations},
+                    )
                 if type(status) is int and 400 <= status < 500 and status not in (408, 409, 429):
                     raise ProviderError("rcs-rejected")
                 if status != 200:

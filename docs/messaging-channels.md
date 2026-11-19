@@ -182,12 +182,70 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-rbm
 ```
 
-The first live gate is approved Google RCS for Business partner and
-agent access with separate RBM service account credentials. Confirm
-tester acceptance for the actual owner phone and carrier and verify
-the uncharged test path before enabling a provider POST. A production
-wrapper still needs a protected tester-status refresh, scoped callback
-ingress and real callback and handset evidence. The present Google
-Gmail and Calendar connection is independent. The RCS agent identity
-does not satisfy the dedicated SMS number requirement. Bandwidth's
-outbound 403 still needs provider diagnosis.
+The first live gate remains approved Google RCS for Business partner
+and agent access, accepted tester status for the actual phone and
+carrier, and approved callback ingress. The RCS agent identity does
+not satisfy the dedicated SMS number requirement. Bandwidth's outbound
+403 still needs provider diagnosis.
+
+## Configured RCS worker and callback ingress
+
+A private `rbm` config section maps the existing account ID to its
+`agent` with the `@rbm.goog` suffix, `brand_id`, regional key
+(`us`, `europe` or `asia`), `webhook_token_env` and
+`service_account_env`. Use `VANCE_` secret names and the existing
+CurrentUser DPAPI `secret_files` mapping. The worker reads a separate
+RBM service-account JSON value. It uses distinct OAuth scopes for
+Business Communications read calls and RCS sends. The signed ingress
+only needs the webhook token. Gmail and Calendar have their own
+credentials.
+
+The configured worker reads the exact tester and agent-launch
+resources. It accepts a matching `ACCEPTED` tester and an explicit
+launch map with no launched or pending regions. Empty explicit maps
+are allowed. Unavailable, malformed or nonmatching evidence cannot
+authorize a send. The worker refreshes every 30 seconds and just
+before dispatch. Evidence expires after 90 seconds. The cache is in
+the shared private SQLite database. A gap or negative read ends the
+grant revision, so a new eligible period cannot revive requests
+bound to the former grant. The cache lookup makes no network request.
+[Tester status](https://developers.google.com/business-communications/rcs-business-messaging/reference/business-communications/rest/v1/testers/get)
+· [Agent launch status](https://developers.google.com/business-communications/rcs-business-messaging/reference/business-communications/rest/v1/brands.agents/getLaunch).
+
+The explicit `ingress --channel rcs` entry point binds loopback and
+only exposes the configured `POST /rcs/<account>/callback` paths.
+It handles the token-authenticated verification challenge and signed
+message and delivery callbacks. It returns a retryable 503 for a
+valid owner message when tester evidence is unavailable. The owner
+can still send a signed Stop or unsubscribe. Duplicate deliveries
+and authenticated unrelated events cause no additional work. Signed
+delivery updates require the reserved UUID. Sanitized HTTP status
+and available correlation IDs are stored before the worker records
+submission. The OAuth transport does not replay a POST after 401.
+[Google callback contract](https://developers.google.com/business-communications/rcs-business-messaging/guides/integrate/webhooks).
+
+All three loopback runs used actual Waitress ingress and separate
+CLI workers with synthetic provider responses. Each verified the
+challenge, received a 503 before priming tester evidence, accepted
+the repeated signed inbound event, submitted one RCS operation and
+reconciled one repeated signed receipt. All processes stopped and
+all fixture ports closed. Nine runtime regressions also exercise
+wrong and expired evidence, a launch change, signed Stop, rejected
+submission recovery and the Google auth library with fake responses.
+The full pilot passed 824 checks with two scheduler skips. The
+packaged run passed 111 checks, including nine additional runtime
+repetitions. Ruff, formatting, compilation and dependency checks
+passed. Targeted typing retained two existing diagnostics.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_rbm_runtime test_pilot_rbm test_pilot_bandwidth_integration test_pilot_service -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-rbm-runtime
+```
+
+The next live check needs an approved RBM partner and unlaunched
+agent, the owner's accepted tester phone and carrier, and explicit
+HTTPS ingress authorization. Verify the real read-only launch and
+tester responses before the first send. No account enrollment,
+tester invite, public tunnel or live provider call was performed.

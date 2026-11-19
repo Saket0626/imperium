@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
 VOICE_HANDOFF_TTL = 120
 VOICE_HANDOFF_KEY = "voice-handoff:"
+OPT_OUT_WORDS = {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}
 LEGACY_APPROVAL_NOTICES = (
     "Approval recorded. I will recheck permission before proceeding.",
     "Approval recorded. Permission will be checked before dispatch.",
@@ -179,8 +180,9 @@ CREATE TABLE IF NOT EXISTS revision_focus (
 
 
 class Store:
-    def __init__(self, path, *, clock=time.time):
+    def __init__(self, path, *, clock=time.time, db_timeout=10):
         self.path, self.clock = str(path), clock
+        self._db_timeout = db_timeout
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
             db.execute("PRAGMA journal_mode=WAL")
@@ -216,8 +218,8 @@ class Store:
             )
 
     @contextmanager
-    def db(self, *, timeout=10):
-        db = sqlite3.connect(self.path, timeout=timeout)
+    def db(self, *, timeout=None):
+        db = sqlite3.connect(self.path, timeout=self._db_timeout if timeout is None else timeout)
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
@@ -461,7 +463,7 @@ class Store:
             if old:
                 return "duplicate" if hmac.compare_digest(old[0], digest) else "refused"
             db.execute("INSERT INTO receipts VALUES(?,?,?,?)", (account_id, event_id, digest, now))
-            if text.strip().upper() in {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}:
+            if text.strip().upper() in OPT_OUT_WORDS:
                 from .company_controls import stop
 
                 stop(db, account_id, source=event_id, now=now)
@@ -1656,7 +1658,7 @@ class Store:
                 return "duplicate" if row["state"] == status else "refused"
             if row["state"] not in ("running", "submitted", "uncertain"):
                 return "refused"
-            if row["state"] != "submitted" and messages_route is None:
+            if row["state"] != "submitted" and (messages_route is None or native):
                 from .bandwidth import final_submission_rejection
 
                 # The response is journaled before the worker saves its final task state.
@@ -1666,7 +1668,11 @@ class Store:
                     "AND json_extract(detail,'$.phase')='http-response' ORDER BY id DESC LIMIT 1",
                     (account_id, row["id"]),
                 ).fetchone()
-                if response and final_submission_rejection(response[0]):
+                if (
+                    response
+                    and final_submission_rejection(response[0])
+                    and not (native and response[0] == 409)
+                ):
                     return "refused"
             result.update({receipt_key: receipt, "delivery": status, "retrieved_at": utc(self.clock())})
             if messages_route is not None:
@@ -1678,7 +1684,7 @@ class Store:
             )
             return "reconciled"
 
-    def record_sms_boundary(self, account_id, operation, record):
+    def record_sms_boundary(self, account_id, operation, record, *, provider="bandwidth"):
         """Persist transport evidence even when strict acceptance validation fails."""
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -1690,7 +1696,7 @@ class Store:
                 raise ValueError("sms-boundary-operation-mismatch")
             db.execute(
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'provider-boundary',?,?)",
-                (account_id, operation, encode({"provider": "bandwidth", **record}), self.clock()),
+                (account_id, operation, encode({"provider": provider, **record}), self.clock()),
             )
 
     def record_usage(

@@ -189,14 +189,14 @@ def configured_provider_capabilities(config):
     return {}
 
 
-def build(config, *, with_reasoning=True):
+def build(config, *, with_reasoning=True, rbm_role=None):
     """Build runtime services or an explicit management-only instance.
 
     Local management does not need the supervisor's private inference key.
     Runtime callers keep the default and must supply every configured secret.
     """
     state = Path(config["state_directory"])
-    store = Store(state / "pilot.sqlite3")
+    store = Store(state / "pilot.sqlite3", db_timeout=1 if rbm_role == "ingress" else 10)
     reasoning = config.get("reasoning", {})
     reasoner = UnconfiguredReasoner()
     readiness = None
@@ -216,7 +216,7 @@ def build(config, *, with_reasoning=True):
             readiness=readiness,
         )
     connector, token_store = None, None
-    capabilities = configured_provider_capabilities(config)
+    capabilities = configured_provider_capabilities(config) if rbm_role != "ingress" else {}
     if capabilities:
         from .google import EncryptedTokenStore, GoogleConnector
 
@@ -231,6 +231,11 @@ def build(config, *, with_reasoning=True):
         def connector(account_id):
             return GoogleConnector(account_id, token_store)
 
+    messages = {}
+    if rbm_role is not None and "rbm" in config:
+        from .rbm_runtime import channels
+
+        messages = channels(store, config, rbm_role)
     return Pilot(
         store,
         reasoner=reasoner,
@@ -239,6 +244,7 @@ def build(config, *, with_reasoning=True):
         capabilities=capabilities,
         daily_model_calls=int(reasoning.get("daily_call_limit", 0)) if with_reasoning else 0,
         local_token_store=token_store,
+        messages=messages,
         stable_model_catalog=readiness is not None,
     )
 
