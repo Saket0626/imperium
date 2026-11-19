@@ -118,6 +118,7 @@ class VoiceRuntime:
             verify_pin=self.verify_pin,
             handle_turn=self.handle_turn,
             reply_authorized=self.reply_authorized,
+            handoff_state=self.handoff_state,
             clock=self.store.clock,
             turn_timeout=turn_timeout_seconds,
             max_call_seconds=max_call_seconds,
@@ -307,6 +308,13 @@ class VoiceRuntime:
                 ).fetchone()
                 and current_db(db, self.account_id, event_id)
             )
+
+    def handoff_state(self, call_sid, sequence):
+        event_id = voice_event_id(self.binding["provider_account"], call_sid, sequence)
+        channel = self.pilot.messages.get(self.account_id)
+        return self.store.voice_handoff_state(
+            self.account_id, event_id, messages_current=channel.current if channel is not None else None
+        )
 
     def note_turn(self, call_sid, sequence):
         """Record signed routing provenance; transcript waits for the adapter's PIN fence."""

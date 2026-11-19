@@ -1,12 +1,20 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-text-handoff.md and PROJECT_STATE.
+  A current signed Gather/Say result ends listening after an accepted
+  text transition. One callback claims Say/Hangup. Replays and a late
+  privacy-context check cannot reopen the call. A signed combined fixture
+  proves the neutral note, separate delivery and prior voice context.
+  Full pilot 779 passed with two skips and 106 packaged checks passed.
+  Owner disabled, $0. A physical call and handset verification remain open.
+
 - Latest increment in docs/voice-text-handoff.md and PROJECT_STATE. The
   explicit authenticated voice control queues one neutral owner text with
   a two-minute deadline and existing dispatch checks. The active iMessage
   binding takes priority. Signed SMS fixture delivery, context continuity,
   replay and private scope passed. Full pilot 775 passed, two skips, and
-  54 packaged checks passed. Owner disabled, $0. The Gather/Say listening
-  transition, physical call, Bandwidth 403 and native handset gates remain open.
+  54 packaged checks passed. Owner disabled, $0. Physical call, Bandwidth
+  403 and native handset gates remain open.
 
 - Latest increment in docs/catalog-stability.md and PROJECT_STATE. The
   managed startup and turn reference now follow the configured catalog.

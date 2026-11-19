@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — end phone listening at an accepted text handoff
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider writes and original uncertain SMS preserved.
+
+- A signed phone call claims one terminal acknowledgment and returns
+  `Say` followed by `Hangup` when the text can continue. Duplicate result
+  and Gather callbacks cannot reopen the call. A delayed context check
+  cannot overwrite the terminal turn. A missing, expired or restricted
+  text route lets the owner keep talking.
+- The signed combined fixture uses a PIN, holds an ordinary voice turn,
+  then races results for the handoff. One fixture SMS reaches the exact
+  owner pair, a separately signed callback verifies fixture delivery and
+  the follow-up signed text uses the previous voice context.
+- Full pilot 779 passed with two existing scheduler skips. All 106 packaged
+  checks passed, including 16 concurrency repeats. The protected config and
+  original SMS journal match the prior checkpoint.
+
+See the [phone transition record](docs/voice-text-handoff.md#phone-transition).
+Next combine spoken correction, tool wait, approved action and matching
+follow-up in one fixture and an authorized physical call when available.
+Bandwidth outbound 403, the trusted Mac route, RCS and live voice remain open.
+
 ## Active increment — authenticated voice-to-text handoff
 
 Full goal active and all batches open. Owner service disabled, $0, zero
@@ -17,8 +40,8 @@ real provider writes and original uncertain SMS preserved.
   passed. The targeted typing diagnostic matches the baseline.
 
 See [voice-to-text handoff](docs/voice-text-handoff.md) for commands and
-evidence. Next end the listening turn after handoff and test a physical call.
-The Bandwidth outbound 403, trusted Mac transport and RCS gates remain open.
+evidence. The phone transition is recorded above. The Bandwidth outbound
+403, trusted Mac transport and RCS gates remain open.
 
 ## Active increment — match the managed startup and turn catalogs
 

@@ -18,10 +18,47 @@ Other pending work keeps its own approval and execution state.
 
 Voice confirms queuing. The outbox then records provider submission and matching
 delivery separately. A missing route or denied contact gives a spoken fallback.
-The standalone browser lab has no message adapter. The phone Gather/Say baseline
-still offers its usual turn prompt after the handoff acknowledgment.
+The standalone browser lab has no message adapter.
 
-## Verification
+## Phone transition
+
+The Gather/Say adapter reads the saved handoff for the exact authenticated turn.
+If the note is queued and still eligible, submitted, or delivered, the carrier
+response speaks once and hangs up without opening another speech Gather. The
+voice journal claims that terminal transition before returning it. A duplicate
+result or late Gather gets a bare hangup. When a handoff is unavailable,
+expired, failed, or uncertain before the result, the caller can stay on the call
+and hear the available status. Carrier call status and text delivery use their
+own receipts.
+
+The baseline at `3e15b46` was reproduced with a signed call. It returned another
+Gather after acknowledging the text. The current combined voice and SMS fixture
+authenticated with a PIN, carried on an ordinary conversation, raced two result
+requests, and saw one spoken hangup and one silent hangup. A signed completed
+call left one queued note. The worker submitted it to the exact fixture owner
+route, a signed delivery callback marked it delivered, and the next signed text
+used the previous voice request. Missing-route, expired, and SMS-policy change
+cases kept the Gather open. A delayed result that lost its context after
+another response closed the call also received a bare hangup. The package run
+repeated both concurrency cases eight additional times. Separate wheel-based
+fixtures checked the status wording after provider submission, signed delivery,
+and an uncertain submission. The uncertain case kept the call open. A reopened
+voice journal kept the call terminal, and a revoked native grant caused zero
+attempts on either text transport.
+
+The full pilot ran 781 tests with 779 passing and two existing scheduler skips.
+The built wheel passed 106 checks, including 16 additional concurrency repeats.
+Three changed runtime modules matched their source bytes. Ruff, formatting,
+targeted typing, compilation, dependency and package checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_voice test_pilot_voice_service test_pilot_voice_intake_time test_pilot_service test_pilot_context_handoff test_pilot_messages -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-handoff-close
+```
+
+## Initial handoff verification
 
 The signed Twilio voice fixture uses a six-digit owner PIN and replays a Gather.
 It observes one queued SMS and zero model calls. An authenticated local voice turn
@@ -49,8 +86,12 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 ```
 
 This is signed software transport and synthetic provider evidence. The live
-owner service stayed disabled and spending was $0. Next close the call's
-listening turn after an accepted handoff and run the same flow with an authorized
-physical call and handset. The saved Bandwidth outbound 403 still gates SMS
-handset verification. Native handset verification needs a trusted Mac transport
-and RCS remains open.
+owner service stayed disabled and spending was $0. A call completion receipt
+cannot establish that the acknowledgment was heard. Next exercise the spoken
+correction, tool wait, approved action and verified follow-up in one scenario,
+then run it on an authorized physical call and handset when a compatible route
+is available. The local pilot has zero configured Twilio accounts and zero
+enabled voice accounts. A live Gather/Say run needs a compatible voice account
+and approved voice webhook ingress. The saved Bandwidth outbound 403 still
+gates SMS handset verification. Native handset verification needs a trusted
+Mac transport and RCS remains open.

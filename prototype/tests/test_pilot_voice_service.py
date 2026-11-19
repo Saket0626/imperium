@@ -1,5 +1,6 @@
 """Shared voice service behavior; every carrier/model effect here is synthetic."""
 
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,13 +10,16 @@ import time
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
+from xml.etree import ElementTree
 
 from twilio.request_validator import RequestValidator
 
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
+from imperium.pilot.service import Application
 from imperium.pilot.store import Store
 from imperium.pilot.voice_service import VoiceRuntime, VoiceServices, build_voice_services, voice_event_id
+from imperium.text_channel import TwilioTextAdapter
 
 
 ACCOUNT, CALL, CALL2 = "AC" + "1" * 32, "CA" + "2" * 32, "CA" + "3" * 32
@@ -101,6 +105,7 @@ class VoiceServiceTests(unittest.TestCase):
         overrides=None,
         raw=None,
         signed_origin=BASE,
+        application=None,
     ):
         params = {
             "AccountSid": ACCOUNT,
@@ -121,9 +126,8 @@ class VoiceServiceTests(unittest.TestCase):
             "HTTP_X_TWILIO_SIGNATURE": self.validator.compute_signature(signed_origin + path, params),
         } | (overrides or {})
         result = []
-        body = b"".join(
-            self.services(environ, lambda status, headers: result.append((status, dict(headers))))
-        )
+        app = application if application is not None else self.services
+        body = b"".join(app(environ, lambda status, headers: result.append((status, dict(headers)))))
         return result[0][0], body.decode()
 
     def authenticate(self, *, call_sid=CALL, pin=None):
@@ -173,17 +177,196 @@ class VoiceServiceTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
 
-    def test_signed_authenticated_text_handoff_queues_once_on_gather_replay(self):
-        self.pilot.sms_adapter.handoff_available = lambda account: True
+    def test_signed_text_handoff_closes_once_and_continues_in_owner_sms(self):
+        sends = []
+
+        def create(**kwargs):
+            sends.append(kwargs)
+            return SimpleNamespace(
+                sid="SM" + f"{len(sends):032x}",
+                account_sid=ACCOUNT,
+                from_=SERVICE,
+                to=OWNER,
+                direction="outbound-api",
+            )
+
+        sms = TwilioTextAdapter(
+            account=ACCOUNT,
+            user_number=OWNER,
+            service_number=SERVICE,
+            inbound_url=BASE + "/sms/owner/inbound",
+            delivery_url=BASE + "/sms/owner/delivery",
+            validate=self.validator.validate,
+            create=create,
+            fetch=lambda _: None,
+        )
+        self.pilot.sms_adapter = lambda _: sms
+        self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
+        app = Application(self.pilot, voice=self.services)
         self.authenticate()
-        self.assertEqual(self.turn("Text me instead.")[0], "200 OK")
+        earlier = "My next workshop project is to repair a radio."
+        self.model.plan = {"reply": "Let's talk through the radio repair.", "action": None}
+        self.turn(earlier)
         self.assertEqual(self.wait_turn(), "ready")
-        self.assertIn("queued a text", self.request(f"/voice/result?call={CALL}&turn=1")[1])
-        self.assertEqual(self.turn("Text me instead.")[0], "200 OK")
-        self.assertIn("queued a text", self.request(f"/voice/result?call={CALL}&turn=1")[1])
-        [(kind, state)] = [(t["kind"], t["state"]) for t in self.tasks()]
-        self.assertEqual((kind, state), ("sms", "waiting"))
+        self.assertIn("radio repair", self.request(f"/voice/result?call={CALL}&turn=1")[1])
+        utterance = "Actually, text me instead."
+        self.assertEqual(self.turn(utterance, sequence=2)[0], "200 OK")
+        self.assertEqual(self.wait_turn(sequence=2), "ready")
+        self.assertIn("Redirect", self.turn(utterance, sequence=2)[1])
+        result = f"/voice/result?call={CALL}&turn=2"
+        ready = threading.Barrier(2, timeout=3)
+        read_state = self.runtime.adapter.handoff_state
+
+        def synchronized(*args):
+            state = read_state(*args)
+            ready.wait()
+            return state
+
+        with (
+            patch.object(self.runtime.adapter, "handoff_state", side_effect=synchronized),
+            ThreadPoolExecutor(2) as pool,
+        ):
+            replies = [pool.submit(self.request, result, application=app) for _ in range(2)]
+            documents = []
+            for reply in replies:
+                status, body = reply.result(timeout=5)
+                self.assertEqual(status, "200 OK")
+                documents.append(ElementTree.fromstring(body))
+        self.assertCountEqual(
+            [[element.tag for element in document] for document in documents], [["Say", "Hangup"], ["Hangup"]]
+        )
+        self.assertIn(
+            "queued a text",
+            next(document.findtext("Say") for document in documents if document.find("Say") is not None),
+        )
+        for _, replay in (
+            self.request(result),
+            self.turn(utterance, sequence=2),
+            self.turn("A late callback must not start new work.", sequence=3),
+            self.request("/voice/inbound"),
+        ):
+            self.assertEqual([element.tag for element in ElementTree.fromstring(replay)], ["Hangup"])
+        with self.runtime.adapter._db() as db:
+            row = db.execute(
+                "SELECT state,sequence,epoch FROM voice_calls WHERE call_sid=?", (CALL,)
+            ).fetchone()
+            self.assertEqual(tuple(row), ("closed", 2, 1))
+            row = db.execute(
+                "SELECT state,reply FROM voice_turns WHERE call_sid=? AND sequence=2", (CALL,)
+            ).fetchone()
+            self.assertEqual(tuple(row), ("handed-off", None))
+        self.assertEqual(
+            self.request("/voice/status", fields={"CallStatus": "completed"})[0], "204 No Content"
+        )
+        [handoff] = self.tasks()
+        self.assertEqual((handoff["kind"], handoff["state"]), ("sms", "waiting"))
+        self.assertEqual(len(self.model.contexts), 1)
+        self.assertTrue(self.pilot.run_once())
+        [send] = sends
+        self.assertEqual(
+            (send["to"], send["from_"], send["body"]), (OWNER, SERVICE, "We can pick up here by text.")
+        )
+        self.assertEqual(self.store.task(handoff["id"])["state"], "submitted")
+        status, _ = self.request(
+            send["status_callback"].removeprefix(BASE),
+            direction="outbound-api",
+            fields={"MessageSid": "SM" + "0" * 31 + "1", "MessageStatus": "delivered"},
+            application=app,
+        )
+        self.assertEqual(status, "204 No Content")
+        self.assertEqual(self.store.task(handoff["id"])["state"], "delivered")
+        status, _ = self.request(
+            "/sms/owner/inbound",
+            fields={"Body": "Can we keep going here?", "NumMedia": "0", "MessageSid": "SM" + "a" * 32},
+            application=app,
+        )
+        self.assertEqual(status, "200 OK")
+        for _ in range(5):
+            if not self.pilot.run_once():
+                break
+        self.assertEqual(len(sends), 2)
+        history = [item["content"] for item in self.model.contexts[-1]["history"]]
+        self.assertIn(utterance, history)
+        self.assertIn(earlier, history)
+        self.assertEqual(self.calls, [])
+
+    def test_expired_text_handoff_leaves_authenticated_call_open(self):
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        self.authenticate()
+        self.turn("Text me instead.")
+        self.assertEqual(self.wait_turn(), "ready")
+        self.now += 121
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertEqual(status, "200 OK")
+        document = ElementTree.fromstring(body)
+        self.assertIn("couldn't go through", document.findtext("Gather/Say"))
+        self.assertNotIn("queued a text", body)
+        self.turn("123 + 456", sequence=2)
+        self.assertEqual(self.wait_turn(sequence=2), "ready")
+        self.assertIn("579", self.request(f"/voice/result?call={CALL}&turn=2")[1])
+        self.assertFalse(self.pilot.run_once())
+        [handoff] = self.tasks()
+        self.assertEqual(handoff["state"], "failed")
+        self.assertEqual(handoff["attempts"], 0)
+
+    def test_late_context_check_cannot_replace_closed_handoff_with_a_gather(self):
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        self.authenticate()
+        self.turn("Text me instead.")
+        self.assertEqual(self.wait_turn(), "ready")
+        result = f"/voice/result?call={CALL}&turn=1"
+        entered, resume = threading.Event(), threading.Event()
+        context_current = self.runtime.adapter._context_current
+        main = threading.current_thread()
+
+        def delayed(*args):
+            if threading.current_thread() is not main:
+                entered.set()
+                if not resume.wait(5):
+                    raise AssertionError("late result was not released")
+            return context_current(*args)
+
+        with patch.object(self.runtime.adapter, "_context_current", side_effect=delayed):
+            with ThreadPoolExecutor(1) as pool:
+                pending = pool.submit(self.request, result)
+                try:
+                    self.assertTrue(entered.wait(3))
+                    _, body = self.request(result)
+                    self.assertEqual(
+                        [element.tag for element in ElementTree.fromstring(body)], ["Say", "Hangup"]
+                    )
+                    self.assertEqual(
+                        self.store.receive("owner", "late-scope", "Company on private-crew"), "accepted"
+                    )
+                finally:
+                    resume.set()
+                status, body = pending.result(timeout=5)
+        self.assertEqual(status, "200 OK")
+        self.assertEqual([element.tag for element in ElementTree.fromstring(body)], ["Hangup"])
+        with self.runtime.adapter._db() as db:
+            state = db.execute("SELECT state FROM voice_turns WHERE call_sid=?", (CALL,)).fetchone()[0]
+        self.assertEqual(state, "handed-off")
+
+    def test_missing_text_route_keeps_voice_open(self):
+        self.authenticate()
+        self.turn("Text me instead.")
+        self.assertEqual(self.wait_turn(), "ready")
+        _, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertIn("couldn't start", ElementTree.fromstring(body).findtext("Gather/Say"))
+        self.assertEqual(self.tasks(), [])
         self.assertEqual(self.model.contexts, [])
+
+    def test_phone_keeps_listening_if_sms_contact_is_revoked_before_result(self):
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        self.authenticate()
+        self.turn("Text me instead.")
+        self.assertEqual(self.wait_turn(), "ready")
+        self.store.set_preferences("owner", {"preferred_channels": ["voice"]})
+        _, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertIn("stay on the call", ElementTree.fromstring(body).findtext("Gather/Say"))
+        self.assertTrue(self.pilot.run_once())
+        [handoff] = self.tasks()
+        self.assertEqual((handoff["state"], handoff["stage"]), ("failed", "ready"))
 
     def test_signed_phone_claim_is_withheld_and_status_is_host_rendered(self):
         self.model.plan = {"action": None, "reply": "Your appointment was booked."}

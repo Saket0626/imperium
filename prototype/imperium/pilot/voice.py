@@ -62,6 +62,8 @@ class TwilioVoiceAdapter:
 
     ``handle_turn(text, event_id, current)`` returns reply text. Its shared task
     executor must check current() before any tool effect, not merely the prompt.
+    The optional ``handoff_state(call_sid, sequence)`` reads the durable text
+    outcome for that exact turn. Reply wording cannot close the call.
     Threads are bounded; no transcript or PIN is written to this journal.
     """
 
@@ -80,6 +82,7 @@ class TwilioVoiceAdapter:
         verify_pin,
         handle_turn,
         reply_authorized=None,
+        handoff_state=None,
         clock=time.time,
         turn_timeout=45,
         max_call_seconds=300,
@@ -103,6 +106,8 @@ class TwilioVoiceAdapter:
             )
             or reply_authorized is not None
             and not callable(reply_authorized)
+            or handoff_state is not None
+            and not callable(handoff_state)
             or not 1 <= turn_timeout <= 120
             or not 30 <= max_call_seconds <= 3600
             or not 1 <= max_parallel_turns <= 8
@@ -116,6 +121,7 @@ class TwilioVoiceAdapter:
         self.validate, self.create, self.fetch = validate, create, fetch
         self.authorized, self.verify_pin, self.handle_turn = authorized, verify_pin, handle_turn
         self.reply_authorized = reply_authorized
+        self.handoff_state = handoff_state
         self.clock = clock
         self.turn_timeout, self.max_call_seconds = turn_timeout, max_call_seconds
         self._instance = secrets.token_hex(16)
@@ -369,11 +375,13 @@ class TwilioVoiceAdapter:
                 "SELECT * FROM voice_turns WHERE call_sid=? AND sequence=?", (sid, sequence)
             ).fetchone()
             current = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (sid,)).fetchone()
+            if not self._live(current):
+                return _hangup()
             if existing:
                 if existing["fingerprint"] != fingerprint:
                     raise ProviderError("voice-turn-conflict")
                 return self._waiting(sid, sequence)
-            if current["sequence"] + 1 != sequence or not self._live(current):
+            if current["sequence"] + 1 != sequence:
                 raise ProviderError("voice-stale-turn")
             if not self._slots.acquire(blocking=False):
                 return _hangup("I'm busy right now. Please try again later.")
@@ -478,10 +486,11 @@ class TwilioVoiceAdapter:
             self.close_call(sid)
             return _hangup()
         with self._db() as db:
+            call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (sid,)).fetchone()
             turn = db.execute(
                 "SELECT * FROM voice_turns WHERE call_sid=? AND sequence=?", (sid, sequence)
             ).fetchone()
-            if turn is None or call["sequence"] != sequence:
+            if not self._live(call) or turn is None or call["sequence"] != sequence:
                 return _hangup()
             if turn["state"] == "running":
                 if (
@@ -502,22 +511,42 @@ class TwilioVoiceAdapter:
         if state == "ready" and turn["epoch"] == call["epoch"]:
             if not self._context_current(sid, sequence):
                 with self._db() as db:
-                    db.execute(
-                        "UPDATE voice_turns SET state='interrupted',reply=NULL WHERE call_sid=? AND sequence=?",
-                        (sid, sequence),
+                    changed = db.execute(
+                        "UPDATE voice_turns SET state='interrupted',reply=NULL "
+                        "WHERE call_sid=? AND sequence=? AND state IN ('ready','interrupted') AND epoch=("
+                        "SELECT epoch FROM voice_calls WHERE call_sid=? AND sequence=? AND state='open' "
+                        "AND authenticated=1 AND expires>?)",
+                        (sid, sequence, sid, sequence, self.clock()),
+                    ).rowcount
+                if changed:
+                    return self._gather(
+                        sid, sequence + 1, "That reply is no longer available. Please ask again."
                     )
-                return self._gather(sid, sequence + 1, "That reply is no longer available. Please ask again.")
-            # A ready result is still checked against current permission immediately before emission.
-            if self._reply_current(sid, sequence):
-                return self._gather(sid, sequence + 1, turn["reply"])
-            return _hangup()
+                return _hangup()
+            handoff = self.handoff_state(sid, sequence) if self.handoff_state is not None else None
+            end = handoff in {"waiting", "running", "submitted", "delivered"}
+            if not self._reply_current(sid, sequence, end_for_handoff=end):
+                return _hangup()
+            if end:
+                reply = turn["reply"]
+                if handoff == "submitted":
+                    reply = "The text is awaiting delivery."
+                elif handoff == "delivered":
+                    reply = "The text was delivered. We can continue there."
+                return _hangup(reply)
+            reply = turn["reply"]
+            if handoff == "uncertain":
+                reply = "I couldn't verify the text handoff. We can stay on the call."
+            elif handoff is not None:
+                reply = "The text handoff couldn't go through. We can stay on the call."
+            return self._gather(sid, sequence + 1, reply)
         return self._gather(
             sid,
             sequence + 1,
             "That turn did not complete. Check activity before repeating an action. What next?",
         )
 
-    def _reply_current(self, sid, sequence):
+    def _reply_current(self, sid, sequence, *, end_for_handoff=False):
         if not self._permit(sid, "voice.reply") or not self._context_current(sid, sequence):
             return False
         with self._db() as db:
@@ -527,15 +556,22 @@ class TwilioVoiceAdapter:
                 "WHERE t.call_sid=? AND t.sequence=?",
                 (sid, sequence),
             ).fetchone()
-        return bool(
-            row
-            and row["state"] == "ready"
-            and row["epoch"] == row["call_epoch"]
-            and row["sequence"] == sequence
-            and row["call_state"] == "open"
-            and row["authenticated"]
-            and self.clock() < row["expires"]
-        )
+            current = bool(
+                row
+                and row["state"] == "ready"
+                and row["epoch"] == row["call_epoch"]
+                and row["sequence"] == sequence
+                and row["call_state"] == "open"
+                and row["authenticated"]
+                and self.clock() < row["expires"]
+            )
+            if current and end_for_handoff:
+                db.execute(
+                    "UPDATE voice_turns SET state='handed-off',reply=NULL WHERE call_sid=? AND sequence=?",
+                    (sid, sequence),
+                )
+                self._close_call(db, sid)
+            return current
 
     def _context_current(self, sid, sequence):
         if self.reply_authorized is None:
@@ -560,12 +596,18 @@ class TwilioVoiceAdapter:
 
     def close_call(self, call_sid):
         with self._db() as db:
-            db.execute("UPDATE voice_calls SET state='closed',epoch=epoch+1 WHERE call_sid=?", (call_sid,))
-            db.execute(
-                "UPDATE voice_turns SET state='cancelled',reply=NULL "
-                "WHERE call_sid=? AND state IN ('running','ready')",
-                (call_sid,),
-            )
+            self._close_call(db, call_sid)
+
+    def _close_call(self, db, call_sid):
+        db.execute(
+            "UPDATE voice_calls SET state='closed',epoch=epoch+1 WHERE call_sid=? AND state='open'",
+            (call_sid,),
+        )
+        db.execute(
+            "UPDATE voice_turns SET state='cancelled',reply=NULL "
+            "WHERE call_sid=? AND state IN ('running','ready')",
+            (call_sid,),
+        )
 
     def _matches_provider_call(self, call):
         return (

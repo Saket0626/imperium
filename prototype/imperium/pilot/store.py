@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
 VOICE_HANDOFF_TTL = 120
+VOICE_HANDOFF_KEY = "voice-handoff:"
 
 
 def encode(value):
@@ -847,7 +848,7 @@ class Store:
         from .profiles import render_event
         from .revisions import control_text
 
-        key = "voice-handoff:" + event_id
+        key = VOICE_HANDOFF_KEY + event_id
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             account = db.execute(
@@ -883,6 +884,32 @@ class Store:
             alias(db, account_id, event_id, task_id)
             db.execute("UPDATE tasks SET expires=? WHERE id=?", (now + VOICE_HANDOFF_TTL, task_id))
             return "waiting"
+
+    def voice_handoff_state(self, account_id, event_id, *, messages_current=None):
+        from .policy import contact_decision
+
+        task_id = identity(account_id, "sms", VOICE_HANDOFF_KEY + event_id)
+        with self.db() as db:
+            row = db.execute(
+                "SELECT t.state,t.stage,t.expires,a.enabled,a.provisioned,a.preferences,t.epoch=a.epoch AS current,"
+                "json_extract(t.args,'$.messages_binding') AS binding "
+                "FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? AND t.account_id=?",
+                (task_id, account_id),
+            ).fetchone()
+        if row is None:
+            return None
+        if row["state"] in {"waiting", "running"} and row["stage"] != "issuing":
+            now = self.clock()
+            if row["expires"] <= now:
+                return "expired"
+            binding = row["binding"]
+            if (
+                not (row["enabled"] and row["provisioned"] and row["current"])
+                or not contact_decision(json.loads(row["preferences"]), now)["allowed"]
+                or (binding is not None and not (messages_current and messages_current(binding)))
+            ):
+                return "unavailable"
+        return row["state"]
 
     def propose_from_channel(
         self,

@@ -11,6 +11,10 @@ This is a turn-taking TwiML pilot. The automated evidence uses synthetic carrier
 and model responses; no real phone conversation, speech quality, billing amount,
 or live delivery is verified by those tests.
 
+The authenticated “text me instead” control ends the phone's listening turn
+when the text handoff can continue. See [phone transition](voice-text-handoff.md#phone-transition)
+for replay handling and the signed voice-to-SMS fixture.
+
 ## Configuration and local controls
 
 Keep the account numbers, credentials, state directory, and provider configuration
