@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment: docs/drycrew-contact-loss.md and newest PROJECT_STATE.
+  Browser close clears private content and late events. Saved priority mute
+  holds through authenticated reconnect, with explicit media resume. Three
+  noisy/narrowband browser rehearsals pass 42/42 behavior checks. Misheard
+  request stays at transcript review. Digital priority stop p95 45.9 ms, n3.
+  Reconnect sends nothing and preserves exact fresh review. 118 tests, eight
+  browser suites, package pass. Owner disabled, $0, all batches open.
+
 - Latest increment: docs/home-link-recovery.md and newest PROJECT_STATE.
   Baseline can send an approved home draft after offline intake. The new fence
   retires unissued approvals at intake and keeps possible provider effects on

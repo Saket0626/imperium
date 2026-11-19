@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — dry-crew private reconnect and priority mute
+
+Full goal active, all batches open. Owner task disabled, $0, zero provider
+writes and the original uncertain SMS journal preserved.
+
+- The browser clears private conversation, draft input, partial transcript and
+  session timing when the connection ends. Late events cannot repopulate the
+  retired page. Authenticated reconnect honors saved company priority mute.
+  Resume enables explicit media controls while leaving speech off.
+- Three isolated Chrome/Vosk runs pass all 42 behavior checks. The noisy
+  narrowband request is misheard in all three and remains at manual transcript
+  review. Typed human-contact guidance stays independent. Priority mute's last
+  digital render packet is at 42.1 ms median and 45.9 ms p95, n3. Actual socket
+  close clears the pane, and the simulated three-day outage fences the home
+  approval. Reconnect sends nothing. Fresh exact review stays unapproved.
+- All 118 focused tests and eight browser suites passed. The package builds.
+
+See the [dry-crew contact-loss record](docs/drycrew-contact-loss.md). Next
+exercise shared speech with approved device audio and verify the independent
+human channel. Live handset/call, Hume and human listening, physical power loss
+and crew deployment remain open. Bandwidth outbound HTTP 403 gates the handset.
+
 ## Active increment — retire home approvals on link loss
 
 The baseline `3f8e66c` sent one fixture mailbox message after the workspace

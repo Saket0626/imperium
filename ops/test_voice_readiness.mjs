@@ -48,10 +48,42 @@ const preparing=h=>h.receive({type:'ready',asr:false,recognition:{state:'prepari
   await h.element('mic').onclick();assert.equal(h.tracks.length,0);
 }
 {
+  const h=harness();
+  h.receive({type:'turn',generation:1,text:'Private crew fixture'});
+  h.receive({type:'reply',generation:1,text:'Private reply.',voice:{speed:1}});
+  h.element('text').value='Unsent draft';h.element('partial').textContent='Private partial';
+  h.disconnect();
+  assert.equal(h.element('thread').children.length,0);
+  assert.equal(h.element('text').value,'');assert.equal(h.element('partial').textContent,'');
+  assert.equal(h.element('export').disabled,true);
+  h.receive({type:'turn',generation:2,text:'Late private turn'});
+  h.receive({type:'reply',generation:2,text:'Late private reply.',voice:{speed:1}});
+  preparing(h);
+  assert.equal(h.element('thread').children.length,0);
+  assert.equal(h.utterances.length,1);
+  assert.equal(h.element('send').disabled,true);
+}
+{
+  const h=harness();
+  const muted={active:true,context:'drycrew',recall:'facts',checkins:'off',muted:true};
+  h.receive({type:'ready',asr:true,capture_protocol:protocol,expires_in:60,company:muted});
+  assert.equal(h.element('speak').checked,false);
+  assert.equal(h.element('mic').disabled,true);
+  await h.element('mic').onclick();assert.equal(h.tracks.length,0);
+  h.receive({type:'turn',generation:1,text:'Company status'});
+  h.receive({type:'reply',generation:1,text:'Company is paused.',voice:{},company:muted});
+  assert.equal(h.utterances.length,0);
+  h.receive({type:'turn',generation:2,text:'Resume company'});
+  h.receive({type:'reply',generation:2,text:'Resumed.',voice:{},company:{...muted,muted:false}});
+  assert.equal(h.utterances.length,0);
+  assert.equal(h.element('mic').disabled,false);
+  assert.equal(h.element('speak').checked,false);
+}
+{
   const h=harness();preparing(h);
   h.receive({type:'recognition-state',state:'ready',capture_protocol:'unknown'});
   assert.equal(h.element('mic').disabled,true);
   h.receive({type:'recognition-state',state:'unknown',capture_protocol:protocol});
   assert.equal(h.element('mic').disabled,true);assert.equal(h.tracks.length,0);
 }
-export const report={passed:true,checks:['preparing-text-usable-without-mic','stop-during-preparation-and-explicit-mic-start','ready-does-not-overwrite-pending-status','failed-preparation-keeps-text','recognizer-loss-stops-owned-media','closed-session-drops-late-readiness','unknown-state-or-protocol-stays-disabled'],evidence:'actual browser source VM with synthetic state; no physical microphone, playback or hearing'};
+export const report={passed:true,checks:['preparing-text-usable-without-mic','stop-during-preparation-and-explicit-mic-start','ready-does-not-overwrite-pending-status','failed-preparation-keeps-text','recognizer-loss-stops-owned-media','closed-session-drops-late-readiness','closed-session-clears-private-view','muted-reconnect-requires-explicit-resume','unknown-state-or-protocol-stays-disabled'],evidence:'actual browser source VM with synthetic state; no physical microphone, playback or hearing'};

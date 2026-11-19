@@ -86,13 +86,14 @@ def view(store, account_id):
     """Owner-bound presentation metadata; no retained conversation/facts."""
     with store.db() as db:
         state = db.execute(
-            "SELECT context,enabled FROM company_state WHERE account_id=?", (account_id,)
+            "SELECT context,enabled,muted FROM company_state WHERE account_id=?", (account_id,)
         ).fetchone()
         if not state or not state["enabled"]:
             return {"active": False, "context": None, "recall": None, "checkins": "off"}
         value = settings_db(db, account_id, state["context"])
         return {
             "active": True,
+            "muted": bool(state["muted"]),
             "context": state["context"],
             "recall": value["recall"],
             "checkins": value["cadence"]
