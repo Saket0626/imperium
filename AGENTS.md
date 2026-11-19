@@ -1,5 +1,17 @@
 # VANCE working agreement
 
+- Latest increment: docs/startup-canary-speech.md and newest PROJECT_STATE.
+  Managed startup uses one full no-action probe per generation, 170 s on the
+  authenticated native loopback endpoint only. Ordinary calls retain 60 s.
+  Same-process recovery checks the idle slot; identity and cancellation fences
+  remain. Four managed cold launches each pass in one attempt. A separate owned
+  replay completes 8/8 prepared speech turns with exact transcripts and WAV output.
+  Managed speech still hit preparation and stale capture failures. Full-catalog
+  typed voice fallback passes 13/13 Calendar checks with the exact fixture
+  approval, one read and matching fixture SMS. Next reproduce capture freshness
+  with queue timings and rerun spoken Calendar. Device timing, live provider/Hume,
+  crew and scale remain open. The 81 focused tests pass. Owner stays disabled, $0.
+
 - Latest increment: docs/model-slot-recovery.md and newest PROJECT_STATE.
   Three new Calendar status phrasings follow verified, uncertain and restored
   receipts for the same fixture task in SMS and local voice. Default Qwen

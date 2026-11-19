@@ -14,6 +14,7 @@ from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.model_readiness import InferenceReadiness, guard, synthetic_probe
+from imperium.pilot.reasoning import STARTUP_PROBE_SECONDS, ChatReasoner
 from imperium.pilot.store import Store
 
 
@@ -63,8 +64,26 @@ class ProofTests(unittest.TestCase):
             result = synthetic_probe(config, "fixture-key", Cancellation())
             self.assertEqual(adapter.call_args.kwargs["system_message_mode"], "first-only")
             self.assertIs(adapter.call_args.kwargs["local_thinking"], False)
+            self.assertEqual(adapter.call_args.kwargs["timeout"], STARTUP_PROBE_SECONDS)
+            self.assertIs(adapter.call_args.kwargs["_startup_probe"], True)
             self.assertEqual(result["tokens"], 7)
             adapter.return_value.close.assert_called_once()
+
+    def test_startup_budget_requires_authenticated_owned_loopback(self):
+        endpoint = "http://127.0.0.1:8089/v1/chat/completions"
+        with self.assertRaisesRegex(ValueError, "invalid-reasoning-configuration"):
+            ChatReasoner(endpoint, "fixture", api_key="fixture-key", timeout=61)
+        for candidate, key in (
+            ("https://provider.example.test/v1/chat/completions", "fixture-key"),
+            ("http://localhost:8089/v1/chat/completions", "fixture-key"),
+            (endpoint, None),
+        ):
+            with self.subTest(endpoint=candidate, authenticated=bool(key)):
+                with self.assertRaisesRegex(ValueError, "startup-probe-requires-owned-loopback"):
+                    ChatReasoner(candidate, "fixture", api_key=key, timeout=170, _startup_probe=True)
+        reasoner = ChatReasoner(endpoint, "fixture", api_key="fixture-key", timeout=170, _startup_probe=True)
+        self.addCleanup(reasoner.close)
+        self.assertEqual(reasoner.timeout, 170)
 
     def test_managed_stop_before_first_health_tick_clears_proof_and_services(self):
         from imperium.pilot.supervision import supervise, runtime_status
@@ -140,12 +159,58 @@ class ProofTests(unittest.TestCase):
         gate.tick(child, True)
         gate.thread.join(2)
         result = gate.tick(child, True)
-        self.assertEqual((result["state"], result["attempts"]), ("failed", 3))
+        self.assertEqual((result["state"], result["attempts"]), ("failed", 1))
         old_thread = gate.thread
         gate.tick(child, True)
         self.assertIs(gate.thread, old_thread)
         gate.close()
         self.assertFalse(gate.tick(child, True)["ready"])
+
+    def test_same_model_after_health_loss_waits_for_idle_before_new_probe(self):
+        checked, idle = threading.Event(), threading.Event()
+        calls = []
+
+        def probe(token):
+            calls.append(idle.is_set())
+            return {"tokens": 7}
+
+        def slot_idle():
+            checked.set()
+            return idle.is_set()
+
+        gate = InferenceReadiness(probe, slot_idle=slot_idle)
+        self.addCleanup(gate.close)
+        child = object()
+        gate.tick(child, True)
+        gate.thread.join(2)
+        self.assertTrue(gate.tick(child, True)["ready"])
+        self.assertFalse(checked.is_set())
+        self.assertFalse(gate.tick(child, False)["ready"])
+        gate.tick(child, True)
+        self.assertTrue(checked.wait(2))
+        result = gate.tick(child, True)
+        self.assertEqual((result["state"], result["attempts"]), ("waiting-for-model-slot", 0))
+        self.assertEqual(calls, [False])
+        idle.set()
+        gate.thread.join(2)
+        self.assertTrue(gate.tick(child, True)["ready"])
+        self.assertEqual(calls, [False, True])
+
+    def test_unproven_slot_fails_without_new_inference(self):
+        calls = []
+        gate = InferenceReadiness(lambda token: calls.append(token) or {}, slot_idle=lambda: False)
+        self.addCleanup(gate.close)
+        child = object()
+        gate.tick(child, True)
+        gate.thread.join(2)
+        gate.tick(child, False)
+        with patch("imperium.pilot.model_readiness.SLOT_WAIT_SECONDS", 0.05):
+            gate.tick(child, True)
+            gate.thread.join(2)
+        result = gate.tick(child, True)
+        self.assertEqual((result["state"], result["attempts"]), ("failed", 0))
+        self.assertEqual(result["error"], "readiness-slot-unverified")
+        self.assertEqual(len(calls), 1)
 
     def test_guard_requires_fresh_current_instance_and_key_without_loading_content(self):
         with (

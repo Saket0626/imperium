@@ -106,7 +106,7 @@ try {
         Enable-ScheduledTask -TaskName $vanceTaskName | Out-Null
         $vanceRuntime = Get-VanceRuntimeStatus
         if (-not $vanceRuntime.active) { Start-ScheduledTask -TaskName $vanceTaskName }
-        # Managed readiness includes up to three bounded local inference probes.
+        # Managed readiness waits for an authenticated full local startup proof.
         for ($vanceAttempt = 0; $vanceAttempt -lt 420; $vanceAttempt++) {
             $vanceRuntime = Get-VanceRuntimeStatus
             if ($vanceRuntime.ready) { break }

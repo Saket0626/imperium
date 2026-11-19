@@ -188,7 +188,7 @@ def supervise(config_path, *, port=8787):
         raise ValueError("runtime-port-invalid")
     config_path = str(Path(config_path).resolve())
     config = read_config(config_path)
-    from .model_runtime import model_health, read_model_runtime
+    from .model_runtime import model_health, model_slot_idle, read_model_runtime
 
     managed_model = read_model_runtime(config) is not None
     directory = runtime_directory(config)
@@ -207,7 +207,10 @@ def supervise(config_path, *, port=8787):
 
         model_environment["VANCE_MANAGED_MODEL_INSTANCE"] = instance
         model_key = model_environment[config["reasoning"]["api_key_env"]]
-        inference = InferenceReadiness(lambda token: synthetic_probe(config, model_key, token))
+        inference = InferenceReadiness(
+            lambda token: synthetic_probe(config, model_key, token),
+            slot_idle=lambda: model_slot_idle(config, environment=model_environment),
+        )
         _write(directory / "model-ready.json", inference.proof(instance, model_key, inference_snapshot))
     handler = RotatingFileHandler(directory / "events.log", maxBytes=131072, backupCount=2, encoding="utf-8")
     logger = logging.Logger("vance-runtime")
@@ -374,7 +377,8 @@ def supervise(config_path, *, port=8787):
                     if status["ready"]
                     else "starting"
                     if managed_model
-                    and inference_snapshot["state"] in {"waiting-for-transport", "checking-inference"}
+                    and inference_snapshot["state"]
+                    in {"waiting-for-transport", "waiting-for-model-slot", "checking-inference"}
                     and not any(item["failed"] for item in roles.values())
                     else "degraded"
                 )

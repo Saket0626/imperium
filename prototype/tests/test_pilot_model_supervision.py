@@ -32,8 +32,9 @@ class ModelSupervisionTests(unittest.TestCase):
         inference_states = iter(inference_values or model_health_values)
 
         class Inference:
-            def __init__(self, probe):
-                pass
+            def __init__(self, probe, *, slot_idle):
+                if not callable(slot_idle):
+                    raise AssertionError("managed readiness requires a slot check")
 
             def tick(self, identity, healthy):
                 ready = healthy and next(inference_states)

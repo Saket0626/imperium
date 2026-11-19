@@ -123,6 +123,9 @@ def _clock_instruction(now, owner_timezone):
     )
 
 
+STARTUP_PROBE_SECONDS = 170
+
+
 class ChatReasoner:
     def __init__(
         self,
@@ -136,6 +139,7 @@ class ChatReasoner:
         readiness=None,
         system_message_mode="separate",
         local_thinking=None,
+        _startup_probe=False,
     ):
         if type(endpoint) is not str or not endpoint.isascii() or any(ord(char) <= 32 for char in endpoint):
             raise ValueError("reasoning-endpoint-requires-https-or-loopback")
@@ -157,6 +161,16 @@ class ChatReasoner:
             )
         ):
             raise ValueError("reasoning-endpoint-requires-https-or-loopback")
+        if _startup_probe and (
+            parts.scheme != "http"
+            or parts.hostname != "127.0.0.1"
+            or port is None
+            or parts.path != "/v1/chat/completions"
+            or not api_key
+            or session is not None
+            or readiness is not None
+        ):
+            raise ValueError("startup-probe-requires-owned-loopback")
         if (
             type(model) is not str
             or not model.strip()
@@ -164,7 +178,7 @@ class ChatReasoner:
             or any(ord(char) < 32 for char in model)
             or type(timeout) not in (int, float)
             or not math.isfinite(timeout)
-            or not 1 <= timeout <= 60
+            or not 1 <= timeout <= (STARTUP_PROBE_SECONDS if _startup_probe else 60)
             or type(max_tokens) is not int
             or not 1 <= max_tokens <= 2048
             or type(system_message_mode) is not str

@@ -12,7 +12,13 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from imperium.pilot.model_runtime import _environment, _verify_file, model_health, read_model_runtime
+from imperium.pilot.model_runtime import (
+    _environment,
+    _verify_file,
+    model_health,
+    model_slot_idle,
+    read_model_runtime,
+)
 
 
 def configuration(port=8089):
@@ -181,6 +187,43 @@ else:
             wrapper.stdout.close()
             if handle:
                 kernel.CloseHandle(handle)
+
+    def test_slot_proof_requires_exactly_one_authenticated_idle_slot(self):
+        body, status = b"", 200
+        observed = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                observed.append((self.path, self.headers.get("Authorization")))
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                config = configuration(server.server_port)
+                auth = {"VANCE_LOCAL_MODEL_KEY": "a" * 32}
+                for payload, status, expected in (
+                    (b'[{"is_processing":false}]', 200, True),
+                    (b'[{"is_processing":true}]', 200, False),
+                    (b'[{"is_processing":0}]', 200, False),
+                    (b'[{"is_processing":false},{"is_processing":false}]', 200, False),
+                    (b"not json", 200, False),
+                    (b" " * 16385, 200, False),
+                    (b'[{"is_processing":false}]', 403, False),
+                ):
+                    body = payload
+                    self.assertIs(model_slot_idle(config, environment=auth), expected)
+                self.assertFalse(model_slot_idle(config, environment={}))
+            finally:
+                server.shutdown()
+                thread.join(2)
+        self.assertEqual(observed, [("/slots", "Bearer " + "a" * 32)] * 7)
 
 
 if __name__ == "__main__":

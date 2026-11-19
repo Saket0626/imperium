@@ -7,6 +7,9 @@ No provider access, money, power-policy change or owner configuration promotion.
 The [slot recovery follow-up](model-slot-recovery.md) records authenticated
 idle-slot checks and a prompt primer evaluated with the native runtime. The
 managed candidates remain experimental after timing out on full readiness.
+The [full startup check](startup-canary-speech.md) supersedes the original
+three-attempt policy below. It gives startup one complete no-action probe and
+preserves the separate user-turn deadline.
 
 ## Application behavior
 

@@ -131,6 +131,37 @@ def model_health(config, *, environment=None):
     return outcome("ready")
 
 
+def model_slot_idle(config, *, environment=None):
+    """Observe the owned native slot before probing the same process again."""
+    spec = read_model_runtime(config)
+    if spec is None:
+        return False
+    try:
+        key = _key(spec, environment)
+    except ValueError:
+        return False
+    connection = http.client.HTTPConnection("127.0.0.1", spec["port"], timeout=0.5)
+    try:
+        connection.request("GET", "/slots", headers={"Authorization": "Bearer " + key})
+        response = connection.getresponse()
+        if response.status != 200:
+            return False
+        raw = response.read(16385)
+        if len(raw) > 16384:
+            return False
+        slots = json.loads(raw)
+        return (
+            isinstance(slots, list)
+            and len(slots) == 1
+            and isinstance(slots[0], dict)
+            and slots[0].get("is_processing") is False
+        )
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
+        return False
+    finally:
+        connection.close()
+
+
 def _verify_file(path, digest, stop):
     actual = hashlib.sha256()
     with open(path, "rb") as stream:

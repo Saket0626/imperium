@@ -1,5 +1,8 @@
 # Local model startup and repeated Calendar status
 
+The [full startup check](startup-canary-speech.md) follows the missed canary
+deadlines documented here with a separate startup budget and speech replay.
+
 ## Prompt processing on the existing CPU
 
 Two fresh owned Qwen3-4B processes used the same signed runtime, six generation
