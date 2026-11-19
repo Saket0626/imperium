@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — match the managed startup and turn catalogs
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider writes and original uncertain SMS preserved.
+
+- The startup probe warms the configured public reference. A local-only
+  configuration warms the local tools. Managed Google configurations keep
+  the prepared reference across disconnection, while the response schema
+  and executor stay restricted to the account's active scope.
+- The isolated supervised stack reached readiness in 86.015 s. The first
+  signed named-contact text made one exact verified Gmail fixture submission
+  after 14.39 s of model time. Paired disconnected text replies took
+  20.01 s with the stable reference and 24.59 s with the previous layout.
+  Both excluded Google actions. All owned processes stopped and ports closed.
+- Full pilot 771 passed with two existing scheduler skips. All 66 packaged
+  readiness and reasoning checks passed. The three configuration typing
+  diagnostics match the baseline.
+
+See [managed startup evidence](docs/catalog-stability.md#managed-startup-and-provider-disconnect)
+for scope, timings and commands. Next reproduce this path through actual
+handset and voice capture where the required access clears, and keep working
+on cold startup. The real outbound SMS 403 remains unresolved.
+
 ## Active increment — owner-confirmed contact aliases
 
 Full goal active and all batches open. Owner service disabled, $0, zero

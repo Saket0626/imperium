@@ -1,5 +1,72 @@
 # Stable tool reference, scoped proposals
 
+## Managed startup and provider disconnect
+
+The managed startup probe now uses the public catalog from the pilot's
+configuration. A pilot configured without Google starts with the local tools
+and journal selector. For a configured Google pilot, the startup probe
+prepares the full public reference. Each managed request keeps that
+reference while using its own connected capabilities and correction scope
+for the response schema. A disconnected account cannot propose Google
+actions even when the public descriptions are present. The Company path
+continues to use its separate empty tool catalog.
+
+The readiness probe still has no owner data or tool executor. It records
+bounded prompt and cached token counts when the local server reports them.
+The ordinary inference deadline remains 60 seconds. The startup probe
+retains its separate 170-second budget and generation checks.
+
+Transport fixture tests compare the actual initial system message bytes
+from startup and owner requests for a local-only pilot and a configured
+pilot with a disconnected account. They inspect the restricted response
+schema and confirm that parsing rejects a returned Google action on the
+disconnected path.
+
+In one isolated run of the real supervisor, Qwen3-4B published readiness
+after 86.015 seconds. The single startup proof used 3,858 prompt tokens
+with zero cached. The first signed text then used a confirmed contact
+and an independent standing grant. Its exact Gmail request verified in
+the fixture sent mailbox, with one submission. The managed model proof
+remained active during the run.
+The driver used separate synthetic accounts and fixture adapters. The
+supervised runtime supplied the local inference service and readiness proof.
+
+| Fixture turn | Model time | Cached / evaluated prompt tokens | Gmail outcome |
+| --- | ---: | ---: | --- |
+| First signed named-contact text | 14.39 s | 3,699 / 213 | One exact verified fixture send |
+| Disconnected voice text with stable reference | 20.01 s | 3,699 / 194 | No Gmail action |
+| Same disconnected question with the previous reference | 24.59 s | 1,680 / 580 | No Gmail action |
+
+The disconnected turns used fresh fixture accounts and the same question.
+Their response schemas allowed only the local actions, and both produced
+ordinary answers. The stable request reused the first signed turn's system
+message bytes. The previous reference ran second on the same owned process.
+This is one sequential comparison. Output length and host load varied,
+and the times measure model work through local text rather than actual
+audio or network delivery.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_readiness test_pilot_reasoning -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/managed-mail-catalog
+.\.venv\Scripts\python.exe .vance/managed-mail-catalog-local.py
+```
+
+The last command uses an isolated fixture directory and the existing pinned
+model assets. Its private report preserves model timings, scope hashes,
+fixture mail evidence and clean supervisor shutdown. It needs a fresh
+output directory for replay. Live handset, capture and carrier gates remain
+open. The local-only startup route is verified structurally and has no
+separate native timing sample in this run.
+
+The full pilot runtime passed 771 tests with two existing scheduler skips.
+All 66 packaged readiness and reasoning tests passed. Lint, format,
+compilation, dependency and wheel checks passed. The same three typing
+diagnostics appear in the baseline and current configuration module.
+
+## Earlier catalog comparison
+
 This increment continues the full updated VANCE goal from102812c/85f67cf. Owner
 runtime stays disabled, outbound SMS allowance zero and public ingress absent.
 The original uncertain SMS, provider403, d36b563 baseline and $0 limit remain.

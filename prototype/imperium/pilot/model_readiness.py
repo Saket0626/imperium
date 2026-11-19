@@ -63,7 +63,7 @@ def guard(config, key):
 def synthetic_probe(config, key, cancellation):
     """A validated no-action plan proves one inference, never future task success."""
     from .engine import LOCAL_CAPABILITIES, INTERNAL_READ_CAPABILITIES
-    from .google import CAPABILITIES
+    from .config import configured_provider_capabilities
     from .calendar_plan import model_capabilities
 
     reasoning = config["reasoning"]
@@ -82,7 +82,9 @@ def synthetic_probe(config, key, cancellation):
         plan, usage = reasoner.respond(
             history=[{"role": "user", "content": "Reply with a brief acknowledgment; propose no action."}],
             memories=[],
-            capabilities=model_capabilities(CAPABILITIES | LOCAL_CAPABILITIES | INTERNAL_READ_CAPABILITIES),
+            capabilities=model_capabilities(
+                configured_provider_capabilities(config) | LOCAL_CAPABILITIES | INTERNAL_READ_CAPABILITIES
+            ),
             now=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             timezone="UTC",
             cancellation=cancellation,
@@ -94,6 +96,8 @@ def synthetic_probe(config, key, cancellation):
             "latency_ms": metrics.get("elapsed_ms"),
             "prompt_ms": metrics.get("provider_prompt_ms"),
             "generation_ms": metrics.get("provider_output_ms"),
+            "prompt_tokens": metrics.get("provider_prompt_tokens"),
+            "cached_tokens": metrics.get("provider_cached_tokens"),
             "tokens": usage.get("total_tokens"),
         }
     finally:

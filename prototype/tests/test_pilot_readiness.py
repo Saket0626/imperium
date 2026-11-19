@@ -69,6 +69,82 @@ class ProofTests(unittest.TestCase):
             self.assertEqual(result["tokens"], 7)
             adapter.return_value.close.assert_called_once()
 
+    def test_managed_catalog_matches_startup_and_fences_disconnected_provider_on_wire(self):
+        from cryptography.fernet import Fernet
+
+        from imperium.pilot.config import build
+        from test_pilot_reasoning import Response, Session
+
+        for google_configured in (False, True):
+            with (
+                self.subTest(google_configured=google_configured),
+                TemporaryDirectory() as directory,
+                patch.dict(
+                    os.environ,
+                    {
+                        "VANCE_MANAGED_MODEL_INSTANCE": "a" * 32,
+                        "VANCE_LOCAL_MODEL_KEY": "b" * 32,
+                        "VANCE_TEST_CATALOG_KEY": Fernet.generate_key().decode(),
+                    },
+                ),
+            ):
+                config = {
+                    "state_directory": directory,
+                    "reasoning": {
+                        "endpoint": "http://127.0.0.1:8089/v1/chat/completions",
+                        "model": "fixture",
+                        "api_key_env": "VANCE_LOCAL_MODEL_KEY",
+                        "local_runtime": {"executable": "fixture-owned-runtime"},
+                    },
+                }
+                if google_configured:
+                    config["google"] = {"encryption_key_env": "VANCE_TEST_CATALOG_KEY"}
+                pilot = build(config)
+                self.addCleanup(pilot.close)
+                with patch("imperium.pilot.model_readiness.ChatReasoner") as startup_adapter:
+                    startup_adapter.return_value.respond.return_value = (
+                        {"action": None, "reply": "Ready."},
+                        {},
+                    )
+                    from imperium.pilot.reasoning import Cancellation
+
+                    synthetic_probe(config, "b" * 32, Cancellation())
+                startup = startup_adapter.return_value.respond.call_args.kwargs["capabilities"]
+                actual = pilot.reasoning_context("disconnected-owner")
+                self.assertEqual(actual["catalog_capabilities"], startup)
+                self.assertEqual("gmail.send" in startup, google_configured)
+                self.assertNotIn("gmail.send", actual["capabilities"])
+
+                adapter = Session(Response())
+                reasoner = ChatReasoner(
+                    "http://127.0.0.1:8089/v1/chat/completions", "fixture", session=adapter
+                )
+                args = {
+                    "history": [{"role": "user", "content": "Please remind me later."}],
+                    "memories": [],
+                    "now": "2026-11-19T12:00:00Z",
+                    "timezone": "America/Chicago",
+                }
+                reasoner.respond(**args, capabilities=startup)
+                reasoner.respond(**args, **actual)
+                before, after = [call[1]["json"] for call in adapter.calls]
+                self.assertEqual(before["messages"][0], after["messages"][0])
+                self.assertNotIn("gmail.send", json.dumps(after["response_format"]))
+                self.assertNotIn("calendar.plan", json.dumps(after["response_format"]))
+                self.assertEqual(before == after, not google_configured)
+                reasoner.respond(**args, capabilities=actual["capabilities"])
+                previous = adapter.calls[-1][1]["json"]
+                self.assertEqual(after["response_format"], previous["response_format"])
+                if google_configured:
+                    self.assertTrue(
+                        any("Host planning constraints" in msg["content"] for msg in after["messages"])
+                    )
+                    adapter.response = Response(
+                        {"action": {"name": "gmail.send", "arguments": {}}, "reply": ""}
+                    )
+                    with self.assertRaises(ProviderError):
+                        reasoner.respond(**args, **actual)
+
     def test_startup_budget_requires_authenticated_owned_loopback(self):
         endpoint = "http://127.0.0.1:8089/v1/chat/completions"
         with self.assertRaisesRegex(ValueError, "invalid-reasoning-configuration"):

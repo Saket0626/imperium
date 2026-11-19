@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/catalog-stability.md and PROJECT_STATE. The
+  managed startup and turn reference now follow the configured catalog.
+  Disconnection narrows the wire schema with the reference retained. One
+  actual managed startup at 86.015 s, first named-contact fixture send at
+  14.39 s of model time, and scoped disconnected replies at 20.01/24.59 s.
+  Full pilot 771 passed, two skips, and 66 packaged. No real provider effect,
+  owner disabled, $0. Real handset and cold startup remain open.
+
 - Latest increment in docs/mail-recipient-review.md and PROJECT_STATE. Local
   owner-confirmed contacts supply scoped alias evidence on text and voice.
   Contact versions are checked before proposal, approval and dispatch. Tests

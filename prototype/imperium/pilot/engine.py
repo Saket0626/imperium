@@ -99,12 +99,14 @@ class Pilot:
         daily_model_calls=0,
         local_token_store=None,
         messages=None,
+        stable_model_catalog=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
         self.connector = connector
         self.capabilities = dict(capabilities or {}) | LOCAL_CAPABILITIES | INTERNAL_READ_CAPABILITIES
         self.daily_model_calls = daily_model_calls
         self.local_token_store = local_token_store
+        self.stable_model_catalog = stable_model_catalog
         self.messages = dict(messages or {})
         if len({channel.route_key for channel in self.messages.values()}) != len(self.messages):
             raise ValueError("duplicate-imessage-route")
@@ -142,7 +144,10 @@ class Pilot:
 
         connected = self.model_capabilities(account_id)
         context = {"capabilities": model_capabilities(revisions.model_capabilities(revision, connected))}
-        if revision:
+        if self.stable_model_catalog:
+            # Match the managed startup prefix, including when an account disconnects.
+            context["catalog_capabilities"] = model_capabilities(self.capabilities)
+        elif revision:
             context["catalog_capabilities"] = model_capabilities(connected)
         return context
 

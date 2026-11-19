@@ -160,6 +160,15 @@ class Adapters:
         return adapter
 
 
+def configured_provider_capabilities(config):
+    """Public provider reference configured for this pilot, independent of account grants."""
+    if config.get("google", {}).get("encryption_key_env"):
+        from .google import CAPABILITIES
+
+        return CAPABILITIES
+    return {}
+
+
 def build(config, *, with_reasoning=True):
     """Build runtime services or an explicit management-only instance.
 
@@ -170,10 +179,12 @@ def build(config, *, with_reasoning=True):
     store = Store(state / "pilot.sqlite3")
     reasoning = config.get("reasoning", {})
     reasoner = UnconfiguredReasoner()
+    readiness = None
     if with_reasoning and reasoning.get("endpoint") and reasoning.get("model"):
         from .model_readiness import guard
 
         model_key = secret(reasoning, "api_key_env") if reasoning.get("api_key_env") else None
+        readiness = guard(config, model_key) if reasoning.get("local_runtime") else None
         reasoner = ChatReasoner(
             reasoning["endpoint"],
             reasoning["model"],
@@ -182,11 +193,12 @@ def build(config, *, with_reasoning=True):
             max_tokens=int(reasoning.get("max_tokens", 384)),
             system_message_mode=reasoning.get("system_message_mode", "separate"),
             local_thinking=reasoning.get("local_thinking"),
-            readiness=guard(config, model_key) if reasoning.get("local_runtime") else None,
+            readiness=readiness,
         )
-    connector, capabilities, token_store = None, {}, None
-    if config.get("google", {}).get("encryption_key_env"):
-        from .google import CAPABILITIES, EncryptedTokenStore, GoogleConnector
+    connector, token_store = None, None
+    capabilities = configured_provider_capabilities(config)
+    if capabilities:
+        from .google import EncryptedTokenStore, GoogleConnector
 
         token_store = EncryptedTokenStore(
             state / "google",
@@ -199,7 +211,6 @@ def build(config, *, with_reasoning=True):
         def connector(account_id):
             return GoogleConnector(account_id, token_store)
 
-        capabilities = CAPABILITIES
     return Pilot(
         store,
         reasoner=reasoner,
@@ -208,6 +219,7 @@ def build(config, *, with_reasoning=True):
         capabilities=capabilities,
         daily_model_calls=int(reasoning.get("daily_call_limit", 0)) if with_reasoning else 0,
         local_token_store=token_store,
+        stable_model_catalog=readiness is not None,
     )
 
 

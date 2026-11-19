@@ -1,5 +1,9 @@
 # Local startup proof and prepared speech
 
+The [managed catalog follow-up](catalog-stability.md#managed-startup-and-provider-disconnect)
+aligns the startup reference with configured providers and records a first
+signed named-contact request after the managed proof.
+
 The [managed spoken Calendar replay](managed-spoken-calendar.md) follows the
 capture failures documented here with stage timing and a complete synthetic
 speech workflow against the same Calendar and SMS fixtures.
