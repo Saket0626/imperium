@@ -212,3 +212,53 @@ and preserve both missed/false interruptions, without giving transcripts or cues
 tool authority. Keep manual capture usable. Physical-mic listening, authentic
 speakers/accents, carrier call/action/follow-up, live Hume access/retention/consent/
 $0 eligibility and native-browser recheck remain separate gates.
+
+## Keep a typed turn when microphone setup is delayed
+
+If you send text while the microphone is still starting, the browser
+retires that startup and sends the typed turn immediately. If a capture
+device arrives late, the browser stops its track. If a track and audio
+context already opened, the browser releases them once. A late worklet
+completion or error leaves the typed request and its status alone. You
+can explicitly start the microphone again after switching to text.
+
+The comparison used the previous packaged build and current source in
+Chrome. The driver held either the permission return or the worklet load
+until the server had received the typed request. A fixture reasoner held
+the reply until the browser processed that late startup result.
+
+| Late startup result | Typed replies shown before the change | Typed replies shown after the change |
+| --- | ---: | ---: |
+| Permission returned | 0 of 3 | 3 of 3 |
+| Worklet loaded | 0 of 3 | 3 of 3 |
+| Worklet failed | 3 of 3 | 3 of 3 |
+
+The previous build cancelled six requests and started the microphone
+after the user had chosen text. In the failure trials, the typed reply
+arrived, but the stale startup error replaced the pending status and
+each track and context received two disposal calls. The updated build
+preserved the typed request and pending status in all nine trials.
+Each typed turn had exactly one journal entry and one fixture reasoning
+call. The browser sent no audio packets or late capture starts, and no
+trial produced outbound tasks. The browser source suite also verified an
+explicit restart while the retired worklet was still pending.
+
+Three separate Chrome replays verified that the crew priority control still
+stops playback and an already-open synthetic capture track during a write
+lock. The last digital render signal arrived at 144.0 ms median and
+145.4 ms p95 after Enter in that replay.
+
+The driver used Chrome's synthetic input. Its permission and worklet
+delays were controlled, and it used a fixture in place of the local model.
+This verifies the browser and loopback fallback path. Physical microphone,
+carrier, and listening evidence remain open.
+
+```powershell
+$env:PYTHONPATH = '.vance;.;prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -X faulthandler .vance/probe-mic-text-fallback.py baseline
+.\.venv\Scripts\python.exe -X faulthandler .vance/probe-mic-text-fallback.py current
+node ops/test_voice_capture.mjs
+```
+
+The baseline driver uses the retained `crew-signal-verified` wheel from
+`a6006e0`. Use fresh report directories for both variants.

@@ -52,7 +52,62 @@ const pending=p.element('mic').onclick();p.pagehide();resolvePermission({getTrac
 assert.equal(delayedTrack.stops,1);assert.equal(p.nodes.length,0);assert.equal(p.events.filter(e=>e.type==='mic-start').length,0);
 const m=harness();let resolveModule;m.setModule(()=>new Promise(resolve=>{resolveModule=resolve;}));
 const starting=m.element('mic').onclick();for(let i=0;i<20&&!resolveModule;i++)await Promise.resolve();assert.equal(typeof resolveModule,'function');m.disconnect();resolveModule();await starting;
-assert.ok(m.tracks[0].stops>=1);assert.equal(m.nodes.length,0);
+assert.equal(m.tracks[0].stops,1);assert.equal(m.contexts[0].closes,1);assert.equal(m.nodes.length,0);
+
+// Typed fallback supersedes a microphone startup, including its eventual failure.
+for(const phase of ['permission','worklet','worklet-failure']){
+  const fallback=harness();
+  const delayed={stops:0,stop(){this.stops++;}};
+  let release;
+  if(phase==='permission'){
+    fallback.setRequest(()=>new Promise(resolve=>{release=()=>resolve({getTracks:()=>[delayed]});}));
+  }else{
+    fallback.setModule(()=>new Promise((resolve,reject)=>{
+      release=phase==='worklet'?resolve:()=>reject(Error('fixture module failure'));
+    }));
+  }
+  const startup=fallback.element('mic').onclick();
+  for(let i=0;i<20&&!release;i++)await Promise.resolve();
+  assert.equal(typeof release,'function',phase);
+  fallback.element('speak').checked=false;
+  fallback.element('text').value='A typed fallback.';
+  fallback.element('form').onsubmit({preventDefault(){}});
+  const sent=fallback.events.find(e=>e.type==='text');
+  assert.equal(sent.text,'A typed fallback.');
+  fallback.receive({type:'turn',request:sent.request,generation:1,text:sent.text});
+  const status=fallback.element('status').textContent;
+  release();await startup;
+  assert.equal(fallback.element('status').textContent,status,phase);
+  assert.equal(fallback.events.filter(e=>['mic-start','cancel-reply','binary'].includes(e.type)).length,0,phase);
+  assert.equal(fallback.nodes.length,0,phase);
+  const track=phase==='permission'?delayed:fallback.tracks[0];
+  assert.equal(track.stops,1,phase);
+  assert.equal(fallback.contexts[0]?.closes??0,phase==='permission'?0:1,phase);
+  fallback.receive({type:'reply',request:sent.request,generation:1,text:'The typed turn finished.',voice:{speed:1}});
+  assert.match(fallback.element('thread').children.at(-1).textContent,/The typed turn finished/);
+}
+
+// An explicit later start is independent of the retired worklet.
+const retry=harness();let releaseRetired;
+retry.setModule(()=>new Promise(resolve=>{releaseRetired=resolve;}));
+const retired=retry.element('mic').onclick();
+for(let i=0;i<20&&!releaseRetired;i++)await Promise.resolve();
+assert.equal(typeof releaseRetired,'function');
+retry.element('speak').checked=false;
+retry.element('text').value='Use text while the microphone starts.';
+retry.element('form').onsubmit({preventDefault(){}});
+const replacement=retry.events.find(e=>e.type==='text');
+retry.receive({type:'turn',request:replacement.request,generation:1,text:replacement.text});
+retry.receive({type:'reply',request:replacement.request,generation:1,text:'Typed reply.',voice:{speed:1}});
+retry.setModule(async()=>{});
+await retry.element('mic').onclick();
+releaseRetired();await retired;
+assert.equal(retry.events.filter(e=>e.type==='mic-start').length,1);
+assert.equal(retry.nodes.length,1);
+assert.deepEqual(retry.tracks.map(track=>track.stops),[1,0]);
+assert.deepEqual(retry.contexts.map(context=>context.closes),[1,0]);
+assert.equal(retry.element('status').textContent,'Listening locally…');
+assert.match(retry.element('thread').children.at(-1).textContent,/Typed reply/);
 
 // A delayed finish callback/timeout cannot finish or cancel a later capture.
 const t=harness();await t.element('mic').onclick();const node=t.nodes[0],realPost=node.port.postMessage;
@@ -96,7 +151,7 @@ await crew.element('mic').onclick();
 assert.equal(crew.events.find(e=>e.type==='mic-start').auto,false);
 
 export const report={passed:true,checks:['worklet-tail-preserved','wire-header-sequence-and-position','tail-before-finish-command','cancelled-worklet-cannot-feed-new-turn',
- 'late-permission-track-disposed','late-worklet-load-disposed','late-finish-and-timeout-fenced','brief-noise-not-sustained-speech','synthetic-interruption-control-under-300ms','barge-preroll-contiguous',
+ 'late-permission-track-disposed','late-worklet-load-disposed','typing-supersedes-late-permission','typing-supersedes-late-worklet','late-worklet-rejection-preserves-text','explicit-mic-retry-after-text','late-finish-and-timeout-fenced','brief-noise-not-sustained-speech','synthetic-interruption-control-under-300ms','barge-preroll-contiguous',
  'transcripts-bound-to-capture','finalization-error-after-hardware-close','cancel-before-turn-ack-fences-late-reply','server-can-force-manual-review','drycrew-disables-auto-submit'],
  evidence:'actual worklet/browser source VM; synthetic PCM/control timing, not acoustic or human proof'};
 

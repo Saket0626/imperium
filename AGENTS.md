@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-capture-faults.md and PROJECT_STATE.
+  A typed turn retires pending microphone setup. Late permission,
+  successful worklet load and failed worklet load cannot cancel or mask
+  it. Native Chrome showed all nine typed replies, compared with three on
+  the prior wheel. Three native priority replays and all 256 source, 104
+  package and eight browser suites passed. Owner disabled, $0.
+
 - Latest increment in docs/drycrew-contact-loss.md and PROJECT_STATE.
   The private crew stop signal reaches Chrome while SQLite is busy. The
   digital render stopped in 134.8 ms median across three simultaneous

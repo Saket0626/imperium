@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Active increment — preserve typed turns during microphone startup
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- Submitting text retires unfinished microphone setup before sending
+  the typed request. Late capture grants, module completion and module
+  errors cannot change that request. An explicitly restarted microphone
+  uses new resources.
+- The previous wheel displayed three of nine typed replies in the native
+  Chrome comparison. Late permission and worklet successes cancelled six
+  requests. The updated source displayed all nine replies, retained each
+  pending status and sent no audio packets during the fallback.
+- Three native crew priority replays stopped existing playback and synthetic
+  capture under a writer lock. The last digital signal arrived at 144.0 ms
+  median and 145.4 ms p95 after Enter.
+- All 256 focused source tests, 104 package checks and eight browser suites
+  passed. The wheel matched 144 source paths.
+
+See [typed fallback and native replay](docs/voice-capture-faults.md#keep-a-typed-turn-when-microphone-setup-is-delayed).
+The comparison used a fake microphone, controlled startup delays and a
+fixture reasoner. The next voice acceptance gate is a participant rehearsal
+with physical audio, a correction, a tool wait and a matching verified reply.
+Live handset, carrier and Hume gates remain open.
+
 ## Active increment — stop crew media while the journal is busy
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

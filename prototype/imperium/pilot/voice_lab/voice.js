@@ -145,7 +145,15 @@ function companyPreference(value){
   else el('company-state').textContent='Company is off. Start with Company on personal.';
   el('checkin-preview').disabled=!connected;el('checkin-off').disabled=!connected;
 }
-function submitText(text){if(!connected||!text||priorityPending!==null)return;if(pending||speechSynthesis.speaking)stopSpeaking();else cancelCapture();endSpeech=performance.now();turnStart=0;const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');submittedRequest={id,auto:true,timing:{kind:'text',sentAt:endSpeech}};pending=true;send({type:'text',text,request:id});}
+function submitText(text){
+  if(!connected||!text||priorityPending!==null)return;
+  // Retire unfinished microphone setup before admitting the typed turn.
+  if(micStarting)shutdownMic();
+  if(pending||speechSynthesis.speaking)stopSpeaking();else cancelCapture();
+  endSpeech=performance.now();turnStart=0;
+  const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
+  submittedRequest={id,auto:true,timing:{kind:'text',sentAt:endSpeech}};pending=true;send({type:'text',text,request:id});
+}
 function loadVoices(){
   if(closed)return;
   const chosen=preferredVoice||el('voice').value;
@@ -241,13 +249,15 @@ async function microphone(){
   if(micStarting){await shutdownMic();return;}
   if(stream){if(transcribing)releaseCapture(true);else if(!finishing)await shutdownMic();return;}
   if(pending||speechSynthesis.speaking)stopSpeaking();
-  const epoch=++micEpoch;micStarting=true;let ownedStream=null,ownedAudio=null;
-  async function discard(){ownedStream?.getTracks().forEach(t=>t.stop());if(ownedAudio){try{await ownedAudio.close();}catch{}}}
+  const epoch=++micEpoch;micStarting=true;
   try{
-    ownedStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:false},video:false});
-    if(epoch!==micEpoch||!connected){await discard();return;}stream=ownedStream;
-    ownedAudio=new AudioContext();audio=ownedAudio;await ownedAudio.audioWorklet.addModule('/capture.js');
-    if(epoch!==micEpoch||!connected){await discard();return;}
+    const ownedStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:false},video:false});
+    if(epoch!==micEpoch||!connected){ownedStream.getTracks().forEach(track=>track.stop());return;}
+    stream=ownedStream;
+    // Once attached, shutdownMic owns both the stream and the context.
+    const ownedAudio=new AudioContext();audio=ownedAudio;
+    await ownedAudio.audioWorklet.addModule('/capture.js');
+    if(epoch!==micEpoch||!connected)return;
     node=new AudioWorkletNode(ownedAudio,'vance-capture');const source=ownedAudio.createMediaStreamSource(ownedStream);source.connect(node);
     const mute=ownedAudio.createGain();mute.gain.value=0;node.connect(mute).connect(ownedAudio.destination);
     node.port.onmessage=({data})=>{
@@ -277,7 +287,13 @@ async function microphone(){
       }
     };
     el('mic').textContent='Stop microphone';startCapture();
-  }catch(error){await discard();if(epoch===micEpoch){await shutdownMic();status('Microphone unavailable. You can type below.');}}
+  }catch(error){
+    if(epoch===micEpoch){
+      const closing=shutdownMic();
+      status('Microphone unavailable. You can type below.');
+      await closing;
+    }
+  }
   finally{if(epoch===micEpoch)micStarting=false;}
 }
 ws.onopen=()=>{if(!closed)send({token,playback_protocol:'vance-status-playback-v1'});token='';};
