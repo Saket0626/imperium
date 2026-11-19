@@ -82,6 +82,23 @@ def bind_recall(db, account_id, event_id, context):
         db.execute("INSERT OR IGNORE INTO company_recall_exclusions VALUES(?,?)", (account_id, event_id))
 
 
+def _requires_voice_review(state):
+    return bool(state and state["enabled"] and state["context"] == "drycrew")
+
+
+def voice_capture_policy(store, account_id):
+    """Read the browser media policy and capture generation in the same snapshot."""
+    with store.db() as db:
+        state = db.execute(
+            "SELECT generation,context,enabled,muted FROM company_state WHERE account_id=?", (account_id,)
+        ).fetchone()
+    return (
+        state["generation"] if state else 0,
+        bool(state and state["enabled"] and state["muted"]),
+        _requires_voice_review(state),
+    )
+
+
 def view(store, account_id):
     """Owner-bound presentation metadata; no retained conversation/facts."""
     with store.db() as db:
@@ -94,6 +111,7 @@ def view(store, account_id):
         return {
             "active": True,
             "muted": bool(state["muted"]),
+            "voice_review_required": _requires_voice_review(state),
             "context": state["context"],
             "recall": value["recall"],
             "checkins": value["cadence"]

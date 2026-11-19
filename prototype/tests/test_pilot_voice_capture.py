@@ -130,6 +130,34 @@ class StreamingCaptureTests(unittest.TestCase):
                 return value
         self.fail("capture never finalized")
 
+    def test_drycrew_voice_requires_explicit_submission_even_with_auto_requested(self):
+        self.assertEqual(self.store.receive("owner", "crew", "Company on drycrew"), "accepted")
+        self.assertEqual(self.store.receive("owner", "online", "Company online"), "accepted")
+        with patch.object(fixtures.Recognizer, "text", "Company offline"), self.lab(None) as (_, ws):
+            self.send(ws, {"type": "mic-start", "auto": True})
+            self.audio(ws, bytes(3200))
+            self.until(ws, "transcript")
+            self.send(ws, {"type": "mic-finish"})
+            reviewed = self.final_transcript(ws)
+            self.assertEqual(reviewed["text"], "Company offline")
+            self.assertTrue(reviewed.get("review_required"))
+            self.send(ws, {"type": "voice-select", "voice_id": "fixture-voice", "language": "en-US"})
+            self.until(ws, "voice-selected")
+            with self.store.db() as db:
+                self.assertEqual(db.execute("SELECT link FROM company_state").fetchone()[0], "online")
+                self.assertEqual(db.execute("SELECT count(*) FROM local_voice_turns").fetchone()[0], 0)
+            self.send(ws, {"type": "text", "text": reviewed["text"]})
+            self.assertIn("offline", self.until(ws, "reply")["text"])
+
+    def test_priority_muted_session_refuses_direct_capture_but_keeps_text(self):
+        self.assertEqual(self.store.receive("owner", "crew", "Company on drycrew"), "accepted")
+        self.assertEqual(self.store.receive("owner", "mute", "Priority mute"), "accepted")
+        with self.lab(None) as (_, ws):
+            self.send(ws, {"type": "mic-start", "auto": True})
+            self.assertEqual(self.until(ws, "capture-error")["code"], "capture-priority-muted")
+            self.send(ws, {"type": "text", "text": "Company status"})
+            self.assertIn("paused", self.until(ws, "reply")["text"])
+
     def test_tail_and_manual_review_do_not_run_or_remember_unreviewed_audio(self):
         with self.lab(None) as (lab, ws):
             self.send(ws, {"type": "mic-start", "auto": False})

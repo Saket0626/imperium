@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — review shared dry-crew speech before submission
+
+Full goal active and all batches open. Owner service disabled, $0, zero real
+provider writes and original uncertain SMS preserved.
+
+- The active dry-crew profile enforces manual transcript review at the host
+  and disables auto submission in the browser. The host also rejects capture
+  during saved priority mute while typed status and resume remain available.
+- All six real Vosk 8 kHz μ-law fixture captures wait for explicit review,
+  even with client auto enabled. Standalone room speech says `company offline`,
+  and two levels of overlap cause repeatable mistranscriptions. No raw capture
+  creates a turn, changes the link or invalidates the approved draft. An
+  explicit typed offline command retires it with zero fixture sends.
+- All 126 focused tests and eight browser suites passed. Ruff, mypy,
+  compilation, dependencies and package checks passed.
+
+See the [dry-crew speech review record](docs/drycrew-speech-review.md) for
+the raw results and commands. Next exercise real shared-room device audio
+with approved participants and verify the independent human channel. Live
+handset/call, Hume and human listening, power loss and crew deployment remain
+open. Bandwidth outbound HTTP 403 continues to gate handset acceptance.
+
 ## Active increment — dry-crew private reconnect and priority mute
 
 Full goal active, all batches open. Owner task disabled, $0, zero provider

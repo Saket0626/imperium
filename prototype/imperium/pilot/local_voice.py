@@ -31,6 +31,7 @@ from .recognition import RecognitionError, RecognitionWorker
 from .store import Store
 from .voice_conversation import respond
 from .company_controls import view as company_view
+from .company_controls import voice_capture_policy
 from .voice_analysis import CaptureAnalysis, FIXTURES
 from .voice_capture import CAPTURE_ID, PROTOCOL, CaptureError, CaptureStream
 from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSION
@@ -723,6 +724,7 @@ class BrowserVoiceLab:
                                     "capture": media.capture,
                                     "text": text,
                                     "final": True,
+                                    "review_required": not auto,
                                     "timing": result.timing,
                                 }
                             )
@@ -1146,6 +1148,19 @@ class BrowserVoiceLab:
                             send({"type": "watch-ended", "capture": capture})
                             continue
                     abandon()
+                    capture_context, muted, review_required = voice_capture_policy(
+                        self.pilot.store, self.account_id
+                    )
+                    if muted:
+                        send(
+                            {
+                                "type": "capture-error",
+                                "capture": capture,
+                                "code": "capture-priority-muted",
+                                "message": "Human communication has priority. Type Resume company to use the microphone.",
+                            }
+                        )
+                        continue
                     if "watch" in value:
                         watch = InterruptionGate()
                         watch_generation = session.generation
@@ -1153,14 +1168,13 @@ class BrowserVoiceLab:
                     binding = analysis.start()
                     try:
                         media = CaptureStream(capture, binding, value["format"], clock=self.clock)
-                        capture_context = session.context_generation()
                         recognizer.start(capture, binding)
                     except (CaptureError, RecognitionError) as error:
                         audio_error(error)
                         continue
                     if self.analysis_fixture:
                         send({"type": "capture", "capture": binding.turn, "analysis": analysis.snapshot()})
-                    listening, auto = True, value["auto"]
+                    listening, auto = True, value["auto"] and not review_required
                     if self.activity_factory:
                         if activity is None or activity.done.is_set():
                             activity = SpeechActivity(

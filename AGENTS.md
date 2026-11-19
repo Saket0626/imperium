@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment: docs/drycrew-speech-review.md and newest PROJECT_STATE.
+  Dry-crew ASR requires reviewed submission at browser and host, even when a
+  client requests auto. Priority mute also blocks capture at the host. Six real
+  Vosk loopback μ-law replays include intelligible room commands and two levels
+  of overlap. All stay at review with zero effects. Explicit typed offline
+  retires the approved draft. 126 focused tests and eight browser suites pass.
+  Next approved device/shared-speech and independent human-channel checks.
+
 - Latest increment: docs/drycrew-contact-loss.md and newest PROJECT_STATE.
   Browser close clears private content and late events. Saved priority mute
   holds through authenticated reconnect, with explicit media resume. Three

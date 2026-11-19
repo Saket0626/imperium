@@ -1,5 +1,8 @@
 # Dry-crew contact loss and private reconnect
 
+The subsequent [shared-room speech review](drycrew-speech-review.md) adds a host
+boundary for automatic capture and tests two overlapping synthetic speakers.
+
 The browser lab combines actual Chrome playback, local Vosk, authenticated
 loopback traffic and an isolated Store. The dry-crew fixture rehearses human
 contact, priority mute, private reconnect and the protected home draft. The

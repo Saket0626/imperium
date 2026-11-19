@@ -80,9 +80,24 @@ q.element('stop').onclick();assert.ok(q.events.some(x=>x.type==='cancel-reply'&&
 q.receive({type:'turn',request,generation:1,text:'A typed question'});q.receive({type:'reply',request,generation:1,text:'Late reply.',voice:{speed:1},timing:{}});
 assert.equal(q.utterances.length,0);assert.equal(q.element('thread').children.length,0);
 
+// The server can require manual review even if the capture began in auto mode.
+const forced=harness();forced.element('auto').checked=true;await forced.element('mic').onclick();
+forced.feed(sine(100));forced.element('finish').onclick();
+const forcedId=forced.events.find(x=>x.type==='mic-finish').capture;
+forced.receive({type:'transcript',capture:forcedId,text:'Unreviewed shared audio',final:true,review_required:true});
+assert.equal(forced.element('text').value,'Unreviewed shared audio');
+assert.equal(forced.events.filter(e=>e.type==='text').length,0);
+
+const crew=harness();crew.element('auto').checked=true;
+crew.receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',expires_in:60,company:{active:true,context:'drycrew',voice_review_required:true}});
+assert.equal(crew.element('auto').disabled,true);
+assert.equal(crew.element('auto').checked,false);
+await crew.element('mic').onclick();
+assert.equal(crew.events.find(e=>e.type==='mic-start').auto,false);
+
 export const report={passed:true,checks:['worklet-tail-preserved','wire-header-sequence-and-position','tail-before-finish-command','cancelled-worklet-cannot-feed-new-turn',
  'late-permission-track-disposed','late-worklet-load-disposed','late-finish-and-timeout-fenced','brief-noise-not-sustained-speech','synthetic-interruption-control-under-300ms','barge-preroll-contiguous',
- 'transcripts-bound-to-capture','finalization-error-after-hardware-close','cancel-before-turn-ack-fences-late-reply'],
+ 'transcripts-bound-to-capture','finalization-error-after-hardware-close','cancel-before-turn-ack-fences-late-reply','server-can-force-manual-review','drycrew-disables-auto-submit'],
  evidence:'actual worklet/browser source VM; synthetic PCM/control timing, not acoustic or human proof'};
 
 export async function measure(pcm,sustain=240){
