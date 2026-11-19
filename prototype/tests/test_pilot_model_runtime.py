@@ -89,13 +89,14 @@ class ModelRuntimeTests(unittest.TestCase):
 
     def test_health_requires_authenticated_exact_model_alias_and_bounded_object(self):
         responses = {"/health": {"status": "ok"}, "/v1/models": {"data": [{"id": "vance-local"}]}}
+        statuses = {"/health": 200, "/v1/models": 200}
         authorization = []
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 authorization.append(self.headers.get("Authorization"))
                 body = json.dumps(responses[self.path]).encode()
-                self.send_response(200)
+                self.send_response(statuses[self.path])
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -111,9 +112,21 @@ class ModelRuntimeTests(unittest.TestCase):
             self.assertTrue(model_health(config, environment=environment)["ready"])
             self.assertEqual(authorization, ["Bearer " + "a" * 32] * 2)
             responses["/v1/models"] = {"data": [{"id": "another-model"}]}
-            self.assertFalse(model_health(config, environment=environment)["ready"])
-            responses["/health"] = []
-            self.assertFalse(model_health(config, environment=environment)["ready"])
+            for path, status, payload, state in (
+                ("/v1/models", 200, responses["/v1/models"], "model-alias-mismatch"),
+                ("/v1/models", 403, {"token": "fixture-private"}, "models-authorization-rejected"),
+                ("/health", 503, {"status": "fixture-private"}, "health-unavailable"),
+                ("/health", 200, [], "health-invalid-response"),
+                ("/health", 200, {"status": "x" * 16385}, "health-invalid-response"),
+            ):
+                with self.subTest(state=state):
+                    statuses[path] = status
+                    responses[path] = payload
+                    self.assertEqual(
+                        model_health(config, environment=environment),
+                        {"configured": True, "ready": False, "state": state},
+                    )
+            self.assertEqual(model_health(config, environment={})["state"], "key-unavailable")
         finally:
             server.shutdown()
             server.server_close()

@@ -80,37 +80,55 @@ def _environment(spec):
 
 
 def model_health(config, *, environment=None):
+    """Check transport identity and return only fixed diagnostic categories."""
     spec = read_model_runtime(config)
     if spec is None:
-        return {"configured": False, "ready": False}
-    result = {"configured": True, "ready": False}
+        return {"configured": False, "ready": False, "state": "unconfigured"}
+
+    def outcome(state):
+        return {"configured": True, "ready": state == "ready", "state": state}
+
     try:
         key = _key(spec, environment)
-        for path in ("/health", "/v1/models"):
-            connection = http.client.HTTPConnection("127.0.0.1", spec["port"], timeout=0.15)
+    except ValueError:
+        return outcome("key-unavailable")
+    for stage, path in (("health", "/health"), ("models", "/v1/models")):
+        connection = http.client.HTTPConnection("127.0.0.1", spec["port"], timeout=0.15)
+        try:
+            connection.request("GET", path, headers={"Authorization": "Bearer " + key})
+            response = connection.getresponse()
+            if response.status in (401, 403):
+                return outcome(f"{stage}-authorization-rejected")
+            if response.status == 503:
+                return outcome(f"{stage}-unavailable")
+            if response.status != 200:
+                return outcome(f"{stage}-http-error")
             try:
-                connection.request("GET", path, headers={"Authorization": "Bearer " + key})
-                response = connection.getresponse()
                 raw = response.read(16385)
-                if response.status != 200 or len(raw) > 16384:
-                    return result
+                if len(raw) > 16384:
+                    return outcome(f"{stage}-invalid-response")
                 payload = json.loads(raw)
-                if not isinstance(payload, dict):
-                    return result
-                if path == "/health" and payload.get("status") != "ok":
-                    return result
-                if path == "/v1/models":
-                    models = payload.get("data")
-                    if not isinstance(models, list) or not any(
-                        isinstance(item, dict) and item.get("id") == spec["alias"] for item in models
-                    ):
-                        return result
-            finally:
-                connection.close()
-        result["ready"] = True
-    except (OSError, ValueError, http.client.HTTPException):
-        pass
-    return result
+            except (ValueError, RecursionError):
+                return outcome(f"{stage}-invalid-response")
+            if not isinstance(payload, dict):
+                return outcome(f"{stage}-invalid-response")
+            if stage == "health" and payload.get("status") != "ok":
+                return outcome("health-not-ready")
+            if stage == "models":
+                models = payload.get("data")
+                if not isinstance(models, list):
+                    return outcome("models-invalid-response")
+                if not any(isinstance(item, dict) and item.get("id") == spec["alias"] for item in models):
+                    return outcome("model-alias-mismatch")
+        except ConnectionRefusedError:
+            return outcome(f"{stage}-connection-refused")
+        except TimeoutError:
+            return outcome(f"{stage}-timeout")
+        except (OSError, http.client.HTTPException):
+            return outcome(f"{stage}-transport-error")
+        finally:
+            connection.close()
+    return outcome("ready")
 
 
 def _verify_file(path, digest, stop):

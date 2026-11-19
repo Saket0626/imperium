@@ -133,6 +133,11 @@ Private runtime files live in `<state_directory>/runtime`:
   inactive supervisor is never reported ready. `services_active` separately
   exposes locks still held by draining services. Unknown current child state is
   not inferred from an old PID.
+  For a managed model, `health.model_transport_state` shows the latest stage of
+  the authenticated loopback check. `health-unavailable` is HTTP 503 and can
+  occur during loading. Timeout, connection refusal, authorization rejection,
+  invalid responses and alias mismatch have distinct codes. The field contains
+  fixed categories only. Stack readiness also requires the inference canary.
 - `events.log`: lifecycle metadata only, rotated at 128 KiB with two backups.
   Provider responses, message bodies, credentials and child output are excluded.
 - Lock and instance-bound stop files: local coordination, not authentication for

@@ -90,7 +90,8 @@ class ModelSupervisionTests(unittest.TestCase):
 
         def probe(config, *, environment):
             health_keys.append(environment["VANCE_LOCAL_MODEL_KEY"])
-            return {"configured": True, "ready": next(statuses)}
+            ready = next(statuses)
+            return {"configured": True, "ready": ready, "state": "ready" if ready else "health-unavailable"}
 
         def publish(path, value):
             snapshots.append(json.loads(json.dumps(value)))
@@ -123,6 +124,11 @@ class ModelSupervisionTests(unittest.TestCase):
         self.assertEqual(
             [item["health"]["model_transport"] for item in live], [False, True, True, False, True]
         )
+        self.assertEqual(
+            [item["health"]["model_transport_state"] for item in live],
+            ["health-unavailable", "ready", "ready", "health-unavailable", "ready"],
+        )
+        self.assertEqual(snapshots[-1]["health"]["model_transport_state"], "stopped")
         self.assertTrue(all(item["children"]["worker"]["running"] for item in live))
         self.assertEqual({"model", "web", "worker"}, set(live[-1]["children"]))
         self.assertTrue(all(process.stdin.closed for process in launched))

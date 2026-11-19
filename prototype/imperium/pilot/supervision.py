@@ -341,17 +341,19 @@ def supervise(config_path, *, port=8787):
                     # Only probe when the owning wrapper is alive; the generated
                     # per-run key prevents accepting an unrelated local listener.
                     model_process = roles["model"]["process"]
-                    transport_ready = (
-                        model_process is not None
-                        and model_process.poll() is None
-                        and model_health(config, environment=model_environment).get("ready") is True
+                    transport = (
+                        model_health(config, environment=model_environment)
+                        if model_process is not None and model_process.poll() is None
+                        else {"ready": False, "state": "wrapper-inactive"}
                     )
+                    transport_ready = transport["ready"] is True
                     inference_snapshot = inference.tick(model_process, transport_ready)
                     _write(
                         directory / "model-ready.json",
                         inference.proof(instance, model_key, inference_snapshot),
                     )
                     health["model_transport"] = transport_ready
+                    health["model_transport_state"] = transport["state"]
                     health["model_inference"] = inference_snapshot
                     health["model"] = transport_ready and inference_snapshot["ready"]
                 else:
@@ -417,6 +419,7 @@ def supervise(config_path, *, port=8787):
                 status.setdefault("health", {}).update(
                     model=False,
                     model_transport=False,
+                    model_transport_state="stopped",
                     model_inference={"ready": False, "state": "stopped"},
                 )
             try:

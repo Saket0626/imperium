@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Latest increment: docs/model-startup-speech-replay.md and newest PROJECT_STATE.
+  Managed status reports sanitized transport failure stage using the existing
+  probe. The earlier startup timeout is retained with unknown cause. Instrumented
+  model-run on the preceding source reaches transport at 13.125 s, prepared voice
+  replay completes 8/8 with exact transcripts and two real Qwen calls. Managed
+  current source reaches transport at 7.562 s and inference at 120.875 s after one
+  failed canary. Both runs exit cleanly. Targeted 40 checks pass. Full goal remains
+  active, all batches open, owner disabled, $0. Next measure cold prompt evaluation
+  and model response speed on the same tasks, including a tool-assisted voice turn.
+
 - Latest increment: docs/recognition-readiness.md/newest PROJECT_STATE. Prepare the
   decoder once on its existing worker using ten zero-PCM frames/flush/reset, with
   a five-second budget between native calls; no user audio/output/history. Native

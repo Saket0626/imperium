@@ -94,6 +94,9 @@ other startup failure. Prepared recognition with the model resident therefore
 remains unverified. The preceding checkpoint's successful model runs do not
 substitute for this missing result.
 
+The subsequent [instrumented replay](model-startup-speech-replay.md) reached
+transport readiness and completed all eight attempts with exact transcripts.
+
 Eight new Python cases exercise bounded zero input/output disposal, deadline and
 exception reset, Stop/settings/text during held preparation, early capture
 rejection, sanitized failure/text fallback, disconnect/reconnect ownership and
