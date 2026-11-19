@@ -1,6 +1,16 @@
 # VANCE working agreement
 
 - Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
+  Clear same-hour clock ranges share one explicit trailing AM or PM.
+  Jittered synthetic speech through real Vosk and local Qwen verified
+  Friday 2:00–2:30 PM on a warm replay with exact fixture approval and
+  one provider-shaped read. Matched catalog startup also verified the
+  first spoken request, with a later identical repeat missing the
+  proposal. Damaged audio got clarification. The full pilot passed 793
+  with two skips and 172 packaged checks passed. Owner disabled, $0.
+  Physical call and handset delivery remain open.
+
+- Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
   The shared compiler grounds supported single-turn Calendar corrections
   before exact review and asks for unclear dates or clock windows.
   The raw model proposal stays separate. Version 3 proof binds the

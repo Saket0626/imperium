@@ -289,6 +289,20 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertEqual(args["calendar_plan"]["proposal"], self.model.action)
         calendar.validate_dispatch(self.store, task)
 
+    def test_inline_repair_shares_an_explicit_period_within_the_same_hour(self):
+        for wording in (
+            "from 2 to 2:30 PM",
+            "from two to two thirty p m",
+            "between 2:10 and 2:40 PM",
+        ):
+            with self.subTest(wording=wording):
+                reference, clocks, zone = calendar._inline_day_repair(
+                    f"Check this Thursday {wording}, actually Friday, same time."
+                )
+                self.assertEqual(reference, {"kind": "weekday", "weekday": "friday", "week": "this"})
+                self.assertEqual(clocks, ["14:10", "14:40"] if "between" in wording else ["14:00", "14:30"])
+                self.assertIsNone(zone)
+
     def test_inline_repair_asks_for_final_times_instead_of_reusing_an_old_window(self):
         self.assertIsNone(
             self.propose("Check primary this Thursday from 2 PM to 2:30 PM, actually Friday at 4.")
@@ -310,6 +324,8 @@ class CalendarPlanTests(unittest.TestCase):
             ("this Thursday", "not Friday", "date"),
             ("this Thursday", "Friday morning", "time"),
             ("this Thursday", "Friday from 2 to 3 PM", "time"),
+            ("this Thursday", "Friday this week from two empty three p m", "time"),
+            ("this Thursday", "Friday at for", "time"),
             ("this Thursday", "Friday one to two", "time"),
             ("this Thursday", "Friday an hour later", "time"),
             ("this Thursday", "Friday after lunch", "time"),

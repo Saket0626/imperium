@@ -1,5 +1,35 @@
 # VANCE project state
 
+## Active increment — spoken Calendar correction with a shared AM or PM
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider writes and original uncertain SMS preserved.
+
+- The compiler now resolves “two to two thirty PM” when the same-hour
+  range is explicit. Requests with incomplete or damaged clock ranges
+  still receive clarification. The reviewed payload remains bound to
+  the authenticated source and normal exact approval.
+- Real Vosk and managed local Qwen passed the exact review, one fixture
+  Calendar read and matching text on a warm jittered audio replay.
+  Four exact reviews across two audio and two typed trials led to four
+  verified reads with no preapproval or duplicate effects.
+- Two of five audio trials and three of three typed trials passed the
+  strict grader in the updated replay with a smaller startup catalog.
+  First full-catalog inference timed out in both smaller-catalog runs.
+  A damaged clock phrase got a focused clarification, and “at for”
+  got a broader question. Neither queued an action.
+- An isolated matched-catalog startup took 112.812 s. Its first shared-PM
+  audio reached exact review in 19.910 s and verified one fixture read.
+  The model asked an unnecessary question on an identical later transcript.
+- Full pilot 793 passed with two scheduler skips, and all 172 packaged
+  checks passed.
+
+See [held-out replay evidence](docs/signed-call-correction.md#held-out-speech-and-shared-am-or-pm).
+Next evaluate model proposal consistency and time read-back on damaged
+audio. A physical call and actual phone
+delivery still require authorized voice ingress and working outbound
+transport. Bandwidth 403, trusted Mac and RCS remain open.
+
 ## Active increment — correct the date within one Calendar request
 
 Full goal active and all batches open. Owner service disabled, $0, zero

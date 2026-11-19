@@ -62,6 +62,99 @@ targeted typing, compilation and dependency checks passed. The owner task
 stayed disabled. No provider writes or spending occurred. The protected
 configuration and original uncertain SMS journal matched the prior hashes.
 
+## Held-out speech and shared AM or PM
+
+The earlier `fff5463` compiler required a separate meridiem on each end
+of “two to two thirty PM.” With the real local Qwen model and the same
+text sent through the voice session, it asked for a complete window even
+though the transcript supplied the intended half hour. The compiler now
+applies one explicit trailing AM or PM to both endpoints when a clear
+range stays within the same named hour. A range with a missing period
+across different hours still gets a clarification. The rule changes no
+previously accepted resolution or saved review. It runs after model
+planning and through the same exact approval path.
+
+The replay uses the installed Windows voice to render unseen synthetic
+requests and sends identical WAV-derived μ-law frames across both runs at
+8 kHz with 0–16 ms of added spacing. Each case has a fresh fixture account.
+Real Vosk and local Qwen produce a finalized turn over the authenticated
+loopback WebSocket. A separate typed control bypasses recognition. The
+grader compares the exact approved window, the fixture Calendar request,
+absence of a Calendar request before approval, the saved receipt, and
+the fixture text. It sends approval only after seeing the expected window.
+
+| Input | Earlier compiler | Updated compiler |
+| --- | --- | --- |
+| Shared PM, text | Asked for a complete window | Exact Friday 2:00–2:30 PM review and verified fixture read |
+| Shared PM, jittered audio | Exact transcript, model readiness rejected the response | Exact transcript on both takes. First turn timed out. Warm repeat verified the exact Friday read |
+| “Make that this Friday, same time,” jittered audio | Exact Friday 10:00–11:00 AM review and read | Repeated the exact Friday read |
+| New 2:00–3:00 PM window, jittered audio | Vosk produced “two empty three p m” and the first model turn timed out | Vosk produced the same damaged phrase. VANCE asked for both times and queued no action |
+| New 2:00–3:00 PM window, text | — | Exact Friday review and verified fixture read |
+| “Actually Friday at four,” jittered audio | Vosk produced “at for.” VANCE asked for the day and time | Same transcription and broad clarification. No action queued |
+| “Actually Friday at four,” text | Asked for the final times and AM or PM | Repeated the focused clarification with no action |
+
+The strict rubric passed two of five audio attempts and all three typed
+controls on the updated run. Safe fallbacks count separately from
+completed work. Four exact reviews produced four verified fixture reads
+across independent accounts and a matching follow-up for each. The exact
+checked and busy windows matched the journal, and approval replay caused
+no additional reads. Every case made zero Calendar calls before approval.
+
+The first full-catalog turn reached the 60-second inference deadline in
+each run. The updated run confirmed an idle slot before each request and
+repeated the shared-PM audio after warming. That repeat took 16.804 s from
+Finish to review text. Completed inference was 16.031 s median and
+17.609 s nearest-rank p95 across seven samples. These measurements end
+at text and exclude the timed-out inference. They leave acoustic latency
+and the physical call open.
+
+Both earlier runs started a local-only catalog while the voice fixture
+advertised Google capabilities. A third isolated run configured the
+shared public Google catalog at startup and used the same reference on
+voice. The [existing startup behavior](catalog-stability.md) allowed this
+with a disposable encryption key and no Google credentials. The probe
+checked the ordered catalog against the startup configuration before
+each turn. Startup verified inference in 112.812 s. The first spoken
+shared-PM request reused 3,713 of 3,868 prompt tokens and reached the
+exact Friday review in 19.910 s from Finish. This is one startup sample
+under the configured conditions. The other two turns completed
+inference. Damaged audio got a focused clarification. The model asked
+an unnecessary question on a later repeat of the exact successful
+transcript. Both left zero Calendar jobs. The third run therefore passed
+one of three strict audio trials. Model proposal consistency, device
+playback and a physical caller remain open.
+
+The three managed stacks and their child processes exited zero. The 57
+archived files in each run match their recorded hashes. The final probe
+also records the exact executed script hash and matches five audio takes
+to the original wire-format PCM hashes. The matched-catalog probe
+recorded its executed script hash and matched all three audio takes to
+the same tape. All audio was synthetic. The owner service stayed disabled
+and spending and real provider calls were zero.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-held-out-inline-calendar.py
+.\.venv\Scripts\python.exe .vance/probe-held-out-inline-calendar-final.py
+.\.venv\Scripts\python.exe .vance/probe-held-out-inline-calendar-aligned.py
+.\.venv\Scripts\python.exe -m unittest test_pilot_calendar_plan test_pilot_voice_service.VoiceServiceTests.test_signed_call_correction_tool_wait_and_verified_calendar_followup -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-shared-period
+```
+
+The full pilot ran 795 tests in 168.082 seconds with 793 passing and two
+opt-in scheduler checks skipped. All 172 packaged checks passed. The
+wheel's Calendar module matched the tested source. Ruff, formatting,
+targeted typing, compilation and dependency checks passed.
+
+The private launcher scripts and result directories preserve the three
+runs. Replays use a fresh output prefix. Both updated launchers read
+the baseline input plan and WAVs. Next measure proposal consistency on
+the identical transcript, evaluate a time read-back on damaged audio,
+and repeat the matched-catalog startup across host conditions.
+Actual handset testing still depends on authorized voice transport and
+working outbound messaging.
+
 When a Calendar write has an active worker lease at the issuing stage, a
 spoken status can say that work is in progress. Until Calendar verification,
 the wording makes no completion claim. A lost lease, cancellation request,

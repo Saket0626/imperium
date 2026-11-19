@@ -47,10 +47,15 @@ _HOURS = {
     word: hour
     for hour, word in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)
 }
+_CLOCK_SEPARATORS = {"to", "until", "through", "-", "–", "—"}
 _CLOCK = re.compile(
     r"(?<![\w:+-])(?:"
     rf"(?:(\d{{1,2}})(?::([0-5]\d))?|({'|'.join(_HOURS)})(?:\s+(fifteen|thirty|forty[- ]five))?)"
     r"\s*([ap])\.?\s*m\b\.?|([01]\d|2[0-3]):([0-5]\d)\b)"
+)
+_SHARED_PERIOD_START = re.compile(
+    rf"\b(?P<lead>from|between)\s+(?P<clock>(?P<hour>\d{{1,2}}|{'|'.join(_HOURS)})"
+    r"(?::[0-5]\d)?)\s+(?P<separator>to|until|through|and)\s*$"
 )
 _CLOCK_CUE = re.compile(
     r"\b(?:at|from|between|until|after|before|morning|afternoon|evening|noon|midnight|later|earlier|hours?|minutes?)\b"
@@ -336,10 +341,27 @@ def _source_reference(text, plan):
 
 def _repair_clocks(text):
     matches = list(_CLOCK.finditer(text))
+    if len(matches) == 1:
+        # One trailing meridiem can qualify a range inside the same named
+        # hour. A missing meridiem on a different hour still needs review.
+        end = matches[0]
+        start = _SHARED_PERIOD_START.search(text[: end.start()])
+        if start and end[5]:
+            first_hour = _HOURS.get(start["hour"], start["hour"])
+            last_hour = _HOURS.get(end[3], end[1])
+            expected_separator = "and" if start["lead"] == "between" else None
+            if int(first_hour) == int(last_hour) and (
+                start["separator"] == expected_separator
+                if expected_separator
+                else start["separator"] in _CLOCK_SEPARATORS
+            ):
+                index = start.end("clock")
+                text = text[:index] + " " + end[5] + "m" + text[index:]
+                matches = list(_CLOCK.finditer(text))
     if len(matches) != 2:
         raise ProviderError("calendar-inline-repair-time")
     separator = text[matches[0].end() : matches[1].start()].strip()
-    if separator not in {"to", "until", "through", "-", "–", "—"} and not (
+    if separator not in _CLOCK_SEPARATORS and not (
         separator == "and" and re.search(r"\bbetween\s*$", text[: matches[0].start()])
     ):
         raise ProviderError("calendar-inline-repair-time")
