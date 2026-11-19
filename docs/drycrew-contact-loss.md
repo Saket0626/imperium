@@ -59,6 +59,63 @@ The final browsers and render workers closed cleanly. Some Chrome speculative
 connection attempts logged empty HTTP handshakes separately from the completed
 authenticated sessions.
 
+## Separate operator console
+
+From the same Windows sign-in, open a separate console for the active local
+crew profile. Use its private `lab.json` from the crew launcher and the account
+ID shown for that profile.
+
+```powershell
+$env:PYTHONPATH = 'prototype'
+.\.venv\Scripts\python.exe -m imperium.pilot.cli --config $crewConfig company-priority-mute crew-drycrew --arm
+```
+
+Set `$crewConfig` to the private configuration's full path. Wait for
+`{"armed": true}`, then press Enter to mute. The command confirms that the
+profile is muted and exits. A script may omit `--arm` to request mute as soon
+as it starts. The browser cancels its reply and capture, clears the private
+view and keeps media off until the crew member types `Resume company` and
+explicitly enables media. Repeated mute commands report the same scope while
+the profile is already muted. Saved drafts remain available and the command
+uses no external channel.
+
+The native rehearsal drove a separate CLI process during Chrome speech and
+measured the owned Windows digital render stream. The browser received one
+mute event per trial, cancelled local synthesis and showed a silent tail.
+A cold command took 1,227 ms median and 1,232 ms p95 from process invocation
+to the last signal packet. The prearmed command took 134 ms median and 137 ms
+p95 from writing Enter to the last signal packet. Each timing lane had three
+trials. These timings measure the digital stream and exclude human reaction
+time. A later rerun logged Chrome speech events but did not detect process
+render signal. A calibration tone also yielded no signal in a separate rerun.
+Both runs are retained without timing credit.
+
+A second local profile remained unmuted. The browser source test separately
+verified that an open capture track is disposed and stale media and replies
+are ignored. The isolated rehearsal used one Windows sign-in, generated no
+external work and made no provider calls. Physical audio, crew listening and
+communications validation remain open.
+
+In a separate authenticated loopback test, a writer lock held for 563 ms
+prevented the mute from dispatching. The socket got the mute event 659 ms
+after Enter and 96 ms after the lock released. This console control depends
+on the database accepting the write. The next dry-crew test needs a separate
+media stop signal that still works during a journal stall.
+
+The synthetic drivers and timing reports are kept in the ignored `.vance`
+evidence directory. The native driver samples only the Chrome process it
+starts and retains audio levels and timestamps. The lock probe uses loopback
+WebSocket events and has no audio capture.
+
+```powershell
+$env:PYTHONPATH = '.vance;.;prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest -v test_pilot_local_voice.LocalCrewTests
+node ops/test_voice_readiness.mjs
+.\.venv\Scripts\python.exe .vance/probe-crew-priority-writer.py
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/crew-priority-verified
+.\.venv\Scripts\python.exe .vance/probe-crew-priority-wheel.py
+```
+
 ## Reproduce
 
 Use the prepared local assets and a fresh output directory for each private

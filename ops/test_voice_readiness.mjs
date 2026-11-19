@@ -80,13 +80,40 @@ const preparing=h=>h.receive({type:'ready',asr:false,recognition:{state:'prepari
   assert.equal(h.element('speak').checked,false);
 }
 {
+  const h=harness();
+  const company={active:true,context:'drycrew',recall:'facts',checkins:'off',scope:3};
+  h.receive({type:'ready',asr:true,capture_protocol:protocol,expires_in:60,company});
+  await h.element('mic').onclick();
+  const capture=h.events.find(e=>e.type==='mic-start').capture;
+  h.receive({type:'turn',generation:1,text:'A local fixture.'});
+  h.receive({type:'reply',generation:1,text:'A local synthetic reply.',voice:{speed:1},company});
+  assert.equal(h.utterances.length,1);
+  const cancels=h.events.filter(e=>e.type==='cancel-playback').length;
+  h.receive({type:'context-changed',generation:2,company:{...company,muted:true,scope:4}});
+  assert.ok(h.events.filter(e=>e.type==='cancel-playback').length>cancels);
+  assert.equal(h.tracks[0].stops,1);
+  assert.equal(h.element('mic').disabled,true);
+  assert.equal(h.element('speak').disabled,true);
+  assert.equal(h.element('thread').children.length,0);
+  assert.match(h.element('status').textContent,/Muted for human communication/);
+  const binary=h.events.filter(e=>e.type==='binary').length;
+  h.nodes[0].port.onmessage({data:{pcm:new ArrayBuffer(3200),capture,start:0}});
+  h.receive({type:'transcript',capture,text:'A stale transcript',final:true});
+  h.receive({type:'reply',generation:1,text:'A stale reply.',voice:{speed:1},company});
+  assert.equal(h.events.filter(e=>e.type==='binary').length,binary);
+  assert.equal(h.utterances.length,1);
+  assert.equal(h.element('text').value,'');
+  assert.equal(h.element('thread').children.length,0);
+  assert.equal(h.element('mic').disabled,true);
+}
+{
   const h=harness();preparing(h);
   h.receive({type:'recognition-state',state:'ready',capture_protocol:'unknown'});
   assert.equal(h.element('mic').disabled,true);
   h.receive({type:'recognition-state',state:'unknown',capture_protocol:protocol});
   assert.equal(h.element('mic').disabled,true);assert.equal(h.tracks.length,0);
 }
-export const report={passed:true,checks:['preparing-text-usable-without-mic','stop-during-preparation-and-explicit-mic-start','ready-does-not-overwrite-pending-status','failed-preparation-keeps-text','recognizer-loss-stops-owned-media','closed-session-drops-late-readiness','closed-session-clears-private-view','muted-reconnect-requires-explicit-resume','unknown-state-or-protocol-stays-disabled'],evidence:'actual browser source VM with synthetic state; no physical microphone, playback or hearing'};
+export const report={passed:true,checks:['preparing-text-usable-without-mic','stop-during-preparation-and-explicit-mic-start','ready-does-not-overwrite-pending-status','failed-preparation-keeps-text','recognizer-loss-stops-owned-media','closed-session-drops-late-readiness','closed-session-clears-private-view','muted-reconnect-requires-explicit-resume','operator-mute-discards-active-and-late-media','unknown-state-or-protocol-stays-disabled'],evidence:'actual browser source VM with synthetic state; no physical microphone, playback or hearing'};
 {
   const h=harness(),company={active:true,context:'habitat',recall:'facts',checkins:'off',scope:3};
   h.receive({type:'ready',expires_in:60,company});

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/drycrew-contact-loss.md and PROJECT_STATE.
+  A separate armed console mutes the active local crew profile. Three
+  Chrome runs measured 134 ms median to the last digital render signal.
+  A database lock delayed mute to 659 ms on loopback. Next verify a media
+  stop independent of journal writes. Owner disabled, $0.
+
 - Latest increment in docs/speech-pipeline-timing.md and PROJECT_STATE.
   A local end check can wait 350 ms for its admitted cursor and resolve with
   the same ID. New words, replacement and manual Finish fence old checks.

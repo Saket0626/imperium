@@ -146,6 +146,9 @@ data remains local SQLite. Windows administrators and anyone sharing
 the same Windows sign-in need to be treated as trusted.
 [Microsoft directory access control](https://learn.microsoft.com/en-us/dotnet/api/system.io.filesystemaclextensions.createdirectory).
 
+The [separate operator console](drycrew-contact-loss.md#separate-operator-console)
+can mute the active local profile from another process under that sign-in.
+
 Use `Company on habitat`, `Company offline`, `Company status` and
 `HOME QUEUE` to rehearse. `Company clear` clears the selected
 context's local facts, history and unreviewed drafts. Keep the

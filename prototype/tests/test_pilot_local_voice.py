@@ -1,6 +1,7 @@
 """Local voice behavior and real loopback transports; no provider effects."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 from pathlib import Path
 import socket
@@ -533,7 +534,7 @@ class LocalCrewTests(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.path = Path(directory.name) / "crew.sqlite3"
+        self.path = Path(directory.name) / "pilot.sqlite3"
         self.store = Store(self.path)
         self.store.register_local("crew-habitat", "America/Chicago")
 
@@ -600,6 +601,125 @@ class LocalCrewTests(unittest.TestCase):
         self.assertIn("stay on this device", turn("Company status")["text"])
         with pilot.store.db() as db:
             self.assertIsNone(db.execute("SELECT 1 FROM tasks").fetchone())
+
+    def test_local_operator_mute_survives_reopen_without_creating_work_or_text(self):
+        from imperium.pilot.cli import main
+        from imperium.pilot.company_controls import crew_priority_signal, view
+        from imperium.pilot.presence import inspect
+
+        account = "crew-habitat"
+        session = LocalVoiceSession(Pilot(self.store, reasoner=None, sms_adapter=None), account)
+        self.addCleanup(session.close)
+        session.generate("Company on habitat", *session.begin("Company on habitat"))
+        draft = "HOME QUEUE " + json.dumps(
+            {"to": "home@example.test", "subject": "Home", "body": "Thinking of you."}
+        )
+        session.generate(draft, *session.begin(draft))
+        saved = inspect(self.store, account, "habitat")["drafts"]
+        self.assertEqual(len(saved), 1)
+        before = self.store.history(account)
+        original_scope = session.context_generation()
+        config = self.path.parent / "crew-config.json"
+        config.write_text(
+            json.dumps({"version": 1, "state_directory": str(self.path.parent)}), encoding="utf-8"
+        )
+        command = ["--config", str(config), "company-priority-mute", account]
+        for _ in range(2):
+            output = io.StringIO()
+            with patch("sys.stdout", output):
+                self.assertEqual(main(command), 0)
+            self.assertEqual(json.loads(output.getvalue()), {"muted": True, "scope": original_scope + 1})
+        persisted = Store(self.path)
+        self.assertEqual(crew_priority_signal(persisted, account), original_scope + 1)
+        self.assertTrue(view(persisted, account)["muted"])
+        self.assertEqual(persisted.history(account), before)
+        self.assertEqual(inspect(persisted, account, "habitat")["drafts"], saved)
+        self.assertIsNone(persisted.claim())
+
+        session.generate("Resume company", *session.begin("Resume company"))
+        self.assertIsNone(crew_priority_signal(persisted, account))
+        self.assertFalse(view(persisted, account)["muted"])
+
+    def test_armed_operator_command_requires_enter(self):
+        from imperium.pilot.cli import main
+        from imperium.pilot.company_controls import view
+
+        account = "crew-habitat"
+        session = LocalVoiceSession(Pilot(self.store, reasoner=None, sms_adapter=None), account)
+        self.addCleanup(session.close)
+        session.generate("Company on habitat", *session.begin("Company on habitat"))
+        config = self.path.parent / "crew-config.json"
+        config.write_text(
+            json.dumps({"version": 1, "state_directory": str(self.path.parent)}), encoding="utf-8"
+        )
+        command = ["--config", str(config), "company-priority-mute", account, "--arm"]
+        for closed_input in ("", "stop\n"):
+            output = io.StringIO()
+            with (
+                patch("sys.stdout", output),
+                patch("sys.stderr", io.StringIO()),
+                patch("sys.stdin", io.StringIO(closed_input)),
+            ):
+                self.assertEqual(main(command), 2)
+            self.assertEqual(json.loads(output.getvalue()), {"armed": True})
+            self.assertFalse(view(self.store, account)["muted"])
+
+        output = io.StringIO()
+        with patch("sys.stdout", output), patch("sys.stdin", io.StringIO("\n")):
+            self.assertEqual(main(command), 0)
+        ready, result = map(json.loads, output.getvalue().splitlines())
+        self.assertEqual(ready, {"armed": True})
+        self.assertTrue(result["muted"])
+        self.assertTrue(view(self.store, account)["muted"])
+
+    def test_operator_control_requires_an_active_local_crew_context(self):
+        from imperium.pilot.company_controls import mute_local_crew
+
+        with self.assertRaisesRegex(ValueError, "crew-company-not-active"):
+            mute_local_crew(self.store, "crew-habitat")
+        with self.assertRaisesRegex(ValueError, "crew-profile-required"):
+            mute_local_crew(self.store, "missing")
+        connected = Store(self.path.parent / "connected.sqlite3")
+        connected.register("owner", "+13125550101", "+13125550102", "AC" + "1" * 32, "UTC")
+        connected.set_provisioned("owner", verified=True)
+        with connected.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        with self.assertRaisesRegex(ValueError, "crew-profile-required"):
+            mute_local_crew(connected, "owner")
+
+    def test_idle_browser_notices_operator_mute_from_an_independent_store(self):
+        from imperium.pilot.company_controls import mute_local_crew
+        from websockets.sync.client import connect
+        from websockets.sync.server import serve
+
+        account = "crew-habitat"
+        pilot = Pilot(self.store, reasoner=None, sms_adapter=None)
+        seed = LocalVoiceSession(pilot, account)
+        self.addCleanup(seed.close)
+        lab = BrowserVoiceLab(pilot, account, port=0, lifetime=30)
+        with serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server:
+            lab.port = server.socket.getsockname()[1]
+            lab.origin = f"http://127.0.0.1:{lab.port}"
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                with connect(f"ws://127.0.0.1:{lab.port}/session", origin=lab.origin, proxy=None) as ws:
+                    ws.send(json.dumps({"token": lab.token}))
+                    ready = json.loads(ws.recv(timeout=2))
+                    self.assertEqual(ready["type"], "ready")
+                    self.assertFalse(ready["company"]["active"])
+                    seed.generate("Company on drycrew", *seed.begin("Company on drycrew"))
+                    seed.close()
+                    result = mute_local_crew(Store(self.path), account)
+                    message = json.loads(ws.recv(timeout=2))
+                    self.assertEqual(message["type"], "context-changed")
+                    self.assertTrue(message["company"]["muted"])
+                    self.assertEqual(message["company"]["scope"], result["scope"])
+                    self.assertIsNone(self.store.claim())
+            finally:
+                server.shutdown()
+                thread.join(3)
+                self.assertTrue(lab.idle.wait(3))
 
 
 class StreamingReasonerTests(unittest.TestCase):

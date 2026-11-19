@@ -131,6 +131,11 @@ def parser():
         dest="control_command",
         help="Exact Company recall/check-ins command; does not start a worker",
     )
+    crew_mute = sub.add_parser(
+        "company-priority-mute", help="Mute an active local crew profile from the operator console"
+    )
+    crew_mute.add_argument("account")
+    crew_mute.add_argument("--arm", action="store_true", help="Prepare the control and mute on Enter")
     erase = sub.add_parser(
         "company-erase", help="Erase scoped local content; uncertain outcomes require reconciliation"
     )
@@ -219,7 +224,10 @@ def main(argv=None):
     try:
         config = read_config(args.config)
         state = Path(config["state_directory"])
-        store = Store(state / "pilot.sqlite3")
+        database = state / "pilot.sqlite3"
+        if args.command == "company-priority-mute" and not database.is_file():
+            raise ValueError("crew-profile-not-initialized")
+        store = Store(database)
         if args.command == "doctor":
             print(json.dumps(diagnostics(config), indent=2))
         elif args.command == "account-add":
@@ -299,6 +307,16 @@ def main(argv=None):
             from .presence import inspect
 
             print(json.dumps(inspect(store, args.account, args.context), indent=2))
+        elif args.command == "company-priority-mute":
+            from .company_controls import mute_local_crew, validate_local_crew
+
+            if args.arm:
+                validate_local_crew(store, args.account)
+                print(json.dumps({"armed": True}), flush=True)
+                if sys.stdin.readline(2) != "\n":
+                    raise ValueError("crew-priority-enter-required")
+
+            print(json.dumps(mute_local_crew(store, args.account)))
         elif args.command in {"company-erase", "company-erasure-resume"}:
             from .privacy import erase_company
 

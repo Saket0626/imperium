@@ -30,6 +30,7 @@ from .reasoning import Cancellation, ChatReasoner
 from .recognition import RecognitionError, RecognitionWorker
 from .store import Store
 from .voice_conversation import respond
+from .company_controls import crew_priority_signal
 from .company_controls import view as company_view
 from .company_controls import voice_capture_policy
 from .voice_analysis import CaptureAnalysis, FIXTURES
@@ -56,6 +57,7 @@ CREATE TABLE IF NOT EXISTS local_voice_turns (
 # Ordinary writes measured under 10 ms in the local watch trace. Keep contention
 # waits short because Stop can require both a played-prefix and a journal write.
 CONTROL_WRITE_TIMEOUT = 0.05
+CREW_PRIORITY_POLL_SECONDS = 0.075
 PLAYBACK_PROTOCOL = "vance-status-playback-v1"
 PRESENTATION_PROTOCOL = "vance-reply-presentation-v1"
 _RECEIVE_NOW = object()
@@ -88,7 +90,8 @@ class LocalVoiceSession:
         self.playback_offer: tuple[str, dict[str, Any]] | None = None
         self.request_id = None
         account = self.store.account(account_id)
-        if not account["enabled"] or not (account["provisioned"] or account["sms_provider"] == "local"):
+        self.crew_profile = account["sms_provider"] == "local"
+        if not account["enabled"] or not (account["provisioned"] or self.crew_profile):
             raise ValueError("local-voice-owner-route-not-verified")
         self.epoch = account["epoch"]
         self.started_at = self.store.clock()
@@ -604,6 +607,7 @@ class BrowserVoiceLab:
         capture_finish_intake = None
         capture_context = None
         recognition_state = None
+        crew_priority = None
 
         def recognition_closed():
             with work_lock:
@@ -613,6 +617,13 @@ class BrowserVoiceLab:
         def send(value):
             with send_lock:
                 connection.send(json.dumps(value, ensure_ascii=False))
+
+        def publish_context_changed(voice_session: LocalVoiceSession):
+            nonlocal crew_priority
+            company = company_view(self.pilot.store, self.account_id)
+            if voice_session.crew_profile and company.get("muted"):
+                crew_priority = company["scope"]
+            send({"type": "context-changed", "generation": voice_session.generation, "company": company})
 
         def publish_end_decision(check_id, decision):
             self.endpoint_stats = endpoint.snapshot()
@@ -746,13 +757,7 @@ class BrowserVoiceLab:
                 audio_error(CaptureError("capture-recognition-unavailable"))
             if media and capture_context != session.context_generation():
                 abandon()
-                send(
-                    {
-                        "type": "context-changed",
-                        "generation": session.generation,
-                        "company": company_view(self.pilot.store, self.account_id),
-                    }
-                )
+                publish_context_changed(session)
             for _ in range(8):
                 results = recognizer.drain()
                 if not results:
@@ -1041,6 +1046,13 @@ class BrowserVoiceLab:
                 self.recognition = recognizer
             readiness = recognizer.readiness() if recognizer else {"state": "unavailable", "elapsed_ms": None}
             recognition_state = readiness["state"]
+            company = company_view(self.pilot.store, self.account_id)
+            if session.crew_profile and company.get("muted"):
+                crew_priority = company["scope"]
+            idle_poll = (
+                CREW_PRIORITY_POLL_SECONDS if session.crew_profile else (0.1 if self.activity_factory else 1)
+            )
+            next_crew_poll = self.clock()
             send(
                 {
                     "type": "ready",
@@ -1056,7 +1068,7 @@ class BrowserVoiceLab:
                         "mode": "shadow" if self.activity_factory else "off",
                     },
                     "analysis": analysis.snapshot(),
-                    "company": company_view(self.pilot.store, self.account_id),
+                    "company": company,
                     "external_execution": False,
                     "voice": validate_communication(
                         self.pilot.store.account(self.account_id)["preferences"].get("communication", {})
@@ -1065,9 +1077,13 @@ class BrowserVoiceLab:
                 }
             )
             while self.clock() < self.expires and session._valid():
-                poll_progress()
                 from .presence import current as company_current
 
+                operator_muted = False
+                if session.crew_profile and self.clock() >= next_crew_poll:
+                    signal = crew_priority_signal(self.pilot.store, self.account_id)
+                    operator_muted = signal is not None and signal != crew_priority
+                    next_crew_poll = self.clock() + CREW_PRIORITY_POLL_SECONDS
                 if draft_scope is not None and draft_scope != session.context_generation():
                     draft_scope = None
                     send(
@@ -1086,8 +1102,10 @@ class BrowserVoiceLab:
                 # Store reads stay outside the control lock. A worker may consume
                 # pending/start a different turn while those reads are in flight.
                 with work_lock:
-                    changed = (stale_pending and pending_text is pending) or (
-                        stale_active and session.event_id == active_event
+                    changed = (
+                        operator_muted
+                        or (stale_pending and pending_text is pending)
+                        or (stale_active and session.event_id == active_event)
                     )
                     if changed:
                         session.interrupt()
@@ -1096,13 +1114,8 @@ class BrowserVoiceLab:
                     # An authenticated text/control context change also fences this browser.
                     abandon()
                     echo_reply = None
-                    send(
-                        {
-                            "type": "context-changed",
-                            "generation": session.generation,
-                            "company": company_view(self.pilot.store, self.account_id),
-                        }
-                    )
+                    publish_context_changed(session)
+                poll_progress()
                 poll_recognition()
                 if listening and watch is None and finishing_capture is None:
                     outcome = endpoint.poll()
@@ -1112,7 +1125,7 @@ class BrowserVoiceLab:
                     message = connection.recv(
                         timeout=0.02
                         if endpoint.pending is not None or (recognizer and recognizer.pending())
-                        else (0.1 if self.activity_factory else 1)
+                        else idle_poll
                     )
                 except TimeoutError:
                     poll_activity()

@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS company_recall_exclusions (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
  PRIMARY KEY(account_id,event_id)
 );
+CREATE TABLE IF NOT EXISTS crew_priority_signals (
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id), generation INTEGER NOT NULL
+);
 """
 MAX_LATE_SECONDS = 300
 WEEKDAYS = {
@@ -97,6 +100,57 @@ def voice_capture_policy(store, account_id):
         bool(state and state["enabled"] and state["muted"]),
         _requires_voice_review(state),
     )
+
+
+def _active_local_crew(db, account_id):
+    account = db.execute(
+        "SELECT 1 FROM accounts WHERE id=? AND enabled=1 AND sms_provider='local'", (account_id,)
+    ).fetchone()
+    if account is None:
+        raise ValueError("crew-profile-required")
+    state = db.execute(
+        "SELECT generation,muted FROM company_state WHERE account_id=? AND enabled=1", (account_id,)
+    ).fetchone()
+    if state is None:
+        raise ValueError("crew-company-not-active")
+    return state
+
+
+def validate_local_crew(store, account_id):
+    with store.db() as db:
+        _active_local_crew(db, account_id)
+
+
+def mute_local_crew(store, account_id):
+    """Pause an active local crew context without starting a conversation turn."""
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        state = _active_local_crew(db, account_id)
+        generation = state["generation"]
+        if not state["muted"]:
+            generation += 1
+            db.execute(
+                "UPDATE company_state SET generation=?,muted=1,updated=? WHERE account_id=?",
+                (generation, store.clock(), account_id),
+            )
+        db.execute(
+            "INSERT INTO crew_priority_signals(account_id,generation) VALUES(?,?) "
+            "ON CONFLICT(account_id) DO UPDATE SET generation=excluded.generation "
+            "WHERE crew_priority_signals.generation!=excluded.generation",
+            (account_id, generation),
+        )
+    return {"muted": True, "scope": generation}
+
+
+def crew_priority_signal(store, account_id):
+    with store.db() as db:
+        row = db.execute(
+            "SELECT p.generation FROM crew_priority_signals p JOIN company_state s "
+            "ON s.account_id=p.account_id AND s.generation=p.generation "
+            "WHERE p.account_id=? AND s.enabled=1 AND s.muted=1",
+            (account_id,),
+        ).fetchone()
+    return row[0] if row is not None else None
 
 
 def view(store, account_id):

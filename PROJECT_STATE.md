@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — mute a local crew profile from a separate console
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- An operator can prearm the local crew CLI and press Enter to mute the
+  profile. The browser retires playback and capture and stays muted on
+  reconnect. Repeated requests keep the same mute scope. A saved private
+  draft survives. The CLI creates no external work or conversation entry.
+- Three armed Chrome trials measured 134 ms median and 137 ms p95 from
+  Enter to the last digital render signal. Three cold launches took 1,227 ms
+  median. Later render reruns failed their signal checks and are retained.
+- A controlled 563 ms database write lock delayed the socket mute event
+  until 659 ms after Enter. A local media stop independent of the database
+  write is the next crew reliability gate.
+- All 227 focused source tests, 104 wheel checks and eight browser suites
+  passed. The wheel matched 143 source paths. An earlier source run had two
+  timing failures. Both passed in isolation and in the repeated suite.
+
+See [operator command and evidence](docs/drycrew-contact-loss.md#separate-operator-console).
+The lab used one Windows sign-in and synthetic speech. Separate sign-ins,
+physical audio, crew listening and live channel gates remain open.
+
 ## Active increment — resolve the same voice end check after decoding
 
 All batches and the full goal remain open. The owner runtime stayed disabled.
