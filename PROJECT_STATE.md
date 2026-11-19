@@ -1,5 +1,32 @@
 # VANCE project state
 
+## Active increment — Windows render timing during interruptions
+
+Measured on main source `c83c60fb572865059dcdca39af3c8a9a05b09c94`. The full
+goal stays active and all batches are open. Owner task disabled, $0, zero real
+provider writes and original uncertain SMS preserved.
+
+- An owned Chrome process loopback measured the render signal. Manual Stop
+  reached the last above-threshold render packet in 46.7 ms median and 56.1 ms
+  p95 across eight synthetic trials. Fixture text to first render measured
+  270.8 ms median and 323.7 ms p95. All eight journal prefixes matched.
+- Across twelve Vosk and browser trials, six intentional spoken interruptions
+  stopped and six repeated backchannel or injected-echo cases kept playing.
+  Intentional input to final render packet had median 932.1 ms and p95 946.8 ms
+  across six repeats using estimated clip onset. Physical audio, actual speech
+  overlap and first intelligible audio remain separate measurements.
+- A shadow grammar detects one correction earlier but misreads backchannel
+  and echo as stop commands. Requiring a stable partial or smaller frames did
+  not make it safe for playback control. Retain the current recognition gate.
+  All 41 focused tests passed, both browser and capture runs closed normally.
+
+See the [process audio record](docs/process-audio-stop.md) for stage timing,
+commands, failed candidate and exact scope. Next compare a buffered local-audio
+output path against browser synthesis and keep control tuning in the lab until
+it passes the same sound cases. Bandwidth outbound authorization still gates the
+handset. Native messaging, the actual call, Hume and human evaluation, offline
+crew scenarios and production-scale acceptance remain open.
+
 ## Active increment — spoken date repair and local playback Stop
 
 Implementation `296f0cfdcd3f891598bc85f8eaf1da2d324d42af` pushed and verified on

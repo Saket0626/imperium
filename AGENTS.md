@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Latest increment: docs/process-audio-stop.md and newest PROJECT_STATE.
+  Owned Chrome process render capture measures 46.7 ms median / 56.1 ms p95
+  from manual Stop, n8. Real Vosk/browser interruption stops for six quiet or
+  correction repeats and keeps playing for six backchannel/echo repeats. Spoken
+  stop median 932.1 ms / p95 946.8 ms, n6, from estimated synthetic input onset.
+  The narrow grammar falsely stops on one backchannel and one echo fixture even
+  with stability; keep it in shadow. No acoustic, owner call or handset proof.
+  The 41 focused tests pass. Owner disabled, $0, all batches open.
+
 - Latest increment: docs/phone-correction-playback.md and newest PROJECT_STATE.
   Managed jittered 8 kHz mu-law correction passes 20/20. The fixture Thursday
   proposal is retired without effect, Friday needs fresh approval, one exact
