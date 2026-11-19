@@ -202,6 +202,7 @@ class Store:
                 ("accounts", "number_verify_until", "REAL"),
                 ("tasks", "sms_previous", "TEXT"),
                 ("tasks", "sms_review_action", "TEXT"),
+                ("tasks", "native_message_id", "TEXT"),
                 ("messages", "intake_timezone", "TEXT"),
                 ("messages", "prior_message_id", "INTEGER"),
                 ("messages", "journal_reply", "INTEGER NOT NULL DEFAULT 0"),
@@ -209,6 +210,10 @@ class Store:
                 columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
                 if name not in columns:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+            db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS tasks_native_message_id "
+                "ON tasks(account_id,native_message_id) WHERE native_message_id IS NOT NULL"
+            )
 
     @contextmanager
     def db(self, *, timeout=10):
@@ -434,7 +439,9 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             return self._enqueue(db, account_id, kind, args, key, **kwargs)
 
-    def receive(self, account_id, event_id, text, *, messages_binding=None, source_current=None):
+    def receive(
+        self, account_id, event_id, text, *, messages_binding=None, source_current=None, source_owner=None
+    ):
         """Only call after channel signature and exact account/sender/number validation."""
         if not isinstance(text, str) or not text.strip() or len(text) > 1600 or "\x00" in text:
             return "refused"
@@ -442,8 +449,10 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             account = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
-            if account is None or (
-                messages_binding is not None and not (source_current and source_current())
+            if (
+                account is None
+                or (source_owner is not None and account["owner"] != source_owner)
+                or (messages_binding is not None and not (source_current and source_current()))
             ):
                 return "refused"
             old = db.execute(
@@ -1343,20 +1352,24 @@ class Store:
                 ).rowcount
             )
 
-    def prepare_sms(self, task, *, source_current=None):
+    def prepare_sms(self, task, *, source_current=None, source_owner=None, native_message_id=None):
         """Atomic dispatch boundary shared with inbound contact-control transactions."""
         from .policy import contact_decision
 
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT a.preferences,a.sms_provider,a.provider_account,a.provisioned,a.timezone,"
+                "SELECT a.preferences,a.sms_provider,a.provider_account,a.provisioned,a.timezone,a.owner,"
                 "t.sms_previous,t.stage,t.sms_review_action,t.expires FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.lease=? AND t.state='running' AND t.lease_until>? "
                 "AND a.enabled=1 AND a.epoch=t.epoch",
                 (task["id"], task["lease"], self.clock()),
             ).fetchone()
-            if row is None or (source_current is not None and not source_current()):
+            if (
+                row is None
+                or (source_owner is not None and row["owner"] != source_owner)
+                or (source_current is not None and not source_current())
+            ):
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             handoff = task["args"].get("voice_handoff")
             if handoff and (row["expires"] <= self.clock() or not row["provisioned"]):
@@ -1458,7 +1471,10 @@ class Store:
                         "VALUES(?,?,'bandwidth-attempt',1,'attempt','reserved',?)",
                         (task["account_id"], task["id"], now),
                     )
-                db.execute("UPDATE tasks SET stage='issuing' WHERE id=?", (task["id"],))
+                db.execute(
+                    "UPDATE tasks SET stage='issuing',native_message_id=? WHERE id=?",
+                    (native_message_id, task["id"]),
+                )
             return decision
 
     def _retire_stale_status(self, db, task, row):
@@ -1609,13 +1625,17 @@ class Store:
                 self._enqueue_reply(db, task, reply, task["id"] + ":reply", metadata=metadata)
             return True
 
-    def delivery(self, account_id, operation, receipt, status, *, messages_route=None):
+    def delivery(
+        self, account_id, operation, receipt, status, *, messages_route=None, messages_transport="iMessage"
+    ):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            native = messages_transport == "RCS" and messages_route is not None and operation is None
+            match = "native_message_id" if native else "id"
             row = db.execute(
-                "SELECT result,state,stage,json_extract(args,'$.messages_binding') AS binding FROM tasks "
-                "WHERE id=? AND account_id=? AND kind='sms'",
-                (operation, account_id),
+                "SELECT id,result,state,stage,json_extract(args,'$.messages_binding') AS binding FROM tasks "
+                f"WHERE {match}=? AND account_id=? AND kind='sms'",
+                (receipt if native else operation, account_id),
             ).fetchone()
             if row is None or row["stage"] != "issuing":
                 return "refused"
@@ -1623,7 +1643,13 @@ class Store:
             if messages_route != (binding.partition(":")[0] if binding is not None else None):
                 return "refused"
             result = json.loads(row["result"] or "null") or {}
-            receipt_key = "dispatch_id" if messages_route is not None else "external_id"
+            receipt_key = (
+                "provider_message_id"
+                if native
+                else "dispatch_id"
+                if messages_route is not None
+                else "external_id"
+            )
             if result.get(receipt_key) not in (None, receipt):
                 return "refused"
             if row["state"] in ("delivered", "undelivered"):
@@ -1638,15 +1664,17 @@ class Store:
                     "SELECT json_extract(detail,'$.status') FROM activity "
                     "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
                     "AND json_extract(detail,'$.phase')='http-response' ORDER BY id DESC LIMIT 1",
-                    (account_id, operation),
+                    (account_id, row["id"]),
                 ).fetchone()
                 if response and final_submission_rejection(response[0]):
                     return "refused"
             result.update({receipt_key: receipt, "delivery": status, "retrieved_at": utc(self.clock())})
             if messages_route is not None:
-                result["transport"] = "iMessage"
+                result["transport"] = messages_transport
+            if native:
+                result["dispatch_id"] = row["id"]
             db.execute(
-                "UPDATE tasks SET state=?,result=?,lease=NULL WHERE id=?", (status, encode(result), operation)
+                "UPDATE tasks SET state=?,result=?,lease=NULL WHERE id=?", (status, encode(result), row["id"])
             )
             return "reconciled"
 

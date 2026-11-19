@@ -183,6 +183,8 @@ class Pilot:
     def queue_voice_handoff(self, account, event_id, current):
         channel = self.messages.get(account["id"])
         if channel is not None:
+            if channel.owner is not None and channel.owner != account["owner"]:
+                return None
             binding = channel.binding()
             if binding is None:
                 return None
@@ -794,16 +796,22 @@ class Pilot:
         if channel is None:
             raise ProviderError("imessage-binding-unavailable")
         binding = task["args"]["messages_binding"]
+        provider_message_id = channel.provider_message_id(task["id"])
         decision = None
 
         def authorize():
             nonlocal decision
-            decision = self.store.prepare_sms(task, source_current=lambda: channel.current(binding))
+            decision = self.store.prepare_sms(
+                task,
+                source_current=lambda: channel.current(binding),
+                source_owner=channel.owner,
+                native_message_id=provider_message_id,
+            )
             return decision["allowed"]
 
         accepted = channel.submit(binding, task["id"], task["args"]["body"], authorize)
         if decision is None:
-            raise ProviderError("imessage-binding-refused")
+            raise ProviderError(channel.transport.lower() + "-binding-refused")
         if not decision["allowed"]:
             if decision["reason"] == "status-reply-retired":
                 return
@@ -816,11 +824,16 @@ class Pilot:
                 retry_at=decision["next_at"] or self.store.clock() + 300,
             )
         if accepted is not True:
-            raise ProviderError("imessage-submission-uncertain", uncertain=True)
+            raise ProviderError(channel.transport.lower() + "-submission-uncertain", uncertain=True)
         self.store.finish(
             task,
             "submitted",
-            result={"dispatch_id": task["id"], "delivery": "unknown", "transport": "iMessage"},
+            result={
+                "dispatch_id": task["id"],
+                "delivery": "unknown",
+                "transport": channel.transport,
+                **({"provider_message_id": provider_message_id} if provider_message_id is not None else {}),
+            },
         )
 
     def _sms_audit(self, task):

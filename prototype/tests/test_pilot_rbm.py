@@ -1,0 +1,278 @@
+"""Signed Google RCS fixtures through the shared pilot worker and Google connector."""
+
+import base64
+from dataclasses import replace
+import hmac
+import json
+from types import SimpleNamespace
+import unittest
+from uuid import UUID
+
+import requests
+
+from imperium.pilot.rbm import RbmChannel, RbmTesterGrant, RbmWebhook
+from imperium.pilot.local_voice import LocalVoiceSession
+from imperium.pilot.privacy import erase_company
+from imperium.pilot.store import Store
+import test_pilot_messages as fixtures
+
+AGENT = "vance-test@rbm.goog"
+OWNER = "+13125550101"
+TOKEN = "fixture-webhook-key-abcdef"
+OTHER = "+13125550109"
+
+
+class RbmTests(unittest.TestCase):
+    make_pilot = fixtures.SharedMessagesTests.make_pilot
+    model = fixtures.SharedMessagesTests.model
+    drain = fixtures.SharedMessagesTests.drain
+    prepare = fixtures.SharedMessagesTests.prepare
+
+    def setUp(self):
+        fixtures.SharedMessagesTests.setUp(self)
+        self.grant = RbmTesterGrant(AGENT, OWNER, "ACCEPTED", "fixture-rbm-1", self.now + 3600)
+        self.requests = []
+        self.status = 200
+        self.acceptance_name = None
+        self.before_response = lambda operation: None
+        self.channel = RbmChannel(
+            AGENT,
+            OWNER,
+            region="us",
+            webhook_token=TOKEN,
+            tester_grant=lambda agent, owner: self.grant,
+            post=self.post,
+            clock=lambda: self.now,
+        )
+        self.pilot = self.make_pilot()
+
+    def post(self, url, *, params, json, timeout, allow_redirects):
+        message_id = UUID(params["messageId"])
+        self.assertEqual(message_id.version, 5)
+        with self.store.db() as db:
+            row = db.execute(
+                "SELECT id,stage FROM tasks WHERE native_message_id=?", (str(message_id),)
+            ).fetchone()
+        self.assertEqual(row["stage"], "issuing")
+        self.assertEqual(self.channel.provider_message_id(row["id"]), str(message_id))
+        self.assertEqual(params, {"messageId": str(message_id), "agentId": "vance-test"})
+        self.assertEqual(
+            url, f"https://us-rcsbusinessmessaging.googleapis.com/v1/phones/{OWNER}/agentMessages"
+        )
+        self.assertEqual(timeout, (5, 15))
+        self.assertIs(allow_redirects, False)
+        self.assertEqual(json["messageTrafficType"], "SERVICEREQUEST")
+        self.requests.append((row["id"], json["contentMessage"]["text"]))
+        self.before_response(row["id"])
+        if self.status is None:
+            raise requests.Timeout()
+        name = self.acceptance_name or f"phones/{OWNER}/agentMessages/{message_id}"
+        return SimpleNamespace(status_code=self.status, json=lambda: {"name": name}, close=lambda: None)
+
+    @staticmethod
+    def signed(fields, *, key=TOKEN):
+        raw = json.dumps(fields, ensure_ascii=False).encode("utf-8")
+        body = json.dumps({"message": {"data": base64.b64encode(raw).decode("ascii"), "messageId": "outer"}})
+        signature = base64.b64encode(hmac.digest(key.encode("ascii"), raw, "sha512")).decode("ascii")
+        return RbmWebhook(body.encode("utf-8"), signature)
+
+    def send_event(self, fields, *, key=TOKEN):
+        return self.pilot.ingest_messages("owner", self.signed(fields, key=key))
+
+    def incoming(self, identifier, text, **extra):
+        return self.send_event(
+            {"agentId": AGENT, "senderPhoneNumber": OWNER, "messageId": identifier, "text": text} | extra
+        )
+
+    def delivery(self, operation, *, kind="DELIVERED", phone=OWNER, key=TOKEN):
+        phone_field = "phoneNumber" if kind.startswith("TTL_") else "senderPhoneNumber"
+        return self.pilot.messages_delivery(
+            "owner",
+            self.signed(
+                {
+                    "agentId": AGENT,
+                    phone_field: phone,
+                    "eventType": kind,
+                    "eventId": "event-id",
+                    "messageId": self.channel.provider_message_id(operation),
+                },
+                key=key,
+            ),
+        )
+
+    def test_signed_review_gates_exact_google_action_and_returns_receipt_over_rcs(self):
+        pay = fixtures.PAYLOAD
+        self.plan = {"action": {"name": "gmail.send", "arguments": pay}, "reply": "I sent it."}
+        self.assertEqual(self.incoming("draft", "Draft an email asking Sam about Thursday."), "accepted")
+        self.drain()
+        review, body = self.requests[-1]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertIn(pay["to"], body)
+        self.assertIn(pay["body"], body)
+        self.assertIn(f"APPROVE {action}", body)
+        self.assertEqual(self.store.task(review)["result"]["transport"], "RCS")
+        self.assertEqual(self.store.task(review)["state"], "submitted")
+        self.assertEqual(self.delivery(review, kind="READ"), "refused")
+        self.assertEqual(self.delivery(review, phone=OTHER), "refused")
+        self.assertEqual(self.store.delivery("owner", review, review, "delivered"), "refused")
+        self.assertEqual(self.incoming("premature", f"APPROVE {action}"), "accepted")
+        self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.assertEqual(self.delivery(review), "duplicate")
+        self.assertEqual(self.delivery(review, kind="TTL_EXPIRATION_REVOKED"), "refused")
+        self.assertEqual(self.incoming("approval", f"APPROVE {action}"), "accepted")
+        self.assertEqual(self.incoming("approval", f"APPROVE {action}"), "duplicate")
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        message = self.http.parsed("sent1")
+        self.assertEqual(str(message["To"]), pay["to"])
+        self.assertEqual(str(message["Subject"]), pay["subject"])
+        self.assertEqual(message.get_body(preferencelist=("plain",)).get_content().rstrip(), pay["body"])
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertIn(pay["to"], self.requests[-1][1])
+        self.assertEqual(self.store.task(self.requests[-1][0])["result"]["transport"], "RCS")
+        self.assertFalse(self.sms_attempts)
+
+    def test_voice_continues_context_and_handoff_delivers_to_rcs(self):
+        self.assertEqual(self.incoming("chat", "Tell me about the workshop."), "accepted")
+        self.drain()
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        followup = "Tell me a little more about that."
+        voice.generate(followup, *voice.begin(followup))
+        self.assertIn("Tell me about the workshop.", [m["content"] for m in self.model_inputs[-1]["history"]])
+        handoff = "Text me instead."
+        reply = voice.generate(handoff, *voice.begin(handoff))["text"]
+        self.assertIn("queued a text", reply)
+        self.drain()
+        operation, body = self.requests[-1]
+        self.assertEqual(body, "We can pick up here by text.")
+        self.assertEqual(self.delivery(operation), "reconciled")
+        self.assertEqual(self.store.task(operation)["result"]["transport"], "RCS")
+        self.assertFalse(self.sms_attempts)
+
+    def test_signed_event_fences_owner_agent_content_kind_and_replay(self):
+        fields = {
+            "agentId": AGENT,
+            "senderPhoneNumber": OWNER,
+            "messageId": "native-id",
+            "text": "style butler",
+        }
+        for changed in (
+            {"senderPhoneNumber": OTHER},
+            {"agentId": "other@rbm.goog"},
+            {"eventType": "SUBSCRIBE"},
+            {"suggestionResponse": {"postbackData": "APPROVE whatever"}},
+        ):
+            self.assertEqual(self.send_event(fields | changed), "refused")
+        self.assertEqual(self.send_event(fields, key="wrong"), "refused")
+        self.store.register(
+            "other", OTHER, "+13125550110", "1234567", "America/Chicago", sms_provider="bandwidth"
+        )
+        self.assertEqual(self.channel.receive(self.store, "other", self.signed(fields)), "refused")
+        self.assertEqual(self.send_event(fields), "accepted")
+        self.assertEqual(self.send_event(fields), "duplicate")
+        self.assertEqual(self.send_event(fields | {"text": "style robotic"}), "refused")
+        self.assertEqual(self.incoming("chat", "Tell me about woodworking."), "accepted")
+        self.drain()
+        self.assertEqual(self.model_inputs[-1]["wording_profile"], "butler")
+        self.assertEqual(len(self.requests), 2)
+        self.assertFalse(self.sms_attempts)
+
+    def test_tester_expiry_and_revision_change_block_queued_replies(self):
+        self.assertEqual(self.incoming("accepted", "bye"), "accepted")
+        self.assertTrue(self.pilot.run_once())
+        self.grant = replace(self.grant, revision="fixture-rbm-2")
+        self.drain()
+        self.assertFalse(self.requests)
+        self.grant = replace(self.grant, expires_at=self.now)
+        self.assertEqual(self.incoming("expired", "bye"), "refused")
+        self.grant = replace(self.grant, expires_at=self.now + 3600, status="PENDING")
+        self.assertEqual(self.incoming("pending", "bye"), "refused")
+        self.assertFalse(self.sms_attempts)
+
+    def test_timeout_reconciles_after_reopen_and_never_falls_back(self):
+        self.status = None
+        self.assertEqual(self.incoming("timeout", "bye"), "accepted")
+        self.drain()
+        operation = self.requests[-1][0]
+        self.assertEqual(self.store.task(operation)["state"], "uncertain")
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot = self.make_pilot()
+        self.drain()
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(self.delivery(operation, key="wrong"), "refused")
+        self.assertEqual(self.delivery(operation), "reconciled")
+        self.assertEqual(self.store.task(operation)["result"]["transport"], "RCS")
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
+        self.assertFalse(self.sms_attempts)
+
+    def test_callback_before_post_returns_preserves_terminal_receipt(self):
+        self.before_response = lambda operation: self.assertEqual(self.delivery(operation), "reconciled")
+        self.assertEqual(self.incoming("early", "bye"), "accepted")
+        self.drain()
+        operation = self.requests[-1][0]
+        task = self.store.task(operation)
+        self.assertEqual(task["state"], "delivered")
+        self.assertEqual(task["result"]["dispatch_id"], operation)
+        self.assertEqual(task["result"]["provider_message_id"], self.channel.provider_message_id(operation))
+        self.assertEqual(self.delivery(operation), "duplicate")
+        self.assertEqual(len(self.requests), 1)
+        self.assertFalse(self.sms_attempts)
+
+    def test_expiration_requires_confirmed_revocation_and_rejection_stays_terminal(self):
+        self.status = 403
+        self.assertEqual(self.incoming("reject", "bye"), "accepted")
+        self.drain()
+        rejected = self.requests[-1][0]
+        self.assertEqual(self.store.task(rejected)["state"], "failed")
+        self.assertEqual(self.delivery(rejected), "refused")
+        self.status = 200
+        self.acceptance_name = f"phones/{OTHER}/agentMessages/invalid"
+        self.assertEqual(self.incoming("mismatch", "bye"), "accepted")
+        self.drain()
+        unverified = self.requests[-1][0]
+        self.assertEqual(self.store.task(unverified)["state"], "uncertain")
+        self.assertEqual(self.delivery(unverified, kind="TTL_EXPIRATION_REVOKE_FAILED"), "refused")
+        self.assertEqual(self.delivery(unverified, kind="TTL_EXPIRATION_REVOKED"), "reconciled")
+        self.assertEqual(self.store.task(unverified)["state"], "undelivered")
+        self.assertEqual(self.delivery(unverified), "refused")
+        self.assertFalse(self.sms_attempts)
+
+    def test_signed_unsubscribe_reuses_owner_stop(self):
+        payload = {
+            "agentId": AGENT,
+            "senderPhoneNumber": OWNER,
+            "eventId": "unsub",
+            "eventType": "UNSUBSCRIBE",
+        }
+        self.assertEqual(self.send_event(payload, key="wrong"), "refused")
+        self.assertTrue(self.store.account("owner")["enabled"])
+        self.assertEqual(self.incoming("queued", "bye"), "accepted")
+        self.grant = replace(self.grant, expires_at=self.now)
+        self.assertEqual(self.send_event(payload), "opted-out")
+        self.assertEqual(self.send_event(payload), "duplicate")
+        self.assertFalse(self.store.account("owner")["enabled"])
+        self.assertEqual(self.send_event(payload | {"eventType": "SUBSCRIBE"}), "refused")
+        self.drain()
+        self.assertFalse(self.requests)
+        self.assertFalse(self.sms_attempts)
+
+    def test_erasure_keeps_only_unresolved_rbm_correlation_until_delivery(self):
+        self.assertEqual(self.incoming("company", "Company on personal"), "accepted")
+        self.drain()
+        for operation, _ in self.requests:
+            self.assertEqual(self.delivery(operation), "reconciled")
+        self.status = None
+        self.assertEqual(self.incoming("private", "Could you stay a little while?"), "accepted")
+        self.drain()
+        operation = self.requests[-1][0]
+        message_id = self.channel.provider_message_id(operation)
+        self.assertEqual(self.store.task(operation)["state"], "uncertain")
+        erase_company(self.store, "owner", "personal")
+        self.assertEqual(self.store.task(operation)["native_message_id"], message_id)
+        self.assertEqual(self.delivery(operation), "reconciled")
+        erase_company(self.store, "owner", "personal")
+        self.assertIsNone(self.store.task(operation)["native_message_id"])
+        self.assertEqual(self.delivery(operation), "refused")

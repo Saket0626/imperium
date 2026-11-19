@@ -221,7 +221,7 @@ def erase_company(
             state = "cancelled" if task["state"] in {"proposed", "waiting", "running"} else task["state"]
             db.execute(
                 "UPDATE tasks SET args=?,result=?,state=?,stage='erased',approved_until=NULL,"
-                "lease=NULL,error='content-erased' WHERE id=?",
+                "lease=NULL,native_message_id=NULL,error='content-erased' WHERE id=?",
                 (
                     encode({"content_erased": True}),
                     encode({"content_erased": True, "previous_state": task["state"]}),

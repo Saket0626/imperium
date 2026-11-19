@@ -119,9 +119,10 @@ def _valid_message_text(text, limit):
         return False
 
 
-def messages_ingress_verifier(route, resolve, *, authorized):
+def messages_ingress_verifier(route, resolve, *, authorized, transport="iMessage"):
     """Adapt authenticated transport metadata to the conversation worker."""
-    if type(route) is not MessagesRoute or not callable(resolve) or not callable(authorized):
+    if (type(route) is not MessagesRoute or not callable(resolve) or not callable(authorized)
+            or transport not in ("iMessage", "RCS")):
         raise ValueError("invalid Messages ingress verifier")
 
     def verify(ingress):
@@ -130,7 +131,7 @@ def messages_ingress_verifier(route, resolve, *, authorized):
                 or proof.route != route or type(proof.identifier) is not str
                 or not _ID.fullmatch(proof.identifier)
                 or type(proof.direction) is not str or proof.direction != "incoming"
-                or type(proof.transport) is not str or proof.transport != "iMessage"
+                or type(proof.transport) is not str or proof.transport != transport
                 or proof.one_to_one is not True
                 or type(proof.grant) is not str or not _ID.fullmatch(proof.grant)
                 or not callable(proof.read_text)):
@@ -160,9 +161,9 @@ class MessagesOutboundRoute:
     send: Callable[[str, str], Optional[bool]]
 
 
-def messages_outbound_submitter(route, prepare):
-    """Release the reply only to a prepared exact iMessage-only endpoint."""
-    if type(route) is not MessagesRoute or not callable(prepare):
+def messages_outbound_submitter(route, prepare, *, transport="iMessage"):
+    """Release the reply only to the exact prepared transport endpoint."""
+    if type(route) is not MessagesRoute or not callable(prepare) or transport not in ("iMessage", "RCS"):
         raise ValueError("invalid Messages outbound adapter")
 
     def submit(destination, grant, identifier, text, authorize):
@@ -174,7 +175,7 @@ def messages_outbound_submitter(route, prepare):
         endpoint = prepare(route, grant)
         if (type(endpoint) is not MessagesOutboundRoute
                 or type(endpoint.route) is not MessagesRoute or endpoint.route != route
-                or type(endpoint.transport) is not str or endpoint.transport != "iMessage"
+                or type(endpoint.transport) is not str or endpoint.transport != transport
                 or endpoint.one_to_one is not True or endpoint.allows_fallback is not False
                 or not callable(endpoint.send)):
             return False

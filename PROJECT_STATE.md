@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — bind the Google RCS tester route
+
+The full goal and all batches remain open. The owner service is
+disabled. Spending and live provider traffic were zero.
+
+- The shared pilot can use a Google RCS adapter for a bound agent and
+  accepted owner tester. Signed callbacks and the current tester grant
+  fence intake and dispatch. A durable native UUID links a submission
+  and receipt to its exact route even across a restart.
+- Signed fixture delivery unlocks the exact Gmail review. After the
+  owner approves, the fixture mailbox receives one reviewed message.
+  Local voice continues the conversation and hands off over the same
+  RCS binding. Six actual loopback HTTP cases check serialized requests.
+- Timeout and early callbacks reconcile without another send. The
+  route honors signed unsubscribe, and erasure clears native receipt
+  correlation after reconciliation. Full pilot 815 passed with two
+  scheduler skips. The wheel passed 130 checks.
+
+See [Google RCS tester evidence](docs/messaging-channels.md#google-rcs-tester-route).
+Next verify existing partner and compatible tester access before a
+live uncharged RCS test. Bandwidth outbound HTTP 403, trusted Mac
+transport and the physical call remain open.
+
 ## Active increment — keep listening after a text-only reply
 
 All batches and the full goal remain open. The owner service is

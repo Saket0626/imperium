@@ -1,0 +1,221 @@
+"""Opt-in Google RCS for Business text route for an accepted owner test device.
+
+A caller supplies current local tester evidence and an authenticated POST
+transport. There is no provisioning, public webhook, credential discovery, or
+fallback. A successful POST is submission evidence only.
+"""
+
+import base64
+from dataclasses import dataclass
+import hmac
+import json
+import math
+import re
+import time
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+import requests
+
+from ..messages_conversation import (
+    MessagesDelivery,
+    MessagesIngressProof,
+    MessagesOutboundRoute,
+    MessagesRoute,
+)
+from .contracts import ProviderError
+from .messages import MessagesChannel
+from .store import identity
+
+_HOSTS = {
+    "us": "us-rcsbusinessmessaging.googleapis.com",
+    "europe": "europe-rcsbusinessmessaging.googleapis.com",
+    "asia": "asia-rcsbusinessmessaging.googleapis.com",
+}
+_AGENT = re.compile(r"[A-Za-z0-9_-]{1,128}@rbm\.goog\Z")
+_PHONE = re.compile(r"\+[1-9][0-9]{7,14}\Z")
+_ID = re.compile(r"[0-9a-f]{32}\Z")
+_MAX_WEBHOOK_BYTES = 65536
+
+
+@dataclass(frozen=True)
+class RbmTesterGrant:
+    agent: str
+    phone: str
+    status: str
+    revision: str
+    expires_at: float
+
+
+@dataclass(frozen=True)
+class RbmWebhook:
+    body: bytes
+    signature: str
+
+
+def _unique(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate-rbm-field")
+        value[key] = item
+    return value
+
+
+def _signed_data(ingress, key):
+    if (
+        type(ingress) is not RbmWebhook
+        or type(ingress.body) is not bytes
+        or not 1 <= len(ingress.body) <= _MAX_WEBHOOK_BYTES
+        or type(ingress.signature) is not str
+        or len(ingress.signature) != 88
+        or not ingress.signature.isascii()
+    ):
+        return None
+    try:
+        envelope = json.loads(ingress.body, object_pairs_hook=_unique)
+        data = envelope["message"]["data"]
+        if type(data) is not str:
+            return None
+        raw = base64.b64decode(data, validate=True)
+        expected = base64.b64encode(hmac.digest(key, raw, "sha512")).decode("ascii")
+        if not hmac.compare_digest(ingress.signature, expected):
+            return None
+        event = json.loads(raw, object_pairs_hook=_unique)
+        return event if type(event) is dict else None
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+
+
+class RbmChannel(MessagesChannel):
+    """Bind authenticated RBM callbacks and durable RCS sends to one exact owner."""
+
+    def __init__(self, agent, owner, *, region, webhook_token, tester_grant, post, clock=time.time):
+        if (
+            type(agent) is not str
+            or not _AGENT.fullmatch(agent)
+            or type(owner) is not str
+            or not _PHONE.fullmatch(owner)
+            or region not in _HOSTS
+            or type(webhook_token) is not str
+            or not 16 <= len(webhook_token) <= 256
+            or not webhook_token.isascii()
+            or not webhook_token.isprintable()
+            or not callable(tester_grant)
+            or not callable(post)
+        ):
+            raise ValueError("invalid-rbm-tester-route")
+        self.agent = agent
+        self._url = f"https://{_HOSTS[region]}/v1/phones/{owner}/agentMessages"
+        self._key = webhook_token.encode("ascii")
+        self._tester_grant, self._post, self._clock = tester_grant, post, clock
+        route = MessagesRoute("google-rbm", identity(agent), identity(owner))
+        super().__init__(
+            route,
+            transport="RCS",
+            owner=owner,
+            resolve=self._resolve_event,
+            authorized=self._authorized,
+            prepare=self._prepare,
+            verify_delivery=self._resolve_delivery,
+        )
+
+    def _authorized(self, _):
+        proof = self._tester_grant(self.agent, self.owner)
+        if (
+            type(proof) is RbmTesterGrant
+            and (proof.agent, proof.phone, proof.status) == (self.agent, self.owner, "ACCEPTED")
+            and type(proof.expires_at) in (int, float)
+            and math.isfinite(proof.expires_at)
+            and proof.expires_at > self._clock()
+        ):
+            return proof.revision
+        return None
+
+    def receive(self, store, account_id, ingress):
+        event = _signed_data(ingress, self._key)
+        if not event or (event.get("agentId"), event.get("senderPhoneNumber")) != (self.agent, self.owner):
+            return "refused"
+        if event.get("eventType") == "UNSUBSCRIBE":
+            identifier = event.get("eventId")
+            if type(identifier) is not str or not 1 <= len(identifier) <= 256:
+                return "refused"
+            try:
+                event_id = "rcs:" + identity(self.route_key, "UNSUBSCRIBE", identifier)
+            except UnicodeError:
+                return "refused"
+            return store.receive(account_id, event_id, "STOP", source_owner=self.owner)
+        return super().receive(store, account_id, event)
+
+    def _resolve_event(self, event):
+        if "eventType" in event or {"suggestionResponse", "userFile", "location"} & event.keys():
+            return None
+        identifier, text = event.get("messageId"), event.get("text")
+        if (
+            type(identifier) is not str
+            or not 1 <= len(identifier) <= 256
+            or type(text) is not str
+            or "\x00" in text
+        ):
+            return None
+        grant = self._grant()
+        if grant is None:
+            return None
+        return MessagesIngressProof(
+            self.route, identity(identifier), "incoming", "RCS", True, grant, lambda: text
+        )
+
+    def _resolve_delivery(self, ingress):
+        event = _signed_data(ingress, self._key)
+        if not event or event.get("agentId") != self.agent:
+            return None
+        kind = event.get("eventType")
+        if kind == "DELIVERED" and event.get("senderPhoneNumber") == self.owner:
+            status = "delivered"
+        elif kind == "TTL_EXPIRATION_REVOKED" and event.get("phoneNumber") == self.owner:
+            status = "undelivered"
+        else:
+            return None
+        message_id = event.get("messageId")
+        if type(message_id) is not str or len(message_id) != 36:
+            return None
+        try:
+            operation = UUID(message_id)
+        except ValueError:
+            return None
+        if str(operation) != message_id or operation.version != 5:
+            return None
+        return MessagesDelivery(self.route, message_id, status, "RCS")
+
+    def _prepare(self, route, _):
+        return MessagesOutboundRoute(route, "RCS", True, False, self._send)
+
+    def provider_message_id(self, operation):
+        if not _ID.fullmatch(operation):
+            raise ProviderError("rcs-invalid-dispatch-id")
+        return str(uuid5(NAMESPACE_URL, f"vance-rbm:{self.route_key}:{operation}"))
+
+    def _send(self, operation, text):
+        message_id = self.provider_message_id(operation)
+        try:
+            response = self._post(
+                self._url,
+                params={"messageId": message_id, "agentId": self.agent.removesuffix("@rbm.goog")},
+                json={"contentMessage": {"text": text}, "messageTrafficType": "SERVICEREQUEST"},
+                timeout=(5, 15),
+                allow_redirects=False,
+            )
+            try:
+                status = response.status_code
+                if type(status) is int and 400 <= status < 500 and status not in (408, 409, 429):
+                    raise ProviderError("rcs-rejected")
+                if status != 200:
+                    return False
+                result = response.json()
+                return (
+                    type(result) is dict
+                    and result.get("name") == f"phones/{self.owner}/agentMessages/{message_id}"
+                )
+            finally:
+                response.close()
+        except (OSError, ValueError, requests.RequestException):
+            return False

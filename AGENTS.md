@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE.
+  Google RCS tester adapter shares the pilot conversation, voice
+  handoff, exact review and receipt path. The worker reserves the
+  native UUID before POST. Signed synthetic callbacks and six
+  loopback cases passed. Full pilot 815 passed with two skips and
+  130 packaged checks passed. Partner, phone and carrier access
+  remain unverified. Owner disabled, $0.
+
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   A generation-bound browser presentation keeps text-only replies out
   of echo matching and heard history. Three updated Chrome replays

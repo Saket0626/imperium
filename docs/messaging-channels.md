@@ -112,3 +112,82 @@ dedicated phone number. Preserve the existing per-account number requirement
 until the owner explicitly changes it; include recurring number, messaging,
 compute, storage and operational costs in a later capacity/economics review.
 The current $0 lab budget is not a claim that production at that scale is free.
+
+## Google RCS tester route
+
+Google documents uncharged RCS for Business messages to accepted test
+devices. The Developer Console requires approved partner access, and
+the quickstart uses an RCS-enabled Android phone. Google's iOS support
+record says carrier availability on iPhone is separate. The owner's
+handset, carrier and tester eligibility are unverified. Twilio and
+Bandwidth document charged RCS test traffic. [Google test devices](https://developers.google.com/business-communications/rcs-business-messaging/guides/build/test)
+· [Partner access](https://developers.google.com/business-communications/rcs-business-messaging/guides/get-started/register-partner)
+· [iOS carrier availability](https://developers.google.com/business-communications/rcs-business-messaging/support/overview/troubleshooting#rcsrbm_carrier_availability_on_ios_devices)
+· [Twilio test rates](https://help.twilio.com/articles/55716102490907).
+
+`RbmChannel` is an in-process adapter for one explicitly bound
+agent and owner phone. An authorized caller supplies a current accepted
+tester snapshot and a preconfigured authenticated POST transport.
+The snapshot must match the agent and owner, include a grant revision
+and have an unexpired deadline. Snapshot reads are local and can run
+inside Store transactions. The adapter exposes no public route, finds
+no credentials and makes no enrollment, invite or launch requests.
+
+The adapter verifies the SHA-512 HMAC over the decoded Pub/Sub payload
+and checks the signed agent and sender before intake. Plain text uses
+the shared conversation, exact review and Google action path. An exact,
+signed unsubscribe goes through the existing account Stop even when
+the tester grant has expired. Subscribe does not reopen the account.
+Typing, read receipts, suggestion postbacks and attachments are outside
+this text-only intake. [Webhook authentication](https://developers.google.com/business-communications/rcs-business-messaging/guides/integrate/webhooks)
+· [Provider events](https://developers.google.com/business-communications/rcs-business-messaging/guides/build/events/receive-events).
+
+The worker reserves a deterministic version 5 UUID alongside the
+internal dispatch ID before POST. The provider request targets the fixed
+regional agent endpoint and owner, with redirects disabled. The
+accepted response needs the exact recipient and native message ID.
+Only matching signed delivery or confirmed expiry revocation advances
+the journal. A timeout leaves the operation uncertain and the worker
+can reconcile from the saved UUID after restart. A callback that
+arrives before the POST response can reconcile the reserved operation.
+The route does not send SMS fallback. Company erasure keeps the
+recovery UUID only while the outcome is uncertain, then drops it.
+[Agent message API](https://developers.google.com/business-communications/rcs-business-messaging/reference/rest/v1/phones.agentMessages/create)
+· [Delivery and retry contract](https://developers.google.com/business-communications/rcs-business-messaging/guides/learn/best-practices).
+
+The tests use signed synthetic envelopes, an injected Google RCS
+HTTP response and the real Gmail connector against fixture mailbox state.
+An early approval starts no Gmail write. A matching delivery callback
+followed by exact owner approval sends one email with the reviewed
+recipient, subject and body. A shared voice turn continues the RCS
+context and its text handoff returns through the same RCS binding.
+Wrong agent, phone or signature, expired tester grants, duplicate and
+conflicting callbacks, loss after dispatch, early delivery and erasure
+have fixture coverage. No live traffic was sent.
+
+Six additional loopback HTTP cases passed. They serialized the fixed
+recipient, agent, text and reserved UUID through Requests into a
+local server, three repeats each for Gmail review and voice handoff.
+The nine RCS fixtures are in `test_pilot_rbm`. The full pilot had
+815 passes and two scheduler skips. The package passed 130 checks
+with the affected modules loaded from the wheel, including 12
+additional RCS repetitions. Lint, pilot formatting, compilation
+and dependency checks passed. The targeted type comparison retained
+one existing engine diagnostic.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_rbm test_pilot_messages -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-rbm
+```
+
+The first live gate is approved Google RCS for Business partner and
+agent access with separate RBM service account credentials. Confirm
+tester acceptance for the actual owner phone and carrier and verify
+the uncharged test path before enabling a provider POST. A production
+wrapper still needs a protected tester-status refresh, scoped callback
+ingress and real callback and handset evidence. The present Google
+Gmail and Calendar connection is independent. The RCS agent identity
+does not satisfy the dedicated SMS number requirement. Bandwidth's
+outbound 403 still needs provider diagnosis.
