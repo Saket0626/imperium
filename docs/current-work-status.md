@@ -1,0 +1,89 @@
+# Current work status across text and voice
+
+The [catalog comparison](catalog-layout-comparison.md) captured a Calendar reply
+that repeated a busy interval after its saved receipt had been cleared and the
+task had become uncertain. The reply cited an earlier availability check in
+one sentence and put the finding in the next. The model chose no tool, and the
+previous reply guard passed the prose unchanged.
+
+Normal SMS and shared voice reasoning now receive a journal reference in place
+of earlier host-rendered action outcomes and status replies. They keep ordinary
+conversation and the authenticated current turn. The stored transcript and
+activity still hold the original result. An existing `task.status` decision
+resolves the authenticated owner turn to a journal entry and renders its current
+state and verified facts. It does not contact Google or initiate work.
+
+The Store marks new replies at the SMS, signed phone and local playback
+boundaries. The local playback path marks only the text acknowledged as heard.
+Older worker replies can be recognized by the originating action or status task.
+Older spoken verified status replies also retain the host's saved-result prefix.
+The reply guard withholds the captured finding in both SMS and voice even if a
+model repeats it. That guard covers recognizable prose patterns and cannot prove
+arbitrary generated text correct. Unmarked model paraphrases and owner-provided
+quotes can still appear in conversation history. Their presence grants no
+authority and does not replace a current status lookup.
+
+Selections and wording remain separate. The model can choose a status lookup,
+ask for clarification or generate normal dialogue. The host checks identity,
+context, task state and the saved receipt. A current-result reference can be used
+for a lookup. Work that depends on particular receipt fields, such as sending
+someone the free times, still needs a separate grounded payload and review.
+
+## Matched local model check
+
+The same signed CPU runtime and Qwen3-4B ran six shared voice text-input turns
+with the original full catalog, the same response schemas and updated instructions
+and history projection. The email draft, exact recipient correction, fresh
+Calendar proposal and both saved-result turns passed. The previous code passed
+4/6, the factored catalog passed 3/6 and this revision passed 5/6. Each is a
+single run. The greeting hit its 60-second deadline on all three. The current
+run waited for the active slot to become idle before submitting the next turn.
+
+The verified Calendar lookup took 20.899 s from input to reply text. The
+uncertain follow-up took 14.096 s. Qwen selected `task.status` twice and the
+host resolved the same task in its current state. The audit matched both
+transcripts against the journal, found the earlier busy interval in the stored
+transcript and confirmed it was absent from the model history. It checks all
+six corresponding response schemas and 69 archived source hashes. The model
+wrapper exited successfully and released its port after six actual requests.
+
+This check uses fixture Calendar receipts and text input. Next repeat the
+status requests with unseen phrasings and across repeated runs, and work on
+model cold-start latency before repeating the prepared-audio scenario. The
+Bandwidth outbound 403 still prevents a verified handset reply. Live Hume,
+phone, native iPhone messaging, crew demonstrations and all three batch
+acceptance gates remain open.
+
+## Reproduction
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.venv\Scripts\python.exe -m unittest test_pilot_status_benchmark test_pilot_reply_evidence test_pilot_voice_service -v
+```
+
+The Calendar benchmark runs a saved result, preserves its real fixture text in
+the transcript, changes the task to uncertain and checks the next reply against
+the journal. Both SMS and local voice run this with injected, explicit tool
+decisions. An additional replay injects the exact unsupported model prose into
+both channels and checks that no interval is shown. The signed-phone fixture
+checks provenance on a host-rendered reply. A browser acknowledgment test checks
+provenance when playback stops before the complete text has been heard.
+
+The expanded regression passed 292 tests in 284.218 s on 19 modules. It covers
+the command above plus `test_pilot_catalog_layout`, `test_pilot_reasoning`,
+`test_pilot_reply_benchmark`, `test_pilot_context_handoff`,
+`test_pilot_intake_settings`, `test_pilot_privacy`, `test_pilot_profiles`,
+`test_pilot_profile_threads`, `test_pilot_local_voice`, `test_pilot_voice_intake_time`,
+`test_pilot_voice_worker_storage`, `test_pilot_voice_contention`,
+`test_pilot_calendar_plan`, `test_pilot_google`, `test_pilot_sms_parts` and
+`test_pilot_bandwidth_integration`. A separate SQLite check opened a fixture with
+the earlier schema and confirmed the additive migration kept the original receipt
+and normal dialogue. Lint, format, compile and dependency checks passed. Seven
+edited source modules passed targeted mypy; the `engine.py` check retains the
+same pre-existing `isinstance` argument diagnostic as the baseline.
+
+Private `profile-journal-history-projection.py` runs the model comparison.
+`audit-journal-history-projection.py` verifies the archived sources, request
+schemas and history evidence. Raw attempts remain in `.vance` with the earlier
+catalog results. No owner configuration, provider writes, microphone or cost
+was involved.

@@ -448,8 +448,9 @@ class VoiceRuntime:
                         (self.account_id, event_id, encode(details), self.store.clock()),
                     )
                 db.execute(
-                    "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'assistant',?,?)",
-                    (self.account_id, event_id, reply, self.store.clock()),
+                    "INSERT INTO messages(account_id,event_id,role,content,created,journal_reply) "
+                    "VALUES(?,?,'assistant',?,?,?)",
+                    (self.account_id, event_id, reply, self.store.clock(), "work_status" in details),
                 )
                 db.execute(
                     "UPDATE voice_bridge_turns SET state='completed',reply=?,action_id=? "

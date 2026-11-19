@@ -154,6 +154,15 @@ the failed/uncertain operation to diagnose it. The exact next live dependency is
 an explanation/fix for this credential/account's Build messaging 403, using the
 retained request ID and confirmed inbound route.
 
+The later documentation check confirmed that Build still documents outbound SMS
+to the verified mobile on its free trial. Bandwidth describes HTTP 403 as denied
+messaging API access. The public docs do not identify which account or credential
+check rejected this request. A private support draft in
+`.vance/bandwidth-build-support-draft.md` contains the UTC time and correlation ID
+from the existing journal. No support request was sent.
+[Build trial](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
+· [Messaging errors](https://dev.bandwidth.com/docs/messaging/errors/)
+
 After the bounded run, the provider's original callback URLs and absent callback
 credentials were restored by API and read back successfully. Ingress exited 0,
 the tunnel child was stopped, the private public origin was cleared and outbound

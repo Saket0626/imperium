@@ -81,6 +81,7 @@ class LocalVoiceSession:
         self.generation_cleanup = "saved"
         self.busy = False
         self.reply = None
+        self.reply_uses_journal = False
         self.request_id = None
         account = self.store.account(account_id)
         if not account["enabled"] or not account["provisioned"]:
@@ -254,6 +255,7 @@ class LocalVoiceSession:
                         raise
                     raise ProviderError("voice-journal-busy", retryable=True) from None
                 self.reply = reply  # Never journal generated text before playback acknowledgment.
+                self.reply_uses_journal = "work_status" in timings
                 return {
                     "type": "reply",
                     "generation": generation,
@@ -312,9 +314,16 @@ class LocalVoiceSession:
                         raise ValueError("local-voice-playback-ack")
                     if heard:
                         db.execute(
-                            "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,'assistant',?,?) "
-                            "ON CONFLICT(account_id,event_id,role) DO UPDATE SET content=excluded.content",
-                            (self.account_id, self.event_id, self.reply[:heard], self.store.clock()),
+                            "INSERT INTO messages(account_id,event_id,role,content,created,journal_reply) "
+                            "VALUES(?,?,'assistant',?,?,?) ON CONFLICT(account_id,event_id,role) "
+                            "DO UPDATE SET content=excluded.content,journal_reply=excluded.journal_reply",
+                            (
+                                self.account_id,
+                                self.event_id,
+                                self.reply[:heard],
+                                self.store.clock(),
+                                self.reply_uses_journal,
+                            ),
                         )
                     db.execute(
                         "UPDATE local_voice_turns SET heard=?,state=?,reply=NULL WHERE event_id=?",

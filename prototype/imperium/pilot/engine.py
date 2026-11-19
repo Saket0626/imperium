@@ -392,7 +392,7 @@ class Pilot:
         if not self.store.reserve_reasoning(account_id, task["id"], self.daily_model_calls):
             raise ProviderError("reasoning-usage-limit")
         started = time.monotonic()
-        history = self.store.history(account_id, event_id=task["args"]["event_id"])
+        history = self.store.history(account_id, event_id=task["args"]["event_id"], for_reasoning=True)
         if not history or history[-1]["role"] != "user" or history[-1]["content"] != text:
             history.append({"role": "user", "content": text, "created": task["created"]})
         memories = self.store.memories(account_id)

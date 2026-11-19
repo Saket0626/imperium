@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Latest increment: docs/current-work-status.md and catalog-layout-comparison.md.
+  Project historical host action outcomes and saved-status replies as journal
+  references only in model history. Preserve the original transcript; mark
+  SMS and phone replies and the acknowledged browser playback prefix. The two
+  channels withhold the captured split-sentence stale Calendar claim. The current
+  matched Qwen run passes 5/6 versus original 4/6 and experimental catalog 3/6.
+  It reads the verified and then uncertain states for the same task. Cold greeting
+  still times out. Keep the catalog experiment in the lab and repeat unseen
+  status phrasings, cold inference and prepared audio. Existing owner protections,
+  $0 and all live acceptance gates remain open.
+
 - Latest increment: docs/compact-planning-comparison.md and newest PROJECT_STATE.
   Same pinned model and six cases per prompt. Existing 2/6, compact 3/6 with
   two deadlines each; both preserve exact email draft and correction. Compact

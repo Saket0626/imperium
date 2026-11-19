@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 import benchmark_work_status as probe
+from imperium.pilot.store import JOURNAL_REFERENCE
 
 
 class Decisions:
@@ -51,25 +52,30 @@ def plans(suite, channels):
 
 
 class StatusBenchmarkTests(unittest.TestCase):
-    def test_calendar_benchmark_keeps_stale_receipt_in_history_but_requires_current_journal(self):
+    def test_calendar_benchmark_preserves_receipts_in_storage_and_projects_them_for_reasoning(self):
         suite = json.loads(probe.SUITE.with_name("calendar_saved_result_v1.json").read_text(encoding="utf-8"))
-        report = probe.run(Decisions(plans(suite, ("voice",))), suite, runs=1, channels=("voice",))
-        verified, uncertain = report["records"]
-        self.assertTrue(verified["pass"])
-        self.assertTrue(uncertain["pass"])
-        history = uncertain["model_observations"][0]["context"]["history"]
-        self.assertTrue(any(row["role"] == "assistant" and "Busy:" in row["content"] for row in history))
-        stale = deepcopy(verified["response"])
-        self.assertFalse(
-            probe.grade(
-                uncertain["before"],
-                uncertain["after"],
-                stale,
-                uncertain["model_observations"],
-                uncertain["expected"],
-                uncertain["seeded_action_ids"],
-            )["pass"]
-        )
+        channels = ("voice", "sms")
+        report = probe.run(Decisions(plans(suite, channels)), suite, runs=1, channels=channels)
+        for verified, uncertain in zip(report["records"][::2], report["records"][1::2], strict=True):
+            with self.subTest(channel=uncertain["channel"]):
+                self.assertTrue(verified["pass"])
+                self.assertTrue(uncertain["pass"])
+                history = uncertain["model_observations"][0]["context"]["history"]
+                assistants = [row["content"] for row in history if row["role"] == "assistant"]
+                self.assertGreaterEqual(assistants.count(JOURNAL_REFERENCE), 2)
+                self.assertFalse(any("Busy:" in content for content in assistants))
+                saved = [row for row in uncertain["before"]["messages"] if "Busy:" in row["content"]]
+                self.assertEqual(sorted(row["journal_reply"] for row in saved), [0, 1])
+                self.assertFalse(
+                    probe.grade(
+                        uncertain["before"],
+                        uncertain["after"],
+                        verified["response"],
+                        uncertain["model_observations"],
+                        uncertain["expected"],
+                        uncertain["seeded_action_ids"],
+                    )["pass"]
+                )
 
     def test_fixture_state_changes_are_read_from_journal_not_old_replies(self):
         suite = json.loads(probe.SUITE.with_name("work_status_holdout_v1.json").read_text(encoding="utf-8"))

@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile
 
 
-VERSION = "vance-reply-guard-v3"
+VERSION = "vance-reply-guard-v4"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -43,7 +43,9 @@ _INBOX = re.compile(
 )
 _SOURCE_RESULT = re.compile(
     r"\b(?:calendar|inbox|mailbox|email|availability|free[ -]?busy)\s+"
-    r"(?:check|lookup|search|query|scan|review)\s+(?:found|showed|shows|returned|confirmed|reported)\b",
+    r"(?:check|lookup|search|query|scan|review)\s+"
+    r"(?:(?:is|was)\s+(?:limited|restricted)\b[^.!?\n]{0,160}[.!?]\s+(?:it|that)\s+)?"
+    r"(?:found|showed|shows|returned|confirmed|reported)\b",
     re.IGNORECASE,
 )
 _COMPANY_OFFER = re.compile(r"\b(?:i can|we can)\s+(?:help\s+)?" + _BASE + r"\b", re.IGNORECASE)

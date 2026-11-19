@@ -197,10 +197,16 @@ class VoiceServiceTests(unittest.TestCase):
             rows = db.execute(
                 "SELECT detail FROM activity WHERE event='voice-presentation' ORDER BY id"
             ).fetchall()
+            persisted = db.execute(
+                "SELECT content,journal_reply FROM messages WHERE account_id='owner' AND event_id=? AND role='assistant'",
+                (voice_event_id(ACCOUNT, CALL, 2),),
+            ).fetchone()
         self.assertEqual(len(rows), 2)
         self.assertIn('"decision":"withheld"', rows[0][0])
         self.assertIn(task_id, rows[1][0])
         self.assertNotIn("Your appointment was booked", rows[0][0])
+        self.assertIn("waiting for exact approval", persisted["content"])
+        self.assertEqual(persisted["journal_reply"], 1)
 
     def test_cached_normal_phone_reply_cannot_emit_after_company_switch(self):
         self.authenticate()

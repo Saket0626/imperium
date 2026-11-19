@@ -17,6 +17,9 @@ import time
 from zoneinfo import ZoneInfo
 
 
+JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
+
+
 def encode(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
@@ -98,7 +101,7 @@ CREATE TABLE IF NOT EXISTS receipts (
 CREATE TABLE IF NOT EXISTS messages (
  id INTEGER PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
  event_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created REAL NOT NULL,
- intake_timezone TEXT, prior_message_id INTEGER,
+ intake_timezone TEXT, prior_message_id INTEGER, journal_reply INTEGER NOT NULL DEFAULT 0,
  UNIQUE(account_id,event_id,role)
 );
 CREATE TABLE IF NOT EXISTS memories (
@@ -181,6 +184,7 @@ class Store:
                 ("tasks", "sms_review_action", "TEXT"),
                 ("messages", "intake_timezone", "TEXT"),
                 ("messages", "prior_message_id", "INTEGER"),
+                ("messages", "journal_reply", "INTEGER NOT NULL DEFAULT 0"),
             ):
                 columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
                 if name not in columns:
@@ -515,7 +519,8 @@ class Store:
             self._enqueue(db, account_id, "conversation", payload, event_id)
         return "accepted"
 
-    def history(self, account_id, limit=24, *, event_id=None):
+    def history(self, account_id, limit=24, *, event_id=None, for_reasoning=False):
+        """Project journal replies as references while keeping their transcript intact."""
         with self.db() as db:
             current = (
                 db.execute(
@@ -528,7 +533,14 @@ class Store:
                 else None
             )
             rows = db.execute(
-                "SELECT m.role,m.content,m.created FROM messages m LEFT JOIN company_turns c "
+                "SELECT m.role,CASE WHEN ? AND m.role='assistant' AND (m.journal_reply=1 "
+                # Older voice turns lack a marker. The saved-receipt formatter used
+                # this prefix, and playback might have stopped within the receipt.
+                "OR m.content GLOB 'Last saved result:*' OR EXISTS("
+                "SELECT 1 FROM tasks t WHERE t.id=m.event_id AND t.account_id=m.account_id AND ("
+                "t.kind='action' OR (t.kind='conversation' AND json_valid(t.result) "
+                "AND json_type(t.result,'$.presentation.work_status')='object')))) "
+                "THEN ? ELSE m.content END AS content,m.created FROM messages m LEFT JOIN company_turns c "
                 "ON c.account_id=m.account_id AND c.event_id=m.event_id WHERE m.account_id=? "
                 "AND COALESCE(c.context,'')=? AND NOT EXISTS(SELECT 1 FROM company_recall_exclusions x "
                 "WHERE x.account_id=m.account_id AND x.event_id=m.event_id) "
@@ -541,6 +553,8 @@ class Store:
                 "SELECT 1 FROM owner_action_links l WHERE l.account_id=m.account_id AND l.action_id=m.event_id "
                 "AND l.event_id=source.event_id))))) ORDER BY m.id DESC LIMIT ?",
                 (
+                    for_reasoning,
+                    JOURNAL_REFERENCE,
                     account_id,
                     (current["context"] or "") if current else "",
                     current["id"] if current else 2**63 - 1,
@@ -1239,10 +1253,13 @@ class Store:
                 (task["account_id"], task["id"], state, encode({"error": error}), self.clock()),
             )
             if reply:
+                journal_reply = task["kind"] == "action" or (
+                    task["kind"] == "conversation" and "work_status" in (result or {}).get("presentation", {})
+                )
                 db.execute(
-                    "INSERT OR IGNORE INTO messages(account_id,event_id,role,content,created) "
-                    "VALUES(?,?,'assistant',?,?)",
-                    (task["account_id"], task["id"], reply, self.clock()),
+                    "INSERT OR IGNORE INTO messages(account_id,event_id,role,content,created,journal_reply) "
+                    "VALUES(?,?,'assistant',?,?,?)",
+                    (task["account_id"], task["id"], reply, self.clock(), journal_reply),
                 )
                 provider = db.execute(
                     "SELECT sms_provider FROM accounts WHERE id=?", (task["account_id"],)

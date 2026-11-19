@@ -155,7 +155,7 @@ def respond(
         raise ProviderError("voice-turn-interrupted")
     started = time.monotonic()
     context = dict(
-        history=pilot.store.history(account_id, event_id=event_id),
+        history=pilot.store.history(account_id, event_id=event_id, for_reasoning=True),
         memories=pilot.store.memories(account_id),
         **pilot.reasoning_context(account_id, revision),
         now=utc(pilot.store.clock()),

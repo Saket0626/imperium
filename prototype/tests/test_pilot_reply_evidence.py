@@ -219,6 +219,35 @@ class ReplyEvidenceTests(unittest.TestCase):
             None,
         )
 
+    def test_captured_split_sentence_claim_is_withheld_on_both_channels(self):
+        stale = (
+            "The availability check was limited to your primary calendar and the time window you specified. "
+            "It found one busy slot: 9:00–10:00 AM on Tuesday, Nov 17. No other calendars were included. "
+            "If you want to check a different calendar or time range, let me know."
+        )
+        self.model.plan = {"action": None, "reply": stale}
+        question = "What did the earlier availability check find?"
+        voice = self.voice(question)
+        sms = self.sms(question)["result"]
+        self.assertEqual(voice["timing"]["model_guard"]["reason"], "source-result")
+        self.assertEqual(sms["presentation"]["model_guard"]["reason"], "source-result")
+        self.assertNotIn("9:00", voice["text"])
+        self.assertNotIn("9:00", sms["reply"])
+
+    def test_partly_played_work_update_keeps_journal_provenance(self):
+        task_id = self.proposal()
+        reply = self.voice("status " + task_id)
+        self.assertTrue(self.session.acknowledge(reply["generation"], 4))
+        prefix = reply["text"][:4]
+        self.assertIn(prefix, [row["content"] for row in self.store.history("owner")])
+        self.model.plan = {"action": None, "reply": "Good morning."}
+        self.voice("Good morning.")
+        from imperium.pilot.store import JOURNAL_REFERENCE
+
+        history = self.model.contexts[-1]["history"]
+        self.assertIn(JOURNAL_REFERENCE, [row["content"] for row in history])
+        self.assertNotIn(prefix, [row["content"] for row in history])
+
     def test_recognized_status_states_are_read_only_and_need_no_inference_allowance(self):
         task_id = self.proposal()
         calls = self.model.calls
