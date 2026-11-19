@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Active increment — restore a synthetic model cache after restart
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- The existing validated full-catalog startup request took 79.3 s with zero
+  cached tokens. Fresh native processes reused 3,729 tokens after restoring
+  the synthetic startup slot and completed the same check in 6.6–7.6 s.
+  Ten prefill threads took 101.5 s in a single cold comparison.
+- The 570.6 MB snapshot was created before any account fixture existed. The
+  sealed Windows directory allowed authenticated restore and denied overwrite
+  and file creation through the native save route. Unauthenticated restore
+  returned 401. Each trial verified one exact fixture Calendar write after
+  approval, with no duplicate on replay.
+- The committed command reproduced the result from process launch through
+  validated readiness. One cold start took 89.85 s and two sealed restarts
+  took 11.04 s and 10.75 s. Their review and receipt checks passed.
+  Production restore routing, cache compatibility and cold fallback remain
+  separate managed runtime work.
+- All 134 focused model runtime, readiness, reasoning, Calendar and RCS
+  tests passed. Formatting, lint, compilation and dependency checks passed.
+
+See [restart timings and reproduction](docs/public-model-restart.md).
+The live handset path still needs Bandwidth diagnosis of the Build HTTP 403.
+
 ## Active increment — ask for an exact Calendar date during model startup
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest increment in docs/public-model-restart.md and PROJECT_STATE.
+  A synthetic startup snapshot cut the lab's full-catalog proof from 79.3 s
+  to 6.6–7.6 s after a fresh native start. The Windows read-only lab denied
+  overwrite and new snapshots. The committed runner measured 89.85 s cold
+  and 10.75–11.04 s on two sealed restarts from launch to validation. Owner
+  disabled, $0. Production adoption remains open.
+
 - Latest increment in docs/calendar-intent-contract.md and PROJECT_STATE.
   Direct Calendar requests whose authenticated timestamps disagree get the
   date question before model readiness. Three signed fixture replies reached
