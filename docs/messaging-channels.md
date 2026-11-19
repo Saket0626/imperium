@@ -24,18 +24,62 @@ activation; its documentation says even pre-launch test traffic is charged.
 No such setup is authorized under the $0 budget.
 [Bandwidth RCS requirements](https://www.bandwidth.com/support/en/articles/12823130-launching-rcs-for-business-with-bandwidth).
 
-No iMessage/RCS connector is exposed by the current connected tools. A no-cost
-native route and any necessary owner hardware/account remain research tasks.
-The repository already contains `prototype/imperium/messages_conversation.py`:
-an authenticated, one-to-one iMessage ingress/outbound boundary with exact route,
-grant and transport checks and no silent SMS fallback. Reuse that work rather
-than rebuilding it. It belongs to the historical Companion runtime; connecting it
-to the current pilot's shared identity, Store and executor is still required.
-No live Mac/iMessage session was verified in this Windows run. Existing adapter
-contracts and synthetic tests are not evidence of Apple carrier delivery.
-Do not buy hardware, activate paid access, fabricate native delivery, or replay
-an uncertain SMS through a second channel. Reconcile the original operation
-before offering a distinct fallback dispatch under the active approval policy.
+## Shared pilot wiring
+
+The pilot now accepts an explicit in-process `MessagesChannel` binding for an
+existing owner account. It reuses the historical route checks in
+`prototype/imperium/messages_conversation.py`, then runs the shared conversation
+worker, Store, exact review, Google connector and receipt renderer. A native turn
+uses the same text preferences and contact rules as SMS. Its direct replies,
+reviews and action results return through the bound iMessage route. Existing
+scheduled notifications continue to use their configured channel.
+
+The transport must supply a trusted inbound resolver, a local grant revision
+lookup, an exact endpoint resolver and an authenticated delivery resolver.
+Ingress validates the one-to-one route and grant before reading the body.
+The exact grant revision is checked again at dispatch. Outbound endpoints
+must attest to iMessage with fallback disabled. The journal reserves the
+operation before submission. Provider acceptance alone leaves delivery unknown,
+and an exact review opens approval only after matching terminal evidence.
+The activity receipt identifies the local dispatch ID and transport. The
+historical adapter contract supplies no separate Apple message identifier.
+
+Register the channel as `Pilot(..., messages={account_id: channel})`. Feed
+authenticated events through `Pilot.ingest_messages` and terminal evidence through
+`Pilot.messages_delivery`. The grant lookup runs inside short Store transactions
+and must use current local state. The endpoint resolver prepares a recipient
+without sending. Its send callback receives the persisted dispatch ID and returns
+`True` only for confirmed submission acceptance. Use a new grant revision when
+access is restored. Keep delivery verification bound to the exact route and
+dispatch ID.
+
+Eight integration cases run on Windows through the built package. They use
+injected model decisions, authenticated-message contracts, synthetic transport
+evidence and the real Google connector against fixture HTTP state. They cover
+context shared with authenticated local voice, Butler wording, Calendar
+availability with an exact local-time window, a single Gmail write to the
+approved address, and a correction that retires a delivered review. When the
+corrected message reaches the fixture mailbox but verification fails, the
+native reply reports uncertainty and the operation stays at one send. Missing
+or rotated bindings, fallback-capable endpoints, foreign callbacks and replay
+leave SMS attempts at zero.
+
+The full pilot suite passed 752 tests with two existing scheduler skips.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_messages -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/shared-imessage
+```
+
+The separate historical Mac/POSIX worker suite requires POSIX file ownership
+APIs and exits during setup on Windows at `os.getuid`. Its route verification
+functions are exercised directly by the new shared-pilot suite. The live next
+step is an approved Mac transport that supplies the four trusted resolvers, then
+a one-owner, one-to-one handset run with correlated native delivery. A public
+route, deployed relay and RCS integration are still open. Keep the original
+uncertain SMS in its own journal.
 
 ## Production direction (proposed, not deployed)
 

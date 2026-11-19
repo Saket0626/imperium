@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Active increment — iMessage binding for the shared pilot
+
+Full goal active and all batches open. Owner service disabled, $0, zero real
+provider writes and original uncertain SMS preserved.
+
+- An explicitly configured local iMessage binding uses the existing verifier,
+  shared text worker, context, approvals and verified receipt rendering. Native
+  reply dispatch is durable, checks the route grant again, and refuses a route
+  that can fall back. The native route requires matched delivery before approval.
+- Eight native fixture cases pass from the built wheel. They demonstrate
+  authenticated local voice continuity, exact Calendar read, one authorized
+  Gmail write, correction with fresh review, honest uncertainty, and safe
+  replay or binding loss. Fixture sends never reach the SMS adapter.
+- The full pilot suite passed 752 tests with two existing scheduler skips.
+  Ruff, compilation, dependencies and wheel checks passed. Targeted mypy
+  passes for the transport, Store, presence and revisions.
+  The existing engine type diagnostic remains. The historical Mac worker
+  suite hits POSIX ownership setup on Windows. Its sources stayed intact.
+
+See [shared pilot messaging](docs/messaging-channels.md#shared-pilot-wiring).
+The next native gate is an approved Mac transport with authenticated native
+delivery on an actual handset. Bandwidth outbound HTTP 403 still gates the
+separate live SMS path. RCS, phone voice, Hume, listening, crew and production
+scale remain open.
+
 ## Active increment — preserve terminal SMS evidence
 
 Full goal active and all batches open. Owner service disabled, $0, zero real

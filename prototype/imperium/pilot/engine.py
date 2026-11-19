@@ -98,12 +98,16 @@ class Pilot:
         capabilities=None,
         daily_model_calls=0,
         local_token_store=None,
+        messages=None,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
         self.connector = connector
         self.capabilities = dict(capabilities or {}) | LOCAL_CAPABILITIES | INTERNAL_READ_CAPABILITIES
         self.daily_model_calls = daily_model_calls
         self.local_token_store = local_token_store
+        self.messages = dict(messages or {})
+        if len({channel.route_key for channel in self.messages.values()}) != len(self.messages):
+            raise ValueError("duplicate-imessage-route")
 
     def sync_google_disconnect(self, account_id):
         if self.local_token_store is not None:
@@ -159,6 +163,14 @@ class Pilot:
             return "refused"
         return self.store.receive(account_id, event["receipt"], event["body"])
 
+    def ingest_messages(self, account_id, ingress):
+        channel = self.messages.get(account_id)
+        return channel.receive(self.store, account_id, ingress) if channel else "refused"
+
+    def messages_delivery(self, account_id, ingress):
+        channel = self.messages.get(account_id)
+        return channel.delivery(self.store, account_id, ingress) if channel else "refused"
+
     def delivery(self, account_id, request):
         event = self.sms_adapter(account_id).verify_delivery(request)
         if event is None:
@@ -213,6 +225,14 @@ class Pilot:
         if not self.store.current(task):
             return
         account_id, text = task["account_id"], task["args"]["text"].strip()
+        messages_binding = task["args"].get("messages_binding")
+        messages = self.messages.get(account_id)
+
+        def messages_current():
+            return messages_binding is None or (messages is not None and messages.current(messages_binding))
+
+        if not messages_current():
+            raise ProviderError("text-authority-changed")
         text = revisions.control_text(text)
         account = self.store.account(account_id)
         from .presence import respond as company_respond
@@ -223,9 +243,10 @@ class Pilot:
             account,
             text,
             task["args"]["event_id"],
-            lambda: self.store.current(task),
+            lambda: self.store.current(task) and messages_current(),
             channel="sms",
             timings=presentation_evidence,
+            messages_binding=messages_binding,
         )
         if company is not None:
             reply, action_id = company
@@ -273,7 +294,7 @@ class Pilot:
         if match:
             command, target = match[1].lower(), match[2]
             if command == "approve":
-                changed = self.store.approve(account_id, target)
+                changed = self.store.approve(account_id, target, source_current=messages_current)
                 return self._reply(
                     task,
                     render_event("approved", preferences=account["preferences"])
@@ -383,7 +404,12 @@ class Pilot:
                 )
             validate_arguments(self.capabilities[action["name"]]["parameters"], action["arguments"])
             return self.store.propose(
-                task, action["name"], action["arguments"], False, revision_id=revision["id"]
+                task,
+                action["name"],
+                action["arguments"],
+                False,
+                revision_id=revision["id"],
+                source_current=messages_current,
             )
         from .model_readiness import available
 
@@ -417,6 +443,8 @@ class Pilot:
         )
         if not self.store.current(task):
             return
+        if not messages_current():
+            raise ProviderError("text-authority-changed")
         action = plan.get("action")
         if action is None:
             from .reply_guard import present
@@ -482,6 +510,7 @@ class Pilot:
             allowed,
             revision_id=revision["id"] if revision else None,
             calendar_plan=calendar_context,
+            source_current=messages_current,
         )
 
     def _action_authorized(self, task):
@@ -665,6 +694,8 @@ class Pilot:
         )
 
     def _sms(self, task):
+        if "messages_binding" in task["args"]:
+            return self._send_message(task)
         account = self.store.account(task["account_id"])
         decision = self.store.prepare_sms(task)
         if not decision["allowed"]:
@@ -698,6 +729,38 @@ class Pilot:
             task, provider, units=1, unit="message", latency_ms=(time.monotonic() - started) * 1000
         )
         self.store.finish(task, "submitted", result={"external_id": receipt, "delivery": "unknown"})
+
+    def _send_message(self, task):
+        channel = self.messages.get(task["account_id"])
+        if channel is None:
+            raise ProviderError("imessage-binding-unavailable")
+        binding = task["args"]["messages_binding"]
+        decision = None
+
+        def authorize():
+            nonlocal decision
+            decision = self.store.prepare_sms(task, source_current=lambda: channel.current(binding))
+            return decision["allowed"]
+
+        accepted = channel.submit(binding, task["id"], task["args"]["body"], authorize)
+        if decision is None:
+            raise ProviderError("imessage-binding-refused")
+        if not decision["allowed"]:
+            if decision["reason"] == "contact-revoked":
+                raise ProviderError("contact-revoked")
+            return self.store.finish(
+                task,
+                "waiting",
+                error=decision["reason"],
+                retry_at=decision["next_at"] or self.store.clock() + 300,
+            )
+        if accepted is not True:
+            raise ProviderError("imessage-submission-uncertain", uncertain=True)
+        self.store.finish(
+            task,
+            "submitted",
+            result={"dispatch_id": task["id"], "delivery": "unknown", "transport": "iMessage"},
+        )
 
     def _sms_audit(self, task):
         if self.store.account(task["account_id"]).get("sms_provider", "twilio") != "twilio":

@@ -355,7 +355,9 @@ def human_contact_reply(text):
     return None
 
 
-def respond(pilot, account, text, event_id, live, *, channel, cancellation=None, timings=None):
+def respond(
+    pilot, account, text, event_id, live, *, channel, cancellation=None, timings=None, messages_binding=None
+):
     """Return (reply, proposed action ID), or None outside opt-in company."""
     store, account_id = pilot.store, account["id"]
     if channel == "voice" and text.strip().lower().rstrip(".! ") == "company erase":
@@ -612,7 +614,12 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
                 db,
                 account_id,
                 "action",
-                {"name": "gmail.send", "arguments": payload, "approval_required": True},
+                {
+                    "name": "gmail.send",
+                    "arguments": payload,
+                    "approval_required": True,
+                    **({"messages_binding": messages_binding} if messages_binding is not None else {}),
+                },
                 key,
                 state="proposed",
             )
@@ -629,7 +636,8 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
                 "gmail.send", payload, action_id, False, account["preferences"], "owner home draft"
             )
             store._enqueue(db, account_id, "sms", {"body": exact}, key + ":review", parent=action_id)
-        return "The exact home draft needs a new SMS approval. It has not been sent.", action_id
+        transport = "Messages" if messages_binding is not None else "SMS"
+        return f"The exact home draft needs a new {transport} approval. It has not been sent.", action_id
     if normalized in {
         "just listen",
         "give me a second",

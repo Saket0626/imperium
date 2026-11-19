@@ -329,6 +329,13 @@ class Store:
         task_id = identity(account_id, kind, key)
         if db.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone():
             return task_id
+        if parent and kind in ("action", "sms"):
+            origin = db.execute(
+                "SELECT json_extract(args,'$.messages_binding') FROM tasks WHERE id=? AND account_id=?",
+                (parent, account_id),
+            ).fetchone()
+            if origin and origin[0] is not None:
+                args = args | {"messages_binding": origin[0]}
         due = now if due is None else due
         if kind == "sms":
             from .policy import contact_decision
@@ -340,8 +347,9 @@ class Store:
                 due = max(due, decision["next_at"] or now + 300)
         parts = [args]
         review_action = None
-        if kind == "sms" and account["sms_provider"] == "bandwidth":
-            parts = [args | {"body": body} for body in bandwidth_sms_parts(args["body"])]
+        if kind == "sms" and (account["sms_provider"] == "bandwidth" or "messages_binding" in args):
+            if "messages_binding" not in args:
+                parts = [args | {"body": body} for body in bandwidth_sms_parts(args["body"])]
             if parent:
                 review = db.execute(
                     "SELECT id FROM tasks WHERE id=? AND account_id=? AND kind='action' AND state='proposed'",
@@ -387,7 +395,7 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             return self._enqueue(db, account_id, kind, args, key, **kwargs)
 
-    def receive(self, account_id, event_id, text):
+    def receive(self, account_id, event_id, text, *, messages_binding=None, source_current=None):
         """Only call after channel signature and exact account/sender/number validation."""
         if not isinstance(text, str) or not text.strip() or len(text) > 1600 or "\x00" in text:
             return "refused"
@@ -395,7 +403,9 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             account = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
-            if account is None:
+            if account is None or (
+                messages_binding is not None and not (source_current and source_current())
+            ):
                 return "refused"
             old = db.execute(
                 "SELECT digest FROM receipts WHERE account_id=? AND event_id=?", (account_id, event_id)
@@ -418,7 +428,11 @@ class Store:
                     (account_id,),
                 )
                 return "opted-out"
-            if account["sms_provider"] == "bandwidth" and text.startswith("VANCE VERIFY "):
+            if (
+                messages_binding is None
+                and account["sms_provider"] == "bandwidth"
+                and text.startswith("VANCE VERIFY ")
+            ):
                 verification_time = self.clock()
                 challenge = re.fullmatch(r"VANCE VERIFY ([0-9a-f]{32})", text)
                 valid = (
@@ -464,7 +478,7 @@ class Store:
                     event_id + ":welcome",
                 )
                 return "number-route-proved"
-            if text.startswith("VANCE LINK "):
+            if messages_binding is None and text.startswith("VANCE LINK "):
                 valid = (
                     account["provisioned"]
                     and account["link_hash"]
@@ -498,9 +512,13 @@ class Store:
                 (account_id, event_id, text, now, intake_zone, prior_message_id),
             )
             payload = {"event_id": event_id, "text": text}
+            if messages_binding is not None:
+                payload["messages_binding"] = messages_binding
             from .revisions import prepare as prepare_revision
 
-            revision_id = prepare_revision(self, db, account_id, event_id, text)
+            revision_id = prepare_revision(
+                self, db, account_id, event_id, text, messages_binding=messages_binding
+            )
             if revision_id:
                 payload["revision_id"] = revision_id
             from .policy import parse_contact_request
@@ -720,7 +738,7 @@ class Store:
                 return False
         return True
 
-    def approve(self, account_id, task_id):
+    def approve(self, account_id, task_id, *, source_current=None):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             from .privacy import blocked
@@ -736,8 +754,8 @@ class Store:
             frozen = db.execute(
                 "SELECT args FROM tasks WHERE account_id=? AND id=?", (account_id, task_id)
             ).fetchone()
+            arguments = json.loads(frozen[0]) if frozen else {}
             if frozen:
-                arguments = json.loads(frozen[0])
                 if arguments.get("calendar_plan") is not None:
                     from .calendar_plan import review_valid, validate_dispatch
 
@@ -750,13 +768,15 @@ class Store:
                     except ProviderError:
                         return False
             account = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()
-            if account and account[0] == "bandwidth":
+            if account and (account[0] == "bandwidth" or "messages_binding" in arguments):
                 reviews = db.execute(
                     "SELECT state FROM tasks WHERE account_id=? AND sms_review_action=?",
                     (account_id, task_id),
                 ).fetchall()
                 if not reviews or any(review[0] != "delivered" for review in reviews):
                     return False
+            if source_current is not None and not source_current():
+                return False
             changed = db.execute(
                 "UPDATE tasks SET state='waiting',approved_until=? WHERE id=? AND account_id=? "
                 "AND state='proposed' AND expires>? AND epoch=(SELECT epoch FROM accounts WHERE id=?)",
@@ -933,7 +953,9 @@ class Store:
             task["args"]["name"], json.loads(source[0]).get("text")
         )
 
-    def propose(self, task, name, args, allowed, *, revision_id=None, calendar_plan=None):
+    def propose(
+        self, task, name, args, allowed, *, revision_id=None, calendar_plan=None, source_current=None
+    ):
         """Commit the exact action, review text and conversation result as one transaction."""
         if len(name + encode(args)) > 1000:
             raise ValueError("action-too-long-for-sms-review")
@@ -944,7 +966,7 @@ class Store:
                 "AND t.state='running' AND t.lease_until>? AND t.epoch=a.epoch AND a.enabled=1",
                 (task["id"], task["lease"], self.clock()),
             ).fetchone()
-            if not active:
+            if not active or (source_current is not None and not source_current()):
                 return False
             owner_review = self._owner_review_only(name, json.loads(active[0]).get("text"))
             self._calendar_proof(db, task["account_id"], task["args"]["event_id"], name, args, calendar_plan)
@@ -1010,7 +1032,8 @@ class Store:
                 },
                 task["id"] + ":reply",
                 parent=action_id
-                if db.execute(
+                if "messages_binding" in task["args"]
+                or db.execute(
                     "SELECT sms_provider FROM accounts WHERE id=?", (task["account_id"],)
                 ).fetchone()[0]
                 == "bandwidth"
@@ -1133,7 +1156,7 @@ class Store:
                 ).rowcount
             )
 
-    def prepare_sms(self, task):
+    def prepare_sms(self, task, *, source_current=None):
         """Atomic dispatch boundary shared with inbound contact-control transactions."""
         from .policy import contact_decision
 
@@ -1145,7 +1168,7 @@ class Store:
                 "AND a.enabled=1 AND a.epoch=t.epoch",
                 (task["id"], task["lease"], self.clock()),
             ).fetchone()
-            if row is None:
+            if row is None or (source_current is not None and not source_current()):
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             from .privacy import blocked
 
@@ -1195,7 +1218,7 @@ class Store:
                     ).fetchone()
                     if not previous or previous[0] not in {"submitted", "delivered"}:
                         return {"allowed": False, "reason": "sms-previous-part-pending", "next_at": None}
-                if row["sms_provider"] == "bandwidth":
+                if row["sms_provider"] == "bandwidth" and "messages_binding" not in task["args"]:
                     now = self.clock()
                     resume_at = now
                     for window, limit in ((60, 6), (86400, 200)):
@@ -1278,7 +1301,7 @@ class Store:
                 ).fetchone()[0]
                 parts = (
                     [reply]
-                    if provider == "bandwidth"
+                    if provider == "bandwidth" or "messages_binding" in task["args"]
                     else [reply[i : i + 1400] for i in range(0, len(reply), 1400)]
                 )
                 for index, part in enumerate(parts):
@@ -1293,23 +1316,28 @@ class Store:
                     )
             return True
 
-    def delivery(self, account_id, operation, receipt, status):
+    def delivery(self, account_id, operation, receipt, status, *, messages_route=None):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT result,state,stage FROM tasks WHERE id=? AND account_id=? AND kind='sms'",
+                "SELECT result,state,stage,json_extract(args,'$.messages_binding') AS binding FROM tasks "
+                "WHERE id=? AND account_id=? AND kind='sms'",
                 (operation, account_id),
             ).fetchone()
             if row is None or row["stage"] != "issuing":
                 return "refused"
+            binding = row["binding"]
+            if messages_route != (binding.partition(":")[0] if binding is not None else None):
+                return "refused"
             result = json.loads(row["result"] or "null") or {}
-            if result.get("external_id") not in (None, receipt):
+            receipt_key = "dispatch_id" if messages_route is not None else "external_id"
+            if result.get(receipt_key) not in (None, receipt):
                 return "refused"
             if row["state"] in ("delivered", "undelivered"):
                 return "duplicate" if row["state"] == status else "refused"
             if row["state"] not in ("running", "submitted", "uncertain"):
                 return "refused"
-            if row["state"] != "submitted":
+            if row["state"] != "submitted" and messages_route is None:
                 from .bandwidth import final_submission_rejection
 
                 # The response is journaled before the worker saves its final task state.
@@ -1321,7 +1349,9 @@ class Store:
                 ).fetchone()
                 if response and final_submission_rejection(response[0]):
                     return "refused"
-            result.update(external_id=receipt, delivery=status, retrieved_at=utc(self.clock()))
+            result.update({receipt_key: receipt, "delivery": status, "retrieved_at": utc(self.clock())})
+            if messages_route is not None:
+                result["transport"] = "iMessage"
             db.execute(
                 "UPDATE tasks SET state=?,result=?,lease=NULL WHERE id=?", (status, encode(result), operation)
             )

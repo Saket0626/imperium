@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE. One explicit
+  iMessage route shares the pilot worker, account, context, exact reviews and
+  receipt rendering. Native direct replies never fall back to SMS. Eight packaged
+  cases cover voice continuity, Calendar, authorized Gmail, correction/uncertainty,
+  binding revocation and replay. Full pilot 752 passed with two scheduler skips.
+  The old Mac worker has POSIX-only test setup.
+  Next integrate a trusted Mac transport and verify real handset delivery.
+  RCS and the outbound Bandwidth 403 remain open. Owner disabled, $0.
+
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   SMS terminal callbacks now compare and commit under one write lock. A saved
   nonretryable Bandwidth rejection cannot turn into delivery after worker loss.

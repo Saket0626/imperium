@@ -130,7 +130,7 @@ def latest_target(db, account_id, target, *, before_message_id=None):
     return None
 
 
-def prepare(store, db, account_id, event_id, text, *, channel="sms"):
+def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_binding=None):
     """Caller has authenticated the owner/current epoch in this same transaction."""
     explicit, repair = EXPLICIT.fullmatch(text.strip()), REPAIR.fullmatch(text.strip())
     current = db.execute(
@@ -363,7 +363,10 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms"):
             db,
             account_id,
             "revision_reconcile",
-            {"revision_id": revision_id},
+            {
+                "revision_id": revision_id,
+                **({"messages_binding": messages_binding} if messages_binding is not None else {}),
+            },
             "revision-reconcile:" + revision_id,
         )
     db.execute("UPDATE action_revisions SET state=? WHERE id=?", (state, revision_id))
