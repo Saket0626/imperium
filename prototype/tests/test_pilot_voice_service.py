@@ -335,8 +335,10 @@ class VoiceServiceTests(unittest.TestCase):
             if sequence == 1:
                 self.assertIn("final start and end times", body)
                 self.assertFalse(any(task["kind"] == "action" for task in self.tasks()))
+                self.pilot.daily_model_calls = 0
             else:
                 self.assertIn("Approve the exact action by SMS", body)
+        self.assertEqual(len(self.model.contexts), 1)
         [action] = [task for task in self.tasks() if task["kind"] == "action"]
         self.assertEqual((action["state"], action["approved_until"]), ("proposed", None))
         self.assertTrue(self.pilot.run_once())

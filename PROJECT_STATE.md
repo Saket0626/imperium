@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — review a spoken Calendar answer without a second inference
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider calls and original uncertain SMS preserved.
+
+- An explicit clock answer to the saved primary-calendar question goes
+  directly to the existing exact review. Text and voice recheck the
+  bound source and require approval even under a standing grant.
+- Two matched jittered speech pairs took 116–153 ms to review text on
+  the direct path and 25.441–25.691 s on the model path. Each verified
+  one fixture read and matching text after approval.
+- A broader first model question left one shorthand trial unbound.
+  The same spoken clip verified its Friday review in 96 ms when replayed
+  after the recorded valid opening. A damaged range and a partial
+  answer caused no job in either native or recorded-opening runs.
+- Full pilot 802 passed with two scheduler skips and 227 packaged
+  checks passed, including six extra signed continuation repeats.
+
+See [spoken clock answer evidence](docs/signed-call-correction.md#spoken-clock-answers-without-a-second-inference).
+Next verify a more reliable initial clarification and measure device
+playback. Physical call, Bandwidth outbound 403, trusted Mac and RCS
+remain open.
+
 ## Active increment — continue a Calendar check after a clock question
 
 Full goal active and all batches open. Owner service disabled, $0, zero

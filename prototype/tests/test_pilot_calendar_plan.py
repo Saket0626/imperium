@@ -339,8 +339,13 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertIsNone(question["action_id"])
         self.assertIn("final start and end times", question["text"])
         self.assertTrue(voice.acknowledge(question["generation"], len(question["text"]), complete=True))
+        self.pilot.daily_model_calls = 0
+        self.model.ready = lambda: False
         answer = "2 to 2:30 PM, please."
         reply = voice.generate(answer, *voice.begin(answer))
+        self.assertEqual(reply["timing"]["planning_path"], "calendar-clock-answer")
+        self.assertEqual(reply["timing"]["model_ms"], 0)
+        self.assertEqual(len(self.model.calls), 1)
         task = self.store.task(reply["action_id"])
         self.assertEqual(task["args"]["arguments"]["time_min"], "2026-12-11T14:00:00-06:00")
         self.assertEqual(task["args"]["arguments"]["time_max"], "2026-12-11T14:30:00-06:00")
@@ -383,11 +388,33 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertIn("give the day and full time range", result["text"])
         self.assertEqual(self.http.calls, [])
 
+    def test_incomplete_spoken_clock_answer_cannot_start_a_review(self):
+        for answer in ("from two p m", "from to empty three p m"):
+            with self.subTest(answer=answer):
+                voice = LocalVoiceSession(self.pilot, "owner")
+                self.addCleanup(voice.close)
+                original = (
+                    "Check my primary calendar this Thursday from 10 AM to 11 AM, actually Friday at four."
+                )
+                question = voice.generate(original, *voice.begin(original))
+                self.assertTrue(
+                    voice.acknowledge(question["generation"], len(question["text"]), complete=True)
+                )
+                calls = len(self.model.calls)
+                reply = voice.generate(answer, *voice.begin(answer))
+                self.assertIsNone(reply["action_id"])
+                self.assertIn("give the day and full time range", reply["text"])
+                self.assertEqual(len(self.model.calls), calls)
+                voice.close()
+        self.assertEqual(self.http.calls, [])
+
     def test_clock_continuation_by_text_requires_fresh_review_with_a_standing_grant(self):
         self.now = datetime.fromisoformat("2026-12-08T18:00:00+00:00").timestamp()
         self.store.grant("owner", "calendar.availability", {}, self.now + 3600)
         original = "Check my primary calendar this Thursday from 10 AM to 11 AM, actually Friday at four."
         self.assertIsNone(self.propose(original))
+        self.pilot.daily_model_calls = 0
+        self.model.ready = lambda: False
         answer = "Between 2 PM and 2:30 PM."
         self.assertEqual(self.store.receive("owner", "answer", answer), "accepted")
         for _ in range(4):
@@ -405,8 +432,27 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertEqual(task["args"]["arguments"]["calendar_ids"], ["primary"])
         self.assertEqual(task["state"], "proposed")
         self.assertTrue(task["args"]["approval_required"])
+        self.assertEqual(len(self.model.calls), 1)
         self.assertIsNone(task["approved_until"])
         calendar.validate_dispatch(self.store, task)
+        self.assertEqual(self.http.calls, [])
+
+    def test_bound_clock_answer_cannot_fall_back_to_its_cached_date_after_source_loss(self):
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        original = "Check my primary calendar this Thursday from 10 AM to 11 AM, actually Friday at four."
+        question = voice.generate(original, *voice.begin(original))
+        self.assertTrue(voice.acknowledge(question["generation"], len(question["text"]), complete=True))
+        answer = "Between 2 PM and 2:30 PM."
+        _, event, _ = voice.begin(answer)
+        account = self.store.account("owner")
+        action = calendar.clock_answer_action(self.pilot, account, event, answer)
+        self.assertIsNotNone(action)
+        with self.store.db() as db:
+            db.execute("DELETE FROM activity WHERE event=?", (calendar.CLOCK_QUESTION,))
+            db.execute("DELETE FROM messages WHERE content=?", (original,))
+        with self.assertRaisesRegex(ProviderError, "calendar-clock-question-unavailable"):
+            calendar.for_turn(self.store, account, event, action, CAPABILITIES, bound_clock_answer=True)
         self.assertEqual(self.http.calls, [])
 
     def test_voice_reference_uses_only_the_current_authorized_turn(self):

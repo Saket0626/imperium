@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
+  A spoken clock answer to a saved primary Calendar question reaches the
+  exact review without another inference. Two matched local pairs took
+  116–153 ms to review text versus 25.441–25.691 s through the model.
+  Damaged and partial answers queued no job. Full pilot 802 passed with
+  two skips and all 227 packaged checks passed. Owner disabled, $0.
+  Physical call and handset delivery remain open.
+
+- Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
   A clock-only answer can continue the saved question for a primary
   Calendar check. The corrected day and both owner turns bind a fresh
   review. Three real-local-model replays verified the exact Friday

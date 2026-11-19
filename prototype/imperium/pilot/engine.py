@@ -427,50 +427,63 @@ class Pilot:
                 revision_id=revision["id"],
                 source_current=messages_current,
             )
-        from .model_readiness import available
+        from .calendar_plan import clarification, clock_answer_action, digest, for_turn, record_clock_question
 
-        if not available(self.reasoner):
-            return self.store.defer_reasoning(task)
-        if not self.store.reserve_reasoning(account_id, task["id"], self.daily_model_calls):
-            raise ProviderError("reasoning-usage-limit")
-        started = time.monotonic()
-        history = self.store.history(account_id, event_id=task["args"]["event_id"], for_reasoning=True)
-        if not history or history[-1]["role"] != "user" or history[-1]["content"] != text:
-            history.append({"role": "user", "content": text, "created": task["created"]})
-        memories = self.store.memories(account_id)
-        mail_contact = contacts.for_turn(self.store, account_id, text)
-        if mail_contact is not None:
-            memories.append(contacts.context(mail_contact))
-        if revision:
-            memories.append(revisions.context_memory(revision))
-        plan, usage = self.reasoner.respond(
-            history=history,
-            memories=memories,
-            **self.reasoning_context(
-                account_id,
-                revision,
-                event_id=task["args"]["event_id"],
-                text=text,
+        try:
+            action = (
+                clock_answer_action(self, account, task["args"]["event_id"], text) if not revision else None
+            )
+        except ProviderError as error:
+            if not messages_current():
+                raise ProviderError("text-authority-changed") from None
+            return self._reply(task, clarification(error))
+        bound_clock_answer = action is not None
+        mail_contact = None
+        if not bound_clock_answer:
+            from .model_readiness import available
+
+            if not available(self.reasoner):
+                return self.store.defer_reasoning(task)
+            if not self.store.reserve_reasoning(account_id, task["id"], self.daily_model_calls):
+                raise ProviderError("reasoning-usage-limit")
+            started = time.monotonic()
+            history = self.store.history(account_id, event_id=task["args"]["event_id"], for_reasoning=True)
+            if not history or history[-1]["role"] != "user" or history[-1]["content"] != text:
+                history.append({"role": "user", "content": text, "created": task["created"]})
+            memories = self.store.memories(account_id)
+            mail_contact = contacts.for_turn(self.store, account_id, text)
+            if mail_contact is not None:
+                memories.append(contacts.context(mail_contact))
+            if revision:
+                memories.append(revisions.context_memory(revision))
+            plan, usage = self.reasoner.respond(
+                history=history,
+                memories=memories,
+                **self.reasoning_context(
+                    account_id,
+                    revision,
+                    event_id=task["args"]["event_id"],
+                    text=text,
+                    timezone=account["timezone"],
+                ),
+                now=utc(self.store.clock()),
                 timezone=account["timezone"],
-            ),
-            now=utc(self.store.clock()),
-            timezone=account["timezone"],
-            wording_profile=effective_profile(account["preferences"], "sms"),
-            channel="sms",
-        )
-        self.store.record_usage(
-            task,
-            "reasoning-tokens",
-            units=usage.get("total_tokens"),
-            unit="token",
-            latency_ms=(time.monotonic() - started) * 1000,
-            outcome="completed",
-        )
+                wording_profile=effective_profile(account["preferences"], "sms"),
+                channel="sms",
+            )
+            self.store.record_usage(
+                task,
+                "reasoning-tokens",
+                units=usage.get("total_tokens"),
+                unit="token",
+                latency_ms=(time.monotonic() - started) * 1000,
+                outcome="completed",
+            )
+            action = plan.get("action")
         if not self.store.current(task):
             return
         if not messages_current():
             raise ProviderError("text-authority-changed")
-        action = plan.get("action")
         if action is None:
             from .reply_guard import present
 
@@ -480,8 +493,6 @@ class Pilot:
                 revisions.awaiting_details(self.store, revision)
                 reply = revisions.clarification_reply(revision, reply)
             return self._reply(task, reply, presentation={"model_guard": guarded.evidence})
-        from .calendar_plan import for_turn, digest
-
         try:
             action, calendar_context = for_turn(
                 self.store,
@@ -490,10 +501,9 @@ class Pilot:
                 action,
                 revisions.model_capabilities(revision, self.model_capabilities(account_id)),
                 revision=bool(revision),
+                bound_clock_answer=bound_clock_answer,
             )
         except ProviderError as error:
-            from .calendar_plan import clarification, record_clock_question
-
             if revision:
                 revisions.awaiting_details(self.store, revision)
                 return self._reply(

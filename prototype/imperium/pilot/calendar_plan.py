@@ -77,6 +77,15 @@ _CLOCK_ANSWER = re.compile(
     rf"{_ANSWER_CLOCK}(?:[,]?\s+please)?[.!]?",
     re.IGNORECASE,
 )
+_CLOCK_FRAGMENT = re.compile(
+    rf"(?:from|between|at)\s+(?:(?:{_BARE_CLOCK}|to|and)\s+[a-z]{{1,16}}\s+)?{_ANSWER_CLOCK}[.!]?",
+    re.IGNORECASE,
+)
+
+
+def _clock_response(text):
+    text = text.strip()
+    return _CLOCK_ANSWER.fullmatch(text) or _CLOCK_FRAGMENT.fullmatch(text)
 
 
 def clarification(error):
@@ -610,7 +619,7 @@ def clock_followup(db, account_id, event_id, owner_timezone):
         "WHERE account_id=? AND event_id=? AND role='user'",
         (account_id, event_id),
     ).fetchone()
-    if not source or not _CLOCK_ANSWER.fullmatch(source["content"].strip()):
+    if not source or not _clock_response(source["content"]):
         return None
     previous = db.execute(
         "SELECT content,created,intake_timezone,event_id FROM messages WHERE account_id=? AND role='user' "
@@ -653,6 +662,8 @@ def clock_followup(db, account_id, event_id, owner_timezone):
         or not current_db(db, account_id, event_id)
     ):
         raise ProviderError("calendar-clock-question-unavailable")
+    if not _CLOCK_ANSWER.fullmatch(source["content"].strip()):
+        raise ProviderError("calendar-clock-question-unavailable")
     text = re.sub(r"[,]?\s+please[.!]?$", "", source["content"].strip().lower())
     clocks = _repair_clocks(text if text.startswith(("from ", "between ")) else "from " + text)
     fields = {
@@ -667,7 +678,7 @@ def clock_followup(db, account_id, event_id, owner_timezone):
 
 def planning_reference(store, account_id, event_id, text, owner_timezone):
     """Ground temporal fields before planning, without selecting an operation."""
-    clock_answer = _CLOCK_ANSWER.fullmatch(text.strip())
+    clock_answer = _clock_response(text)
     if not clock_answer and not _REPAIR.search(text):
         return None
     source = _owner_source(store, account_id, event_id)
@@ -720,7 +731,28 @@ def _clock_effective(action, fields):
     return plan, fields["day"]
 
 
-def for_turn(store, account, event_id, action, capabilities, *, revision=False):
+def clock_answer_action(pilot, account, event_id, text):
+    """An explicit answer fills the clock of an already selected Calendar read."""
+    if not _clock_response(text) or not _supports_window(
+        "calendar.availability", pilot.model_capabilities(account["id"])
+    ):
+        return None
+    source = _owner_source(pilot.store, account["id"], event_id)
+    if not source or source["content"].strip() != text:
+        return None
+    if not 0 <= pilot.store.clock() - source["created"] < 86400:
+        raise ProviderError("calendar-plan-needs-fresh-review")
+    with pilot.store.db() as db:
+        followup = clock_followup(db, account["id"], event_id, account["timezone"])
+    if followup is None:
+        return None
+    return {
+        "name": NAME,
+        "arguments": {"operation": "calendar.availability", "calendar_ids": ["primary"], **followup[0]},
+    }
+
+
+def for_turn(store, account, event_id, action, capabilities, *, revision=False, bound_clock_answer=False):
     """Only an authenticated owner's persisted turn can supply the planning anchor."""
     if action["name"] not in OPERATIONS | {NAME}:
         return action, None
@@ -732,9 +764,11 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False):
     if not source:
         raise ProviderError("calendar-plan-source-unavailable")
     followup = None
-    if not revision and _CLOCK_ANSWER.fullmatch(source[0].strip()):
+    if not revision and _clock_response(source[0]):
         with store.db() as db:
             followup = clock_followup(db, account["id"], event_id, account["timezone"])
+    if bound_clock_answer and followup is None:
+        raise ProviderError("calendar-clock-question-unavailable")
     if action["name"] != NAME:
         # Legacy explicit payloads and host-normalized corrections do not need
         # model date arithmetic. Fresh inferred timestamps cannot use this path.

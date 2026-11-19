@@ -159,47 +159,58 @@ def respond(
         if timings is not None:
             timings["proposal_ms"] = (time.monotonic() - began) * 1000
         return revision_reply(preferences), action_id
-    from .model_readiness import available, WAIT_REPLY
+    from .calendar_plan import clarification, clock_answer_action, digest, for_turn, record_clock_question
 
-    if not available(pilot.reasoner):
-        return WAIT_REPLY, None
-    if not pilot.store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
-        raise ProviderError("reasoning-usage-limit")
+    try:
+        action = clock_answer_action(pilot, account, event_id, text) if not revision else None
+    except ProviderError as error:
+        return clarification(error), None
+    bound_clock_answer = action is not None
+    mail_contact = None
+    if not bound_clock_answer:
+        from .model_readiness import available, WAIT_REPLY
+
+        if not available(pilot.reasoner):
+            return WAIT_REPLY, None
+        if not pilot.store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
+            raise ProviderError("reasoning-usage-limit")
+        if not current():
+            raise ProviderError("voice-turn-interrupted")
+        started = time.monotonic()
+        context = dict(
+            history=pilot.store.history(account_id, event_id=event_id, for_reasoning=True),
+            memories=pilot.store.memories(account_id),
+            **pilot.reasoning_context(
+                account_id, revision, event_id=event_id, text=text, timezone=account["timezone"]
+            ),
+            now=utc(pilot.store.clock()),
+            timezone=account["timezone"],
+            wording_profile=effective_profile(preferences, "voice"),
+            channel="voice",
+        )
+        mail_contact = contacts.for_turn(pilot.store, account_id, text)
+        if mail_contact is not None:
+            context["memories"].append(contacts.context(mail_contact))
+        if revision:
+            context["memories"].append(revisions.context_memory(revision))
+        if cancellation is not None:
+            context["cancellation"] = cancellation
+        plan, usage = pilot.reasoner.respond(**context)
+        if timings is not None:
+            timings["model_ms"] = (time.monotonic() - started) * 1000
+        pilot.store.record_usage(
+            {"account_id": account_id, "id": event_id},
+            "reasoning-tokens",
+            units=usage.get("total_tokens"),
+            unit="token",
+            outcome="completed",
+            latency_ms=(time.monotonic() - started) * 1000,
+        )
+        action = plan.get("action")
+    elif timings is not None:
+        timings["planning_path"] = "calendar-clock-answer"
     if not current():
         raise ProviderError("voice-turn-interrupted")
-    started = time.monotonic()
-    context = dict(
-        history=pilot.store.history(account_id, event_id=event_id, for_reasoning=True),
-        memories=pilot.store.memories(account_id),
-        **pilot.reasoning_context(
-            account_id, revision, event_id=event_id, text=text, timezone=account["timezone"]
-        ),
-        now=utc(pilot.store.clock()),
-        timezone=account["timezone"],
-        wording_profile=effective_profile(preferences, "voice"),
-        channel="voice",
-    )
-    mail_contact = contacts.for_turn(pilot.store, account_id, text)
-    if mail_contact is not None:
-        context["memories"].append(contacts.context(mail_contact))
-    if revision:
-        context["memories"].append(revisions.context_memory(revision))
-    if cancellation is not None:
-        context["cancellation"] = cancellation
-    plan, usage = pilot.reasoner.respond(**context)
-    if timings is not None:
-        timings["model_ms"] = (time.monotonic() - started) * 1000
-    pilot.store.record_usage(
-        {"account_id": account_id, "id": event_id},
-        "reasoning-tokens",
-        units=usage.get("total_tokens"),
-        unit="token",
-        outcome="completed",
-        latency_ms=(time.monotonic() - started) * 1000,
-    )
-    if not current():
-        raise ProviderError("voice-turn-interrupted")
-    action = plan.get("action")
     if action is None:
         from .reply_guard import present
 
@@ -211,8 +222,6 @@ def respond(
             revisions.awaiting_details(pilot.store, revision)
             reply = revisions.clarification_reply(revision, reply)
         return reply, None
-    from .calendar_plan import for_turn, digest
-
     try:
         action, calendar_context = for_turn(
             pilot.store,
@@ -221,10 +230,9 @@ def respond(
             action,
             revisions.model_capabilities(revision, pilot.model_capabilities(account_id)),
             revision=bool(revision),
+            bound_clock_answer=bound_clock_answer,
         )
     except ProviderError as error:
-        from .calendar_plan import clarification, record_clock_question
-
         if revision:
             revisions.awaiting_details(pilot.store, revision)
             return revisions.clarification_reply(revision, clarification(error), trusted=True), None

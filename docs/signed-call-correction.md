@@ -297,6 +297,91 @@ speech and separately measure the latency of an exact, already-bound
 clock answer without a second inference. Physical call acceptance and
 actual handset delivery remain open.
 
+## Spoken clock answers without a second inference
+
+When a saved question already binds a primary-calendar read to the
+corrected day, an explicit time range fills the remaining fields.
+The host compiles that review directly, even with the model unavailable
+or its daily allowance exhausted. The shared text and voice path still
+recomputes the bound window at review and validates the version 4 proof
+at dispatch. If the earlier question or source disappears between
+answer and review, the cached date cannot become a standalone proposal.
+A standing permission still requires fresh exact approval for the
+completed window.
+
+Short clock fragments after a saved question can be recognized as
+incomplete answers. They ask for the day and the complete clock range.
+This keeps a partial or damaged answer from becoming a guessed review.
+The existing model path handles other requests.
+
+The comparison uses synthetic speech over the authenticated local
+WebSocket with Vosk, local Qwen and fixture Calendar and SMS boundaries.
+Both lanes in each pair replayed the same jittered 8 kHz μ-law question
+and answer. The control disabled only the direct clock-answer planner.
+The paired results measure Finish to saved review text, including the
+final transcript.
+
+| Spoken answer | Model-planned review | Direct review |
+| --- | ---: | ---: |
+| “Between two PM and two thirty PM” | 25.691 s | 153 ms |
+| “From three PM to four PM” | 25.441 s | 116 ms |
+
+Both pairs verified the same exact Friday windows, one fixture read
+each after approval and a matching text. The direct cases recorded zero
+model time on the answer. A corrupted range transcribed as “from to
+empty three p m” and a partial “from two p m” each prompted a complete
+window and produced no Calendar job. The original live-model run had
+one safe failure in seven cases. For the shorthand answer, the first
+model turn asked a broad question and left no saved clock clarification.
+The direct planner asked for the full date and times and queued nothing.
+
+The paired median and nearest-rank p95 were 25.566 and 25.691 s with
+the model and 134 and 153 ms with direct planning, with two samples per
+lane. Vosk took 73–94 ms from Finish to transcript across those four
+turns. The timings end at text. Device synthesis and first intelligible
+audio were outside this experiment.
+
+A separate repeat used the exact opening model proposal retained
+from a successful native trial. The speech input and Vosk still ran
+through the voice transport. After the host's saved clarification, the
+same “from two to two thirty p m” clip reached the exact Friday review
+in 96 ms and verified one read and matching fixture text after approval.
+The damaged and partial clips again queued nothing. The recorded opening
+isolates the answer while preserving the original broader-question
+failure in the live-model record.
+
+The native stack took 83.5 s to report readiness and exited cleanly
+with every child. The source archive verified 59 file hashes. The
+audit checked the exact receipt and follow-up wording, zero calls
+before approval, replay protection and no answer inference in the
+direct trials. The signed fixture exercised the direct path at zero
+model allowance. Text coverage includes an unavailable model and a
+standing Calendar grant.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/clock-answer-media.py
+.\.venv\Scripts\python.exe .vance/probe-clock-answer-spoken.py
+.\.venv\Scripts\python.exe -m unittest test_pilot_calendar_plan test_pilot_voice_service -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/spoken-clock-answer
+```
+
+The full pilot ran 804 tests in 163.335 s with 802 passing and two
+opt-in scheduler skips. All 227 wheel checks passed, including six
+extra signed continuation repeats. The three changed runtime files
+matched the wheel bytes. Lint, formatting, compilation and dependency
+checks passed. Typing produced the same existing engine diagnostic as
+the archived `729dcf2` baseline under the project configuration.
+
+The private results retain the calibration, matched recordings,
+captured opening, source archive and fixture journals. Replays need
+fresh output paths. Protected hashes matched. The owner service stayed
+disabled and spending and live provider calls were zero. Next check
+whether explicit Calendar corrections can open the focused question
+reliably and measure device playback on the same turn. The physical
+call still needs authorized voice ingress and working handset delivery.
+
 When a Calendar write has an active worker lease at the issuing stage, a
 spoken status can say that work is in progress. Until Calendar verification,
 the wording makes no completion claim. A lost lease, cancellation request,
