@@ -109,3 +109,58 @@ in the lab. A candidate must handle echo containing an actual command, a brief
 backchannel, a homophone and a quiet genuine correction before it can affect
 playback. The 300 ms spoken target and actual device listening remain open.
 Bandwidth outbound authorization continues to gate live handset acceptance.
+
+## Shorter Vosk control windows
+
+The existing Vosk model was tested with its normal streaming partials,
+a streaming grammar restricted to four common interruption words plus
+an unknown token, and fresh decoders finalized on short audio prefixes
+with and without that grammar. Every method saw identical audio bytes.
+Finalization advances decoding with input marked complete, so a short
+prefix result is a separate hypothesis. The real transcript still
+needs the streaming recognizer. [Vosk recognizer source](https://github.com/alphacep/vosk-api/blob/master/src/recognizer.cc).
+
+The 35 synthetic inputs include quiet speech, backchannels, echo that
+contains a real control, ordinary speech with the homophone “weight,”
+two installed synthetic voices, and phone-format variants through the
+existing μ-law boundary. Fourteen contain an intended early control.
+The other 21 are graded for false control words. An ordinary utterance
+can still qualify as a conversational interruption through the normal
+gate. The grade here is for adding an early lexical control path.
+All 140 case/method decisions and source positions repeated on the
+same hashed inputs in a second run.
+
+| Method | Correct controls | False controls | Source median / p95 among correct calls |
+| --- | ---: | ---: | ---: |
+| Current streaming | 12/14 | 0/21 | 900 / 1,200 ms |
+| Restricted streaming grammar | 14/14 | 12/21 | 400 / 650 ms |
+| Finalized prefix, full vocabulary | 12/14 | 0/21 | 600 / 750 ms |
+| Finalized prefix, restricted grammar | 14/14 | 7/21 | 400 / 600 ms |
+
+Only the restricted finalized prefix produced correct hypotheses by
+300 ms, in two cases. It also misheard assistant echo as “wait” at
+250 ms in both PCM and phone-format inputs. The ordinary and the
+full-vocabulary prefix methods missed both versions of one synthetic
+“pause,” which the current stream heard as “pass” on PCM. The full
+prefix gained media position but spent a median 410 ms on the winning
+decode alone in the first run and 449 ms in the repeat. This excludes
+earlier prefix attempts. Other local checks overlapped the repeat.
+These source positions and decode measurements leave audible
+interruption latency unmeasured.
+
+None of the tested candidates gets playback control. Next compare
+short-context candidates against actual overlapping output and speech,
+with silence and confusable words preserved. Device audio measurement
+still needs an allowed isolated capture path. The separate
+[text-only echo correction](recognition-interruption.md#text-only-replies-and-echo)
+uses browser presentation evidence with the existing recognizer.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_early_voice_controls.py --asr-model .vance/assets/vosk-model-small-en-us-0.15 --synthetic-interruptions .vance/interruption-baseline-waveforms.json --synthetic-keywords .vance/zipformer-lab/keyword-fixtures --output .vance/NEW-early-controls.json
+```
+
+The runner only opens supplied local synthetic fixtures and an existing
+model. It records hashes, restricted command grades, source position and
+decode time. The output requires a fresh path. No microphone, browser,
+connected service, spend or user paths are involved in the comparison.

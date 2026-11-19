@@ -13,6 +13,7 @@ let recognitionAvailable=false;
 let closed=false,companyMuted=false,speechRequested=true,voiceReviewRequired=false;
 let activitySamples=[];
 let endpointEnabled=false,endpointSamples=[];
+let replyPresentation=false;
 const sampleClocks=new WeakMap();
 function elapsed(end,start){const value=end-start;return Number.isFinite(end)&&Number.isFinite(start)&&end!==null&&start!==null&&value>=0&&value<=3600000?value:null;}
 function stageTimes(target,timing,keys){for(const key of keys){const value=timing?.[key];if(typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=3600000)target[key]=value;}}
@@ -112,13 +113,15 @@ function stopSpeaking(notify=true,keepCapture=false){
   status('Paused. Pending work has not been cancelled.');
   return active;
 }
-function speak(text,voiceSettings,delivery={}){
+function speak(text,voiceSettings,delivery={},request=null){
   const epoch=++playEpoch,turnSample=sample,clock=sample&&sampleClocks.get(sample); let offset=0;
   // Entire structured plan has been validated. Synthesis proceeds in bounded chunks.
   const chunks=text.match(/[^.!?]+[.!?]+\s*|[^.!?]+$/gu)||[text];
   const bounded=[];for(const part of chunks){const points=Array.from(part);while(points.length)bounded.push(points.splice(0,180).join(''));}
   const voice=voices.find(v=>v.voiceURI===el('voice').value);
-  if(companyMuted||!el('speak').checked||!voice){entry('VANCE · text only',text);status('Reply shown as text; no speech playback recorded.');return;}
+  const canSpeak=!companyMuted&&el('speak').checked&&!!voice;
+  if(replyPresentation)send({type:'reply-presentation',generation,request,mode:canSpeak?'speech':'text'});
+  if(!canSpeak){entry('VANCE · text only',text);status('Reply shown as text; no speech playback recorded.');return;}
   entry('VANCE · generated reply',text);
   function next(){
     if(epoch!==playEpoch||!connected)return;
@@ -223,6 +226,7 @@ ws.onmessage=({data})=>{
   if(closed)return;
   const value=JSON.parse(data);
   if(value.type==='ready')endpointEnabled=value.endpoint_protocol==='vance-asr-endpoint-v1';
+  if(value.type==='ready')replyPresentation=value.presentation_protocol==='vance-reply-presentation-v1';
   if(value.type==='ready')el('activity-state').textContent=value.activity?.mode==='shadow'?'Local speech timing is ready. It observes audio only while your microphone is on.':'Local speech timing is off.';
   if(value.type==='ready'){connected=true;recognitionInterruptions=value.interruption_protocol==='vance-recognition-interruption-v1';voicePreference(value.voice);companyPreference(value.company);el('analysis-state').textContent=value.analysis?.mode?.startsWith('fixture:')?`Synthetic local analysis: ${value.analysis.mode.slice(8)}. Type voice analysis on to opt in; voice analysis off stops it. These cues are scripted, not measurements of you.`:'Vocal analysis is off. No audio is uploaded.';el('send').disabled=false;el('stop').disabled=false;recognitionState({state:value.recognition?.state||(value.asr?'ready':'unavailable'),capture_protocol:value.capture_protocol});setTimeout(()=>ws.close(),value.expires_in*1000);return;}
   if(value.type==='recognition-state'){recognitionState(value);return;}
@@ -280,7 +284,7 @@ ws.onmessage=({data})=>{
   if(value.type==='reply'){
     if(value.request&&value.request!==submittedRequest?.id)return;
     if(value.generation!==generation||!pending)return;
-    pending=false;reply=value.text;companyPreference(value.company);const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery);return;
+    pending=false;reply=value.text;companyPreference(value.company);const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery,value.request??null);return;
   }
   if(value.type==='error'){if(value.request&&value.request!==submittedRequest?.id)return;if(value.generation!==undefined&&value.generation!==generation)return;if(value.context_changed===true){stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();companyPreference(value.company);generation=value.live_generation;heard=0;reply='';el('thread').replaceChildren();el('text').value='';el('partial').textContent='';}pending=false;status(value.message);}
   if(value.type==='waiting'){if(value.request&&value.request!==submittedRequest?.id)return;status(value.message);}

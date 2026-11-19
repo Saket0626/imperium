@@ -4,6 +4,9 @@ The subsequent [local speech timing comparison](local-speech-activity.md) measur
 a faster optional provider in shadow mode. It preserves this recognition gate and
 reports backchannel/echo failures explicitly; it does not grant playback authority.
 
+The [text-only reply check](#text-only-replies-and-echo) below tests the
+same recorded words with speech enabled and disabled in the real browser.
+
 This continues Batch B without accepting voice, phone or human comfort. The
 [previous RMS failures](voice-capture-faults.md) remain preserved. All A/B/C and
 the full goal stay open. No owner mic, live provider, new model inference, account
@@ -121,3 +124,50 @@ cannot establish identity. Do not replace false-stop checks with a fast control
 test; physical listening and all missing live provider gates remain open.
 
 Reference: [Vosk streaming implementation](https://github.com/alphacep/vosk-api/blob/master/python/vosk/__init__.py).
+
+## Text-only replies and echo
+
+The local browser now tells the host whether a reply will be shown as
+text or scheduled for speech. The one-time declaration is bound to the
+active generation and request. A text declaration keeps the displayed
+reply out of the echo comparison and rejects later playback credit.
+An accepted speech declaration or an earlier playback acknowledgment
+keeps echo protection in place. Older clients keep the conservative
+comparison. Mic and transcript review settings follow the existing
+capture rules. No transcript or presentation message authorizes an
+action.
+
+The same synthetic echo recording went through real Vosk and the
+shipping page in isolated Chrome. On `b481140`, both text-only replays
+lost the words as echo. On the current path, all three reached the
+transcript review with those words. Three speech-mode replays still
+ignored the same input as echo and saved the completed reply. The
+text-only replays emitted no playback acknowledgment and saved no
+assistant text as heard. There were no new user transcript history
+entries or tasks. The installed speech engine was muted.
+
+The WebSocket regression checks a wrong request, duplicated declaration,
+contradictory heard credit and prevention of a later text declaration
+overwriting speech mode. The browser source check verifies each
+declaration and compatibility with an older host. The source command
+uses the existing ignored Chrome harness and a fresh output directory.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-browser-speaker-mode.py .vance/NEW-presentation --repeats 3
+.\.venv\Scripts\python.exe -m unittest test_pilot_voice_interruption -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-presentation
+```
+
+The full pilot had 806 passes and two scheduler skips. All 119
+packaged checks passed, including five extra repetitions of both
+presentation regressions. Seven browser source suites, 55 focused
+Python checks, Ruff, formatting, targeted typing, compilation and
+dependency checks passed. No spend or live provider requests occurred.
+The owner runtime stayed disabled, and the original SMS and
+configuration hashes matched.
+
+The [early control comparison](streaming-recognizer-comparison.md#shorter-vosk-control-windows)
+evaluates lower-latency candidates on the existing fixtures and additional
+pause phrases. Spoken latency and actual audio output remain open.

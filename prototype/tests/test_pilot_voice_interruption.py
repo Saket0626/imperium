@@ -224,6 +224,66 @@ class WatchTransportTests(unittest.TestCase):
             self.assertEqual(sum(r["role"] == "user" for r in self.store.history("owner")), 1)
             self.assertEqual(lab_tasks(self.store), 0)
 
+    def test_text_only_reply_is_not_used_as_an_echo_reference(self):
+        request = "a" * 24
+        with self.lab(None) as (_, ws):
+            self.send(ws, {"type": "text", "text": "hello", "request": request})
+            reply = self.until(ws, "reply")
+            generation = reply["generation"]
+            prefix = " ".join(reply["text"].split()[:2])
+            presentation = {
+                "type": "reply-presentation",
+                "mode": "text",
+                "generation": generation,
+                "request": request,
+            }
+            with patch.object(fixtures.Recognizer, "text", prefix):
+                self.send(ws, presentation | {"request": "b" * 24})
+                self.watch(ws, generation)
+                self.audio(ws, bytes(3200))
+                self.send(ws, {"type": "mic-finish"})
+                self.until(ws, "watch-ended")
+                self.assertFalse(any(e["type"] == "speech-confirmed" for e in self.events))
+
+                self.send(ws, presentation)
+                self.send(ws, presentation)
+                self.send(ws, {"type": "played", "generation": generation, "heard": 5, "complete": False})
+                self.watch(ws, generation)
+                self.audio(ws, bytes(3200))
+                confirmed = self.until(ws, "speech-confirmed")
+                self.assertEqual(confirmed["capture"], self.capture_id)
+                self.assertFalse(confirmed["review_required"])
+                self.send(
+                    ws,
+                    {"type": "interrupt", "generation": generation, "heard": 5, "capture": self.capture_id},
+                )
+                self.until(ws, "interrupted")
+            self.assertFalse(any(row["role"] == "assistant" for row in self.store.history("owner")))
+            self.assertEqual(lab_tasks(self.store), 0)
+
+    def test_spoken_mode_cannot_be_overwritten_by_a_late_text_declaration(self):
+        with self.lab(None) as (_, ws):
+            request = "a" * 24
+            self.send(ws, {"type": "text", "text": "hello", "request": request})
+            reply = self.until(ws, "reply")
+            generation = reply["generation"]
+            prefix = " ".join(reply["text"].split()[:2])
+            presentation = {
+                "type": "reply-presentation",
+                "mode": "speech",
+                "generation": generation,
+                "request": request,
+            }
+            self.send(ws, presentation)
+            self.send(ws, presentation | {"mode": "text"})
+            with patch.object(fixtures.Recognizer, "text", prefix):
+                self.watch(ws, generation)
+                self.audio(ws, bytes(3200))
+                self.send(ws, {"type": "mic-finish"})
+                self.until(ws, "watch-ended")
+                self.assertFalse(any(e["type"] == "speech-confirmed" for e in self.events))
+            self.assertEqual(lab_tasks(self.store), 0)
+
     def test_recognized_repair_preserves_task_until_new_turn_then_requires_fresh_review(self):
         model = revisions.Model()
         model.plan["action"] = {"name": "calendar.create", "arguments": deepcopy(revisions.THURSDAY)}

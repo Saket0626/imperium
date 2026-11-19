@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  A generation-bound browser presentation keeps text-only replies out
+  of echo matching and heard history. Three updated Chrome replays
+  restored transcript review while spoken echo still stayed quiet.
+  The shorter-window comparison rejected constrained decoding for
+  false controls. Full pilot 806 passed with two skips and 119 packaged
+  checks passed. Owner disabled, $0.
+
 - Latest increment in docs/speech-pipeline-timing.md and PROJECT_STATE.
   Browser Stop sends the latest played prefix before retiring its
   request. Three real Chrome writer-lock trials recovered it. New

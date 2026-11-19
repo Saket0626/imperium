@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS local_voice_turns (
 # waits short because Stop can require both a played-prefix and a journal write.
 CONTROL_WRITE_TIMEOUT = 0.05
 PLAYBACK_PROTOCOL = "vance-status-playback-v1"
+PRESENTATION_PROTOCOL = "vance-reply-presentation-v1"
 _RECEIVE_NOW = object()
 
 
@@ -584,6 +585,7 @@ class BrowserVoiceLab:
         watch_generation = None
         confirmed_capture = None
         echo_reply: tuple[int, str] | None = None
+        presentation: tuple[int, str] | None = None
         activity = None
         activity_failure_sent = None
         endpoint = EndpointPolicy()
@@ -673,7 +675,13 @@ class BrowserVoiceLab:
                     abandon()
                     send({"type": "watch-ended", "capture": capture})
                     return False
-                reference = echo_reply[1][:2000] if echo_reply and echo_reply[0] == watch_generation else ""
+                reference = ""
+                if (
+                    echo_reply
+                    and echo_reply[0] == watch_generation
+                    and presentation != (watch_generation, "text")
+                ):
+                    reference = echo_reply[1][:2000]
                 try:
                     decision = watch.offer(text, final=final, reply=reference)
                 except ValueError as error:
@@ -1022,6 +1030,7 @@ class BrowserVoiceLab:
                     "interruption_protocol": INTERRUPTION_VERSION,
                     "endpoint_protocol": ENDPOINT_VERSION,
                     "playback_protocol": PLAYBACK_PROTOCOL,
+                    "presentation_protocol": PRESENTATION_PROTOCOL,
                     "activity": {
                         "protocol": ACTIVITY_VERSION,
                         "mode": "shadow" if self.activity_factory else "off",
@@ -1132,7 +1141,8 @@ class BrowserVoiceLab:
                             )
                             if "capture" in value and not keep_capture:
                                 continue
-                            session.acknowledge(value["generation"], value["heard"])
+                            if presentation != (session.generation, "text"):
+                                session.acknowledge(value["generation"], value["heard"])
                             pending_text = None
                             new_generation = session.interrupt()
                             if not keep_capture:
@@ -1174,8 +1184,35 @@ class BrowserVoiceLab:
                     if reply is not None and session.current(generation):
                         echo_reply = (generation, reply["text"])
                         send(reply)
+                elif (
+                    kind == "reply-presentation"
+                    and set(value) == {"type", "generation", "request", "mode"}
+                    and type(value["generation"]) is int
+                    and value["mode"] in ("speech", "text")
+                ):
+                    generation = value["generation"]
+                    if (
+                        not echo_reply
+                        or generation != session.generation
+                        or generation != echo_reply[0]
+                        or value["request"] != session.request_id
+                        or (presentation and presentation[0] == generation)
+                    ):
+                        continue
+                    presentation = (generation, value["mode"])
+                    if value["mode"] == "text" and watch is not None and watch_generation == generation:
+                        watch.contaminated = False
                 elif kind == "played" and set(value) == {"type", "generation", "heard", "complete"}:
-                    session.acknowledge(value["generation"], value["heard"], complete=value["complete"])
+                    playback_generation = value["generation"]
+                    if presentation == (playback_generation, "text"):
+                        continue
+                    session.acknowledge(playback_generation, value["heard"], complete=value["complete"])
+                    if (
+                        playback_generation == session.generation
+                        and echo_reply
+                        and echo_reply[0] == playback_generation
+                    ):
+                        presentation = (playback_generation, "speech")
                     if not session.history_persisted:
                         send(
                             {

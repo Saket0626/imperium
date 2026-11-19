@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Active increment — keep listening after a text-only reply
+
+All batches and the full goal remain open. The owner service is
+disabled and spending and live provider requests were zero.
+
+- The browser declares whether the current reply is shown as text or
+  scheduled for speech. A text-only reply stays out of the echo match
+  and cannot receive later heard credit. A stale generation, wrong
+  request or repeated choice cannot weaken protection for spoken replies.
+- Identical synthetic words reached transcript review in three out of
+  three updated text-only Chrome runs. The two baseline runs both
+  suppressed them. All three updated speech-mode runs ignored the
+  same injected echo. No synthetic transcript became a user turn or task.
+- Restricted Vosk decoding found more pause words earlier but also
+  triggered on backchannels, echo and “weight.” The unrestricted
+  prefix test moved the source position to a median 600 ms and added
+  substantial decode time. All candidates stayed outside playback.
+- Full pilot 806 passed with two scheduler skips. Seven browser
+  source suites and 119 packaged checks passed.
+
+See [browser presentation evidence](docs/recognition-interruption.md#text-only-replies-and-echo)
+and [shorter control windows](docs/streaming-recognizer-comparison.md#shorter-vosk-control-windows).
+Next evaluate overlapping audio with isolated audible output and
+held-out voices. Physical call, Bandwidth outbound 403, trusted Mac
+and RCS remain open.
+
 ## Active increment — save the played prefix when voice stops
 
 The full goal and all batches remain open. The owner service stayed

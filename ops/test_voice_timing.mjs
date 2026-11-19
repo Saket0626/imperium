@@ -69,10 +69,19 @@ assert.equal(audio.asr_feed_ms,5.5);assert.equal(audio.asr_feed_calls,2);assert.
 assert.equal(audio.model_ms,undefined);assert.ok(!JSON.stringify(audio).includes('never-export'));
 assert.ok(audio.activity_to_finish_request_ms>=0);
 
-const silent=make();silent.element('speak').checked=false;text(silent);
+const presentationReady={type:'ready',expires_in:60,presentation_protocol:'vance-reply-presentation-v1'};
+const silent=make();silent.receive(presentationReady);silent.element('speak').checked=false;text(silent);
 assert.equal(silent.utterances.length,0);assert.equal(samples(silent)[0].synthesis_start_ms,null);
 assert.equal(samples(silent)[0].reply_to_synthesis_request_ms,null);
 assert.equal(samples(silent)[0].first_intelligible_audio_ms,null);
+const silentRequest=silent.events.find(e=>e.type==='text').request;
+assert.deepEqual(silent.events.filter(e=>e.type==='reply-presentation').map(e=>[e.mode,e.generation,e.request]),[['text',1,silentRequest]]);
+assert.ok(!silent.events.some(e=>e.type==='played'));
+const voiced=make();voiced.receive(presentationReady);text(voiced);
+assert.equal(voiced.utterances.length,1);
+assert.equal(voiced.events.find(e=>e.type==='reply-presentation').mode,'speech');
+const legacy=make();text(legacy);
+assert.ok(!legacy.events.some(e=>e.type==='reply-presentation'));
 
 function statusOffer(h,generation){
   h.element('text').value='What happened with the task?';h.element('form').onsubmit({preventDefault(){}});
@@ -100,4 +109,4 @@ gated.receive(fresh);assert.equal(gated.utterances.length,1);
 const stopped=make();const late=statusOffer(stopped,1);stopped.element('stop').onclick();stopped.receive(late);
 assert.equal(stopped.utterances.length,0);
 assert.ok(!stopped.events.some(e=>e.type==='played'));
-console.log(JSON.stringify({passed:true,checks:['local-stop-and-prefix-before-request-cancel','first-cancel-event','pinned-turn-stages','idle-stop-excluded','capture-correlated-decoder','text-only-no-audio-claim','status-requires-fresh-playback','stop-fences-status-playback']}));
+console.log(JSON.stringify({passed:true,checks:['local-stop-and-prefix-before-request-cancel','first-cancel-event','pinned-turn-stages','idle-stop-excluded','capture-correlated-decoder','text-only-no-audio-claim','generation-bound-presentation','status-requires-fresh-playback','stop-fences-status-playback']}));
