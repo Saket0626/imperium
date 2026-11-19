@@ -9,6 +9,7 @@ let preferredVoice=null,confirmedVoice=null;
 let captureId=null, extraSilence=0, explicitPatience=false;
 let wireCapture=null,finishing=false,micEpoch=0,micStarting=false,awaitingTranscript=null,submittedRequest=null;
 let recognitionInterruptions=false;
+let recognitionAvailable=false;
 let activitySamples=[];
 let endpointEnabled=false,endpointSamples=[];
 const sampleClocks=new WeakMap();
@@ -150,6 +151,7 @@ async function shutdownMic(){
   if(epoch===micEpoch){preroll=[];el('mic').textContent='Start microphone';el('finish').disabled=true;}
 }
 async function microphone(){
+  if(!connected||!recognitionAvailable)return;
   if(micStarting){await shutdownMic();return;}
   if(stream){if(transcribing)releaseCapture(true);else if(!finishing)await shutdownMic();return;}
   if(pending||speechSynthesis.speaking)stopSpeaking();
@@ -193,11 +195,19 @@ async function microphone(){
   finally{if(epoch===micEpoch)micStarting=false;}
 }
 ws.onopen=()=>{send({token});token='';};
+function recognitionState(value){
+  if(!connected||ws.readyState!==WebSocket.OPEN)return;
+  recognitionAvailable=value.state==='ready'&&value.capture_protocol==='vance-capture-v2';
+  el('mic').disabled=!recognitionAvailable;
+  if(!recognitionAvailable&&stream)shutdownMic();
+  if(!pending&&!stream&&!transcribing&&!finishing)status(recognitionAvailable?'Ready. Microphone is off.':value.state==='preparing'?'Getting the microphone ready. You can type now.':'Microphone unavailable. You can type below.');
+}
 ws.onmessage=({data})=>{
   const value=JSON.parse(data);
   if(value.type==='ready')endpointEnabled=value.endpoint_protocol==='vance-asr-endpoint-v1';
   if(value.type==='ready')el('activity-state').textContent=value.activity?.mode==='shadow'?'Local speech timing is ready. It observes audio only while your microphone is on.':'Local speech timing is off.';
-  if(value.type==='ready'){connected=true;recognitionInterruptions=value.interruption_protocol==='vance-recognition-interruption-v1';voicePreference(value.voice);companyPreference(value.company);el('analysis-state').textContent=value.analysis?.mode?.startsWith('fixture:')?`Synthetic local analysis: ${value.analysis.mode.slice(8)}. Type voice analysis on to opt in; voice analysis off stops it. These cues are scripted, not measurements of you.`:'Vocal analysis is off. No audio is uploaded.';el('send').disabled=false;el('stop').disabled=false;el('mic').disabled=!value.asr||value.capture_protocol!=='vance-capture-v2';status(value.asr?'Ready. Microphone is off.':'Ready for text. Offline recognition model not loaded.');setTimeout(()=>ws.close(),value.expires_in*1000);return;}
+  if(value.type==='ready'){connected=true;recognitionInterruptions=value.interruption_protocol==='vance-recognition-interruption-v1';voicePreference(value.voice);companyPreference(value.company);el('analysis-state').textContent=value.analysis?.mode?.startsWith('fixture:')?`Synthetic local analysis: ${value.analysis.mode.slice(8)}. Type voice analysis on to opt in; voice analysis off stops it. These cues are scripted, not measurements of you.`:'Vocal analysis is off. No audio is uploaded.';el('send').disabled=false;el('stop').disabled=false;recognitionState({state:value.recognition?.state||(value.asr?'ready':'unavailable'),capture_protocol:value.capture_protocol});setTimeout(()=>ws.close(),value.expires_in*1000);return;}
+  if(value.type==='recognition-state'){recognitionState(value);return;}
   if(value.type==='speech-confirmed'){
     if(!wireCapture?.watch||value.capture!==wireCapture.id||value.generation!==generation)return;
     stopSpeaking(true,true);wireCapture.watch=false;wireCapture.confirmed=true;if(value.review_required)wireCapture.auto=false;
@@ -253,7 +263,7 @@ ws.onmessage=({data})=>{
   if(value.type==='waiting'){if(value.request&&value.request!==submittedRequest?.id)return;status(value.message);}
   if(value.type==='progress'){if(value.stage!=='reply'||!pending||value.generation!==generation||(value.request&&value.request!==submittedRequest?.id))return;status(value.message);}
 };
-ws.onclose=()=>{connected=false;companyPreference(null);stopSpeaking(false);shutdownMic();el('send').disabled=true;el('mic').disabled=true;el('stop').disabled=true;status('Private session ended. No external work was cancelled.');};
+ws.onclose=()=>{connected=false;recognitionAvailable=false;companyPreference(null);stopSpeaking(false);shutdownMic();el('send').disabled=true;el('mic').disabled=true;el('stop').disabled=true;status('Private session ended. No external work was cancelled.');};
 el('form').onsubmit=e=>{e.preventDefault();const text=el('text').value.trim();submitText(text);el('text').value='';};
 el('apply-recall').onclick=()=>submitText(`Company recall ${el('recall').value}`);
 el('checkin-preview').onclick=()=>submitText('Company check-ins preview');

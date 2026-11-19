@@ -127,6 +127,9 @@ context.AudioContext=class{constructor(){this.audioWorklet={addModule:async()=>{
   createMediaStreamSource(){return {connect(){}};}createGain(){return {gain:{},connect(){}};}async close(){}};
 context.AudioWorkletNode=class{constructor(){processor=this;const self=this;this.port={postMessage(value){if(value.type==='finish')self.port.onmessage({data:{type:'finished',capture:value.capture}});}};}connect(){return this;}disconnect(){}};
 element('auto').checked=true;element('barge').checked=false;element('patience').value='500';element('sustain').value='150';
+assert.equal(element('mic').disabled,true);
+receive({type:'recognition-state',state:'ready',elapsed_ms:1400,capture_protocol:'vance-capture-v2'});
+assert.equal(element('mic').disabled,false);
 await element('mic').onclick();
 receive({type:'capture',capture:'first'});receive({type:'cadence',capture:'first',extra_silence_ms:200});
 processor.port.onmessage({data:{rms:.1,ms:200}});

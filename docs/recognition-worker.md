@@ -1,5 +1,8 @@
 # Responsive voice controls during local recognition
 
+Subsequent [recognition readiness work](recognition-readiness.md) evaluates bounded
+synthetic-silence preparation against the retained backlog/transcription failures.
+
 Reference `8253fdd`. Partial Batch B engineering evidence; the full 33-requirement
 goal and Batches A/B/C remain open. The owner runtime remains disabled. This
 increment uses existing local models, synthetic audio and fixture accounts, with

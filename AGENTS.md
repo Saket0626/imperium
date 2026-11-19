@@ -1,5 +1,26 @@
 # VANCE working agreement
 
+- Latest increment: docs/recognition-readiness.md/newest PROJECT_STATE. Prepare the
+  decoder once on its existing worker using ten zero-PCM frames/flush/reset, with
+  a five-second budget between native calls; no user audio/output/history. Native
+  calls are not forcibly interrupted. Text/Stop available while mic waits for an
+  explicit readiness notification; no auto mic acquisition. Early audio rejected,
+  failure keeps text, unknown/late browser states fenced, reconnect waits for old
+  thread termination. Queue/freshness/action/model authority unchanged. Matched
+  comparison unprepared10/12 complete8/12 exact versus prepared12/12 exact; all
+  original failures preserved. Integrated worker12/12 exact on same PCM/mu-law/
+  paused-noise inputs, no model. Actual preparation Stop/text overlap3/3 each,
+  Stop1.824/p952.374ms,text54.727/70.897ms,n3; not acoustic. Final724:722pass/two
+  skips441.646s; new8 methods3runs24/24,1.744s, HTTP/native0. Eight browser suites73
+  groups; new7 groups3fresh kernels21 observations.108 frozen/57 failed-native
+  source hashes match; isolated wheel47/47,4.766s,44 byte matches; same57 old mypy.
+  Same-Qwen replay fails transport readiness before any inference/capture; driver1,
+  wrapper0/portclosed. Cause unproved; preserve report/state and diagnose through
+  sanitized startup/health observations before another distinct replay. No ready/
+  model-resident/heard/native/carrier/Hume/human/offline/scale acceptance claimed.
+  Full33/A/B/C remain open, owner Disabled/SMS0/public origin empty/$0/original SMS
+  and provider403 unchanged. Ordinary conversation model-generated; no promotion.
+
 - Latest increment: docs/recognition-worker.md/newest PROJECT_STATE. Local ASR now
   runs on one bounded worker, leaving Stop/settings/text responsive. Host ACK orders
   watch resets; capture/serial/context/expiry and ownership fences discard obsolete

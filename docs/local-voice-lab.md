@@ -1,5 +1,9 @@
 # Local browser voice lab — partial Batch B evidence
 
+The [recognition readiness record](recognition-readiness.md) prepares the local
+decoder in the background while text and Stop remain available. The microphone
+button enables after preparation and still requires an explicit user click.
+
 The [speech stage accounting record](speech-pipeline-timing.md) separates decoder,
 transport, reasoning and synthesis events. Engine callbacks and generated WAVs
 remain distinct from sound heard.

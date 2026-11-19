@@ -1,5 +1,71 @@
 # VANCE project state
 
+## Active increment — asynchronous recognition preparation
+
+Implementation pending commit/push; final component verification complete.
+Vault continuity pending. Reference `d2c6197` preserved.
+Full33-requirement goal active/all A/B/C open. $0/owner Disabled/SMS0/public origin
+empty/d36b563/original uncertain SMS/provider403 unchanged; no owner promotion.
+
+- One second of zero PCM prepares the local decoder once per worker. Flush/reset
+  discard output and reset capture timing; startup timing remains separate. Work
+  budget five seconds checked between native calls/after flush; no forced native
+  interruption. Authentication/construction precede text-ready; preparation runs
+  off the handler. Mic enables only on readiness and requires an explicit click.
+  Early media cannot queue, failure leaves text usable, late/unknown readiness
+  cannot re-enable a closed mic or overwrite pending reply status. Same queue/
+  media freshness/context/permission/dispatch controls and model-generated dialogue.
+- Before edits, matched actual Vosk/loopback comparison reuses exact earlier PCM/
+  mu-law inputs and alternates three sessions per mode. No preparation10/12 complete,
+ 8/12 exact: two first-greeting backlog failures followed by extra-word clocks.
+  Largest failing calls1,297.231/1,235.718ms. One-second silence12/12 exact, setup
+ 1,436.810/p951,498.225ms,n3; connection-ready2,225.928/2,322.644ms,n3. Fixed English
+  synthetic corpus/uncontrolled host/cache; not universal or causal acceptance.
+- Integrated worker/readiness actual recognition across three sessions12/12 exact:
+  clean greeting/clock,8k mu-law and paused/noisy clock. Text-ready195.373/210.180ms,
+  mic-ready670.618/680.232ms, preparation444.543/484.712ms,n3 each; feeds2.155/113.894ms,
+  n261. No language model; manual transcript review. All threads terminal; fixture
+  tasks/messages/usage0. Earlier comparison source/inputs/failures remain preserved.
+- Three actual Vosk preparation sessions verify Stop ACK and quick clock text reply
+  inside preparation interval3/3 each, without artificial delay. Stop1.824/2.374ms,
+  text54.727/70.897ms,n3. Preparation~291–386ms in this separate host/cache state;
+  no isolated optimization inferred.0tasks/model usage/unplayed assistant rows.
+  Software evidence only, no acoustic stop, native browser/mic, playback or hearing.
+- Final frozen724:722pass/two existing skips441.646s. New8 methods3runs24/24,1.744s,
+  HTTP/native inference forbidden0. Held synthetic preparation Stop1.205/1.815ms,n3.
+  Initial focused27/27,1.569s. Eight browser VM suites73 groups; seven new readiness
+  groups3fresh kernels21 observations. Original lab fixture clicked disabled mic;
+  now sends explicit readiness before capture. Initial collector mishandles timing
+  suite console report; corrected capture records it. Both harness failures kept.
+- Ruff/format/two runtime modules' typing/compile/dependencies pass; same57 prior
+  whole-mypy diagnostics/six files/39 modules.108 frozen source files match. Actual
+  isolated wheel47/47,4.766s,44 packaged byte matches, HTTP/native0. Wheel SHA
+ 9372af7d79a455ddb1bb3b38c920e76ee48923074a1393763610384b10372e8e.
+- Owned same-Qwen pipeline replay fails transport readiness before inference or
+  capture. Driver1, wrapper0, portclosed, model requests0,57 source/archive hashes
+  match. Private report/config/state/log retained; root cause unproved. Native
+  stdout is suppressed by existing supervisor, so empty wrapper log does not prove
+  which startup stage failed. This is not a successful model-resident speech run;
+  prior checkpoint's successful old-source runs do not replace missing evidence.
+
+Record: docs/recognition-readiness.md, private asr-preparation*, asr-prepared-capture*,
+asr-ready-controls*, asr-prepared-native*, probe-asr-*.py, profile-asr-prepared-native.py,
+repeat-asr-preparation.py, verify-asr-preparation-package.py; forthcoming sealed
+evidence index. Includes comparison failures, per-call timing, original input
+hashes, actual capture state/SQL, full/focused/repeated/browser/type/package evidence
+and failed model startup. No generated audio/state/config/secrets enter Git.
+Commands: unittest test_pilot*.py and preparation/control/worker/timing; new8 repeats
+with HTTP/native forbidden; eight Node source VM suites/fresh-kernel readiness
+repeats; Ruff/format/mypy/compile/pip/wheel/actual python -I package imports; owned
+Vosk comparison/startup/capture probes and same-model native wrapper.
+
+Next add bounded sanitized health/startup observations to the owned model experiment,
+diagnose transport readiness without weakening pins/deadlines, then repeat the same
+eight-input prepared speech pipeline with model resident. Keep model latency and
+native/heard/owner handset/iPhone/carrier/Hume/human/offline crew/scale acceptance
+separate. Older watch/stale-media causes remain unproved. No provider writes,
+consent/ingress/role expansion/spending or owner promotion; full goal remains active.
+
 ## Active increment — decoder worker and retained phone/noise failures
 
 Implementation `1f596353723e327e9d85fe577b3a223cbdf9283e` pushed/remotely verified on main.

@@ -424,6 +424,21 @@ class OfflineRecognizer:
         self.decoder.Reset()
         self._timing = {"asr_feed_ms": 0.0, "asr_feed_calls": 0, "asr_flush_ms": 0.0}
 
+    def prepare(self):
+        """Initialize with bounded synthetic silence, never user audio or history."""
+        deadline = time.monotonic() + 5
+        try:
+            for _ in range(10):
+                if time.monotonic() >= deadline:
+                    raise ValueError("local-voice-recognition-prepare")
+                self.feed(bytes(3200))
+            self.flush()
+            if time.monotonic() >= deadline:
+                raise ValueError("local-voice-recognition-prepare")
+        finally:
+            # Preparation output and timing must never become a user's capture.
+            self.reset()
+
 
 class BrowserVoiceLab:
     """One authenticated browser connection and one reasoning worker at a time."""
@@ -520,6 +535,7 @@ class BrowserVoiceLab:
         finishing_capture = None
         capture_finish_intake = None
         capture_context = None
+        recognition_state = None
 
         def recognition_closed():
             with work_lock:
@@ -640,8 +656,13 @@ class BrowserVoiceLab:
 
         def poll_recognition():
             nonlocal listening, reviewed_capture, finishing_capture, capture_finish_intake
+            nonlocal recognition_state
             if recognizer is None or session is None:
                 return
+            readiness = recognizer.readiness()
+            if readiness["state"] != recognition_state:
+                recognition_state = readiness["state"]
+                send({"type": "recognition-state", **readiness, "capture_protocol": PROTOCOL})
             if recognizer.done.is_set() and media and listening:
                 audio_error(CaptureError("capture-recognition-unavailable"))
             if media and capture_context != session.context_generation():
@@ -920,10 +941,13 @@ class BrowserVoiceLab:
                     OfflineRecognizer(self.model), clock=lambda: self.clock(), on_closed=recognition_closed
                 )
                 self.recognition = recognizer
+            readiness = recognizer.readiness() if recognizer else {"state": "unavailable", "elapsed_ms": None}
+            recognition_state = readiness["state"]
             send(
                 {
                     "type": "ready",
-                    "asr": recognizer is not None,
+                    "asr": readiness["state"] == "ready",
+                    "recognition": readiness,
                     "capture_protocol": PROTOCOL,
                     "interruption_protocol": INTERRUPTION_VERSION,
                     "endpoint_protocol": ENDPOINT_VERSION,

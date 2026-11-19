@@ -49,6 +49,8 @@ class RecognitionWorker:
         self.counts = {"offered": 0, "decoded": 0, "discarded": 0, "failures": 0}
         self.times = {"last_decode_ms": 0.0, "max_decode_ms": 0.0, "last_frame_age_ms": None}
         self.last_error = None
+        self.preparation_state = "preparing" if callable(getattr(decoder, "prepare", None)) else "ready"
+        self.preparation_ms = None
         self.thread = threading.Thread(target=self._run, name="vance-local-recognition", daemon=True)
         self.thread.start()
 
@@ -63,6 +65,8 @@ class RecognitionWorker:
         with self.condition:
             if self.closed or self.done.is_set():
                 raise RecognitionError("capture-recognition-unavailable")
+            if self.preparation_state != "ready":
+                raise RecognitionError("capture-recognition-preparing")
             self.serial += 1
             self._clear()
             self.capture, self.binding = capture, binding
@@ -115,7 +119,20 @@ class RecognitionWorker:
 
     def pending(self):
         with self.condition:
-            return bool(self.queue or self.results or self.busy or self.waiting is not None)
+            return bool(
+                (self.preparation_state == "preparing" and not self.closed)
+                or self.queue
+                or self.results
+                or self.busy
+                or self.waiting is not None
+            )
+
+    def readiness(self):
+        with self.condition:
+            return {
+                "state": "unavailable" if self.closed else self.preparation_state,
+                "elapsed_ms": self.preparation_ms,
+            }
 
     def current(self, result):
         with self.condition:
@@ -162,6 +179,26 @@ class RecognitionWorker:
 
     def _run(self):
         try:
+            with self.condition:
+                if self.closed:
+                    return
+            if self.preparation_state == "preparing":
+                began = time.perf_counter()
+                try:
+                    self.decoder.prepare()
+                except Exception:
+                    with self.condition:
+                        self.preparation_state = "unavailable"
+                        self.last_error = "capture-recognition-unavailable"
+                        self.failed = True
+                    return
+                finally:
+                    with self.condition:
+                        self.preparation_ms = (time.perf_counter() - began) * 1000
+                with self.condition:
+                    if self.closed:
+                        return
+                    self.preparation_state = "ready"
             while True:
                 with self.condition:
                     while not self.queue and not self.closed:
@@ -252,4 +289,6 @@ class RecognitionWorker:
                 "closed": self.closed,
                 "done": self.done.is_set(),
                 "failure": self.last_error,
+                "preparation_state": self.preparation_state,
+                "preparation_ms": self.preparation_ms,
             }
