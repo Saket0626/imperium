@@ -512,6 +512,66 @@ class ExpressionTests(unittest.TestCase):
         self.assertEqual(sidecar.snapshot()["measurements"], 0)
         self.assertIsNone(sidecar.take(BINDING))
 
+    def test_sidecar_pacing_accounts_for_send_time_and_scheduler_jitter(self):
+        dispatched = []
+        finished = threading.Event()
+        send = self.wire.send
+
+        def delayed_send(value):
+            if isinstance(value, bytes):
+                dispatched.append(self.now)
+                # The fourth frame experiences an extended transport stall.
+                self.now += 0.18 if len(dispatched) == 4 else 0.03
+            send(value)
+            if len(dispatched) == 8:
+                finished.set()
+
+        def delayed_wakeup(seconds):
+            if seconds > 0:
+                self.now += seconds + 0.01
+            return False
+
+        sidecar = ExpressionSidecar(
+            self.provider, enabled=True, current=lambda _: True, clock=lambda: self.now
+        )
+        self.addCleanup(sidecar.close)
+        for index in range(8):
+            self.assertTrue(sidecar.offer(replace(self.frame(index), captured_at=999.55 + index * 0.1)))
+        with (
+            patch.object(self.wire, "send", side_effect=delayed_send),
+            patch.object(sidecar._stop, "wait", side_effect=delayed_wakeup),
+        ):
+            self.assertTrue(sidecar.start())
+            try:
+                self.assertTrue(finished.wait(1), sidecar.snapshot())
+            finally:
+                self.assertTrue(sidecar.close())
+
+        gaps = [round(after - before, 3) for before, after in zip(dispatched, dispatched[1:])]
+        self.assertEqual(gaps, [0.11, 0.1, 0.1, 0.18, 0.11, 0.1, 0.1])
+
+    def test_cancelled_cue_poll_does_not_report_permit_loss(self):
+        entered, release = threading.Event(), threading.Event()
+        poll = self.provider.poll
+
+        def poll_during_retirement():
+            entered.set()
+            release.wait(2)
+            return poll()
+
+        sidecar = ExpressionSidecar(
+            self.provider, enabled=True, current=lambda _: True, clock=lambda: self.now
+        )
+        with patch.object(self.provider, "poll", side_effect=poll_during_retirement):
+            self.assertTrue(sidecar.start())
+            try:
+                self.assertTrue(entered.wait(1))
+                sidecar.invalidate()
+            finally:
+                release.set()
+                self.assertTrue(sidecar.close())
+        self.assertIsNone(sidecar.snapshot()["failure_code"])
+
     @unittest.skipUnless(find_spec("websockets"), "optional expression transport dependency")
     def test_actual_loopback_websocket_handshake_and_binary_frames(self):
         from websockets.sync.client import connect

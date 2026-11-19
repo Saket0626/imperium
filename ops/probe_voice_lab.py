@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import wave
 
 from websockets.sync.client import connect
+from imperium.pilot.profiles import preview_profile
 from imperium.pilot.voice_capture import packet, PROTOCOL
 
 
@@ -49,62 +50,65 @@ def probe(url_file, audio, runs):
         if (
             ready.get("type") != "ready"
             or ready.get("external_execution") is not False
-            or not ready.get("asr")
             or ready.get("capture_protocol") != PROTOCOL
         ):
             raise ValueError("offline-proposal-only-lab-required")
+        readiness = ready.get("recognition", {}).get("state")
+        deadline = time.perf_counter() + 10
+        while readiness == "preparing":
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0:
+                raise ValueError("lab-recognition-preparation-timeout")
+            event = json.loads(ws.recv(timeout=remaining))
+            if event.get("type") == "recognition-state":
+                readiness = event.get("state")
+        if readiness != "ready":
+            raise ValueError("lab-recognition-unavailable")
         capture = secrets.token_hex(12)
         send(ws, {"type": "mic-start", "auto": False, "capture": capture, "format": "pcm16"})
         started = time.perf_counter()
-        first_partial = None
         for index, frame in enumerate(frames):
-            remaining = started + index * 0.1 - time.perf_counter()
+            remaining = started + (index * 1600 + len(frame) // 2) / 16000 - time.perf_counter()
             if remaining > 0:
                 time.sleep(remaining)
             ws.send(packet(capture, index, index * 1600, frame, final=index == len(frames) - 1))
+        finished = time.perf_counter()
         send(ws, {"type": "mic-finish", "capture": capture})
-        # A final transcript may also occur inside the clip. The last result after
-        # mic-finish is the joined, reset transcript; a marker follows in order.
-        send(ws, {"type": "text", "text": "hello"})
-        greeting = None
-        while greeting is None:
+        while True:
             value = json.loads(ws.recv(timeout=5))
-            if value.get("type") == "transcript":
+            if value.get("type") == "transcript" and value.get("capture") == capture:
                 events.append(value)
-                if first_partial is None:
-                    first_partial = (time.perf_counter() - started) * 1000
-            elif value.get("type") == "reply":
-                greeting = value
+                if value.get("final") and value.get("review_required"):
+                    finish_to_transcript_ms = (time.perf_counter() - finished) * 1000
+                    break
             elif value.get("type") == "cadence":
                 cadence_events.append(value)
-            elif value.get("type") == "error":
-                raise ValueError("lab-probe-failed")
-        send(ws, {"type": "interrupt", "generation": greeting["generation"], "heard": 0})
-        while json.loads(ws.recv(timeout=3)).get("type") != "interrupted":
-            pass
+            elif value.get("type") in {"error", "capture-error"}:
+                raise ValueError("lab-capture-failed")
         latencies = []
         for _ in range(runs):
             began = time.perf_counter()
-            send(ws, {"type": "text", "text": "hello"})
+            send(ws, {"type": "text", "text": "preview style friend"})
             while True:
                 value = json.loads(ws.recv(timeout=3))
                 if value.get("type") == "reply":
-                    if value.get("action_id"):
-                        raise ValueError("unexpected-proposal")
+                    if value.get("action_id") or value.get("text") != preview_profile("friend"):
+                        raise ValueError("unexpected-style-preview")
                     latencies.append((time.perf_counter() - began) * 1000)
                     send(ws, {"type": "interrupt", "generation": value["generation"], "heard": 0})
                     break
             while json.loads(ws.recv(timeout=3)).get("type") != "interrupted":
                 pass
     return {
-        "evidence": "synthetic WAV over actual loopback WebSocket to offline ASR; typed greeting timing",
-        "transcript": events[-1]["text"] if events else "",
+        "evidence": "synthetic WAV over actual loopback WebSocket to offline ASR; typed style preview timing",
+        "transcript": events[-1]["text"],
         "pcm_frames": len(frames),
         "transcript_events": len(events),
         "analysis_mode": ready.get("analysis", {}).get("mode", "off"),
         "cadence_updates": len(cadence_events),
         "extra_silence_updates": sum(e.get("extra_silence_ms") == 200 for e in cadence_events),
-        "greeting_protocol_roundtrip": summary(latencies),
+        "capture_finish_to_transcript_ms": finish_to_transcript_ms,
+        "style_preview_roundtrip": summary(latencies),
         "speech_playback": "not performed by this probe",
         "external_execution": False,
     }

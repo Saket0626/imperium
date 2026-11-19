@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/voice-analysis-lab.md and PROJECT_STATE.
+  Expression pacing includes time spent sending and resets after stalls.
+  Cancellation races no longer produce false permit loss. The native no-model
+  lab probe verified offline transcription and three style previews. 842 pilot
+  tests passed with two scheduler skips and 108 package checks passed.
+  Long-capture analysis still needs
+  isolated timing work. Owner disabled, $0.
+
+- Latest increment in docs/voice-analysis-lab.md and PROJECT_STATE.
   Strong recording-quality flags keep cadence neutral. The parser drops
   windows over ten seconds. Retiring analysis fences pending PCM and
   late cues. 840 pilot passes with two scheduler skips and 100 packaged

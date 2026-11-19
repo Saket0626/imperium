@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — stabilize local expression pacing
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- The sidecar includes transport time in each media deadline. It absorbs small
+  wakeup delays and resets its schedule after longer stalls. An expected
+  permit revocation during shutdown no longer creates a failure receipt.
+- Matched synthetic Vosk replays completed five of five transcripts on current
+  source and three of five on the previous wheel. Long overlap still retired
+  analysis early. The native no-model launcher and updated CLI probe verified
+  a complete synthetic transcript and three exact profile previews.
+- Two prior failures reproduced and passed after the fix. Full pilot 842 passed
+  with two scheduler skips. The 61 focused and 108 packaged checks passed;
+  143 wheel paths matched the source.
+
+See [timing evidence](docs/voice-analysis-lab.md#pacing-under-transport-delay).
+The next local gate is isolated long-capture and contention timing. Live Hume
+access, consent, retention/deletion and $0 eligibility remain open, as do human
+listening, physical call and handset acceptance.
+
 ## Active increment — keep voice cadence neutral for ambiguous audio
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

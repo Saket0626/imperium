@@ -219,8 +219,11 @@ contract tests, separate from the actual Chrome observations. The built wheel's
 modules and all three static assets were compared to the source bytes.
 
 `ops/probe_voice_lab.py --url-file <private-session.url> --synthetic-audio <fixture.wav>
---output <new-report.json>` reproduces the local clip/protocol probe. Do not pass
-personal recordings without specific consent; this probe records no live mic.
+--output <new-report.json>` reproduces the local clip/protocol probe. It waits
+for offline recognition to be ready, measures Finish to the final reviewable
+transcript, and times the exact Friend style preview. It works with
+`./ops/vance-voice-lab.ps1 -FixtureAccount -NoModel` and takes the lab's one-use
+link. Use a synthetic clip. The probe records no live microphone audio.
 
 Next: actual owner mic/listening scenarios and acoustic timing, live acceptance of
 the correction contracts, useful work/tool waits while talking, richer local voice

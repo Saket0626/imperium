@@ -22,6 +22,7 @@ from .audio import PcmFrame, SAMPLE_RATE, TurnBinding
 ENDPOINT = "wss://api.cloud.hume.ai/v1/expression/audio/realtime"
 _AUDIO = {"type": "audio/pcm", "encoding": "s16le", "sample_rate": SAMPLE_RATE, "channels": 1}
 _MAX_WINDOW_MS = 10000
+_PACING_JITTER_SECONDS = 0.025
 _UNRELIABLE_RECORDING = ("multiple speakers", "in a crowd", "background noise", "unintelligible")
 _WORKER_SLOTS = threading.BoundedSemaphore(2)
 
@@ -549,12 +550,16 @@ class ExpressionSidecar:
         """Interruption/reconnect/speaker change: drop all transient context now."""
         self._retire("invalidated")
 
-    def _retire(self, status):
-        self._stop.set()
-        self.provider.revoke()
+    def _retire(self, status, *, failure_code=None):
         with self._lock:
+            if self._stop.is_set() and status != "closed":
+                return
+            self._stop.set()
             self._status = status
             self._cue = None
+            if failure_code is not None:
+                self._failure_code = failure_code
+        self.provider.revoke()
         while True:
             try:
                 self._frames.get_nowait()
@@ -581,7 +586,7 @@ class ExpressionSidecar:
                 if frame is not None:
                     if next_frame_at is not None:
                         delay = max(0, next_frame_at - self.clock())
-                        if self._stop.wait(min(delay, 0.25)):
+                        if self._stop.wait(delay):
                             break
                     if not self._enabled_now():
                         self._retire("disabled")
@@ -591,11 +596,20 @@ class ExpressionSidecar:
                         break
                     if self._stop.is_set():
                         break
+                    # Count transport time within the frame interval. Keep the
+                    # media deadline through small wakeup errors; a real stall
+                    # starts a new deadline so the queue cannot burst to catch up.
+                    sending_at = self.clock()
+                    jitter = min(_PACING_JITTER_SECONDS, frame.duration / 4)
+                    if next_frame_at is None or sending_at > next_frame_at + jitter:
+                        next_frame_at = sending_at
                     self.provider.send(frame)
-                    next_frame_at = self.clock() + frame.duration
+                    next_frame_at += frame.duration
                     with self._lock:
                         self._counts["sent"] += 1
                     frame = None
+                if self._stop.is_set():
+                    break
                 cue = self.provider.poll()
                 if cue is not None and self.current(cue.binding):
                     with self._lock:
@@ -605,6 +619,7 @@ class ExpressionSidecar:
         except Exception as error:
             # Only fixed adapter categories; never include provider payloads or
             # arbitrary exception text in routine status or logs.
+            failure_code = None
             if isinstance(error, AnalysisUnavailable) and str(error) in {
                 "analysis-frame-faster-than-realtime",
                 "analysis-frame-stale-or-too-large",
@@ -614,8 +629,8 @@ class ExpressionSidecar:
                 "analysis-provider-session-lost",
                 "analysis-send-unavailable",
             }:
-                self._failure_code = str(error)
-            self._retire("unavailable")
+                failure_code = str(error)
+            self._retire("unavailable", failure_code=failure_code)
         finally:
             try:
                 self._cleanup_ok = self.provider.close() is not False

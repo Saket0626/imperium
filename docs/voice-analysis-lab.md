@@ -70,6 +70,46 @@ There is no automatic reconnect, replay or renewal inside a failed capture.
 
 ## Evidence and limitations
 
+### Pacing under transport delay
+
+The worker paces sends from monotonic media deadlines. Time spent writing a
+frame counts toward its interval. Small wakeup delays can use the next deadline;
+a larger overrun resets it from the actual dispatch time. The adapter's realtime
+rate and capture freshness checks still apply. A poll that sees revocation
+after the session has already retired does not report a new provider failure.
+[Hume realtime send rate](https://dev.hume.ai/expression-measurement/docs/audio/realtime#send-rate).
+
+Two regression cases failed on `31dcfc3` and pass with this change. In the
+controlled clock case with 30 ms transport overhead, 10 ms wakeup delay and
+one 180 ms transport stall, ordinary send gaps dropped from 140 ms to
+100–110 ms. The stall gap dropped from 290 ms to 180 ms. Explicit cancellation
+during a poll yields clean shutdown with no new permit-loss report.
+
+Five matched Vosk and loopback WebSocket conditions completed three transcripts
+with the preceding wheel and five with the updated source. All three short
+analysis captures on updated source ended without a provider-side error. The
+13.8-second synthetic overlap replay produced a complete transcript, but its
+sidecar stopped after 37 of 138 frames because the next frame was stale. The
+higher-resolution clock trial still hit recognition backlog in two captures.
+These small, sequential runs overlapped regression work and serve as failure
+reproduction. There were zero model requests, external tasks or provider calls.
+The next local check is to measure recognition and sidecar queue delays
+independently during an isolated long replay and under controlled contention.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_expression test_pilot_voice_analysis test_pilot_voice_capture -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/expression-pacing
+```
+
+The documented [local CLI probe](local-voice-lab.md) now also works with the
+prepared recognition worker and a model-free lab. The native PowerShell
+fixture launcher and the actual CLI probe verified the full synthetic transcript
+and three exact style previews, with no action or model usage.
+
+### Recording quality and retirement
+
 The November 19 increment reproduces four failing checks on the prior code and
 passes them on the current code. Results wider than the documented 10-second
 window are ignored. Retirement drains pending PCM, and a result returned by a
