@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-text-handoff.md and PROJECT_STATE. The
+  explicit authenticated voice control queues one neutral owner text with
+  a two-minute deadline and existing dispatch checks. The active iMessage
+  binding takes priority. Signed SMS fixture delivery, context continuity,
+  replay and private scope passed. Full pilot 775 passed, two skips, and
+  54 packaged checks passed. Owner disabled, $0. The Gather/Say listening
+  transition, physical call, Bandwidth 403 and native handset gates remain open.
+
 - Latest increment in docs/catalog-stability.md and PROJECT_STATE. The
   managed startup and turn reference now follow the configured catalog.
   Disconnection narrows the wire schema with the reference retained. One

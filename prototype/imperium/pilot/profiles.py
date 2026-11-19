@@ -221,6 +221,16 @@ _EVENTS = {
     },
     "ending": {"butler": "Of course.", "robotic": "Understood.", "friend": "All right."},
     "ack": {"butler": "Certainly.", "robotic": "Understood.", "friend": "Got it."},
+    "text_handoff": {
+        "butler": "We can continue our conversation here.",
+        "robotic": "You can continue here by text.",
+        "friend": "We can pick up here by text.",
+    },
+    "text_handoff_queued": {
+        "butler": "I have queued a text so we can continue there.",
+        "robotic": "Text queued.",
+        "friend": "I've queued a text so we can pick up there.",
+    },
 }
 
 

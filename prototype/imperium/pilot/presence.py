@@ -659,6 +659,8 @@ def respond(
         return human_reply, None
     if state["muted"]:
         return "Company is paused for human communication. Use Resume company when you're ready.", None
+    if channel == "voice" and normalized == "text me instead":
+        return "This private session stays here.", None
     if normalized in {"short routine", "grounding routine"}:
         return (
             "If you'd like, rest your feet, notice three things around you, and take a comfortable breath. You can stop here.",

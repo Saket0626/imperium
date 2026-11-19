@@ -298,6 +298,101 @@ class PilotServiceTests(unittest.TestCase):
         self.assertEqual(status, "204 No Content")
         self.assertEqual(self.store.task(out["id"])["state"], "delivered")
 
+    def test_voice_handoff_survives_restart_and_continues_in_signed_owner_thread(self):
+        from imperium.pilot.local_voice import LocalVoiceSession
+
+        self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        self.model.plan = {"reply": "I heard you. The rest of this reply was unplayed.", "action": None}
+        original = "I'd like to talk about my workshop plans."
+        heard = session.generate(original, *session.begin(original))
+        self.assertTrue(session.acknowledge(heard["generation"], len("I heard you.")))
+        pending = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "calendar.create", "arguments": {"summary": "Plan"}},
+            "separate-review",
+            state="proposed",
+        )
+        command = "Actually, text me instead."
+        turn = session.begin(command)
+        self.assertIn("queued a text", session.generate(command, *turn)["text"])
+        self.assertEqual(len(self.model.contexts), 1)
+        self.assertEqual(self.sends, [])
+        task = next(t for t in self.store.status("owner")["tasks"] if t["state"] == "waiting")
+        self.assertEqual(
+            self.pilot.queue_voice_handoff(
+                self.store.account("owner"), turn[1], lambda: session.current(turn[0])
+            ),
+            "waiting",
+        )
+        session.interrupt()
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.app = Application(self.pilot)
+        self.drain()
+        self.assertEqual(len(self.sends), 1)
+        send = self.sends[0]
+        self.assertEqual(
+            (send["to"], send["from_"], send["body"]), (OWNER, NUMBER, "We can pick up here by text.")
+        )
+        self.assertEqual(self.store.task(task["id"])["state"], "submitted")
+        callback = send["status_callback"].removeprefix(BASE)
+        args = {"path": callback, "sender": NUMBER, "extra": {"To": OWNER, "MessageStatus": "delivered"}}
+        self.assertEqual(self.post("", 1, signature=False, **args), "403 Forbidden")
+        self.assertEqual(self.store.task(task["id"])["state"], "submitted")
+        self.assertEqual(self.post("", 1, **args), "204 No Content")
+        self.assertEqual(self.post("", 1, **args), "204 No Content")
+        self.assertEqual(self.store.task(task["id"])["state"], "delivered")
+        self.assertEqual(self.post("Can we continue with that plan?", 2), "200 OK")
+        self.drain()
+        history = [item["content"] for item in self.model.contexts[-1]["history"]]
+        self.assertIn(original, history)
+        self.assertIn("I heard you.", history)
+        self.assertFalse(any("unplayed" in item for item in history))
+        self.assertEqual(len(self.sends), 2)
+        self.assertEqual(self.store.task(pending)["state"], "proposed")
+
+    def test_voice_handoff_applies_policy_and_does_not_send_after_expiry_or_scope_change(self):
+        from imperium.pilot.local_voice import LocalVoiceSession
+        from imperium.pilot.store import VOICE_HANDOFF_TTL
+
+        self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        command = "Text me instead."
+
+        def handoff():
+            return session.generate(command, *session.begin(command))["text"]
+
+        def last_task():
+            return next(t["id"] for t in self.store.status("owner")["tasks"] if t["state"] == "waiting")
+
+        self.store.set_preferences("owner", {"preferred_channels": ["voice"]})
+        self.assertIn("couldn't start", handoff())
+        self.assertFalse(any(t["state"] == "waiting" for t in self.store.status("owner")["tasks"]))
+        self.store.set_preferences("owner", {"preferred_channels": ["sms", "voice"]})
+        self.assertIn("queued a text", handoff())
+        lease = self.store.claim(lease_seconds=300)
+        self.now += VOICE_HANDOFF_TTL
+        self.assertFalse(self.store.prepare_sms(lease)["allowed"])
+        self.store.finish(lease, "failed", error="fixture-expired")
+        self.assertIn("queued a text", handoff())
+        restricted = last_task()
+        self.store.set_preferences("owner", {"quiet_start": "00:00", "quiet_end": "00:00"})
+        self.drain()
+        self.assertEqual(self.store.task(restricted)["state"], "failed")
+        self.store.set_preferences("owner", {"quiet_start": None, "quiet_end": None})
+        self.assertIn("queued a text", handoff())
+        stale = last_task()
+        self.assertEqual(self.post("Company on private-crew", 2), "200 OK")
+        self.assertIn("private session stays here", handoff())
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(stale)["state"], "failed")
+        self.assertEqual(self.sends, [])
+        self.assertEqual(self.model.contexts, [])
+
     def test_schedule_runs_without_new_chat_and_deduplicates_occurrence(self):
         from imperium.pilot.store import encode
 

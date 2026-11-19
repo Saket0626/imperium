@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
+VOICE_HANDOFF_TTL = 120
 
 
 def encode(value):
@@ -839,6 +840,50 @@ class Store:
                 ).fetchone()
             )
 
+    def queue_voice_handoff(self, account_id, event_id, current, *, binding):
+        """Queue a single owner contact from an explicit normal voice turn."""
+        from .policy import contact_decision
+        from .presence import alias, current_db
+        from .profiles import render_event
+        from .revisions import control_text
+
+        key = "voice-handoff:" + event_id
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            account = db.execute(
+                "SELECT preferences FROM accounts WHERE id=? AND enabled=1 AND provisioned=1",
+                (account_id,),
+            ).fetchone()
+            turn = db.execute(
+                "SELECT m.content FROM messages m JOIN normal_turns n "
+                "ON n.account_id=m.account_id AND n.event_id=m.event_id "
+                "WHERE m.account_id=? AND m.event_id=? AND m.role='user'",
+                (account_id, event_id),
+            ).fetchone()
+            if (
+                not account
+                or not turn
+                or control_text(turn[0]).casefold().rstrip(".! ") != "text me instead"
+                or not current()
+                or not current_db(db, account_id, event_id)
+            ):
+                return None
+            old = db.execute(
+                "SELECT state FROM tasks WHERE id=?", (identity(account_id, "sms", key),)
+            ).fetchone()
+            if old:
+                return old[0]
+            now, preferences = self.clock(), json.loads(account["preferences"])
+            if not contact_decision(preferences, now)["allowed"]:
+                return None
+            args = {"body": render_event("text_handoff", preferences=preferences), "voice_handoff": True}
+            if binding is not None:
+                args["messages_binding"] = binding
+            task_id = self._enqueue(db, account_id, "sms", args, key)
+            alias(db, account_id, event_id, task_id)
+            db.execute("UPDATE tasks SET expires=? WHERE id=?", (now + VOICE_HANDOFF_TTL, task_id))
+            return "waiting"
+
     def propose_from_channel(
         self,
         account_id,
@@ -1241,12 +1286,16 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT a.preferences,a.sms_provider,a.provider_account,t.sms_previous,t.stage,t.sms_review_action FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "SELECT a.preferences,a.sms_provider,a.provider_account,a.provisioned,"
+                "t.sms_previous,t.stage,t.sms_review_action,t.expires FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.lease=? AND t.state='running' AND t.lease_until>? "
                 "AND a.enabled=1 AND a.epoch=t.epoch",
                 (task["id"], task["lease"], self.clock()),
             ).fetchone()
             if row is None or (source_current is not None and not source_current()):
+                return {"allowed": False, "reason": "contact-revoked", "next_at": None}
+            handoff = task["args"].get("voice_handoff")
+            if handoff and (row["expires"] <= self.clock() or not row["provisioned"]):
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             from .privacy import blocked
 
@@ -1288,6 +1337,8 @@ class Store:
                 urgency=task["urgency"],
                 category=task["category"],
             )
+            if handoff and not decision["allowed"]:
+                return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             if decision["allowed"]:
                 if row["sms_previous"]:
                     previous = db.execute(

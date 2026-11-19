@@ -176,6 +176,19 @@ class Pilot:
         channel = self.messages.get(account_id)
         return channel.delivery(self.store, account_id, ingress) if channel else "refused"
 
+    def queue_voice_handoff(self, account, event_id, current):
+        channel = self.messages.get(account["id"])
+        if channel is not None:
+            binding = channel.binding()
+            if binding is None:
+                return None
+        else:
+            binding = None
+            available = getattr(self.sms_adapter, "handoff_available", None)
+            if not callable(available) or not available(account):
+                return None
+        return self.store.queue_voice_handoff(account["id"], event_id, current, binding=binding)
+
     def delivery(self, account_id, request):
         event = self.sms_adapter(account_id).verify_delivery(request)
         if event is None:

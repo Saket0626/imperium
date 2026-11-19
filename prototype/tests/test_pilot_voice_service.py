@@ -173,6 +173,18 @@ class VoiceServiceTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
 
+    def test_signed_authenticated_text_handoff_queues_once_on_gather_replay(self):
+        self.pilot.sms_adapter.handoff_available = lambda account: True
+        self.authenticate()
+        self.assertEqual(self.turn("Text me instead.")[0], "200 OK")
+        self.assertEqual(self.wait_turn(), "ready")
+        self.assertIn("queued a text", self.request(f"/voice/result?call={CALL}&turn=1")[1])
+        self.assertEqual(self.turn("Text me instead.")[0], "200 OK")
+        self.assertIn("queued a text", self.request(f"/voice/result?call={CALL}&turn=1")[1])
+        [(kind, state)] = [(t["kind"], t["state"]) for t in self.tasks()]
+        self.assertEqual((kind, state), ("sms", "waiting"))
+        self.assertEqual(self.model.contexts, [])
+
     def test_signed_phone_claim_is_withheld_and_status_is_host_rendered(self):
         self.model.plan = {"action": None, "reply": "Your appointment was booked."}
         self.authenticate()

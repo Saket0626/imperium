@@ -44,6 +44,9 @@ and an exact review opens approval only after matching terminal evidence.
 The activity receipt identifies the local dispatch ID and transport. The
 historical adapter contract supplies no separate Apple message identifier.
 
+An authenticated voice turn can request a move to the existing native thread.
+See [voice-to-text handoff](voice-text-handoff.md) for scope and evidence.
+
 Register the channel as `Pilot(..., messages={account_id: channel})`. Feed
 authenticated events through `Pilot.ingest_messages` and terminal evidence through
 `Pilot.messages_delivery`. The grant lookup runs inside short Store transactions

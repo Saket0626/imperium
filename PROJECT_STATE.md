@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Active increment — authenticated voice-to-text handoff
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider writes and original uncertain SMS preserved.
+
+- “Text me instead” queues one neutral note through the active iMessage
+  binding or configured SMS route. Delivery stays separate from submission.
+  The next signed text sees relevant voice context and acknowledged playback.
+  A private company turn stays private and unrelated work retains its state.
+- The queue expires after two minutes and rechecks route and policy at
+  dispatch. Replay queues one note. Wrong signatures, quiet hours, expiry,
+  a scope change and a revoked native grant produced no new external effect.
+- Full pilot 775 passed with two existing scheduler skips. All 54 packaged
+  integration checks passed. Ruff, formatting, build and dependency checks
+  passed. The targeted typing diagnostic matches the baseline.
+
+See [voice-to-text handoff](docs/voice-text-handoff.md) for commands and
+evidence. Next end the listening turn after handoff and test a physical call.
+The Bandwidth outbound 403, trusted Mac transport and RCS gates remain open.
+
 ## Active increment — match the managed startup and turn catalogs
 
 Full goal active and all batches open. Owner service disabled, $0, zero

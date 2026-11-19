@@ -38,8 +38,12 @@ class MessagesChannel:
         return None
 
     def current(self, expected):
+        binding = self.binding()
+        return binding is not None and binding == expected
+
+    def binding(self):
         grant = self._grant()
-        return grant is not None and self._binding(grant) == expected
+        return self._binding(grant) if grant is not None else None
 
     def receive(self, store, account_id, ingress):
         try:

@@ -131,6 +131,30 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertTrue(any("We can talk about the workshop." in line for line in history))
         self.assertFalse(self.sms_attempts)
 
+    def test_voice_handoff_prefers_bound_messages_and_never_falls_back_on_revocation(self):
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        self.pilot.sms_adapter.handoff_available = lambda account: True
+        command = "Text me instead."
+
+        def handoff():
+            return session.generate(command, *session.begin(command))["text"]
+
+        self.assertIn("queued a text", handoff())
+        self.drain()
+        operation, text = self.outbox[0]
+        self.assertEqual(text, "We can pick up here by text.")
+        self.assertEqual(self.store.task(operation)["state"], "submitted")
+        self.assertEqual(self.delivery(operation), "reconciled")
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
+        self.assertIn("queued a text", handoff())
+        self.grant = None
+        self.drain()
+        self.assertIn("couldn't start", handoff())
+        self.assertEqual(len(self.outbox), 1)
+        self.assertFalse(self.sms_attempts)
+        self.assertEqual(self.model_inputs, [])
+
     def test_native_exact_review_requires_delivered_evidence_and_executes_once(self):
         self.plan = {"action": {"name": "gmail.send", "arguments": PAYLOAD}, "reply": "I sent it."}
         self.intake("draft", "Draft a message for my approval asking Sam about Thursday.")

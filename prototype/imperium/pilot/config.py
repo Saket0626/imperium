@@ -51,6 +51,26 @@ class Adapters:
         self.store, self.config, self.cache = store, config, {}
         self.clients = []
 
+    def handoff_available(self, account):
+        """Check local route configuration without opening a connection."""
+        limit = self.config.get("limits", {}).get("sms_per_24h", 0)
+        provider = account["sms_provider"]
+        route = self.config.get(provider, {}).get(account["id"], {})
+        account_key = "account_id" if provider == "bandwidth" else "account_sid"
+        base = self.config.get("public_base_url", "")
+        try:
+            origin = urlsplit(base if provider == "bandwidth" else base.rstrip("/"))
+        except ValueError:
+            return False
+        return (
+            type(limit) is int
+            and limit > 0
+            and route.get(account_key) == account["provider_account"]
+            and origin.scheme == "https"
+            and bool(origin.netloc)
+            and not (origin.path or origin.query or origin.fragment or origin.username)
+        )
+
     def close(self):
         for client in self.clients:
             if callable(getattr(client, "close", None)):

@@ -1,4 +1,4 @@
-"""Shared voice presentation and proposal path; never dispatches external work."""
+"""Shared voice presentation and durable intake; never dispatches external work."""
 
 import re
 import time
@@ -49,6 +49,7 @@ def respond(
         raise ProviderError("voice-turn-interrupted")
     text = revisions.control_text(text)
     preferences = account["preferences"]
+    normalized = text.lower().rstrip(".! ")
     if timings is not None:
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
     from .presence import respond as company_respond
@@ -58,6 +59,20 @@ def respond(
     )
     if company is not None:
         return company
+
+    if normalized == "text me instead":
+        state = pilot.queue_voice_handoff(account, event_id, current)
+        if state in {"waiting", "running"}:
+            return render_event("text_handoff_queued", preferences=preferences, channel="voice"), None
+        if state == "submitted":
+            return "The text is awaiting delivery.", None
+        if state == "delivered":
+            return "The text was delivered. We can continue there.", None
+        return (
+            "I couldn't start the handoff. If you already have a text thread with me, we can continue there.",
+            None,
+        )
+
     from .work_status import respond as work_status
 
     status_started = time.perf_counter()
@@ -72,7 +87,6 @@ def respond(
             )
         return reply, None
     presentation = parse_preference_command(text, preferences, channel="voice")
-    normalized = text.lower().rstrip(".! ")
     if normalized in {"priority mute", "human channel"}:
         return "I'll pause for human communication. Pending external work hasn't been cancelled.", None
     if presentation is not None:
@@ -92,8 +106,6 @@ def respond(
         return render_event("ending", preferences=preferences, channel="voice"), None
     if normalized in {"let's drop it", "lets drop it"}:
         return "I'll leave it there. Pending work hasn't been cancelled.", None
-    if normalized == "text me instead":
-        return "You can continue by text. I haven't sent a new message or cancelled pending work.", None
     reply = control_reply(text, account, pilot.store.clock)
     if reply is not None:
         return reply, None
