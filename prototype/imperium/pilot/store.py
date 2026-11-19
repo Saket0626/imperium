@@ -774,7 +774,16 @@ class Store:
                 )
             ]
 
-    def set_preferences(self, account_id, update, *, source="local-owner-management", expected_epoch=None):
+    def set_preferences(
+        self,
+        account_id,
+        update=None,
+        *,
+        source="local-owner-management",
+        expected_epoch=None,
+        command=None,
+        channel="sms",
+    ):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
@@ -785,8 +794,16 @@ class Store:
             ):
                 raise ValueError("preference-request-expired")
             prefs = json.loads(row["preferences"])
-            from .profiles import update_preferences
+            from .profiles import parse_preference_command, update_preferences
 
+            presentation = None
+            if command is not None:
+                # Reapply the explicit edit to the current row so independent
+                # voice settings from another channel survive the update.
+                presentation = parse_preference_command(command, prefs, channel=channel)
+                if presentation is None or presentation["kind"] != "update":
+                    return presentation
+                update = {"communication": presentation["preferences"]["communication"]}
             prefs = update_preferences(prefs, update)
             ZoneInfo(prefs["timezone"])
             db.execute(
@@ -797,6 +814,7 @@ class Store:
                 "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'preferences-updated',?,?)",
                 (account_id, encode({"source": source, "update": update}), self.clock()),
             )
+            return presentation
 
     def grant(self, account_id, capability, constraints, expires):
         if type(constraints) is not dict:

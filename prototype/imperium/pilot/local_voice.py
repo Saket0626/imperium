@@ -257,6 +257,7 @@ class LocalVoiceSession:
                 cancellation=token,
                 fast=True,
                 timings=timings,
+                pronunciation_playback=True,
             )
             with self.lock:
                 if not self.current(generation):
@@ -280,6 +281,7 @@ class LocalVoiceSession:
                     "generation": generation,
                     "action_id": action_id,
                     "action_state": "proposed" if action_id else None,
+                    "apply_pronunciations": timings.pop("apply_pronunciations", False),
                     "company": company_view(self.store, self.account_id),
                     "voice": validate_communication(
                         self.store.account(self.account_id)["preferences"].get("communication", {})

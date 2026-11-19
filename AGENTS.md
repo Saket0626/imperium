@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest increment in docs/local-voice-lab.md and PROJECT_STATE.
+  Owner text or the lab can save, preview and reset pronunciations. Local
+  playback keeps the original text and preserves exact work wording. Six
+  Chrome interruptions inside a guide committed only the original prefix.
+  873 pilot tests passed with two skips. Owner disabled, $0. Phone playback
+  and human listening remain open.
+
 - Latest increment in docs/messaging-channels.md and PROJECT_STATE.
   Signed RCS receipt time fences delayed older messages and approvals.
   Approval must follow all delivery proof. The native iMessage fixture

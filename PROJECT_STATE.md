@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — save and preview pronunciations across channels
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- An authenticated owner can save, preview or reset a pronunciation from text
+  or the local browser lab. A concurrent change from another channel survives
+  because the command is reapplied to the current preferences in the transaction.
+  Approved payloads, work status and corrections retain their exact wording.
+- Three native Chrome trials from source and three from the wheel used saved
+  guides on fixture conversation. Stopping inside a guide kept only the original
+  text before the name. Each completed preview kept its original spelling.
+- The full pilot had 873 passes and two existing scheduler skips. All eight
+  browser suites and 134 isolated package checks passed. All 145 wheel paths
+  matched source. Targeted typing reported the same existing engine diagnostic.
+
+See [commands and digital playback evidence](docs/local-voice-lab.md#saved-pronunciations-in-local-playback).
+Next voice gate is a listening and spoken-input rehearsal with accented names
+and critical times. The baseline phone renderer lacks saved-guide playback.
+Bandwidth access, native handset, carrier, Hume and crew gates remain open.
+
 ## Active increment — order native messages and approvals against delivery
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

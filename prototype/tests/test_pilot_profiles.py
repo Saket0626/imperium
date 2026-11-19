@@ -88,6 +88,50 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(reset["communication"]["voice"]["speed"], 0.7)
         self.assertEqual(reset_preferences(reset, include_voice=True)["communication"], DEFAULT_COMMUNICATION)
 
+    def test_pronunciation_save_preview_and_reset_preserve_independent_settings(self):
+        prefs = {
+            "communication": {
+                "wording_profile": "robotic",
+                "voice": {"speed": 0.8, "pronunciations": {"Aoife": "EE-fuh"}},
+            },
+            "timezone": "America/Chicago",
+        }
+        saved = parse_preference_command("voice pronunciation set José as ho-ZAY", prefs)
+        self.assertEqual(saved["kind"], "update")
+        changed = saved["preferences"]
+        self.assertEqual(
+            changed["communication"]["voice"]["pronunciations"], {"Aoife": "EE-fuh", "José": "ho-ZAY"}
+        )
+        self.assertEqual(changed["communication"]["voice"]["speed"], 0.8)
+        self.assertEqual(effective_profile(changed), "robotic")
+        self.assertFalse(saved["external_work_authority"])
+        preview = parse_preference_command("voice pronunciation preview JOSÉ", changed, channel="voice")
+        self.assertEqual(preview["reply"], "Pronunciation preview: José.")
+        self.assertTrue(preview["pronunciation_preview"])
+        self.assertEqual(preview["preferences"], changed)
+        reset = parse_preference_command("voice pronunciation reset josé", changed, channel="voice")
+        self.assertEqual(
+            reset["preferences"]["communication"]["voice"]["pronunciations"], {"Aoife": "EE-fuh"}
+        )
+        self.assertEqual(prefs["communication"]["voice"]["pronunciations"], {"Aoife": "EE-fuh"})
+
+    def test_invalid_pronunciation_does_not_become_work_or_grow_saved_rules(self):
+        for command in (
+            "voice pronunciation set José as <speak>",
+            "voice pronunciation set 12:30 as Five",
+            "voice pronunciation set Ana as " + "x" * 161,
+        ):
+            value = parse_preference_command(command, {})
+            self.assertEqual(value["kind"], "preview")
+            self.assertFalse(value["external_work_authority"])
+            self.assertFalse(value.get("pronunciation_preview"))
+            self.assertEqual(value["preferences"], {})
+        previous = {"communication": {"voice": {"pronunciations": {"U.S.": "Yoo Ess"}}}}
+        preview = parse_preference_command("voice pronunciation preview U.S.", previous, channel="voice")
+        self.assertFalse(preview.get("pronunciation_preview"))
+        reset = parse_preference_command("voice pronunciation reset U.S.", previous)
+        self.assertEqual(reset["preferences"]["communication"]["voice"]["pronunciations"], {})
+
     def test_closed_schema_rejects_invalid_and_unbounded_preferences(self):
         cases = [
             {"version": True},

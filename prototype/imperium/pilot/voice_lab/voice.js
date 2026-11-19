@@ -168,6 +168,51 @@ function loadVoices(){
 function voicePreference(value){preferredVoice=value?.voice_id||null;if(preferredVoice&&voices.some(v=>v.voiceURI===preferredVoice))el('voice').value=preferredVoice;confirmedVoice=el('voice').value;}
 speechSynthesis.addEventListener('voiceschanged',loadVoices);loadVoices();
 function codepoints(text){return Array.from(text).length;}
+function speechChunks(text, pronunciations){
+  // Only literal words or names and plain alphabetic guides reach synthesis.
+  const guidePattern=/^\p{L}[\p{L}\p{M} '’‐‑-]*(?![\s\S])/u;
+  const rules=Object.entries(pronunciations||{}).filter(([name,guide])=>
+    typeof guide==='string'&&guidePattern.test(name)&&guidePattern.test(guide)&&codepoints(name)<=80&&codepoints(guide)<=160
+  ).sort(([a],[b])=>b.length-a.length);
+  const adjacent="[\\p{L}\\p{M}\\p{N}\\p{Pc}@'’‐‑-]";
+  const matchName=rules.length?new RegExp(
+    `(?<!${adjacent})(?:${rules.map(([name])=>`(${name})`).join('|')})(?!${adjacent})`,'giu'
+  ):null;
+  const chunks=[];
+  let originalOffset=0,remainingExpansion=800,spoken='',boundaries=[0],spokenPoints=0;
+  function flush(){
+    if(spoken)chunks.push({text:spoken,boundaries});
+    spoken='';boundaries=[originalOffset];spokenPoints=0;
+  }
+  function append(piece,originalSize){
+    const size=codepoints(piece);
+    if(spokenPoints+size>180)flush();
+    spoken+=piece;spokenPoints+=size;
+    // A boundary inside a substituted name cannot acknowledge that name.
+    for(let i=1;i<piece.length;i++)boundaries.push(originalOffset);
+    originalOffset+=originalSize;
+    boundaries.push(originalOffset);
+  }
+  function literal(part){for(const char of part)append(char,1);}
+  for(const sentence of text.match(/[^.!?]*[.!?]+\s*|[^.!?]+$/gu)||[text]){
+    let offset=0;
+    if(matchName){
+      for(const match of sentence.matchAll(matchName)){
+        literal(sentence.slice(offset,match.index));
+        const [name]=match,guide=rules[match.slice(1).findIndex(value=>value!==undefined)][1];
+        const originalSize=codepoints(name),growth=Math.max(0,codepoints(guide)-originalSize);
+        if(growth<=remainingExpansion){
+          append(guide,originalSize);
+          remainingExpansion-=growth;
+        }else literal(name);
+        offset=match.index+name.length;
+      }
+    }
+    literal(sentence.slice(offset));
+    flush();
+  }
+  return chunks;
+}
 function acknowledge(complete=false){send({type:'played',generation,heard,complete});}
 function stopSpeaking(notify=true,keepCapture=false){
   const began=performance.now(),clock=sample&&sampleClocks.get(sample);++playEpoch;
@@ -187,21 +232,18 @@ function stopSpeaking(notify=true,keepCapture=false){
   status('Paused. Pending work has not been cancelled.');
   return active;
 }
-function speak(text,voiceSettings,delivery={},request=null){
-  const epoch=++playEpoch,turnSample=sample,clock=sample&&sampleClocks.get(sample); let offset=0;
-  // Entire structured plan has been validated. Synthesis proceeds in bounded chunks.
-  const chunks=text.match(/[^.!?]+[.!?]+\s*|[^.!?]+$/gu)||[text];
-  const bounded=[];for(const part of chunks){const points=Array.from(part);while(points.length)bounded.push(points.splice(0,180).join(''));}
+function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=false){
+  const epoch=++playEpoch,turnSample=sample,clock=sample&&sampleClocks.get(sample);
   const voice=voices.find(v=>v.voiceURI===el('voice').value);
   const canSpeak=!companyMuted&&el('speak').checked&&!!voice;
   if(replyPresentation)send({type:'reply-presentation',generation,request,mode:canSpeak?'speech':'text'});
   if(!canSpeak){entry('VANCE · text only',text);status('Reply shown as text; no speech playback recorded.');return;}
   entry('VANCE · generated reply',text);
+  const bounded=speechChunks(text,applyPronunciations?voiceSettings.pronunciations:null);
   function next(){
     if(epoch!==playEpoch||!connected)return;
     const chunk=bounded.shift();if(chunk===undefined){heard=codepoints(text);acknowledge(true);status('Ready.');return;}
-    const start=offset;offset+=codepoints(chunk);
-    const utterance=new SpeechSynthesisUtterance(chunk);utterance.voice=voice;utterance.lang=voice.lang;
+    const utterance=new SpeechSynthesisUtterance(chunk.text);utterance.voice=voice;utterance.lang=voice.lang;
     utterance.rate=(voiceSettings.speed||1)*(delivery.speed_factor===.9?.9:1);
     utterance.onstart=()=>{if(epoch!==playEpoch)return;if(clock&&clock.startedAt===null){clock.startedAt=performance.now();turnSample.synthesis_start_ms=elapsed(clock.startedAt,clock.origin);turnSample.synthesis_request_to_start_event_ms=elapsed(clock.startedAt,clock.requestedAt);metrics();}status('Speaking…');};
     utterance.onboundary=e=>{
@@ -209,10 +251,11 @@ function speak(text,voiceSettings,delivery={},request=null){
       if(clock&&turnSample.synthesis_start_to_first_word_event_ms===null){turnSample.synthesis_start_to_first_word_event_ms=elapsed(performance.now(),clock.startedAt);metrics();}
       // charIndex is UTF-16. A boundary marks the *start* of the next word;
       // conservatively commit only the prefix before it, never the unplayed tail.
-      heard=Math.max(heard,start+codepoints(chunk.slice(0,e.charIndex)));acknowledge();
+      const prefix=Number.isInteger(e.charIndex)?chunk.boundaries[e.charIndex]:undefined;
+      if(prefix!==undefined){heard=Math.max(heard,prefix);acknowledge();}
     };
     function cancelledEvent(){if(clock&&clock.cancelledAt!==null&&!clock.cancelEvent){clock.cancelEvent=true;turnSample.stop_to_synthesis_event_ms=elapsed(performance.now(),clock.cancelledAt);metrics();}}
-    utterance.onend=()=>{if(epoch!==playEpoch){cancelledEvent();return;}if(clock&&bounded.length===0){turnSample.synthesis_request_to_end_event_ms=elapsed(performance.now(),clock.requestedAt);metrics();}heard=offset;acknowledge();next();};
+    utterance.onend=()=>{if(epoch!==playEpoch){cancelledEvent();return;}if(clock&&bounded.length===0){turnSample.synthesis_request_to_end_event_ms=elapsed(performance.now(),clock.requestedAt);metrics();}heard=chunk.boundaries.at(-1);acknowledge();next();};
     utterance.onerror=()=>{if(epoch!==playEpoch){cancelledEvent();return;}stopSpeaking();status('Local speech stopped. The reply is available as text.');};
     if(clock&&clock.requestedAt===null){clock.requestedAt=performance.now();turnSample.reply_to_synthesis_request_ms=elapsed(clock.requestedAt,clock.replyAt);metrics();}speechSynthesis.speak(utterance);
   }next();
@@ -389,7 +432,7 @@ ws.onmessage=({data})=>{
   if(value.type==='reply'){
     if(value.request&&value.request!==submittedRequest?.id)return;
     if(value.generation!==generation||!pending)return;
-    pending=false;reply=value.text;companyPreference(value.company);const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery,value.request??null);return;
+    pending=false;reply=value.text;companyPreference(value.company);const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery,value.request??null,value.apply_pronunciations===true);return;
   }
   if(value.type==='error'){if(value.request&&value.request!==submittedRequest?.id)return;if(value.generation!==undefined&&value.generation!==generation)return;if(value.context_changed===true){stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();companyPreference(value.company);generation=value.live_generation;heard=0;reply='';el('thread').replaceChildren();el('text').value='';el('partial').textContent='';}pending=false;status(value.message);}
   if(value.type==='waiting'){if(value.request&&value.request!==submittedRequest?.id)return;status(value.message);}

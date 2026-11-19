@@ -42,7 +42,17 @@ def revision_reply(preferences):
 
 
 def respond(
-    pilot, account_id, text, event_id, account, current, *, cancellation=None, fast=False, timings=None
+    pilot,
+    account_id,
+    text,
+    event_id,
+    account,
+    current,
+    *,
+    cancellation=None,
+    fast=False,
+    timings=None,
+    pronunciation_playback=False,
 ):
     """Return verified presentation or an exact saved proposal, not model claims.
 
@@ -101,12 +111,18 @@ def respond(
         return "I'll pause for human communication. Pending external work hasn't been cancelled.", None
     if presentation is not None:
         if presentation["kind"] == "update":
-            pilot.store.set_preferences(
+            presentation = pilot.store.set_preferences(
                 account_id,
-                {"communication": presentation["preferences"]["communication"]},
+                command=text,
+                channel="voice",
                 source=event_id,
                 expected_epoch=account["epoch"],
             )
+        if presentation.get("pronunciation_preview"):
+            if not pronunciation_playback:
+                return "Open the local voice lab to hear your saved pronunciation.", None
+            if timings is not None:
+                timings["apply_pronunciations"] = True
         return presentation["reply"], None
     if normalized == "wait":
         return "I'll pause here. Pending work hasn't been cancelled. What would you like changed?", None
@@ -247,12 +263,14 @@ def respond(
     if not current():
         raise ProviderError("voice-turn-interrupted")
     if action is None:
-        from .reply_guard import present
+        from .reply_guard import _is_work_request, _normalized_text, present
 
         guarded = present(plan["reply"], preferences, channel="voice", user_text=text)
         reply = guarded.text
         if timings is not None:
             timings["model_guard"] = guarded.evidence
+            if guarded.reason is None and revision is None and not _is_work_request(_normalized_text(text)):
+                timings["apply_pronunciations"] = True
         if revision:
             revisions.awaiting_details(pilot.store, revision)
             reply = revisions.clarification_reply(revision, reply)

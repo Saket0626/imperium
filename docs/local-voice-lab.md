@@ -89,10 +89,9 @@ stopped while using this lab; its existing outbound allowance remains zero.
 Start with typed `hello`, `preview style butler`, `style robotic`, `talk slower`.
 Only voices the browser reports as `localService` are selectable. If none are
 available, use text; there is no automatic remote voice fallback. Local voice
-selection/language and speed persist independently of wording. Accent,
-expressiveness and pronunciation remain stored settings; this browser backend
-does not yet implement their rendering. Its voice quality is a functional local
-baseline, not the Sesame-like expressive delivery target.
+selection, language, speed and saved pronunciation persist independently of
+wording. Accent and expressiveness are stored settings awaiting a renderer.
+The installed voice provides the local synthesis baseline.
 
 The microphone is off initially. The owner can explicitly start it in the browser.
 Default manual mode streams partial transcripts locally, joins pauses and presents
@@ -110,6 +109,48 @@ unused or open lab, create `stop.request` in the reported run directory. The
 launcher shuts down its isolated model supervisor when the lab exits. It does
 not enable the regular Scheduled Task or change Google/Bandwidth settings.
 [Private session and crew switch evidence](drycrew-contact-loss.md#single-use-private-launch-links).
+
+## Saved pronunciations in local playback
+
+Type these controls in the lab or send them through an authenticated owner text
+channel. Each command takes effect for the current account.
+
+- `voice pronunciation set Zoë as zoh ee` saves a spoken guide.
+- `voice pronunciation preview Zoë` plays the saved guide in the lab. On text it
+  displays the guide. The baseline phone voice directs the owner to the lab.
+- `voice pronunciation reset Zoë` removes that entry and restores normal local
+  synthesis of the spelling.
+
+Names and guides accept letters, spaces, apostrophes and hyphens. Local speech
+matches whole names case-insensitively and tries the longest match first.
+Pronunciation applies to explicit previews and eligible conversational replies.
+The browser displays the original wording. Reviews, work status and correction
+replies use their exact wording for speech too. Each match is a single unit for
+playback history. Stopping inside a guide saves only the original prefix before
+that name. A completed turn saves the original spelling.
+
+Three isolated Chrome trials from source and three from the built wheel each
+saved a name through the text worker, previewed it through actual local
+synthesis, and interrupted a fixture reply midway through another guide. Each
+saved the original preview and kept only `Hello ` from the interrupted reply.
+Process-scoped Windows digital render reported 179 active packets per preview
+and 60–61 packets on interrupted turns. The packaged replay also logged one
+loopback connection closing before the HTTP request line. All authenticated
+trials completed. The probe retained numerical signal levels and timestamps.
+Human ratings of pronunciation and spoken-input spelling remain open.
+
+Reproduce the source and package checks from the checkout. The local evidence
+scripts and their sanitized reports are in the private `.vance` directory.
+
+```powershell
+.\.venv\Scripts\python.exe .vance/probe-pronunciation-native.py --output .vance/pronunciation-replay
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/pronunciation-verified
+.\.venv\Scripts\python.exe .vance/probe-pronunciation-wheel.py
+```
+
+The browser contracts in `ops/test_voice_lab.mjs` also exercise partial playback,
+overlapping names near a chunk boundary and exact work-status speech.
 
 ## Shared identity and action boundaries
 

@@ -75,6 +75,40 @@ class LocalVoiceTests(unittest.TestCase):
         self.assertEqual([r["content"] for r in history if r["role"] == "assistant"], [prefix])
         self.assertFalse(any("tail was never played" in r["content"] for r in history))
 
+    def test_shared_pronunciation_stays_separate_from_text_history_and_work(self):
+        self.assertEqual(
+            self.store.receive("owner", "set-pronunciation", "voice pronunciation set Zoë as ZOH ee"),
+            "accepted",
+        )
+        self.assertTrue(self.pilot.run_once())
+        preview = self.turn("voice pronunciation preview Zoë")
+        self.assertFalse(self.model.contexts)
+        self.assertEqual(preview["text"], "Pronunciation preview: Zoë.")
+        self.assertEqual(preview["voice"]["pronunciations"], {"Zoë": "ZOH ee"})
+        self.assertTrue(preview["apply_pronunciations"])
+        self.assertTrue(self.session.acknowledge(preview["generation"], len(preview["text"]), complete=True))
+        ordinary = self.turn()
+        self.assertTrue(ordinary["apply_pronunciations"])
+        self.assertEqual(ordinary["text"], self.model.plan["reply"])
+        self.assertTrue(any(row["content"] == preview["text"] for row in self.model.contexts[-1]["history"]))
+        self.assertNotIn("ZOH ee", ordinary["text"])
+        self.model.plan = {
+            "reply": "Done.",
+            "action": {"name": "calendar.create", "arguments": {"summary": "Review with Zoë"}},
+        }
+        proposed = self.turn("Create a calendar event for the review.")
+        self.assertFalse(proposed["apply_pronunciations"])
+        self.assertEqual(
+            self.store.task(proposed["action_id"])["args"]["arguments"]["summary"], "Review with Zoë"
+        )
+        status = self.turn(f"STATUS {proposed['action_id']}")
+        self.assertFalse(status["apply_pronunciations"])
+        self.assertEqual(self.store.task(proposed["action_id"])["state"], "proposed")
+        self.turn("voice pronunciation reset Zoë")
+        self.assertEqual(
+            self.store.account("owner")["preferences"]["communication"]["voice"]["pronunciations"], {}
+        )
+
     def test_complete_playback_and_duplicate_out_of_order_acks(self):
         reply = self.turn()
         generation = reply["generation"]

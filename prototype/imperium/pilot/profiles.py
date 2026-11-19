@@ -4,6 +4,7 @@ from copy import deepcopy
 import math
 import re
 from typing import Any
+import unicodedata
 
 
 PRESETS: dict[str, dict[str, Any]] = {
@@ -252,12 +253,73 @@ def is_ending(text):
     return _ENDING.fullmatch(text.strip().casefold().replace("’", "'").rstrip(".! ")) is not None
 
 
+def _pronunciation_text(text, limit):
+    return (
+        1 <= len(text) <= limit
+        and text[0].isalpha()
+        and all(unicodedata.category(char)[0] in "LM" or char in " '’-‐‑" for char in text)
+    )
+
+
+def _pronunciation_command(text, preferences, channel):
+    result = {"kind": "preview", "preferences": preferences, "external_work_authority": False}
+    usage = "Use voice pronunciation set NAME as GUIDE, preview NAME, or reset NAME."
+    match = re.fullmatch(r"voice pronunciation (?:(set) (.+?) as (.+)|(preview|reset) (.+))", text, re.I)
+    if match is None:
+        return result | {"reply": usage}
+    verb = (match[1] or match[4]).lower()
+    name = unicodedata.normalize("NFC", (match[2] or match[5]).strip())
+    guide = unicodedata.normalize("NFC", match[3].strip()) if match[3] is not None else None
+    if verb == "set" and (
+        not _pronunciation_text(name, 80) or guide is None or not _pronunciation_text(guide, 160)
+    ):
+        return result | {
+            "reply": "Use letters, spaces, apostrophes or hyphens for the name and spoken guide."
+        }
+    if not name or len(name) > 80:
+        return result | {"reply": usage}
+    communication = validate_communication(preferences.get("communication", {}))
+    saved = communication["voice"]["pronunciations"]
+    key = next(
+        (item for item in saved if unicodedata.normalize("NFC", item).casefold() == name.casefold()), name
+    )
+    if verb == "preview":
+        if key not in saved:
+            return result | {"reply": f"I don't have a saved pronunciation for {name}."}
+        if not _pronunciation_text(key, 80) or not _pronunciation_text(saved[key], 160):
+            return result | {
+                "reply": "Reset this saved entry and use letters, spaces, apostrophes or hyphens."
+            }
+        if channel == "sms":
+            return result | {
+                "reply": f"The saved guide for {key} is {saved[key]}. Preview it in the local voice lab."
+            }
+        return result | {"reply": f"Pronunciation preview: {key}.", "pronunciation_preview": True}
+    if verb == "reset":
+        if key not in saved:
+            return result | {"reply": f"I don't have a saved pronunciation for {name}."}
+        del saved[key]
+        reply = f"Reset the pronunciation for {key}."
+    else:
+        if key not in saved and len(saved) >= 64:
+            return result | {"reply": "Reset a saved pronunciation before adding another."}
+        saved[key] = guide
+        reply = f"Saved the pronunciation for {key} as {guide}."
+    return result | {
+        "kind": "update",
+        "preferences": preferences | {"communication": communication},
+        "reply": reply,
+    }
+
+
 def parse_preference_command(text, preferences, channel="sms"):
     """Interpret only explicit presentation commands from authenticated owner input."""
     if not isinstance(text, str) or channel not in CHANNELS:
         return None
     command = text.strip().lower()
     result = validate_preferences(preferences)
+    if command == "voice pronunciation" or command.startswith("voice pronunciation "):
+        return _pronunciation_command(text.strip(), result, channel)
     kind = "update"
     match = re.fullmatch(r"preview style (butler|robotic|friend)", command)
     if match:

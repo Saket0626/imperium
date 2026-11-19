@@ -295,9 +295,9 @@ class Pilot:
         presentation = parse_preference_command(text, account["preferences"], channel="sms")
         if presentation is not None:
             if presentation["kind"] == "update":
-                self.store.set_preferences(
+                presentation = self.store.set_preferences(
                     account_id,
-                    {"communication": presentation["preferences"]["communication"]},
+                    command=text,
                     source=task["args"]["event_id"],
                     expected_epoch=account["epoch"],
                 )

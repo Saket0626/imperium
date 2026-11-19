@@ -888,6 +888,8 @@ def respond(
     )
     if timings is not None:
         timings["model_guard"] = guarded.evidence
+        if channel == "voice" and guarded.reason is None:
+            timings["apply_pronunciations"] = True
     return guarded.text, None
 
 

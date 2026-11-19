@@ -79,6 +79,31 @@ assert.notEqual(element('status').textContent,'stale');
 utterances.at(-1).onend();
 assert.equal(events.at(-1).complete,true);
 assert.equal(events.at(-1).heard,'A short reply.'.length);
+
+receive({type:'turn',generation:31,text:'Say hello in the story'});
+receive({type:'reply',generation:31,text:'José met Ana.',voice:{pronunciations:{José:'ho ZAY'}},apply_pronunciations:true});
+const guided=utterances.at(-1);
+assert.equal(guided.text,'ho ZAY met Ana.');
+assert.match(element('thread').children.at(-1).textContent,/José met Ana/);
+guided.onboundary({name:'word',charIndex:3}); // Inside the spoken name.
+assert.equal(events.at(-1).heard,0);
+guided.onboundary({name:'word',charIndex:7}); // First boundary after the spoken name.
+assert.equal(events.at(-1).heard,5);
+guided.onend();
+assert.equal(events.at(-1).heard,Array.from('José met Ana.').length);
+assert.equal(events.at(-1).complete,true);
+receive({type:'turn',generation:32,text:'A verified status'});
+receive({type:'reply',generation:32,text:'José was the exact recipient.',voice:{pronunciations:{José:'ho ZAY'}},apply_pronunciations:false});
+assert.equal(utterances.at(-1).text,'José was the exact recipient.');
+utterances.at(-1).onend();
+const chunks=vm.runInContext(
+  `speechChunks('a '.repeat(89)+'José-Luis, Joselyn and José.', {'José-Luis':'ho say loo ees',José:'ho ZAY',Joselyn:'<tag>'})`,context
+);
+assert.equal(chunks[0].text.length,178);
+assert.equal(chunks[1].text,'ho say loo ees, Joselyn and ho ZAY.');
+assert.equal(chunks[1].boundaries[3],178);
+assert.equal(chunks[1].boundaries[14],187); // A whole name at the chunk boundary.
+
 const spokenBeforeMute=utterances.length;
 receive({type:'turn',generation:4,text:'Priority mute'});
 assert.equal(element('speak').checked,false);
@@ -186,7 +211,7 @@ assert.equal(element('speak').checked,false);
 element('text').value='Another old draft';element('partial').textContent='Another partial';
 receive({type:'context-changed',generation:43,company:{active:false}});
 assert.equal(element('text').value,'');assert.equal(element('partial').textContent,'');
-export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','voice-save-failure-restores-confirmed-selection','history-save-warning-fences',
+export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','pronunciation-original-prefix-map','pronunciation-longest-name-and-chunk-boundary','exact-status-excludes-pronunciation','voice-save-failure-restores-confirmed-selection','history-save-warning-fences',
  'queued-context-error-is-request-scoped',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',
