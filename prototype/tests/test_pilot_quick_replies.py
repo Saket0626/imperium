@@ -126,6 +126,55 @@ class QuickReplyTests(unittest.TestCase):
             self.assertIsNone(result["action_id"])
         self.assertEqual(len(self.model.contexts), 4)
 
+    def test_channel_style_switch_and_quiet_ending_use_shared_preferences(self):
+        self.store.set_preferences(
+            "owner",
+            {
+                "communication": {
+                    "wording_profile": "friend",
+                    "voice": {"speed": 0.8, "pronunciations": {"Aoife": "EE-fuh"}},
+                }
+            },
+        )
+        voice_before = self.store.account("owner")["preferences"]["communication"]["voice"]
+        self.pilot.daily_model_calls = 0
+        self.assertIn("Butler", self.voice("style here butler")["text"])
+        self.assertEqual(self.voice("That’s all, thanks.")["text"], "Of course.")
+        self.assertEqual(self.sms("That's all, thanks.")["result"]["reply"], "All right.")
+        self.assertIn("Robotic", self.sms("style here robotic")["result"]["reply"])
+        self.assertEqual(self.sms("Goodbye!")["result"]["reply"], "Understood.")
+        self.voice("style here reset")
+        self.assertEqual(self.voice("Goodbye.")["text"], "All right.")
+        communication = self.store.account("owner")["preferences"]["communication"]
+        self.assertEqual(communication["wording_profile"], "friend")
+        self.assertEqual(communication["channel_profiles"], {"sms": "robotic"})
+        self.assertEqual(communication["voice"], voice_before)
+        self.assertEqual(self.model.contexts, [])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+    def test_mixed_ending_still_reaches_model(self):
+        result = self.voice("That's all, thanks. One more thing, why is the sky blue?")
+        self.assertEqual(result["text"], self.model.plan["reply"])
+        self.assertEqual(len(self.model.contexts), 1)
+
+    def test_voice_review_wording_varies_without_changing_the_exact_pending_action(self):
+        payload = {"to": "test@example.test", "subject": "Practice", "body": "Friday works."}
+        self.model.plan = {"action": {"name": "gmail.send", "arguments": payload}, "reply": ""}
+        replies = set()
+        for profile in ("butler", "robotic", "friend"):
+            with self.subTest(profile=profile):
+                self.voice(f"style here {profile}")
+                reply = self.voice("Prepare that exact email for review.")
+                task = self.store.task(reply["action_id"])
+                replies.add(reply["text"])
+                self.assertIn("It has not run. Approve the exact action by SMS.", reply["text"])
+                self.assertEqual(task["state"], "proposed")
+                self.assertIsNone(task["approved_until"])
+                self.assertEqual(task["args"]["arguments"], payload)
+        self.assertEqual(len(replies), 3)
+        self.assertEqual(len(self.model.contexts), 3)
+
     def test_local_time_has_fresh_clock_provenance_and_dst_offset(self):
         result = self.sms("What time is it?")
         self.assertEqual(result["result"]["reply"], "It's 12:07 PM Central Standard Time.")

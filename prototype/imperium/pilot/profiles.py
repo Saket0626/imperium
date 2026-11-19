@@ -39,6 +39,7 @@ DEFAULT_COMMUNICATION: dict[str, Any] = {
     },
 }
 CHANNELS = {"sms", "voice"}
+_ENDING = re.compile(r"(?:bye|goodbye|good night|that(?:'s| is) all)(?:,?\s+(?:thanks|thank you))?")
 
 
 def _text(value, maximum, *, nullable=False):
@@ -197,6 +198,11 @@ _EVENTS = {
         "robotic": "Approval recorded. Permission will be checked before dispatch.",
         "friend": "Approved. I'll check current permissions and run it.",
     },
+    "review_ready": {
+        "butler": "I have prepared an exact proposal for SMS review. ",
+        "robotic": "Proposal saved for SMS review. ",
+        "friend": "I've saved the proposal for SMS review. ",
+    },
     "clarification": {"butler": "Please clarify: ", "robotic": "Clarify: ", "friend": "Could you clarify: "},
     "correction": {
         "butler": "The correction is: ",
@@ -226,6 +232,11 @@ def render_event(event, detail="", preferences=None, channel="sms"):
     return prefix + ((" " if detail else "") + detail if event in {"ending", "ack", "approved"} else detail)
 
 
+def is_ending(text):
+    """Recognize standalone closings without matching a mixed request."""
+    return _ENDING.fullmatch(text.strip().casefold().replace("’", "'").rstrip(".! ")) is not None
+
+
 def parse_preference_command(text, preferences, channel="sms"):
     """Interpret only explicit presentation commands from authenticated owner input."""
     if not isinstance(text, str) or channel not in CHANNELS:
@@ -249,6 +260,15 @@ def parse_preference_command(text, preferences, channel="sms"):
     elif command == "style reset":
         result = reset_preferences(result)
         reply = "Wording reset to Friend. Voice settings are preserved."
+    elif match := re.fullmatch(r"style here (butler|robotic|friend|reset)", command):
+        communication = validate_communication(result.get("communication", {}))
+        if match[1] == "reset":
+            communication["channel_profiles"].pop(channel, None)
+            reply = "This channel will use your default wording style."
+        else:
+            communication["channel_profiles"][channel] = match[1]
+            reply = f"I'll use the {match[1].title()} wording style here."
+        result["communication"] = communication
     elif match := re.fullmatch(
         r"(?:style (butler|robotic|friend)|use (butler|robotic|friend) style)", command
     ):

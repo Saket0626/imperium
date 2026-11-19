@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Latest increment in docs/wording-evaluation.md and PROJECT_STATE. Text
+  and voice can select channel wording with style here. An explicit
+  farewell uses the profile without inference. Voice review wording keeps
+  exact payload and approval intact. Qwen3-4B A/B 36/36 structural checks
+  exposed contact-count invention and unsupported agreement on text review.
+  Keep the current prompt. Full pilot 755 passed with two scheduler skips,
+  21 packaged checks passed. Next ground model clarification and premises.
+  Owner disabled, $0, unchanged live handset gates.
+
 - Latest increment in docs/messaging-channels.md and PROJECT_STATE. One explicit
   iMessage route shares the pilot worker, account, context, exact reviews and
   receipt rendering. Native direct replies never fall back to SMS. Eight packaged

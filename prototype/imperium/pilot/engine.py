@@ -10,7 +10,7 @@ import time
 from .contracts import Evidence, ProviderError
 from .store import encode, identity, utc
 from .policy import next_occurrence, parse_contact_request, render_briefing
-from .profiles import effective_profile, parse_preference_command, render_event
+from .profiles import effective_profile, is_ending, parse_preference_command, render_event
 from .receipts import render_receipt
 from . import revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
@@ -271,14 +271,7 @@ class Pilot:
                     expected_epoch=account["epoch"],
                 )
             return self._reply(task, presentation["reply"])
-        if text.lower().rstrip(".! ") in {
-            "bye",
-            "goodbye",
-            "good night",
-            "thanks",
-            "thank you",
-            "that's all",
-        }:
+        if is_ending(text) or text.lower().rstrip(".! ") in {"thanks", "thank you"}:
             return self._reply(task, render_event("ending", preferences=account["preferences"]))
         if text.lower().rstrip(".! ") in {"wait", "give me a second", "just listen"}:
             return self._reply(

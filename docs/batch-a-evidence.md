@@ -79,6 +79,9 @@ use the existing documented supervisor setup. Results require manual review and
 may not overwrite existing reports. New reports include instruction fingerprint
 and request configuration; the original reports above predate that metadata addition.
 
+The newer [wording evaluation](wording-evaluation.md) records a three-profile
+held-out trial, channel-specific style commands and the shorter voice endings.
+
 ## Actual phone/provider evidence
 
 The provider rejected the initial 64-character callback password with code 1011

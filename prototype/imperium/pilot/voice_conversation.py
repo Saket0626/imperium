@@ -6,7 +6,7 @@ import time
 from .contracts import ProviderError
 from .engine import validate_arguments
 from .policy import parse_contact_request
-from .profiles import effective_profile, parse_preference_command, render_event
+from .profiles import effective_profile, is_ending, parse_preference_command, render_event
 from .store import encode, utc
 from . import revisions
 
@@ -88,7 +88,9 @@ def respond(
         return "I'll pause here. Pending work hasn't been cancelled. What would you like changed?", None
     if normalized in {"give me a second", "just listen"}:
         return "I'll wait.", None
-    if normalized in {"let's drop it", "lets drop it", "goodbye", "bye", "that's all", "that is all"}:
+    if is_ending(text):
+        return render_event("ending", preferences=preferences, channel="voice"), None
+    if normalized in {"let's drop it", "lets drop it"}:
         return "I'll leave it there. Pending work hasn't been cancelled.", None
     if normalized == "text me instead":
         return "You can continue by text. I haven't sent a new message or cancelled pending work.", None
@@ -259,7 +261,11 @@ def respond(
     if revision:
         return revision_reply(preferences), action_id
     return (
-        "I've saved a proposal for SMS review. It has not run. "
-        "Approve the exact action by SMS; the review follows your contact preferences.",
+        render_event(
+            "review_ready",
+            "It has not run. Approve the exact action by SMS. The review follows your contact preferences.",
+            preferences,
+            "voice",
+        ),
         action_id,
     )

@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — channel wording and quiet endings
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+provider writes and original uncertain SMS preserved.
+
+- `style here` can set or clear a wording override independently for text
+  or voice. Farewells stop without a follow-up or inference. Spoken proposal
+  notices honor the profile and leave the exact action and approval intact.
+- Actual Qwen3-4B A/B covered 36 held-out turns across the three profiles.
+  Both arms passed structural checks, while direct text review exposed
+  unsupported agreement, invented contact counts and invitations after a
+  closing. The candidate stays experimental. The final host handled all
+  three farewells with inference disabled.
+- Full pilot 755 passed with two existing scheduler skips. All 21 packaged
+  preference and quick-reply tests passed. The isolated inference process
+  exited cleanly and its local test port closed.
+
+See [wording evaluation](docs/wording-evaluation.md) for commands, timings
+and evidence scope. Next test explicit grounding for missing contacts and
+mistaken premises against the same threads. The live Bandwidth 403, trusted
+Mac transport, RCS, call, listening and crew gates remain open.
+
 ## Active increment — iMessage binding for the shared pilot
 
 Full goal active and all batches open. Owner service disabled, $0, zero real
