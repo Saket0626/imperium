@@ -311,6 +311,7 @@ class Pilot:
                     render_event("approved", preferences=account["preferences"])
                     if changed
                     else "That approval is unavailable or expired.",
+                    presentation={"approval_for": target} if changed else None,
                 )
             if command == "cancel":
                 changed = task["args"].get("cancel_result")

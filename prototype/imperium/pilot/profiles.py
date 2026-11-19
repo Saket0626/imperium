@@ -194,9 +194,14 @@ _EVENTS = {
         "friend": "I've queued this authorized work. ",
     },
     "approved": {
-        "butler": "Approval recorded. I will recheck permission before proceeding.",
-        "robotic": "Approval recorded. Permission will be checked before dispatch.",
-        "friend": "Approved. I'll check current permissions and run it.",
+        "butler": "I have recorded your approval for that proposal.",
+        "robotic": "Approval recorded for that proposal.",
+        "friend": "I've recorded your approval for that proposal.",
+    },
+    "in_progress": {
+        "butler": "The task is still in progress. I do not yet have a verified result.",
+        "robotic": "In progress. The result is unverified.",
+        "friend": "I'm still working on it. I don't have a verified result yet.",
     },
     "review_ready": {
         "butler": "I have prepared an exact proposal for SMS review. ",

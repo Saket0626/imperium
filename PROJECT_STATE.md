@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — signed Calendar correction and verified text follow-up
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider writes and original uncertain SMS preserved.
+
+- A signed call and SMS fixture approved a Thursday Calendar proposal,
+  corrected it before dispatch, and approved the exact Friday replacement.
+  The old approval and both new and legacy queued acknowledgment wording
+  were fenced. Only Friday's exact payload reached the fixture Calendar.
+- During post-write verification, the caller heard current progress and
+  could continue talking. A lost lease reports uncertainty. The signed
+  follow-up SMS matched the verified Friday event. Replays caused no
+  second Calendar effect.
+- Both defects reproduced on `815cdbe`. Full pilot 781 passed with two
+  scheduler skips. The focused 191 tests and 197 wheel checks passed,
+  including six additional combined scenarios.
+
+See [signed call and Calendar evidence](docs/signed-call-correction.md).
+Next refresh delayed status before speech and verify a physical call with
+mid-sentence correction. Compatible live voice ingress, Bandwidth
+outbound 403, trusted Mac transport and RCS remain open.
+
 ## Active increment — end phone listening at an accepted text handoff
 
 Full goal active and all batches open. Owner service disabled, $0, zero

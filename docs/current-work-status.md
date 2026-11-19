@@ -29,6 +29,10 @@ context, task state and the saved receipt. A current-result reference can be use
 for a lookup. Work that depends on particular receipt fields, such as sending
 someone the free times, still needs a separate grounded payload and review.
 
+The [signed correction fixture](signed-call-correction.md) distinguishes an
+active issuing lease from an interrupted or uncertain operation. It lets
+the call continue while Calendar verification is pending.
+
 ## Matched local model check
 
 The same signed CPU runtime and Qwen3-4B ran six shared voice text-input turns

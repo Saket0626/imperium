@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
+  Signed voice and SMS plus the real Google connector on fixture HTTP
+  state now cover correction, approval, provider wait and verified follow-up.
+  Retired approvals suppress queued acknowledgments. An active issuing lease
+  gives progress wording. A lost lease remains uncertain. Full pilot
+  781 passed with two skips, and 197 wheel checks passed. Owner disabled,
+  $0. Physical audio, call and handset gates remain open.
+
 - Latest increment in docs/voice-text-handoff.md and PROJECT_STATE.
   A current signed Gather/Say result ends listening after an accepted
   text transition. One callback claims Say/Hangup. Replays and a late

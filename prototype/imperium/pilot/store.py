@@ -20,6 +20,11 @@ from zoneinfo import ZoneInfo
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
 VOICE_HANDOFF_TTL = 120
 VOICE_HANDOFF_KEY = "voice-handoff:"
+LEGACY_APPROVAL_NOTICES = (
+    "Approval recorded. I will recheck permission before proceeding.",
+    "Approval recorded. Permission will be checked before dispatch.",
+    "Approved. I'll check current permissions and run it.",
+)
 
 
 def encode(value):
@@ -1357,6 +1362,30 @@ class Store:
                     "reason": "review-held-for-correction",
                     "next_at": self.clock() + 300,
                 }
+            approval_for = task["args"].get("approval_for")
+            if not approval_for and task["args"].get("body") in LEGACY_APPROVAL_NOTICES:
+                parent = db.execute(
+                    "SELECT json_extract(args,'$.text') FROM tasks WHERE id=? AND account_id=? "
+                    "AND kind='conversation' AND state='verified'",
+                    (task["parent"], task["account_id"]),
+                ).fetchone()
+                if parent and isinstance(parent[0], str):
+                    command = re.fullmatch(r"(?i)approve\s+([a-f0-9]{32})", parent[0].strip())
+                    if command:
+                        approval_for = command[1]
+            if approval_for:
+                approval = db.execute(
+                    "SELECT state,approved_until FROM tasks WHERE id=? AND account_id=? AND epoch=? "
+                    "AND kind='action'",
+                    (approval_for, task["account_id"], task["epoch"]),
+                ).fetchone()
+                if (
+                    approval is None
+                    or approval["approved_until"] is None
+                    or approval["state"] == "cancelled"
+                    or held(db, approval_for)
+                ):
+                    return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             decision = contact_decision(
                 json.loads(row[0]),
                 self.clock(),
@@ -1444,8 +1473,10 @@ class Store:
                 (task["account_id"], task["id"], state, encode({"error": error}), self.clock()),
             )
             if reply:
+                presentation = (result or {}).get("presentation", {})
                 journal_reply = task["kind"] == "action" or (
-                    task["kind"] == "conversation" and "work_status" in (result or {}).get("presentation", {})
+                    task["kind"] == "conversation"
+                    and ("work_status" in presentation or "approval_for" in presentation)
                 )
                 db.execute(
                     "INSERT OR IGNORE INTO messages(account_id,event_id,role,content,created,journal_reply) "
@@ -1462,11 +1493,14 @@ class Store:
                 )
                 for index, part in enumerate(parts):
                     body = part if len(parts) == 1 else f"({index + 1}/{len(parts)}) " + part
+                    arguments = {"body": body}
+                    if task["kind"] == "conversation" and "approval_for" in presentation:
+                        arguments["approval_for"] = presentation["approval_for"]
                     self._enqueue(
                         db,
                         task["account_id"],
                         "sms",
-                        {"body": body},
+                        arguments,
                         task["id"] + f":reply:{index}",
                         parent=task["id"],
                     )

@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -12,14 +13,22 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 
+from cryptography.fernet import Fernet
 from twilio.request_validator import RequestValidator
 
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
+from imperium.pilot.google import (
+    CAPABILITIES as GOOGLE_CAPABILITIES,
+    SCOPES,
+    EncryptedTokenStore,
+    GoogleConnector,
+)
 from imperium.pilot.service import Application
-from imperium.pilot.store import Store
+from imperium.pilot.store import Store, identity
 from imperium.pilot.voice_service import VoiceRuntime, VoiceServices, build_voice_services, voice_event_id
 from imperium.text_channel import TwilioTextAdapter
+from test_pilot_google import GoogleHTTP
 
 
 ACCOUNT, CALL, CALL2 = "AC" + "1" * 32, "CA" + "2" * 32, "CA" + "3" * 32
@@ -177,7 +186,7 @@ class VoiceServiceTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
 
-    def test_signed_text_handoff_closes_once_and_continues_in_owner_sms(self):
+    def fixture_mailbox(self):
         sends = []
 
         def create(**kwargs):
@@ -202,7 +211,10 @@ class VoiceServiceTests(unittest.TestCase):
         )
         self.pilot.sms_adapter = lambda _: sms
         self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
-        app = Application(self.pilot, voice=self.services)
+        return sends, Application(self.pilot, voice=self.services)
+
+    def test_signed_text_handoff_closes_once_and_continues_in_owner_sms(self):
+        sends, app = self.fixture_mailbox()
         self.authenticate()
         earlier = "My next workshop project is to repair a radio."
         self.model.plan = {"reply": "Let's talk through the radio repair.", "action": None}
@@ -289,6 +301,223 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertIn(utterance, history)
         self.assertIn(earlier, history)
         self.assertEqual(self.calls, [])
+
+    def test_signed_call_correction_tool_wait_and_verified_calendar_followup(self):
+        sends, app = self.fixture_mailbox()
+        http = GoogleHTTP()
+        tokens = EncryptedTokenStore(Path(self.temp.name) / "google-fixture", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        self.pilot.capabilities.update(GOOGLE_CAPABILITIES)
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=http, clock=lambda: self.now
+        )
+
+        def speak(sequence, text):
+            self.assertEqual(self.turn(text, sequence=sequence)[0], "200 OK")
+            self.assertEqual(self.wait_turn(sequence=sequence), "ready")
+            status, body = self.request(f"/voice/result?call={CALL}&turn={sequence}", application=app)
+            self.assertEqual(status, "200 OK")
+            return ElementTree.fromstring(body).findtext("Gather/Say")
+
+        def sms(number, body):
+            receipt = "SM" + f"{number:032x}"
+            status, _ = self.request(
+                "/sms/owner/inbound",
+                fields={"Body": body, "NumMedia": "0", "MessageSid": receipt},
+                application=app,
+            )
+            self.assertEqual(status, "200 OK")
+            return receipt
+
+        def advance(task_id, state):
+            for _ in range(12):
+                if self.store.task(task_id)["state"] == state:
+                    return
+                self.assertTrue(self.pilot.run_once())
+            self.fail(f"The fixture task did not reach {state}.")
+
+        def deliver(send):
+            index = next(index for index, item in enumerate(sends, 1) if item is send)
+            status, _ = self.request(
+                send["status_callback"].removeprefix(BASE),
+                direction="outbound-api",
+                fields={"MessageSid": "SM" + f"{index:032x}", "MessageStatus": "delivered"},
+                application=app,
+            )
+            self.assertEqual(status, "204 No Content")
+
+        self.authenticate()
+        self.model.plan = {
+            "action": {
+                "name": "calendar.plan",
+                "arguments": {
+                    "operation": "calendar.create",
+                    "day": {"kind": "date", "value": "2026-12-03"},
+                    "start_time": "14:00",
+                    "end_time": "14:30",
+                    "timezone": "America/Chicago",
+                    "calendar_id": "primary",
+                    "summary": "Radio practice",
+                    "send_updates": "none",
+                },
+            },
+            "reply": "",
+        }
+        initial = speak(
+            1,
+            "Create Radio practice on Thursday December 3, 2026, from 2 PM to 2:30 PM America/Chicago on my primary calendar.",
+        )
+        self.assertIn("Approve the exact action by SMS", initial)
+        [old] = [row for row in self.tasks() if row["kind"] == "action"]
+        self.assertTrue(self.pilot.run_once())
+        first_review = sends[-1]
+        self.assertIn("APPROVE " + old["id"], first_review["body"])
+        self.assertEqual(
+            json.loads(first_review["body"].splitlines()[1])["start"], "2026-12-03T14:00:00-06:00"
+        )
+        deliver(first_review)
+        old_approval = sms(100, "APPROVE " + old["id"])
+        advance(old["id"], "waiting")
+        self.assertEqual(http.calls, [])
+        approval_turn = identity("owner", "conversation", old_approval)
+        old_ack = identity("owner", "sms", approval_turn + ":reply:0")
+        self.assertEqual(self.store.task(old_ack)["state"], "waiting")
+        legacy_ack = self.store.enqueue(
+            "owner",
+            "sms",
+            {"body": "Approved. I'll check current permissions and run it."},
+            "legacy-approval-notice",
+            parent=approval_turn,
+        )
+
+        repaired = speak(2, "Actually, Friday December 4, 2026, same time.")
+        self.assertIn("old approval doesn't apply", repaired)
+        retired = self.store.task(old["id"])
+        self.assertEqual((retired["state"], retired["approved_until"]), ("cancelled", None))
+        _, replacement = [row for row in self.tasks() if row["kind"] == "action"]
+        self.assertEqual((replacement["state"], replacement["approved_until"]), ("proposed", None))
+        self.assertEqual(len(self.model.contexts), 1)
+        (review_task,) = [
+            row for row in self.tasks() if row["parent"] == replacement["id"] and row["kind"] == "sms"
+        ]
+        advance(review_task["id"], "submitted")
+        for obsolete in (old_ack, legacy_ack):
+            self.assertEqual(self.store.task(obsolete)["state"], "failed")
+        self.assertFalse(any("recorded your approval" in item["body"] for item in sends))
+        corrected_review = sends[-1]
+        self.assertIn("APPROVE " + replacement["id"], corrected_review["body"])
+        expected = json.loads(corrected_review["body"].splitlines()[1])
+        self.assertEqual(expected, self.store.task(replacement["id"])["args"]["arguments"])
+        self.assertEqual(expected["start"], "2026-12-04T14:00:00-06:00")
+        self.assertEqual(expected["end"], "2026-12-04T14:30:00-06:00")
+        self.assertEqual(expected["timezone"], "America/Chicago")
+        deliver(corrected_review)
+
+        sms(100, "APPROVE " + old["id"])  # Replay the previously accepted Thursday approval.
+        sms(101, "APPROVE " + replacement["id"])
+        advance(replacement["id"], "waiting")
+        self.assertEqual(http.create_count, 0)
+        checking, release = threading.Event(), threading.Event()
+
+        def verify_after_write():
+            checking.set()
+            if not release.wait(8):
+                raise AssertionError("fixture verification was not released")
+
+        def before_write():
+            http.before = verify_after_write
+
+        def before_lookup():
+            http.before = before_write
+
+        http.before = before_lookup
+        with ThreadPoolExecutor(1) as pool:
+            work = pool.submit(self.pilot.run_once)
+            try:
+                self.assertTrue(checking.wait(4))
+                self.assertEqual(http.create_count, 1)
+                staged = self.store.task(replacement["id"])
+                self.assertEqual(
+                    (staged["state"], staged["stage"], staged["result"]), ("running", "issuing", None)
+                )
+                self.model.plan = {
+                    "action": {"name": "task.status", "arguments": {"family": "calendar"}},
+                    "reply": "It is on the calendar.",
+                }
+                pending = speak(3, "Is the radio practice on my calendar yet?")
+                self.assertIn("still working", pending)
+                self.assertIn("don't have a verified result", pending)
+                self.assertNotIn("Confirmed in Google Calendar", pending)
+                self.model.plan = {"action": None, "reply": "Start with the batteries and power switch."}
+                ordinary = speak(4, "What can I check on the radio while I wait?")
+                self.assertIn("batteries", ordinary)
+                self.assertFalse(any("Confirmed in Google Calendar" in item["body"] for item in sends))
+            finally:
+                release.set()
+            self.assertTrue(work.result(timeout=5))
+
+        record = self.store.task(replacement["id"])
+        self.assertEqual(record["state"], "verified")
+        [((calendar, event_id), event)] = list(http.events.items())
+        self.assertEqual((calendar, event_id), ("primary", record["result"]["external_id"]))
+        self.assertEqual(event["summary"], expected["summary"])
+        self.assertEqual(event["start"], {"dateTime": expected["start"], "timeZone": expected["timezone"]})
+        self.assertEqual(event["end"], {"dateTime": expected["end"], "timeZone": expected["timezone"]})
+        self.assertEqual(event["attendees"], [])
+        (post,) = [request for request in http.calls if request[0] == "POST"]
+        self.assertEqual(post[2]["params"], {"sendUpdates": "none"})
+        sms(101, "APPROVE " + replacement["id"])
+        for _ in range(12):
+            if not self.pilot.run_once():
+                break
+        else:
+            self.fail("The fixture worker did not drain.")
+        (followup,) = [item for item in sends if "Confirmed in Google Calendar" in item["body"]]
+        self.assertEqual((followup["to"], followup["from_"]), (OWNER, SERVICE))
+        self.assertIn("Fri, Dec 4, 2026 at 2:00 PM CST", followup["body"])
+        self.assertNotIn("Thu,", followup["body"])
+        deliver(followup)
+        (receipt_task,) = [
+            row
+            for row in self.tasks()
+            if row["parent"] == replacement["id"] and row["kind"] == "sms" and row["id"] != review_task["id"]
+        ]
+        self.assertEqual(self.store.task(receipt_task["id"])["state"], "delivered")
+        self.assertEqual((http.create_count, len(http.events)), (1, 1))
+
+    def test_phone_issuing_status_becomes_uncertain_when_worker_lease_expires(self):
+        target = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "calendar.create", "arguments": {"summary": "Practice"}},
+            "lease-status",
+        )
+        task = self.store.claim(lease_seconds=5)
+        self.assertEqual(task["id"], target)
+        self.assertTrue(self.store.mark_issuing(task))
+        self.authenticate()
+        self.turn("STATUS " + target)
+        self.assertEqual(self.wait_turn(), "ready")
+        _, active = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertIn("still working", active)
+        self.now += 5
+        self.turn("STATUS " + target, sequence=2)
+        self.assertEqual(self.wait_turn(sequence=2), "ready")
+        _, expired = self.request(f"/voice/result?call={CALL}&turn=2")
+        self.assertIn("An attempt may have reached the provider", expired)
+        self.assertNotIn("still working", expired)
+        self.assertEqual(self.store.task(target)["state"], "running")
+        self.assertEqual(self.model.contexts, [])
 
     def test_expired_text_handoff_leaves_authenticated_call_open(self):
         self.pilot.sms_adapter.handoff_available = lambda _: True

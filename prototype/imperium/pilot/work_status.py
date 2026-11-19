@@ -10,7 +10,7 @@ from .store import utc
 from .contracts import ProviderError
 
 
-VERSION = "vance-work-status-v3"
+VERSION = "vance-work-status-v4"
 _EXPLICIT = re.compile(r"(?:work )?status\s+([a-f0-9]{32})", re.IGNORECASE)
 _OWNER_ID = re.compile(r"(?<![A-Za-z0-9])[a-fA-F0-9]{32}(?![A-Za-z0-9])")
 _AMBIGUOUS = "Which task do you mean? Give me one task ID from activity."
@@ -76,6 +76,16 @@ def _render(task, account, now, channel):
             return "Last saved result: " + reply + " No new provider check was made.", evidence
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             pass
+    if (
+        state == "running"
+        and stage == "issuing"
+        and task.get("lease_until") is not None
+        and now < task["lease_until"]
+        and not task.get("cancellation_requested")
+        and not task.get("held_for_revision")
+    ):
+        evidence["progress"] = "active-lease"
+        return render_event("in_progress", preferences=preferences, channel=channel), evidence
     if state == "uncertain" or stage == "issuing" and state not in {"verified", "failed"}:
         return render_event(
             "uncertain",
@@ -178,7 +188,10 @@ def resolve(store, account, arguments, event_id, *, channel):
             if target is None or blocked(db, account["id"], target):
                 continue
             row = db.execute(
-                "SELECT * FROM tasks WHERE id=? AND account_id=? AND epoch=? AND kind='action'",
+                "SELECT t.*,EXISTS(SELECT 1 FROM activity a WHERE a.account_id=t.account_id "
+                "AND a.task_id=t.id AND a.event='cancellation-requested') AS cancellation_requested,"
+                "EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) AS held_for_revision "
+                "FROM tasks t WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='action'",
                 (target, account["id"], account["epoch"]),
             ).fetchone()
             if row is None:
