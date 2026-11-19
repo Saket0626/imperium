@@ -382,14 +382,72 @@ whether explicit Calendar corrections can open the focused question
 reliably and measure device playback on the same turn. The physical
 call still needs authorized voice ingress and working handset delivery.
 
+## Open the focused Calendar question from the owner turn
+
+An explicit primary-calendar availability request with a resolved date
+correction and an incomplete time range now opens the saved clock
+question before inference. The host checks the current stored owner
+turn, Calendar availability and the shape of both temporal clauses.
+Quoted, reported or compound requests follow ordinary planning. This
+scope creates no job. The later clock answer still uses both sources
+to compile the exact review and needs fresh approval.
+
+Five packetized 8 kHz clips ran through the authenticated voice
+connection and Vosk with no reasoner attached and zero model allowance.
+All five opened the clock question. Three complete spoken answers
+verified the exact Friday fixture read and matching text after approval.
+The damaged and partial answers asked for the complete window and
+queued nothing. The signed Gather and SMS fixtures also exercise the
+question and the answer at zero model allowance.
+
+From Finish to question text, median was 85.3 ms and p95 was 93.6 ms
+across the five replays. Two recordings also appeared in the earlier
+Qwen sessions. They had the same phone-audio hashes and question text.
+Their time to question text was 23.962 and 16.328 seconds with Qwen
+in the earlier sessions and about 77 ms each on the direct path.
+
+Three muted Chrome replays used the production voice lab and the same
+phone-format frames. Both replies in each case reached a named speech
+word event and were acknowledged in the voice journal. All three
+answers produced the exact Friday review and stopped before approval.
+
+| Finish to browser speech event | Question median / p95 | Review median / p95 |
+| --- | ---: | ---: |
+| Synthesis start | 278.7 / 379.1 ms | 255.2 / 283.0 ms |
+| First named word boundary | 416.7 / 514.2 ms | 399.3 / 414.0 ms |
+
+Each cell uses three replays and nearest-rank p95. This measures the
+local speech engine and journal acknowledgment. Acoustic latency and
+human intelligibility still need measurement.
+
+The full pilot ran 805 checks with 803 passing and two scheduler skips.
+The installed-source wheel check passed 228 tests, including six extra
+signed continuation repetitions. Ruff, formatting, compilation and
+dependency checks passed. The targeted type check reproduced one
+unchanged engine diagnostic from `f7c4937`.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/direct-clock-question
+```
+
+The private evidence index records the five offline replays, the three
+Chrome runs, the captured frames and the wheel hash. The owner service
+remained disabled. Spending and live provider requests were zero. The
+protected original SMS journal and configuration hashes matched.
+Next measure first acoustic output and intentional interruption on the
+local path. A physical call and handset delivery still need working
+authorized transport.
+
+## Status refreshed at phone result
+
 When a Calendar write has an active worker lease at the issuing stage, a
 spoken status can say that work is in progress. Until Calendar verification,
 the wording makes no completion claim. A lost lease, cancellation request,
 or revision hold keeps the result uncertain. Live status is a snapshot of
 the saved task. The signed phone callback now refreshes that snapshot before
 creating the carrier response.
-
-## Status refreshed at phone result
 
 The signed result callback reads the exact task selected by the host at
 turn preparation. It keeps that task identity through later corrections.

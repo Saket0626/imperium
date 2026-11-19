@@ -159,7 +159,22 @@ def respond(
         if timings is not None:
             timings["proposal_ms"] = (time.monotonic() - began) * 1000
         return revision_reply(preferences), action_id
-    from .calendar_plan import clarification, clock_answer_action, digest, for_turn, record_clock_question
+    from .calendar_plan import (
+        CLOCK_QUESTION_REPLY,
+        clarification,
+        clock_answer_action,
+        digest,
+        for_turn,
+        open_clock_question,
+        record_clock_question,
+    )
+
+    if not revision and open_clock_question(pilot, account, event_id, text):
+        if not current():
+            raise ProviderError("voice-turn-interrupted")
+        if timings is not None:
+            timings["planning_path"] = "calendar-clock-question"
+        return CLOCK_QUESTION_REPLY, None
 
     try:
         action = clock_answer_action(pilot, account, event_id, text) if not revision else None

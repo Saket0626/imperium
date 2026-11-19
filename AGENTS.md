@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
+  Five phone-audio replays opened the focused primary-calendar clock
+  question with the model absent. Three complete answers verified the
+  exact Friday fixture read after approval. Chrome word events were
+  measured in muted runs. Full pilot 803 passed with two skips and
+  all 228 packaged checks passed. Owner disabled, $0. Physical call
+  and handset delivery remain open.
+
+- Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
   A spoken clock answer to a saved primary Calendar question reaches the
   exact review without another inference. Two matched local pairs took
   116–153 ms to review text versus 25.441–25.691 s through the model.

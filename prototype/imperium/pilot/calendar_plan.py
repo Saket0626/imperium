@@ -81,6 +81,9 @@ _CLOCK_FRAGMENT = re.compile(
     rf"(?:from|between|at)\s+(?:(?:{_BARE_CLOCK}|to|and)\s+[a-z]{{1,16}}\s+)?{_ANSWER_CLOCK}[.!]?",
     re.IGNORECASE,
 )
+_PRIMARY_CHECK = re.compile(
+    r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?check (?:my |the )?primary calendar\b"
+)
 
 
 def _clock_response(text):
@@ -545,7 +548,29 @@ def _owner_source(store, account_id, event_id):
         ).fetchone()
 
 
-def _clock_question_day(source, owner_timezone):
+def _direct_clock_opening(before, after):
+    """Scope model-free clarification to an explicit check and temporal clauses."""
+    before, after = (_EXPLICIT_ZONE.sub("", text).strip().lower() for text in (before, after))
+    request = _PRIMARY_CHECK.match(before)
+    if request is None:
+        return False
+    original = re.sub(r"^on\s+", "", before[request.end() :].lstrip(" ,"))
+    first_day = (
+        _DATE_REPAIR.match(original)
+        or _DAY_REPAIR.match(original)
+        or re.match(r"\b(?:today|tomorrow|yesterday)\b", original)
+    )
+    if first_day is None:
+        return False
+    earlier_time, corrected_time = (text.strip(" ,.!?—–") for text in (original[first_day.end() :], after))
+    return (not earlier_time or _clock_response(earlier_time)) and (
+        not corrected_time
+        or _clock_response(corrected_time)
+        or re.fullmatch(r"at [a-z]{1,12}", corrected_time)
+    )
+
+
+def _clock_question_day(source, owner_timezone, *, direct=False):
     """Only carry the day of an explicitly targeted primary-calendar check."""
     try:
         corrected = _repair_date(source["content"])
@@ -557,6 +582,8 @@ def _clock_question_day(source, owner_timezone):
             or len(re.findall(r"\bcalendars?\b", masked)) != 1
             or re.search(r"\b(?:not|don't|rather|or|maybe)\b", masked)
         ):
+            return None
+        if direct and not _direct_clock_opening(corrected[1], corrected[2]):
             return None
         _inline_day_repair(source["content"])
     except ProviderError as error:
@@ -577,20 +604,7 @@ def _clock_question_day(source, owner_timezone):
     return None
 
 
-def record_clock_question(store, account, event_id, action, error):
-    """Record the host's clarification, gated later by the actual saved reply."""
-    plan = action.get("arguments", {})
-    if (
-        error.code != "calendar-inline-repair-time"
-        or action.get("name") != NAME
-        or plan.get("operation") != "calendar.availability"
-        or plan.get("calendar_id", "primary") != "primary"
-        or plan.get("calendar_ids", ["primary"]) != ["primary"]
-    ):
-        return
-    source = _owner_source(store, account["id"], event_id)
-    if not source or not _clock_question_day(source, account["timezone"]):
-        return
+def _save_clock_question(store, account, event_id, source):
     with store.db() as db:
         from .presence import current_db
 
@@ -607,6 +621,44 @@ def record_clock_question(store, account, event_id, action, error):
                     store.clock(),
                 ),
             )
+            return True
+    return False
+
+
+def open_clock_question(pilot, account, event_id, text):
+    """Ask for missing times on a closed, read-only request before inference."""
+    if (
+        not _PRIMARY_CHECK.match(text.strip().lower())
+        or not _REPAIR.search(text)
+        or re.search(r'["“”‘’]', text)
+        or not _supports_window("calendar.availability", pilot.model_capabilities(account["id"]))
+    ):
+        return False
+    source = _owner_source(pilot.store, account["id"], event_id)
+    if (
+        not source
+        or source["content"].strip() != text
+        or not 0 <= pilot.store.clock() - source["created"] < 86400
+        or not _clock_question_day(source, account["timezone"], direct=True)
+    ):
+        return False
+    return _save_clock_question(pilot.store, account, event_id, source)
+
+
+def record_clock_question(store, account, event_id, action, error):
+    """Record the host's clarification, gated later by the actual saved reply."""
+    plan = action.get("arguments", {})
+    if (
+        error.code != "calendar-inline-repair-time"
+        or action.get("name") != NAME
+        or plan.get("operation") != "calendar.availability"
+        or plan.get("calendar_id", "primary") != "primary"
+        or plan.get("calendar_ids", ["primary"]) != ["primary"]
+    ):
+        return
+    source = _owner_source(store, account["id"], event_id)
+    if source and _clock_question_day(source, account["timezone"]):
+        _save_clock_question(store, account, event_id, source)
 
 
 def clock_followup(db, account_id, event_id, owner_timezone):

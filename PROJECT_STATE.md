@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — open a focused Calendar question without inference
+
+All batches remain open. The owner service is disabled. Spending and
+live provider requests were zero. The original uncertain SMS is preserved.
+
+- An explicit primary-calendar check with a clear corrected date and
+  incomplete time window opens a focused question before inference.
+  Five synthetic phone-audio replays opened it with the model absent.
+  Three complete answers each verified the exact fixture read and
+  matching text after approval. Two unclear answers queued nothing.
+- The question reached text in a median 85 ms across five replays. In
+  three muted Chrome runs, the first named word event arrived in a
+  median 417 ms for the question and 399 ms for the review. Acoustic
+  output and listener experience still need measurement.
+- Full pilot 803 passed with two scheduler skips. The wheel passed
+  228 checks, including six extra signed continuation repetitions.
+
+See [focused Calendar question evidence](docs/signed-call-correction.md#open-the-focused-calendar-question-from-the-owner-turn).
+Next measure acoustic output and intentional interruption. Physical
+call, Bandwidth outbound 403, trusted Mac and RCS remain open.
+
 ## Active increment — review a spoken Calendar answer without a second inference
 
 Full goal active and all batches open. Owner service disabled, $0, zero
