@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Active increment — reversible volume and echo comparison
+
+The 20 local browser runs on `28a8634` compare a one-shot, automatically restored
+volume change against buffered playback with full gain. Full goal active and all
+batches open. Owner task disabled, provider writes zero, $0, original SMS intact.
+
+- Genuine input scheduled attenuation at 127.0 ms median and 139.0 ms p95 across
+  four observations. The audio graph observed 55% gain and then full restoration
+  on all eight volume changes. Four changes were unwanted responses to
+  backchannel or echo. No unwanted full stop, duplicate work, late output start
+  or late marker occurred. All eight genuine stops saved their reported prefix.
+- The tracked synthetic overlap probe scores when a cue happens, including
+  cues before genuine speech. Fitting a delayed output reference improved the
+  result from 3/11 to 5/11. It removed clean direct echo but failed reflected,
+  clipped and late echo, mixed backchannel, and a correction over reflections.
+- All 96 focused checks passed. The gain prototype stays in the lab, and normal
+  interruption still uses the existing Vosk gate. Digital render and graph
+  measurements leave listening and physical stop timing open.
+
+See the [reversible attenuation record](docs/reversible-voice-attenuation.md)
+for timings and commands. Next test echo alignment with approved device audio
+and compare listener response to reversible gain before using it with the owner.
+The 300 ms spoken Stop target, Bandwidth outbound, native messaging, the live
+call, Hume evaluation, offline crew and production-scale acceptance remain open.
+
 ## Active increment — local streaming recognition comparison
 
 The tracked synthetic benchmark replays Vosk and two quantized Zipformer

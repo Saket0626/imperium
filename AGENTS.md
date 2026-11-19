@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Latest increment: docs/reversible-voice-attenuation.md and newest PROJECT_STATE.
+  Twenty real Chrome/Silero/Vosk synthetic trials compare a one-shot 300 ms
+  gain change. Intentional speech cues schedule at 127/139 ms median/p95, but
+  four backchannel/echo repeats lower volume too. All eight intended stops save
+  their acknowledged prefix. Offline output-reference runner grades timing as
+  well as presence. Raw 3/11, residual 5/11, with reflected/clipped echo and
+  mixed backchannel failures retained. Keep gain experiment in the lab. All 96
+  focused tests pass. Next exercise real echo alignment with approved audio and
+  the full listening set. Owner disabled, $0, all batches open.
+
 - Latest increment: docs/streaming-recognizer-comparison.md and newest
   PROJECT_STATE. Checked-in synthetic replay grades the VANCE watch gate on
   the same PCM and 8 kHz analogs. Vosk 42/42, quantized Zipformer 20M 27/42,
