@@ -2,8 +2,9 @@
 
 ## Active increment — asynchronous recognition preparation
 
-Implementation pending commit/push; final component verification complete.
-Vault continuity pending. Reference `d2c6197` preserved.
+Implementation `7a2e2f0ddb9e39d27ac29f725f8b7f25e60f935a` pushed/remotely verified on main.
+Three Vault notes saved/read back with every prior byte preserved.
+Reference `d2c6197` preserved; final component verification complete.
 Full33-requirement goal active/all A/B/C open. $0/owner Disabled/SMS0/public origin
 empty/d36b563/original uncertain SMS/provider403 unchanged; no owner promotion.
 
