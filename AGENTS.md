@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE.
+  Signed RCS receipt time fences delayed older messages and approvals.
+  Approval must follow all delivery proof. The native iMessage fixture
+  applies local arrival order. New source and wheel each verified nine
+  fresh approvals with one exact fixture write each. 108 package checks
+  passed. Owner disabled, $0. Live RCS and iMessage remain open.
+
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   Bandwidth intake uses message creation time and fences old or superseded
   input. Approval must follow every recorded review delivery. STOP and

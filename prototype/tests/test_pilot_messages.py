@@ -176,9 +176,16 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(self.http.send_count, 0)
         self.assertEqual(self.store.task(action)["state"], "proposed")
 
+        self.now += 1
+        self.intake("queued-before-delivery", f"APPROVE {action}")
+        self.now += 1
         self.assertEqual(self.delivery(review), "reconciled")
         self.assertEqual(self.delivery(review), "duplicate")
         self.assertEqual(self.delivery(review, status="undelivered"), "refused")
+        self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.now += 1
         self.intake("approved", f"APPROVE {action}")
         self.drain()
         self.assertEqual(self.http.send_count, 1)
@@ -231,6 +238,7 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(task["args"]["calendar_review_action"], action)
         self.assertEqual(self.http.calls, [])
         self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
         self.intake("read-approved", f"APPROVE {action}")
         self.drain()
         self.assertEqual(self.store.task(action)["state"], "verified")
@@ -273,6 +281,7 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(self.delivery(review), "reconciled")
 
         self.http.fail_verify = True
+        self.now += 1
         self.intake("confirm-correction", f"APPROVE {replacement}")
         self.drain()
         self.assertEqual(self.store.task(replacement)["state"], "uncertain")

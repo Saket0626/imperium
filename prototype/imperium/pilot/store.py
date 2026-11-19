@@ -24,7 +24,7 @@ JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved
 VOICE_HANDOFF_TTL = 120
 VOICE_HANDOFF_KEY = "voice-handoff:"
 OPT_OUT_WORDS = {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}
-_NO_BANDWIDTH_TIME = object()
+_NO_PROVIDER_TIME = object()
 LEGACY_APPROVAL_NOTICES = (
     "Approval recorded. I will recheck permission before proceeding.",
     "Approval recorded. Permission will be checked before dispatch.",
@@ -48,11 +48,11 @@ def _reply_digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _record_bandwidth_time(db, account_id, event_id, created_at):
-    if created_at is not _NO_BANDWIDTH_TIME:
+def _record_provider_time(db, account_id, event_id, column, sent_at):
+    if column is not None:
         db.execute(
-            "UPDATE receipts SET bandwidth_created_at=? WHERE account_id=? AND event_id=?",
-            (created_at, account_id, event_id),
+            f"UPDATE receipts SET {column}=? WHERE account_id=? AND event_id=?",
+            (sent_at, account_id, event_id),
         )
 
 
@@ -94,7 +94,8 @@ CREATE TABLE IF NOT EXISTS accounts (
 );
 CREATE TABLE IF NOT EXISTS receipts (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
- digest TEXT NOT NULL, created REAL NOT NULL, bandwidth_created_at REAL, PRIMARY KEY(account_id,event_id)
+ digest TEXT NOT NULL, created REAL NOT NULL, bandwidth_created_at REAL, rcs_sent_at REAL,
+ PRIMARY KEY(account_id,event_id)
 );
 CREATE TABLE IF NOT EXISTS messages (
  id INTEGER PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
@@ -193,6 +194,7 @@ class Store:
                 ("messages", "prior_message_id", "INTEGER"),
                 ("messages", "journal_reply", "INTEGER NOT NULL DEFAULT 0"),
                 ("receipts", "bandwidth_created_at", "REAL"),
+                ("receipts", "rcs_sent_at", "REAL"),
                 ("crew_priority_signals", "request_id", "TEXT"),
             ):
                 columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
@@ -205,6 +207,10 @@ class Store:
             db.execute(
                 "CREATE INDEX IF NOT EXISTS receipts_bandwidth_time ON receipts(account_id,bandwidth_created_at) "
                 "WHERE bandwidth_created_at IS NOT NULL"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS receipts_rcs_time ON receipts(account_id,rcs_sent_at) "
+                "WHERE rcs_sent_at IS NOT NULL"
             )
 
     @contextmanager
@@ -468,11 +474,20 @@ class Store:
         messages_binding=None,
         source_current=None,
         source_owner=None,
-        bandwidth_created_at=_NO_BANDWIDTH_TIME,
+        bandwidth_created_at=_NO_PROVIDER_TIME,
+        rcs_sent_at=_NO_PROVIDER_TIME,
     ):
         """Only call after channel signature and exact account/sender/number validation."""
         if not isinstance(text, str) or not text.strip() or len(text) > 1600 or "\x00" in text:
             return "refused"
+        if rcs_sent_at is not _NO_PROVIDER_TIME:
+            if messages_binding is None or bandwidth_created_at is not _NO_PROVIDER_TIME:
+                return "refused"
+            column, provider_time = "rcs_sent_at", rcs_sent_at
+        elif bandwidth_created_at is not _NO_PROVIDER_TIME:
+            column, provider_time = "bandwidth_created_at", bandwidth_created_at
+        else:
+            column, provider_time = None, None
         now, digest = self.clock(), hashlib.sha256(text.encode()).hexdigest()
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -480,7 +495,7 @@ class Store:
             if (
                 account is None
                 or account["sms_provider"] == "local"
-                or (bandwidth_created_at is not _NO_BANDWIDTH_TIME and account["sms_provider"] != "bandwidth")
+                or (column == "bandwidth_created_at" and account["sms_provider"] != "bandwidth")
                 or (source_owner is not None and account["owner"] != source_owner)
                 or (messages_binding is not None and not (source_current and source_current()))
             ):
@@ -509,24 +524,27 @@ class Store:
                     (account_id,),
                 )
                 return "opted-out"
-            if bandwidth_created_at is not _NO_BANDWIDTH_TIME:
+            if column is not None:
                 reason = None
-                if not fresh_provider_time(bandwidth_created_at, self.clock()):
-                    reason = (
-                        "missing-or-invalid-time" if bandwidth_created_at is None else "outside-time-window"
-                    )
+                if not fresh_provider_time(provider_time, self.clock()):
+                    reason = "missing-or-invalid-time" if provider_time is None else "outside-time-window"
                 else:
                     last = db.execute(
-                        "SELECT MAX(bandwidth_created_at) FROM receipts "
-                        "WHERE account_id=? AND bandwidth_created_at IS NOT NULL",
+                        f"SELECT MAX({column}) FROM receipts WHERE account_id=? AND {column} IS NOT NULL",
                         (account_id,),
                     ).fetchone()[0]
-                    if last is not None and bandwidth_created_at < last:
+                    if last is not None and provider_time < last:
                         reason = "older-than-accepted-input"
                 if reason:
+                    activity = "rcs-stale-input" if column == "rcs_sent_at" else "bandwidth-stale-input"
                     db.execute(
-                        "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'bandwidth-stale-input',?,?)",
-                        (account_id, encode({"source": event_id, "reason": reason}), now),
+                        "INSERT INTO activity(account_id,event,detail,created) VALUES(?,?,?,?)",
+                        (
+                            account_id,
+                            activity,
+                            encode({"source": event_id, "reason": reason}),
+                            now,
+                        ),
                     )
                     return "stale-inbound"
             if (
@@ -549,7 +567,7 @@ class Store:
                 )
                 if not valid:
                     return "number-verification-ignored"
-                _record_bandwidth_time(db, account_id, event_id, bandwidth_created_at)
+                _record_provider_time(db, account_id, event_id, column, provider_time)
                 db.execute(
                     "UPDATE accounts SET provisioned=1,enabled=1,number_verify_hash=NULL,number_verify_until=NULL,"
                     "link_hash=NULL,link_until=NULL WHERE id=?",
@@ -591,7 +609,7 @@ class Store:
                 )
                 if not valid:
                     return "link-ignored"
-                _record_bandwidth_time(db, account_id, event_id, bandwidth_created_at)
+                _record_provider_time(db, account_id, event_id, column, provider_time)
                 db.execute(
                     "UPDATE accounts SET enabled=1,link_hash=NULL,link_until=NULL WHERE id=?", (account_id,)
                 )
@@ -608,7 +626,7 @@ class Store:
                 return "link-proved"
             if not account["enabled"]:
                 return "disabled"
-            _record_bandwidth_time(db, account_id, event_id, bandwidth_created_at)
+            _record_provider_time(db, account_id, event_id, column, provider_time)
             intake_zone, prior_message_id = self.intake_context(account_id, db)
             db.execute(
                 "INSERT INTO messages(account_id,event_id,role,content,created,intake_timezone,prior_message_id) "
@@ -845,7 +863,9 @@ class Store:
                 return False
         return True
 
-    def approve(self, account_id, task_id, *, source_current=None, source_event_id=None):
+    def approve(
+        self, account_id, task_id, *, source_current=None, source_event_id=None, source_transport=None
+    ):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             from .privacy import blocked
@@ -889,16 +909,22 @@ class Store:
                 ).fetchall()
                 if not reviews or any(review[0] != "delivered" for review in reviews):
                     return False
-                if account[0] == "bandwidth" and source_event_id is not None:
+                if source_event_id is not None:
                     approval = db.execute(
-                        "SELECT created,bandwidth_created_at FROM receipts WHERE account_id=? AND event_id=?",
+                        "SELECT created,bandwidth_created_at,rcs_sent_at FROM receipts WHERE account_id=? AND event_id=?",
                         (account_id, source_event_id),
                     ).fetchone()
-                    if not approval or not fresh_provider_time(approval["bandwidth_created_at"], now):
+                    if approval is None:
                         return False
-                    # Both the provider creation and local arrival must follow
-                    # every recorded delivery proof, even after worker delay.
-                    earliest = min(approval["created"], approval["bandwidth_created_at"])
+                    earliest = approval["created"]
+                    if source_transport == "RCS" or (source_transport is None and account[0] == "bandwidth"):
+                        sent_at = approval[
+                            "rcs_sent_at" if source_transport == "RCS" else "bandwidth_created_at"
+                        ]
+                        if not fresh_provider_time(sent_at, now):
+                            return False
+                        # Provider time and local arrival both follow the review.
+                        earliest = min(earliest, sent_at)
                     delivered = [parse_provider_time(review[1]) for review in reviews]
                     if any(at is None or at >= earliest for at in delivered):
                         return False

@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Active increment — order native messages and approvals against delivery
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- RCS intake journals the signed send time under the existing tester
+  checks. Older inputs within the freshness window cannot change newer
+  work. Reopen and receipt replay preserve that decision.
+- RCS approval requires both signed send time and local arrival after
+  every recorded review delivery. The native iMessage contract applies
+  the local-arrival check. Older queued RCS approvals without signed
+  time need a new approval. Migration retained the frozen payload.
+- Matched signed HTTP loopback runs exposed six premature fixture writes
+  and three stale cancellations on the previous wheel. Updated source
+  and wheel each required fresh approval in nine runs, with one exact
+  verified fixture Gmail write per review and no SMS fallback.
+- The full pilot had 870 passes and two skips. All 108 package checks
+  passed and 145 wheel paths matched source.
+  Targeted typing retained the existing engine diagnostic. The older
+  desktop Messages suite requires POSIX APIs and could not run here.
+
+See [native message timing evidence](docs/messaging-channels.md#approvals-follow-complete-native-delivery-proof).
+The next live RCS step requires an approved RBM partner and agent, an
+accepted compatible handset and authorized HTTPS ingress. A trusted Mac
+for iMessage and the Bandwidth 403 diagnosis remain open.
+
 ## Active increment — fence delayed Bandwidth text and approvals
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

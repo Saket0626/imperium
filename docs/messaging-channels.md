@@ -304,3 +304,52 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 Real delivery and expiration behavior still need accepted tester and
 agent access, a compatible owner phone and scoped HTTPS ingress. The
 original uncertain SMS and the later Bandwidth 403 evidence are preserved.
+
+## Approvals follow complete native delivery proof
+
+The RCS adapter carries the signed owner's `sendTime` into the journal.
+The intake transaction rechecks the five-minute age limit and compares
+it with the latest accepted RCS timestamp for the account. With confirmed
+tester access, an older message arriving within that window is acknowledged
+and deduplicated without changing the conversation or pending work. That
+receipt cannot become admissible on replay with a newer timestamp.
+STOP, unsubscribe, and terminal delivery reconciliation follow their
+existing paths. [Google UserMessage fields](https://developers.google.com/business-communications/rcs-business-messaging/reference/rest/v1/UserMessage).
+
+The worker rechecks RCS approval freshness when applying it. Both the
+signed send time and the local callback arrival must follow recorded
+delivery of every review part. The trusted iMessage adapter applies
+the local-arrival check with its existing evidence. A fresh approval is
+required if it arrived before complete delivery proof, including when
+the handset had already displayed the review. Older queued RCS
+approvals whose receipt lacks a signed send time also need a fresh
+message. Duplicated delivery callbacks retain the original proof time.
+[Google delivery event reference](https://developers.google.com/business-communications/rcs-business-messaging/reference/rest/v1/UserEvent.EventType).
+
+The comparison used signed RCS callbacks over loopback, actual HTTP
+submissions to a simulated provider, the Google connector, and a fixture
+Gmail mailbox. The previous wheel made six mailbox writes from early
+approvals and cancelled three reviews when older text arrived later.
+Updated source and wheel each repeated all nine scenarios. They made no
+write before a fresh approval and preserved each pending review. After
+fresh approval, each run verified one write with the exact recipient,
+subject and body. No test fell back to SMS. A database from the previous
+wheel retained receipt deduplication on reopen and executed once after
+fresh approval. The separate trusted iMessage fixture reproduced the
+early approval bug and verified the local-arrival fix.
+
+```powershell
+$env:PYTHONPATH = '.vance;.;prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-rcs-ordering-loopback.py baseline
+.\.venv\Scripts\python.exe .vance/probe-rcs-ordering-loopback.py current
+.\.venv\Scripts\python.exe .vance/probe-rcs-ordering-loopback.py wheel
+.\.venv\Scripts\python.exe .vance/probe-rcs-ordering-migration.py
+.\.venv\Scripts\python.exe .vance/probe-rcs-ordering-wheel.py
+```
+
+The older desktop Messages worker suite stops in setup on this Windows
+host because it needs POSIX ownership APIs. The shared pilot's native
+contract tests ran on Windows. Live RCS still requires an approved RBM
+partner and agent, an accepted compatible tester phone and authorized
+HTTPS ingress under the existing budget. A trusted Mac transport and
+live iMessage delivery also remain open.

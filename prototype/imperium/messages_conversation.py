@@ -95,6 +95,7 @@ class MessagesEvent:
     identifier: str
     text: str
     grant: Optional[str] = None
+    sent_at: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,7 @@ class MessagesIngressProof:
     one_to_one: bool
     grant: str
     read_text: Callable[[], str]
+    sent_at: Optional[float] = None
 
 
 def _valid_message_text(text, limit):
@@ -145,7 +147,7 @@ def messages_ingress_verifier(route, resolve, *, authorized, transport="iMessage
             return None
         if not _valid_message_text(text, 1024):
             return None
-        return MessagesEvent(route, proof.identifier, text, proof.grant)
+        return MessagesEvent(route, proof.identifier, text, proof.grant, proof.sent_at)
 
     return verify
 

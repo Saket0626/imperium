@@ -129,6 +129,7 @@ class RbmTests(unittest.TestCase):
         self.drain()
         self.assertEqual(self.http.send_count, 0)
         self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.now += 1
         self.assertEqual(self.incoming("approval", f"APPROVE {action}"), "accepted")
         self.assertEqual(self.incoming("approval", f"APPROVE {action}"), "duplicate")
         self.drain()
@@ -141,6 +142,58 @@ class RbmTests(unittest.TestCase):
         self.assertIn(pay["to"], self.requests[-1][1])
         self.assertEqual(self.store.task(self.requests[-1][0])["result"]["transport"], "RCS")
         self.assertFalse(self.sms_attempts)
+
+    def test_rcs_approval_time_and_arrival_must_follow_review_proof(self):
+        self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
+        self.assertEqual(self.incoming("draft", "Draft a message to Sam."), "accepted")
+        self.drain()
+        review = self.requests[-1][0]
+        action = self.store.task(review)["sms_review_action"]
+        self.now += 1
+        early = self.now
+        self.assertEqual(self.incoming("queued-early", f"APPROVE {action}"), "accepted")
+        self.now += 2
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.now += 1
+        self.assertEqual(
+            self.incoming("routed-late", f"APPROVE {action}", sendTime=utc(early + 1)), "accepted"
+        )
+        self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.now += 1
+        self.assertEqual(self.incoming("stalled-worker", f"APPROVE {action}"), "accepted")
+        self.now += 301
+        self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.incoming("after-review", f"APPROVE {action}"), "accepted")
+        self.assertEqual(self.incoming("after-review", f"APPROVE {action}"), "duplicate")
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertFalse(self.sms_attempts)
+
+    def test_rcs_superseded_text_cannot_cancel_a_pending_review_after_reopen(self):
+        self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
+        self.assertEqual(self.incoming("draft", "Draft a message to Sam."), "accepted")
+        self.drain()
+        action = self.store.task(self.requests[-1][0])["sms_review_action"]
+        self.now += 3
+        self.assertEqual(self.incoming("newer", "HELP"), "accepted")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        stale = f"CANCEL {action}"
+        self.assertEqual(self.incoming("earlier", stale, sendTime=utc(self.now - 1)), "stale-inbound")
+        self.assertEqual(self.incoming("earlier", stale), "duplicate")
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertEqual(self.http.send_count, 0)
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM messages WHERE content=?", (stale,)).fetchone()[0], 0
+            )
 
     def test_voice_continues_context_and_handoff_delivers_to_rcs(self):
         self.assertEqual(self.incoming("chat", "Tell me about the workshop."), "accepted")

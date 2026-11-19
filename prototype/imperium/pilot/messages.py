@@ -69,6 +69,7 @@ class MessagesChannel:
             messages_binding=binding,
             source_current=lambda: self.current(binding),
             source_owner=self.owner,
+            **({"rcs_sent_at": event.sent_at} if self.transport == "RCS" else {}),
         )
 
     def submit(self, expected, operation, body, authorize):

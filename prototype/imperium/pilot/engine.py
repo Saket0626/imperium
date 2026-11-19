@@ -322,7 +322,10 @@ class Pilot:
                     account_id,
                     target,
                     source_current=messages_current,
-                    source_event_id=task["args"]["event_id"] if messages_binding is None else None,
+                    source_event_id=task["args"]["event_id"],
+                    source_transport=messages.transport
+                    if messages_binding is not None and messages
+                    else None,
                 )
                 return self._reply(
                     task,

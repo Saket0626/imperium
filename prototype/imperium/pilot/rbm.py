@@ -181,24 +181,27 @@ class RbmChannel(MessagesChannel):
             )
         return super().receive(store, account_id, event)
 
-    def fresh_text(self, event):
-        text = plain_text(event)
+    def _fresh_input(self, event):
+        text, sent_at = plain_text(event), parse_provider_time(event.get("sendTime"))
         return (
-            text
-            if text is not None
-            and fresh_provider_time(parse_provider_time(event.get("sendTime")), self._clock())
-            else None
+            (text, sent_at)
+            if text is not None and fresh_provider_time(sent_at, self._clock())
+            else (None, None)
         )
 
+    def fresh_text(self, event):
+        return self._fresh_input(event)[0]
+
     def _resolve_event(self, event):
-        identifier, text = event.get("messageId"), self.fresh_text(event)
+        identifier = event.get("messageId")
+        text, sent_at = self._fresh_input(event)
         if type(identifier) is not str or not 1 <= len(identifier) <= 256 or text is None:
             return None
         grant = self._grant()
         if grant is None:
             return None
         return MessagesIngressProof(
-            self.route, identity(identifier), "incoming", "RCS", True, grant, lambda: text
+            self.route, identity(identifier), "incoming", "RCS", True, grant, lambda: text, sent_at=sent_at
         )
 
     def _resolve_delivery(self, ingress):
