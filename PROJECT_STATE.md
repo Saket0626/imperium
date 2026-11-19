@@ -1,5 +1,43 @@
 # VANCE project state
 
+## Active increment — managed spoken Calendar and capture timing
+
+Implementation `9482725f5ffebe529a83c0878ffa209fc5ee8ee0` pushed and verified on
+main. Full 33-requirement goal active. All batches remain open. Owner task
+disabled, original uncertain SMS preserved, $0 and zero real provider writes.
+
+- Local recognition snapshots distinguish media age at queue admission, feed
+  queue wait and host acknowledgment wait from native decode. The lab retains
+  one content-free in-memory snapshot at failure before cancelling. One-second
+  freshness, queue size, capture identity and action authority are unchanged.
+  A controlled 1,100 ms host wait reproduces a stale queued frame. The
+  WebSocket regression verifies queue metrics with no model call or history.
+- First traced managed run reaches the greeting and Calendar proposal. Its
+  fixture comparison rejects `am` versus `A M` before approval. The second
+  reuses the same audio hashes and normalizes only that spacing for grading.
+  It passes 16/16 checks through three spoken turns and typed pending status.
+  One exact fixture approval, one Calendar read and a matching fixture SMS
+  are verified. The result uses `task.status`. Duplicate approval causes no
+  second read. No unplayed voice reply is retained.
+- Final spoken turns take 10.556, 19.771 and 26.508 s from Finish to reply text;
+  typed pending status takes 198.012 ms. Output WAV is synthesized without
+  playback. Across 80 feeds, peak queue wait is 687 ms and peak media age at
+  decode is 794 ms. No stale dequeue occurs in either native trace. The cause
+  of the earlier intermittent managed stale capture remains unproven.
+- Both managed stacks close cleanly. All 53 baseline and 55 final source hashes
+  match. The focused 118 tests pass in 21.060 s. Ruff, formatting, targeted
+  typing, compilation and dependency checks pass. Three Vault notes saved and
+  read back.
+
+Commands and measurements are in [managed spoken Calendar](docs/managed-spoken-calendar.md).
+Private `managed-capture-timed-*` and `managed-capture-calendar-spoken-*` files
+preserve both attempts, stage traces and fixture journals.
+
+Next run a spoken correction under phone-quality jitter and measure local
+playback interruption separately. Actual handset delivery, native messaging,
+phone calls, Hume/human evaluation, offline crew and production scale remain
+open. Bandwidth's outbound 403 is still unresolved.
+
 ## Active increment — managed startup proof and prepared speech
 
 Implementation `66e49cea0f0553ea3b44f4b1f42819d3441a3368` pushed and verified on
