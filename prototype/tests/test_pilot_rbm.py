@@ -213,16 +213,19 @@ class RbmTests(unittest.TestCase):
         }
         delayed = {"sendTime": utc(self.now - 24)}
         text = "Schedule Workshop prep tomorrow from 9 AM to 10 AM."
+        self.pilot.reasoner.ready = lambda: False
         self.assertEqual(self.incoming("midnight", text, **delayed), "accepted")
         self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
         self.assertEqual(self.incoming("midnight", text, **delayed), "duplicate")
         self.drain()
         self.assertIn("Which exact calendar date should I use?", self.requests[-1][1])
+        self.assertEqual(self.model_inputs, [])
         self.assertEqual(self.http.create_count, 0)
         with self.store.db() as db:
             self.assertIsNone(db.execute("SELECT 1 FROM tasks WHERE kind='action'").fetchone())
 
         self.plan["action"]["arguments"]["day"] = {"kind": "date", "value": "2026-11-19"}
+        self.pilot.reasoner.ready = lambda: True
         exact = "Use November 19, 2026."
         self.assertEqual(self.incoming("absolute", exact, **delayed), "accepted")
         self.drain()
@@ -245,6 +248,42 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(event["start"]["dateTime"], "2026-11-19T09:00:00-06:00")
         self.assertEqual(event["summary"], "Workshop prep")
         self.assertFalse(self.sms_attempts)
+
+    def test_calendar_date_question_bypasses_cold_model_only_for_a_clear_request(self):
+        self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()
+        delayed = {"sendTime": utc(self.now - 24)}
+        for message in (
+            "Could you check my calendar tomorrow?",
+            "Book Workshop prep tomorrow between 9 AM and 10 AM, no invitees.",
+            "Please check the primary calendar tomorrow from 09:00 to 10:00 America/Chicago.",
+        ):
+            with self.subTest(message=message):
+                before = len(self.requests)
+                self.pilot.reasoner.ready = lambda: False
+                self.assertEqual(self.incoming(str(before), message, **delayed), "accepted")
+                self.drain()
+                self.assertEqual(len(self.requests), before + 1)
+                self.assertIn("Which exact calendar date should I use?", self.requests[-1][1])
+                self.assertEqual(self.model_inputs, [])
+
+        self.pilot.reasoner.ready = lambda: True
+        for index, message in enumerate(
+            (
+                'What does "check my calendar tomorrow" mean?',
+                "Schedule a reminder tomorrow from 9 AM to 10 AM.",
+                "Check my calendar tomorrow, then tell Riley what you found.",
+                "Check my calendar tomorrow from 9 AM to 10 AM America/Los_Angeles.",
+                "Check my calendar this Friday.",
+                "Check my calendar tomorrow Central time.",
+                "Schedule tomorrow's email tomorrow from 9 AM to 10 AM.",
+            ),
+            1,
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(self.incoming(f"other-{index}", message, **delayed), "accepted")
+                self.drain()
+                self.assertEqual(len(self.model_inputs), index)
+        self.assertEqual(self.http.calls, [])
 
     def test_delayed_clock_repair_needs_the_date_before_remembering_a_clock_question(self):
         self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()

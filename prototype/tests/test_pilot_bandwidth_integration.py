@@ -189,21 +189,8 @@ class BandwidthIntegrationTests(unittest.TestCase):
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
         self.pilot.capabilities = CAPABILITIES
         self.pilot.reasoner = SimpleNamespace(
-            respond=lambda **_: (
-                {
-                    "action": {
-                        "name": "calendar.plan",
-                        "arguments": {
-                            "operation": "calendar.availability",
-                            "day": {"kind": "tomorrow"},
-                            "start_time": "09:00",
-                            "end_time": "10:00",
-                        },
-                    },
-                    "reply": "I checked your calendar.",
-                },
-                {},
-            )
+            ready=lambda: False,
+            respond=lambda **_: self.fail("A proven date conflict should bypass model inference"),
         )
         self.pilot.daily_model_calls = 4
         text = "Check my primary calendar tomorrow from 9 AM to 10 AM."
@@ -215,8 +202,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
         with self.store.db() as db:
             plans = db.execute("SELECT args FROM tasks WHERE kind='action'").fetchall()
             self.assertEqual(plans, [], [(json.loads(row[0])["arguments"]) for row in plans])
-            saved = db.execute("SELECT result FROM tasks WHERE kind='conversation'").fetchone()
-        self.assertIn("Which exact calendar date should I use?", json.loads(saved[0])["reply"])
+            saved = db.execute("SELECT state,result FROM tasks WHERE kind='conversation'").fetchone()
+        self.assertEqual(saved["state"], "verified")
+        self.assertIn("Which exact calendar date should I use?", json.loads(saved["result"])["reply"])
         self.assertEqual(self.payloads, [])
 
     def test_missing_or_bad_message_time_is_ignored_but_stop_still_applies(self):

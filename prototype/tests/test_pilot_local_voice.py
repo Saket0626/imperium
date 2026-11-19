@@ -282,7 +282,10 @@ class LocalVoiceTests(unittest.TestCase):
                     def offer(request):
                         send({"type": "text", "text": "STATUS " + target, "request": request})
                         turn = receive()
-                        self.assertEqual(turn["type"], "turn")
+                        if turn["type"] == "waiting":
+                            self.assertEqual(turn["request"], request)
+                            turn = receive()
+                        self.assertEqual((turn["type"], turn["request"]), ("turn", request))
                         generation = turn["generation"]
                         self.assertEqual(
                             receive(),

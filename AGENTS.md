@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/calendar-intent-contract.md and PROJECT_STATE.
+  Direct Calendar requests whose authenticated timestamps disagree get the
+  date question before model readiness. Three signed fixture replies reached
+  the outbox at 155.5 ms median in a managed startup. The prior wheel held
+  all three for inference. Owner disabled, $0. Bandwidth HTTP 403 remains open.
+
+- Latest increment in docs/calendar-intent-contract.md and PROJECT_STATE.
   Bandwidth and RCS date planning checks trusted message and local receipt
   times in the Calendar window's timezone. Ambiguous dates require an exact
   date before review. Twelve source and wheel journal reopens stopped old

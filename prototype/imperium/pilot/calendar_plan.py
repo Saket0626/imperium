@@ -84,6 +84,24 @@ _CLOCK_FRAGMENT = re.compile(
 _PRIMARY_CHECK = re.compile(
     r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?check (?:my |the )?primary calendar\b"
 )
+_POLITE_REQUEST = r"(?:(?:can|could|would) you\s+)?(?:please\s+)?"
+_RELATIVE_DAY = rf"(?:today|tomorrow|yesterday|this (?:{_WEEKDAYS})|(?:{_WEEKDAYS}) (?:this|next) week)"
+_DIRECT_RANGE = rf"(?:from|between)\s+{_ANSWER_CLOCK}\s+(?:to|until|through|and|[-–—])\s+{_ANSWER_CLOCK}"
+_DIRECT_ZONE = rf"(?:\s+(?:in\s+)?(?P<zone>{_EXPLICIT_ZONE.pattern}))?"
+_DIRECT_AVAILABILITY = re.compile(
+    rf"{_POLITE_REQUEST}check (?:my |the )?(?:primary )?calendar\s+(?:on\s+)?{_RELATIVE_DAY}"
+    rf"(?:\s+{_DIRECT_RANGE})?{_DIRECT_ZONE}[.!?]?",
+    re.IGNORECASE,
+)
+_DIRECT_BOOKING = re.compile(
+    rf"{_POLITE_REQUEST}(?:schedule|book)\s+(?P<title>[\w][\w -]{{0,79}}?)\s+(?:for\s+)?{_RELATIVE_DAY}"
+    rf"\s+{_DIRECT_RANGE}{_DIRECT_ZONE}(?:,\s+no (?:invitees|attendees|notifications))?[.!?]?",
+    re.IGNORECASE,
+)
+_OTHER_SCHEDULE = re.compile(
+    r"\b(?:reminders?|messages?|emails?|texts?|alarms?|posts?|payments?|calls?|and then|instead|or|maybe)\b",
+    re.IGNORECASE,
+)
 
 
 def _clock_response(text):
@@ -567,6 +585,39 @@ def _owner_source(store, account_id, event_id):
         if blocked(db, account_id, event_id):
             return None
         return source_turn(db, account_id, event_id)
+
+
+def arrival_date_question(pilot, account, event_id, text):
+    """Clarify a direct Calendar request whose authenticated clocks disagree."""
+    match = _DIRECT_AVAILABILITY.fullmatch(text)
+    operation = "calendar.availability"
+    if match is None:
+        match = _DIRECT_BOOKING.fullmatch(text)
+        operation = "calendar.create"
+        if match is None or _OTHER_SCHEDULE.search(match["title"]):
+            return None
+    source = _owner_source(pilot.store, account["id"], event_id)
+    if (
+        not source
+        or source["content"].strip() != text
+        or source["provider_time"] is None
+        or not 0 <= pilot.store.clock() - source["created"] < 86400
+        or (match["zone"] is None and source["intake_timezone"] != account["timezone"])
+    ):
+        return None
+    reference = _source_reference(text, {})
+    if reference is None:
+        return None
+    try:
+        zone = ZoneInfo(match["zone"] or account["timezone"])
+        intake_day = datetime.fromtimestamp(source["created"], zone).date()
+        _agreed_day(reference, intake_day, _provider_day(source["provider_time"], zone))
+    except ProviderError as error:
+        if _supports_window(operation, pilot.model_capabilities(account["id"])):
+            return clarification(error)
+    except (ValueError, OverflowError, ZoneInfoNotFoundError):
+        pass
+    return None
 
 
 def _direct_clock_opening(before, after):

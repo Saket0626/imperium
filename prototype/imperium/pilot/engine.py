@@ -445,6 +445,7 @@ class Pilot:
                 source_current=messages_current,
             )
         from .calendar_plan import (
+            arrival_date_question,
             clarification,
             clock_answer_action,
             digest,
@@ -453,7 +454,11 @@ class Pilot:
             record_clock_question,
         )
 
-        if not revision and (question := open_clock_question(self, account, task["args"]["event_id"], text)):
+        event_id = task["args"]["event_id"]
+        if not revision and (
+            question := arrival_date_question(self, account, event_id, text)
+            or open_clock_question(self, account, event_id, text)
+        ):
             if not messages_current():
                 raise ProviderError("text-authority-changed")
             return self._reply(task, question)

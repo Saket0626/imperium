@@ -79,6 +79,43 @@ $calendarReplay = '.vance/calendar-provider-day-replay'
 .\.venv\Scripts\python.exe .vance/probe-calendar-provider-day-qwen.py
 ```
 
+### Date clarification while the local model starts
+
+One direct Calendar availability request or event booking can receive the date
+question before inference. The host checks the authenticated timestamps in the
+stated IANA timezone or the recorded default. It asks only if the same
+relative reference resolves to two different dates. The date question creates
+no Calendar action and consumes no model allocation. The evaluated reported
+speech, reminder and compound forms still go through normal reasoning, as do
+windows whose dates agree.
+The planner still checks all compiled windows after inference.
+
+During one real managed startup, three authenticated RCS fixtures reached the
+fixture outbox with the date question in 79.7–200.6 ms, with a median of
+155.5 ms. All three ran before inference readiness, with zero model allocation
+and zero Calendar calls. The previous wheel, tested during the same startup,
+gave three loading acknowledgments and left all three conversations queued.
+The timing covers local signature validation, SQLite and the fixture send
+boundary. Carrier travel time needs a live test.
+
+The same managed run proved full-catalog inference at 99.4 s. Qwen then
+used the reply “Use November 19, 2026” with the original request in context.
+The exact review reached the fixture outbox in 23.0 s. The worker applied a
+fresh approval after simulated delivery, verified one exact Calendar write
+and ignored the duplicate approval. The supervisor exited cleanly and both
+local ports closed. Model timing is one follow-up sample.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe .vance/probe-calendar-cold-question.py source .vance/calendar-cold-replay
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-cold-question
+.\.venv\Scripts\python.exe .vance/probe-calendar-cold-question-wheel.py
+```
+
+The first command launches an isolated supervisor and uses the saved
+`calendar-provider-day` wheel for the comparison. The owner service remains
+disabled and the harness uses fixture Google and RCS resources.
+
 ### Source and review
 
 A deliberately narrow source cross-check recognizes a single unambiguous

@@ -1,5 +1,36 @@
 # VANCE project state
 
+## Active increment — ask for an exact Calendar date during model startup
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- An authenticated direct Calendar lookup or booking can get a date question
+  during model startup. The same two-clock check still runs at proposal,
+  approval and dispatch. Non-Calendar requests and compound instructions stay
+  with the shared model. The new path generates no action or grant.
+- During one managed cold start, all three updated RCS fixtures asked for the
+  exact date with the model unready. Median local callback-to-outbox time was
+  155.5 ms, range 79.7–200.6 ms. All three prior-wheel fixtures during the
+  same startup returned the loading acknowledgment and stayed queued.
+- The full-catalog startup proof took 99.4 s. Qwen carried the original
+  request into the short date follow-up and prepared an exact review in
+  23.0 s. After fixture delivery and approval the Google connector verified
+  one exact Calendar write. Approval replay had zero further effects.
+  The supervisor exited cleanly and both loopback ports closed.
+- The final pilot run passed 878 tests with two existing scheduler skips.
+  The isolated package passed 165 checks and matched 145 source paths.
+  Targeted typing retained the existing engine diagnostic. The isolated
+  wheel build succeeded after the local build lacked the wheel command.
+- The first full run exposed a loopback voice test assuming a new turn could
+  never receive the protocol's matching waiting event first. The test now
+  checks the optional waiting event and still checks exact turn, playback
+  and revocation behavior. The corrected test passed ten packaged reruns.
+
+See [managed evidence and replay commands](docs/calendar-intent-contract.md#date-clarification-while-the-local-model-starts).
+The live handset path remains gated by the existing Bandwidth Build HTTP 403.
+The next independent latency gate is general cold work that needs inference.
+
 ## Active increment — clarify Calendar dates across messaging midnight
 
 All batches and the full goal remain open. The owner runtime stayed disabled.
