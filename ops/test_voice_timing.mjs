@@ -69,4 +69,31 @@ const silent=make();silent.element('speak').checked=false;text(silent);
 assert.equal(silent.utterances.length,0);assert.equal(samples(silent)[0].synthesis_start_ms,null);
 assert.equal(samples(silent)[0].reply_to_synthesis_request_ms,null);
 assert.equal(samples(silent)[0].first_intelligible_audio_ms,null);
-console.log(JSON.stringify({passed:true,checks:['local-stop-before-reply-teardown','first-cancel-event','pinned-turn-stages','capture-correlated-decoder','text-only-no-audio-claim']}));
+
+function statusOffer(h,generation){
+  h.element('text').value='What happened with the task?';h.element('form').onsubmit({preventDefault(){}});
+  const request=h.events.findLast(e=>e.type==='text').request;
+  h.receive({type:'turn',request,generation,text:'What happened with the task?'});
+  h.receive({type:'playback-pending',request:'wrong',generation});
+  assert.equal(h.events.filter(e=>e.type==='prepare-playback').length,0);
+  const offer={type:'playback-pending',request,generation};
+  h.receive(offer);h.receive(offer);
+  const prepares=h.events.filter(e=>e.type==='prepare-playback');
+  assert.equal(prepares.length,1);
+  assert.equal(prepares[0].request,request);
+  assert.equal(h.utterances.length,0);
+  assert.equal(h.element('thread').children.length,1);
+  return {type:'reply',request,generation,text:'The fixture event was verified.',voice:{speed:1},timing:{playback_refresh_ms:3.5}};
+}
+
+const gated=make();const fresh=statusOffer(gated,1);gated.advance(7);gated.receive(fresh);
+assert.equal(gated.utterances.length,1);
+assert.equal(gated.utterances[0].text,fresh.text);
+assert.equal(samples(gated)[0].playback_request_to_reply_ms,7);
+assert.equal(samples(gated)[0].playback_refresh_ms,3.5);
+gated.receive(fresh);assert.equal(gated.utterances.length,1);
+
+const stopped=make();const late=statusOffer(stopped,1);stopped.element('stop').onclick();stopped.receive(late);
+assert.equal(stopped.utterances.length,0);
+assert.ok(!stopped.events.some(e=>e.type==='played'));
+console.log(JSON.stringify({passed:true,checks:['local-stop-before-reply-teardown','first-cancel-event','pinned-turn-stages','capture-correlated-decoder','text-only-no-audio-claim','status-requires-fresh-playback','stop-fences-status-playback']}));

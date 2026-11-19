@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS local_voice_turns (
 # Ordinary writes measured under 10 ms in the local watch trace. Keep contention
 # waits short because Stop can require both a played-prefix and a journal write.
 CONTROL_WRITE_TIMEOUT = 0.05
+PLAYBACK_PROTOCOL = "vance-status-playback-v1"
 _RECEIVE_NOW = object()
 
 
@@ -83,6 +84,7 @@ class LocalVoiceSession:
         self.busy = False
         self.reply = None
         self.reply_uses_journal = False
+        self.playback_offer: tuple[str, dict[str, Any]] | None = None
         self.request_id = None
         account = self.store.account(account_id)
         if not account["enabled"] or not account["provisioned"]:
@@ -129,6 +131,7 @@ class LocalVoiceSession:
         with self.lock:
             event_id = self.event_id
             self.reply = None
+            self.playback_offer = None
             self.generation += 1
             self.event_id = None
             self.request_id = None
@@ -223,7 +226,7 @@ class LocalVoiceSession:
             self.busy = True
             return generation, self.event_id, self.token
 
-    def generate(self, text, generation, event_id, token):
+    def generate(self, text, generation, event_id, token, *, defer_status_playback=False):
         started = time.perf_counter()
         timings: dict[str, Any] = {}
         try:
@@ -255,12 +258,10 @@ class LocalVoiceSession:
                     if not _sqlite_busy(error):
                         raise
                     raise ProviderError("voice-journal-busy", retryable=True) from None
-                self.reply = reply  # Never journal generated text before playback acknowledgment.
                 self.reply_uses_journal = "work_status" in timings
-                return {
+                value = {
                     "type": "reply",
                     "generation": generation,
-                    "text": reply,
                     "action_id": action_id,
                     "action_state": "proposed" if action_id else None,
                     "company": company_view(self.store, self.account_id),
@@ -272,6 +273,12 @@ class LocalVoiceSession:
                         **timings,
                     },
                 }
+                target = timings.get("work_status", {}).get("task_id")
+                if defer_status_playback and target is not None:
+                    self.playback_offer = (target, value)
+                    return {"type": "playback-pending", "generation": generation}
+                self.reply = reply  # Never journal generated text before playback acknowledgment.
+                return value | {"text": reply}
         except Exception:
             self.reply = None
             try:
@@ -292,6 +299,44 @@ class LocalVoiceSession:
         finally:
             with self.lock:
                 self.busy = False
+
+    def prepare_playback(self, generation, request_id):
+        """Release a status once, using the latest saved state of its selected task."""
+        from .work_status import refresh
+
+        with self.lock:
+            offer = self.playback_offer
+            event_id = self.event_id
+            if offer is None or generation != self.generation or request_id != self.request_id:
+                return None
+        started = time.perf_counter()
+        self.pilot.sync_google_disconnect(self.account_id)
+        try:
+            with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                db.execute("BEGIN")
+                if not self._valid(db):
+                    return None
+                account = dict(db.execute("SELECT * FROM accounts WHERE id=?", (self.account_id,)).fetchone())
+                account["preferences"] = json.loads(account["preferences"])
+                reply, evidence = refresh(self.store, db, account, event_id, offer[0], channel="voice")
+        except sqlite3.OperationalError as error:
+            if not _sqlite_busy(error):
+                raise
+            raise ProviderError("voice-journal-busy", retryable=True) from None
+        with self.lock:
+            if self.playback_offer is not offer or not self.current(generation):
+                return None
+            self.playback_offer = None
+            self.reply = reply
+            return offer[1] | {
+                "text": reply,
+                "request": request_id,
+                "timing": offer[1]["timing"]
+                | {
+                    "work_status": evidence,
+                    "playback_refresh_ms": (time.perf_counter() - started) * 1000,
+                },
+            }
 
     def acknowledge(self, generation, heard, *, complete=False):
         if type(generation) is not int or type(heard) is not int or type(complete) is not bool:
@@ -345,6 +390,7 @@ class LocalVoiceSession:
             # The live fence and private RAM cleanup cannot depend on a writer lock.
             self.closed = True
             self.reply = None
+            self.playback_offer = None
             self.event_id = self.request_id = None
             self.generation += 1
             self.close_persisted = False
@@ -875,13 +921,17 @@ class BrowserVoiceLab:
                                 }
                             )
                         try:
-                            reply = session.generate(current_text, generation, event_id, token)
-                            if session.current(generation):
-                                if analysis and capture is not None:
+                            reply = session.generate(
+                                current_text, generation, event_id, token, defer_status_playback=True
+                            )
+                            if reply["type"] == "playback-pending" and not status_playback:
+                                reply = session.prepare_playback(generation, request_id)
+                            if reply is not None and session.current(generation):
+                                if reply["type"] == "reply" and analysis and capture is not None:
                                     reply["delivery"] = analysis.delivery(capture)
                                     reply["analysis"] = analysis.snapshot()
                                 reply["request"] = request_id
-                                echo_reply = (generation, reply["text"])
+                                echo_reply = (generation, reply["text"]) if reply["type"] == "reply" else None
                                 send(reply)
                                 if analysis and capture == analysis.binding:
                                     analysis.invalidate()
@@ -924,13 +974,15 @@ class BrowserVoiceLab:
             auth = json.loads(connection.recv(timeout=5))
             if (
                 type(auth) is not dict
-                or set(auth) != {"token"}
+                or set(auth) not in ({"token"}, {"token", "playback_protocol"})
+                or auth.get("playback_protocol", PLAYBACK_PROTOCOL) != PLAYBACK_PROTOCOL
                 or type(auth["token"]) is not str
                 or not secrets.compare_digest(auth["token"], self.token)
                 or self.clock() >= self.expires
             ):
                 connection.close(1008, "Unauthorized")
                 return
+            status_playback = "playback_protocol" in auth
             acquired = self.slot.acquire(blocking=False)
             if (
                 not acquired
@@ -969,6 +1021,7 @@ class BrowserVoiceLab:
                     "capture_protocol": PROTOCOL,
                     "interruption_protocol": INTERRUPTION_VERSION,
                     "endpoint_protocol": ENDPOINT_VERSION,
+                    "playback_protocol": PLAYBACK_PROTOCOL,
                     "activity": {
                         "protocol": ACTIVITY_VERSION,
                         "mode": "shadow" if self.activity_factory else "off",
@@ -1093,6 +1146,34 @@ class BrowserVoiceLab:
                                     "journal_saved": session.interruption_persisted,
                                 }
                             )
+                elif (
+                    status_playback
+                    and kind == "prepare-playback"
+                    and set(value) == {"type", "generation", "request"}
+                    and type(value["generation"]) is int
+                    and (
+                        value["request"] is None
+                        or type(value["request"]) is str
+                        and CAPTURE_ID.fullmatch(value["request"])
+                    )
+                ):
+                    generation, request_id = value["generation"], value["request"]
+                    try:
+                        reply = session.prepare_playback(generation, request_id)
+                    except ProviderError:
+                        if session.current(generation):
+                            send(
+                                {
+                                    "type": "error",
+                                    "generation": generation,
+                                    "request": request_id,
+                                    "message": "That status is no longer available.",
+                                }
+                            )
+                        continue
+                    if reply is not None and session.current(generation):
+                        echo_reply = (generation, reply["text"])
+                        send(reply)
                 elif kind == "played" and set(value) == {"type", "generation", "heard", "complete"}:
                     session.acknowledge(value["generation"], value["heard"], complete=value["complete"])
                     if not session.history_persisted:

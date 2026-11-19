@@ -324,15 +324,26 @@ class VoiceAnalysisTests(unittest.TestCase):
         self.assert_no_effects_or_scores()
 
     def test_normal_command_opt_in_allows_adaptation_but_explicit_speed_persists(self):
+        def wait_for_cleanup(lab):
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                snapshot = lab.analysis.snapshot()
+                if snapshot["capture"] is None and snapshot["sidecar"]["cleanup_complete"]:
+                    return
+                time.sleep(0.005)
+            self.fail("The fixture's previous analysis capture did not finish cleanup.")
+
         with self.lab() as (lab, ws):
             self.send(ws, {"type": "text", "text": "voice analysis on"})
             self.until(ws, "reply")
             self.capture(lab, ws)
             self.assertEqual(self.until(ws, "reply")["delivery"]["speed_factor"], 0.9)
+            wait_for_cleanup(lab)
             self.send(ws, {"type": "text", "text": "voice speed 1"})
             self.until(ws, "reply")
             self.capture(lab, ws)
             self.assertEqual(self.until(ws, "reply")["delivery"]["speed_factor"], 1)
+            wait_for_cleanup(lab)
             self.send(ws, {"type": "text", "text": "voice speed adaptive"})
             self.until(ws, "reply")
             self.capture(lab, ws)

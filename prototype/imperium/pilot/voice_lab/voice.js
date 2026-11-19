@@ -25,12 +25,12 @@ function newSample(currentGeneration){
     activity_to_finish_request_ms:elapsed(timing?.finishRequestedAt,timing?.lastActivityAt),
     finish_request_to_send_ms:elapsed(timing?.sentAt,timing?.finishRequestedAt),
     finish_send_to_transcript_ms:elapsed(timing?.transcriptAt,timing?.sentAt),
-    submit_to_turn_ms:elapsed(now,timing?.sentAt),received_reply_ms:null,turn_to_reply_ms:null,
+    submit_to_turn_ms:elapsed(now,timing?.sentAt),received_reply_ms:null,turn_to_reply_ms:null,playback_request_to_reply_ms:null,
     reply_to_synthesis_request_ms:null,synthesis_start_ms:null,synthesis_request_to_start_event_ms:null,
     synthesis_start_to_first_word_event_ms:null,synthesis_request_to_end_event_ms:null,
     first_intelligible_audio_ms:null,acoustic_stop_ms:null};
   stageTimes(value,timing?.asr,['asr_feed_ms','asr_feed_calls','asr_flush_ms']);
-  sampleClocks.set(value,{origin,turnAt:now,replyAt:null,requestedAt:null,startedAt:null,cancelledAt:null,cancelEvent:false});return value;
+  sampleClocks.set(value,{origin,turnAt:now,playbackAt:null,replyAt:null,requestedAt:null,startedAt:null,cancelledAt:null,cancelEvent:false});return value;
 }
 function clearActivity(){activitySamples=[];endpointSamples=[];el('activity-state').textContent='Local speech timing cleared. Microphone is off.';}
 function endThreshold(){return Math.max(500,Math.min(2500,Math.round(Number(el('patience').value)||1100)))+(explicitPatience?0:extraSilence);}
@@ -205,7 +205,7 @@ async function microphone(){
   }catch(error){await discard();if(epoch===micEpoch){await shutdownMic();status('Microphone unavailable. You can type below.');}}
   finally{if(epoch===micEpoch)micStarting=false;}
 }
-ws.onopen=()=>{if(!closed)send({token});token='';};
+ws.onopen=()=>{if(!closed)send({token,playback_protocol:'vance-status-playback-v1'});token='';};
 function recognitionState(value){
   if(!connected||ws.readyState!==WebSocket.OPEN)return;
   recognitionAvailable=value.state==='ready'&&value.capture_protocol==='vance-capture-v2';
@@ -266,10 +266,15 @@ ws.onmessage=({data})=>{
     generation=value.generation;heard=0;reply='';pending=true;entry('You',value.text);el('partial').textContent='';
     endSpeech=endSpeech||performance.now();sample=newSample(generation);samples.push(sample);if(samples.length>100)samples.shift();status('Thinking locally…');beginWatch();return;
   }
+  if(value.type==='playback-pending'){
+    if(!pending||sample?.generation!==generation||value.generation!==generation||(value.request??null)!==(submittedRequest?.id??null))return;
+    const clock=sampleClocks.get(sample);if(clock.playbackAt!==null)return;clock.playbackAt=performance.now();
+    status('Checking the latest saved status…');send({type:'prepare-playback',generation,request:value.request??null});return;
+  }
   if(value.type==='reply'){
     if(value.request&&value.request!==submittedRequest?.id)return;
     if(value.generation!==generation||!pending)return;
-    pending=false;reply=value.text;companyPreference(value.company);const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms']);metrics();speak(reply,value.voice,value.delivery);return;
+    pending=false;reply=value.text;companyPreference(value.company);const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery);return;
   }
   if(value.type==='error'){if(value.request&&value.request!==submittedRequest?.id)return;if(value.generation!==undefined&&value.generation!==generation)return;if(value.context_changed===true){stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();companyPreference(value.company);generation=value.live_generation;heard=0;reply='';el('thread').replaceChildren();el('text').value='';el('partial').textContent='';}pending=false;status(value.message);}
   if(value.type==='waiting'){if(value.request&&value.request!==submittedRequest?.id)return;status(value.message);}

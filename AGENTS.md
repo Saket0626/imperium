@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/current-work-status.md and PROJECT_STATE.
+  Browser status offers carry no cached wording. A one-use playback
+  request refreshes the selected task and rechecks the session/context.
+  Muted Chrome started three refreshed replies, saved their played
+  prefixes, and rejected a stopped offer. Full pilot 787 passed with two
+  skips, 147 packaged checks and eight browser suites passed. Owner
+  disabled, $0. Physical voice and handset delivery remain open.
+
+- Latest increment in docs/current-work-status.md and PROJECT_STATE.
   Delayed status texts refresh the exact selected task at dispatch.
   An unsent old batch is replaced with the same deadline and route.
   A partially sent batch keeps its issued evidence and retires a stale

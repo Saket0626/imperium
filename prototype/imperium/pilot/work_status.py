@@ -174,7 +174,10 @@ def refresh(store, db, account, event_id, task_id, *, channel):
     """Render the exact task selected for this turn by the trusted host."""
     _owner_turn(db, account, event_id)
     task = _visible_task(db, account, task_id)
-    return _render(task, account, store.clock(), channel)[0] if task is not None else UNAVAILABLE
+    now = store.clock()
+    if task is None:
+        return UNAVAILABLE, {"version": VERSION, "resolution": "unavailable", "as_of": utc(now)}
+    return _render(task, account, now, channel)
 
 
 def resolve(store, account, arguments, event_id, *, channel):

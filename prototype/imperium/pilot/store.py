@@ -1499,7 +1499,7 @@ class Store:
                 "preferences": json.loads(row["preferences"]),
             }
             try:
-                reply = refresh(self, db, account, origin["event_id"], target, channel="sms")
+                reply, _ = refresh(self, db, account, origin["event_id"], target, channel="sms")
             except ProviderError as error:
                 if error.code != "work-status-context-changed":
                     raise

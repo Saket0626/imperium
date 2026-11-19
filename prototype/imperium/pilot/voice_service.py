@@ -355,7 +355,7 @@ class VoiceRuntime:
             account = dict(saved)
             account["preferences"] = json.loads(account["preferences"])
             try:
-                return refresh(self.store, db, account, event_id, task_id, channel="voice")
+                return refresh(self.store, db, account, event_id, task_id, channel="voice")[0]
             except ProviderError as error:
                 if error.code != "work-status-context-changed":
                     raise

@@ -80,10 +80,60 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 ```
 
 These are signed transport and synthetic delivery fixtures. Owner runtime
-remained disabled and spending was $0. Local audio still needs a matching
-freshness check before playback. The real handset needs Bandwidth outbound
+remained disabled and spending was $0. The real handset needs Bandwidth outbound
 authorization. Native iPhone messaging needs a trusted Mac route or
 approved RCS access.
+
+## Refresh before local playback
+
+The shipped browser advertises `vance-status-playback-v1` when it opens its
+authenticated socket. A resolved status gets a one-use playback offer for
+the active request and generation. The offer carries no prepared wording.
+The browser asks for playback before displaying or speaking the result.
+The host reads the exact previously selected task, refreshes its evidence,
+and rechecks the session, generation and conversation context. Older
+loopback clients receive a refreshed reply directly as their usual reply
+frame. Ordinary replies use the immediate path.
+
+An offer cannot be acknowledged as played. Once the refreshed text is
+released, the existing browser acknowledgment still saves only the played
+prefix. Stop fences a pending offer without cancelling work. Lease or
+receipt changes appear in the refreshed status. Revoked sessions release
+no pending wording. This check recorded zero extra model calls and provider
+requests.
+
+The real loopback WebSocket fixture covered a pending status that verified
+before playback, an incorrect request ID, duplicate and late requests,
+receipt loss and Google revocation. A packaged legacy client received the
+updated status in its normal reply frame. Eight browser source suites
+passed through the existing Node REPL.
+In three muted, isolated Chrome samples an installed local speech engine
+started on the refreshed Calendar result. All three journals matched the
+observed played prefix. A fourth sample stopped while the offer was held
+and produced zero speech calls or played acknowledgments. Server refresh
+took a median of 4.775 ms and a nearest-rank p95 of 5.021 ms over the three
+starts. The fixture intentionally held the browser request, so the recorded
+browser round trip includes that hold. This is browser and engine event
+evidence. Physical audio and listener timing remain open.
+
+The optional voice-analysis speed fixture now waits for previous cleanup
+between captures. It checks adaptation after a new fixture capture is
+eligible. It passed with 900 ms deliberately added to each of two
+inter-capture cleanup intervals. Runtime cue cleanup and fallback are
+exercised separately.
+
+The full pilot passed 787 tests with two existing scheduler skips.
+All 140 focused tests and 147 packaged tests passed. The package run
+includes seven extra loopback repetitions. Ruff, formatting, typing,
+compilation, dependencies and build passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_local_voice test_pilot_voice_analysis test_pilot_voice_service test_pilot_reply_evidence test_pilot_context_handoff test_pilot_privacy test_pilot_messages test_pilot_bandwidth_integration -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/local-status-playback
+node ops/test_voice_timing.mjs
+```
 
 ## Matched local model check
 

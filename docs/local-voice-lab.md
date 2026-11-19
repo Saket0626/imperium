@@ -86,6 +86,10 @@ enable the regular Scheduled Task or change Google/Bandwidth settings.
 
 ## Shared identity and action boundaries
 
+For a saved work-status question, the browser requests a fresh read just before
+display or speech. The server keeps this read bound to the selected task and
+the active playback generation. See [status playback evidence](current-work-status.md#refresh-before-local-playback).
+
 `voice_conversation.py` is shared with the existing authenticated Twilio voice
 runtime. It uses the current instruction version, account timezone, relevant
 Store memory/history, wording profile, capability schemas and usage limits.

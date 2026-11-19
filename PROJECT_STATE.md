@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — refresh saved status at local playback
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider writes and original uncertain SMS preserved.
+
+- The browser holds a one-use playback offer with no prepared status
+  wording. A current request refreshes the exact saved task before
+  display or speech. An early acknowledgment, duplicate, stale generation
+  or revoked session cannot release an older status.
+- Muted Chrome started local synthesis for three refreshed Calendar
+  results and saved exactly the acknowledged prefixes. A pending Stop
+  produced zero speech and acknowledgments. The server refresh median
+  was 4.775 ms over the three starts.
+- The optional analysis preference fixture waits for previous cleanup
+  between captures. The browser and runtime continue to bound cue
+  freshness independently.
+- Full pilot 787 passed with two scheduler skips. All 147 packaged
+  checks and eight browser suites passed.
+
+See [status playback evidence](docs/current-work-status.md#refresh-before-local-playback).
+The physical call, acoustic timing, Bandwidth outbound 403, trusted
+Mac transport and RCS remain open.
+
 ## Active increment — refresh delayed status texts at dispatch
 
 Full goal active and all batches open. Owner service disabled, $0, zero
@@ -19,8 +42,8 @@ real provider writes and original uncertain SMS preserved.
   injected delay on the unchanged baseline.
 
 See [text dispatch evidence](docs/current-work-status.md#refresh-before-text-dispatch).
-Next refresh prepared status before local audio playback. Bandwidth
-outbound 403, trusted Mac, RCS and the physical call remain open.
+The local playback gate is recorded above. Bandwidth outbound 403,
+trusted Mac, RCS and the physical call remain open.
 
 ## Active increment — refresh saved status at signed phone result
 

@@ -12,9 +12,9 @@ from unittest.mock import patch
 
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
-from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
+from imperium.pilot.local_voice import PLAYBACK_PROTOCOL, BrowserVoiceLab, LocalVoiceSession
 from imperium.pilot.reasoning import Cancellation, ChatReasoner
-from imperium.pilot.store import Store
+from imperium.pilot.store import Store, encode, utc
 from imperium.pilot.voice_capture import packet
 
 
@@ -188,6 +188,131 @@ class LocalVoiceTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT state FROM local_voice_turns").fetchone()[0], "failed")
         self.assertEqual([row["role"] for row in self.store.history("owner")], ["user"])
+
+    def test_loopback_status_waits_for_playback_and_drops_revoked_offer(self):
+        try:
+            from websockets.exceptions import ConnectionClosed
+            from websockets.sync.client import connect
+            from websockets.sync.server import serve
+        except ImportError:
+            self.skipTest("optional voice-lab dependency not installed")
+
+        args = {
+            "summary": "Fixture practice",
+            "start": "2026-12-04T14:00:00-06:00",
+            "end": "2026-12-04T14:30:00-06:00",
+            "timezone": "America/Chicago",
+        }
+        target = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "calendar.create", "arguments": args},
+            "local-playback-status",
+            state="proposed",
+        )
+        receipt = {
+            "provider": "google",
+            "operation": "calendar.create",
+            "external_id": "calendar-fixture",
+            "verified": True,
+            "retrieved_at": utc(self.now),
+            "data": {
+                "calendar_id": "primary",
+                "event_id": "calendar-fixture",
+                "etag": "fixture-version",
+                "summary": args["summary"],
+                "start": {"dateTime": args["start"], "timeZone": args["timezone"]},
+                "end": {"dateTime": args["end"], "timeZone": args["timezone"]},
+                "attendees": [],
+                "status": "verified-current-event",
+            },
+        }
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        lab = BrowserVoiceLab(self.pilot, "owner", port=port)
+        with serve(lab.handle, "127.0.0.1", port, process_request=lab.request, close_timeout=0.2) as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                with connect(f"ws://127.0.0.1:{port}/session", origin=lab.origin, proxy=None) as ws:
+
+                    def send(value):
+                        ws.send(json.dumps(value))
+
+                    def receive():
+                        return json.loads(ws.recv(timeout=2))
+
+                    def offer(request):
+                        send({"type": "text", "text": "STATUS " + target, "request": request})
+                        turn = receive()
+                        self.assertEqual(turn["type"], "turn")
+                        generation = turn["generation"]
+                        self.assertEqual(
+                            receive(),
+                            {"type": "playback-pending", "generation": generation, "request": request},
+                        )
+                        return {"type": "prepare-playback", "generation": generation, "request": request}
+
+                    send({"token": lab.token, "playback_protocol": PLAYBACK_PROTOCOL})
+                    self.assertEqual(receive()["playback_protocol"], PLAYBACK_PROTOCOL)
+                    first = offer("a" * 24)
+                    generation = first["generation"]
+                    send({"type": "played", "generation": generation, "heard": 5, "complete": False})
+                    send(first | {"request": "b" * 24})
+                    with self.assertRaises(TimeoutError):
+                        ws.recv(timeout=0.08)
+                    self.assertFalse(any(row["role"] == "assistant" for row in self.store.history("owner")))
+                    with self.store.db() as db:
+                        db.execute(
+                            "UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(receipt), target)
+                        )
+                    send(first)
+                    reply = receive()
+                    self.assertEqual((reply["type"], reply["generation"]), ("reply", generation))
+                    self.assertIn("Confirmed in Google Calendar", reply["text"])
+                    self.assertIn("Fri, Dec 4", reply["text"])
+                    self.assertNotIn("waiting for exact approval", reply["text"])
+                    self.assertEqual(reply["timing"]["work_status"]["state"], "verified")
+                    self.assertGreaterEqual(reply["timing"]["playback_refresh_ms"], 0)
+                    send(first)
+                    prefix = reply["text"][:18]
+                    send(
+                        {"type": "played", "generation": generation, "heard": len(prefix), "complete": False}
+                    )
+                    send({"type": "interrupt", "generation": generation, "heard": len(prefix)})
+                    self.assertEqual(receive()["type"], "interrupted")
+                    heard = [
+                        row["content"] for row in self.store.history("owner") if row["role"] == "assistant"
+                    ]
+                    self.assertEqual(heard, [prefix])
+
+                    second = offer("c" * 24)
+                    send(first)  # An old playback request cannot consume the new offer.
+                    with self.store.db() as db:
+                        db.execute(
+                            "UPDATE tasks SET state='uncertain',stage='issuing',result=NULL WHERE id=?",
+                            (target,),
+                        )
+                    send(second)
+                    uncertain = receive()
+                    self.assertIn("An attempt may have reached", uncertain["text"])
+                    self.assertNotIn(args["summary"], uncertain["text"])
+                    self.assertEqual(uncertain["timing"]["work_status"]["state"], "uncertain")
+
+                    final = offer("d" * 24)
+                    self.store.revoke("owner", "google")
+                    try:
+                        send(final)
+                    except ConnectionClosed:
+                        pass
+                    with self.assertRaises(ConnectionClosed):
+                        receive()
+            finally:
+                server.shutdown()
+                worker.join(3)
+                self.assertTrue(lab.idle.wait(3))
+        self.assertEqual(self.model.contexts, [])
 
     def test_single_correction_replaces_inflight_turn_without_old_effect(self):
         try:
