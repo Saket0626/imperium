@@ -325,6 +325,90 @@ class CalendarPlanTests(unittest.TestCase):
         )
         self.assertEqual(self.http.calls, [])
 
+    def test_answer_to_clock_question_keeps_the_corrected_day(self):
+        self.now = datetime.fromisoformat("2026-12-08T18:00:00+00:00").timestamp()
+        self.model.action["arguments"].update(
+            day={"kind": "date", "value": "2026-12-10"},
+            start_time="10:00",
+            end_time="11:00",
+        )
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        original = "Check my primary calendar this Thursday from 10 AM to 11 AM, actually Friday at four."
+        question = voice.generate(original, *voice.begin(original))
+        self.assertIsNone(question["action_id"])
+        self.assertIn("final start and end times", question["text"])
+        self.assertTrue(voice.acknowledge(question["generation"], len(question["text"]), complete=True))
+        answer = "2 to 2:30 PM, please."
+        reply = voice.generate(answer, *voice.begin(answer))
+        task = self.store.task(reply["action_id"])
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2026-12-11T14:00:00-06:00")
+        self.assertEqual(task["args"]["arguments"]["time_max"], "2026-12-11T14:30:00-06:00")
+        self.assertEqual(task["state"], "proposed")
+        self.assertIsNone(task["approved_until"])
+        self.assertEqual(self.http.calls, [])
+        calendar.validate_dispatch(self.store, task)
+        repeated = voice.generate(answer, *voice.begin(answer))
+        self.assertIsNone(repeated["action_id"])
+        self.assertIn("give the day and full time range", repeated["text"])
+        calendar.validate_dispatch(self.store, task)
+        self.now += 86400
+        self.assertIsNone(
+            calendar.planning_reference(
+                self.store,
+                "owner",
+                task["args"]["calendar_plan"]["source_event_id"],
+                answer,
+                "America/Chicago",
+            )
+        )
+        self.now -= 86400
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE messages SET content=replace(content,'Friday','Saturday') WHERE content=?",
+                (original,),
+            )
+        with self.assertRaisesRegex(ProviderError, "calendar-plan-needs-fresh-review"):
+            calendar.validate_dispatch(self.store, task)
+
+    def test_unheard_question_cannot_carry_an_earlier_calendar_day(self):
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        original = "Check my primary calendar this Thursday from 10 AM to 11 AM, actually Friday at four."
+        question = voice.generate(original, *voice.begin(original))
+        self.assertTrue(voice.acknowledge(question["generation"], 12))
+        answer = "From 2 PM to 2:30 PM."
+        result = voice.generate(answer, *voice.begin(answer))
+        self.assertIsNone(result["action_id"])
+        self.assertIn("give the day and full time range", result["text"])
+        self.assertEqual(self.http.calls, [])
+
+    def test_clock_continuation_by_text_requires_fresh_review_with_a_standing_grant(self):
+        self.now = datetime.fromisoformat("2026-12-08T18:00:00+00:00").timestamp()
+        self.store.grant("owner", "calendar.availability", {}, self.now + 3600)
+        original = "Check my primary calendar this Thursday from 10 AM to 11 AM, actually Friday at four."
+        self.assertIsNone(self.propose(original))
+        answer = "Between 2 PM and 2:30 PM."
+        self.assertEqual(self.store.receive("owner", "answer", answer), "accepted")
+        for _ in range(4):
+            work = self.store.claim()
+            self.assertIsNotNone(work)
+            if work["kind"] == "conversation":
+                self.pilot._conversation(work)
+                break
+            self.store.finish(work, "verified")
+        with self.store.db() as db:
+            (action_id,) = db.execute("SELECT id FROM tasks WHERE kind='action'").fetchone()
+        task = self.store.task(action_id)
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2026-12-11T14:00:00-06:00")
+        self.assertEqual(task["args"]["arguments"]["time_max"], "2026-12-11T14:30:00-06:00")
+        self.assertEqual(task["args"]["arguments"]["calendar_ids"], ["primary"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertTrue(task["args"]["approval_required"])
+        self.assertIsNone(task["approved_until"])
+        calendar.validate_dispatch(self.store, task)
+        self.assertEqual(self.http.calls, [])
+
     def test_voice_reference_uses_only_the_current_authorized_turn(self):
         self.now = datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp()
         text = "Check primary this Thursday between 2:10 and 2:40 PM, actually Friday, same time."

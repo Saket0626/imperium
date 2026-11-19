@@ -1,6 +1,7 @@
 """Shared voice service behavior; every carrier/model effect here is synthetic."""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from io import BytesIO
 import json
 from pathlib import Path
@@ -301,6 +302,53 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertIn(utterance, history)
         self.assertIn(earlier, history)
         self.assertEqual(self.calls, [])
+
+    def test_signed_call_continues_a_clock_question_as_an_exact_calendar_review(self):
+        self.now = datetime.fromisoformat("2026-12-08T18:00:00+00:00").timestamp()
+        self.store.grant("owner", "voice.inbound", {}, self.now + 3600)
+        sends, app = self.fixture_mailbox()
+        self.pilot.capabilities.update(GOOGLE_CAPABILITIES)
+        self.model.plan = {
+            "action": {
+                "name": "calendar.plan",
+                "arguments": {
+                    "operation": "calendar.availability",
+                    "day": {"kind": "today"},
+                    "start_time": "10:00",
+                    "end_time": "11:00",
+                },
+            },
+            "reply": "",
+        }
+        self.authenticate()
+        for sequence, text in enumerate(
+            (
+                "Check my primary calendar this Thursday from ten am to eleven am actually Friday at for.",
+                "between two p m and two thirty p m",
+            ),
+            1,
+        ):
+            self.assertEqual(self.turn(text, sequence=sequence)[0], "200 OK")
+            self.assertEqual(self.wait_turn(sequence=sequence), "ready")
+            status, body = self.request(f"/voice/result?call={CALL}&turn={sequence}", application=app)
+            self.assertEqual(status, "200 OK")
+            if sequence == 1:
+                self.assertIn("final start and end times", body)
+                self.assertFalse(any(task["kind"] == "action" for task in self.tasks()))
+            else:
+                self.assertIn("Approve the exact action by SMS", body)
+        [action] = [task for task in self.tasks() if task["kind"] == "action"]
+        self.assertEqual((action["state"], action["approved_until"]), ("proposed", None))
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(len(sends), 1)
+        self.assertEqual(
+            json.loads(sends[0]["body"].splitlines()[1]),
+            {
+                "calendar_ids": ["primary"],
+                "time_min": "2026-12-11T14:00:00-06:00",
+                "time_max": "2026-12-11T14:30:00-06:00",
+            },
+        )
 
     def test_signed_call_correction_tool_wait_and_verified_calendar_followup(self):
         sends, app = self.fixture_mailbox()

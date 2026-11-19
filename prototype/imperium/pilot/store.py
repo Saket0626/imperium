@@ -1021,7 +1021,7 @@ class Store:
     def _calendar_proof(self, db, account_id, event_id, name, args, metadata):
         if metadata is None:
             return
-        from .calendar_plan import validate_saved
+        from .calendar_plan import CLOCK_FOLLOWUP_VERSION, clock_followup, validate_saved
         from .google import CAPABILITIES
         from .privacy import blocked
         from .contracts import ProviderError
@@ -1047,6 +1047,11 @@ class Store:
             source_text=source[0],
             owner_timezone=account[0],
             capabilities=CAPABILITIES,
+            followup=(
+                clock_followup(db, account_id, event_id, account[0])
+                if type(metadata) is dict and metadata.get("version") == CLOCK_FOLLOWUP_VERSION
+                else None
+            ),
         )
 
     @staticmethod
@@ -1137,6 +1142,8 @@ class Store:
                 db, task["account_id"], name, args, source, confirmed_contact=bool(contact)
             )
             self._calendar_proof(db, task["account_id"], task["args"]["event_id"], name, args, calendar_plan)
+            if calendar_plan and "clock_question" in calendar_plan:
+                review_policy = "calendar-clock-followup-v1"
             from .presence import current_db
 
             if not current_db(db, task["account_id"], task["id"]):

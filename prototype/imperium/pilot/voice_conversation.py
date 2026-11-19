@@ -223,11 +223,12 @@ def respond(
             revision=bool(revision),
         )
     except ProviderError as error:
-        from .calendar_plan import clarification
+        from .calendar_plan import clarification, record_clock_question
 
         if revision:
             revisions.awaiting_details(pilot.store, revision)
             return revisions.clarification_reply(revision, clarification(error), trusted=True), None
+        record_clock_question(pilot.store, account, event_id, action, error)
         return clarification(error), None
     name, args = action["name"], action["arguments"]
     if name not in pilot.capabilities:

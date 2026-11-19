@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Active increment — continue a Calendar check after a clock question
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider calls and original uncertain SMS preserved.
+
+- A clock-only answer can continue the current primary-calendar check
+  after the host's saved question. The compiler freezes the corrected
+  day and binds both owner turns to a fresh exact review. Incomplete
+  playback and repeated answers cannot start a second proposal.
+- On `c0f44b1`, three time-only answers produced wrong-day reviews.
+  All three updated local-model trials verified the exact Friday
+  window after fixture approval. The full-date control passed as well.
+  Final-source replay matched all four captured reviews and dispatch
+  proofs after the source gates were tightened.
+- Signed Gather and authenticated text fixtures check the exact review.
+  A standing Calendar grant still requires fresh approval. No real
+  Calendar read or handset reply was attempted.
+- Full pilot 800 passed with two scheduler skips and all 225 packaged
+  checks passed, including six extra signed continuation repeats.
+
+See [Calendar clock answer evidence](docs/signed-call-correction.md#answering-a-calendar-clock-question).
+Next exercise spoken answers and measure a faster path once timing and
+operation are fixed by the saved question. Physical call, Bandwidth
+outbound 403, trusted Mac and RCS remain open.
+
 ## Active increment — share the corrected Calendar window with the model
 
 Full goal active and all batches open. Owner service disabled, $0, zero

@@ -225,6 +225,78 @@ Next use a follow-up turn to confirm the corrected window after
 damaged speech. The physical call and handset delivery still depend
 on compatible voice ingress and working outbound transport.
 
+## Answering a Calendar clock question
+
+A clock-only answer can continue a primary-calendar check after the
+host asked for the missing range. It must directly follow the source
+correction within fifteen minutes under the same account and context.
+The saved host question proves which turn the answer continues. In the
+local voice lab, a complete saved playback acknowledgment supplies
+that evidence. An interrupted question, different topic, stale context
+or changed default time zone calls for the complete window again.
+
+The compiler uses the corrected date from the original request and the
+clock range from the answer. It binds both sources to the new exact
+review. The link and both sources are checked again at review and
+dispatch. Voice and text use the same continuation. A standing Calendar
+grant still requires exact approval for this continuation. The model
+can choose whether to propose work, and the bound follow-up supports
+the original primary-calendar availability operation.
+
+On `c0f44b1`, three time-only answers after a saved clarification
+produced reviews for the wrong day. The grader withheld approval on
+those trials. A separate control repeated the full date and passed.
+The updated local replay verified all three Friday windows. Two were
+2:00–2:30 PM and one was 3:00–4:00 PM. The full-date control also
+passed, after the reply guard withheld an actionless model claim about
+upcoming work on its first turn. That control did not use the new
+continuation.
+
+Both runs used Vosk, the pinned local Qwen model, authenticated
+loopback voice and the same three jittered audio takes plus one typed
+control. The follow-up answers were typed. The voice lab wrote a
+synthetic complete playback acknowledgment into the journal. All
+cases had zero provider-shaped requests before approval. Every
+approved case made one verified fixture Calendar read and produced a
+matching text. The original approval replay added no additional read.
+The three updated time-only turns took 26.120–26.890 s from submission
+to review text. This measurement leaves the acoustic target open.
+
+The two source archives verified all 57 recorded files each. After
+the updated capture, the compiler tightened the source gate for an
+expired or mismatched owner answer and an ambiguous calendar target.
+The final source replayed all four captured transcripts and exact
+model outputs through the shared voice path. It reproduced their exact
+reviews and dispatch proofs. Unit coverage also verifies a repeated
+answer, incomplete playback, changed source content and a standing
+Calendar grant. The signed call fixture exercises the same continuation
+through signed Gather and result requests and checks the exact review
+text. This is carrier-shaped test evidence with synthetic signatures.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-calendar-clarification-followup.py
+.\.venv\Scripts\python.exe .vance/probe-calendar-clarification-followup-final.py
+.\.venv\Scripts\python.exe -m unittest test_pilot_calendar_plan test_pilot_voice_service -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-clock-followup
+```
+
+The full pilot ran 802 tests in 164.044 s with 800 passing and two
+opt-in scheduler skips. All 225 wheel checks passed, including six
+extra signed continuation repeats. The four changed runtime files
+matched the wheel bytes. Lint, formatting, compilation and dependency
+checks passed. Typing had the same existing engine diagnostic as the
+archived baseline with the project configuration.
+
+The private captures, audit and journals preserve both runs. Replays
+need a fresh prefix. Both supervisors and every child exited zero.
+The owner task stayed disabled, protected hashes matched and no live
+provider action or spending occurred. Next test the answer as actual
+speech and separately measure the latency of an exact, already-bound
+clock answer without a second inference. Physical call acceptance and
+actual handset delivery remain open.
+
 When a Calendar write has an active worker lease at the issuing stage, a
 spoken status can say that work is in progress. Until Calendar verification,
 the wording makes no completion claim. A lost lease, cancellation request,

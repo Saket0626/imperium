@@ -492,13 +492,14 @@ class Pilot:
                 revision=bool(revision),
             )
         except ProviderError as error:
-            from .calendar_plan import clarification
+            from .calendar_plan import clarification, record_clock_question
 
             if revision:
                 revisions.awaiting_details(self.store, revision)
                 return self._reply(
                     task, revisions.clarification_reply(revision, clarification(error), trusted=True)
                 )
+            record_clock_question(self.store, account, task["args"]["event_id"], action, error)
             return self._reply(task, clarification(error))
         name, args = action["name"], action["arguments"]
         if name not in self.capabilities:

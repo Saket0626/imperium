@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
+  A clock-only answer can continue the saved question for a primary
+  Calendar check. The corrected day and both owner turns bind a fresh
+  review. Three real-local-model replays verified the exact Friday
+  windows with fixture providers. Incomplete and repeated answers were
+  fenced. Full pilot 800 passed with two skips and 225 packaged checks
+  passed. Owner disabled, $0. Physical call and handset delivery remain open.
+
+- Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
   Text and voice can give the model temporal evidence from the current
   Calendar correction. Paired local trials moved raw exact timing from
   zero of four to three of four. Both variants verified all four clear
