@@ -1,5 +1,33 @@
 # VANCE project state
 
+## Active increment — spoken date repair and local playback Stop
+
+Implementation `296f0cfdcd3f891598bc85f8eaf1da2d324d42af` pushed and verified on
+main. Full goal active, all batches open. Owner task disabled, with $0 spending,
+zero real provider writes and the original uncertain SMS journal preserved.
+
+- The managed jittered 8 kHz μ-law replay passes all 20 checks. Voice Stop
+  preserves the proposed Thursday lookup until the separate Friday correction.
+  The correction retires Thursday without a provider effect, rejects its stale
+  approval and requires exact Friday review. A fixture approval yields one
+  Calendar read and a matching fixture SMS. The three model calls took
+  20.516–40.484 s. The replay used synthetic audio and a simulated played prefix.
+- Chrome Stop now cancels local playback before it sends cancellation frames.
+  Ten muted Chrome trials saved only the reported prefix and started no late
+  chunks. The browser speaking flag cleared in 0.2 ms median and 0.5 ms p95.
+  Those measurements are software events. Physical audio and carrier delivery
+  remain unmeasured in these runs.
+- All 172 focused Python tests and eight browser contract suites passed. The
+  package builds and all three browser assets match the built wheel. All 55
+  managed archive hashes match. The model runtime and browser exited cleanly.
+
+The [spoken repair and playback record](docs/phone-correction-playback.md)
+contains commands, timing boundaries and the failed pre-fix browser trace.
+Next measure speech-to-device audio, with separate cases for manual Stop,
+intentional spoken interruption and brief backchannels. Existing Bandwidth
+outbound authorization, native iPhone messaging, the actual owner call, human
+and Hume evaluation, offline crew scenarios and production scale remain open.
+
 ## Active increment — managed spoken Calendar and capture timing
 
 Implementation `9482725f5ffebe529a83c0878ffa209fc5ee8ee0` pushed and verified on
