@@ -1,5 +1,44 @@
 # VANCE project state
 
+## Active increment — compact planning and authenticated Calendar status selection
+
+Implementation `861595a262b1bc75f1a87eec7b396a775501b0c2` pushed and verified on main.
+Full 33-requirement goal active, all batches open. Owner disabled, $0, SMS allowance
+zero and public origin empty. Original uncertain SMS journal and provider 403 retained.
+
+- The new Calendar benchmark leaves a verified busy interval in model history,
+  then clears the saved receipt and marks the task uncertain. It grades model
+  choice, resolved ID, current state, rendered reply and unchanged actions.
+- Same pinned Qwen, one process, matched six-turn arms. Existing prompt 7,846
+  bytes, 2/6 passed. Compact lab prompt 2,491 bytes, 3/6 passed. Both timed out on
+  first greeting and first full-catalog read. All four exact email drafts and
+  corrections passed. The compact arm kept both Calendar follow-ups on the
+  status tool. It resolved the first and invented an ID on the uncertain turn.
+  Host medians 30.893/22.474 s across all six turns, including failures and some
+  reconciliation. The differing success sets, order and cache limit comparison.
+- The shared resolver now binds IDs to the authenticated persisted user turn.
+  One ID selects that task. Several ask for clarification. With no ID, it
+  resolves recent host-linked work by family and retains ambiguity and privacy
+  checks. An explicit absent ID never falls through to recent work. The model
+  can still choose the read-only tool, while its guessed ID cannot pick a record.
+- Exact replay of the two captured compact plans passes 2/2 on the new host
+  versus 1/2 archived. No model request or provider operation in replay. Natural
+  selection reliability on the deployed prompt remains unverified for this case.
+  Candidate remains lab-only. 12 actual comparison requests, 66 archived source
+  hashes verified, wrapper exit zero and model port released.
+- Final 106 targeted tests pass in 177.934 s across reply evidence, benchmark,
+  context handoff, intake and reasoning. Lint, format, targeted typing, compile,
+  and dependency checks pass. Three Vault notes saved and read back.
+
+Commands and evidence: [compact planning comparison](docs/compact-planning-comparison.md).
+Private `planner-compact-*` reports preserve both prompts, the exact model plans,
+fixture state, timeouts, slot observations, replay, source archive and tests.
+
+Next isolate tool catalog size from instruction size. Compare again with exact
+fresh action, correction and saved-status checks, then retest prepared audio.
+Native handset, actual audio/call, live Hume/human comparison, offline crew and
+production-scale gates remain open.
+
 ## Active increment — timing and grounding around a voice Calendar read
 
 Implementation `768c1181a8510369f7e2ecd0a2037baf8c7b3f3b` pushed and verified on main.
