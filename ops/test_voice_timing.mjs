@@ -12,6 +12,18 @@ function text(h,generation=1,body='A short answer.',timing={}){
 }
 const samples=h=>JSON.parse(vm.runInContext('JSON.stringify(samples)',h.ctx));
 
+// Stop during playback must cancel locally before any reply teardown reaches transport.
+const transportDelay=300;
+const delayed=harness({send(payload){if(JSON.parse(payload).type==='cancel-reply')delayed.advance(transportDelay);}});
+text(delayed);delayed.utterances[0].onstart();
+delayed.utterances[0].onboundary({name:'word',charIndex:2});
+const beforeStop=delayed.events.length;
+delayed.element('stop').onclick();
+assert.deepEqual(delayed.events.slice(beforeStop).map(event=>event.type),['cancel-playback','cancel-reply','interrupt']);
+assert.equal(delayed.events.at(-1).heard,2);
+assert.equal(delayed.events.at(-1).at-delayed.events[beforeStop].at,transportDelay);
+assert.equal(samples(delayed)[0].stop_command_to_cancel_return_ms,0);
+
 // First Stop and first terminal callback stay fixed across duplicate callbacks.
 const cancelled=make();text(cancelled);const old=cancelled.utterances[0];old.onstart();
 cancelled.advance(100);cancelled.element('stop').onclick();cancelled.advance(20);old.onerror();
@@ -57,4 +69,4 @@ const silent=make();silent.element('speak').checked=false;text(silent);
 assert.equal(silent.utterances.length,0);assert.equal(samples(silent)[0].synthesis_start_ms,null);
 assert.equal(samples(silent)[0].reply_to_synthesis_request_ms,null);
 assert.equal(samples(silent)[0].first_intelligible_audio_ms,null);
-console.log(JSON.stringify({passed:true,checks:['first-cancel-event','pinned-turn-stages','capture-correlated-decoder','text-only-no-audio-claim']}));
+console.log(JSON.stringify({passed:true,checks:['local-stop-before-reply-teardown','first-cancel-event','pinned-turn-stages','capture-correlated-decoder','text-only-no-audio-claim']}));

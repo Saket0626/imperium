@@ -86,13 +86,14 @@ function codepoints(text){return Array.from(text).length;}
 function acknowledge(complete=false){send({type:'played',generation,heard,complete});}
 function stopSpeaking(notify=true,keepCapture=false){
   const began=performance.now(),active=pending||speechSynthesis.speaking; ++playEpoch;
-  if(keepCapture){submittedRequest=null;awaitingTranscript=null;}else cancelCapture();
   const clock=sample&&sampleClocks.get(sample),firstCancel=clock&&clock.cancelledAt===null;
   if(firstCancel){clock.cancelledAt=began;sample.cancel_requested_at=began;}
-  speechSynthesis.cancel(); // Clear all queued utterances before any network wait.
+  speechSynthesis.cancel(); // Clear local playback before sending any cancellation frames.
+  if(firstCancel)sample.stop_command_to_cancel_return_ms=performance.now()-began;
+  if(keepCapture){submittedRequest=null;awaitingTranscript=null;}else cancelCapture();
   if(notify&&connected)send({type:'interrupt',generation,heard,...(keepCapture?{capture:wireCapture.id}:{})});
   pending=false;
-  if(sample){if(firstCancel)sample.stop_command_to_cancel_return_ms=performance.now()-began;if(active)sample.interrupted=true;metrics();}
+  if(sample){if(active)sample.interrupted=true;metrics();}
   status('Paused. Pending work has not been cancelled.');
 }
 function speak(text,voiceSettings,delivery={}){

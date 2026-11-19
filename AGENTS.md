@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Latest increment: docs/phone-correction-playback.md and newest PROJECT_STATE.
+  Managed jittered 8 kHz mu-law correction passes 20/20. The fixture Thursday
+  proposal is retired without effect, Friday needs fresh approval, one exact
+  read produces a verified receipt and matching fixture text. Chrome cancels
+  local synthesis before teardown frames and times cancellation separately.
+  Muted browser sequence passes 10/10 with exact acknowledged history and no
+  late playback start. The 172 focused tests and eight browser suites pass.
+  Next measure device audio and tune recognition with intentional interruption
+  and backchannels. All live gates remain open, owner disabled, $0.
+
 - Latest increment: docs/managed-spoken-calendar.md and newest PROJECT_STATE.
   Record feed queue and host acknowledgment wait separately from native decode
   and save one content-free failure snapshot before capture cancellation. Keep
