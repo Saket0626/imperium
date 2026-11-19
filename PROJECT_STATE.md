@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — clarify without invented contact matches
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+provider writes and original uncertain SMS preserved.
+
+- The shared text and voice reply boundary now catches recognizable
+  unsupported contact-result claims in actionless work replies. It keeps an
+  isolated model question verbatim and leaves permissions and execution
+  untouched. Across 18 archived presentations, eight such claims were removed.
+- The separate core-prompt trial completed 20 neural turns, three host farewells
+  and one warmup. All contract checks passed, including exact drafts. Text review
+  still found an invented contact count and agreeable openings on a faulty
+  premise. Keep core v19. The owned process exited and closed the test port.
+- The full pilot passed 757 tests with two scheduler skips. All 33 reply
+  evidence tests passed from the wheel. Ruff and targeted typing passed.
+
+See [grounding follow-up](docs/wording-evaluation.md#grounding-follow-up).
+Next bind recipient claims to verifiable evidence and test premises with
+additional phrasings. Bandwidth outbound 403, native handset, voice, Hume,
+listening and crew acceptance remain open.
+
 ## Active increment — channel wording and quiet endings
 
 Full goal active and all batches open. Owner service disabled, $0, zero

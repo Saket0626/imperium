@@ -83,3 +83,60 @@ The isolated A/B command was `.\.venv\Scripts\python.exe .vance/wording-ab-local
 with the same `PYTHONPATH`. The ignored evidence directory
 `.vance/wording-v2-evaluation` contains the actual prompt variants, fixture
 fingerprint, per-turn outputs, request stages and process shutdown record.
+
+## Grounding follow-up
+
+The next candidate kept the three production wording profiles and varied the
+core instructions. It told the model to evaluate the user's premise before
+agreeing and to distinguish an unknown address from evidenced matches. The
+examples used different contacts and a different premise from the holdout.
+
+Qwen3-4B completed 15 neural turns and three deterministic farewells through
+the shared voice path. All 18 passed structural checks. Five SMS-configured
+reasoner cases also passed their contract checks. They covered two known
+contacts, ambiguous AM/PM and timezone, a literal draft body, a prior-turn
+exact draft, and an incorrect arithmetic premise. The voice drafts stayed
+exact and unapproved. The SMS cases stopped at model output. Neither path
+made a connected-provider call.
+
+Text review found that Friend still invented multiple Riley contacts.
+Butler led with a correction in the watering example. Friend still led
+with agreement and Robotic gave the necessary condition after an initial
+“safe.” The production core prompt stays at v19. Candidate v20 startup
+transport took 5.219 s and its first warmup succeeded. For the 15 graded
+voice model turns, input to reply text was 17.40 s median and 45.46 s
+nearest-rank p95. This run overlapped local tests and has no acoustic timing
+or demonstrated speed comparison. The owned process exited cleanly.
+
+The shipped safeguard filters recognizable directory-result claims from
+actionless replies to work requests. It retains a single separate model
+question verbatim when it can isolate one. Otherwise it uses the existing
+unverified-work response. The guard adds no model call or provider lookup
+and has no effect on exact action payloads, approval or dispatch authority.
+It is a bounded English-language claim check. Richer proof of recipient
+identity and broader evaluation of mistaken premises remain open.
+
+Nine archived Qwen contact replies were replayed through the final guard
+on text and voice. Eight of the 18 presentations removed the unsupported
+claim and kept the question. Regression tests caught leaked claims before
+the change and passed afterward on both shared channels. They also check
+that ordinary discussion and an existing choice question still pass through,
+and that a claim fused into a question is withheld.
+
+All 757 pilot tests passed with two existing scheduler skips. The 33 reply
+evidence tests passed with the package imported directly from the built
+wheel. Ruff, targeted mypy, compile and dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_reply_evidence -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/contact-clarification
+```
+
+The isolated candidate command was
+`.\.venv\Scripts\python.exe .vance/grounded-dialogue-v20-local.py` with
+the experimental core loaded. The private evaluation directory retains
+`core-prompt.txt`, the exact model replies in `voice.json` and
+`sms-*.json`, the host replay and shutdown evidence. Replay against a fresh
+output directory to preserve the original result.

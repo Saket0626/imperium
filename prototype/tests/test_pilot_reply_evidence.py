@@ -443,6 +443,52 @@ class ReplyEvidenceTests(unittest.TestCase):
                 "The original proposal won't run. " + text,
             )
 
+    def test_unverified_contact_result_is_removed_without_rewriting_the_question(self):
+        question = "Which Riley do you mean?"
+        variants = (
+            question + " There are a few contacts with that name.",
+            "I found two matching contacts. " + question,
+            "You have three contacts named Riley. " + question,
+        )
+        for body in variants:
+            with self.subTest(body=body):
+                self.model.plan = {"action": None, "reply": body}
+                spoken = self.voice("Email Riley about the workshop.")
+                self.assertEqual(spoken["text"], question)
+                self.assertEqual(spoken["timing"]["model_guard"]["reason"], "unverified-contact-result")
+                written = self.sms("Email Riley about the workshop.")
+                self.assertEqual(written["result"]["reply"], question)
+                self.assertEqual(
+                    written["result"]["presentation"]["model_guard"]["decision"], "model-clarification"
+                )
+        self.assertEqual(self.model.calls, 6)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+    def test_contact_safeguard_keeps_ordinary_content_and_needs_a_standalone_question(self):
+        hypothetical = (
+            "There are two contacts with the same name in this example. Which one should appear first?"
+        )
+        self.assertEqual(
+            present(
+                hypothetical, {}, channel="sms", user_text="Explain how contact lists appear in a UI."
+            ).text,
+            hypothetical,
+        )
+        known_choices = "Which Alex should I use: Alex Chen or Alex Rivera?"
+        self.assertEqual(
+            present(known_choices, {}, channel="sms", user_text="Email Alex.").text, known_choices
+        )
+        reply = present(
+            "I found two contacts named Riley: which one do you want?",
+            {},
+            channel="sms",
+            user_text="Email Riley.",
+        )
+        self.assertEqual(reply.reason, "unverified-contact-result")
+        self.assertEqual(reply.evidence["decision"], "withheld")
+        self.assertNotIn("two contacts", reply.text)
+
     def test_natural_status_follows_host_bound_correction_lineage(self):
         original = self.proposal()
         self.model.plan["action"]["arguments"]["to"] = "robin@example.test"

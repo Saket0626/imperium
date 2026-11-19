@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
+  The shared reply boundary catches unsupported contact-result claims and
+  preserves a separate model question. Nine archived replies replayed over
+  both channels, removing eight claims. Candidate v20 passed structural
+  checks on 20 neural turns plus three controls, but still invented matches
+  and agreed too readily. Keep v19. Full pilot 757 passed, two scheduler
+  skips, and 33 packaged checks passed. Owner disabled, $0, all batches open.
+
 - Latest increment in docs/wording-evaluation.md and PROJECT_STATE. Text
   and voice can select channel wording with style here. An explicit
   farewell uses the profile without inference. Voice review wording keeps

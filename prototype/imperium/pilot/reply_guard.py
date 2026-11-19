@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile
 
 
-VERSION = "vance-reply-guard-v4"
+VERSION = "vance-reply-guard-v5"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -48,6 +48,12 @@ _SOURCE_RESULT = re.compile(
     r"(?:found|showed|shows|returned|confirmed|reported)\b",
     re.IGNORECASE,
 )
+_CONTACT_RESULT = re.compile(
+    r"\b(?:there (?:is|are|were)|(?:i|we)(?:'ve| have)?\s+(?:found|see|have)|you have)\s+"
+    r"[^.!?\n]{0,48}?\b(?:matching contacts?|contacts?\s+(?:named|called|with\b|that match\b))",
+    re.IGNORECASE,
+)
+_SENTENCE_BOUNDARY = re.compile(r"(?<=[.?!。？！؟])\s+|\n+")
 _COMPANY_OFFER = re.compile(r"\b(?:i can|we can)\s+(?:help\s+)?" + _BASE + r"\b", re.IGNORECASE)
 _LANGUAGE_REQUEST = re.compile(
     r"^(?:what tense|what does|explain|translate|rewrite|proofread|summarize)\b", re.IGNORECASE
@@ -74,6 +80,19 @@ def _is_work_request(text):
     return bool(match and (not _CONTEXTUAL.search(match[0]) or _WORK_OBJECT.search(text[match.end() :])))
 
 
+def _normalized_text(text):
+    text = unicodedata.normalize("NFKC", text).translate(str.maketrans("’‘“”", "''\"\""))
+    return "".join(char for char in text if unicodedata.category(char) != "Cf").strip()
+
+
+def _standalone_question(reply):
+    parts = _SENTENCE_BOUNDARY.split(reply.strip())
+    remainder = [part for part in parts if not _CONTACT_RESULT.search(_normalized_text(part))]
+    if len(remainder) == 1 and remainder[0].endswith(("?", "？", "؟")):
+        return remainder[0]
+    return None
+
+
 @dataclass(frozen=True)
 class Reply:
     text: str
@@ -84,10 +103,10 @@ class Reply:
     def evidence(self):
         return {
             "version": VERSION,
-            "decision": "withheld"
-            if self.reason
-            else "model-clarification"
+            "decision": "model-clarification"
             if self.clarified
+            else "withheld"
+            if self.reason
             else "unchanged",
             "reason": self.reason,
         }
@@ -100,8 +119,7 @@ def present(reply, preferences, *, channel, user_text, company=False):
         reply.encode("utf-8")
     except UnicodeError:
         raise ProviderError("model-invalid-reply") from None
-    normalized = unicodedata.normalize("NFKC", reply).translate(str.maketrans("’‘“”", "''\"\""))
-    normalized = "".join(char for char in normalized if unicodedata.category(char) != "Cf").strip()
+    normalized = _normalized_text(reply)
     # Literal language examples remain data only in an owner-requested analysis.
     # Quoting a fake result on an action request cannot evade the guard.
     if _LANGUAGE_REQUEST.match(user_text.strip()):
@@ -156,9 +174,17 @@ def present(reply, preferences, *, channel, user_text, company=False):
     # words or rewrite its names/times. This remains a bounded prose safeguard,
     # not the source of task interpretation or execution authority.
     if reason is None and not company and request not in _CAPABILITY_QUESTIONS and _is_work_request(request):
-        if any(mark in reply for mark in ("?", "？", "؟")):
+        if _CONTACT_RESULT.search(normalized):
+            # No contact lookup receipt is attached to model prose. Retain one
+            # independent question verbatim when the claim can be removed.
+            reason = "unverified-contact-result"
+            question = _standalone_question(reply)
+            if question is not None:
+                return Reply(question, reason, clarified=True)
+        elif any(mark in reply for mark in ("?", "？", "؟")):
             return Reply(reply, None, clarified=True)
-        reason = "work-without-proposal-or-clarification"
+        else:
+            reason = "work-without-proposal-or-clarification"
     if reason is None:
         return Reply(reply, None)
     profile = effective_profile(preferences, channel)
