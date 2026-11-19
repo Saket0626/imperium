@@ -1,5 +1,48 @@
 # VANCE project state
 
+## Active increment — timing and grounding around a voice Calendar read
+
+Implementation `768c1181a8510369f7e2ecd0a2037baf8c7b3f3b` pushed and verified on main.
+Full 33-requirement goal active, all batches open. Owner disabled, $0, SMS allowance
+zero and public origin empty. Original uncertain SMS journal and provider 403 retained.
+
+- Voice now records saved-status lookup duration and the `saved-status-read` stage
+  for explicit and model-selected lookups. Proposal, model and worker timings stay
+  distinct. Browser exports bounded numeric timings through the existing field.
+- Real WebSocket/Vosk with the fixture planner passed 14 workflow checks on five
+  turns. Exact proposal, fixture SMS approval, status while the read was held,
+  one verified read, matching fixture SMS, duplicate approval and voice history
+  boundaries checked. Two later audio replays stopped at the greeting backlog.
+  Final text fixture passed 14/14 with the revised guard and timer. WAVs were
+  generated without playback. All provider boundaries were fixtures.
+- Pinned Qwen actual speech trials stopped at a 60-second cold inference timeout
+  and at recognizer preparation unavailable, respectively. First separate text
+  trial exposed a harness disconnect during the following inference, after 41 s
+  of slot reconciliation. The corrected driver waits before submitting again.
+- Corrected model text run retains cold timeout, then warm greeting 52.519 s and
+  exact Calendar proposal 25.628 s from submission to reply. During the fixture
+  read, work status replied in 387.984 ms, with 25.833 ms for the local lookup.
+  One verified read, 688 ms at worker connector boundary including deliberate
+  hold. Natural result replied in 34.756 s without `task.status` and failed its
+  grounding check. No native results are counted as live carrier or Google proof.
+- The raw model result claim from history passed the archived guard. Updated
+  guard v3 withholds it in SMS and voice. An uncertain-task regression covers the
+  same words. Ordinary dialogue remains model-generated. Reliable model routing
+  to the current journal remains unverified for this natural status request.
+- Final 57 targeted tests pass, 367.074 s. Lint, format, targeted typing, compile
+  and dependency checks pass. Four model driver archives have 61 verified files
+  each. Every wrapper exits zero and releases its port. Three Vault notes saved
+  and read back. Prior full and browser suites remain scoped to their revisions.
+
+Commands and evidence: [voice Calendar timing](docs/voice-calendar-timing.md).
+Private `voice-calendar-*` reports preserve raw outcomes, per-stage timings,
+fixture audio, exact payloads, journals, initial harness failures and final tests.
+
+Next compare a compact model prompt with this baseline under the same exact
+action, correction and current-receipt tests. Keep cold deadlines, recognizer
+startup/capture failures, actual listening and carrier evidence separate. Preserve
+the native handset, Hume evaluation, offline crew and production-scale gates.
+
 ## Active increment — local model startup and prepared speech replay
 
 Implementation `c0eddef2c69fea0b7315f51a3c8e846c08d29292` pushed and verified on main.
