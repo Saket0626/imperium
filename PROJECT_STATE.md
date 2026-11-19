@@ -1,5 +1,33 @@
 # VANCE project state
 
+## Active increment — local streaming recognition comparison
+
+The tracked synthetic benchmark replays Vosk and two quantized Zipformer
+transducers through the same interruption gate. The owner service stays
+disabled, with zero provider writes, $0 spending and the original uncertain
+SMS journal intact. The full goal remains active and all batches stay open.
+
+- Vosk matches all 42 primary decisions, with 900 ms p95 source position across
+  27 intentional stops. Zipformer 20M matches 27/42, with nine false stops and
+  six misses. Its correct stop p95 is 3,000 ms across 21 trials. Chunk 16
+  matches 36/42 and misreads six backchannels across PCM and phone analogs.
+  Its correct stop p95 is 2,100 ms across 27 trials. Both use less decoder
+  compute in the measured replay and deliver decisions later than Vosk.
+- A separate GigaSpeech keyword spotter hears one `wait` 100 ms earlier than
+  Vosk. It also triggers on `weight` and on a command spoken in assistant echo.
+  Smaller frames preserve those failures. Tighter settings still trigger on
+  echo and miss more intended controls. All three settings match 21/28 clips.
+- The checked-in runner reproduces the initial decision counts. All 67 focused
+  tests and runner lint, formatting and compilation checks pass. The candidate
+  assets and wheels remain in an isolated lab directory.
+
+See the [streaming recognition record](docs/streaming-recognizer-comparison.md)
+for commands, fixture conditions, scope and failures. Keep Vosk in use and
+compare a shorter acoustic window or reversible audio attenuation. The 300 ms
+spoken target, device listening, Hume evaluation, native messaging, live call,
+offline crew and production-scale acceptance remain open. Bandwidth outbound
+HTTP 403 still gates the handset path.
+
 ## Active increment — buffered local playback comparison
 
 Measured on main source `4f57e6b31ff20aa2e2cb4ab9e53bb3854d01eeb3`. Full goal

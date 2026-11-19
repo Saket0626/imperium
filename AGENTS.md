@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Latest increment: docs/streaming-recognizer-comparison.md and newest
+  PROJECT_STATE. Checked-in synthetic replay grades the VANCE watch gate on
+  the same PCM and 8 kHz analogs. Vosk 42/42, quantized Zipformer 20M 27/42,
+  chunk16 36/42. Both candidates deliver later decisions and false stops.
+  GigaSpeech's keyword spotter triggers on echo and either triggers on weight
+  or misses more commands under tighter settings. Keep Vosk in use. All 67
+  focused tests pass. Next compare a shorter-window recognizer or reversible
+  output attenuation with the original negative clips. Owner disabled, $0.
+
 - Latest increment: docs/buffered-local-playback.md and newest PROJECT_STATE.
   Matched Chrome and buffered local speech compare 30 trials plus 24 scheduled
   button presses. Spoken cancel tail p95 396.8 to 95.5 ms, but early button Stop
