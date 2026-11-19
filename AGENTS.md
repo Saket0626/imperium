@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/mail-recipient-review.md and PROJECT_STATE. Local
+  owner-confirmed contacts supply scoped alias evidence on text and voice.
+  Contact versions are checked before proposal, approval and dispatch. Tests
+  cover restart, expiry, concurrent replacement, Gmail and local management.
+  Full pilot 770 passed, two skips, 51 packaged passed. Real model voice
+  produced the exact review, and warm text verified one exact fixture send.
+  Cold model deadlines remain open. Owner disabled, $0.
+
 - Latest increment in docs/mail-recipient-review.md and PROJECT_STATE.
   A conversational send uses a standing grant only with matching direct
   recipient evidence in the current owner message. The dispatch check

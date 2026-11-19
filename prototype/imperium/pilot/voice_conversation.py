@@ -8,7 +8,7 @@ from .engine import validate_arguments
 from .policy import parse_contact_request
 from .profiles import effective_profile, is_ending, parse_preference_command, render_event
 from .store import encode, utc
-from . import revisions
+from . import contacts, revisions
 
 
 def control_reply(text, account, clock):
@@ -165,6 +165,9 @@ def respond(
         wording_profile=effective_profile(preferences, "voice"),
         channel="voice",
     )
+    mail_contact = contacts.for_turn(pilot.store, account_id, text)
+    if mail_contact is not None:
+        context["memories"].append(contacts.context(mail_contact))
     if revision:
         context["memories"].append(revisions.context_memory(revision))
     if cancellation is not None:
@@ -244,16 +247,22 @@ def respond(
     proposal_started = time.monotonic()
     if calendar_context is not None:
         calendar_context["payload_digest"] = digest(name, args)
-    action_id = pilot.store.propose_from_channel(
-        account_id,
-        event_id,
-        name,
-        args,
-        current=current,
-        source="voice",
-        revision_id=revision["id"] if revision else None,
-        calendar_plan=calendar_context,
-    )
+    try:
+        action_id = pilot.store.propose_from_channel(
+            account_id,
+            event_id,
+            name,
+            args,
+            current=current,
+            source="voice",
+            revision_id=revision["id"] if revision else None,
+            calendar_plan=calendar_context,
+            mail_contact=mail_contact,
+        )
+    except ProviderError as error:
+        if error.code != contacts.CONFIRMATION_NEEDED:
+            raise
+        return contacts.CONFIRMATION_REPLY, None
     if action_id is None:
         raise ProviderError("voice-turn-interrupted")
     if timings is not None:

@@ -26,13 +26,31 @@ _MAX_AGE = {"news": 4 * 3600, "markets": 30 * 60, "meetings": 12 * 3600, "busine
 _QUOTED_DATA = re.compile(r'"(?:[^"\\]|\\.)*"|`[^`]*`|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\'\n]*\'(?!\w)')
 _MAIL_ADDRESS = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[a-z0-9-]+\.)+[a-z]{2,63}"
 _ADDRESS_IN_TEXT = re.compile(_MAIL_ADDRESS, re.IGNORECASE)
-_DIRECT_MAIL_RECIPIENT = re.compile(
+_DIRECT_MAIL_PREFIX = (
     r"^\s*(?:(?:please|can you|could you|would you)\s+){0,2}"
     r"(?:(?:draft (?:and|then) )?send (?:(?:an?|the) )?(?:e-?mail|message|note) to|e-?mail)\s+"
-    rf"(?P<address>{_MAIL_ADDRESS})"
-    r"(?=[.!]?$|:\s|[ \t]+(?:with[ \t]+(?:subject|body)\b|saying\b|that\b|(?:now|please)[.!]?$))",
+)
+_MAIL_DESTINATION_END = (
+    r"(?=[.!]?$|:\s|[ \t]+(?:with[ \t]+(?:subject|body)\b|saying\b|that\b|(?:now|please)[.!]?$))"
+)
+_DIRECT_MAIL_RECIPIENT = re.compile(
+    _DIRECT_MAIL_PREFIX + rf"(?P<address>{_MAIL_ADDRESS})" + _MAIL_DESTINATION_END,
     re.IGNORECASE,
 )
+MAIL_ALIAS = r"[^\W_]+(?:[ .’'_-][^\W_]+)*"
+_DIRECT_MAIL_ALIAS = re.compile(
+    _DIRECT_MAIL_PREFIX + rf"(?P<alias>{MAIL_ALIAS}?)" + _MAIL_DESTINATION_END,
+    re.IGNORECASE,
+)
+
+
+def owner_mail_alias(text):
+    """Return a named destination only when no unquoted address competes with it."""
+    text = text.strip()
+    match = _DIRECT_MAIL_ALIAS.match(text)
+    if match is not None and not _ADDRESS_IN_TEXT.search(_QUOTED_DATA.sub(" ", text[match.end() :])):
+        return match["alias"]
+    return None
 
 
 def owner_names_mail_destination(text, recipient):

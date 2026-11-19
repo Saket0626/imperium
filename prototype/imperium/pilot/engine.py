@@ -12,7 +12,7 @@ from .store import encode, identity, utc
 from .policy import next_occurrence, parse_contact_request, render_briefing
 from .profiles import effective_profile, is_ending, parse_preference_command, render_event
 from .receipts import render_receipt
-from . import revisions
+from . import contacts, revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
 
 
@@ -415,6 +415,9 @@ class Pilot:
         if not history or history[-1]["role"] != "user" or history[-1]["content"] != text:
             history.append({"role": "user", "content": text, "created": task["created"]})
         memories = self.store.memories(account_id)
+        mail_contact = contacts.for_turn(self.store, account_id, text)
+        if mail_contact is not None:
+            memories.append(contacts.context(mail_contact))
         if revision:
             memories.append(revisions.context_memory(revision))
         plan, usage = self.reasoner.respond(
@@ -496,15 +499,21 @@ class Pilot:
             )
         if calendar_context is not None:
             calendar_context["payload_digest"] = digest(name, args)
-        self.store.propose(
-            task,
-            name,
-            args,
-            allowed,
-            revision_id=revision["id"] if revision else None,
-            calendar_plan=calendar_context,
-            source_current=messages_current,
-        )
+        try:
+            self.store.propose(
+                task,
+                name,
+                args,
+                allowed,
+                revision_id=revision["id"] if revision else None,
+                calendar_plan=calendar_context,
+                source_current=messages_current,
+                mail_contact=mail_contact,
+            )
+        except ProviderError as error:
+            if error.code != contacts.CONFIRMATION_NEEDED:
+                raise
+            return self._reply(task, contacts.CONFIRMATION_REPLY)
 
     def _action_authorized(self, task):
         if self.store.cancellation_requested(task["account_id"], task["id"]):

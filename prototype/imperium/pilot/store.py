@@ -110,6 +110,11 @@ CREATE TABLE IF NOT EXISTS memories (
  account_id TEXT NOT NULL REFERENCES accounts(id), name TEXT NOT NULL, content TEXT NOT NULL,
  source TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(account_id,name)
 );
+CREATE TABLE IF NOT EXISTS mail_contacts (
+ account_id TEXT NOT NULL REFERENCES accounts(id), alias_key TEXT NOT NULL,
+ name TEXT NOT NULL, address TEXT NOT NULL, revision TEXT NOT NULL,
+ confirmed REAL NOT NULL, expires REAL, PRIMARY KEY(account_id,alias_key)
+);
 CREATE TABLE IF NOT EXISTS grants (
  account_id TEXT NOT NULL REFERENCES accounts(id), capability TEXT NOT NULL,
  constraints_json TEXT NOT NULL, expires REAL NOT NULL, PRIMARY KEY(account_id,capability)
@@ -757,6 +762,10 @@ class Store:
                 "SELECT args FROM tasks WHERE account_id=? AND id=?", (account_id, task_id)
             ).fetchone()
             arguments = json.loads(frozen[0]) if frozen else {}
+            from .contacts import current as contact_current
+
+            if not contact_current(db, account_id, arguments, now):
+                return False
             if frozen:
                 if arguments.get("calendar_plan") is not None:
                     from .calendar_plan import review_valid, validate_dispatch
@@ -841,6 +850,7 @@ class Store:
         source="voice",
         revision_id=None,
         calendar_plan=None,
+        mail_contact=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
         if len(name + encode(args)) > 1000:
@@ -854,6 +864,9 @@ class Store:
                 return None
             if not account or not account[0] or not current():
                 return None
+            from .contacts import bind
+
+            contact = bind(db, account_id, event_id, name, args, mail_contact, self.clock())
             self._calendar_proof(db, account_id, event_id, name, args, calendar_plan)
             action_id = self._enqueue(
                 db,
@@ -863,6 +876,7 @@ class Store:
                     "name": name,
                     "arguments": args,
                     "approval_required": True,
+                    **contact,
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
                 },
                 source + ":" + event_id,
@@ -940,7 +954,9 @@ class Store:
 
         return CAPABILITIES.get(name, {}).get("mutation") is True and explicit_review_only(text)
 
-    def _conversation_review_policy(self, db, account_id, name, arguments, source):
+    def _conversation_review_policy(
+        self, db, account_id, name, arguments, source, *, confirmed_contact=False
+    ):
         text = source.get("text")
         if self._owner_review_only(name, text):
             return "owner-review-only-v1"
@@ -958,7 +974,7 @@ class Store:
             name == "gmail.send"
             and original is not None
             and original[0] == text
-            and owner_names_mail_destination(original[0], arguments.get("to"))
+            and (confirmed_contact or owner_names_mail_destination(original[0], arguments.get("to")))
         ):
             return None
         return "owner-mail-destination-v1"
@@ -982,12 +998,22 @@ class Store:
                     task["args"]["name"],
                     task["args"]["arguments"],
                     json.loads(source[0]),
+                    confirmed_contact="mail_contact" in task["args"],
                 )
                 is not None
             )
 
     def propose(
-        self, task, name, args, allowed, *, revision_id=None, calendar_plan=None, source_current=None
+        self,
+        task,
+        name,
+        args,
+        allowed,
+        *,
+        revision_id=None,
+        calendar_plan=None,
+        source_current=None,
+        mail_contact=None,
     ):
         """Commit the exact action, review text and conversation result as one transaction."""
         if len(name + encode(args)) > 1000:
@@ -1001,8 +1027,12 @@ class Store:
             ).fetchone()
             if not active or (source_current is not None and not source_current()):
                 return False
+            from .contacts import bind
+
+            source = json.loads(active[0])
+            contact = bind(db, task["account_id"], source["event_id"], name, args, mail_contact, self.clock())
             review_policy = self._conversation_review_policy(
-                db, task["account_id"], name, args, json.loads(active[0])
+                db, task["account_id"], name, args, source, confirmed_contact=bool(contact)
             )
             self._calendar_proof(db, task["account_id"], task["args"]["event_id"], name, args, calendar_plan)
             from .presence import current_db
@@ -1021,6 +1051,7 @@ class Store:
                 {
                     "name": name,
                     "arguments": args,
+                    **contact,
                     **({"approval_required": True} if revision_id or review_policy else {}),
                     **({"review_policy": review_policy} if review_policy else {}),
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
@@ -1139,8 +1170,13 @@ class Store:
 
             if task["kind"] == "conversation" and not current_db(db, task["account_id"], task["id"]):
                 return False
-            if task["kind"] == "action" and not home_review_online(db, task["account_id"], task["id"]):
-                return False
+            if task["kind"] == "action":
+                from .contacts import current as contact_current
+
+                if not home_review_online(db, task["account_id"], task["id"]) or not contact_current(
+                    db, task["account_id"], task["args"], self.clock()
+                ):
+                    return False
             return (
                 db.execute(
                     "SELECT 1 FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? "

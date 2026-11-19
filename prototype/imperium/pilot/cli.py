@@ -109,6 +109,15 @@ def parser():
     preferences = sub.add_parser("preferences")
     preferences.add_argument("account")
     preferences.add_argument("--set", dest="update", help="JSON object of owner preferences")
+    sub.add_parser("contacts", help="Inspect locally confirmed mail contacts").add_argument("account")
+    contact_set = sub.add_parser("contact-set", help="Confirm or update one local mail contact")
+    contact_set.add_argument("account")
+    contact_set.add_argument("alias")
+    contact_set.add_argument("address")
+    contact_set.add_argument("--hours", type=float, help="Optional confirmation expiry")
+    contact_remove = sub.add_parser("contact-remove", help="Remove one local mail contact")
+    contact_remove.add_argument("account")
+    contact_remove.add_argument("alias")
     company = sub.add_parser("company-inspect", help="Inspect private company facts and home drafts locally")
     company.add_argument("account")
     company.add_argument("context")
@@ -265,6 +274,17 @@ def main(argv=None):
             print(store.begin_link(args.account))
         elif args.command == "status":
             print(json.dumps(store.status(args.account), indent=2))
+        elif args.command in {"contacts", "contact-set", "contact-remove"}:
+            from . import contacts
+
+            if args.command == "contact-set":
+                contacts.save(store, args.account, args.alias, args.address, hours=args.hours)
+                print("Contact confirmed.")
+            elif args.command == "contact-remove":
+                removed = contacts.remove(store, args.account, args.alias)
+                print("Contact removed." if removed else "No matching local contact.")
+            else:
+                print(json.dumps(contacts.inspect(store, args.account), indent=2, ensure_ascii=True))
         elif args.command == "company-settings":
             from .company_controls import configure, settings
 

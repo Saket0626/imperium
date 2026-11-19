@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Active increment — owner-confirmed contact aliases
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider writes and original uncertain SMS preserved.
+
+- The local owner can confirm, inspect, replace, expire or remove a
+  per-account contact. Direct named requests on text and voice receive
+  only the matching entry from that registry. The separate grant or exact
+  approval still authorizes the work.
+- The action records the contact revision. Model recipient mismatches
+  and changes during inference block the proposal. Updates, removal and
+  expiry block pending delivery under the old revision, including after
+  restart or approval. Google disconnect leaves local contacts available
+  and cancels pending provider work.
+- Full pilot 770 passed with two existing scheduler skips. All 51 packaged
+  draft, Messages and lead checks passed. Actual local voice generated the
+  exact reviewed proposal. An instrumented signed-text attempt hit the
+  existing 60-second inference deadline before producing any proposal.
+  A warm retry on a separate fixture produced one exact verified Gmail
+  fixture submission. Cold model performance remains open.
+
+See [owner-confirmed contacts](docs/mail-recipient-review.md#owner-confirmed-contacts)
+for commands, runtime evidence and remaining gates. Real handset delivery,
+native routing, physical calls, human listening and crew acceptance remain
+open. The Bandwidth outbound 403 still gates the handset.
+
 ## Active increment — recipient evidence for standing mail grants
 
 Full goal active and all batches open. Owner service disabled, $0, zero

@@ -1,12 +1,18 @@
 """Explicit owner draft/review intent cannot be replaced by a standing grant."""
 
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import unittest
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
+from imperium.pilot import contacts
+from imperium.pilot.cli import main
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
+from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.policy import explicit_review_only
 from imperium.pilot.store import Store, identity
 from test_pilot_google import GoogleHTTP
@@ -273,6 +279,118 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertEqual(task["state"], "proposed")
         self.drain()
         self.assertEqual(self.http.calls, [])
+
+    def test_confirmed_alias_can_use_an_independent_grant_and_only_its_record_reaches_the_model(self):
+        contacts.save(self.store, "owner", "Riley Park", self.arguments["to"])
+        contacts.save(self.store, "owner", "Other Person", "other@example.test")
+        text = "Email riley park saying the slides are ready."
+        task = self.propose(text, 2)
+        self.assertEqual(task["state"], "waiting")
+        self.assertEqual(task["args"]["mail_contact"]["alias_key"], "riley park")
+        context = self.model.contexts[-1]["memories"]
+        self.assertEqual([item["source"] for item in context], ["owner-confirmed-local-contact"])
+        self.assertIn(self.arguments["to"], context[0]["content"])
+        self.assertNotIn("other@example.test", json.dumps(context))
+        self.drain()
+        self.assertEqual(self.post(text, 2), "200 OK")
+        self.drain()
+        self.assert_one_exact_send()
+        self.store.revoke("owner", "gmail.send")
+        self.assertEqual(self.propose(text, 3)["state"], "proposed")
+        self.drain()
+        self.assert_one_exact_send()
+
+    def test_an_address_change_fences_queued_work_across_restart(self):
+        contacts.save(self.store, "owner", "Riley", self.arguments["to"])
+        task = self.propose("Email Riley saying the slides are ready.", 2)
+        self.assertEqual(task["state"], "waiting")
+        contacts.save(self.store, "owner", "Riley", "new@example.test")
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = self.google
+        self.drain()
+        self.assertEqual(len(self.http.calls), 0)
+        self.assertEqual(self.store.task(task["id"])["state"], "failed")
+        self.assertEqual(self.store.task(task["id"])["stage"], "ready")
+
+    def test_contact_replaced_during_inference_cannot_bind_a_stale_draft(self):
+        contacts.save(self.store, "owner", "Riley", self.arguments["to"])
+        plan = {"action": {"name": "gmail.send", "arguments": self.arguments}, "reply": ""}
+
+        def observe_and_change(**context):
+            self.assertIn(self.arguments["to"], context["memories"][-1]["content"])
+            contacts.remove(self.store, "owner", "Riley")
+            contacts.save(self.store, "owner", "Riley", self.arguments["to"])
+            return plan, {}
+
+        self.post("Email Riley saying the slides are ready.", 2)
+        with patch.object(self.model, "respond", side_effect=observe_and_change):
+            self.assertTrue(self.pilot.run_once())
+        parent = identity("owner", "conversation", "SM" + f"{2:032x}")
+        self.assertIn("couldn't confirm the recipient", self.store.task(parent)["result"]["reply"])
+        self.drain()
+        self.assertEqual(len(self.http.calls), 0)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+    def test_a_model_selected_different_address_cannot_be_proposed_for_a_known_alias(self):
+        contacts.save(self.store, "owner", "Riley", "correct@example.test")
+        self.model.plan = {"action": {"name": "gmail.send", "arguments": self.arguments}, "reply": ""}
+        self.post("Email Riley saying the slides are ready.", 2)
+        self.drain()
+        self.assertEqual(len(self.http.calls), 0)
+        self.assertTrue(any("couldn't confirm the recipient" in outbound["body"] for outbound in self.sends))
+        self.assertTrue(all(self.arguments["to"] not in outbound["body"] for outbound in self.sends))
+
+    def test_voice_review_with_expired_contact_cannot_run_even_after_approval(self):
+        contacts.save(self.store, "owner", "Riley", self.arguments["to"], hours=0.001)
+        self.model.plan = {"action": {"name": "gmail.send", "arguments": self.arguments}, "reply": ""}
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Email Riley saying the slides are ready."
+        reply = session.generate(text, *session.begin(text))
+        action = self.store.task(reply["action_id"])
+        self.assertEqual(action["state"], "proposed")
+        self.assertIn("mail_contact", action["args"])
+        self.assertTrue(self.store.approve("owner", action["id"]))
+        self.now += 4
+        self.drain()
+        self.assertEqual(len(self.http.calls), 0)
+        self.assertEqual(self.store.task(action["id"])["stage"], "ready")
+
+    def test_local_contacts_survive_google_disconnect_and_keep_account_scope(self):
+        self.store.register("other", "+13125550105", "+13125550205", fixtures.SID, "America/Chicago")
+        contacts.save(self.store, "owner", "Álex", self.arguments["to"])
+        contacts.save(self.store, "other", "Álex", "other@example.test")
+        task = self.propose("Email A\u0301LEX saying the slides are ready.", 2)
+        self.assertEqual(task["state"], "waiting")
+        self.store.revoke("owner", "google")
+        self.drain()
+        self.assertEqual(len(self.http.calls), 0)
+        self.assertEqual(self.store.task(task["id"])["state"], "cancelled")
+        self.assertEqual(contacts.inspect(self.store, "owner")[0]["address"], self.arguments["to"])
+        self.assertEqual(contacts.inspect(self.store, "other")[0]["address"], "other@example.test")
+
+    def test_cli_can_confirm_inspect_and_remove_without_connecting_to_a_provider(self):
+        config = self.path.parent / "local.json"
+        config.write_text(
+            json.dumps({"version": 1, "state_directory": str(self.path.parent)}), encoding="utf-8"
+        )
+
+        def run(*command):
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(main(["--config", str(config), *command]), 0)
+            return output.getvalue()
+
+        run("contact-set", "owner", "Riley", "alex@example.test", "--hours", "2")
+        record = json.loads(run("contacts", "owner"))[0]
+        self.assertEqual(record["address"], self.arguments["to"])
+        self.assertEqual(record["source"], "owner-confirmed-local")
+        self.assertIsNotNone(record["confirmed_at"])
+        self.assertIsNotNone(record["expires_at"])
+        run("contact-remove", "owner", "riley")
+        self.assertEqual(json.loads(run("contacts", "owner")), [])
 
 
 if __name__ == "__main__":
