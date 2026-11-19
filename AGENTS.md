@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/voice-analysis-lab.md and PROJECT_STATE.
+  Recognition queues audio before analysis. The analysis worker reads session
+  and preferences before dispatch. The producer only offers bounded PCM.
+  Eight long synthetic replays transcribed exactly; three quiet fixture runs
+  sent 135–137 of 138 frames. Analysis retired under read contention while
+  recognition continued. Full pilot 844 passed with two scheduler skips and
+  the wheel passed 122 checks. Owner disabled, $0.
+
+- Latest increment in docs/voice-analysis-lab.md and PROJECT_STATE.
   Expression pacing includes time spent sending and resets after stalls.
   Cancellation races no longer produce false permit loss. The native no-model
   lab probe verified offline transcription and three style previews. 842 pilot

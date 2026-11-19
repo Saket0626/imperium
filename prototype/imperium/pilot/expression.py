@@ -464,13 +464,16 @@ class ExpressionSidecar:
             raise ValueError("invalid-analysis-settings")
         self.provider, self.enabled, self.current, self.clock = provider, enabled, current, clock
         self._settings_current = settings_current
-        self._frames: queue.Queue[PcmFrame] = queue.Queue(maxsize=capacity)
+        self._frames: queue.Queue[tuple[PcmFrame, float]] = queue.Queue(maxsize=capacity)
         self._cue: ExpressionCue | None = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._status = "disabled" if not enabled else "idle"
+        self._retired_by: str | None = None
         self._counts = {"offered": 0, "sent": 0, "discarded": 0, "measurements": 0}
+        self._max_queue_wait_ms = 0.0
+        self._max_capture_to_dispatch_ms = 0.0
         self._cleanup_ok = True
         self._failure_code: str | None = None
 
@@ -481,7 +484,8 @@ class ExpressionSidecar:
         read_preferences = preferences if callable(preferences) else lambda: preferences
 
         def enabled_now():
-            analysis = validate_communication(read_preferences().get("communication", {}))["analysis"]
+            preferences = read_preferences() or {}
+            analysis = validate_communication(preferences.get("communication", {}))["analysis"]
             return analysis["enabled"] and analysis["provider"] == "hume-expression"
 
         return cls(provider, enabled=enabled_now(), settings_current=enabled_now, **kwargs)
@@ -493,29 +497,32 @@ class ExpressionSidecar:
             return False
 
     def start(self):
-        if self._enabled_now() and self._thread is None and not self._stop.is_set():
-            if not _WORKER_SLOTS.acquire(blocking=False):
-                self._retire("capacity")
-                return False
-            self._thread = threading.Thread(target=self._run, name="vance-expression", daemon=True)
-            try:
-                self._thread.start()
-            except Exception:
-                self._thread = None
-                _WORKER_SLOTS.release()
-                self._retire("unavailable")
-                return False
-            return True
-        return False
+        if not self.enabled:
+            return False
+        if not self._enabled_now():
+            self._retire("disabled")
+            return False
+        if self._thread is not None or self._stop.is_set():
+            return False
+        if not _WORKER_SLOTS.acquire(blocking=False):
+            self._retire("capacity")
+            return False
+        self._thread = threading.Thread(target=self._run, name="vance-expression", daemon=True)
+        try:
+            self._thread.start()
+        except Exception:
+            self._thread = None
+            _WORKER_SLOTS.release()
+            self._retire("unavailable")
+            return False
+        return True
 
     def offer(self, frame: PcmFrame):
         if type(frame) is not PcmFrame:
             raise ValueError("invalid-pcm16-frame")
-        if not self._enabled_now():
-            if self.enabled:
-                self._retire("disabled")
-            return False
-        if self._stop.is_set() or not self.current(frame.binding):
+        # Capture owns only a bounded in-memory offer. Current preferences are
+        # read on the worker before it sends any audio.
+        if not self.enabled or self._stop.is_set() or not self.current(frame.binding):
             return False
         with self._lock:
             # A current-binding check can race retirement. Do not enqueue
@@ -524,27 +531,30 @@ class ExpressionSidecar:
                 return False
             self._counts["offered"] += 1
             try:
-                self._frames.put_nowait(frame)
+                self._frames.put_nowait((frame, self.clock()))
                 return True
             except queue.Full:
                 pass
         self._retire("backpressure")
         return False
 
-    def take(self, binding):
+    def take(self, binding, *, retain=False):
         with self._lock:
-            cue, self._cue = self._cue, None
-        if (
+            cue = self._cue
+        usable = (
             cue
             and not self._stop.is_set()
-            and self._enabled_now()
             and cue.binding == binding
+            and 0 <= self.clock() - cue.captured_end_at <= 1.5
+            and self._enabled_now()
             and self.current(binding)
             and self.provider.authorized(binding)
             and 0 <= self.clock() - cue.captured_end_at <= 1.5
-        ):
-            return cue
-        return None
+        )
+        with self._lock:
+            if self._cue is cue and (not retain or not usable):
+                self._cue = None
+            return cue if usable and not self._stop.is_set() else None
 
     def invalidate(self):
         """Interruption/reconnect/speaker change: drop all transient context now."""
@@ -556,6 +566,8 @@ class ExpressionSidecar:
                 return
             self._stop.set()
             self._status = status
+            if self._retired_by is None:
+                self._retired_by = status
             self._cue = None
             if failure_code is not None:
                 self._failure_code = failure_code
@@ -576,21 +588,20 @@ class ExpressionSidecar:
                 if not self._stop.is_set():
                     self._status = "connected"
             while not self._stop.is_set():
+                try:
+                    frame, queued_at = self._frames.get(timeout=0.05)
+                except queue.Empty:
+                    frame = None
+                if frame is not None and next_frame_at is not None:
+                    delay = max(0, next_frame_at - self.clock())
+                    if self._stop.wait(delay):
+                        break
+                if self._stop.is_set():
+                    break
                 if not self._enabled_now():
                     self._retire("disabled")
                     break
-                try:
-                    frame = self._frames.get(timeout=0.01)
-                except queue.Empty:
-                    frame = None
                 if frame is not None:
-                    if next_frame_at is not None:
-                        delay = max(0, next_frame_at - self.clock())
-                        if self._stop.wait(delay):
-                            break
-                    if not self._enabled_now():
-                        self._retire("disabled")
-                        break
                     if not self.current(frame.binding):
                         self._retire("stale-turn")
                         break
@@ -607,6 +618,12 @@ class ExpressionSidecar:
                     next_frame_at += frame.duration
                     with self._lock:
                         self._counts["sent"] += 1
+                        self._max_queue_wait_ms = max(
+                            self._max_queue_wait_ms, (sending_at - queued_at) * 1000
+                        )
+                        self._max_capture_to_dispatch_ms = max(
+                            self._max_capture_to_dispatch_ms, (sending_at - frame.captured_at) * 1000
+                        )
                     frame = None
                 if self._stop.is_set():
                     break
@@ -643,9 +660,12 @@ class ExpressionSidecar:
         with self._lock:
             return {
                 "status": self._status,
+                "retired_by": self._retired_by,
                 "failure_code": self._failure_code,
                 **self._counts,
                 "queued": self._frames.qsize(),
+                "max_queue_wait_ms": self._max_queue_wait_ms,
+                "max_capture_to_dispatch_ms": self._max_capture_to_dispatch_ms,
                 "cleanup_complete": (self._thread is None or not self._thread.is_alive())
                 and self._cleanup_ok,
             }

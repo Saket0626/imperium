@@ -7,7 +7,6 @@ It cannot issue live permits or construct a Hume network socket.
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import asdict
 import json
 import secrets
 import threading
@@ -17,6 +16,7 @@ from typing import Any
 
 from .audio import PcmFrame, TurnBinding
 from .expression import AnalysisPermit, ExpressionSidecar, HumeExpression, cadence
+from .profiles import validate_communication
 
 
 FIXTURES = ("hesitation", "confusion", "lag", "loss", "throttle", "overlap")
@@ -94,6 +94,7 @@ class CaptureAnalysis:
 
     'unverified-input' labels an input stream, not a biometrically verified person.
     A shared microphone still cannot identify or separate people in the room.
+    The preferences reader returns no settings for an unauthorized session.
     """
 
     def __init__(self, session, preferences, *, fixture=None, clock=time.monotonic):
@@ -103,15 +104,23 @@ class CaptureAnalysis:
         self.lock = threading.RLock()
         self.binding = None
         self.sidecar = None
-        self.cue = None
         self.started = 0.0
         self.samples = 0
         self.serial = 0
         self.last_cleanup = True
 
-    def current(self, binding):
+    def _bound(self, binding):
         # Do not acquire this lock from the sidecar worker (close may join it).
-        return binding is not None and binding == self.binding and self.session._valid()
+        return binding is not None and binding == self.binding
+
+    def current(self, binding):
+        return self._bound(binding) and self._current_preferences() is not None
+
+    def _current_preferences(self):
+        try:
+            return self.preferences()
+        except Exception:
+            return None
 
     def start(self):
         self.invalidate()
@@ -133,7 +142,7 @@ class CaptureAnalysis:
                     clock=self.clock,
                 )
                 self.sidecar = ExpressionSidecar.from_preferences(
-                    self.preferences, provider, current=self.current, clock=self.clock
+                    self._current_preferences, provider, current=self._bound, clock=self.clock
                 )
                 self.sidecar.start()
             return self.binding
@@ -154,23 +163,23 @@ class CaptureAnalysis:
 
     def delivery(self, binding):
         with self.lock:
-            if not self.current(binding) or self.sidecar is None:
+            if not self._bound(binding) or self.sidecar is None:
                 return {"extra_silence_ms": 0, "speed_factor": 1.0}
-            cue = self.sidecar.take(binding)
-            if cue is not None:
-                self.cue = cue
-            # Recheck the preference at use, including a just-completed opt-out.
-            if not self.sidecar._enabled_now() or not self.sidecar.provider.authorized(binding):
-                self.cue = None
-            adjustment = asdict(cadence(self.cue, current=binding, now=self.clock()))
-            voice = self.preferences().get("communication", {}).get("voice", {})
+            cue = self.sidecar.take(binding, retain=True)
+            if cue is None:
+                return {"extra_silence_ms": 0, "speed_factor": 1.0}
+            adjustment = cadence(cue, current=binding, now=self.clock())
+            if adjustment.speed_factor == 1.0:
+                return {"extra_silence_ms": adjustment.extra_silence_ms, "speed_factor": 1.0}
+            preferences = self._current_preferences() or {}
+            communication = preferences.get("communication", {})
+            analysis = validate_communication(communication)["analysis"]
+            if not analysis["enabled"] or analysis["provider"] != "hume-expression":
+                return {"extra_silence_ms": 0, "speed_factor": 1.0}
+            voice = communication.get("voice", {})
             # An explicit saved speed always wins, including an explicit 1.0.
-            return {
-                "extra_silence_ms": adjustment["extra_silence_ms"],
-                "speed_factor": 1.0
-                if voice.get("speed_explicit", "speed" in voice)
-                else adjustment["speed_factor"],
-            }
+            speed = 1.0 if voice.get("speed_explicit", "speed" in voice) else adjustment.speed_factor
+            return {"extra_silence_ms": adjustment.extra_silence_ms, "speed_factor": speed}
 
     def snapshot(self):
         with self.lock:
@@ -183,7 +192,7 @@ class CaptureAnalysis:
 
     def invalidate(self):
         with self.lock:
-            self.binding, self.cue = None, None
+            self.binding = None
             if self.sidecar:
                 self.sidecar.invalidate()
                 # Never block the voice loop waiting for a provider thread.

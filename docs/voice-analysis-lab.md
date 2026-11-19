@@ -70,6 +70,64 @@ There is no automatic reconnect, replay or renewal inside a failed capture.
 
 ## Evidence and limitations
 
+### Separate recognition and expression queue timing
+
+The browser now queues audio for recognition before offering it to expression
+analysis. The analysis offer checks the current capture binding and uses a
+bounded memory queue. Its worker checks account, session and preference state
+in one read immediately before dispatch. Current authorization is also checked
+when a fresh cue is applied. Without a cue, delivery stays at the user's
+settings without reading analysis preferences. The newest cue is kept in one
+place until it expires or the capture retires. No audio or scores enter
+durable storage.
+
+Sidecar snapshots report the maximum time from offer to dispatch and from
+capture timestamp to dispatch, plus the first retirement reason. Recognition
+reports its queue and host acknowledgment times independently. A closed worker
+can still report that it retired for backpressure.
+
+Matched loopback runs replayed the same 13.8-second synthetic clip through
+real Vosk and scripted cues. The fixture added 45 ms to preference reads
+throughout the analysis worker and in short windows for the capture host.
+The following values are observed ranges over two like-for-like runs per
+contended group. No test used human audio, a provider, a model or external work.
+
+| Measure under read contention | Prior wheel | Updated source |
+| --- | ---: | ---: |
+| Exact transcripts | 2 of 2 | 2 of 2 |
+| Frames passed to analysis, of 138 | 13 in each run | 16 in each run |
+| Maximum recognizer queue wait | 103–105 ms | 54–55 ms |
+| Maximum host acknowledgment wait | 53–133 ms | 56–59 ms |
+| Finish to reviewable transcript | 131–135 ms | 41–44 ms |
+
+The updated source also transcribed all eight clips across quiet, contended and
+default-clock groups. Three quiet overlap runs offered all 138 frames and sent
+135–137. In one analysis-off trial the prior wheel hit a decoder backlog when a
+native decode took 721 ms. All updated trials completed; the small samples and
+concurrent regression work do not establish a population latency improvement.
+
+Under sustained read contention the analysis queue still reaches its bound.
+In two follow-up runs the worker sent 15 frames, reported backpressure after
+closing, and left the queue empty. Both transcripts matched. Three separate
+account-epoch rotations closed the associated local session, rejected later
+media and cleared the cue. All of these runs used synthetic frames.
+The separate no-model PowerShell launcher probe still hit
+`capture-recognition-backlog` in isolation with both the prior wheel and
+updated source. Both launchers exited cleanly. Full pilot verification had
+844 passes and two scheduler skips. The final wheel passed 122 checks and
+matched 143 source paths.
+For the next local check, inject a delay into one native decode in the middle
+of the same clip with analysis off and on. Verify the exact transcript when
+the queue recovers, and the typed fallback when the capture retires. Human
+listening and live provider acceptance remain open.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_expression test_pilot_voice_analysis test_pilot_voice_capture test_pilot_voice_evaluation test_pilot_voice_contention -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-queue-verified
+```
+
 ### Pacing under transport delay
 
 The worker paces sends from monotonic media deadlines. Time spent writing a

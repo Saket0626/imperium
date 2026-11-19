@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — separate recognition and expression queue work
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- Recognition queues audio first. The expression producer has no preference
+  read. Its worker makes a fresh session and settings check before audio dispatch.
+  Closed analysis workers keep their retirement reason and report queue timing.
+- Eight 13.8-second synthetic replays returned exact transcripts on updated
+  source. Three quiet analysis runs sent 135–137 of 138 frames. Added preference
+  delays saturated analysis while recognition decoded all 138 frames and kept
+  maximum queue wait at about 55 ms in both instrumented contended trials.
+- Two additional contended replays preserved the backpressure reason after
+  cleanup and produced exact transcripts. Three account-epoch rotations
+  stopped analysis and prevented late audio from dispatching.
+- The full pilot passed 844 tests with two scheduler skips. The wheel passed
+  122 checks, with 143 matching package paths.
+- The native no-model launcher probe still hit recognition backlog with both
+  revisions. Both runs exited cleanly.
+
+See [recognition and expression evidence](docs/voice-analysis-lab.md#separate-recognition-and-expression-queue-timing).
+Stress from a slow native decode, live Hume access and consent, human listening,
+physical call and handset acceptance remain open.
+
 ## Active increment — stabilize local expression pacing
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

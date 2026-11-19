@@ -297,6 +297,62 @@ class ExpressionTests(unittest.TestCase):
         self.assertFalse(any(type(v) is bytes for v in self.wire.sent))
         self.assertIsNone(sidecar.take(BINDING))
 
+    def test_offering_pcm_never_reads_the_current_policy_on_the_producer(self):
+        opening, release, revoked = threading.Event(), threading.Event(), threading.Event()
+        rechecked = threading.Event()
+        producer = threading.get_ident()
+        open_wire = self.wire.open
+
+        def blocked_open():
+            opening.set()
+            release.wait(2)
+            open_wire()
+
+        def policy():
+            if threading.get_ident() == producer:
+                raise AssertionError("PCM producer performed a policy read")
+            if revoked.is_set():
+                rechecked.set()
+                return False
+            return True
+
+        self.wire.open = blocked_open
+        sidecar = ExpressionSidecar(
+            self.provider,
+            enabled=True,
+            current=lambda binding: binding == BINDING,
+            clock=lambda: self.now,
+            settings_current=policy,
+        )
+        worker = threading.Thread(target=sidecar.start)
+        worker.start()
+        try:
+            self.assertTrue(opening.wait(1))
+            self.assertTrue(sidecar.offer(self.frame()))
+            revoked.set()
+            release.set()
+            self.assertTrue(rechecked.wait(1))
+        finally:
+            release.set()
+            worker.join(2)
+            self.assertTrue(sidecar.close())
+        self.assertFalse(any(type(value) is bytes for value in self.wire.sent))
+        self.assertEqual(sidecar.snapshot()["queued"], 0)
+
+    def test_revocation_before_start_prevents_an_unserviced_media_queue(self):
+        sidecar = ExpressionSidecar(
+            self.provider,
+            enabled=True,
+            current=lambda _: True,
+            clock=lambda: self.now,
+            settings_current=lambda: False,
+        )
+        self.assertFalse(sidecar.start())
+        self.assertFalse(sidecar.offer(self.frame()))
+        self.assertEqual(sidecar.snapshot()["retired_by"], "disabled")
+        self.assertEqual(sidecar.snapshot()["queued"], 0)
+        self.assertEqual(self.wire.opens, 0)
+
     def test_worker_capacity_is_bounded_even_when_provider_is_stuck(self):
         release = threading.Event()
         sides = []
@@ -464,6 +520,7 @@ class ExpressionTests(unittest.TestCase):
         self.assertEqual(sidecar.snapshot()["queued"], 0)
         release.set()
         self.assertTrue(sidecar.close())
+        self.assertEqual(sidecar.snapshot()["retired_by"], "backpressure")
         self.assertFalse(any(type(v) is bytes for v in self.wire.sent))
         self.assertNotIn("expressions", json.dumps(sidecar.snapshot()))
 

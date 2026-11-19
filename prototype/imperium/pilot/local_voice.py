@@ -106,17 +106,23 @@ class LocalVoiceSession:
             )
 
     def _valid(self, db=None):
+        return self._active_session(db) is not None
+
+    def _active_session(self, db=None, *, preferences=False):
         if self.closed or self.store.clock() >= self.expires:
-            return False
+            return None
         with nullcontext(db) if db is not None else self.store.db() as db:
-            return bool(
-                db.execute(
-                    "SELECT 1 FROM local_voice_sessions s JOIN accounts a ON a.id=s.account_id "
-                    "WHERE s.id=? AND s.expires>? AND a.enabled=1 AND a.epoch=s.epoch "
-                    "AND (a.provisioned=1 OR a.sms_provider='local')",
-                    (self.id, self.store.clock()),
-                ).fetchone()
-            )
+            fields = "a.preferences" if preferences else "1"
+            return db.execute(
+                f"SELECT {fields} FROM local_voice_sessions s JOIN accounts a ON a.id=s.account_id "
+                "WHERE s.id=? AND s.expires>? AND a.enabled=1 AND a.epoch=s.epoch "
+                "AND (a.provisioned=1 OR a.sms_provider='local')",
+                (self.id, self.store.clock()),
+            ).fetchone()
+
+    def analysis_preferences(self):
+        row = self._active_session(preferences=True)
+        return json.loads(row[0]) if row is not None else None
 
     def current(self, generation):
         # Called inside Store transactions too; read-only WAL connection is safe.
@@ -653,6 +659,7 @@ class BrowserVoiceLab:
             if session is None:
                 return
             for frame in frames:
+                recognizer.offer(media.capture, frame)
                 if activity is not None and media is not None and activity.binding == media.binding:
                     activity.offer(frame)
                     poll_activity()
@@ -666,7 +673,6 @@ class BrowserVoiceLab:
                                 **analysis.delivery(analysis.binding),
                             }
                         )
-                recognizer.offer(media.capture, frame)
 
         def decoded(frame, final, text):
             nonlocal watch, confirmed_capture, auto, fragments
@@ -1018,7 +1024,7 @@ class BrowserVoiceLab:
             self.connection = connection
             analysis = CaptureAnalysis(
                 session,
-                lambda: self.pilot.store.account(self.account_id)["preferences"],
+                session.analysis_preferences,
                 fixture=self.analysis_fixture,
                 clock=self.clock,
             )
