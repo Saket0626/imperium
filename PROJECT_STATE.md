@@ -1,5 +1,46 @@
 # VANCE project state
 
+## Active increment — managed startup proof and prepared speech
+
+Implementation `66e49cea0f0553ea3b44f4b1f42819d3441a3368` pushed and verified on
+main. Full 33-requirement goal active. All batches remain open. $0 and zero
+real provider writes. Owner task disabled and original uncertain SMS preserved.
+
+- Managed startup uses one full no-action proof per generation with a 170 s
+  authenticated loopback-only deadline. User turns retain a 60 s maximum.
+  Same-process recovery waits for an authenticated idle slot and preserves
+  cancellation, identity, proof expiry and independent worker behavior.
+- The isolated single cold check completed in 114.962 s, of which 111.844 s
+  was reported prompt evaluation. All eight prepared synthetic speech turns
+  completed with exact transcripts and local WAVs. Two greetings used the
+  actual model and six clock requests used the local fast path. No tasks,
+  playback evidence or unplayed replies. The 58 source hashes match.
+- Four actual managed launches each validated one no-action proof. The first
+  ready observations were 164.453, 151.547, 151.547 and 162.750 s. First two
+  attached voice workflows stopped at recognizer preparation and a stale
+  capture. A subset-catalog typed retry hit the 60 s greeting deadline.
+  The full-catalog typed greeting completed in 14.154 s with 3,716 cached
+  tokens. One successful sample does not establish general latency.
+- The final typed Calendar workflow passed 13/13 checks. One exact approval,
+  one fixture availability read, responsive pending status, verified receipt
+  and matching fixture SMS were observed. The verified status took 31.046 s;
+  pending status took 388.149 ms without model use. Four turns over an actual
+  authenticated voice WebSocket, with synthesized WAV output, no audio input
+  in this workflow. Each managed archive verifies 53 source hashes and all
+  children exited zero with the model port released.
+- 81 focused regressions passed in 140.418 s. Lint, format, compile and
+  dependency checks passed. Three target modules type-check. The supervisor's
+  50 existing diagnostics match baseline. Three Vault notes saved and read back.
+
+Commands, timings and failures are in [startup proof and prepared speech](docs/startup-canary-speech.md).
+Private `long-canary-asr-*` and `managed-full-canary-*` files preserve exact
+prepared media, readiness transitions, fixture state and failed attempts.
+
+Next reproduce the managed capture freshness error with queue and decoder
+timings, then run the approved Calendar fixture with synthetic speech. Keep
+actual microphone/playback, handset/native/call, Hume/human, offline crew and
+scale gates separate. The observed Bandwidth outbound 403 remains unresolved.
+
 ## Active increment — Calendar paraphrases and startup timing
 
 Fixture and evidence commit `f827e1ffaa68e01f59a16cb1b9d05e02b8e4586e` pushed and
