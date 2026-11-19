@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/mail-recipient-review.md and PROJECT_STATE.
+  A conversational send uses a standing grant only with matching direct
+  recipient evidence in the current owner message. The dispatch check
+  fences old queued tasks and missing source turns. Replies need exact review.
+  Real connector fixture verifies exact mail after approval. Existing lead
+  workflows pass. Full pilot 763 passed with two scheduler skips and 16
+  packaged checks. Owner disabled, $0. Next verifiable contact records.
+
 - Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
   The shared reply boundary catches unsupported contact-result claims and
   preserves a separate model question. Nine archived replies replayed over

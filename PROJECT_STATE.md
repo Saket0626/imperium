@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — recipient evidence for standing mail grants
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider writes and original uncertain SMS preserved.
+
+- A conversational send can use a standing Gmail grant when the saved
+  current owner turn names the proposed exact recipient in a supported
+  direct-send form. Missing or conflicting evidence requires exact review.
+  Conversational replies require exact review of their source and payload.
+- The dispatch check also catches legacy queued model work and a removed
+  source turn. The real Google connector against fixture HTTP state verifies
+  the exact outgoing recipient, subject and body after authorization. The
+  signed request and approval replay tests observe one fixture mail each.
+  Existing lead workflow checks pass.
+- Full pilot 763 passed with two scheduler skips. All 98 focused checks
+  and 16 packaged checks passed. Lint, targeted typing and build passed.
+
+See [mail recipient review](docs/mail-recipient-review.md) for commands,
+baseline behavior and contract limits. Next bind name resolution to current,
+verifiable contact records. The live handset, trusted Mac route, RCS, call,
+Hume, listening and crew gates remain open.
+
 ## Active increment — clarify without invented contact matches
 
 Full goal active and all batches open. Owner service disabled, $0, zero

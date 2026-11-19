@@ -23,6 +23,28 @@ _CATEGORY = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 _CURRENCY = re.compile(r"[A-Z]{3}")
 _SOURCE_ORDER = ("news", "markets", "meetings", "business")
 _MAX_AGE = {"news": 4 * 3600, "markets": 30 * 60, "meetings": 12 * 3600, "business": 86400}
+_QUOTED_DATA = re.compile(r'"(?:[^"\\]|\\.)*"|`[^`]*`|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\'\n]*\'(?!\w)')
+_MAIL_ADDRESS = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[a-z0-9-]+\.)+[a-z]{2,63}"
+_ADDRESS_IN_TEXT = re.compile(_MAIL_ADDRESS, re.IGNORECASE)
+_DIRECT_MAIL_RECIPIENT = re.compile(
+    r"^\s*(?:(?:please|can you|could you|would you)\s+){0,2}"
+    r"(?:(?:draft (?:and|then) )?send (?:(?:an?|the) )?(?:e-?mail|message|note) to|e-?mail)\s+"
+    rf"(?P<address>{_MAIL_ADDRESS})"
+    r"(?=[.!]?$|:\s|[ \t]+(?:with[ \t]+(?:subject|body)\b|saying\b|that\b|(?:now|please)[.!]?$))",
+    re.IGNORECASE,
+)
+
+
+def owner_names_mail_destination(text, recipient):
+    """Recognize an address in the recipient position of a direct owner send."""
+    if type(text) is not str:
+        return False
+    text = text.strip()
+    match = _DIRECT_MAIL_RECIPIENT.match(text)
+    if match is None or match["address"] != recipient:
+        return False
+    suffix = _QUOTED_DATA.sub(" ", text[match.end() :])
+    return all(other[0] == recipient for other in _ADDRESS_IN_TEXT.finditer(suffix))
 
 
 def explicit_review_only(text):
@@ -33,11 +55,7 @@ def explicit_review_only(text):
     """
     if type(text) is not str:
         return True
-    instructions = re.sub(
-        r'"(?:[^"\\]|\\.)*"|`[^`]*`|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\'\n]*\'(?!\w)',
-        " ",
-        text,
-    ).casefold()
+    instructions = _QUOTED_DATA.sub(" ", text).casefold()
     if re.search(
         r"\b(?:do not|don't|don’t|never)\s+send\b|\b(?:for|pending|awaiting)\s+(?:(?:my|your|owner|explicit)\s+)?(?:review|approval|confirmation)\b|\blet me (?:review|approve)\b|\bshow me (?:before|first)\b",
         instructions,

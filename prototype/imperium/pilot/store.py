@@ -32,7 +32,7 @@ def utc(now):
     return datetime.fromtimestamp(now, timezone.utc).isoformat()
 
 
-def review_text(name, arguments, action_id, queued, preferences, source=None):
+def review_text(name, arguments, action_id, queued, preferences, source=None, *, review_destination=False):
     """Presentation surrounds the exact proposed payload; it cannot alter it."""
     from .profiles import render_event
 
@@ -51,6 +51,8 @@ def review_text(name, arguments, action_id, queued, preferences, source=None):
     exact = label + ":\n" + encode(arguments)
     if source:
         exact += "\nRequested by " + source + "."
+    if review_destination:
+        exact += "\nCheck the exact destination before approving."
     exact += (
         f"\nTask {action_id}."
         if queued
@@ -938,6 +940,29 @@ class Store:
 
         return CAPABILITIES.get(name, {}).get("mutation") is True and explicit_review_only(text)
 
+    def _conversation_review_policy(self, db, account_id, name, arguments, source):
+        text = source.get("text")
+        if self._owner_review_only(name, text):
+            return "owner-review-only-v1"
+        if name not in {"gmail.send", "gmail.reply"}:
+            return None
+        from .policy import owner_names_mail_destination
+
+        original = db.execute(
+            "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+            (account_id, source.get("event_id")),
+        ).fetchone()
+        # A reply also depends on the identity of the source message, which
+        # cannot be proved by a recipient address in the owner's text.
+        if (
+            name == "gmail.send"
+            and original is not None
+            and original[0] == text
+            and owner_names_mail_destination(original[0], arguments.get("to"))
+        ):
+            return None
+        return "owner-mail-destination-v1"
+
     def review_required(self, task):
         """Recheck old queued writes against their persisted owner conversation."""
         if task["args"].get("approval_required"):
@@ -949,9 +974,17 @@ class Store:
                 "AND parent.kind='conversation'",
                 (task["id"], task["account_id"]),
             ).fetchone()
-        return source is not None and self._owner_review_only(
-            task["args"]["name"], json.loads(source[0]).get("text")
-        )
+            return (
+                source is not None
+                and self._conversation_review_policy(
+                    db,
+                    task["account_id"],
+                    task["args"]["name"],
+                    task["args"]["arguments"],
+                    json.loads(source[0]),
+                )
+                is not None
+            )
 
     def propose(
         self, task, name, args, allowed, *, revision_id=None, calendar_plan=None, source_current=None
@@ -968,7 +1001,9 @@ class Store:
             ).fetchone()
             if not active or (source_current is not None and not source_current()):
                 return False
-            owner_review = self._owner_review_only(name, json.loads(active[0]).get("text"))
+            review_policy = self._conversation_review_policy(
+                db, task["account_id"], name, args, json.loads(active[0])
+            )
             self._calendar_proof(db, task["account_id"], task["args"]["event_id"], name, args, calendar_plan)
             from .presence import current_db
 
@@ -986,12 +1021,12 @@ class Store:
                 {
                     "name": name,
                     "arguments": args,
-                    **({"approval_required": True} if revision_id or owner_review else {}),
-                    **({"review_policy": "owner-review-only-v1"} if owner_review else {}),
+                    **({"approval_required": True} if revision_id or review_policy else {}),
+                    **({"review_policy": review_policy} if review_policy else {}),
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
                 },
                 task["id"],
-                state="waiting" if allowed and not revision_id and not owner_review else "proposed",
+                state="waiting" if allowed and not revision_id and not review_policy else "proposed",
                 parent=task["id"],
             )
             from .revisions import commit_replacement, link_action
@@ -1005,7 +1040,14 @@ class Store:
             preferences = json.loads(
                 db.execute("SELECT preferences FROM accounts WHERE id=?", (task["account_id"],)).fetchone()[0]
             )
-            reply = review_text(exact["name"], exact["arguments"], action_id, queued, preferences)
+            reply = review_text(
+                exact["name"],
+                exact["arguments"],
+                action_id,
+                queued,
+                preferences,
+                review_destination=review_policy == "owner-mail-destination-v1",
+            )
             db.execute(
                 "UPDATE tasks SET state='verified',result=?,lease=NULL WHERE id=?",
                 (encode({"reply": reply, "action": action_id}), task["id"]),
