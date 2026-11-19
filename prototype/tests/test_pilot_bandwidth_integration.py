@@ -101,6 +101,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 "from": "+13125550102",
                 "to": ["+13125550101"],
                 "direction": "out",
+                "segmentCount": 1,
                 "tag": operation,
             },
         }
@@ -250,6 +251,57 @@ class BandwidthIntegrationTests(unittest.TestCase):
         fresh = Store(self.path, clock=lambda: self.now)
         self.assertEqual(fresh.task(task["id"])["state"], "delivered")
         self.assertEqual(self.pilot.ingest_bandwidth_events("owner", [event]), ["duplicate"])
+
+    def test_saved_oversize_part_does_not_reach_provider_or_consume_quota(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        original = {"body": "a" * 128 + "]"}
+        operation = self.store.enqueue("owner", "sms", {"body": "old queued part"}, "oversized")
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET args=? WHERE id=?", (encode(original), operation))
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot.store = self.store
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.payloads, [])
+        saved = self.store.task(operation)
+        self.assertEqual(
+            (saved["state"], saved["stage"], saved["error"]),
+            ("failed", "ready", "bandwidth-invalid-submission"),
+        )
+        self.assertEqual(saved["args"], original)
+        with self.store.db() as db:
+            self.assertFalse(db.execute("SELECT 1 FROM usage WHERE task_id=?", (operation,)).fetchone())
+        self.assertFalse(self.pilot.run_once())
+
+    def test_wrong_segment_count_cannot_unlock_exact_review(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        arguments = {"to": "recipient@example.test", "subject": "Exact review", "body": "[Box] " * 12}
+        action = self.store.propose_from_channel(
+            "owner", "gsm-review", "gmail.send", arguments, current=lambda: True
+        )
+        while self.pilot.run_once():
+            self.now += 11
+        self.assertGreater(len(self.payloads), 1)
+        for index, payload in enumerate(self.payloads, start=1):
+            self.assertEqual(self.store.task(payload["tag"])["state"], "submitted")
+            callback = self.terminal(payload["tag"], receipt=f"message{index}")
+            message = callback["message"]
+            for bad_count in (None, True, "1", 2):
+                message["segmentCount"] = bad_count
+                self.assertEqual(self.post([callback]), "400 Bad Request")
+                self.assertEqual(self.store.task(payload["tag"])["state"], "submitted")
+                self.assertFalse(self.store.approve("owner", action))
+            message["segmentCount"] = 1
+            self.assertEqual(self.post([callback]), "200 OK")
+        self.assertTrue(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["args"]["arguments"], arguments)
 
     def test_403_during_an_exact_review_cannot_reconcile_as_delivered(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))

@@ -16,6 +16,8 @@ import sqlite3
 import time
 from zoneinfo import ZoneInfo
 
+from .bandwidth import bandwidth_sms_parts as bandwidth_sms_parts, fits_trial_sms
+
 
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
 VOICE_HANDOFF_TTL = 120
@@ -71,34 +73,6 @@ def review_text(name, arguments, action_id, queued, preferences, source=None, *,
         else f"\nReply APPROVE {action_id} for this exact action, or CANCEL {action_id}."
     )
     return render_event("queued" if queued else "proposed", exact, preferences=preferences)
-
-
-def bandwidth_sms_parts(text):
-    """Return reversible ASCII text, split without cutting an escape sequence.
-
-    Concatenate numbered payloads and JSON-decode them inside double quotes to
-    recover the exact original text. Printable ASCII is unchanged except quotes
-    and backslashes; all other characters use JSON escapes.
-    """
-    if not isinstance(text, str) or not text:
-        raise ValueError("sms-body-required")
-    tokens = [json.dumps(character, ensure_ascii=True)[1:-1] for character in text]
-    escaped = "".join(tokens)
-    if len(escaped) <= 129:
-        return [escaped]
-    total = 2
-    while True:
-        capacity = 129 - (2 * len(str(total)) + 4)
-        chunks, current = [], ""
-        for token in tokens:
-            if len(current) + len(token) > capacity:
-                chunks.append(current)
-                current = ""
-            current += token
-        chunks.append(current)
-        if len(chunks) == total:
-            return [f"({index + 1}/{total}) " + chunk for index, chunk in enumerate(chunks)]
-        total = len(chunks)
 
 
 SCHEMA = """
@@ -1453,6 +1427,10 @@ class Store:
                 if self._retire_stale_status(db, task, row):
                     return {"allowed": False, "reason": "status-reply-retired", "next_at": None}
                 if row["sms_provider"] == "bandwidth" and "messages_binding" not in task["args"]:
+                    from .contracts import ProviderError
+
+                    if not fits_trial_sms(task["args"].get("body")):
+                        raise ProviderError("bandwidth-invalid-submission")
                     now = self.clock()
                     resume_at = now
                     for window, limit in ((60, 6), (86400, 200)):

@@ -21,6 +21,9 @@ from .contracts import ProviderError
 TOKEN_URL = "https://api.bandwidth.com/api/v1/oauth2/token"
 BUILD_URL = "https://api.bandwidth.com/v1/build/accounts/{account}/messages"
 TRIAL_PREFIX = "Bandwidth Free Trial Message - "
+_TRIAL_BODY_UNITS = 160 - len(TRIAL_PREFIX)
+_GSM_EXTENSIONS = frozenset(r"^{}\[]~|")
+_TRIAL_ASCII = re.compile(r"[\r\n -_a-~]+\Z")
 MAX_BYTES = 65536
 _ACCOUNT = re.compile(r"[1-9][0-9]{0,19}\Z")
 _APPLICATION = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\Z")
@@ -32,6 +35,46 @@ _CONTENT_TYPE = re.compile(r"application/json(?:;[ \t]*charset=utf-8)?\Z", re.I)
 
 def final_submission_rejection(status):
     return type(status) is int and 400 <= status < 500 and status not in (408, 429)
+
+
+def _gsm_units(text):
+    return len(text) + sum(c in _GSM_EXTENSIONS for c in text)
+
+
+def fits_trial_sms(body):
+    return (
+        type(body) is str
+        and 1 <= len(body) <= _TRIAL_BODY_UNITS
+        and bool(body.strip())
+        and _TRIAL_ASCII.fullmatch(body) is not None
+        and _gsm_units(body) <= _TRIAL_BODY_UNITS
+    )
+
+
+def bandwidth_sms_parts(text):
+    """Split reversible JSON-string content into single GSM-7 trial segments."""
+    if not isinstance(text, str) or not text:
+        raise ValueError("sms-body-required")
+    # The backtick is printable ASCII but unavailable in GSM-7. Escaping
+    # preserves the exact review text without switching the wire to UCS-2.
+    tokens = [r"\u0060" if ord(c) == 0x60 else json.dumps(c, ensure_ascii=True)[1:-1] for c in text]
+    widths = [_gsm_units(token) for token in tokens]
+    if sum(widths) <= _TRIAL_BODY_UNITS:
+        return ["".join(tokens)]
+    total = 2
+    while True:
+        # Reserve room for the largest numeric label at this width.
+        capacity = _TRIAL_BODY_UNITS - (2 * len(str(total)) + 4)
+        chunks, first, used = [], 0, 0
+        for index, width in enumerate(widths):
+            if used + width > capacity:
+                chunks.append("".join(tokens[first:index]))
+                first, used = index, 0
+            used += width
+        chunks.append("".join(tokens[first:]))
+        if len(chunks) == total:
+            return [f"({index + 1}/{total}) " + chunk for index, chunk in enumerate(chunks)]
+        total = len(chunks)
 
 
 def _matches(pattern, value):
@@ -245,10 +288,7 @@ class BandwidthAdapter:
     def submit(self, *, account, sender, recipient, body, operation):
         if (
             (account, sender, recipient) != (self.account, self.number, self.owner)
-            or type(body) is not str
-            or not body.strip()
-            or not 1 <= len(body) <= 129
-            or not all(c in "\n\r\t" or 32 <= ord(c) <= 126 for c in body)
+            or not fits_trial_sms(body)
             or not _matches(_OPERATION, operation)
         ):
             raise ProviderError("bandwidth-invalid-submission")
@@ -334,6 +374,10 @@ class BandwidthAdapter:
             body.encode("utf-8")  # Reject unpaired JSON surrogate escapes before persistence.
             return {"kind": "inbound", "receipt": message["id"], "body": body}
         if not _matches(_OPERATION, message.get("tag")):
+            raise ValueError()
+        if kind == "message-delivered" and (
+            type(message.get("segmentCount")) is not int or message["segmentCount"] != 1
+        ):
             raise ValueError()
         state = {"message-delivered": "delivered", "message-failed": "failed"}.get(kind, "sent")
         return {"kind": "delivery", "receipt": message["id"], "operation": message["tag"], "state": state}

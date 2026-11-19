@@ -51,6 +51,7 @@ def callback(kind="message-received"):
             "from": OWNER if inbound else NUMBER,
             "to": [NUMBER if inbound else OWNER],
             "text": "Hello Vance" if inbound else "",
+            "segmentCount": 1,
             **({} if inbound else {"tag": OPERATION}),
         },
     }
@@ -124,6 +125,9 @@ class BandwidthAdapterTests(unittest.TestCase):
     def test_invalid_submissions_have_no_external_effect(self):
         for changes in (
             {"body": "x" * 130},
+            {"body": "x" * 128 + "["},
+            {"body": "x" + chr(96)},
+            {"body": "x\t"},
             {"body": "Emoji 🙂"},
             {"body": "\x00"},
             {"body": " "},
@@ -136,6 +140,7 @@ class BandwidthAdapterTests(unittest.TestCase):
             self.assertFalse(caught.exception.uncertain)
         self.assertEqual(self.sent, [])
         self.assertEqual(self.submit(body="x" * 129), MESSAGE)
+        self.assertEqual(self.submit(body="x" * 127 + "["), MESSAGE)
 
     def test_provider_callback_password_length_is_enforced_before_any_network_call(self):
         for length in (31, 64, 256):

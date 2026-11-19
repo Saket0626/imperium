@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  Build trial parts account for GSM-7 extensions and the trial prefix.
+  Incompatible old parts fail before quota or dispatch. Exact reviews
+  require matching one-segment delivery receipts. Three loopback
+  fixtures checked the frozen message against the mailbox after
+  fresh approval. 828 pilot passes with two scheduler skips and
+  187 packaged checks passed. Owner disabled, $0.
+
 - Latest increment in docs/messaging-channels.md and PROJECT_STATE.
   Signed Google RCS text needs a fresh provider timestamp. Delayed
   and malformed callbacks acknowledge without work. Signed Stop and

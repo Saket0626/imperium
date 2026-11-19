@@ -108,18 +108,21 @@ separate. No provider request is made by these scripts.
 
 ## Messages, review and recovery
 
-Every Bandwidth SMS enqueue path uses deterministic durable parts of at most 129
-ASCII characters. Unicode, control characters and literal backslashes use
-reversible JSON-string escapes. Numbered parts preserve the full message rather
-than truncate it. Each part has its own task/tag and checks current contact policy
+Every Bandwidth SMS enqueue path uses durable parts of at most 129 GSM-7 units
+after reserving the 31-unit trial prefix. Extended characters such as brackets
+and backslashes use two units. Unicode, control characters, literal backslashes
+and backticks use reversible JSON-string escapes. Numbered parts preserve the
+full message. Each part has its own task/tag and checks current contact policy
 at dispatch. A pending or uncertain predecessor blocks its suffix. Six attempts
 per minute and 200 per rolling day are reserved durably across pilot accounts
 sharing a Bandwidth account. The configured allowance may be lower.
+[Trial message rules](https://dev.bandwidth.com/docs/messaging/build-free-trial/#free-trial-message-rules)
+· [Bandwidth SMS encoding](https://support.bandwidth.com/hc/en-us/articles/29829023948183-What-is-SMS-messaging-encoding-and-why-is-it-important).
 
 An exact action approval requires every part of its Bandwidth review to have a
-verified delivery callback. Submission alone does not satisfy review delivery.
-Missing callbacks leave the action proposed. Existing approval expiry, revocation
-and execution-time constraints still apply.
+verified delivery callback reporting exactly one segment. Missing or invalid
+delivery evidence leaves the action proposed. Existing approval expiry,
+revocation and execution-time constraints still apply.
 
 The adapter verifies the accepted response against the exact payload, native ID,
 trial prefix and single-segment result. Ambiguous writes become uncertain and are
@@ -134,6 +137,45 @@ Sanitized HTTP status and available request/correlation IDs are recorded to dura
 A syntactically valid candidate native ID/segment count is recorded separately.
 These observations never claim acceptance or delivery. Bodies, credentials and
 message text are excluded. A journal failure after submission remains uncertain.
+
+### Trial segment sizing and exact reviews
+
+Five focused regressions failed on `e51dc16`. The old splitter could
+exceed one segment while passing its ASCII length check. A legacy
+queued part passed through to the provider fixture, and a two-segment
+delivery callback was accepted as review evidence. The worker now
+checks persisted parts before reserving quota or marking them issuing.
+An incompatible old part fails with `bandwidth-invalid-submission`.
+Its stored text and task ID remain available for inspection. A new
+owner request can open a fresh review with valid parts.
+
+Three matched loopback HTTP runs used the real SMS callback and
+Bandwidth client against a strict fixture endpoint. Each Gmail review
+took seven parts. The largest wire body used 160 units including the
+prefix. Premature approval led to zero writes. Each two-segment
+callback was rejected, and repeated one-segment callbacks reconciled
+once per part. After reopening the database, a fresh authenticated
+approval produced one verified write. The real Google connector's
+fixture mailbox matched the frozen recipient, subject and body.
+All loopback ports closed. [Bandwidth callback fields](https://dev.bandwidth.com/docs/messaging/webhooks/).
+
+The focused suite passed 85 checks. The full pilot passed 828 with
+two scheduler skips. The built wheel matched 143 packaged paths to
+source and passed 187 checks, including additional segment-boundary
+and receipt repetitions. Targeted typing, Ruff, formatting,
+compilation and dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_rbm test_pilot_rbm_runtime test_pilot_revisions -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-bandwidth-gsm
+```
+
+Provider and mailbox responses in these runs were fixtures. The
+original uncertain SMS, later outbound 403 and $0 budget are
+preserved. The next live step is a provider diagnosis tied to the
+retained 403 correlation ID under the existing free Build access.
 
 ### Conflicting terminal callbacks
 

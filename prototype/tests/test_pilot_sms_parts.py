@@ -55,7 +55,7 @@ class SmsPartsTests(unittest.TestCase):
             self.store.finish(task, "submitted", result={"external_id": "receipt-" + task["id"]})
 
     def test_ascii_encoding_is_reversible_and_every_part_is_bounded(self):
-        body = ('Quoted "yes", literal \\u00e9, café, 月, 😀\n' * 12) + "end"
+        body = (('Quoted "yes", literal \\u00e9, café, 月, 😀, [1] {' + chr(96) + "}\n") * 25) + "end"
         first = self.store.enqueue("owner", "sms", {"body": body}, "unicode")
         self.store = Store(self.path, clock=lambda: self.now)
         tasks = self.sms()
@@ -66,6 +66,9 @@ class SmsPartsTests(unittest.TestCase):
         for index, task in enumerate(tasks):
             self.assertRegex(task["id"], r"^[0-9a-f]{32}$")
             self.assertLessEqual(len(task["args"]["body"]), 129)
+            rendered = "Bandwidth Free Trial Message - " + task["args"]["body"]
+            self.assertLessEqual(len(rendered) + sum(c in "^{}\\[~]|" for c in rendered), 160)
+            self.assertNotIn(chr(96), rendered)
             self.assertTrue(all(32 <= ord(c) <= 126 for c in task["args"]["body"]))
             self.assertEqual(task["sms_previous"], tasks[index - 1]["id"] if index else None)
             # No part cuts an escape, including an astral surrogate pair.
@@ -73,6 +76,16 @@ class SmsPartsTests(unittest.TestCase):
             json.loads('"' + payload + '"')
         self.store.enqueue("owner", "sms", {"body": body + "changed" * 100}, "unicode")
         self.assertEqual([task["args"] for task in self.sms()], [task["args"] for task in tasks])
+
+    def test_gsm_extension_characters_change_the_single_segment_boundary(self):
+        for character in "^{}[~]|":
+            with self.subTest(character=character):
+                at_limit = "a" * 127 + character
+                self.assertEqual(bandwidth_sms_parts(at_limit), [at_limit])
+                parts = bandwidth_sms_parts("a" + at_limit)
+                self.assertEqual(len(parts), 2)
+                self.assertTrue(parts[0].startswith("(1/2) "))
+        self.assertEqual(bandwidth_sms_parts(chr(96)), [r"\u0060"])
 
     def test_boundary_journal_survives_crash_without_turning_candidate_into_delivery(self):
         operation = self.store.enqueue("owner", "sms", {"body": "Test"}, "boundary")

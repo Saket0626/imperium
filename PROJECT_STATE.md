@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — keep Build trial replies to one segment per part
+
+All batches and the full goal remain open. Owner runtime stayed
+disabled. Spending and live provider requests were zero.
+
+- The Bandwidth splitter budgets the provider prefix and GSM-7
+  extension characters. Reversible escaping keeps exact review text
+  intact. An incompatible saved part fails before reserving quota
+  or dispatching.
+- A delivered review part requires a matching one-segment callback.
+  Three loopback fixtures verified seven bounded parts per review.
+  Early approval and invalid receipts caused no Gmail writes.
+  Fresh approval after valid receipts wrote one exact message to
+  the fixture mailbox after reopening the database.
+- Full pilot 828 passed with two scheduler skips. The wheel passed
+  187 checks with 143 matching package paths.
+
+See [trial segment evidence](docs/bandwidth-provider.md#trial-segment-sizing-and-exact-reviews).
+The 403 still needs provider diagnosis against the existing free
+Build credential and correlation ID. The original uncertain SMS,
+approved RCS tester access, trusted Mac and physical call stay open.
+
 ## Active increment — handle delayed RCS callbacks and receipts
 
 All batches and the full goal remain open. The owner runtime stayed
