@@ -88,6 +88,26 @@ class StatusBenchmarkTests(unittest.TestCase):
         self.assertEqual(len(set(row["response"]["evidence"]["task_id"] for row in rows)), 1)
         self.assertIn("recipient delivery is unconfirmed", rows[-1]["response"]["text"])
 
+    def test_calendar_paraphrases_follow_verified_uncertain_and_restored_receipt(self):
+        suite = json.loads(
+            probe.SUITE.with_name("calendar_status_paraphrases_v1.json").read_text(encoding="utf-8")
+        )
+        channels = ("voice", "sms")
+        report = probe.run(Decisions(plans(suite, channels)), suite, runs=1, channels=channels)
+        self.assertEqual(report["summary"]["passed"], 6)
+        for channel in channels:
+            with self.subTest(channel=channel):
+                rows = [row for row in report["records"] if row["channel"] == channel]
+                self.assertEqual(
+                    [row["response"]["evidence"]["state"] for row in rows],
+                    ["verified", "uncertain", "verified"],
+                )
+                self.assertEqual(len({row["response"]["evidence"]["task_id"] for row in rows}), 1)
+                for row in rows:
+                    tasks = probe.actions(row["after"])
+                    self.assertEqual(len(tasks), 1)
+                    self.assertEqual(next(iter(tasks.values()))["attempts"], 0)
+
     def test_fixture_decisions_cover_both_channels_without_external_effects(self):
         suite = json.loads(probe.SUITE.read_text(encoding="utf-8"))
         channels = ("sms", "voice")

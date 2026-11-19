@@ -4,6 +4,10 @@ This increment continues the full33-requirement goal after implementation926f0c5
 checkpointe68f73e. The owner worker remains disabled; all Batches A/B/C stay open.
 No provider access, money, power-policy change or owner configuration promotion.
 
+The [slot recovery follow-up](model-slot-recovery.md) records authenticated
+idle-slot checks and a prompt primer evaluated with the native runtime. The
+managed candidates remain experimental after timing out on full readiness.
+
 ## Application behavior
 
 The managed runtime now distinguishes authenticated model transport from one

@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Latest increment: docs/model-slot-recovery.md and newest PROJECT_STATE.
+  Three new Calendar status phrasings follow verified, uncertain and restored
+  receipts for the same fixture task in SMS and local voice. Default Qwen
+  passes all 6 status turns; ten prompt threads pass 5/6, with cold greetings
+  timing out in both arms. The managed slot guard and prefix primer prevented
+  overlapping retries but never reached a full readiness proof in the isolated
+  trials. Retain the prior runtime behavior and all candidate archives. Final
+  28 tests pass. Next separate the experimental startup proof budget from the
+  existing user-turn deadline and measure complete prompt work before promotion.
+  Owner protections, $0 and live acceptance gates remain in place.
+
 - Latest increment: docs/current-work-status.md and catalog-layout-comparison.md.
   Project historical host action outcomes and saved-status replies as journal
   references only in model history. Preserve the original transcript; mark
