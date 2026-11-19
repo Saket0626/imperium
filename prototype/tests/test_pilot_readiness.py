@@ -459,5 +459,6 @@ class QueueTests(unittest.TestCase):
         session.close()
         session = LocalVoiceSession(self.pilot, "fixture")
         self.addCleanup(session.close)
-        self.assertIn("still starting", voice("Tell me a story.")["text"])
+        self.assertIn("short routine", voice("Tell me a story.")["text"])
+        self.assertIn("word chain", voice("Short game")["text"])
         self.assertEqual(self.model.calls, 0)

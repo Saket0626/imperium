@@ -614,6 +614,8 @@ def _stream_local(endpoint, request, headers, timeout, cancellation, *, budget=N
         response = connection.getresponse()
         budget.check()
         budget.mark("headers_ms")
+        if response.status in (429, 502, 503, 504):
+            raise ProviderError("reasoning-temporarily-unavailable", retryable=True)
         if response.status != 200:
             raise ProviderError("reasoning-request-rejected")
         if response.getheader("Content-Type", "").split(";")[0].strip() != "text/event-stream":

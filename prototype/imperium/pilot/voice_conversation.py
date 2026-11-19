@@ -185,6 +185,11 @@ def respond(
     if not bound_clock_answer:
         from .model_readiness import available, WAIT_REPLY
 
+        if pilot.reasoner is None:
+            return (
+                "Open conversation needs the local model. Company on habitat offers local routines and drafts.",
+                None,
+            )
         if not available(pilot.reasoner):
             return WAIT_REPLY, None
         if not pilot.store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):

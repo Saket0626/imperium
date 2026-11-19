@@ -9,6 +9,10 @@ The [private launch link rehearsal](drycrew-contact-loss.md#single-use-private-l
 exercises an operator handing a shared device between separate local accounts.
 Each restart issues a new one-use link for its selected account.
 
+The [local fallback](#local-fallback-during-model-loss) also works without
+starting an inference service. The offline link and model availability
+remain separate.
+
 Newer [company preferences](company-preferences.md) add explicit optional check-in
 times and on/facts/off recall. The default remains no check-ins.
 
@@ -58,6 +62,62 @@ connected. Context changes from SMS notify the browser through its existing
 one-second receive polling loop; they stop playback/mic and clear the pane.
 Those are control/transport observations, not measured acoustic stop times.
 Required human dive/mission communications must remain independent of this lab.
+
+## Local fallback during model loss
+
+The local voice lab accepts `--no-model`. The Windows launcher exposes
+the same mode through `-NoModel`. With `-FixtureAccount` it opens an
+isolated local account without reading the owner configuration or
+starting the model supervisor. Local text, installed browser speech,
+and prepared offline recognition remain available. Company status
+shows when open conversation is unavailable. Routines, games, local
+drafts, priority mute and human-contact instructions remain available.
+
+```powershell
+./ops/vance-voice-lab.ps1 -FixtureAccount -NoModel -Minutes 15
+```
+
+An opt-in Company turn that encounters a model connection loss, a
+temporary busy response or a deadline gives a short local answer
+describing what still works. Company also offers this answer if
+the model's readiness is unverified. The answer remains bound to the
+current account and turn. A superseded or stopped turn publishes no
+late fallback. Model recovery takes effect on the next user turn.
+It creates no model retry for the old conversation and grants no
+authority over the home draft queue.
+
+Three prior-source regressions reproduced an outage escaping the
+Company response, an absent model raising an attribute error and a
+stopped turn reporting the transport failure. Three real loopback
+WebSocket/SSE rehearsals exercised the current CLI with a model
+fixture. Each received one HTTP 503 and one socket disconnect. Each
+returned two fallback replies, served two short routine requests, and resumed
+scoped conversation on a new turn. The local draft survived a
+simulated link restore without any outbound task.
+
+The actual Windows launcher reached its no-model session in 1.297
+seconds in one run. It produced one local draft, zero inference
+requests and zero outbound tasks, then removed the launch file and
+released the listener. The initial test driver had to account for an
+asynchronous recognizer-ready event. This measures local software
+behavior. Physical network/power loss, real participants, acoustic
+behavior and live handset acceptance remain open.
+
+The first full run exposed one assertion tied to the older Company
+“still starting” wording. The readiness test now checks the local
+fallback and the word game while retaining the zero-inference
+assertion. The ordinary assistant startup check still applies.
+The final full pilot passed 831 tests with two scheduler skips.
+The packaged run matched 143 paths to the source and passed
+171 checks. Targeted typing, formatting, lint, compilation,
+dependency checks and launcher syntax passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_presence test_pilot_local_voice test_pilot_reasoning test_pilot_company_controls test_pilot_privacy test_pilot_readiness -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-company-fallback
+```
 
 ## Messages home
 

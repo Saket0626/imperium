@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest increment in docs/company-offline-analogs.md and PROJECT_STATE.
+  The no-model launcher keeps Company routines and drafts available.
+  Temporary model errors fall back on the current turn only. Three
+  real loopback socket/503 rehearsals restored conversation on a
+  new turn with zero outbound work. 831 pilot passes with two
+  scheduler skips and 171 packaged checks passed. Owner disabled, $0.
+
 - Latest increment in docs/drycrew-contact-loss.md and PROJECT_STATE.
   Voice lab links admit one connection. Clean disconnect exits the CLI
   and removes its launch file. Three isolated crew sequences used nine

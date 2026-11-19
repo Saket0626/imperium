@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — keep Company usable through model loss
+
+All batches and the full goal remain open. Owner runtime stayed
+disabled. Spending and live provider requests were zero.
+
+- The local launcher can start with `-NoModel`. Company still has
+  status, routines, games, local drafts and priority mute. A model
+  outage gives the same fallback on a current Company turn.
+  Interrupted or stale turns cannot publish that response.
+- Three loopback model-fixture runs each received an HTTP 503 and
+  a dropped socket. Each recovered on a new user turn and kept its
+  saved home draft local. The no-model PowerShell launch reached
+  ready in 1.297 seconds with zero inference or outbound work.
+- Full pilot 831 passed with two scheduler skips. The wheel
+  matched 143 paths and passed 171 checks.
+
+See [local fallback evidence](docs/company-offline-analogs.md#local-fallback-during-model-loss).
+The next offline rehearsal needs separate crew authentication,
+participant device audio and the independent human channel.
+Physical network/power and live handset/call acceptance remain open.
+
 ## Active increment — retire private voice links after one session
 
 All batches and the full goal remain open. The owner runtime stayed

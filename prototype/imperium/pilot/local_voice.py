@@ -1435,6 +1435,9 @@ def main(argv=None):
     parser.add_argument("--account", required=True)
     parser.add_argument("--port", type=int, default=8796)
     parser.add_argument("--minutes", type=int, default=15)
+    parser.add_argument(
+        "--no-model", action="store_true", help="Run local controls without an inference endpoint"
+    )
     parser.add_argument("--asr-model", type=Path)
     parser.add_argument(
         "--activity-model",
@@ -1459,18 +1462,20 @@ def main(argv=None):
 
     config = read_config(args.config)
     reasoning = config.get("reasoning", {})
-    parts = urlsplit(reasoning.get("endpoint", ""))
-    if parts.scheme != "http" or parts.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        parser.error("An already configured local reasoning endpoint is required")
     import os
 
-    reasoner = ChatReasoner(
-        reasoning["endpoint"],
-        reasoning["model"],
-        api_key=os.environ.get(reasoning.get("api_key_env", "VANCE_LOCAL_MODEL_KEY")),
-        timeout=reasoning.get("timeout_seconds", 60),
-        max_tokens=reasoning.get("max_tokens", 384),
-    )
+    reasoner = None
+    if not args.no_model:
+        parts = urlsplit(reasoning.get("endpoint", ""))
+        if parts.scheme != "http" or parts.hostname not in {"127.0.0.1", "localhost", "::1"}:
+            parser.error("An already configured local reasoning endpoint is required unless using --no-model")
+        reasoner = ChatReasoner(
+            reasoning["endpoint"],
+            reasoning["model"],
+            api_key=os.environ.get(reasoning.get("api_key_env", "VANCE_LOCAL_MODEL_KEY")),
+            timeout=reasoning.get("timeout_seconds", 60),
+            max_tokens=reasoning.get("max_tokens", 384),
+        )
     store = Store(Path(config["state_directory"]) / "pilot.sqlite3")
     # Never config.build(): do not load provider secrets, start workers or create a connector.
     pilot = Pilot(
@@ -1478,7 +1483,7 @@ def main(argv=None):
         reasoner=reasoner,
         sms_adapter=None,
         capabilities=CAPABILITIES,
-        daily_model_calls=int(reasoning.get("daily_call_limit", 0)),
+        daily_model_calls=0 if args.no_model else int(reasoning.get("daily_call_limit", 0)),
     )
     model = None
     if args.asr_model:
@@ -1520,7 +1525,7 @@ def main(argv=None):
         )
     except BaseException:
         bound.close()
-        reasoner.close()
+        pilot.close()
         raise
     with server:
         with args.url_file.open("x", encoding="utf-8") as output:
@@ -1559,7 +1564,7 @@ def main(argv=None):
                 lab.session.close()
             finished.set()
             timer.cancel()
-            reasoner.close()
+            pilot.close()
             args.url_file.unlink(missing_ok=True)
             if lab.worker:
                 lab.worker.join(5)

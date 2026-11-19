@@ -447,6 +447,68 @@ os._exit(23)
         self.assertEqual(len(self.model.contexts), count)
         self.assertFalse(self.actions())
 
+    def test_company_model_outage_has_a_terminal_local_reply_and_no_external_work(self):
+        self.sms("Company on habitat")
+        self.sms("Company offline")
+        draft = self.queued()
+
+        def outage():
+            raise ProviderError("reasoning-transport-unavailable", retryable=True)
+
+        self.model.after = outage
+        turn = self.sms("Could we talk for a little while?")
+        self.assertEqual(turn["state"], "verified")
+        self.assertIsNone(turn["result"]["action"])
+        self.assertIn("short routine", turn["result"]["reply"])
+        self.assertEqual(turn["result"]["presentation"]["model_outcome"], "unavailable")
+        self.assertEqual(len(self.model.contexts), 1)
+        self.assertFalse(self.actions())
+        self.assertFalse(self.mailbox.send_attempts)
+
+        self.model.after = None
+        self.sms("Company online")
+        self.assertEqual(len(self.model.contexts), 1)
+        turn = self.sms("Can we talk now?")
+        self.assertEqual(turn["result"]["reply"], self.model.plan["reply"])
+        self.assertEqual(len(self.model.contexts), 2)
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"][0]["id"], draft["id"])
+        self.assertFalse(self.actions())
+        self.assertFalse(self.mailbox.send_attempts)
+
+    def test_company_voice_fallback_works_without_a_model(self):
+        self.pilot.reasoner = None
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+
+        def speak(text):
+            return voice.generate(text, *voice.begin(text))
+
+        self.assertIn("habitat", speak("Company on habitat")["text"])
+        self.assertIn("still available", speak("Could you stay for a while?")["text"])
+        self.assertIn("short routine", speak("Could you tell me more?")["text"])
+        self.assertIn("comfortable breath", speak("Short routine")["text"])
+        self.assertIn("Open conversation is unavailable", speak("Company status")["text"])
+        self.assertFalse(self.model.contexts)
+        self.assertFalse(self.actions())
+
+    def test_model_outage_after_voice_interruption_does_not_publish_fallback(self):
+        self.sms("Company on habitat")
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        text = "I would like to talk for a bit."
+        generation, event_id, token = voice.begin(text)
+
+        def interrupted():
+            voice.interrupt()
+            raise ProviderError("reasoning-transport-unavailable", retryable=True)
+
+        self.model.after = interrupted
+        with self.assertRaises(ProviderError) as stopped:
+            voice.generate(text, generation, event_id, token)
+        self.assertEqual(stopped.exception.code, "voice-turn-interrupted")
+        self.assertIsNone(voice.reply)
+        self.assertFalse(self.actions())
+
     def test_model_action_or_claim_does_not_become_execution_or_completion(self):
         self.sms("Company on")
         self.model.plan = {"action": {"name": "gmail.send", "arguments": PAYLOAD}, "reply": "I sent it."}

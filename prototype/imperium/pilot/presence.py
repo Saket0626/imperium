@@ -15,6 +15,17 @@ from .store import encode, identity, utc
 
 
 VERSION = "vance-presence-2026-11-17-v2"
+_LOCAL_FALLBACK = (
+    "I can't continue the conversation right now. "
+    "A short routine, a word game, and home drafts are still available here."
+)
+_MODEL_OUTAGES = {
+    "reasoning-deadline-exceeded",
+    "reasoning-not-configured",
+    "reasoning-not-ready",
+    "reasoning-temporarily-unavailable",
+    "reasoning-transport-unavailable",
+}
 KNOWLEDGE = {
     "version": VERSION,
     "source": "bundled nonclinical habitat/dry-crew analog instructions",
@@ -427,9 +438,18 @@ def respond(
             "Check activity for any work already in flight."
         ), None
     if normalized == "company status":
+        from .model_readiness import available
+
+        reasoner = _conversation_reasoner(pilot, state)
+        conversation = (
+            "Open conversation is unavailable. Local activities and drafts are available."
+            if reasoner is None or not available(reasoner)
+            else "Open conversation uses the configured model when ready."
+        )
         return (
             f"Context: {context}. Analog link: {state['link']}. Company {'paused' if state['muted'] else 'on'}. "
             f"{status_text(controls)} Offline knowledge: {VERSION}; no live mission data. "
+            f"{conversation} "
             "Home drafts require HOME REVIEW <id> and a separate exact SMS approval."
         ), None
     if normalized == "company clear":
@@ -679,16 +699,13 @@ def respond(
     if quick is not None:
         record_timing(timings, quick)
         return quick.text, None
-    endpoint = getattr(pilot.reasoner, "endpoint", None)
-    if state["link"] == "offline" and not _loopback(endpoint):
-        return (
-            "Local conversation isn't available in this configuration. The short routine, game and home drafts still work offline.",
-            None,
-        )
-    from .model_readiness import available, WAIT_REPLY
+    from .model_readiness import available
 
-    if not available(pilot.reasoner):
-        return WAIT_REPLY, None
+    reasoner = _conversation_reasoner(pilot, state)
+    if reasoner is None or not available(reasoner):
+        if timings is not None:
+            timings["model_outcome"] = "unavailable"
+        return _LOCAL_FALLBACK, None
     if not store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
         raise ProviderError("reasoning-usage-limit")
     history = store.history(account_id, event_id=event_id)
@@ -716,7 +733,18 @@ def respond(
     if cancellation is not None:
         kwargs["cancellation"] = cancellation
     started = time.monotonic()
-    plan, usage = pilot.reasoner.respond(**kwargs)
+    try:
+        plan, usage = reasoner.respond(**kwargs)
+    except ProviderError as error:
+        if error.uncertain or error.code not in _MODEL_OUTAGES:
+            raise
+        if cancellation is not None:
+            cancellation.check()
+        with store.db() as db:
+            _assert_current(store, db, account, event_id, live)
+        if timings is not None:
+            timings.update(model_outcome="unavailable", model_ms=(time.monotonic() - started) * 1000)
+        return _LOCAL_FALLBACK, None
     elapsed = (time.monotonic() - started) * 1000
     if timings is not None:
         timings["model_ms"] = elapsed
@@ -744,6 +772,13 @@ def respond(
     if timings is not None:
         timings["model_guard"] = guarded.evidence
     return guarded.text, None
+
+
+def _conversation_reasoner(pilot, state):
+    reasoner = pilot.reasoner
+    if state["link"] == "offline" and not _loopback(getattr(reasoner, "endpoint", None)):
+        return None
+    return reasoner
 
 
 def _loopback(endpoint):

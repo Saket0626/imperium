@@ -58,6 +58,17 @@ The launcher uses the pinned existing local model supervisor with a separate emp
 account database. It does not launch a worker against the owner's database.
 `-FixtureAccount` explicitly creates a synthetic account, not a real route proof.
 
+If the model is missing or unavailable, the local fallback opens without
+starting the model supervisor. It supports text, installed local browser
+speech, and capture when the existing local recognizer assets are present.
+
+```powershell
+./ops/vance-voice-lab.ps1 -FixtureAccount -NoModel -Minutes 15
+```
+
+This fixture can start without a model configuration. Use `Company on habitat`
+and `Company status` to see the remaining controls. [Offline fallback evidence](company-offline-analogs.md#local-fallback-during-model-loss).
+
 For the already phone-verified owner, omit `-FixtureAccount`. The lab then shares
 the owner's actual Store, memory, preferences and proposal journal. This owner
 mode has **not** been live tested. Keep the regular owner background runtime
