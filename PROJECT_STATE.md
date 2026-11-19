@@ -1,5 +1,41 @@
 # VANCE project state
 
+## Active increment — local model startup and prepared speech replay
+
+Implementation `c0eddef2c69fea0b7315f51a3c8e846c08d29292` pushed and verified on main.
+Full 33-requirement goal active, all batches open. Owner disabled, $0, SMS allowance
+zero and public origin empty. Original uncertain SMS journal and provider 403 retained.
+
+- Instrumented model-run verified the executable and weights, observed native
+  start and HTTP 503 during loading, and passed the transport check at 13.125 s.
+  The earlier failed startup was not reproduced and its cause remains unknown.
+- Same eight hashed inputs complete with eight exact transcripts through actual
+  Vosk and two real Qwen model replies. The other six answers use the exact clock
+  fast path. WAV artifacts generated, zero tasks and zero unplayed assistant
+  history. Greeting Finish-to-reply 45.954 s cold and 11.467 s warm. First
+  intelligible audio and acoustic Stop remain unmeasured. 58 source hashes match
+  the archive. Model wrapper exits zero and releases its port.
+- Current supervisor publishes fixed `model_transport_state` categories using
+  the existing model probe. Actual isolated runtime-run transitions from timeout
+  to HTTP 503 to transport ready at 7.562 s. Stack ready at 120.875 s after the
+  initial canary timed out and a second one succeeded at 53.219 s. One unresponsive
+  status sample recovered. All child/supervisor exits zero and locks released.
+- Five targeted suites pass 40 checks in 57.046 s. Lint, format, changed model
+  runtime typing, compile and dependency checks pass. Whole typing has the same
+  57 pre-existing diagnostics. Test selection errors for a missing module and a
+  POSIX-only desktop suite are retained. Browser and full Python acceptance
+  remain scoped to the preceding checkpoint.
+
+Commands and results: [model startup and prepared replay](docs/model-startup-speech-replay.md).
+Private evidence includes instrumented wrapper startup, raw per-turn pipeline
+reports and WAVs, the pinned source archive, managed state transitions and logs,
+and passing and failed test selections. No owner data entered the fixture runs.
+
+Next measure model prompt latency on ordinary and tool-assisted voice turns,
+using the structured proposal and receipt checks from the existing benchmark.
+Keep handset delivery, native iPhone/carrier voice, actual hearing, Hume and human
+comparison, offline crew, and production scale within the full acceptance scope.
+
 ## Active increment — asynchronous recognition preparation
 
 Implementation `7a2e2f0ddb9e39d27ac29f725f8b7f25e60f935a` pushed/remotely verified on main.
