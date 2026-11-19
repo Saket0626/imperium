@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS home_drafts (
  payload TEXT NOT NULL, state TEXT NOT NULL, created REAL NOT NULL, epoch INTEGER NOT NULL,
  review_id TEXT, UNIQUE(account_id,id)
 );
+CREATE INDEX IF NOT EXISTS home_draft_reviews ON home_drafts(account_id,review_id);
 """
 INSTRUCTION = (
     "Company is explicitly enabled in this private retrieval context. You are the same Vance assistant. "
@@ -59,6 +60,42 @@ INSTRUCTION = (
     "Recall only the supplied context/facts. Explicit Remember commands control durable facts. "
     "Do not infer wellbeing from time spent. Silence and ending are valid choices."
 )
+
+
+def _fence_home_reviews(store, db, account_id):
+    reviews = db.execute(
+        "SELECT d.id AS draft_id,t.id AS task_id,t.stage,t.state FROM home_drafts d "
+        "JOIN tasks t ON t.id=d.review_id AND t.account_id=d.account_id "
+        "WHERE d.account_id=? AND d.state!='review-required' AND t.kind='action' "
+        "AND (t.state IN ('proposed','waiting','running','uncertain') "
+        "OR (t.state='failed' AND t.error='expired' AND t.stage!='issuing'))",
+        (account_id,),
+    ).fetchall()
+    for review in reviews:
+        # Issuing work may already have reached the provider. Reuse the
+        # cancellation-request fence and leave its operation attached to the draft.
+        store._cancel(db, account_id, review["task_id"])
+        if review["stage"] != "issuing" and review["state"] != "uncertain":
+            if review["state"] != "failed":
+                db.execute(
+                    "UPDATE tasks SET approved_until=NULL,error='home-link-interrupted' WHERE id=? AND state='cancelled'",
+                    (review["task_id"],),
+                )
+            db.execute("UPDATE home_drafts SET state='review-required' WHERE id=?", (review["draft_id"],))
+            db.execute(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) "
+                "VALUES(?,?,'home-review-interrupted','{}',?)",
+                (account_id, review["task_id"], store.clock()),
+            )
+
+
+def home_review_online(db, account_id, task_id):
+    row = db.execute(
+        "SELECT s.link FROM home_drafts d LEFT JOIN company_state s ON s.account_id=d.account_id "
+        "WHERE d.account_id=? AND d.review_id=?",
+        (account_id, task_id),
+    ).fetchone()
+    return row is None or row["link"] == "online"
 
 
 def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
@@ -131,12 +168,17 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
         )
     elif state and state["enabled"]:
         context, generation, command = state["context"], state["generation"], None
-        if text.strip().lower().rstrip(".! ") in {"company offline", "company online"}:
-            generation += 1
-            db.execute(
-                "UPDATE company_state SET generation=?,link=? WHERE account_id=?",
-                (generation, text.strip().lower().rstrip(".! ").split()[1], account_id),
-            )
+        normalized = text.strip().lower().rstrip(".! ")
+        if normalized in {"company offline", "company online"}:
+            link = normalized.split()[1]
+            if link == "offline" or state["link"] != "online":
+                _fence_home_reviews(store, db, account_id)
+            if link != state["link"]:
+                generation += 1
+                db.execute(
+                    "UPDATE company_state SET generation=?,link=?,updated=? WHERE account_id=?",
+                    (generation, link, store.clock(), account_id),
+                )
     else:
         db.execute(
             "INSERT OR IGNORE INTO normal_turns VALUES(?,?,?)",
@@ -377,18 +419,10 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
             else "Company resumed. Human communication still takes priority."
         ), None
     if normalized in {"company offline", "company online"}:
-        link = normalized.split()[1]
-        with store.db() as db:
-            db.execute("BEGIN IMMEDIATE")
-            _assert_current(store, db, account, event_id, live)
-            db.execute(
-                "UPDATE company_state SET link=?,updated=? WHERE account_id=?",
-                (link, store.clock(), account_id),
-            )
         return (
-            f"Analog link set to {link}; this is a simulation setting, not a carrier check. "
-            "Messages home stay local until a new exact review. Reconnection never sends them. "
-            "Other assistant work is unchanged."
+            f"Analog link is {state['link']} in the simulation. "
+            "Home drafts interrupted before dispatch need a fresh exact review. "
+            "Check activity for any work already in flight."
         ), None
     if normalized == "company status":
         return (
@@ -538,8 +572,6 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
     if review:
         if "gmail.send" not in pilot.capabilities:
             return "Email sending isn't configured here. The home draft remains local.", None
-        if state["link"] != "online":
-            return "The analog link isn't set online. The draft remains local and has not been sent.", None
         with store.db() as db:
             db.execute("BEGIN IMMEDIATE")
             _assert_current(store, db, account, event_id, live)
@@ -550,23 +582,38 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
             if not draft:
                 return "That home draft isn't available in this context.", None
             if draft["review_id"]:
-                return (
-                    f"This draft already has task {draft['review_id']}. Check its status; I won't create a second send.",
-                    None,
+                retired = (
+                    draft["state"] == "review-required"
+                    and db.execute(
+                        "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND kind='action' "
+                        "AND stage!='issuing' AND ((state='cancelled' AND error='home-link-interrupted') "
+                        "OR (state='failed' AND error='expired'))",
+                        (draft["review_id"], account_id),
+                    ).fetchone()
                 )
+                if not retired:
+                    return (
+                        f"This draft already has task {draft['review_id']}. Check its status in activity.",
+                        None,
+                    )
+            if state["link"] != "online":
+                return "The analog link is offline or unknown. The draft remains local awaiting review.", None
             if draft["epoch"] != account["epoch"]:
                 return (
                     "Account permission changed after this draft. Queue a new exact draft before review.",
                     None,
                 )
             payload = _payload(draft["payload"])
+            key = "home:" + draft["id"]
+            if draft["review_id"]:
+                key += ":after:" + draft["review_id"]
             # Same transaction as draft CAS; no standing grant can skip the exact review.
             action_id = store._enqueue(
                 db,
                 account_id,
                 "action",
                 {"name": "gmail.send", "arguments": payload, "approval_required": True},
-                "home:" + draft["id"],
+                key,
                 state="proposed",
             )
             alias(db, account_id, event_id, action_id)
@@ -581,9 +628,7 @@ def respond(pilot, account, text, event_id, live, *, channel, cancellation=None,
             exact = review_text(
                 "gmail.send", payload, action_id, False, account["preferences"], "owner home draft"
             )
-            store._enqueue(
-                db, account_id, "sms", {"body": exact}, "home:" + draft["id"] + ":review", parent=action_id
-            )
+            store._enqueue(db, account_id, "sms", {"body": exact}, key + ":review", parent=action_id)
         return "The exact home draft needs a new SMS approval. It has not been sent.", action_id
     if normalized in {
         "just listen",

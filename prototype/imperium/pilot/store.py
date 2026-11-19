@@ -722,8 +722,9 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             from .privacy import blocked
+            from .presence import home_review_online
 
-            if blocked(db, account_id, task_id):
+            if blocked(db, account_id, task_id) or not home_review_online(db, account_id, task_id):
                 return False
             now = self.clock()
             from .revisions import held
@@ -1044,6 +1045,8 @@ class Store:
                 "WHERE t.state='waiting' AND t.due<=? AND a.enabled=1 "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.sms_review_action) "
+                "AND NOT EXISTS(SELECT 1 FROM home_drafts d LEFT JOIN company_state s ON s.account_id=d.account_id "
+                "WHERE d.account_id=t.account_id AND d.review_id=t.id AND s.link IS NOT 'online') "
                 "AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.account_id=t.account_id AND r.state='running') "
                 "AND (t.sms_previous IS NULL OR EXISTS(SELECT 1 FROM tasks p WHERE p.id=t.sms_previous "
                 "AND p.account_id=t.account_id AND p.state IN ('submitted','delivered'))) "
@@ -1065,9 +1068,11 @@ class Store:
 
             if blocked(db, task["account_id"], task["id"]):
                 return False
-            from .presence import current_db
+            from .presence import current_db, home_review_online
 
             if task["kind"] == "conversation" and not current_db(db, task["account_id"], task["id"]):
+                return False
+            if task["kind"] == "action" and not home_review_online(db, task["account_id"], task["id"]):
                 return False
             return (
                 db.execute(
@@ -1110,7 +1115,12 @@ class Store:
             return True
 
     def mark_issuing(self, task):
+        from .presence import home_review_online
+
         with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not home_review_online(db, task["account_id"], task["id"]):
+                return False
             return bool(
                 db.execute(
                     "UPDATE tasks SET stage='issuing' WHERE id=? AND lease=? AND state='running' "

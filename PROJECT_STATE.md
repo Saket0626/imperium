@@ -1,5 +1,32 @@
 # VANCE project state
 
+## Active increment — retire home approvals on link loss
+
+The baseline `3f8e66c` sent one fixture mailbox message after the workspace
+had committed simulated link loss. Full goal active, all batches open. The
+owner service remains disabled, spending and real provider writes zero and
+the original uncertain SMS journal intact.
+
+- The offline intake transaction retires unissued home reviews and their
+  approvals. A claimed stale lease cannot dispatch. Reconnection retires
+  legacy pending reviews, preserves the local draft and creates no new work.
+  Explicit re-review retains exact payload, creates a distinct ID and requires
+  fresh approval. Repeat review resolves to that same new task.
+- A child process commits link loss and exits before its reply worker runs.
+  After a simulated three days and SQLite reopen, the test observes zero
+  attempts until fresh review and approval, then exactly one fixture send.
+  The issuing test preserves one fixture acceptance and its uncertain operation
+  after voice intake, lease expiry and reconnect. Legacy expiry remains visible.
+- Full pilot suite ran 741 cases, 739 passed with two existing scheduler skips.
+  All three new cases pass against the packaged wheel, and both edited module
+  bytes match. Ruff, targeted mypy, compilation and dependency checks pass.
+
+See the [messages-home recovery record](docs/home-link-recovery.md). Next
+exercise the queue in a noisy dry-crew analog with contact loss and priority
+mute. Actual crew privacy, physical audio and power loss, Hume evaluation,
+native messaging, live handset/call and production scale remain open. Bandwidth
+outbound HTTP 403 still gates the handset path.
+
 ## Active increment — reversible volume and echo comparison
 
 The 20 local browser runs on `28a8634` compare a one-shot, automatically restored

@@ -43,12 +43,14 @@ class Model:
 class Mailbox:
     def __init__(self, clock):
         self.clock, self.messages = clock, {}
+        self.send_attempts = []
 
     def execute(self, name, args, operation_id, authorized):
         if not authorized():
             raise ProviderError("permission-revoked")
         if name != "gmail.send":
             raise AssertionError(name)
+        self.send_attempts.append(operation_id)
         self.messages.setdefault(operation_id, deepcopy(args))
         return Evidence(
             "google",
@@ -250,6 +252,135 @@ class PresenceTests(unittest.TestCase):
         self.sms("HOME REVIEW " + draft["id"])
         self.assertEqual(len(self.actions()), 1)
         self.assertEqual(len(self.mailbox.messages), 1)
+
+    def test_offline_intake_invalidates_approval_before_dispatch_and_reconnect(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        self.sms("HOME REVIEW " + draft["id"])
+        original = self.actions()[0]["id"]
+        self.assertTrue(self.store.approve("owner", original))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='send',lease_until=? WHERE id=?",
+                (self.now + 120, original),
+            )
+        stale = self.store.task(original)
+
+        # Commit the link loss in another process and exit before its reply worker runs.
+        script = """
+import os, sys
+from imperium.pilot.store import Store
+store = Store(sys.argv[1], clock=lambda: float(sys.argv[2]))
+assert store.receive('owner', 'link-loss', 'Company offline') == 'accepted'
+os._exit(23)
+"""
+        child = subprocess.run(
+            [sys.executable, "-c", script, str(self.path), str(self.now)], capture_output=True, timeout=10
+        )
+        self.assertEqual(child.returncode, 23, child.stderr.decode(errors="replace"))
+        self.assertEqual(self.store.task(original)["state"], "cancelled")
+        self.assertIsNone(self.store.task(original)["approved_until"])
+        with self.store.db() as db:
+            self.assertEqual(
+                {row[0] for row in db.execute("SELECT state FROM tasks WHERE parent=?", (original,))},
+                {"cancelled"},
+            )
+        self.assertFalse(self.store.mark_issuing(stale))
+        with self.assertRaises(ProviderError):
+            self.pilot._action(stale)
+        self.assertFalse(self.mailbox.messages)
+
+        self.now += 3 * 86400
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot.store = self.store
+        self.sms("Company online")
+        self.assertFalse(self.store.approve("owner", original))
+        self.assertEqual(len(self.actions()), 1)
+        self.sms("HOME REVIEW " + draft["id"])
+        review = presence.inspect(self.store, "owner", "habitat")["drafts"][0]
+        replacement = review["review_id"]
+        self.assertNotEqual(replacement, original)
+        self.assertEqual(self.store.task(replacement)["args"]["arguments"], PAYLOAD)
+        self.assertEqual(self.store.task(replacement)["state"], "proposed")
+        self.assertFalse(self.mailbox.messages)
+        self.sms("HOME REVIEW " + draft["id"])
+        self.assertEqual(len(self.actions()), 2)
+        self.assertTrue(self.store.approve("owner", replacement))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='send',lease_until=? WHERE id=?",
+                (self.now + 120, replacement),
+            )
+        self.pilot._action(self.store.task(replacement))
+        self.assertEqual(self.mailbox.messages, {replacement: PAYLOAD})
+        self.assertEqual(self.mailbox.send_attempts, [replacement])
+
+    def test_offline_during_issuing_fences_other_attempts_without_replacing_message(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        self.sms("HOME REVIEW " + draft["id"])
+        task_id = self.actions()[0]["id"]
+        self.assertTrue(self.store.approve("owner", task_id))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='send',lease_until=? WHERE id=?",
+                (self.now + 120, task_id),
+            )
+        task = self.store.task(task_id)
+        self.assertTrue(self.store.mark_issuing(task))
+        # Simulate provider acceptance with the worker receipt still missing.
+        self.mailbox.execute("gmail.send", PAYLOAD, task_id, lambda: self.pilot._action_authorized(task))
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        voice.begin("Company offline")
+        self.assertTrue(self.store.cancellation_requested("owner", task_id))
+        self.assertFalse(self.pilot._action_authorized(task))
+        self.assertEqual(self.store.task(task_id)["stage"], "issuing")
+
+        self.now += 3 * 86400
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot.store = self.store
+        self.store.claim()
+        self.assertEqual(self.store.task(task_id)["state"], "uncertain")
+        self.sms("Company online")
+        reply = self.sms("HOME REVIEW " + draft["id"])["result"]["reply"]
+        self.assertIn(task_id, reply)
+        self.assertEqual(len(self.actions()), 1)
+        self.assertFalse(self.store.approve("owner", task_id))
+        self.assertEqual(self.mailbox.send_attempts, [task_id])
+
+    def test_legacy_offline_review_stays_blocked_until_fresh_exact_review(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        self.sms("HOME REVIEW " + draft["id"])
+        original = self.actions()[0]["id"]
+        self.sms("Company online")
+        self.assertEqual(self.store.task(original)["state"], "proposed")
+        # Recreate a database saved by the earlier link control, which updated
+        # the link without fencing its existing home tasks.
+        with self.store.db() as db:
+            db.execute("UPDATE company_state SET link='offline' WHERE account_id='owner'")
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot.store = self.store
+        self.assertFalse(self.store.approve("owner", original))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='waiting',approved_until=? WHERE id=?", (self.now + 600, original)
+            )
+            db.execute("UPDATE tasks SET due=? WHERE kind!='action'", (self.now + 3600,))
+        self.assertIsNone(self.store.claim())
+        self.now += 3 * 86400
+        self.assertIsNone(self.store.claim())
+        self.assertEqual(self.store.task(original)["error"], "expired")
+        self.sms("Company online")
+        self.assertEqual(self.store.task(original)["state"], "failed")
+        self.assertEqual(len(self.actions()), 1)
+        self.sms("HOME REVIEW " + draft["id"])
+        self.assertEqual(len(self.actions()), 2)
+        self.assertEqual(self.mailbox.send_attempts, [])
 
     def test_wrong_account_or_context_cannot_review_draft(self):
         self.sms("Company on habitat")

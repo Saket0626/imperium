@@ -1,5 +1,10 @@
 # Company and offline analog increment
 
+The [messages-home recovery record](home-link-recovery.md) covers the later
+dispatch fence. Simulated link loss retires unissued approvals at intake, and
+reconnect requires a fresh review for those drafts. Work that reached issuing
+stays attached to its original operation for verification.
+
 Newer [company preferences](company-preferences.md) add explicit optional check-in
 times and on/facts/off recall. The default remains no check-ins.
 

@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Latest increment: docs/home-link-recovery.md and newest PROJECT_STATE.
+  Baseline can send an approved home draft after offline intake. The new fence
+  retires unissued approvals at intake and keeps possible provider effects on
+  their original operation. Three-day reopen, child process exit, legacy expiry,
+  stale lease and exact replacement verified on fixtures. Full pilot 739 passed,
+  two existing skips. Packaged three-case check and targeted typing pass. Next
+  demonstrate link recovery with noisy dry-crew audio and priority mute. Owner
+  disabled, $0 and all batches open.
+
 - Latest increment: docs/reversible-voice-attenuation.md and newest PROJECT_STATE.
   Twenty real Chrome/Silero/Vosk synthetic trials compare a one-shot 300 ms
   gain change. Intentional speech cues schedule at 127/139 ms median/p95, but
