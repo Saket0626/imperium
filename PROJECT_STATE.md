@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Active increment — buffered local playback comparison
+
+Measured on main source `4f57e6b31ff20aa2e2cb4ab9e53bb3854d01eeb3`. Full goal
+active, all batches open. Owner disabled, $0, zero real provider writes, and the
+original uncertain SMS preserved.
+
+- Thirty matched trials compare Chrome synthesis with decoded Windows speech
+  buffers over the same voice lab and Vosk gate. The median/p95 after recognized
+  speech calls Stop was 242.4/396.8 ms for Chrome and 88.5/95.5 ms for buffering.
+  The buffered path still takes 725.1/837.3 ms from estimated input onset.
+  Early button presses had 43.5 ms p95 with Chrome and 93.3 ms with buffering.
+  Setup and synthesis are measured separately from predecoded playback.
+- A second run made 24 button presses at four render positions. Buffered audio
+  stays below 100 ms of tail for all nine buffered presses at the three positions
+  with active audio. At the fourth position both arms are already in a speech
+  gap. Across both runs all 42 stopped trials saved the reported prefix and had
+  no late starts.
+  All 12 backchannel/echo cases kept playing. All 76 focused tests passed.
+
+See the [buffered local playback record](docs/buffered-local-playback.md) for
+comparison details and commands. Keep the buffered path in the lab and compare
+an independent faster offline recognizer against the same positive and negative
+fixtures. Device listening, Hume evaluation, native messaging, the live owner
+call, offline crew scenarios and production scale still need acceptance.
+Bandwidth outbound HTTP 403 continues to gate the handset path.
+
 ## Active increment — Windows render timing during interruptions
 
 Measured on main source `c83c60fb572865059dcdca39af3c8a9a05b09c94`. The full

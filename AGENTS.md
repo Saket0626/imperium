@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Latest increment: docs/buffered-local-playback.md and newest PROJECT_STATE.
+  Matched Chrome and buffered local speech compare 30 trials plus 24 scheduled
+  button presses. Spoken cancel tail p95 396.8 to 95.5 ms, but early button Stop
+  favors Chrome. Spoken fixture onset to render stop p95 still 837.3 ms with
+  buffering. All 42 stops retain the reported prefix, and all 12 backchannel or
+  echo repeats continue. Keep buffering in the lab. Next compare an offline
+  streaming recognizer on the same negative and correction fixtures before
+  changing the gate. The 76 focused tests pass, owner disabled, $0.
+
 - Latest increment: docs/process-audio-stop.md and newest PROJECT_STATE.
   Owned Chrome process render capture measures 46.7 ms median / 56.1 ms p95
   from manual Stop, n8. Real Vosk/browser interruption stops for six quiet or
