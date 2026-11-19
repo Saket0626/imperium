@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile
 
 
-VERSION = "vance-reply-guard-v2"
+VERSION = "vance-reply-guard-v3"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -40,6 +40,11 @@ _BARE = re.compile(
 )
 _INBOX = re.compile(
     r"\b(?:in\s+[^.!?\n]{0,80}\binbox|on (?:its|the) way|delivery confirmed)\b", re.IGNORECASE
+)
+_SOURCE_RESULT = re.compile(
+    r"\b(?:calendar|inbox|mailbox|email|availability|free[ -]?busy)\s+"
+    r"(?:check|lookup|search|query|scan|review)\s+(?:found|showed|shows|returned|confirmed|reported)\b",
+    re.IGNORECASE,
 )
 _COMPANY_OFFER = re.compile(r"\b(?:i can|we can)\s+(?:help\s+)?" + _BASE + r"\b", re.IGNORECASE)
 _LANGUAGE_REQUEST = re.compile(
@@ -109,6 +114,7 @@ def present(reply, preferences, *, channel, user_text, company=False):
                 ("passive-result", _PASSIVE),
                 ("bare-result", _BARE),
                 ("delivery", _INBOX),
+                ("source-result", _SOURCE_RESULT),
             )
             if pattern.search(normalized)
         ),

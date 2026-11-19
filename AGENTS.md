@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Latest increment: docs/voice-calendar-timing.md and newest PROJECT_STATE.
+  Voice saved-status lookup now has measured tool duration. The Calendar fixture
+  passed 14 checks through proposal, exact approval, running status, receipt and
+  matching fixture SMS. Current Qwen text fallback produced the exact plan and
+  verified one fixture read, then answered from history instead of selecting
+  task.status. Replayed model output is now withheld by reply guard v3 in SMS and
+  voice. Natural status remains unaccepted, and real audio/native model together
+  hit cold inference and recognizer failures. Preserve attempts, $0, disabled
+  owner and full goal. Next compare a compact model prompt with saved-result and
+  action checks, then repeat in the prepared speech lab.
+
 - Latest increment: docs/model-startup-speech-replay.md and newest PROJECT_STATE.
   Managed status reports sanitized transport failure stage using the existing
   probe. The earlier startup timeout is retained with unknown cause. Instrumented

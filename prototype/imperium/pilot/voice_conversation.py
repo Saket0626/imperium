@@ -60,11 +60,16 @@ def respond(
         return company
     from .work_status import respond as work_status
 
+    status_started = time.perf_counter()
     status = work_status(pilot.store, account, text, event_id, channel="voice")
     if status is not None:
         reply, evidence = status
         if timings is not None:
-            timings["work_status"] = evidence
+            timings.update(
+                work_status=evidence,
+                tool_ms=(time.perf_counter() - status_started) * 1000,
+                tool_state="saved-status-read",
+            )
         return reply, None
     presentation = parse_preference_command(text, preferences, channel="voice")
     normalized = text.lower().rstrip(".! ")
@@ -211,11 +216,17 @@ def respond(
     if name == "task.status":
         from .work_status import resolve
 
+        status_started = time.perf_counter()
         reply, evidence = resolve(pilot.store, account, args, event_id, channel="voice")
+        status_ms = (time.perf_counter() - status_started) * 1000
         if not current():
             raise ProviderError("voice-turn-interrupted")
         if timings is not None:
-            timings["work_status"] = evidence
+            timings.update(
+                work_status=evidence,
+                tool_ms=status_ms,
+                tool_state="saved-status-read",
+            )
         return reply, None
     if not revision:
         validate_arguments(pilot.capabilities[name]["parameters"], args)

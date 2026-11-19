@@ -195,6 +195,30 @@ class ReplyEvidenceTests(unittest.TestCase):
         good = '"I sent it" is in the past tense.'
         self.assertEqual(present(good, {}, channel="sms", user_text='What tense is "I sent it"?').text, good)
 
+    def test_calendar_history_claim_requires_current_saved_receipt(self):
+        task_id = self.proposal()
+        self.change(task_id, state="uncertain", stage="issuing")
+        stale = (
+            "The calendar check found that you're busy from 9:00 AM to 10:00 AM on Tuesday, Nov 17, 2026. "
+            "The rest of the time from 8:00 AM to 12:00 PM is free, based on your selected calendars."
+        )
+        self.model.plan = {"action": None, "reply": stale}
+        for question in ("What did the calendar check find?", "Is the result in activity?"):
+            result = self.voice(question)
+            self.assertEqual(result["timing"]["model_guard"]["reason"], "source-result")
+            self.assertNotIn("9:00 AM", result["text"])
+            self.assertIsNone(result["action_id"])
+            self.assertEqual(self.store.task(task_id)["state"], "uncertain")
+        self.assertEqual(
+            present(
+                'The sentence "The calendar check found a slot" is past tense.',
+                {},
+                channel="voice",
+                user_text="What tense is this sentence?",
+            ).reason,
+            None,
+        )
+
     def test_recognized_status_states_are_read_only_and_need_no_inference_allowance(self):
         task_id = self.proposal()
         calls = self.model.calls
@@ -215,6 +239,9 @@ class ReplyEvidenceTests(unittest.TestCase):
                 self.assertIn(expected, result["text"])
                 self.assertIsNone(result["action_id"])
                 self.assertEqual(result["timing"]["work_status"]["state"], state)
+                self.assertEqual(result["timing"]["tool_state"], "saved-status-read")
+                self.assertGreaterEqual(result["timing"]["tool_ms"], 0)
+                self.assertEqual(result["timing"]["model_ms"], 0)
                 self.assertEqual(self.store.task(task_id)["attempts"], 0)
         self.assertEqual(self.model.calls, calls)
 
@@ -424,6 +451,9 @@ class ReplyEvidenceTests(unittest.TestCase):
                     self.assertEqual(self.model.calls, calls + 1)
                     self.assertEqual(self.model.contexts[-1]["wording_profile"], profile)
                     self.assertIn("task.status", self.model.contexts[-1]["capabilities"])
+                    if channel == "voice":
+                        self.assertEqual(result["timing"]["tool_state"], "saved-status-read")
+                        self.assertGreaterEqual(result["timing"]["tool_ms"], 0)
                     if channel == "voice":
                         self.assertIsNone(result["action_id"])
         with self.store.db() as db:

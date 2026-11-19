@@ -1,5 +1,8 @@
 # Local model startup diagnostics and prepared speech replay
 
+The follow-up [voice Calendar experiment](voice-calendar-timing.md) measures
+model, proposal, local status lookup and worker time around an approved read.
+
 Reference `982ae24`. The previous transport timeout is retained. A distinct
 fixture run times the existing executable and weights checks and records native
 launch and authenticated HTTP response status. It uses the same pinned Qwen3-4B
@@ -26,6 +29,13 @@ eight attempts completed with exact expected transcripts. Two greetings used the
 actual local foundation model and produced valid conversation replies. Six clock
 requests took the deterministic route and correctly answered 12:07 PM Central
 Standard Time using the injected fixture clock.
+
+Source inspection during the later Calendar experiment confirmed that this
+replay's fixture connector declared three capabilities but the `Pilot` received
+only its default local and internal capabilities. The later benchmark explicitly
+supplies its fixture Calendar and Gmail capabilities. The two greeting runs
+therefore use different catalogs, so their timings do not isolate the effect of
+prompt size or host load.
 
 | Input | Finish to reply text | From annotated signal end to synthesized WAV |
 | --- | --- | --- |
