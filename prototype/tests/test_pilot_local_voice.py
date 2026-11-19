@@ -14,6 +14,7 @@ from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.local_voice import PLAYBACK_PROTOCOL, BrowserVoiceLab, LocalVoiceSession
 from imperium.pilot.reasoning import Cancellation, ChatReasoner
+from imperium.pilot.service import Application
 from imperium.pilot.store import Store, encode, utc
 from imperium.pilot.voice_capture import packet
 
@@ -526,6 +527,79 @@ class LocalVoiceTests(unittest.TestCase):
                 self.assertTrue(
                     lab.idle.wait(3), "WebSocket handler cleanup must finish before database removal"
                 )
+
+
+class LocalCrewTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "crew.sqlite3"
+        self.store = Store(self.path)
+        self.store.register_local("crew-habitat", "America/Chicago")
+
+    def test_local_identity_has_no_carrier_routes_or_dispatch_permission(self):
+        account_id = "crew-habitat"
+        self.store.register_local(account_id, "UTC")
+        account = self.store.account(account_id)
+        self.assertEqual((account["enabled"], account["provisioned"], account["owner"]), (1, 0, ""))
+        self.assertEqual(account["timezone"], "America/Chicago")
+        self.store.set_provisioned(account_id, verified=True)
+        self.assertFalse(self.store.account(account_id)["provisioned"])
+        self.assertEqual(self.store.receive(account_id, "sms", "hello"), "refused")
+        self.assertEqual(self.store.history(account_id), [])
+        with self.assertRaisesRegex(ValueError, "phone-profile-required"):
+            self.store.begin_link(account_id)
+        with self.assertRaisesRegex(ValueError, "crew-profile-has-no-dispatch"):
+            self.store.grant(account_id, "gmail.send", {}, self.store.clock() + 900)
+        with self.assertRaisesRegex(ValueError, "crew-profile-has-no-dispatch"):
+            self.store.enqueue(account_id, "sms", {"body": "local text"}, "invalid")
+        with self.assertRaisesRegex(ValueError, "crew-profile-database-mismatch"):
+            self.store.register_local("crew-other", "UTC")
+        with self.assertRaisesRegex(ValueError, "crew-profile-database-mismatch"):
+            self.store.register("owner", "+13125550101", "+13125550102", "AC" + "1" * 32, "UTC")
+        pilot = Pilot(self.store, reasoner=None, sms_adapter=None)
+        self.assertEqual(Application(pilot).routes, {})
+        self.assertIsNone(self.store.claim())
+
+    def test_local_crew_can_resume_a_home_draft_without_enabling_send(self):
+        from imperium.pilot.google import CAPABILITIES
+        from imperium.pilot.presence import inspect
+
+        model = Model()
+        # Even a misconfigured model and connected capability catalogue
+        # cannot grant this profile a messaging or action route.
+        model.plan = {"reply": "Sent it.", "action": {"name": "gmail.send", "arguments": {}}}
+        pilot = Pilot(
+            self.store, reasoner=model, sms_adapter=None, capabilities=CAPABILITIES, daily_model_calls=20
+        )
+        account_id = "crew-habitat"
+        voice = LocalVoiceSession(pilot, account_id)
+        self.addCleanup(voice.close)
+
+        def turn(text):
+            return voice.generate(text, *voice.begin(text))
+
+        self.assertIsNone(turn("Could you send a note?")["action_id"])
+        self.assertEqual(model.contexts[-1]["capabilities"], {})
+        turn("Company on habitat")
+        turn("Company offline")
+        draft = {"to": "home@example.test", "subject": "Home", "body": "Thinking of you."}
+        queued = turn("HOME QUEUE " + json.dumps(draft))
+        self.assertIn("Saved home draft", queued["text"])
+        self.assertNotIn("HOME REVIEW", queued["text"])
+        voice.close()
+        pilot.store = Store(self.path)
+        voice = LocalVoiceSession(pilot, account_id)
+        self.addCleanup(voice.close)
+        turn("Company online")
+        (saved,) = inspect(pilot.store, account_id, "habitat")["drafts"]
+        self.assertEqual(saved["payload"], draft)
+        refused = turn("HOME REVIEW " + saved["id"])
+        self.assertIn("remains local", refused["text"])
+        self.assertIsNone(refused["action_id"])
+        self.assertIn("stay on this device", turn("Company status")["text"])
+        with pilot.store.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM tasks").fetchone())
 
 
 class StreamingReasonerTests(unittest.TestCase):

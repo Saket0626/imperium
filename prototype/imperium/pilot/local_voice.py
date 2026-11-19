@@ -88,7 +88,7 @@ class LocalVoiceSession:
         self.playback_offer: tuple[str, dict[str, Any]] | None = None
         self.request_id = None
         account = self.store.account(account_id)
-        if not account["enabled"] or not account["provisioned"]:
+        if not account["enabled"] or not (account["provisioned"] or account["sms_provider"] == "local"):
             raise ValueError("local-voice-owner-route-not-verified")
         self.epoch = account["epoch"]
         self.started_at = self.store.clock()
@@ -112,7 +112,8 @@ class LocalVoiceSession:
             return bool(
                 db.execute(
                     "SELECT 1 FROM local_voice_sessions s JOIN accounts a ON a.id=s.account_id "
-                    "WHERE s.id=? AND s.expires>? AND a.enabled=1 AND a.provisioned=1 AND a.epoch=s.epoch",
+                    "WHERE s.id=? AND s.expires>? AND a.enabled=1 AND a.epoch=s.epoch "
+                    "AND (a.provisioned=1 OR a.sms_provider='local')",
                     (self.id, self.store.clock()),
                 ).fetchone()
             )
@@ -1433,6 +1434,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True)
     parser.add_argument("--account", required=True)
+    parser.add_argument(
+        "--crew-timezone", help="Initialize or open a local crew profile in this private state directory"
+    )
     parser.add_argument("--port", type=int, default=8796)
     parser.add_argument("--minutes", type=int, default=15)
     parser.add_argument(
@@ -1477,12 +1481,18 @@ def main(argv=None):
             max_tokens=reasoning.get("max_tokens", 384),
         )
     store = Store(Path(config["state_directory"]) / "pilot.sqlite3")
+    if args.crew_timezone:
+        store.register_local(args.account, args.crew_timezone)
+    account = store.account(args.account)
+    local_crew = account["sms_provider"] == "local"
+    if not account["enabled"] or (not account["provisioned"] and not local_crew):
+        parser.error("The account must be enabled with an owner route or a local crew profile")
     # Never config.build(): do not load provider secrets, start workers or create a connector.
     pilot = Pilot(
         store,
         reasoner=reasoner,
         sms_adapter=None,
-        capabilities=CAPABILITIES,
+        capabilities={} if local_crew else CAPABILITIES,
         daily_model_calls=0 if args.no_model else int(reasoning.get("daily_call_limit", 0)),
     )
     model = None
@@ -1501,9 +1511,6 @@ def main(argv=None):
         analysis_fixture=args.analysis_fixture,
         activity_factory=activity_model.stream if activity_model else None,
     )
-    account = store.account(args.account)
-    if not account["enabled"] or not account["provisioned"]:
-        parser.error("The existing account must have a verified owner route and be enabled")
     logger = logging.getLogger("vance.voice-lab.silent")
     logger.addHandler(logging.NullHandler())
     logger.propagate = False

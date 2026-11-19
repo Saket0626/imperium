@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — private local Windows crew profiles
+
+All batches and the full goal remain open. Owner runtime stayed
+disabled. Spending and live provider requests were zero.
+
+- The voice launcher can open an actual local profile under the
+  crew member's Windows sign-in without a phone, provider account
+  or paid model. Its database and one-use links live under that
+  Windows user's local application data.
+- Three switch/reopen sequences across nine actual launcher
+  processes verified 36 protected filesystem paths. An inherited
+  directory ACL was refused. Drafts, private facts and priority
+  mute persisted across restart. Simulated reconnect created no
+  send task or grant.
+- Full pilot 833 passed with two scheduler skips. The package
+  matched 143 paths and passed 141 checks. The old fixture
+  launcher still starts and exits.
+
+See [crew profile evidence](docs/company-offline-analogs.md#private-windows-crew-profiles).
+The next crew check requires distinct Windows sign-ins, participant
+audio and use of the independent human channel. The current ACL
+proof used one Windows sign-in. Physical power loss, live handset
+and carrier acceptance remain open.
+
 ## Active increment — keep Company usable through model loss
 
 All batches and the full goal remain open. Owner runtime stayed

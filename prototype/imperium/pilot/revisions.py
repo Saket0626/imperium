@@ -157,14 +157,17 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     if saved:
         return saved[0]
     account = db.execute(
-        "SELECT enabled,epoch,provisioned FROM accounts WHERE id=?", (account_id,)
+        "SELECT enabled,epoch,provisioned,sms_provider FROM accounts WHERE id=?", (account_id,)
     ).fetchone()
-    if not account or not account["enabled"] or not account["provisioned"]:
+    if not account or not account["enabled"]:
+        return None
+    local_voice = channel == "voice" and account["sms_provider"] == "local"
+    if not account["provisioned"] and not local_voice:
         return None
     from .presence import bind_turn
 
-    if bind_turn(store, db, account_id, event_id, text, channel=channel):
-        return None  # Company corrections cannot target unrelated business work.
+    if bind_turn(store, db, account_id, event_id, text, channel=channel) or local_voice:
+        return None  # Company or local-only turns never revise connected work.
     normalized_control = control_text(text).lower().rstrip(".! ")
     if normalized_control in {"let's drop it", "lets drop it"}:
         clear_focus()

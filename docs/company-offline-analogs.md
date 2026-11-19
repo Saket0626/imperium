@@ -13,6 +13,10 @@ The [local fallback](#local-fallback-during-model-loss) also works without
 starting an inference service. The offline link and model availability
 remain separate.
 
+[Private Windows crew profiles](#private-windows-crew-profiles) use a
+dedicated database and the person's Windows sign-in. They can hold
+local facts and drafts without a linked phone.
+
 Newer [company preferences](company-preferences.md) add explicit optional check-in
 times and on/facts/off recall. The default remains no check-ins.
 
@@ -118,6 +122,66 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
 .\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-company-fallback
 ```
+
+## Private Windows crew profiles
+
+Run the lab from the crew member's own Windows sign-in.
+
+```powershell
+./ops/vance-voice-lab.ps1 -CrewProfile habitat -CrewTimezone America/Chicago -NoModel -Minutes 15
+```
+
+The account ID is `crew-habitat`. Its SQLite state and one-use launch
+files live under that Windows user's local application data, outside
+the repository and the owner's pilot database. The timezone is used
+on creation. The same profile name opens the existing local state on
+later launches. If a local model is already configured, omit
+`-NoModel` and use the appropriate local configuration. Use separate
+Windows users on a shared machine to separate access to profile files.
+
+The launcher creates directories with protected access rules for the
+current Windows user and SYSTEM. It refuses to open profiles with
+unexpected directory access rules or redirected database paths. The
+data remains local SQLite. Windows administrators and anyone sharing
+the same Windows sign-in need to be treated as trusted.
+[Microsoft directory access control](https://learn.microsoft.com/en-us/dotnet/api/system.io.filesystemaclextensions.createdirectory).
+
+Use `Company on habitat`, `Company offline`, `Company status` and
+`HOME QUEUE` to rehearse. `Company clear` clears the selected
+context's local facts, history and unreviewed drafts. Keep the
+private `lab.json` next to the run's former launch file to inspect
+saved drafts using the existing `company-inspect` command. Local
+profiles have no carrier route, check-in schedule, action grant or
+home-draft send review. Reconnecting leaves drafts in the local
+journal. Sending still requires a separate connected account with
+its exact review and approval path.
+
+Three rehearsal sequences each opened two actual profiles and then
+reopened the first. The nine PowerShell launches verified 36 path ACLs
+covering profile directories, SQLite files and the runtime directory
+and launch file. A directory with inherited rules was refused before
+it acquired a database. Each profile retained its own saved facts.
+The first profile recovered its exact draft and mute state after
+restart. The second could inspect only its own database content.
+Changing the first profile's simulated link to online queued no work.
+An existing synthetic fixture launch also passed. The full pilot
+passed 833 tests with two scheduler skips in 497.129 seconds.
+The wheel matched 143 paths and passed 141 checks. Targeted typing
+retained the existing service route annotation diagnostic. Lint,
+formatting, compilation, dependencies and launcher syntax passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_local_voice.LocalCrewTests -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-crew-profile
+```
+
+The access-rule rehearsal used one Windows sign-in and isolated
+profile names. A complete crew acceptance test still needs separate
+Windows sign-ins, participants, physical device audio and the
+independent human channel. Physical power loss and fleet deployment
+remain open.
 
 ## Messages home
 

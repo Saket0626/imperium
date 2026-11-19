@@ -1,6 +1,13 @@
 # VANCE working agreement
 
 - Latest increment in docs/company-offline-analogs.md and PROJECT_STATE.
+  The voice lab can launch a dedicated Windows crew profile without a
+  phone or carrier account. Three switch/reopen sequences tested 36
+  filesystem ACLs, draft and mute recovery, and no outbound work.
+  One Windows sign-in was used. 833 pilot passes with two scheduler
+  skips and 141 packaged checks passed. Owner disabled, $0.
+
+- Latest increment in docs/company-offline-analogs.md and PROJECT_STATE.
   The no-model launcher keeps Company routines and drafts available.
   Temporary model errors fall back on the current turn only. Three
   real loopback socket/503 rehearsals restored conversation on a

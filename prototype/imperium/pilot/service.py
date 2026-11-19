@@ -42,6 +42,8 @@ class Application:
                     raise ValueError("duplicate-webhook-route")
                 self.routes[webhook.path] = webhook
         for account in pilot.store.accounts() if include_sms else ():
+            if account.get("sms_provider") == "local":
+                continue
             adapter = pilot.sms_adapter(account["id"])
             if account.get("sms_provider", "twilio") == "bandwidth":
                 from .bandwidth import BandwidthWebhook

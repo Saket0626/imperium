@@ -12,15 +12,22 @@ from . import contacts, revisions
 
 
 def control_reply(text, account, clock):
+    local_profile = account.get("sms_provider") == "local"
     if re.fullmatch(r"(?is)remember\s+([^:]{1,80}):\s*(.{1,2000})", text) or text.lower().startswith(
         "forget "
     ):
+        if local_profile:
+            return "Use Company on habitat first to manage this profile's local recall."
         return "To change saved memory, send Remember name: fact or Forget name by SMS. I use that same memory here."
     if text.upper() in {"STOP", "START", "HELP", "STATUS"} or re.fullmatch(
         r"(?i)(approve|cancel|status)\s+[a-f0-9]{32}", text
     ):
+        if local_profile:
+            return "This profile uses local controls. Company status shows what's available here."
         return "Send that control command by SMS. Voice requests for actions need the exact SMS approval before they run."
     if parse_contact_request(text, clock(), account["timezone"]) is not None:
+        if local_profile:
+            return "This profile stays on the device. Use Priority mute to pause for human communication."
         return "To change contact preferences, send this request by SMS or use your local account controls."
     return None
 
@@ -49,6 +56,7 @@ def respond(
         raise ProviderError("voice-turn-interrupted")
     text = revisions.control_text(text)
     preferences = account["preferences"]
+    local_profile = account.get("sms_provider") == "local"
     normalized = text.lower().rstrip(".! ")
     if timings is not None:
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
@@ -61,6 +69,8 @@ def respond(
         return company
 
     if normalized == "text me instead":
+        if local_profile:
+            return "This crew profile is available here on the device.", None
         state = pilot.queue_voice_handoff(account, event_id, current)
         if state in {"waiting", "running"}:
             return render_event("text_handoff_queued", preferences=preferences, channel="voice"), None
@@ -197,12 +207,17 @@ def respond(
         if not current():
             raise ProviderError("voice-turn-interrupted")
         started = time.monotonic()
+        reasoning_context = (
+            {"capabilities": {}}
+            if local_profile
+            else pilot.reasoning_context(
+                account_id, revision, event_id=event_id, text=text, timezone=account["timezone"]
+            )
+        )
         context = dict(
             history=pilot.store.history(account_id, event_id=event_id, for_reasoning=True),
             memories=pilot.store.memories(account_id),
-            **pilot.reasoning_context(
-                account_id, revision, event_id=event_id, text=text, timezone=account["timezone"]
-            ),
+            **reasoning_context,
             now=utc(pilot.store.clock()),
             timezone=account["timezone"],
             wording_profile=effective_profile(preferences, "voice"),
@@ -242,6 +257,8 @@ def respond(
             revisions.awaiting_details(pilot.store, revision)
             reply = revisions.clarification_reply(revision, reply)
         return reply, None
+    if local_profile:
+        return "This crew profile stays on the device. Company can save a local draft if you'd like.", None
     try:
         action, calendar_context = for_turn(
             pilot.store,

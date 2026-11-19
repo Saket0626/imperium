@@ -69,6 +69,18 @@ speech, and capture when the existing local recognizer assets are present.
 This fixture can start without a model configuration. Use `Company on habitat`
 and `Company status` to see the remaining controls. [Offline fallback evidence](company-offline-analogs.md#local-fallback-during-model-loss).
 
+For a persistent offline crew profile, sign in to Windows as the crew
+member and run:
+
+```powershell
+./ops/vance-voice-lab.ps1 -CrewProfile habitat -CrewTimezone America/Chicago -NoModel -Minutes 15
+```
+
+The first launch creates a local identity without a phone or provider
+account. Future launches with the same profile name in that Windows
+sign-in reopen its local database. Use a fresh private link each time.
+Home drafts stay local. [Crew profile storage and verification](company-offline-analogs.md#private-windows-crew-profiles).
+
 For the already phone-verified owner, omit `-FixtureAccount`. The lab then shares
 the owner's actual Store, memory, preferences and proposal journal. This owner
 mode has **not** been live tested. Keep the regular owner background runtime

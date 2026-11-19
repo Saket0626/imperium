@@ -371,7 +371,13 @@ def respond(
 ):
     """Return (reply, proposed action ID), or None outside opt-in company."""
     store, account_id = pilot.store, account["id"]
+    local_profile = account.get("sms_provider") == "local"
     if channel == "voice" and text.strip().lower().rstrip(".! ") == "company erase":
+        if local_profile:
+            return (
+                "Use Company clear to remove this profile's saved facts, history and unreviewed drafts.",
+                None,
+            )
         return (
             "For local content erasure, send Company erase by authenticated SMS or use local account controls. Nothing was erased by voice.",
             None,
@@ -395,6 +401,8 @@ def respond(
     controls = settings(store, account_id, context)
     settings_reply = control_reply(binding, account["preferences"], controls)
     if settings_reply:
+        if local_profile and binding["command"] == "settings-text-required":
+            return "Scheduled check-ins need a connected messaging profile.", None
         return settings_reply, None
 
     if (
@@ -446,11 +454,15 @@ def respond(
             if reasoner is None or not available(reasoner)
             else "Open conversation uses the configured model when ready."
         )
+        home = (
+            "Home drafts stay on this device."
+            if local_profile
+            else "Home drafts require HOME REVIEW <id> and a separate exact SMS approval."
+        )
         return (
             f"Context: {context}. Analog link: {state['link']}. Company {'paused' if state['muted'] else 'on'}. "
             f"{status_text(controls)} Offline knowledge: {VERSION}; no live mission data. "
-            f"{conversation} "
-            "Home drafts require HOME REVIEW <id> and a separate exact SMS approval."
+            f"{conversation} {home}"
         ), None
     if normalized == "company clear":
         with store.db() as db:
@@ -586,13 +598,15 @@ def respond(
                 "VALUES(?,?,?,?,'queued-local',?,?)",
                 (draft_id, account_id, context, encode(payload), store.clock(), account["epoch"]),
             )
+        if local_profile:
+            return f"Saved home draft {draft_id} on this device.", None
         return (
             f"Saved home draft {draft_id} locally. It has not been sent. HOME REVIEW {draft_id} requests a fresh exact approval.",
             None,
         )
     review = re.fullmatch(r"(?i)home review ([a-f0-9]{32})", text.strip())
     if review:
-        if "gmail.send" not in pilot.capabilities:
+        if local_profile or "gmail.send" not in pilot.capabilities:
             return "Email sending isn't configured here. The home draft remains local.", None
         with store.db() as db:
             db.execute("BEGIN IMMEDIATE")

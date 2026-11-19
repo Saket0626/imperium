@@ -251,6 +251,9 @@ class Store:
             raise ValueError("invalid-provider-account")
         ZoneInfo(zone)
         with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM accounts WHERE sms_provider='local'").fetchone():
+                raise ValueError("crew-profile-database-mismatch")
             db.execute(
                 "INSERT INTO accounts(id,owner,number,provider_account,timezone,preferences,created,sms_provider) "
                 "VALUES(?,?,?,?,?,?,?,?)",
@@ -268,7 +271,28 @@ class Store:
 
     def set_provisioned(self, account_id, *, verified):
         with self.db() as db:
-            db.execute("UPDATE accounts SET provisioned=? WHERE id=?", (int(verified), account_id))
+            db.execute(
+                "UPDATE accounts SET provisioned=? WHERE id=? AND sms_provider!='local'",
+                (int(verified), account_id),
+            )
+
+    def register_local(self, account_id, zone):
+        """Initialize one local identity in its dedicated Store, without a phone route."""
+        if not re.fullmatch(r"crew-[a-z][a-z0-9_-]{0,31}", account_id):
+            raise ValueError("invalid-crew-profile")
+        ZoneInfo(zone)
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            accounts = db.execute("SELECT id,sms_provider FROM accounts").fetchall()
+            if accounts:
+                if len(accounts) != 1 or tuple(accounts[0]) != (account_id, "local"):
+                    raise ValueError("crew-profile-database-mismatch")
+                return
+            db.execute(
+                "INSERT INTO accounts(id,owner,number,provider_account,timezone,preferences,created,sms_provider,enabled) "
+                "VALUES(?,'',?,'',?,?,?,'local',1)",
+                (account_id, "local:" + account_id, zone, encode({"timezone": zone}), self.clock()),
+            )
 
     def begin_number_verification(self, account_id):
         """Challenge an unverified Bandwidth route; only authenticated intake proves it."""
@@ -292,10 +316,12 @@ class Store:
     def begin_link(self, account_id):
         code = secrets.token_hex(8)
         with self.db() as db:
-            db.execute(
-                "UPDATE accounts SET link_hash=?,link_until=? WHERE id=?",
+            updated = db.execute(
+                "UPDATE accounts SET link_hash=?,link_until=? WHERE id=? AND sms_provider!='local'",
                 (hashlib.sha256(code.encode()).hexdigest(), self.clock() + 600, account_id),
             )
+            if not updated.rowcount:
+                raise ValueError("phone-profile-required")
         return "VANCE LINK " + code
 
     def _enqueue(
@@ -319,6 +345,8 @@ class Store:
         ).fetchone()
         if account is None:
             raise ValueError("unknown-account")
+        if account["sms_provider"] == "local":
+            raise ValueError("crew-profile-has-no-dispatch")
         from .privacy import blocked
 
         if (parent and blocked(db, account_id, parent)) or (
@@ -427,6 +455,7 @@ class Store:
             account = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
             if (
                 account is None
+                or account["sms_provider"] == "local"
                 or (source_owner is not None and account["owner"] != source_owner)
                 or (messages_binding is not None and not (source_current and source_current()))
             ):
@@ -706,6 +735,9 @@ class Store:
         if expires <= self.clock():
             raise ValueError("expired-grant")
         with self.db() as db:
+            profile = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()
+            if profile and profile[0] == "local":
+                raise ValueError("crew-profile-has-no-dispatch")
             db.execute(
                 "INSERT OR REPLACE INTO grants VALUES(?,?,?,?)",
                 (account_id, capability, encode(constraints), expires),
@@ -796,6 +828,8 @@ class Store:
                     except ProviderError:
                         return False
             account = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()
+            if account and account[0] == "local":
+                return False
             if account and (account[0] == "bandwidth" or "messages_binding" in arguments):
                 reviews = db.execute(
                     "SELECT state FROM tasks WHERE account_id=? AND sms_review_action=?",
@@ -1234,7 +1268,7 @@ class Store:
             )
             row = db.execute(
                 "SELECT t.id FROM tasks t JOIN accounts a ON a.id=t.account_id "
-                "WHERE t.state='waiting' AND t.due<=? AND a.enabled=1 "
+                "WHERE t.state='waiting' AND t.due<=? AND a.enabled=1 AND a.sms_provider!='local' "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.sms_review_action) "
                 "AND NOT EXISTS(SELECT 1 FROM home_drafts d LEFT JOIN company_state s ON s.account_id=d.account_id "
