@@ -128,6 +128,24 @@ class RecognitionWorkerTests(unittest.TestCase):
         self.assertNotIn(1, self.decoder.calls)
         self.worker.acknowledge(result)
 
+    def test_queue_and_host_wait_are_measured_independently_of_decoder_work(self):
+        self.worker.offer("capture-one", self.frame(1))
+        first = self.result()
+        self.worker.offer("capture-one", self.frame(2))
+        self.now += 1.1
+        self.worker.acknowledge(first)
+        stale = self.result()
+        self.assertEqual(stale.error, "capture-recognition-stale")
+        measured = self.worker.snapshot()
+        self.assertAlmostEqual(measured["last_queued_frame_age_ms"], 0)
+        self.assertAlmostEqual(measured["last_feed_queue_wait_ms"], 1100)
+        self.assertAlmostEqual(measured["max_feed_queue_wait_ms"], 1100)
+        self.assertAlmostEqual(measured["last_host_ack_wait_ms"], 1100)
+        self.assertAlmostEqual(measured["max_host_ack_wait_ms"], 1100)
+        self.assertAlmostEqual(measured["last_frame_age_ms"], 1100)
+        self.assertNotIn(2, self.decoder.calls)
+        self.worker.acknowledge(stale)
+
     def test_slow_current_operation_is_not_mistaken_for_cancelled_audio(self):
         self.decoder.release.clear()
         self.worker.offer("capture-one", self.frame())

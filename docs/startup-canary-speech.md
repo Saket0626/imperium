@@ -1,5 +1,9 @@
 # Local startup proof and prepared speech
 
+The [managed spoken Calendar replay](managed-spoken-calendar.md) follows the
+capture failures documented here with stage timing and a complete synthetic
+speech workflow against the same Calendar and SMS fixtures.
+
 ## One full startup request
 
 The previous [slot recovery tests](model-slot-recovery.md) ended before the

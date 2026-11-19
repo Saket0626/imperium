@@ -483,6 +483,7 @@ class BrowserVoiceLab:
         self.analysis_fixture = analysis_fixture
         self.analysis = None
         self.capture_stats = None
+        self.last_capture_failure = None
         self.activity_factory = activity_factory
         self.activity = None
         self.activity_stats = None
@@ -761,6 +762,11 @@ class BrowserVoiceLab:
 
         def audio_error(error):
             capture = media.capture if media else None
+            self.last_capture_failure = {
+                "code": str(error),
+                "ingress": media.snapshot() if media else None,
+                "recognition": recognizer.snapshot() if recognizer else None,
+            }
             abandon()
             send(
                 {
@@ -935,6 +941,7 @@ class BrowserVoiceLab:
             owns_session = True
             activity = self.activity
             self.cleanup_stats = {}
+            self.last_capture_failure = None
             self.idle.clear()
             self.session = session
             self.connection = connection

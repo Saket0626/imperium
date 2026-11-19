@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Latest increment: docs/managed-spoken-calendar.md and newest PROJECT_STATE.
+  Record feed queue and host acknowledgment wait separately from native decode
+  and save one content-free failure snapshot before capture cancellation. Keep
+  all freshness and generation fences. The controlled stale case reports the
+  queue delay without history or inference. A managed prerecorded replay passes
+  16/16 spoken Calendar checks, with exact approval, one fixture read, typed
+  pending status and matching fixture SMS. No stale frames in this run. All 118
+  focused tests pass. Next exercise spoken correction, transport jitter and local
+  playback interruption. All live gates remain open. Owner disabled, $0.
+
 - Latest increment: docs/startup-canary-speech.md and newest PROJECT_STATE.
   Managed startup uses one full no-action probe per generation, 170 s on the
   authenticated native loopback endpoint only. Ordinary calls retain 60 s.

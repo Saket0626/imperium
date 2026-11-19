@@ -184,6 +184,11 @@ class RecognitionControlTests(unittest.TestCase):
             self.assertGreater(lab.recognition_stats["last_frame_age_ms"], 1000)
             self.assertIsNone(lab.capture_stats["failure"])
             self.assertEqual(lab.capture_stats["received"], 2)
+        failure = lab.last_capture_failure
+        self.assertEqual(failure["code"], "capture-recognition-stale")
+        self.assertEqual(failure["ingress"]["received"], 2)
+        self.assertGreater(failure["recognition"]["last_feed_queue_wait_ms"], 1000)
+        self.assertNotIn("STALE PRIVATE WORDS", json.dumps(failure))
         self.assertEqual(self.fixture_model.calls, [])
         self.assertEqual(self.store.history("owner"), [])
 

@@ -41,13 +41,23 @@ class RecognitionWorker:
         self.capture = self.binding = None
         self.closed = self.failed = self.finishing = False
         self.waiting = None
+        self.waiting_since = None
         self.segment_reset = False
         self.busy = False
         self.operation = None
         self.last_decode_serial = 0
         self.done = threading.Event()
         self.counts = {"offered": 0, "decoded": 0, "discarded": 0, "failures": 0}
-        self.times = {"last_decode_ms": 0.0, "max_decode_ms": 0.0, "last_frame_age_ms": None}
+        self.times = {
+            "last_decode_ms": 0.0,
+            "max_decode_ms": 0.0,
+            "last_frame_age_ms": None,
+            "last_queued_frame_age_ms": None,
+            "last_feed_queue_wait_ms": None,
+            "max_feed_queue_wait_ms": 0.0,
+            "last_host_ack_wait_ms": None,
+            "max_host_ack_wait_ms": 0.0,
+        }
         self.last_error = None
         self.preparation_state = "preparing" if callable(getattr(decoder, "prepare", None)) else "ready"
         self.preparation_ms = None
@@ -59,6 +69,7 @@ class RecognitionWorker:
         self.queue.clear()
         self.results.clear()
         self.waiting = None
+        self.waiting_since = None
         self.segment_reset = False
 
     def start(self, capture, binding):
@@ -72,7 +83,7 @@ class RecognitionWorker:
             self.capture, self.binding = capture, binding
             self.failed = self.finishing = False
             self.last_error = None
-            self.queue.append((self.serial, capture, "reset", None))
+            self.queue.append((self.serial, capture, "reset", None, None))
             self.condition.notify_all()
 
     def cancel(self):
@@ -82,7 +93,7 @@ class RecognitionWorker:
             self.capture = self.binding = None
             self.finishing = False
             if not self.closed and not self.done.is_set():
-                self.queue.append((self.serial, None, "reset", None))
+                self.queue.append((self.serial, None, "reset", None, None))
             self.condition.notify_all()
 
     def offer(self, capture, frame):
@@ -95,7 +106,7 @@ class RecognitionWorker:
                 raise RecognitionError("capture-recognition-binding")
             if len(self.queue) >= 8:
                 raise RecognitionError("capture-recognition-backlog")
-            self.queue.append((self.serial, capture, "feed", frame))
+            self.queue.append((self.serial, capture, "feed", frame, self.clock()))
             self.counts["offered"] += 1
             self.condition.notify_all()
             return True
@@ -107,7 +118,7 @@ class RecognitionWorker:
             if len(self.queue) >= 8:
                 raise RecognitionError("capture-recognition-backlog")
             self.finishing = True
-            self.queue.append((self.serial, capture, "flush", None))
+            self.queue.append((self.serial, capture, "flush", None, None))
             self.condition.notify_all()
             return True
 
@@ -141,7 +152,12 @@ class RecognitionWorker:
     def acknowledge(self, result, *, reset_segment=False):
         with self.condition:
             if self.waiting is result:
+                if self.waiting_since is not None:
+                    elapsed = max(0.0, (self.clock() - self.waiting_since) * 1000)
+                    self.times["last_host_ack_wait_ms"] = elapsed
+                    self.times["max_host_ack_wait_ms"] = max(self.times["max_host_ack_wait_ms"], elapsed)
                 self.waiting = None
+                self.waiting_since = None
                 self.segment_reset = reset_segment
                 self.condition.notify_all()
 
@@ -172,6 +188,7 @@ class RecognitionWorker:
                 return False
             self.results.append(result)
             self.waiting = result
+            self.waiting_since = self.clock()
             while self.waiting is result and not self.closed:
                 self.condition.wait()
             reset_segment, self.segment_reset = self.segment_reset, False
@@ -205,9 +222,16 @@ class RecognitionWorker:
                         self.condition.wait()
                     if self.closed:
                         return
-                    serial, capture, kind, frame = self.queue.popleft()
+                    serial, capture, kind, frame, queued_at = self.queue.popleft()
                     self.busy = True
                     self.operation = kind
+                    if queued_at is not None:
+                        elapsed = max(0.0, (self.clock() - queued_at) * 1000)
+                        self.times["last_queued_frame_age_ms"] = (queued_at - frame.captured_at) * 1000
+                        self.times["last_feed_queue_wait_ms"] = elapsed
+                        self.times["max_feed_queue_wait_ms"] = max(
+                            self.times["max_feed_queue_wait_ms"], elapsed
+                        )
                 reset_segment = False
                 try:
                     if kind == "reset":
