@@ -58,10 +58,11 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.pilot = Pilot(self.store, reasoner=None, sms_adapter=lambda _: self.adapter)
         self.app = Application(self.pilot)
 
-    def event(self, body, receipt="inbound1"):
+    def event(self, body, receipt="inbound1", *, created=None):
         return {
             "type": "message-received",
             "to": "+13125550102",
+            "time": utc(self.now),
             "message": {
                 "id": receipt,
                 "owner": "+13125550102",
@@ -69,6 +70,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 "from": "+13125550101",
                 "to": ["+13125550102"],
                 "direction": "in",
+                "time": utc(self.now if created is None else created),
                 "text": body,
             },
         }
@@ -146,6 +148,68 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(self.store.account("owner")["enabled"])
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM receipts").fetchone()[0], 0)
+
+    def test_stale_and_out_of_order_text_do_not_change_pending_work(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        target = self.store.enqueue(
+            "owner", "action", {"name": "calendar.create", "arguments": {}}, "test-review", state="proposed"
+        )
+        newest = self.event("Company status", "latest", created=self.now - 1)
+        self.assertEqual(self.post([newest]), "200 OK")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        for receipt, created in (
+            ("delayed", self.now - 301),
+            ("superseded", self.now - 2),
+            ("future", self.now + 31),
+        ):
+            callback = self.event("CANCEL " + target, receipt, created=created)
+            self.assertEqual(self.post([callback]), "200 OK")
+            self.assertEqual(self.store.task(target)["state"], "proposed", receipt)
+            self.assertEqual(self.post([callback]), "200 OK")
+            self.assertEqual(self.post([self.event("CANCEL " + target, receipt)]), "200 OK")
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM messages WHERE role='user'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM receipts").fetchone()[0], 5)
+            self.assertEqual(
+                db.execute("SELECT bandwidth_created_at FROM receipts WHERE event_id='latest'").fetchone()[0],
+                self.now - 1,
+            )
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM activity WHERE event='bandwidth-stale-input'").fetchone()[0],
+                3,
+            )
+        self.assertEqual(self.post([self.event("CANCEL " + target, "new-cancel")]), "200 OK")
+        self.assertEqual(self.store.task(target)["state"], "cancelled")
+
+    def test_missing_or_bad_message_time_is_ignored_but_stop_still_applies(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        missing = self.event("Company on habitat", "missing-time")
+        del missing["message"]["time"]
+        bad = self.event("Remember fixture: private", "bad-time")
+        bad["message"]["time"] = "2026-11-16T00:10:10"
+        self.assertEqual(self.post([missing, bad]), "200 OK")
+        self.assertTrue(self.store.account("owner")["enabled"])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM messages").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM company_state").fetchone()[0], 0)
+        stop = self.event("STOP", "stop", created=self.now - 3600)
+        del stop["message"]["time"]
+        self.assertEqual(self.post([stop]), "200 OK")
+        self.assertFalse(self.store.account("owner")["enabled"])
+
+    def test_stale_text_does_not_mask_a_late_terminal_receipt_in_the_same_batch(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        task = self.store.claim()
+        self.assertTrue(self.store.prepare_sms(task)["allowed"])
+        self.now += 3600
+        stale = self.event("Company on habitat", "stale", created=self.now - 3600)
+        terminal = self.terminal(task["id"])
+        terminal["message"]["time"] = utc(self.now - 3600)
+        self.assertEqual(self.post([stale, terminal]), "200 OK")
+        self.assertEqual(self.store.task(task["id"])["state"], "delivered")
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM messages").fetchone()[0], 0)
+        self.assertEqual(self.post([stale, terminal]), "200 OK")
 
     def status_batch(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
@@ -302,6 +366,53 @@ class BandwidthIntegrationTests(unittest.TestCase):
             self.assertEqual(self.post([callback]), "200 OK")
         self.assertTrue(self.store.approve("owner", action))
         self.assertEqual(self.store.task(action)["args"]["arguments"], arguments)
+
+    def test_exact_approval_must_follow_full_review_even_if_worker_waits(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        action = self.store.propose_from_channel(
+            "owner",
+            "delayed-approval-review",
+            "gmail.send",
+            {"to": "recipient@example.test", "subject": "Exact review", "body": "Reviewed body " * 10},
+            current=lambda: True,
+        )
+        while self.pilot.run_once():
+            self.now += 11
+        self.assertGreater(len(self.payloads), 1)
+        early = self.now
+        self.assertEqual(self.post([self.event("APPROVE " + action, "queued-before-review")]), "200 OK")
+        self.now += 2
+        for index, payload in enumerate(self.payloads, start=1):
+            self.assertEqual(self.post([self.terminal(payload["tag"], receipt=f"message{index}")]), "200 OK")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.now += 1
+        buffered = self.event("APPROVE " + action, "carrier-delayed", created=early + 1)
+        self.assertEqual(self.post([buffered]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.now += 1
+        self.assertEqual(self.post([self.event("APPROVE " + action, "worker-stall")]), "200 OK")
+        self.now += 301
+        stalled = identity("owner", "conversation", "worker-stall")
+        for _ in range(5):
+            if self.store.task(stalled)["state"] == "verified":
+                break
+            self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(stalled)["state"], "verified")
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.now += 11
+        self.assertEqual(self.post([self.event("APPROVE " + action, "sent-after-review")]), "200 OK")
+        for _ in range(5):
+            if self.store.task(action)["state"] != "proposed":
+                break
+            self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(action)["state"], "waiting")
 
     def test_403_during_an_exact_review_cannot_reconcile_as_delivered(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))

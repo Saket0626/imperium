@@ -15,7 +15,7 @@ from imperium.pilot.bandwidth import BandwidthAdapter
 from imperium.pilot.cli import main
 from imperium.pilot.engine import Pilot
 from imperium.pilot.service import Application
-from imperium.pilot.store import Store
+from imperium.pilot.store import Store, utc
 
 
 class NumberVerificationTests(unittest.TestCase):
@@ -40,7 +40,7 @@ class NumberVerificationTests(unittest.TestCase):
         self.assertFalse(saved["provisioned"])
         self.assertFalse(saved["enabled"])
 
-    def post(self, challenge, *, receipt="incoming1", auth=True, source="+13125550101"):
+    def post(self, challenge, *, receipt="incoming1", auth=True, source="+13125550101", created=None):
         def forbidden_send(_payload):
             self.fail("Verification callback must only queue its welcome, not call a provider")
 
@@ -67,6 +67,7 @@ class NumberVerificationTests(unittest.TestCase):
                         "from": source,
                         "to": ["+13125550102"],
                         "direction": "in",
+                        "time": utc(self.now if created is None else created),
                         "text": challenge,
                     },
                 }
@@ -123,6 +124,14 @@ class NumberVerificationTests(unittest.TestCase):
             )
         with self.assertRaisesRegex(ValueError, "unverified-inactive-account-required"):
             self.store.begin_number_verification("owner")
+
+    def test_stale_authenticated_nonce_does_not_provision_before_local_expiry(self):
+        challenge = self.store.begin_number_verification("owner")
+        self.now += 301
+        self.assertEqual(self.post(challenge, created=self.now - 301), "200 OK")
+        self.assert_unverified()
+        self.assertEqual(self.post(challenge, receipt="fresh-inbound"), "200 OK")
+        self.assertTrue(self.store.account("owner")["enabled"])
 
     def test_wrong_expired_replaced_and_cross_account_nonces_cannot_provision(self):
         first = self.store.begin_number_verification("owner")

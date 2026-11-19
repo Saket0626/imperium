@@ -16,6 +16,7 @@ import time
 import requests
 
 from .contracts import ProviderError
+from .provider_time import parse_provider_time
 
 
 TOKEN_URL = "https://api.bandwidth.com/api/v1/oauth2/token"
@@ -372,7 +373,12 @@ class BandwidthAdapter:
             if type(body) is not str or not body.strip() or len(body) > 1600 or "\x00" in body:
                 raise ValueError()
             body.encode("utf-8")  # Reject unpaired JSON surrogate escapes before persistence.
-            return {"kind": "inbound", "receipt": message["id"], "body": body}
+            return {
+                "kind": "inbound",
+                "receipt": message["id"],
+                "body": body,
+                "created_at": parse_provider_time(message.get("time")),
+            }
         if not _matches(_OPERATION, message.get("tag")):
             raise ValueError()
         if kind == "message-delivered" and (
@@ -415,6 +421,7 @@ class BandwidthWebhook:
                     "link-ignored",
                     "number-route-proved",
                     "number-verification-ignored",
+                    "stale-inbound",
                     "ignored",
                     "reconciled",
                 }

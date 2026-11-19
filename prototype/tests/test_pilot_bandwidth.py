@@ -52,7 +52,7 @@ def callback(kind="message-received"):
             "to": [NUMBER if inbound else OWNER],
             "text": "Hello Vance" if inbound else "",
             "segmentCount": 1,
-            **({} if inbound else {"tag": OPERATION}),
+            **({"time": "1970-01-01T00:00:06.500Z"} if inbound else {"tag": OPERATION}),
         },
     }
 
@@ -161,7 +161,9 @@ class BandwidthAdapterTests(unittest.TestCase):
         self.assertEqual(len(self.received), 1)
         account, values = self.received[0]
         self.assertEqual(account, "owner")
-        self.assertEqual(values[0], {"kind": "inbound", "receipt": MESSAGE, "body": "Hello Vance"})
+        self.assertEqual(
+            values[0], {"kind": "inbound", "receipt": MESSAGE, "body": "Hello Vance", "created_at": 6.5}
+        )
         self.assertEqual([e["state"] for e in values[1:]], ["sent", "delivered", "failed"])
         self.assertTrue(all(e["operation"] == OPERATION for e in values[1:]))
 

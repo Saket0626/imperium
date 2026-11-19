@@ -224,7 +224,14 @@ class Pilot:
         outcomes = []
         for event in events:
             if event["kind"] == "inbound":
-                outcomes.append(self.store.receive(account_id, event["receipt"], event["body"]))
+                outcomes.append(
+                    self.store.receive(
+                        account_id,
+                        event["receipt"],
+                        event["body"],
+                        bandwidth_created_at=event.get("created_at"),
+                    )
+                )
             elif event["state"] in {"delivered", "failed"}:
                 outcomes.append(
                     self.store.delivery(
@@ -311,7 +318,12 @@ class Pilot:
         if match:
             command, target = match[1].lower(), match[2]
             if command == "approve":
-                changed = self.store.approve(account_id, target, source_current=messages_current)
+                changed = self.store.approve(
+                    account_id,
+                    target,
+                    source_current=messages_current,
+                    source_event_id=task["args"]["event_id"] if messages_binding is None else None,
+                )
                 return self._reply(
                     task,
                     render_event("approved", preferences=account["preferences"])

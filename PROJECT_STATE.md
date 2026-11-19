@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Active increment — fence delayed Bandwidth text and approvals
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- Bandwidth intake now uses the authenticated message creation timestamp.
+  Old, undated and superseded text leaves a deduplicated receipt instead
+  of changing work. STOP and terminal delivery reconciliation still apply.
+- The Bandwidth worker requires a fresh approval whose provider creation
+  and local arrival both follow proof of delivery for every review part.
+  A queued approval from the previous package without a timestamp is
+  refused. Legacy receipts and exact payloads survive migration.
+- In matched HTTP loopback trials the previous wheel sent six fixture
+  emails before fresh approval and cancelled three other reviews. Updated
+  source and wheel each kept all nine reviews pending, then sent exactly
+  one verified fixture email per newly approved review.
+- The full pilot collected 870 tests, with 868 passed and two skipped.
+  All 112 wheel checks passed and 145 source paths matched the wheel.
+  Targeted mypy retained the existing engine diagnostic.
+
+See [timestamp policy and replay evidence](docs/bandwidth-provider.md#delayed-text-and-approval-timing).
+The next live step is Bandwidth diagnosis of the existing free Build 403
+using its saved request ID, then a distinct authorized handset run.
+This increment used synthetic SMS and fixture Gmail state.
+
 ## Active increment — preserve typed turns during microphone startup
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

@@ -7,7 +7,6 @@ fallback. A successful POST is submission evidence only.
 
 import base64
 from dataclasses import dataclass
-from datetime import datetime
 import hmac
 import json
 import math
@@ -25,6 +24,7 @@ from ..messages_conversation import (
 )
 from .contracts import ProviderError
 from .messages import MessagesChannel
+from .provider_time import fresh_provider_time, parse_provider_time
 from .store import OPT_OUT_WORDS, identity
 
 _HOSTS = {
@@ -36,13 +36,7 @@ _AGENT = re.compile(r"[A-Za-z0-9_-]{1,128}@rbm\.goog\Z")
 _PHONE = re.compile(r"\+[1-9][0-9]{7,14}\Z")
 _ID = re.compile(r"[0-9a-f]{32}\Z")
 _MAX_WEBHOOK_BYTES = 65536
-_FRESH_SECONDS = 300
-_CLOCK_SKEW_SECONDS = 30
 _REPLY_TTL = "300s"
-_RFC3339 = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-    r"(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-5][0-9])\Z"
-)
 
 
 @dataclass(frozen=True)
@@ -189,14 +183,12 @@ class RbmChannel(MessagesChannel):
 
     def fresh_text(self, event):
         text = plain_text(event)
-        sent = event.get("sendTime")
-        if text is None or type(sent) is not str or len(sent) > 35 or not _RFC3339.fullmatch(sent):
-            return None
-        try:
-            age = self._clock() - datetime.fromisoformat(sent).timestamp()
-        except ValueError:
-            return None
-        return text if -_CLOCK_SKEW_SECONDS <= age <= _FRESH_SECONDS else None
+        return (
+            text
+            if text is not None
+            and fresh_provider_time(parse_provider_time(event.get("sendTime")), self._clock())
+            else None
+        )
 
     def _resolve_event(self, event):
         identifier, text = event.get("messageId"), self.fresh_text(event)

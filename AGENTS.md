@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  Bandwidth intake uses message creation time and fences old or superseded
+  input. Approval must follow every recorded review delivery. STOP and
+  late receipts still apply. The old wheel sent six fixture emails early
+  and cancelled three reviews. Updated source and wheel required fresh
+  approvals and sent exactly once. Owner disabled, $0. The live 403 is
+  still awaiting account-specific diagnosis.
+
 - Latest increment in docs/voice-capture-faults.md and PROJECT_STATE.
   A typed turn retires pending microphone setup. Late permission,
   successful worklet load and failed worklet load cannot cancel or mask

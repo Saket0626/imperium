@@ -253,6 +253,64 @@ allowance returned to zero. Saved phone-route proof remains valid; new temporary
 ingress is required for further phone tests. No paid access or new Google write
 was used. This is partial Batch A evidence, not a usable two-way pilot.
 
+## Delayed text and approval timing
+
+The Bandwidth adapter keeps the authenticated inbound message creation time
+from `message.time`. The outer event time describes the callback event and
+does not substitute for message creation. The store admits an ordinary
+message only if it is at most five minutes old, at most 30 seconds ahead
+of the local clock, and no older than the latest accepted Bandwidth input
+for the account. This uses the same age and clock-skew limits as the RCS
+tester route. Equal creation times retain receipt-ID deduplication.
+[Bandwidth webhook timestamp fields](https://dev.bandwidth.com/docs/messaging/webhooks/#callback-parameters).
+
+An ignored message gets a deduplicated receipt and a reason in local
+activity. Its text stays out of conversation history and cannot change
+preferences, revise or cancel work, prove a phone link, or grant approval.
+An authenticated STOP still disables the route even if its timestamp is
+missing or old. Terminal delivery receipts continue to reconcile separately.
+
+For a Bandwidth SMS approval, VANCE rechecks freshness when the worker
+applies it. Both the provider's creation time and local callback arrival
+must be later than the recorded delivery proof for every review part.
+An approval sent before that proof needs a new message, even if the
+handset saw the review before the callback arrived. A pending approval
+from the older build also needs a new message because the old journal
+did not record its provider creation time.
+
+Matched loopback runs compared the prior wheel, updated source and
+updated wheel. Each lane used actual HTTP callback and SMS submission
+paths and the Google connector against a fixture Gmail mailbox.
+
+| Scenario | Prior wheel, three runs | Updated source and wheel, three runs each |
+| --- | --- | --- |
+| Approval received early and processed after review delivery | One mailbox write per run before a fresh approval | No write before fresh approval |
+| Early approval delivered late by the carrier | One mailbox write per run before a fresh approval | No write before fresh approval |
+| Earlier cancellation delivered after a newer message | Review cancelled in every run | Review preserved |
+
+In every updated run, a fresh approval then produced one verified
+fixture write to the exact reviewed recipient with the same subject and
+body. Duplicated callbacks and approvals left the write count at one.
+The migration probe reopened a database from the prior wheel. It kept
+the prior receipt and its deduplication, rejected the untimed pending
+approval and accepted a new one without changing the reviewed payload.
+
+```powershell
+$env:PYTHONPATH = '.vance;.;prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-stale-loopback.py baseline
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-stale-loopback.py current
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-stale-loopback.py wheel
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-stale-migration.py
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-stale-wheel.py
+```
+
+The fixture uses synthetic phone messages, delivery reports and a
+mailbox. No live API request tested the new timing policy. Bandwidth's
+published 403 guidance identifies denied Messaging API access. The
+remaining live dependency is account-specific diagnosis using the
+saved request ID and the existing free Build access.
+[Bandwidth Messaging errors](https://dev.bandwidth.com/docs/messaging/errors/#http-status-codes).
+
 ## Live activation gate
 
 Before the phone run, establish provider API number/application binding, save
