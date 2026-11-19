@@ -18,7 +18,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.config import Adapters
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.service import Application
-from imperium.pilot.store import Store
+from imperium.pilot.store import Store, encode, identity, utc
 from test_pilot_bandwidth import Response, Session, token
 
 
@@ -145,6 +145,100 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(self.store.account("owner")["enabled"])
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM receipts").fetchone()[0], 0)
+
+    def status_batch(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        args = {
+            "summary": "Private fixture title " + "late-segment-detail " * 6,
+            "start": "2026-12-04T14:00:00-06:00",
+            "end": "2026-12-04T14:30:00-06:00",
+            "timezone": "America/Chicago",
+        }
+        target = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "calendar.create", "arguments": args},
+            "status-target",
+            state="proposed",
+        )
+        receipt = {
+            "provider": "google",
+            "operation": "calendar.create",
+            "external_id": "fixture-calendar",
+            "verified": True,
+            "retrieved_at": utc(self.now),
+            "data": {
+                "calendar_id": "primary",
+                "event_id": "fixture-calendar",
+                "etag": "fixture-version",
+                "summary": args["summary"],
+                "start": {"dateTime": args["start"], "timeZone": args["timezone"]},
+                "end": {"dateTime": args["end"], "timeZone": args["timezone"]},
+                "attendees": [],
+                "status": "verified-current-event",
+            },
+        }
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(receipt), target))
+        self.assertEqual(self.post([self.event("STATUS " + target, "status")]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        conversation = identity("owner", "conversation", "status")
+        with self.store.db() as db:
+            batch = [
+                row[0]
+                for row in db.execute(
+                    "SELECT id FROM tasks WHERE parent=? AND kind='sms' ORDER BY rowid", (conversation,)
+                )
+            ]
+        self.assertGreaterEqual(len(batch), 2)
+        return target, batch
+
+    def test_replaces_unsent_multipart_status_without_reserving_old_attempts(self):
+        target, original = self.status_batch()
+        with self.store.db() as db:
+            db.execute("DELETE FROM tasks WHERE id=?", (target,))
+            count = db.execute("SELECT COUNT(*) FROM usage WHERE provider='bandwidth-attempt'").fetchone()[0]
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.payloads, [])
+        for operation in original:
+            self.assertEqual(self.store.task(operation)["error"], "status-replaced")
+        self.assertTrue(self.pilot.run_once())
+        (message,) = self.payloads
+        self.assertIn("isn't available in this context", message["text"])
+        self.assertNotIn(message["tag"], original)
+        self.assertEqual(self.post([self.terminal(original[0], receipt="message1")]), "403 Forbidden")
+        self.assertEqual(self.post([self.terminal(message["tag"], receipt="message1")]), "200 OK")
+        self.assertEqual(self.store.task(message["tag"])["state"], "delivered")
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM usage WHERE provider='bandwidth-attempt'").fetchone()[0],
+                count + 1,
+            )
+
+    def test_stale_multipart_suffix_is_retired_after_first_part_issued(self):
+        target, original = self.status_batch()
+        self.assertTrue(self.pilot.run_once())
+        (first,) = self.payloads
+        self.assertEqual(first["tag"], original[0])
+        self.assertTrue(first["text"].startswith("(1/"))
+        sent = self.store.task(first["tag"])
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET result=NULL,state='uncertain' WHERE id=?", (target,))
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot.store = self.store
+        self.assertTrue(self.pilot.run_once())
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(self.payloads, [first])
+        self.assertEqual(self.store.task(first["tag"]), sent)
+        self.assertTrue(
+            all(self.store.task(item)["error"] == "status-no-longer-current" for item in original[1:])
+        )
+        self.assertEqual(self.post([self.terminal(first["tag"], receipt="message1")]), "200 OK")
+        self.assertEqual(self.store.task(first["tag"])["state"], "delivered")
 
     def test_terminal_callback_before_submit_return_survives_restart(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))

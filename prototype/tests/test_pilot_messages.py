@@ -298,6 +298,49 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(native["state"], "failed")
         self.assertEqual(native["error"], "imessage-binding-unavailable")
 
+    def test_native_status_refreshes_if_task_changes_during_endpoint_resolution(self):
+        target = self.store.enqueue(
+            "owner", "action", {"name": "gmail.send", "arguments": PAYLOAD}, "status-target", state="proposed"
+        )
+        self.intake("status", "STATUS " + target)
+        self.assertTrue(self.pilot.run_once())
+
+        def cancel_before_authorize():
+            self.prepare_hook = lambda: None
+            self.assertTrue(self.store.cancel("owner", target))
+
+        self.prepare_hook = cancel_before_authorize
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.outbox, [])
+        self.drain()
+        ((operation, text),) = self.outbox
+        self.assertIn("cancelled before dispatch", text)
+        self.assertNotIn("waiting for exact approval", text)
+        self.assertEqual(self.delivery(operation), "reconciled")
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
+
+        other = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": PAYLOAD},
+            "other-status-target",
+            state="proposed",
+        )
+        self.intake("status-parent-binding-lost", "STATUS " + other)
+        self.assertTrue(self.pilot.run_once())
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET args=json_remove(args,'$.messages_binding') WHERE account_id='owner' "
+                "AND kind='conversation' AND json_extract(args,'$.text')=?",
+                ("STATUS " + other,),
+            )
+        self.assertTrue(self.store.cancel("owner", other))
+        self.drain()
+        self.assertEqual(len(self.outbox), 1)
+        self.assertEqual(self.model_inputs, [])
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.sms_attempts, [])
+
     def test_ambiguous_native_submission_reopens_without_resending(self):
         self.send_result = None
         self.intake("end", "bye")

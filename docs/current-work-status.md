@@ -35,6 +35,56 @@ the call continue while Calendar verification is pending. The signed phone
 result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
 before generating speech.
 
+## Refresh before text dispatch
+
+A queued work-status text keeps the task selected by the authenticated
+turn. The outbox reads that same task again under the dispatch transaction.
+The text uses the current local state and receipt. This check shares the
+contact, account, conversation and transport authorization boundary. No
+extra model call or provider lookup is needed.
+
+If a waiting reply differs from the current rendering before its first
+dispatch, the worker retires the old batch and queues one freshly rendered
+batch. The replacement keeps the original deadline and route. Older
+queued replies use their saved presentation record. A missing iMessage
+binding blocks the replacement. Pacing counts only attempts that cross
+the existing dispatch boundary.
+
+If a multipart submission has begun and its status changes, the worker
+retires the unsent suffix. The issued prefix keeps its operation ID and
+delivery evidence. The recipient may have seen that prefix. A new status
+request can produce a complete current reply.
+
+The signed Twilio fixture held a status during quiet hours, reopened the
+SQLite store, and sent the verified Gmail result when contact resumed.
+The Bandwidth fixtures exercised replacement before the first part,
+and retirement after the first part. A stale callback could not mark a
+retired operation delivered. The bound iMessage fixture changed the
+task during endpoint resolution and sent the refreshed result once.
+A missing source binding produced zero SMS fallback attempts. The
+four cases reproduced stale behavior on `64c4fe5`. A separate fixture
+detected a late Google disconnect and produced zero sends.
+
+The final full run passed 786 tests with two existing scheduler skips.
+All 152 packaged checks passed, including 16 extra transport repeats.
+Ruff, formatting, Store typing, compilation, dependency and package
+checks passed. An earlier run and one repeated voice-analysis fixture
+used default speed while a previous sidecar was still closing. An
+injected cleanup delay reproduced the fallback on the untouched baseline.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_service test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_messages test_pilot_voice_service test_pilot_reply_evidence test_pilot_context_handoff test_pilot_privacy -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/text-status-dispatch
+```
+
+These are signed transport and synthetic delivery fixtures. Owner runtime
+remained disabled and spending was $0. Local audio still needs a matching
+freshness check before playback. The real handset needs Bandwidth outbound
+authorization. Native iPhone messaging needs a trusted Mac route or
+approved RCS access.
+
 ## Matched local model check
 
 The same signed CPU runtime and Qwen3-4B ran six shared voice text-input turns

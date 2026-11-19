@@ -13,7 +13,7 @@ from imperium.text_channel import TwilioTextAdapter
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.service import Application
-from imperium.pilot.store import Store, utc
+from imperium.pilot.store import Store, encode, identity, utc
 
 
 SID = "AC" + "a" * 32
@@ -153,6 +153,69 @@ class PilotServiceTests(unittest.TestCase):
             self.store.register("other", "+13125550103", NUMBER, SID, "America/Chicago")
         self.store.register("other", "+13125550103", "+13125550104", SID, "America/Chicago")
         self.assertEqual(self.store.receive("other", "test", "hello"), "disabled")
+
+    def test_delayed_signed_sms_status_reads_verified_receipt_after_reopen(self):
+        args = {"to": "recipient@example.test", "subject": "Fixture check", "body": "Exact approved note"}
+        target = self.store.enqueue(
+            "owner", "action", {"name": "gmail.send", "arguments": args}, "delayed-status", state="proposed"
+        )
+        self.store.set_preferences("owner", {"quiet_start": "00:00", "quiet_end": "00:00"})
+        text = "STATUS " + target
+        self.assertEqual(self.post(text, 2), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        event = "SM" + f"{2:032x}"
+        conversation = identity("owner", "conversation", event)
+        old = self.store.task(identity("owner", "sms", conversation + ":reply:0"))
+        self.assertIn("waiting for exact approval", old["args"]["body"])
+        self.assertGreater(old["due"], self.now)
+        record = {
+            "provider": "google",
+            "operation": "gmail.send",
+            "external_id": "fixture-sent",
+            "verified": True,
+            "retrieved_at": utc(self.now),
+            "data": {
+                "status": "verified-in-sent-mailbox",
+                "to": args["to"],
+                "subject": args["subject"],
+                "message_id": "<fixture-sent@example.test>",
+                "thread_id": "fixture-thread",
+                "recipient_delivery": "unknown",
+            },
+        }
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(record), target))
+            db.execute(
+                "UPDATE tasks SET args=json_remove(args,'$.status_reply_digest') WHERE id=?", (old["id"],)
+            )  # Exercise an existing queued reply that predates the digest field.
+        self.store.set_preferences("owner", {"quiet_start": None, "quiet_end": None})
+        self.now = old["due"]
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.app = Application(self.pilot)
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.sends, [])
+        self.assertEqual(self.store.task(old["id"])["error"], "status-replaced")
+        self.drain()
+        (send,) = self.sends
+        self.assertIn("recipient@example.test", send["body"])
+        self.assertIn("Confirmed in Gmail's Sent folder", send["body"])
+        self.assertNotIn("waiting for exact approval", send["body"])
+        path = send["status_callback"].removeprefix(BASE)
+        status_args = {"sender": NUMBER, "extra": {"To": OWNER, "MessageStatus": "delivered"}}
+        self.assertEqual(
+            self.post("", 1, path="/sms/owner/delivery?operation=" + old["id"], **status_args),
+            "403 Forbidden",
+        )
+        self.assertEqual(self.post("", 1, path=path, **status_args), "204 No Content")
+        operation = path.rsplit("=", 1)[1]
+        saved = self.store.task(operation)
+        self.assertEqual((saved["state"], saved["expires"]), ("delivered", old["expires"]))
+        self.assertEqual(self.post(text, 2), "200 OK")
+        self.drain()
+        self.assertEqual(len(self.sends), 1)
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.connector.calls, [])
 
     def test_signed_sms_replay_and_followup_context_survive_restart(self):
         self.assertEqual(self.post("Hello", 2), "200 OK")

@@ -39,6 +39,10 @@ def utc(now):
     return datetime.fromtimestamp(now, timezone.utc).isoformat()
 
 
+def _reply_digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def review_text(name, arguments, action_id, queued, preferences, source=None, *, review_destination=False):
     """Presentation surrounds the exact proposed payload; it cannot alter it."""
     from .profiles import render_event
@@ -327,6 +331,7 @@ class Store:
         approved_until=None,
         urgency="routine",
         category=None,
+        expires=None,
     ):
         account = db.execute(
             "SELECT epoch,preferences,sms_provider FROM accounts WHERE id=?", (account_id,)
@@ -385,7 +390,7 @@ class Store:
                     state,
                     due,
                     now,
-                    max(due, now) + 86400,
+                    max(due, now) + 86400 if expires is None else expires,
                     account["epoch"],
                     parent,
                     approved_until,
@@ -403,6 +408,26 @@ class Store:
             elif kind == "sms" and parent:
                 alias(db, account_id, parent, part_id)
         return task_id
+
+    def _enqueue_reply(self, db, task, reply, key, *, metadata=None, expires=None):
+        account_id = task["account_id"]
+        provider = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
+        parts = (
+            [reply]
+            if provider == "bandwidth" or "messages_binding" in task["args"]
+            else [reply[i : i + 1400] for i in range(0, len(reply), 1400)]
+        )
+        for index, part in enumerate(parts):
+            body = part if len(parts) == 1 else f"({index + 1}/{len(parts)}) " + part
+            self._enqueue(
+                db,
+                account_id,
+                "sms",
+                {"body": body, **(metadata or {})},
+                key + f":{index}",
+                parent=task["id"],
+                expires=expires,
+            )
 
     def enqueue(self, account_id, kind, args, key, **kwargs):
         with self.db() as db:
@@ -1318,7 +1343,7 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT a.preferences,a.sms_provider,a.provider_account,a.provisioned,"
+                "SELECT a.preferences,a.sms_provider,a.provider_account,a.provisioned,a.timezone,"
                 "t.sms_previous,t.stage,t.sms_review_action,t.expires FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.lease=? AND t.state='running' AND t.lease_until>? "
                 "AND a.enabled=1 AND a.epoch=t.epoch",
@@ -1403,6 +1428,8 @@ class Store:
                     ).fetchone()
                     if not previous or previous[0] not in {"submitted", "delivered"}:
                         return {"allowed": False, "reason": "sms-previous-part-pending", "next_at": None}
+                if self._retire_stale_status(db, task, row):
+                    return {"allowed": False, "reason": "status-reply-retired", "next_at": None}
                 if row["sms_provider"] == "bandwidth" and "messages_binding" not in task["args"]:
                     now = self.clock()
                     resume_at = now
@@ -1426,6 +1453,90 @@ class Store:
                     )
                 db.execute("UPDATE tasks SET stage='issuing' WHERE id=?", (task["id"],))
             return decision
+
+    def _retire_stale_status(self, db, task, row):
+        """Requeue a fresh reply before first dispatch or retire a stale multipart suffix."""
+        from .contracts import ProviderError
+        from .work_status import refresh
+
+        if task["parent"] is None or task["args"].get("waiting_for_model"):
+            return False
+        account_id, parent_id = task["account_id"], task["parent"]
+        parent = db.execute(
+            "SELECT t.args,t.result,EXISTS(SELECT 1 FROM messages m WHERE m.account_id=t.account_id "
+            "AND m.event_id=t.id AND m.role='assistant' AND m.journal_reply=1) AS journal_reply "
+            "FROM tasks t WHERE t.id=? AND t.account_id=? AND t.kind='conversation' AND t.state='verified'",
+            (parent_id, account_id),
+        ).fetchone()
+        digest = task["args"].get("status_reply_digest")
+        result = json.loads(parent["result"] or "null") if parent else None
+        result = result if isinstance(result, dict) else {}
+        presentation = result.get("presentation")
+        presentation = presentation if isinstance(presentation, dict) else {}
+        status = presentation.get("work_status")
+        if (
+            status is None
+            and digest is None
+            and not (parent and parent["journal_reply"] and "approval_for" not in presentation)
+        ):
+            return False
+        if isinstance(status, dict) and status.get("resolution") in {"ambiguous", "unavailable"}:
+            return False
+
+        reply = None
+        target = status.get("task_id") if isinstance(status, dict) else None
+        origin = json.loads(parent["args"]) if parent else {}
+        if (
+            isinstance(target, str)
+            and re.fullmatch(r"[a-f0-9]{32}", target)
+            and origin.get("event_id")
+            and origin.get("messages_binding") == task["args"].get("messages_binding")
+        ):
+            account = {
+                "id": account_id,
+                "epoch": task["epoch"],
+                "timezone": row["timezone"],
+                "preferences": json.loads(row["preferences"]),
+            }
+            try:
+                reply = refresh(self, db, account, origin["event_id"], target, channel="sms")
+            except ProviderError as error:
+                if error.code != "work-status-context-changed":
+                    raise
+        updated = _reply_digest(reply) if reply is not None else None
+        if digest is None and isinstance(result.get("reply"), str):
+            digest = _reply_digest(result["reply"])  # Queued by an older build.
+        if updated is not None and digest == updated and row["expires"] > self.clock():
+            return False
+
+        issued = db.execute(
+            "SELECT 1 FROM tasks WHERE account_id=? AND parent=? AND kind='sms' "
+            "AND json_extract(args,'$.waiting_for_model') IS NULL "
+            "AND (stage='issuing' OR state IN ('submitted','delivered','undelivered','uncertain')) LIMIT 1",
+            (account_id, parent_id),
+        ).fetchone()
+        replace = reply is not None and issued is None and row["expires"] > self.clock()
+        reason = "status-replaced" if replace else "status-no-longer-current"
+        db.execute(
+            "UPDATE tasks SET state='cancelled',lease=NULL,error=? "
+            "WHERE account_id=? AND parent=? AND kind='sms' AND state IN ('waiting','running') "
+            "AND stage!='issuing' AND json_extract(args,'$.waiting_for_model') IS NULL",
+            (reason, account_id, parent_id),
+        )
+        db.execute(
+            "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'cancelled',?,?)",
+            (account_id, task["id"], encode({"error": reason}), self.clock()),
+        )
+        if replace:
+            self._enqueue_reply(
+                db,
+                {"account_id": account_id, "id": parent_id, "args": origin},
+                reply,
+                task["id"] + ":refreshed",
+                metadata={"status_reply_digest": updated},
+                expires=row["expires"],
+            )
+        return True
 
     def finish(self, task, state, *, result=None, error=None, retry_at=None, reply=None):
         with self.db() as db:
@@ -1483,27 +1594,12 @@ class Store:
                     "VALUES(?,?,'assistant',?,?,?)",
                     (task["account_id"], task["id"], reply, self.clock(), journal_reply),
                 )
-                provider = db.execute(
-                    "SELECT sms_provider FROM accounts WHERE id=?", (task["account_id"],)
-                ).fetchone()[0]
-                parts = (
-                    [reply]
-                    if provider == "bandwidth" or "messages_binding" in task["args"]
-                    else [reply[i : i + 1400] for i in range(0, len(reply), 1400)]
-                )
-                for index, part in enumerate(parts):
-                    body = part if len(parts) == 1 else f"({index + 1}/{len(parts)}) " + part
-                    arguments = {"body": body}
-                    if task["kind"] == "conversation" and "approval_for" in presentation:
-                        arguments["approval_for"] = presentation["approval_for"]
-                    self._enqueue(
-                        db,
-                        task["account_id"],
-                        "sms",
-                        arguments,
-                        task["id"] + f":reply:{index}",
-                        parent=task["id"],
-                    )
+                metadata = {}
+                if task["kind"] == "conversation" and "approval_for" in presentation:
+                    metadata["approval_for"] = presentation["approval_for"]
+                if task["kind"] == "conversation" and "work_status" in presentation:
+                    metadata["status_reply_digest"] = _reply_digest(reply)
+                self._enqueue_reply(db, task, reply, task["id"] + ":reply", metadata=metadata)
             return True
 
     def delivery(self, account_id, operation, receipt, status, *, messages_route=None):

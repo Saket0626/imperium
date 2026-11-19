@@ -715,11 +715,15 @@ class Pilot:
         )
 
     def _sms(self, task):
+        if task["args"].get("status_reply_digest"):
+            self.sync_google_disconnect(task["account_id"])
         if "messages_binding" in task["args"]:
             return self._send_message(task)
         account = self.store.account(task["account_id"])
         decision = self.store.prepare_sms(task)
         if not decision["allowed"]:
+            if decision["reason"] == "status-reply-retired":
+                return
             if decision["reason"] == "contact-revoked":
                 raise ProviderError("contact-revoked")
             return self.store.finish(
@@ -767,6 +771,8 @@ class Pilot:
         if decision is None:
             raise ProviderError("imessage-binding-refused")
         if not decision["allowed"]:
+            if decision["reason"] == "status-reply-retired":
+                return
             if decision["reason"] == "contact-revoked":
                 raise ProviderError("contact-revoked")
             return self.store.finish(

@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Latest increment in docs/current-work-status.md and PROJECT_STATE.
+  Delayed status texts refresh the exact selected task at dispatch.
+  An unsent old batch is replaced with the same deadline and route.
+  A partially sent batch keeps its issued evidence and retires a stale
+  suffix. Full pilot 786 passed with two skips and all 152 packaged
+  checks passed. Owner disabled, $0. Local playback and live handset
+  gates remain open.
+
 - Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
   The signed phone result refreshes the exact host-selected task before
   returning speech and rechecks call/context afterward. No additional

@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — refresh delayed status texts at dispatch
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider writes and original uncertain SMS preserved.
+
+- A status text reads the exact previously selected task again before
+  dispatch. It keeps its original deadline and transport. A change
+  before the first submit retires the old batch and queues a fresh one.
+- Once a multipart send has begun, a stale suffix is retired and the
+  issued prefix keeps its delivery record. A missing native binding
+  prevents fallback. A late Google disconnect blocked the queued text.
+- Signed Twilio, Bandwidth and bound iMessage fixtures reproduced
+  stale behavior at `64c4fe5` and verified current dispatch.
+- Final pilot 786 passed with two scheduler skips. All 152 packaged
+  checks passed. An intermittent optional voice-analysis fixture depends
+  on previous sidecar cleanup, with the fallback reproduced under an
+  injected delay on the unchanged baseline.
+
+See [text dispatch evidence](docs/current-work-status.md#refresh-before-text-dispatch).
+Next refresh prepared status before local audio playback. Bandwidth
+outbound 403, trusted Mac, RCS and the physical call remain open.
+
 ## Active increment — refresh saved status at signed phone result
 
 Full goal active and all batches open. Owner service disabled, $0, zero
@@ -17,9 +39,9 @@ real provider writes and original uncertain SMS preserved.
   from 10.056 to 13.946 ms across 32 samples in each condition.
 
 See the [phone status evidence](docs/signed-call-correction.md#status-refreshed-at-phone-result).
-The physical call and handset still need approved voice transport. Delayed
-status in SMS or local audio, Bandwidth outbound 403, trusted Mac transport,
-and RCS remain open.
+The text dispatch refresh is recorded above. The physical call and
+handset still need approved voice transport. Delayed local audio, Bandwidth
+outbound 403, trusted Mac transport, and RCS remain open.
 
 ## Active increment — signed Calendar correction and verified text follow-up
 
