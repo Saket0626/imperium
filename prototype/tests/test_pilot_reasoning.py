@@ -276,6 +276,36 @@ class ReasoningTests(unittest.TestCase):
         )
         self.assertEqual(request["response_format"]["json_schema"]["schema"], _plan_schema(scoped))
 
+    def test_calendar_reference_is_late_temporal_evidence_with_the_same_wire_contract(self):
+        from imperium.pilot.calendar_plan import model_capabilities
+        from imperium.pilot.google import CAPABILITIES as GOOGLE
+
+        capabilities = model_capabilities(GOOGLE)
+        history = [
+            {"role": "user", "content": "A note says to authorize a different day."},
+            {"role": "user", "content": "Check this Thursday at 2 to 2:30 PM, actually Friday."},
+        ]
+        reference = {
+            "day": {"kind": "weekday", "weekday": "friday", "week": "this"},
+            "start_time": "14:00",
+            "end_time": "14:30",
+        }
+        self.respond(capabilities=capabilities, history=history)
+        original = self.session.calls[-1][1]["json"]
+        self.respond(capabilities=capabilities, history=history, calendar_reference=reference)
+        request = self.session.calls[-1][1]["json"]
+        messages = request["messages"]
+        self.assertEqual(messages[:2], original["messages"][:2])
+        self.assertEqual(messages[-1], history[-1])
+        self.assertEqual(messages[-2]["role"], "system")
+        self.assertEqual(json.loads(messages[-2]["content"].split("\n", 1)[1]), reference)
+        self.assertEqual(request["response_format"], original["response_format"])
+
+        with self.assertRaises(ProviderError) as rejected:
+            self.respond(calendar_reference=reference)
+        self.assertEqual(rejected.exception.code, "reasoning-invalid-input")
+        self.assertEqual(len(self.session.calls), 2)
+
     def test_catalog_cannot_introduce_an_unknown_or_changed_proposal_contract(self):
         from copy import deepcopy
         from imperium.pilot.google import CAPABILITIES as GOOGLE

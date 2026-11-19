@@ -139,8 +139,8 @@ class Pilot:
     def reasoning_capabilities(self, account_id, revision=None):
         return self.reasoning_context(account_id, revision)["capabilities"]
 
-    def reasoning_context(self, account_id, revision=None):
-        from .calendar_plan import model_capabilities
+    def reasoning_context(self, account_id, revision=None, *, event_id=None, text=None, timezone=None):
+        from .calendar_plan import NAME, model_capabilities, planning_reference
 
         connected = self.model_capabilities(account_id)
         context = {"capabilities": model_capabilities(revisions.model_capabilities(revision, connected))}
@@ -149,6 +149,10 @@ class Pilot:
             context["catalog_capabilities"] = model_capabilities(self.capabilities)
         elif revision:
             context["catalog_capabilities"] = model_capabilities(connected)
+        if revision is None and event_id is not None and text is not None and NAME in context["capabilities"]:
+            reference = planning_reference(self.store, account_id, event_id, text, timezone)
+            if reference is not None:
+                context["calendar_reference"] = reference
         return context
 
     @contextmanager
@@ -442,7 +446,13 @@ class Pilot:
         plan, usage = self.reasoner.respond(
             history=history,
             memories=memories,
-            **self.reasoning_context(account_id, revision),
+            **self.reasoning_context(
+                account_id,
+                revision,
+                event_id=task["args"]["event_id"],
+                text=text,
+                timezone=account["timezone"],
+            ),
             now=utc(self.store.clock()),
             timezone=account["timezone"],
             wording_profile=effective_profile(account["preferences"], "sms"),

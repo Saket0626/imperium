@@ -171,7 +171,9 @@ def respond(
     context = dict(
         history=pilot.store.history(account_id, event_id=event_id, for_reasoning=True),
         memories=pilot.store.memories(account_id),
-        **pilot.reasoning_context(account_id, revision),
+        **pilot.reasoning_context(
+            account_id, revision, event_id=event_id, text=text, timezone=account["timezone"]
+        ),
         now=utc(pilot.store.clock()),
         timezone=account["timezone"],
         wording_profile=effective_profile(preferences, "voice"),

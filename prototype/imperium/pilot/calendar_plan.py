@@ -500,6 +500,54 @@ def _effective_action(action, source_text, anchor, owner_timezone, *, version=VE
     return effective, reference
 
 
+def _owner_source(store, account_id, event_id):
+    with store.db() as db:
+        from .privacy import blocked
+
+        if blocked(db, account_id, event_id):
+            return None
+        return db.execute(
+            "SELECT content,created,intake_timezone FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+            (account_id, event_id),
+        ).fetchone()
+
+
+def planning_reference(store, account_id, event_id, text, owner_timezone):
+    """Ground temporal fields before planning, without selecting an operation."""
+    if not _REPAIR.search(text):
+        return None
+    source = _owner_source(store, account_id, event_id)
+    if not source or source[0] != text or not 0 <= store.clock() - source[1] < 86400:
+        return None
+    try:
+        repair = _inline_day_repair(source[0])
+        if repair is None:
+            return None
+        reference, clocks, explicit_zone = repair
+        if explicit_zone is None and source[2] != owner_timezone:
+            return {"needs": "time zone"}
+        zone = ZoneInfo(explicit_zone or owner_timezone)
+        local_day = datetime.fromtimestamp(source[1], zone).date()
+        chosen_day = _day(reference, local_day)
+        for clock in clocks:
+            _instant(chosen_day, clock, zone, None)
+    except ProviderError as error:
+        return {
+            "needs": {
+                "calendar-inline-repair-date": "date",
+                "calendar-inline-repair-time": "start and end times with AM or PM",
+                "calendar-inline-repair-zone": "time zone",
+                "calendar-wall-time-needs-clarification": "unambiguous start and end times around the clock change",
+            }[error.code],
+        }
+    except (ZoneInfoNotFoundError, ValueError, OverflowError):
+        return {"needs": "exact date, start and end times, and time zone"}
+    fields = {"day": reference, "start_time": clocks[0], "end_time": clocks[1]}
+    if explicit_zone is not None:
+        fields["timezone"] = explicit_zone
+    return fields
+
+
 def for_turn(store, account, event_id, action, capabilities, *, revision=False):
     """Only an authenticated owner's persisted turn can supply the planning anchor."""
     if action["name"] not in OPERATIONS | {NAME}:
@@ -508,15 +556,7 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False):
         raise ProviderError("calendar-plan-operation-unavailable")
     if action["name"] in OPERATIONS and not _supports_window(action["name"], capabilities):
         return action, None
-    with store.db() as db:
-        from .privacy import blocked
-
-        if blocked(db, account["id"], event_id):
-            raise ProviderError("calendar-plan-source-unavailable")
-        source = db.execute(
-            "SELECT content,created,intake_timezone FROM messages WHERE account_id=? AND event_id=? AND role='user'",
-            (account["id"], event_id),
-        ).fetchone()
+    source = _owner_source(store, account["id"], event_id)
     if not source:
         raise ProviderError("calendar-plan-source-unavailable")
     if action["name"] != NAME:

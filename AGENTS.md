@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
+  Text and voice can give the model temporal evidence from the current
+  Calendar correction. Paired local trials moved raw exact timing from
+  zero of four to three of four. Both variants verified all four clear
+  fixture actions. The compiler blocked guesses on damaged audio. Full
+  pilot 796 passed with two skips and 221 packaged checks passed.
+  Owner disabled, $0. Physical call and handset delivery remain open.
+
+- Latest increment in docs/signed-call-correction.md and PROJECT_STATE.
   Clear same-hour clock ranges share one explicit trailing AM or PM.
   Jittered synthetic speech through real Vosk and local Qwen verified
   Friday 2:00–2:30 PM on a warm replay with exact fixture approval and

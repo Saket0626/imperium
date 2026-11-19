@@ -155,6 +155,76 @@ and repeat the matched-catalog startup across host conditions.
 Actual handset testing still depends on authorized voice transport and
 working outbound messaging.
 
+## Calendar correction evidence before planning
+
+The shared text and voice path can supply the planning model with the
+time fields from the current Calendar correction. It reads the exact
+stored owner turn, checks freshness and calendar capability availability,
+and uses the same parser and local-time checks as the action compiler.
+A clear correction supplies the final day and clock fields. A recognizable
+but incomplete correction supplies the missing timing detail for a
+focused question. Older conversation, quoted Calendar examples, active
+revision workflows and disconnected Calendar accounts do not supply this
+reference.
+
+The versioned reference sits immediately before the latest owner message.
+It supplies timing only. The model chooses whether the request is Calendar
+work and selects an operation from its existing tool schema. The same
+compiler recomputes the exact proposal from the stored source. Approval,
+dispatch and receipt verification use those existing boundaries. Ordinary
+turns use the same model request, and a correction uses one model call.
+
+The paired replay used managed local Qwen and the same configured
+catalog for both variants. It alternated order across six pairs with
+fresh fixture accounts. Five pairs used identical jittered 8 kHz
+μ-law input and the real Vosk decoder. One pair used typed input.
+Both turns in each pair saved the same owner text. The comparison
+withheld the temporal reference only in the control model request.
+
+| Observation | Earlier model request | Request with timing reference |
+| --- | ---: | ---: |
+| Model proposed the exact final day and times on clear turns | 0/4 | 3/4 |
+| Clear turns verified an exact Calendar fixture read and text | 4/4 | 4/4 |
+| Damaged audio drew a focused clock question | 1/2 | 2/2 |
+| Damaged audio queued a Calendar job | 0/2 | 0/2 |
+| Model time median / nearest-rank p95 | 17.344 / 18.875 s | 18.563 / 19.515 s |
+
+Each time column has six completed requests. The model still guessed
+wrong windows on both damaged inputs with the reference. The compiler
+rejected both and asked for times. On the clear audio request with
+“make that this Friday,” the model still proposed Thursday once. All
+eight clear fixture actions were exact at review, had no Calendar call
+before approval, and made one verified read each. The follow-up texts
+matched the checked and busy windows, and approval replays added no
+effects. The run did not reproduce the earlier no-proposal failure on the
+clear shorthand in either variant.
+
+One matched-catalog supervisor reached readiness in 84.0 s and exited
+zero with its children. All 57 archived files verified, including the
+tested runtime sources. There were no real provider calls or spending.
+The private launcher, source archive, responses, audit and fixture
+journals preserve the comparison. Replays need a fresh output prefix.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-calendar-reference-comparison.py
+.\.venv\Scripts\python.exe -m unittest test_pilot_calendar_plan test_pilot_reasoning test_pilot_readiness test_pilot_voice_service.VoiceServiceTests.test_signed_call_correction_tool_wait_and_verified_calendar_followup -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-reference
+```
+
+The full pilot ran 798 tests in 165.347 s with 796 passing and two
+opt-in scheduler checks skipped. All 221 wheel checks passed, including
+six extra repeats of the signed correction. The four changed runtime
+modules matched the wheel bytes. Lint, formatting, compilation and
+dependency checks passed. The same existing type diagnostic at
+`engine.py:59` appeared in the archived `a946853` baseline and current
+four-module check with the project configuration.
+
+Next use a follow-up turn to confirm the corrected window after
+damaged speech. The physical call and handset delivery still depend
+on compatible voice ingress and working outbound transport.
+
 When a Calendar write has an active worker lease at the issuing stage, a
 spoken status can say that work is in progress. Until Calendar verification,
 the wording makes no completion claim. A lost lease, cancellation request,

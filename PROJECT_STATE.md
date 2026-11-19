@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — share the corrected Calendar window with the model
+
+Full goal active and all batches open. Owner service disabled, $0, zero
+real provider calls and original uncertain SMS preserved.
+
+- Text and voice provide timing from the current stored owner turn
+  before the normal model call. The executor still computes the
+  proposal and checks the exact approval at dispatch. Quoted data, old
+  turns and disconnected Calendar accounts supply no planning reference.
+- In six paired local-model trials, exact raw timing improved from
+  zero of four clear trials to three of four. Both variants yielded
+  four correct and verified fixture reads. All had zero preapproval
+  Calendar calls and no duplicate effects after replayed approval.
+- Both damaged-audio trials with the reference got focused questions
+  through the compiler and queued nothing. Model guesses persisted.
+  Median inference moved from 17.344 s to 18.563 s, six samples each.
+- Full pilot 796 passed with two scheduler skips. All 221 packaged
+  checks passed, including six extra signed correction repeats.
+
+See [paired timing-reference evidence](docs/signed-call-correction.md#calendar-correction-evidence-before-planning).
+Next verify a follow-up after the assistant asks for a corrected clock
+window. The physical call and handset replies need compatible voice ingress
+and outbound transport. Bandwidth 403, trusted Mac and RCS remain open.
+
 ## Active increment — spoken Calendar correction with a shared AM or PM
 
 Full goal active and all batches open. Owner service disabled, $0, zero

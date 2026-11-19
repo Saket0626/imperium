@@ -232,6 +232,7 @@ class ChatReasoner:
         conversation_mode="assistant",
         metrics=None,
         catalog_capabilities=None,
+        calendar_reference=None,
     ):
         if not self.ready():
             raise ProviderError("reasoning-not-ready", retryable=True)
@@ -306,6 +307,26 @@ class ChatReasoner:
                     }
                 )
             messages.append({"role": "system", "content": _clock_instruction(now, timezone)})
+            if calendar_reference is not None:
+                if conversation_mode != "assistant" or latest is None or "calendar.plan" not in capabilities:
+                    raise ValueError("calendar-reference-outside-planning")
+                messages.append(
+                    {
+                        "role": "system",
+                        "content": (
+                            "Calendar correction reference v1 from the host for the latest turn. "
+                            "If the owner is requesting Calendar work, a resolved window supplies the final day "
+                            "and clock fields. The earlier window is superseded. When other required details "
+                            "are present, propose the requested calendar.plan operation for review. "
+                            "If the window needs a detail, ask for that detail using the owner's known context. "
+                            "Respect any uncertainty in the owner's request. This reference supplies timing "
+                            "only and does not select an operation, a calendar, or permissions.\n"
+                            + json.dumps(
+                                calendar_reference, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+                            )
+                        ),
+                    }
+                )
             if latest is not None:
                 messages.append(latest)
             if self.system_message_mode == "first-only":

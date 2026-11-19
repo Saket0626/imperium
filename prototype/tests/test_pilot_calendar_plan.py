@@ -266,6 +266,14 @@ class CalendarPlanTests(unittest.TestCase):
         proof = task["args"]["calendar_plan"]
         self.assertEqual(proof["version"], 3)
         self.assertEqual(proof["anchor_reference"], {"kind": "weekday", "weekday": "friday", "week": "this"})
+        self.assertEqual(
+            self.model.calls[-1]["calendar_reference"],
+            {
+                "day": proof["anchor_reference"],
+                "start_time": "14:00",
+                "end_time": "14:30",
+            },
+        )
         self.assertEqual(proof["proposal"], self.model.action)
         self.assertTrue(proof["uses_owner_timezone"])
         self.assertEqual((task["state"], task["approved_until"]), ("proposed", None))
@@ -312,7 +320,52 @@ class CalendarPlanTests(unittest.TestCase):
                 json.loads(row[0])["body"] for row in db.execute("SELECT args FROM tasks WHERE kind='sms'")
             ]
         self.assertTrue(any("final start and end times" in reply for reply in replies), replies)
+        self.assertEqual(
+            self.model.calls[-1]["calendar_reference"], {"needs": "start and end times with AM or PM"}
+        )
         self.assertEqual(self.http.calls, [])
+
+    def test_voice_reference_uses_only_the_current_authorized_turn(self):
+        self.now = datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp()
+        text = "Check primary this Thursday between 2:10 and 2:40 PM, actually Friday, same time."
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        reply = voice.generate(text, *voice.begin(text))
+        task = self.store.task(reply["action_id"])
+        self.assertEqual(
+            self.model.calls[-1]["calendar_reference"],
+            {
+                "day": {"kind": "weekday", "weekday": "friday", "week": "this"},
+                "start_time": "14:10",
+                "end_time": "14:40",
+            },
+        )
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2026-12-04T14:10:00-06:00")
+        self.assertIsNone(task["approved_until"])
+        self.assertEqual(self.http.calls, [])
+
+        quoted = 'What does "' + text + '" mean?'
+        self.model.action = None
+        ordinary = voice.generate(quoted, *voice.begin(quoted))
+        self.assertNotIn("calendar_reference", self.model.calls[-1])
+        self.assertIsNone(ordinary["action_id"])
+
+    def test_reference_cannot_be_supplied_by_an_old_turn_or_disconnected_catalog(self):
+        text = "Check this Thursday from 2 to 2:30 PM, actually Friday, same time."
+        self.assertEqual(self.store.receive("owner", "source", text), "accepted")
+        context = {"event_id": "source", "text": text, "timezone": "America/Chicago"}
+        self.assertIn("calendar_reference", self.pilot.reasoning_context("owner", **context))
+        self.assertNotIn("calendar_reference", self.pilot.reasoning_context("unknown", **context))
+        self.assertNotIn(
+            "calendar_reference", self.pilot.reasoning_context("owner", **(context | {"text": text + "?"}))
+        )
+        self.pilot.local_token_store = self.tokens
+        self.tokens.revoke("owner")
+        self.assertNotIn("calendar_reference", self.pilot.reasoning_context("owner", **context))
+        self.pilot.local_token_store = None
+        self.now += 86400
+        self.assertNotIn("calendar_reference", self.pilot.reasoning_context("owner", **context))
 
     def test_inline_repair_refuses_ambiguous_date_or_clock_and_ignores_composed_payload(self):
         for prefix, suffix, missing in (
