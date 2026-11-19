@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — edit private drafts in the Company browser
+
+All batches and the full goal remain open. Owner runtime stayed
+disabled. Spending and live provider requests were zero.
+
+- Active Company sessions can save, reopen and correct local
+  drafts in the browser without putting the payload into chat
+  history. The editor is bound to the session and Company context.
+  The exact review path still owns approvals and dispatch.
+- Three native Chrome runs, including one mobile viewport,
+  verified literal fields, in-place updates and private display
+  cleanup. A loopback fixture blocked stale context changes.
+  A review freezes the draft and a stale version cannot overwrite it.
+- Full pilot 835 passed with two scheduler skips. Eight browser
+  source suites and 105 packaged checks passed.
+
+See [private browser draft evidence](docs/company-offline-analogs.md#private-browser-draft-editor).
+The next crew check uses separate Windows sign-ins, participant
+audio and the independent human channel. Live phone delivery
+still needs provider access.
+
 ## Active increment — private local Windows crew profiles
 
 All batches and the full goal remain open. Owner runtime stayed

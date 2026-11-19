@@ -1,6 +1,13 @@
 # VANCE working agreement
 
 - Latest increment in docs/company-offline-analogs.md and PROJECT_STATE.
+  Company browser sessions can save, open and correct private drafts.
+  The fields stay outside chat history. Context changes clear the pane,
+  and accepted review freezes the original draft. Three native Chrome
+  runs, 835 pilot passes with two scheduler skips, eight browser source
+  suites and 105 packaged checks passed. Owner disabled, $0.
+
+- Latest increment in docs/company-offline-analogs.md and PROJECT_STATE.
   The voice lab can launch a dedicated Windows crew profile without a
   phone or carrier account. Three switch/reopen sequences tested 36
   filesystem ACLs, draft and mute recovery, and no outbound work.

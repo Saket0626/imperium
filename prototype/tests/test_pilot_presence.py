@@ -125,6 +125,86 @@ class PresenceTests(unittest.TestCase):
         with self.store.db() as db:
             return [dict(r) for r in db.execute("SELECT * FROM tasks WHERE kind='action'")]
 
+    def test_private_draft_editor_preserves_literals_and_freezes_reviewed_payload(self):
+        from imperium.pilot.company_controls import view
+
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        scope = view(self.store, "owner")["scope"]
+
+        def operation(operation, request="a" * 24, **details):
+            return presence.browser_home_drafts(
+                self.store,
+                "owner",
+                {"type": "home-drafts", "operation": operation, "scope": scope, "request": request} | details,
+                voice._valid,
+            )
+
+        created = operation("save", payload=PAYLOAD)["draft"]
+        self.assertEqual(operation("save", payload=PAYLOAD)["draft"], created)
+        with self.assertRaisesRegex(ValueError, "home-draft-changed"):
+            operation("save", payload=PAYLOAD | {"subject": "Conflicting replay"})
+        self.assertNotIn(PAYLOAD["body"], json.dumps(self.store.history("owner")))
+        self.assertFalse(self.actions())
+        revised = PAYLOAD | {"body": "A corrected message.\nWith a second line."}
+        updated = operation("update", id=created["id"], version=created["version"], payload=revised)["draft"]
+        self.assertEqual(updated["payload"], revised)
+        self.assertEqual(operation("list", offset=0)["drafts"][0]["id"], created["id"])
+        with self.assertRaisesRegex(ValueError, "home-draft-changed"):
+            operation("update", id=created["id"], version=created["version"], payload=PAYLOAD)
+        action = self.sms(f"HOME REVIEW {created['id']}")["result"]["action"]
+        self.assertEqual(self.store.task(action)["args"]["arguments"], revised)
+        self.assertFalse(operation("read", id=created["id"])["draft"]["editable"])
+        with self.assertRaisesRegex(ValueError, "home-draft-changed"):
+            operation("update", id=created["id"], version=updated["version"], payload=PAYLOAD)
+        self.assertEqual(self.store.task(action)["args"]["arguments"], revised)
+        self.assertFalse(self.mailbox.send_attempts)
+
+    def test_idle_browser_draft_pane_is_fenced_by_company_switch(self):
+        try:
+            from websockets.sync.client import connect
+            from websockets.sync.server import serve
+        except ImportError:
+            self.skipTest("optional voice-lab dependency not installed")
+        self.sms("Company on habitat")
+        with socket.socket() as bound:
+            bound.bind(("127.0.0.1", 0))
+            port = bound.getsockname()[1]
+        lab = BrowserVoiceLab(self.pilot, "owner", port=port, lifetime=20)
+        with serve(lab.handle, "127.0.0.1", port, process_request=lab.request, close_timeout=0.2) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                with connect(f"ws://127.0.0.1:{port}/session", origin=lab.origin, proxy=None) as ws:
+                    ws.send(json.dumps({"token": lab.token}))
+                    ready = json.loads(ws.recv(timeout=2))
+                    command = {
+                        "type": "home-drafts",
+                        "operation": "save",
+                        "scope": ready["company"]["scope"],
+                        "request": "b" * 24,
+                        "payload": PAYLOAD,
+                    }
+                    ws.send(json.dumps(command))
+                    saved = json.loads(ws.recv(timeout=2))
+                    self.assertEqual(saved["draft"]["payload"], PAYLOAD)
+                    self.assertIsNone(lab.session.event_id)
+                    self.sms("Company on drycrew")
+                    reset = json.loads(ws.recv(timeout=3))
+                    self.assertEqual(reset["type"], "home-drafts-reset")
+                    self.assertEqual(reset["company"]["context"], "drycrew")
+                    ws.send(json.dumps(command | {"request": "c" * 24}))
+                    self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "home-drafts-reset")
+            finally:
+                server.shutdown()
+                thread.join(3)
+                self.assertTrue(lab.idle.wait(3))
+        self.assertEqual(len(presence.inspect(self.store, "owner", "habitat")["drafts"]), 1)
+        self.assertEqual(presence.inspect(self.store, "owner", "drycrew")["drafts"], [])
+        self.assertFalse(self.actions())
+
     def test_opt_in_and_normal_work_history_are_separate(self):
         self.sms("What is a comet?")
         self.store.remember("owner", "work-secret", "confidential launch date", "owner-local")

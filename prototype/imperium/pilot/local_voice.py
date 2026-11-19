@@ -570,6 +570,7 @@ class BrowserVoiceLab:
 
     def handle(self, connection):
         session, acquired = None, False
+        draft_scope = None
         owns_session = False
         send_lock = threading.Lock()
         work_lock = threading.Lock()
@@ -1056,6 +1057,14 @@ class BrowserVoiceLab:
                 poll_progress()
                 from .presence import current as company_current
 
+                if draft_scope is not None and draft_scope != session.context_generation():
+                    draft_scope = None
+                    send(
+                        {
+                            "type": "home-drafts-reset",
+                            "company": company_view(self.pilot.store, self.account_id),
+                        }
+                    )
                 # Snapshot only published starts; begin/publish share this lock.
                 with work_lock:
                     pending, active_event = pending_text, session.event_id
@@ -1111,7 +1120,47 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
-                if kind == "text" and set(value) in ({"type", "text"}, {"type", "text", "request"}):
+                if kind == "home-drafts":
+                    from .presence import browser_home_drafts
+
+                    request = value.get("request")
+                    if type(request) is not str or not CAPTURE_ID.fullmatch(request):
+                        continue
+                    try:
+                        data = browser_home_drafts(self.pilot.store, self.account_id, value, session._valid)
+                        if value["scope"] != session.context_generation() or not session._valid():
+                            raise ValueError("home-context-changed")
+                    except (ValueError, sqlite3.OperationalError) as exc:
+                        code = str(exc) if isinstance(exc, ValueError) else "home-drafts-busy"
+                        if code == "home-context-changed":
+                            draft_scope = None
+                            send(
+                                {
+                                    "type": "home-drafts-reset",
+                                    "company": company_view(self.pilot.store, self.account_id),
+                                }
+                            )
+                        else:
+                            send(
+                                {
+                                    "type": "home-drafts-error",
+                                    "request": request,
+                                    "code": (
+                                        code
+                                        if code
+                                        in {
+                                            "home-draft-changed",
+                                            "home-draft-unavailable",
+                                            "home-drafts-busy",
+                                        }
+                                        else "home-invalid-draft"
+                                    ),
+                                }
+                            )
+                    else:
+                        draft_scope = value["scope"]
+                        send({"type": "home-drafts", "request": request, "scope": draft_scope, **data})
+                elif kind == "text" and set(value) in ({"type", "text"}, {"type", "text", "request"}):
                     request_id = value.get("request")
                     if request_id is not None:
                         if type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id):

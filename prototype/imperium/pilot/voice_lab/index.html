@@ -4,10 +4,14 @@
 <style>
 body{font:17px/1.5 system-ui,sans-serif;max-width:850px;margin:40px auto;padding:0 22px;background:#101820;color:#edf3f5}
 h1{font-size:30px;margin-bottom:0}p{color:#bdcbd1}button,input,select{font:inherit;padding:10px;border:1px solid #66818c;border-radius:7px;background:#192b36;color:#edf3f5}
-button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #80dbda}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #80dbda}
 #stop{background:#603d38}form{display:flex;gap:8px}#text{flex:1;min-width:0}.controls{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}
 #thread{min-height:120px;max-height:360px;overflow:auto;border-block:1px solid #405761;padding:15px 0;white-space:pre-wrap}.entry{margin:12px 0}.owner{color:#9ce0dc}
 #status{color:#9ce0dc}label{display:inline-block;margin:7px 8px 7px 0}small{color:#bdcbd1}#metrics{white-space:pre-wrap;font:13px/1.6 ui-monospace,monospace}select{max-width:100%}
+#home-drafts{margin:18px 0;border-block:1px solid #405761;padding:12px 0}
+#home-drafts summary{cursor:pointer}#home-form{display:grid;gap:6px}
+#home-form label{display:grid;gap:4px;margin:0}#home-form textarea{font:inherit;color:inherit;background:#192b36;border:1px solid #66818c;border-radius:7px;padding:10px;resize:vertical}
+#home-actions{display:flex;flex-wrap:wrap;gap:8px}#home-list{max-width:min(100%,420px)}#home-status{overflow-wrap:anywhere}
 </style></head><body>
 <h1>VANCE <small>Local voice lab</small></h1>
 <p>Microphone audio stays on this computer. Hume is off. Actions become proposals for exact SMS review; this lab does not run them.</p>
@@ -32,6 +36,22 @@ button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-vi
 <p id="partial" aria-live="polite"></p>
 <div id="thread" aria-label="This session’s conversation"></div>
 <form id="form"><input id="text" maxlength="2000" autocomplete="off" placeholder="Or type here. Try: hello, style butler, talk slower" aria-label="Message"><button id="send" disabled>Send</button></form>
+<details id="home-drafts" hidden>
+<summary>Home drafts</summary>
+<div class="controls">
+<select id="home-list" aria-label="Saved home drafts"></select>
+<button id="home-open" type="button">Open draft</button>
+<button id="home-prev" type="button" disabled>Previous</button>
+<button id="home-next" type="button" disabled>Next</button>
+</div>
+<form id="home-form" autocomplete="off">
+<label>Recipient email <input id="home-to" type="email" maxlength="900" required spellcheck="false"></label>
+<label>Subject <input id="home-subject" maxlength="900" required spellcheck="false"></label>
+<label>Message <textarea id="home-body" rows="5" maxlength="900" required spellcheck="false"></textarea></label>
+<div id="home-actions"><button id="home-save">Save draft</button><button id="home-new" type="button">New draft</button></div>
+</form>
+<p id="home-status" role="status">Drafts stay in this Company context.</p>
+</details>
 <p><small>Stop speaking clears playback. It does not cancel external work. Words enter shared assistant history only after playback is acknowledged. Without word-boundary support, history retains completed speech chunks only. Use text to correct a transcript or continue by SMS.</small></p>
 <details><summary>Optional company</summary><p>Type Company on personal (or another context name) for a separate conversation. Company off returns to normal assistant tasks. Check-ins are off. Try Short routine, Short game, or Just listen. Company clear removes recalled facts, conversation and local drafts. Company erase also removes scoped task/outbox content and cancels undispatched work; uncertain external outcomes require reconciliation before full erasure. Backups and external copies remain separate. Human channel mutes speech and stops the microphone immediately; turn them back on explicitly when ready.</p></details>
 <details><summary>Lab timings</summary><p>No recording or automatic upload. These timings are browser observations, not proof of handset delivery or human listening.</p><div id="metrics"></div><button id="export">Export timing samples</button></details>

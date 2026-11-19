@@ -87,3 +87,29 @@ const preparing=h=>h.receive({type:'ready',asr:false,recognition:{state:'prepari
   assert.equal(h.element('mic').disabled,true);assert.equal(h.tracks.length,0);
 }
 export const report={passed:true,checks:['preparing-text-usable-without-mic','stop-during-preparation-and-explicit-mic-start','ready-does-not-overwrite-pending-status','failed-preparation-keeps-text','recognizer-loss-stops-owned-media','closed-session-drops-late-readiness','closed-session-clears-private-view','muted-reconnect-requires-explicit-resume','unknown-state-or-protocol-stays-disabled'],evidence:'actual browser source VM with synthetic state; no physical microphone, playback or hearing'};
+{
+  const h=harness(),company={active:true,context:'habitat',recall:'facts',checkins:'off',scope:3};
+  h.receive({type:'ready',expires_in:60,company});
+  const pane=h.element('home-drafts');assert.equal(pane.hidden,false);
+  pane.open=true;pane.ontoggle();
+  const listing=h.events.at(-1);
+  h.receive({type:'home-drafts',request:listing.request,scope:3,drafts:[],more:false});
+  h.element('home-to').value='fixture@example.test';
+  h.element('home-subject').value='A note';
+  h.element('home-body').value='Private unsent draft';
+  h.element('home-form').onsubmit({preventDefault(){}});
+  const saving=h.events.at(-1);
+  assert.equal(saving.operation,'save');
+  assert.equal(saving.payload.body,'Private unsent draft');
+  assert.equal(h.element('home-body').disabled,true);
+  assert.equal(h.events.some(e=>e.type==='text'&&e.text.includes('Private unsent draft')),false);
+  h.receive({type:'home-drafts-reset',company:{...company,context:'drycrew',scope:4}});
+  assert.equal(pane.open,false);assert.equal(h.element('home-body').value,'');
+  h.receive({type:'home-drafts',request:saving.request,scope:3,draft:{id:'x',payload:saving.payload}});
+  assert.equal(h.element('home-body').value,'');assert.equal(h.utterances.length,0);
+  pane.open=true;pane.ontoggle();
+  h.element('home-body').value='Another private draft';
+  h.disconnect();
+  assert.equal(pane.hidden,true);assert.equal(h.element('home-body').value,'');
+  report.checks.push('private-draft-scope-and-disconnect');
+}

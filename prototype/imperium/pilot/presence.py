@@ -337,6 +337,10 @@ def _payload(raw):
         value = json.loads(raw, object_pairs_hook=unique)
     except (ValueError, RecursionError):
         raise ValueError("home-payload-json-required") from None
+    return _validate_payload(value)
+
+
+def _validate_payload(value):
     if type(value) is not dict or set(value) != {"to", "subject", "body"}:
         raise ValueError("home-to-subject-body-required")
     if not all(type(v) is str and v.strip() and "\x00" not in v for v in value.values()):
@@ -345,7 +349,99 @@ def _payload(raw):
         raise ValueError("home-exact-email-required")
     if "\r" in value["subject"] or "\n" in value["subject"] or len(encode(value)) > 900:
         raise ValueError("home-payload-too-long-or-invalid-subject")
+    encode(value).encode("utf-8")  # Refuse unpaired escape sequences before SQLite.
     return value
+
+
+def browser_home_drafts(store, account_id, command, live):
+    """Edit local drafts under the active browser session and Company generation."""
+    operation = command.get("operation")
+    scope, request = command.get("scope"), command.get("request")
+    common = {"type", "operation", "scope", "request"}
+    fields = {
+        "list": {"offset"},
+        "read": {"id"},
+        "save": {"payload"},
+        "update": {"id", "version", "payload"},
+    }
+    if (
+        type(operation) is not str
+        or operation not in fields
+        or set(command) != common | fields[operation]
+        or type(scope) is not int
+        or type(request) is not str
+        or not re.fullmatch(r"[0-9a-f]{24}", request)
+    ):
+        raise ValueError("home-invalid-command")
+    draft_id = command.get("id")
+    if operation in {"read", "update"} and (
+        type(draft_id) is not str or not re.fullmatch(r"[0-9a-f]{32}", draft_id)
+    ):
+        raise ValueError("home-invalid-command")
+    offset = command.get("offset")
+    if operation == "list" and (type(offset) is not int or not 0 <= offset <= 2**31 - 1):
+        raise ValueError("home-invalid-command")
+    editing = operation in {"save", "update"}
+    payload = encode(_validate_payload(command["payload"])) if editing else None
+    with store.db(timeout=0.5) as db:
+        db.execute("BEGIN IMMEDIATE" if editing else "BEGIN")
+        state = db.execute(
+            "SELECT s.context,s.generation,s.enabled,s.muted,a.epoch FROM company_state s "
+            "JOIN accounts a ON a.id=s.account_id WHERE s.account_id=?",
+            (account_id,),
+        ).fetchone()
+        if (
+            not live(db)
+            or not state
+            or not state["enabled"]
+            or state["muted"]
+            or state["generation"] != scope
+        ):
+            raise ValueError("home-context-changed")
+        context, epoch = state["context"], state["epoch"]
+        if db.execute(
+            "SELECT 1 FROM privacy_jobs WHERE id=? AND state!='complete'",
+            (identity(account_id, "company-content-erasure", context),),
+        ).fetchone():
+            raise ValueError("home-context-changed")
+        if operation == "list":
+            rows = db.execute(
+                "SELECT id,state,json_extract(payload,'$.subject') AS subject FROM home_drafts "
+                "WHERE account_id=? AND context=? ORDER BY created DESC,id DESC LIMIT 21 OFFSET ?",
+                (account_id, context, offset),
+            ).fetchall()
+            return {"drafts": [dict(row) for row in rows[:20]], "more": len(rows) > 20}
+        if operation == "save":
+            draft_id = identity(account_id, context, "browser-home-draft", request)
+            db.execute(
+                "INSERT OR IGNORE INTO home_drafts(id,account_id,context,payload,state,created,epoch) "
+                "VALUES(?,?,?,?,'queued-local',?,?)",
+                (draft_id, account_id, context, payload, store.clock(), epoch),
+            )
+        draft = db.execute(
+            "SELECT id,payload,state,epoch,review_id FROM home_drafts WHERE id=? AND account_id=? AND context=?",
+            (draft_id, account_id, context),
+        ).fetchone()
+        if not draft:
+            raise ValueError("home-draft-unavailable")
+        editable = draft["state"] == "queued-local" and draft["review_id"] is None and draft["epoch"] == epoch
+        saved = draft["payload"]
+        if operation == "save" and saved != payload:
+            raise ValueError("home-draft-changed")
+        if operation == "update":
+            if not editable or command["version"] != identity(saved):
+                raise ValueError("home-draft-changed")
+            db.execute("UPDATE home_drafts SET payload=? WHERE id=?", (payload, draft_id))
+            saved = payload
+        return {
+            "draft": {
+                "id": draft_id,
+                "payload": json.loads(saved),
+                "state": draft["state"],
+                "version": identity(saved),
+                "editable": editable,
+            }
+        }
 
 
 def human_contact_reply(text):

@@ -185,6 +185,49 @@ remain open.
 
 ## Messages home
 
+### Private browser draft editor
+
+Open **Home drafts** in an active Company browser session. Enter the
+recipient email, subject and message, then save. Open a saved draft to
+read or correct it. You can ask VANCE for help wording the message in
+the conversation and put the wording you choose into the editor. The
+editor itself sends no draft text to the conversation or model.
+
+The browser and host bind draft access to the current private session,
+account and Company context. Closing the pane, switching contexts,
+priority mute and disconnect clear the visible fields. A stale editor
+cannot overwrite a newer version. Once a draft enters review, the
+original stays frozen. The editor can save a separate copy with a new
+ID. The editor has no send control. A connected profile must still use
+`HOME REVIEW <id>` and exact approval. A local-only crew profile keeps
+the draft on the device.
+
+Three native Chrome runs with isolated local crew profiles saved,
+changed and reopened the same draft. One run used a 420-pixel mobile
+viewport. The literal recipient, subject and multiline body matched
+the SQLite draft, with no draft text in chat history and no outbound
+tasks. The context switch cleared the fields and list. A separate
+loopback regression covered context changes while the browser was
+idle. The exact-review regression confirmed that a payload in review
+could not change through the editor. An initial browser run exposed
+an interaction while the list was loading. The editor now waits for
+that request before enabling its fields.
+
+The full pilot passed 835 tests with two scheduler skips. Eight
+browser source suites passed. The final wheel matched 143 paths and
+passed 105 checks. Ruff, formatting, targeted typing, compilation
+and dependency checks passed. These checks used local fixtures.
+Participant use, device audio and provider delivery remain open.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_presence test_pilot_local_voice test_pilot_company_controls test_pilot_privacy -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -v
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-home-drafts
+```
+
+### Text commands
+
 ```text
 HOME QUEUE {"to":"home@example.test","subject":"A note","body":"I miss the garden."}
 HOME REVIEW <draft ID returned by the queue>

@@ -14,6 +14,7 @@ let closed=false,companyMuted=false,speechRequested=true,voiceReviewRequired=fal
 let activitySamples=[];
 let endpointEnabled=false,endpointSamples=[];
 let replyPresentation=false;
+let homeScope=null,homeRequest=null,homeDraft=null,homeOffset=0;
 const sampleClocks=new WeakMap();
 function elapsed(end,start){const value=end-start;return Number.isFinite(end)&&Number.isFinite(start)&&end!==null&&start!==null&&value>=0&&value<=3600000?value:null;}
 function stageTimes(target,timing,keys){for(const key of keys){const value=timing?.[key];if(typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=3600000)target[key]=value;}}
@@ -66,7 +67,71 @@ function send(value){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(va
 function entry(who,text){const p=document.createElement('div');p.className=`entry ${who==='You'?'owner':''}`;p.textContent=`${who}: ${text}`;el('thread').append(p);p.scrollIntoView({block:'nearest'});}
 function metrics(){el('metrics').textContent=JSON.stringify(samples,null,2);}
 function suspendSpeech(){speechRequested=false;el('speak').checked=false;}
+function clearHomeEditor(){
+  homeDraft=null;
+  for(const id of ['home-to','home-subject','home-body'])el(id).value='';
+  el('home-save').textContent='Save draft';
+}
+function homeBusy(busy){
+  for(const id of ['home-to','home-subject','home-body','home-save','home-new'])el(id).disabled=busy;
+}
+function clearHomePane(){
+  homeRequest=null;homeOffset=0;clearHomeEditor();el('home-list').replaceChildren();
+  homeBusy(false);
+  for(const id of ['home-open','home-prev','home-next'])el(id).disabled=true;
+  el('home-status').textContent='Drafts stay in this Company context.';
+}
+function homePreference(value,reset=false){
+  const scope=connected&&value?.active&&!value.muted&&Number.isSafeInteger(value.scope)?value.scope:null;
+  if(scope!==homeScope||reset){
+    clearHomePane();el('home-drafts').open=false;homeScope=scope;
+  }
+  el('home-drafts').hidden=scope===null;
+}
+function sendHome(operation,fields={},showStatus=false){
+  if(homeScope===null||!el('home-drafts').open||homeRequest)return;
+  const request=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
+  homeRequest={request,operation,showStatus};
+  homeBusy(true);
+  if(showStatus)el('home-status').textContent='Loading drafts…';
+  else if(operation!=='list')el('home-status').textContent=operation==='read'?'Opening draft…':'Saving draft…';
+  send({type:'home-drafts',operation,scope:homeScope,request,...fields});
+}
+function receiveHome(value){
+  if(!homeRequest||value.request!==homeRequest.request||!el('home-drafts').open)return;
+  if(value.type==='home-drafts'&&value.scope!==homeScope)return;
+  const {operation,showStatus}=homeRequest;homeRequest=null;
+  homeBusy(false);
+  if(value.type==='home-drafts-error'){
+    el('home-status').textContent={
+      'home-draft-changed':'This draft changed or entered review. Reopen it before editing.',
+      'home-draft-unavailable':'That draft is unavailable in this context.',
+      'home-drafts-busy':'Drafts are busy. Try again.'
+    }[value.code]||'Enter one email address, a subject and a shorter message.';
+    return;
+  }
+  if(operation==='list'){
+    el('home-list').replaceChildren();
+    for(const draft of value.drafts){
+      const option=document.createElement('option');
+      option.value=draft.id;option.textContent=draft.subject;el('home-list').append(option);
+    }
+    el('home-open').disabled=value.drafts.length===0;
+    el('home-prev').disabled=homeOffset===0;el('home-next').disabled=!value.more;
+    if(showStatus)el('home-status').textContent=value.drafts.length?'Select a draft or write a new one.':'No saved drafts in this context.';
+    return;
+  }
+  const draft=value.draft;
+  homeDraft={id:draft.id,version:draft.version,editable:draft.editable};
+  for(const field of ['to','subject','body'])el('home-'+field).value=draft.payload[field];
+  el('home-save').textContent=draft.editable?'Save changes':'Save a new copy';
+  el('home-status').textContent=operation==='read'
+    ?(draft.editable?'Draft opened.':'This copy is frozen. Edits can be saved as a new draft.')
+    :'Saved locally. Draft ID '+draft.id;
+  if(operation!=='read'){homeOffset=0;sendHome('list',{offset:homeOffset});}
+}
 function companyPreference(value){
+  homePreference(value);
   companyMuted=value?.active===true&&value.muted===true;
   voiceReviewRequired=value?.active===true&&value.voice_review_required===true;
   if(voiceReviewRequired)el('auto').checked=false;
@@ -225,6 +290,8 @@ function recognitionState(value){
 ws.onmessage=({data})=>{
   if(closed)return;
   const value=JSON.parse(data);
+  if(value.type==='home-drafts-reset'){homePreference(value.company,true);return;}
+  if(value.type==='home-drafts'||value.type==='home-drafts-error'){receiveHome(value);return;}
   if(value.type==='ready')endpointEnabled=value.endpoint_protocol==='vance-asr-endpoint-v1';
   if(value.type==='ready')replyPresentation=value.presentation_protocol==='vance-reply-presentation-v1';
   if(value.type==='ready')el('activity-state').textContent=value.activity?.mode==='shadow'?'Local speech timing is ready. It observes audio only while your microphone is on.':'Local speech timing is off.';
@@ -300,13 +367,27 @@ function retireSession(notify=false){
 }
 ws.onclose=()=>retireSession();
 el('form').onsubmit=e=>{e.preventDefault();const text=el('text').value.trim();submitText(text);el('text').value='';};
+el('home-drafts').ontoggle=()=>{
+  if(el('home-drafts').open)sendHome('list',{offset:homeOffset},true);
+  else clearHomePane();
+};
+el('home-open').onclick=()=>{const id=el('home-list').value;if(id)sendHome('read',{id});};
+el('home-prev').onclick=()=>{if(homeRequest||homeOffset===0)return;homeOffset-=20;sendHome('list',{offset:homeOffset});};
+el('home-next').onclick=()=>{if(homeRequest||el('home-next').disabled)return;homeOffset+=20;sendHome('list',{offset:homeOffset});};
+el('home-new').onclick=()=>{clearHomeEditor();el('home-status').textContent='New draft.';};
+el('home-form').onsubmit=e=>{
+  e.preventDefault();
+  const payload={to:el('home-to').value,subject:el('home-subject').value,body:el('home-body').value};
+  if(homeDraft?.editable)sendHome('update',{id:homeDraft.id,version:homeDraft.version,payload});
+  else sendHome('save',{payload});
+};
 el('apply-recall').onclick=()=>submitText(`Company recall ${el('recall').value}`);
 el('checkin-preview').onclick=()=>submitText('Company check-ins preview');
 el('checkin-off').onclick=()=>submitText('Company check-ins off');
 el('stop').onclick=()=>stopSpeaking();el('mic').onclick=microphone;el('finish').onclick=()=>releaseCapture();
 el('patience').oninput=()=>{explicitPatience=true;extraSilence=0;invalidateEnd();};
 el('barge').onchange=()=>{if(!el('barge').checked&&wireCapture?.watch)shutdownMic();else beginWatch();};
-el('priority').onclick=()=>{if(closed)return;stopSpeaking();suspendSpeech();shutdownMic();if(connected)send({type:'text',text:'Priority mute'});status('Muted for human communication. Microphone stopped. Pending work is separate.');};
+el('priority').onclick=()=>{if(closed)return;homePreference(null,true);stopSpeaking();suspendSpeech();shutdownMic();if(connected)send({type:'text',text:'Priority mute'});status('Muted for human communication. Microphone stopped. Pending work is separate.');};
 el('speak').onchange=()=>{speechRequested=el('speak').checked;};
 el('voice').onchange=()=>{const voice=voices.find(v=>v.voiceURI===el('voice').value);if(voice&&connected)send({type:'voice-select',voice_id:voice.voiceURI,language:voice.lang});};
 el('leave').onclick=()=>{retireSession(true);ws.close();};
