@@ -157,18 +157,20 @@ class TwilioVoiceAdapter:
                     call_sid TEXT NOT NULL, sequence INTEGER NOT NULL, fingerprint TEXT NOT NULL,
                     state TEXT NOT NULL, worker TEXT NOT NULL, epoch INTEGER NOT NULL,
                     deadline REAL NOT NULL, reply TEXT, PRIMARY KEY(call_sid, sequence));
+                CREATE TABLE IF NOT EXISTS voice_media_offers (
+                    call_sid TEXT PRIMARY KEY, epoch INTEGER NOT NULL);
             """)
             db.execute("INSERT OR IGNORE INTO voice_binding VALUES (1, ?)", (binding,))
             if db.execute("SELECT value FROM voice_binding WHERE id=1").fetchone()[0] != binding:
                 raise ValueError("voice journal belongs to a different route")
 
     @contextmanager
-    def _db(self):
+    def _db(self, *, read_only=False):
         db = sqlite3.connect(self.database, timeout=5)
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA busy_timeout=5000")
-            db.execute("BEGIN IMMEDIATE")
+            db.execute("BEGIN" if read_only else "BEGIN IMMEDIATE")
             yield db
             db.commit()
         except BaseException:
@@ -247,6 +249,45 @@ class TwilioVoiceAdapter:
 
     def _live(self, call):
         return call["state"] == "open" and self.clock() < call["expires"]
+
+    def prepare_media(self, call_sid):
+        """Reserve one streaming lane after the signed PIN handshake."""
+        from .twilio_media import MediaOffer
+
+        if (
+            type(call_sid) is not str
+            or not _CALL.fullmatch(call_sid)
+            or not self._permit(call_sid, "voice.turn")
+        ):
+            raise ProviderError("voice-media-refused")
+        with self._db() as db:
+            call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_sid,)).fetchone()
+            if not call or not self._live(call) or not call["authenticated"] or call["sequence"] != 0:
+                raise ProviderError("voice-media-refused")
+            epoch = call["epoch"]
+            if not db.execute(
+                "INSERT OR IGNORE INTO voice_media_offers VALUES (?,?)", (call_sid, epoch)
+            ).rowcount:
+                raise ProviderError("voice-media-already-offered")
+
+        def authorized():
+            if not self._permit(call_sid, "voice.turn"):
+                return False
+            with self._db(read_only=True) as db:
+                row = db.execute(
+                    "SELECT c.* FROM voice_calls c JOIN voice_media_offers m USING(call_sid) "
+                    "WHERE c.call_sid=? AND c.epoch=? AND m.epoch=c.epoch AND c.authenticated=1 AND c.sequence=0",
+                    (call_sid, epoch),
+                ).fetchone()
+                return bool(row and self._live(row))
+
+        return MediaOffer(
+            "wss://" + self.base_url.removeprefix("https://") + "/voice/media",
+            self.account_sid,
+            call_sid,
+            authorized=authorized,
+            validate=self.validate,
+        )
 
     def _pin_prompt(self, call_sid):
         root = ET.Element("Response")
@@ -376,17 +417,19 @@ class TwilioVoiceAdapter:
             self.close_call(sid)
             return _hangup()
         text = params.get("SpeechResult", "").strip()
-        if not text or len(text) > 2000 or sequence > 100:
-            self.close_call(sid)
-            return _hangup()
-        fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()
         with self._db() as db:
-            existing = db.execute(
-                "SELECT * FROM voice_turns WHERE call_sid=? AND sequence=?", (sid, sequence)
-            ).fetchone()
             current = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (sid,)).fetchone()
             if not self._live(current):
                 return _hangup()
+            if db.execute("SELECT 1 FROM voice_media_offers WHERE call_sid=?", (sid,)).fetchone():
+                return _hangup()
+            if not text or len(text) > 2000 or sequence > 100:
+                self._close_call(db, sid)
+                return _hangup()
+            fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            existing = db.execute(
+                "SELECT * FROM voice_turns WHERE call_sid=? AND sequence=?", (sid, sequence)
+            ).fetchone()
             if existing:
                 if existing["fingerprint"] != fingerprint:
                     raise ProviderError("voice-turn-conflict")

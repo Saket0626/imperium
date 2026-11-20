@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-provider.md and PROJECT_STATE.
+  The signed loopback Media Streams boundary drops marks returned for
+  cleared audio and rejects a mark after revocation. The current trial
+  guide blocks streaming and caps Gather redirects. A signed fixture
+  reproduced the limit for 18- and 32-second waits. Owner disabled, $0.
+
 - Latest increment in docs/voice-turn-timing.md and PROJECT_STATE.
   The browser lab can speak a freshly checked work update when enabled.
   Four Chrome trials at volume zero started the update while fixture

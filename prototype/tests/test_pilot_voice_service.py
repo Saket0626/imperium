@@ -150,6 +150,103 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertIn("How can I help?", body)
         return pin
 
+    def test_signed_pin_reserves_one_stream_and_clears_queued_audio(self):
+        from websockets.exceptions import InvalidStatus
+        from websockets.sync.client import connect
+        from websockets.sync.server import serve
+
+        from imperium.pilot.twilio_media import MediaError, PlayedPrefix
+        from test_pilot_twilio_media import CONNECTED, event, media, start
+
+        with self.assertRaisesRegex(ProviderError, "voice-media-refused"):
+            self.runtime.adapter.prepare_media(CALL)
+        self.authenticate()
+        offer = self.runtime.adapter.prepare_media(CALL)
+        parameter = ElementTree.fromstring(offer.twiml()).find("Connect/Stream/Parameter")
+        ticket = parameter.attrib["value"]
+        with self.assertRaisesRegex(ProviderError, "voice-media-already-offered"):
+            self.runtime.adapter.prepare_media(CALL)
+        status, gather = self.turn("Hello")
+        self.assertEqual(status, "200 OK")
+        self.assertIn("<Hangup", gather)
+
+        errors, outcomes, streams = [], [], {}
+        done = threading.Event()
+        pending_revocation = threading.Event()
+
+        def upgrade(socket, request):
+            try:
+                streams[socket] = offer.open(
+                    request.path, request.headers.get("X-Twilio-Signature"), socket.send
+                )
+            except MediaError:
+                return socket.respond(403, "Unavailable")
+            return None
+
+        def run(socket):
+            stream = streams.pop(socket)
+            try:
+                for _ in range(2):
+                    self.assertIsNone(stream.receive(socket.recv(timeout=3)))
+                audio = stream.receive(socket.recv(timeout=3))
+                self.assertEqual((audio.start_sample, audio.samples, audio.pcm), (0, 318, bytes(636)))
+                self.assertTrue(stream.play(0, 4, b"\xff" * 160))
+                outcomes.append(stream.receive(socket.recv(timeout=3)))
+                self.assertTrue(stream.play(0, 13, b"\xfe" * 160))
+                self.assertEqual(stream.interrupt(), 1)
+                self.assertFalse(stream.play(0, 15, b"\xfe" * 160))
+                outcomes.append(stream.receive(socket.recv(timeout=3)))
+                self.assertTrue(stream.play(1, 3, b"\xff" * 160))
+                outcomes.append(stream.receive(socket.recv(timeout=3)))
+                self.assertTrue(stream.play(1, 8, b"\xfe" * 160))
+                pending_revocation.set()
+                with self.assertRaisesRegex(MediaError, "media-session-unavailable"):
+                    stream.receive(socket.recv(timeout=3))
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                stream.close()
+                done.set()
+
+        with serve(run, "127.0.0.1", 0, process_request=upgrade, close_timeout=0.2) as server:
+            port = server.socket.getsockname()[1]
+            serving = threading.Thread(target=server.serve_forever)
+            serving.start()
+            try:
+                url = f"ws://127.0.0.1:{port}/voice/media"
+                with self.assertRaises(InvalidStatus) as denied, connect(url, proxy=None):
+                    self.fail("unsigned fixture socket was admitted")
+                self.assertEqual(denied.exception.response.status_code, 403)
+                signature = self.validator.compute_signature(offer.url, {})
+                with connect(url, additional_headers={"X-Twilio-Signature": signature}, proxy=None) as socket:
+                    socket.send(CONNECTED)
+                    socket.send(start(ticket))
+                    socket.send(media(2, 1, 0))
+                    self.assertEqual(json.loads(socket.recv(timeout=3))["event"], "media")
+                    first = json.loads(socket.recv(timeout=3))["mark"]
+                    socket.send(event(3, "mark", first))
+                    self.assertEqual(json.loads(socket.recv(timeout=3))["event"], "media")
+                    pending = json.loads(socket.recv(timeout=3))["mark"]
+                    self.assertEqual(json.loads(socket.recv(timeout=3))["event"], "clear")
+                    socket.send(event(4, "mark", pending))
+                    self.assertEqual(json.loads(socket.recv(timeout=3))["event"], "media")
+                    new = json.loads(socket.recv(timeout=3))["mark"]
+                    socket.send(event(5, "mark", new))
+                    self.assertTrue(pending_revocation.wait(3))
+                    self.assertEqual(json.loads(socket.recv(timeout=3))["event"], "media")
+                    revoked = json.loads(socket.recv(timeout=3))["mark"]
+                    self.store.revoke("owner", "voice.inbound")
+                    socket.send(event(6, "mark", revoked))
+                    self.assertTrue(done.wait(3))
+            finally:
+                server.shutdown()
+                serving.join(3)
+        self.assertFalse(serving.is_alive())
+        self.assertFalse(errors)
+        self.assertEqual(outcomes, [PlayedPrefix(0, 4), None, PlayedPrefix(1, 3)])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.model.contexts, [])
+
     def turn(self, text, *, call_sid=CALL, sequence=1):
         return self.request(
             f"/voice/turn?call={call_sid}&turn={sequence}", call_sid=call_sid, fields={"SpeechResult": text}

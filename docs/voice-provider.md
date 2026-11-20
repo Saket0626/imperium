@@ -30,7 +30,7 @@ Return TwiML methods as `application/xml`. Status returns `Evidence`; acknowledg
 
 The callback runs in a bounded daemon worker pool; HTTP requests poll persisted results, with a default 45-second turn deadline and five-minute call cap. An adapter restart marks an abandoned running turn interrupted when polled and does not rerun it. Interrupted work must be inspected in the shared task activity before the owner repeats a consequential request. `interrupt(call_sid)`, hang-up callbacks, and permission revocation invalidate pending replies and the callback's `current()` fence. `close()` invalidates local pending work and waits up to two seconds for its workers.
 
-`interrupt()` cannot retract audio already submitted to the carrier. This implementation has no live streaming clear-audio command, no prospect bridge, and no participant transfer. A full-duplex engine must prove those capabilities independently. The journal stores reply text and provider identities in the owner's protected state directory, not in Git; transcript/memory retention belongs to the shared account store. It stores no PIN or original spoken text. Host filesystem access control and retention remain deployment responsibilities.
+`interrupt()` fences the turn-taking reply. Carrier audio already submitted by Gather/Say is outside this control. The journal holds reply text and provider identities in the owner's protected state directory. Transcript and memory retention belong to the shared account store. Host filesystem access and retention remain deployment responsibilities.
 
 ## Speech and future streaming
 
@@ -41,6 +41,55 @@ The initial adapter explicitly selects the basic `woman` English voice. More exp
 Twilio ConversationRelay is a documented candidate for streaming transcription/text-to-speech over WebSocket, with interruption messages. A future adapter should retain this account/permission/event contract, fence utterances by call and turn, stop stale audio at the transport, and measure time to first useful audio, interruptions, completion quality and actual billed cost before selecting it. It is not implemented or live verified here. [ConversationRelay overview](https://www.twilio.com/docs/voice/conversationrelay) · [WebSocket messages](https://www.twilio.com/docs/voice/conversationrelay/websocket-messages)
 
 On 15 November 2026, both supplied Hume voice URLs redirected to its Audio Decisions overview. That page describes probabilities estimating human ratings of recorded audio and explicitly provides no transcript, conversational reply, or explanation. This recheck does not establish usable EVI/TTS access or independently reconfirm the previously reported exact sunset date. Do not build the pilot around an assumed Hume conversational API. The expressive conversation requirement remains open. [Requested changelog](https://dev.hume.ai/voice/changelog) · [Requested overview](https://dev.hume.ai/voice/docs/voice/overview) · [Current Audio Decisions overview](https://dev.hume.ai/audio-decisions/docs/overview)
+
+## Bidirectional Media Streams boundary
+
+The optional Media Streams adapter reserves a stream for a live call after
+its signed owner PIN handshake. The reservation is durable and exclusive
+with Gather on that call. A short-lived, single-use parameter binds startup
+to the expected call and account. The upgrade uses the configured public
+URL and Twilio request signature. Inbound mono 8 kHz μ-law is decoded to
+16 kHz PCM with its sample positions. A media gap retires the stream.
+[TwiML Stream](https://www.twilio.com/docs/voice/twiml/stream) ·
+[Twilio signature guidance](https://www.twilio.com/docs/usage/security).
+
+The host supplies synthesized μ-law segments and the exact text prefix
+each segment completes. The adapter caps pending audio to one second and
+credits contiguous provider marks. On interruption it retires the pending
+marks before sending clear. A mark returned for cleared media adds no
+credit, and the old generation cannot enqueue more audio. Expired or
+revoked calls stop admitting further audio and marks. The returned prefix
+describes carrier playback evidence and gives the eventual speech host
+what it needs to update its journal.
+[Media Streams WebSocket messages](https://www.twilio.com/docs/voice/media-streams/websocket-messages).
+
+An authenticated loopback run used an actual Twilio SDK validator,
+existing signed HTTP PIN callbacks, SQLite and an actual WebSocket.
+Its synthetic carrier confirmed one prefix, returned a cleared mark,
+then confirmed a new generation. The late mark gave no playback credit.
+Revocation blocked a subsequent mark. A separate test delayed a mark
+until an earlier mark arrived. Tests also cover gaps, replay, wrong call,
+expired offers and backpressure. The stream candidate still needs a
+mounted speech host, recognition and synthesis timing in one session,
+and an approved owner call. Gather/Say is the active phone candidate.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests'
+.\.venv\Scripts\python.exe -m unittest test_pilot_twilio_media test_pilot_voice_service test_pilot_voice -q
+```
+
+As of November 20, Twilio's current trial guide lists both Stream and
+Conversation Relay among the TwiML elements it strips from trial calls.
+The free-unit table for those features applies after upgrade. The trial
+guide also describes a ten-hop cap on redirected trial TwiML, which limits
+how long the current one-second Gather polling loop can wait there.
+A signed fixture returns the reply after six one-second waits. Replays
+holding the model for 18 or 32 seconds reach the simulated hop cap before
+the model has finished. Next verify a trial-safe wait policy with held
+fixture reasoning, and
+check actual account eligibility before any live attempt. No upgrade was
+made. [Trial Voice restrictions](https://www.twilio.com/docs/usage/trials/try-out-voice#custom-twiml-during-trial) ·
+[Post-upgrade units](https://www.twilio.com/docs/usage/trials#post-upgrade-free-unit-allocations).
 
 ## Live acceptance to perform after setup
 

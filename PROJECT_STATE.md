@@ -1,5 +1,34 @@
 # VANCE project state
 
+## Active increment — verify phone stream playback evidence
+
+The optional Twilio Media Streams boundary now reserves one stream after
+the existing signed PIN handshake. The reservation binds the account,
+call and epoch. An authenticated local socket decodes inbound μ-law,
+accepts bounded outbound audio and reports which text prefix the
+carrier has marked as played.
+
+- A real loopback WebSocket with a synthetic carrier admitted the signed
+  upgrade after PIN, refused an unsigned upgrade and fenced Gather on
+  the reserved call. It credited a played prefix, discarded a mark
+  returned after clear, credited the next generation, then refused
+  another mark after permission revocation.
+- The full pilot passed 898 tests with two scheduler skips. The 58
+  focused source tests and 70 package checks passed, with 12 extra
+  signed stream repeats in the package. All 148 package files matched
+  source. Lint, formatting, typing, compilation and dependency checks
+  passed.
+- The current Twilio trial guide removes Stream and Conversation Relay
+  and caps TwiML redirects at ten. Actual signed local Gather responses
+  returned a six-second fixture reply. Simulated enforcement reached the
+  cap before the 18- and 32-second fixture replies.
+
+See [provider boundary](docs/voice-provider.md#bidirectional-media-streams-boundary).
+Next, make Gather waits fit the trial redirect cap and verify account
+eligibility before any handset attempt. The stream candidate needs a
+mounted speech host and live timing. The owner runtime stayed disabled
+and spending was $0. The Bandwidth outbound 403 and all batches remain open.
+
 ## Active increment — let the browser speak a current work update
 
 The private browser lab offers an opt-in spoken update using the chosen
