@@ -583,6 +583,24 @@ assert pilot.run_once()
             self.sms("Company online")
             self.assertIn(original, self.sms("HOME REVIEW " + draft["id"])["result"]["reply"])
             self.assertEqual(mailbox.send_count, 1)
+            status = "HOME STATUS " + draft["id"]
+            pending = self.sms(status)
+            self.assertIn("may have reached", pending["result"]["reply"])
+            self.assertIsNone(pending["result"]["action"])
+            with self.store.db() as db:
+                stale_sms = db.execute(
+                    "SELECT id FROM tasks WHERE kind='sms' AND parent=?", (pending["id"],)
+                ).fetchone()["id"]
+            voice = LocalVoiceSession(self.pilot, "owner")
+            self.addCleanup(voice.close)
+            generation, event_id, cancellation = voice.begin(status)
+            voice.request_id = "a" * 24
+            self.assertEqual(
+                voice.generate(status, generation, event_id, cancellation, defer_status_playback=True)[
+                    "type"
+                ],
+                "playback-pending",
+            )
             config = self.path.with_name("reconcile-config.json")
             config.write_text(json.dumps({"version": 1, "state_directory": str(self.path.parent)}))
             output = StringIO()
@@ -599,8 +617,54 @@ assert pilot.run_once()
             )
             self.assertEqual(self.store.task(original)["state"], "verified")
             self.assertEqual(self.store.task(original)["result"], receipt)
+            after = len(mailbox.calls)
+            played = voice.prepare_playback(generation, voice.request_id)
+            self.assertIn("Confirmed in Gmail's Sent folder", played["text"])
+            self.assertIn("recipient delivery is unconfirmed", played["text"])
+            self.assertEqual(played["timing"]["work_status"]["task_id"], original)
+            self.assertIsNone(played["action_id"])
+            verified = self.sms(status)["result"]
+            self.assertEqual(verified["reply"], played["text"])
+            self.assertNotIn(PAYLOAD["body"], verified["reply"])
+            self.assertIsNone(verified["action"])
+            with self.store.db() as db:
+                db.execute(
+                    "UPDATE tasks SET state='running',lease='test',lease_until=? WHERE id=?",
+                    (self.now + 120, stale_sms),
+                )
+            stale = self.store.prepare_sms(self.store.task(stale_sms))
+            self.assertEqual(stale["reason"], "status-reply-retired")
+            self.assertEqual(self.store.task(stale_sms)["state"], "cancelled")
+            with self.store.db() as db:
+                [replacement] = db.execute(
+                    "SELECT args FROM tasks WHERE kind='sms' AND parent=? AND state='waiting'",
+                    (pending["id"],),
+                ).fetchall()
+            self.assertEqual(json.loads(replacement["args"])["body"], verified["reply"])
+            self.sms("Company on habitat", account="other")
+            self.assertIn("isn't available", self.sms(status, account="other")["result"]["reply"])
+            self.sms("Company on drycrew")
+            self.assertIn("isn't available", self.sms(status)["result"]["reply"])
+            self.sms("Company off")
+            self.assertIn("isn't available", self.sms(status)["result"]["reply"])
+            self.assertIn("isn't available", self.sms("STATUS " + original)["result"]["reply"])
+            self.assertEqual(len(mailbox.calls), after)
+            self.assertEqual(self.model.contexts, [])
             self.assertEqual(len(self.actions()), 1)
             self.assertEqual(mailbox.send_count, 1)
+
+    def test_home_status_reads_local_draft_without_opening_a_review(self):
+        self.sms("Company on habitat")
+        self.sms("Company offline")
+        draft = self.queued()
+        status = "HOME STATUS " + draft["id"].upper()
+        reply = self.sms(status)["result"]
+        self.assertIn("saved locally and hasn't been submitted for review", reply["reply"])
+        self.assertEqual(reply["presentation"]["work_status"]["state"], "queued-local")
+        self.assertIsNone(reply["action"])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.mailbox.send_attempts, [])
 
     def test_offline_intake_invalidates_approval_before_dispatch_and_reconnect(self):
         self.sms("Company on habitat")

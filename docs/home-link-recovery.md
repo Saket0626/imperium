@@ -6,6 +6,58 @@ When the worker had claimed the action and authenticated intake set the analog
 link offline, the stale worker still wrote one message to the fixture mailbox.
 The replay used an isolated SQLite store and the existing connector fixture.
 
+## Live Gmail search and saved home status
+
+On November 20 at 11:06 UTC, a read-only probe used the already
+approved November 16 self-send. Metadata retrieved by its saved API ID
+returned HTTP 200, the exact operation marker and a rewritten RFC
+Message-ID. The original RFC lookup returned HTTP 200 with zero
+results. The exact custom-header lookup returned HTTP 200 with one
+result and no next page. The result matched the saved API ID. A bounded
+recipient and time lookup returned two candidates, illustrating why the
+operation identity matters.
+
+The probe used one OAuth refresh against a disposable encrypted copy
+and four Gmail GETs. It read metadata only from the known approved
+message, fetched no bodies and sent nothing. The original token store
+and approval manifest hashes remained identical. The live check proves
+search discovery for this saved message. The socket-drop fixture below
+exercises the complete recovery and payload verification.
+
+Within the active Company context, `HOME STATUS <draft-id>` reads
+saved status by draft ID. It opens no approval. A local draft remains
+readable while offline. A recovered Gmail receipt gives the Sent result
+and leaves recipient delivery unconfirmed. The activity view retains
+structured evidence.
+
+The socket-drop regression now asks for status before reconciliation
+and holds that reply in the SMS outbox and browser playback queue.
+The outbox replaces stale uncertainty and the browser prepares the
+verified Sent result after recovery. Another account,
+another Company context and the ordinary assistant cannot retrieve the
+draft through this control. Status performs zero inference or provider
+calls. The independent fixture mailbox still counts one send.
+A signed phone callback fixture also reads an unreviewed draft through
+the assistant journal and leaves it local.
+
+The full run collected 944 tests with 942 passes and two scheduler
+skips. A signed phone case added after that run began passed separately.
+The wheel passed 191 tests including all three status scenarios, and
+matched all 150 package paths. Lint, formatting, targeted production
+typing, compilation and dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m unittest test_pilot_voice_service.VoiceServiceTests.test_signed_phone_reads_a_home_draft_from_the_current_company_context -v
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-status
+.\.venv\Scripts\python.exe .vance/check-home-status-wheel.py
+```
+
+The read-only run preserved the original uncertain SMS journal.
+Outbound owner SMS remains gated by Bandwidth HTTP 403. A participant
+rehearsal and physical link-loss evidence still need completion.
+
 ## Connection drops before Gmail's response
 
 A loopback mailbox accepted one approved home message, rewrote its
@@ -26,8 +78,8 @@ delivery stayed unknown.
 The negative cases supplied duplicate results, a partial page,
 the wrong marker, and a legacy message with no marker and a
 rewritten RFC ID. All retained uncertainty. These checks used real
-loopback HTTP with synthetic credentials and message data. Live
-Gmail verification of the header lookup remains open.
+loopback HTTP with synthetic credentials and message data. The later
+read-only live header check is recorded above.
 
 The full pilot passed 941 tests with two scheduler skips. The wheel
 passed 94 focused checks, and all 150 packaged paths matched source.

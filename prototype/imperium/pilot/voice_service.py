@@ -396,10 +396,10 @@ class VoiceRuntime:
             snapshot = json.loads(row["detail"])["work_status"]
             if snapshot.get("resolution") in {"ambiguous", "unavailable"} and "task_id" not in snapshot:
                 return row["content"]  # A prepared clarification has no outcome to refresh.
-            task_id = snapshot["task_id"]
+            target_id = snapshot.get("home_draft_id", snapshot.get("task_id"))
         except (AttributeError, KeyError, TypeError, ValueError):
             return UNAVAILABLE
-        if type(task_id) is not str or not _OPERATION.fullmatch(task_id):
+        if type(target_id) is not str or not _OPERATION.fullmatch(target_id):
             return UNAVAILABLE
 
         self.pilot.sync_google_disconnect(self.account_id)
@@ -411,7 +411,7 @@ class VoiceRuntime:
             account = dict(saved)
             account["preferences"] = json.loads(account["preferences"])
             try:
-                return refresh(self.store, db, account, event_id, task_id, channel="voice")[0]
+                return refresh(self.store, db, account, event_id, target_id, channel="voice")[0]
             except ProviderError as error:
                 if error.code != "work-status-context-changed":
                     raise

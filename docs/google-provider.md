@@ -85,9 +85,11 @@ reconciliation entry point can follow an empty result with a bounded
 Sent lookup for the operation's custom header. The result needs exactly
 one candidate and a complete page. Raw verification then requires the
 exact operation marker and all original payload checks. A missing,
-ambiguous or partial search stays uncertain. These checks used a
-loopback mailbox. Live support for this custom-header query awaits
-an approved provider run. [Search operators](https://support.google.com/mail/answer/7190?hl=en) · [Gmail API filtering](https://developers.google.com/workspace/gmail/api/guides/filtering)
+ambiguous or partial search stays uncertain. A live read-only check
+found exactly the previously approved test message by its custom
+header after the original RFC lookup returned no results.
+Socket-loss recovery and raw verification were exercised on a loopback
+mailbox. [Live search and recovery evidence](home-link-recovery.md#live-gmail-search-and-saved-home-status) · [Search operators](https://support.google.com/mail/answer/7190?hl=en) · [Gmail API filtering](https://developers.google.com/workspace/gmail/api/guides/filtering)
 
 Calendar create uses an account/operation-derived ID and checks for an existing matching event before submission. A lost response can be reconciled by GET. Update uses the reviewed ETag in `If-Match`; concurrent edits produce a conflict instead of overwriting them. The connector preserves unrelated private event metadata. These checks provide an application recovery boundary; real provider duplicate and notification behavior still needs live acceptance. [Calendar resource versions](https://developers.google.com/workspace/calendar/api/guides/version-resources), [Calendar event IDs](https://developers.google.com/workspace/calendar/api/v3/reference/events)
 

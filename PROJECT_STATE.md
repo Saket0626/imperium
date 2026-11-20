@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Active increment — live Gmail marker and saved home status
+
+A read-only Gmail probe found the previously approved owner test
+message by its exact operation marker. The original submitted RFC ID
+returned no match. Gmail returned one marker match on a complete page
+with the same API ID as the saved Sent receipt.
+
+- The probe used the existing grant in a disposable encrypted copy.
+  Four Gmail GETs and one OAuth refresh all returned HTTP 200. The
+  original grant store and private test manifest stayed byte identical.
+- `HOME STATUS <draft-id>` reads the current Company draft and linked
+  action state, with no approval, inference or provider operation.
+  In the socket-drop fixture, the outbox replaced its stale uncertainty
+  and held browser playback loaded the verified Sent result. The
+  mailbox counted one send and recipient delivery stayed unconfirmed.
+- The full run passed 942 tests with two scheduler skips. The additional
+  signed phone status test passed separately. The wheel passed 191
+  tests, including that case, and matched all 150 package paths.
+  Lint, formatting, targeted source typing, compilation and dependency
+  checks passed.
+- Owner runtime disabled, spending $0. Live outbound SMS still needs
+  Bandwidth account-specific resolution of HTTP 403. Native messaging,
+  owner call, Hume and participant acceptance remain open.
+
+See [live lookup and saved-status evidence](docs/home-link-recovery.md#live-gmail-search-and-saved-home-status).
+
 ## Active increment — recover Gmail receipts after a dropped send response
 
 A real loopback HTTP fixture accepted an exact home message, rewrote

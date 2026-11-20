@@ -309,7 +309,8 @@ class LocalVoiceSession:
                         **timings,
                     },
                 }
-                target = timings.get("work_status", {}).get("task_id")
+                status = timings.get("work_status", {})
+                target = status.get("home_draft_id", status.get("task_id"))
                 if defer_status_playback and target is not None:
                     self.playback_offer = (target, value)
                     return {"type": "playback-pending", "generation": generation}

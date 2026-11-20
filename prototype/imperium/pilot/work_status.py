@@ -12,6 +12,7 @@ from .contracts import ProviderError
 
 VERSION = "vance-work-status-v4"
 _EXPLICIT = re.compile(r"(?:work )?status\s+([a-f0-9]{32})", re.IGNORECASE)
+HOME_STATUS = re.compile(r"home status\s+([a-f0-9]{32})", re.IGNORECASE)
 _OWNER_ID = re.compile(r"(?<![A-Za-z0-9])[a-fA-F0-9]{32}(?![A-Za-z0-9])")
 _AMBIGUOUS = "Which task do you mean? Give me one task ID from activity."
 UNAVAILABLE = "That work isn't available in this context. Check the task ID in activity."
@@ -132,22 +133,23 @@ def respond(store, account, text, event_id, *, channel):
     return resolve(store, account, {"task_id": explicit[1]}, event_id, channel=channel)
 
 
-def _owner_turn(db, account, event_id):
+def _owner_turn(db, account, event_id, *, include_company=False):
     from .presence import current_db
 
     current = db.execute(
-        "SELECT m.id,m.created,m.prior_message_id,m.content FROM messages m "
+        "SELECT m.id,m.created,m.prior_message_id,m.content,c.context AS company_context FROM messages m "
         "JOIN accounts a ON a.id=m.account_id "
+        "LEFT JOIN company_turns c ON c.account_id=m.account_id AND c.event_id=m.event_id "
         "WHERE m.account_id=? AND m.event_id=? AND m.role='user' AND a.enabled=1 AND a.epoch=? "
-        "AND NOT EXISTS(SELECT 1 FROM company_turns c WHERE c.account_id=m.account_id AND c.event_id=m.event_id)",
-        (account["id"], event_id, account["epoch"]),
+        "AND (? OR c.event_id IS NULL)",
+        (account["id"], event_id, account["epoch"], include_company),
     ).fetchone()
     if current is None or not current_db(db, account["id"], event_id):
         raise ProviderError("work-status-context-changed")
     return current
 
 
-def _visible_task(db, account, task_id):
+def _visible_task(db, account, task_id, *, home_draft=None):
     from .privacy import blocked
 
     if task_id is None or blocked(db, account["id"], task_id):
@@ -157,10 +159,12 @@ def _visible_task(db, account, task_id):
         "AND a.task_id=t.id AND a.event='cancellation-requested') AS cancellation_requested,"
         "EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) AS held_for_revision "
         "FROM tasks t WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='action' "
-        "AND NOT EXISTS(SELECT 1 FROM company_turns c JOIN owner_action_links l "
+        "AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM company_turns c JOIN owner_action_links l "
         "ON l.account_id=c.account_id AND l.event_id=c.event_id "
-        "WHERE c.account_id=t.account_id AND l.action_id=t.id)",
-        (task_id, account["id"], account["epoch"]),
+        "WHERE c.account_id=t.account_id AND l.action_id=t.id)) "
+        "OR EXISTS(SELECT 1 FROM home_drafts d WHERE d.id=? AND d.account_id=t.account_id "
+        "AND d.epoch=t.epoch AND d.review_id=t.id AND json_extract(t.args,'$.name')='gmail.send'))",
+        (task_id, account["id"], account["epoch"], home_draft, home_draft),
     ).fetchone()
     if row is not None:
         try:
@@ -170,11 +174,44 @@ def _visible_task(db, account, task_id):
     return None
 
 
-def refresh(store, db, account, event_id, task_id, *, channel):
-    """Render the exact task selected for this turn by the trusted host."""
-    _owner_turn(db, account, event_id)
-    task = _visible_task(db, account, task_id)
+def _home_status(db, account, turn, draft_id, now, channel):
+    command = HOME_STATUS.fullmatch(turn["content"].strip())
+    if command is None or command[1].lower() != draft_id:
+        raise ProviderError("work-status-context-changed")
+    unavailable = (
+        "That home draft isn't available in this context.",
+        {"version": VERSION, "resolution": "unavailable", "as_of": utc(now)},
+    )
+    draft = db.execute(
+        "SELECT d.review_id,d.payload FROM home_drafts d JOIN company_state s ON s.account_id=d.account_id "
+        "WHERE d.id=? AND d.account_id=? AND d.epoch=? AND d.context=? AND s.context=d.context "
+        "AND s.enabled=1 AND (?!='voice' OR s.muted=0)",
+        (draft_id, account["id"], account["epoch"], turn["company_context"], channel),
+    ).fetchone()
+    if draft is None:
+        return unavailable
+    if draft["review_id"] is None:
+        return (
+            "The draft is saved locally and hasn't been submitted for review.",
+            {"version": VERSION, "home_draft_id": draft_id, "state": "queued-local", "as_of": utc(now)},
+        )
+    task = _visible_task(db, account, draft["review_id"], home_draft=draft_id)
+    try:
+        if task is None or task["args"]["arguments"] != json.loads(draft["payload"]):
+            return unavailable
+    except (KeyError, TypeError, ValueError):
+        return unavailable
+    reply, evidence = _render(task, account, now, channel)
+    return reply, evidence | {"home_draft_id": draft_id}
+
+
+def refresh(store, db, account, event_id, target_id, *, channel):
+    """Render saved status for the task or home draft selected by the host."""
+    current = _owner_turn(db, account, event_id, include_company=True)
     now = store.clock()
+    if current["company_context"] is not None:
+        return _home_status(db, account, current, target_id, now, channel)
+    task = _visible_task(db, account, target_id)
     if task is None:
         return UNAVAILABLE, {"version": VERSION, "resolution": "unavailable", "as_of": utc(now)}
     return _render(task, account, now, channel)

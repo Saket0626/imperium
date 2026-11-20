@@ -1646,7 +1646,7 @@ class Store:
             return False
 
         reply = None
-        target = status.get("task_id") if isinstance(status, dict) else None
+        target = status.get("home_draft_id", status.get("task_id")) if isinstance(status, dict) else None
         origin = json.loads(parent["args"]) if parent else {}
         if (
             isinstance(target, str)

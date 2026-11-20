@@ -1040,6 +1040,30 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertIn("waiting for exact approval", persisted["content"])
         self.assertEqual(persisted["journal_reply"], 1)
 
+    def test_signed_phone_reads_a_home_draft_from_the_current_company_context(self):
+        from imperium.pilot.presence import inspect
+
+        self.authenticate()
+        self.assertEqual(
+            self.store.receive("owner", "phone-company-habitat", "Company on habitat"), "accepted"
+        )
+        payload = {"to": "home@example.test", "subject": "Private", "body": "Only for home."}
+        self.turn("HOME QUEUE " + json.dumps(payload))
+        self.assertEqual(self.wait_turn(), "ready")
+        _, queued = self.request(f"/voice/result?call={CALL}&turn=1")
+        [draft] = inspect(self.store, "owner", "habitat")["drafts"]
+        self.assertIn(draft["id"], queued)
+        self.turn("HOME STATUS " + draft["id"], sequence=2)
+        self.assertEqual(self.wait_turn(sequence=2), "ready")
+        _, body = self.request(f"/voice/result?call={CALL}&turn=2")
+        self.assertIn(
+            "saved locally and hasn't been submitted for review",
+            ElementTree.fromstring(body).findtext(".//Say"),
+        )
+        self.assertNotIn(payload["body"], body)
+        self.assertEqual(self.model.contexts, [])
+        self.assertFalse(any(task["kind"] == "action" for task in self.tasks()))
+
     def test_cached_normal_phone_reply_cannot_emit_after_company_switch(self):
         self.authenticate()
         self.turn("What project did we discuss?")

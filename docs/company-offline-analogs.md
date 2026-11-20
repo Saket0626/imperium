@@ -240,6 +240,7 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 
 ```text
 HOME QUEUE {"to":"home@example.test","subject":"A note","body":"I miss the garden."}
+HOME STATUS <draft ID returned by the queue>
 HOME REVIEW <draft ID returned by the queue>
 ```
 
@@ -256,9 +257,15 @@ one proposed Gmail task and its exact SMS review. Even a standing Gmail grant
 cannot bypass that new review. Repeated REVIEW returns the existing task ID,
 including after a send/cancellation/uncertain outcome, instead of creating another
 send. To materially revise the message, cancel/reconcile the old task and queue a
-new literal draft. APPROVE/CANCEL/STATUS keep their existing authenticated controls.
+new literal draft. APPROVE and CANCEL keep their existing authenticated controls.
 Bandwidth's delivered-review gate still applies. Dispatch/reconciliation reuse
 the existing executor, provider journal, permission recheck and receipts.
+
+HOME STATUS uses the active account and Company context to read local
+draft state and any saved review outcome. This works with the analog
+link offline and makes no fresh provider check. It requests no approval.
+Queued replies refresh against the journal before SMS dispatch or
+supported voice playback. [Verification](home-link-recovery.md#live-gmail-search-and-saved-home-status)
 
 The local activity view exposes draft state separately from the linked action's
 current state and receipt. Provider-verified sent mail does not prove a recipient

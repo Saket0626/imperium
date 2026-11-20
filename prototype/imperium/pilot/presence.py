@@ -528,6 +528,9 @@ def respond(
             "For local content erasure, send Company erase by authenticated SMS or use local account controls. Nothing was erased by voice.",
             None,
         )
+    from .work_status import HOME_STATUS, refresh
+
+    home_status = HOME_STATUS.fullmatch(text.strip())
     binding = turn(store, account_id, event_id)
     if not binding:
         if text.strip().lower().rstrip(".! ") == "company erase":
@@ -535,9 +538,22 @@ def respond(
                 "Choose the company context first with Company on <name>, then Company erase. Nothing was erased.",
                 None,
             )
+        if home_status:
+            return "That home draft isn't available in this context.", None
         return None
     with store.db() as db:
+        db.execute("BEGIN")
         _assert_current(store, db, account, event_id, live)
+        if home_status:
+            started = time.perf_counter()
+            reply, evidence = refresh(store, db, account, event_id, home_status[1].lower(), channel=channel)
+            if timings is not None:
+                timings.update(
+                    work_status=evidence,
+                    tool_ms=(time.perf_counter() - started) * 1000,
+                    tool_state="saved-status-read",
+                )
+            return reply, None
     context = binding["context"]
     normalized = text.strip().lower().rstrip(".! ")
     profile = effective_profile(account["preferences"], channel)
@@ -603,7 +619,7 @@ def respond(
         home = (
             "Home drafts stay on this device."
             if local_profile
-            else "Home drafts require HOME REVIEW <id> and a separate exact SMS approval."
+            else "Use HOME STATUS <id> for a saved result. Sending requires HOME REVIEW <id> and exact SMS approval."
         )
         return (
             f"Context: {context}. Analog link: {state['link']}. Company {'paused' if state['muted'] else 'on'}. "

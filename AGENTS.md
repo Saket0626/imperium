@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
+  Live Gmail found the previously approved Sent test by its exact
+  marker. HOME STATUS refreshes the scoped saved result for queued
+  SMS and held playback. Fixture sends stayed one. Owner disabled,
+  spending $0, outbound handset HTTP 403 open.
+
 - Latest increment in docs/home-link-recovery.md and docs/google-provider.md.
   Read-only Gmail reconciliation recovered a rewritten ID after a
   loopback response drop. Three GETs verified the exact payload and
