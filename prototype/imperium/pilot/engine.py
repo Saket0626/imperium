@@ -1,6 +1,7 @@
 """Channel-independent conversation, durable tools, schedules and outbox worker."""
 
 from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
 import math
@@ -890,21 +891,69 @@ class Pilot:
             },
         )
 
-    def run_once(self):
+    def _claim(self):
         for channel in self.messages.values():
             refresh = getattr(channel, "refresh_if_due", None)
             if callable(refresh):
                 refresh()
         self.store.heartbeat()
         self.tick_schedules()
-        task = self.store.claim()
+        return self.store.claim()
+
+    def run_once(self):
+        task = self._claim()
         if task is None:
             return False
+        self._run_task(task)
+        return True
+
+    def run_worker(self, stop):
+        """Serve exact read-only text status while one connector action is waiting."""
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="vance-action") as actions:
+            while not stop.is_set():
+                task = self._claim()
+                if task is None:
+                    stop.wait(1)
+                elif task["kind"] == "action":
+                    pending = actions.submit(self._run_task, task)
+                    while not pending.done() and not stop.is_set():
+                        status = self.store.claim_status_for(task)
+                        if status is None:
+                            stop.wait(0.25)
+                        else:
+                            self._run_task(status, status_only=True)
+                    pending.result()
+                else:
+                    self._run_task(task)
+
+    def _status_conversation(self, task):
+        from .work_status import respond
+
+        account_id, args = task["account_id"], task["args"]
+        binding = args.get("messages_binding")
+        channel = self.messages.get(account_id)
+        if binding is not None and (channel is None or not channel.current(binding)):
+            raise ProviderError("text-authority-changed")
+        self.sync_google_disconnect(account_id)
+        status = respond(
+            self.store, self.store.account(account_id), args["text"], args["event_id"], channel="sms"
+        )
+        if status is None:
+            raise ProviderError("work-status-not-explicit")
+        reply, evidence = status
+        self._reply(task, reply, presentation={"work_status": evidence})
+
+    def _run_task(self, task, *, status_only=False):
         try:
+            if status_only and task["kind"] not in {"conversation", "sms"}:
+                raise ProviderError("not-a-status-task")
             if not self.store.current(task):
                 raise ProviderError("permission-revision-changed")
             if task["kind"] == "conversation":
-                self._conversation(task)
+                if status_only:
+                    self._status_conversation(task)
+                else:
+                    self._conversation(task)
             elif task["kind"] == "action":
                 self._action(task)
             elif task["kind"] == "revision_reconcile":
@@ -979,4 +1028,3 @@ class Pilot:
                 if task["kind"] in ("sms", "sms_audit")
                 else f"I couldn't verify that request. Task {task['id']} needs review.",
             )
-        return True

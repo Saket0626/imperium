@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/messaging-channels.md and PROJECT_STATE.
+  The managed worker answers an exact same-action status text
+  during a connector wait. Late status refresh uses the saved
+  receipt. Owner disabled, $0, actual outbound handset 403 open.
+
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE.
   Ready text acknowledgments can precede their exact queued action.
   Late acknowledgments recheck the grant, context and pending work.
   A carrier rejection or quiet hours leaves approved work eligible.

@@ -11,7 +11,9 @@ from .contracts import ProviderError
 
 
 VERSION = "vance-work-status-v4"
-_EXPLICIT = re.compile(r"(?:work )?status\s+([a-f0-9]{32})", re.IGNORECASE)
+_EXPLICIT = re.compile(
+    r"(?:(?:work )?status|what(?: is|'s|’s) the status of)\s+([a-f0-9]{32})", re.IGNORECASE
+)
 HOME_STATUS = re.compile(r"home status\s+([a-f0-9]{32})", re.IGNORECASE)
 _OWNER_ID = re.compile(r"(?<![A-Za-z0-9])[a-fA-F0-9]{32}(?![A-Za-z0-9])")
 _HOME_ADDRESS = re.compile(
@@ -162,13 +164,17 @@ def _render(task, account, now, channel):
     ), evidence
 
 
+def explicit_task_id(text):
+    explicit = _EXPLICIT.fullmatch(text.strip().lower().rstrip(".!?").strip())
+    return explicit[1] if explicit else None
+
+
 def respond(store, account, text, event_id, *, channel):
     """Only the explicit STATUS <id> control bypasses model interpretation."""
-    normalized = text.strip().lower().rstrip(".!?").strip()
-    explicit = _EXPLICIT.fullmatch(normalized)
-    if explicit is None:
+    target = explicit_task_id(text)
+    if target is None:
         return None
-    return resolve(store, account, {"task_id": explicit[1]}, event_id, channel=channel)
+    return resolve(store, account, {"task_id": target}, event_id, channel=channel)
 
 
 def _owner_turn(db, account, event_id, *, include_company=False):

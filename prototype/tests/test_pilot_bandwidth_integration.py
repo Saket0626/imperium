@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 from queue import Queue
 from tempfile import TemporaryDirectory
+from threading import Event
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -18,7 +19,7 @@ from imperium.pilot.bandwidth import BandwidthAdapter, BandwidthClient, TRIAL_PR
 from imperium.pilot.cli import main
 from imperium.pilot.engine import Pilot
 from imperium.pilot.config import Adapters
-from imperium.pilot.contracts import ProviderError
+from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.service import Application
 from imperium.pilot.store import Store, encode, identity, utc
@@ -530,6 +531,127 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.store.task(notice)["state"], "failed")
         self.assertEqual(self.store.task(action)["state"], "waiting")
         self.assertEqual(self.payloads, [])
+
+    def test_worker_answers_same_action_status_while_the_connector_waits(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        arguments = {"to": "recipient@example.test", "subject": "Exact review", "body": "Reviewed body"}
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": arguments, "approval_required": True},
+            "active-connector",
+            approved_until=self.now + 300,
+        )
+        active, release, reply, stop = Event(), Event(), Event(), Event()
+        effects = []
+
+        def execute(name, args, operation, authorized):
+            self.assertTrue(authorized())
+            active.set()
+            self.assertTrue(release.wait(12))
+            effects.append((name, args, operation))
+            return Evidence(
+                "google",
+                name,
+                "fixture-sent",
+                utc(self.now),
+                {
+                    "status": "verified-in-sent-mailbox",
+                    "to": args["to"],
+                    "subject": args["subject"],
+                },
+            )
+
+        original_send = self.adapter.client.send
+
+        def send(payload):
+            accepted = original_send(payload)
+            if "don't have a verified result" in payload["text"]:
+                reply.set()
+            return accepted
+
+        self.adapter.client.send = send
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = lambda _: SimpleNamespace(execute=execute)
+        with ThreadPoolExecutor(1) as pool:
+            worker = pool.submit(self.pilot.run_worker, stop)
+            try:
+                self.assertTrue(active.wait(4))
+                signed = self.event(f"What's the status of {action}?", "same-action-status")
+                other = self.event("STATUS " + "f" * 32, "other-action-status")
+                ordinary = self.event("Could you also draft a reply?", "other-text")
+                self.assertEqual(self.post([signed], auth=False), "403 Forbidden")
+                self.assertEqual(self.post([other, ordinary, signed, signed]), "200 OK")
+                self.assertTrue(reply.wait(5))
+                self.assertEqual(effects, [])
+                self.assertEqual(self.store.task(action)["state"], "running")
+                self.assertEqual(len(self.payloads), 1)
+                self.assertNotIn("recipient@", self.payloads[0]["text"])
+                for receipt in ("other-action-status", "other-text"):
+                    self.assertEqual(
+                        self.store.task(identity("owner", "conversation", receipt))["state"], "waiting"
+                    )
+            finally:
+                stop.set()
+                release.set()
+            worker.result(timeout=5)
+        self.assertEqual(effects, [("gmail.send", arguments, action)])
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        saved = self.store.task(identity("owner", "conversation", "same-action-status"))
+        self.assertEqual(saved["result"]["presentation"]["work_status"]["progress"], "active-lease")
+
+    def test_inflight_status_is_refreshed_when_work_finishes_before_sms_dispatch(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        arguments = {"to": "recipient@example.test", "subject": "Exact review", "body": "Reviewed body"}
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": arguments},
+            "completes-during-status",
+        )
+        work = self.store.claim()
+        self.assertEqual(work["id"], action)
+        self.assertTrue(self.store.mark_issuing(work))
+        self.assertEqual(self.post([self.event("STATUS " + action, "bound-status")]), "200 OK")
+        task_id = identity("owner", "conversation", "bound-status")
+        with self.store.db() as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            self.assertIsNone(self.store.claim_status_for(work))
+            self.assertEqual(self.store.task(task_id)["state"], "waiting")
+        self.assertIsNone(self.store.claim_status_for(work | {"lease": "different-lease"}))
+        query = self.store.claim_status_for(work)
+        self.assertEqual(query["id"], task_id)
+        self.pilot._run_task(query, status_only=True)
+        outbox = self.store.claim_status_for(work)
+        self.assertEqual(outbox["parent"], task_id)
+        self.assertIn("don't have a verified result", outbox["args"]["body"])
+        result = Evidence(
+            "google",
+            "gmail.send",
+            "fixture-sent",
+            utc(self.now),
+            {
+                "status": "verified-in-sent-mailbox",
+                "to": arguments["to"],
+                "subject": arguments["subject"],
+            },
+        ).as_dict()
+        self.assertTrue(self.store.finish(work, "verified", result=result))
+        self.pilot._run_task(outbox, status_only=True)
+        self.assertEqual(self.store.task(outbox["id"])["error"], "status-replaced")
+        self.assertEqual(self.payloads, [])
+        while self.pilot.run_once():
+            self.now += 11
+        self.assertIn("Last saved result", self.payloads[0]["text"])
+        self.assertTrue(all("still working" not in payload["text"] for payload in self.payloads))
 
     def test_403_during_an_exact_review_cannot_reconcile_as_delivered(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))

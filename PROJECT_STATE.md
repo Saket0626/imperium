@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — answer exact status texts while work is active
+
+The managed worker can answer a signed `STATUS <id>` for the same
+running action while its connector waits. The exact action lease and
+current context gate the status reply. There is no additional model
+call, provider read, action or approval.
+
+- Three baseline wheel runs left the status request waiting. Three
+  updated source and three wheel runs posted progress before Gmail
+  was released. Median local request-to-POST time was 283 ms
+  (261–343 ms). Each run verified one approved fixture email.
+- The signed integration checks duplicate intake and leaves other
+  action IDs and ordinary text in the main queue. A busy journal
+  leaves the status queued. A result saved before outbox dispatch
+  replaces stale progress with the verified receipt.
+- The full pilot passed 968 tests with two scheduler skips. The
+  wheel passed 132 checks and matched all 150 packaged paths.
+- Owner runtime disabled, $0 spent. These runs used no live carrier
+  or Gmail requests. The actual Bandwidth outbound 403 remains open.
+
+See [status texts during an active action](docs/messaging-channels.md#status-texts-during-an-active-action).
+
 ## Active increment — acknowledge queued work before the connector starts
 
 An eligible acknowledgment now gets one priority send attempt before

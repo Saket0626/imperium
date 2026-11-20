@@ -519,12 +519,10 @@ def main(argv=None):
 
                             if not stop.is_set():
                                 recover_home_link(pilot.store)
-                            while not stop.is_set():
-                                did_work = pilot.run_once()
                                 if args.once:
-                                    break
-                                if not did_work:
-                                    stop.wait(1)
+                                    pilot.run_once()
+                                else:
+                                    pilot.run_worker(stop)
                         else:
                             if args.host not in ("127.0.0.1", "::1", "localhost") and not config.get(
                                 "allow_public_bind", False

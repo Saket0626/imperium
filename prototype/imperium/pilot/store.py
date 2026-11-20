@@ -644,6 +644,11 @@ class Store:
             payload = {"event_id": event_id, "text": text}
             if messages_binding is not None:
                 payload["messages_binding"] = messages_binding
+            from .work_status import explicit_task_id
+
+            status_target = explicit_task_id(text)
+            if status_target is not None:
+                payload["status_target"] = status_target
             from .revisions import prepare as prepare_revision
 
             revision_id = prepare_revision(
@@ -1457,6 +1462,43 @@ class Store:
             )
         return self.task(task_id)
 
+    def claim_status_for(self, action, lease_seconds=120):
+        """Claim one bound status request or reply while this exact action owns its lease."""
+        now = self.clock()
+        selection = (
+            "SELECT t.id FROM tasks t JOIN tasks work ON work.id=? AND work.account_id=t.account_id "
+            "JOIN accounts a ON a.id=t.account_id "
+            "WHERE a.enabled=1 AND a.epoch=t.epoch AND work.epoch=t.epoch "
+            "AND work.kind='action' AND work.state='running' AND work.lease=? "
+            "AND work.lease_until>? AND work.expires>? "
+            "AND t.state='waiting' AND t.due<=? AND t.expires>? "
+            "AND json_extract(t.args,'$.status_target')=work.id "
+            "AND (t.kind='conversation' OR (t.kind='sms' "
+            "AND json_extract(t.args,'$.status_reply_digest') IS NOT NULL)) "
+            "AND NOT EXISTS(SELECT 1 FROM company_turns c WHERE c.account_id=t.account_id AND c.event_id=t.id) "
+            "AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.account_id=t.account_id "
+            "AND r.id!=work.id AND r.state='running') "
+            "AND (t.sms_previous IS NULL OR EXISTS(SELECT 1 FROM tasks p WHERE p.id=t.sms_previous "
+            "AND p.account_id=t.account_id AND p.state IN ('submitted','delivered'))) "
+            "ORDER BY t.due,t.created,t.rowid LIMIT 1"
+        )
+        conditions = (action["id"], action["lease"], now, now, now, now)
+        try:
+            with self.db(timeout=0.05) as db:
+                if db.execute(selection, conditions).fetchone() is None:
+                    return None  # Poll without reserving a write lock.
+                row = db.execute(
+                    "UPDATE tasks SET state='running',attempts=attempts+1,lease=?,lease_until=? "
+                    f"WHERE id=({selection}) RETURNING id",
+                    (secrets.token_hex(16), now + lease_seconds, *conditions),
+                ).fetchone()
+        except sqlite3.OperationalError as error:
+            code = getattr(error, "sqlite_errorcode", 0)
+            if code & 255 not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
+                raise
+            return None
+        return self.task(row["id"]) if row else None
+
     def current(self, task):
         with self.db() as db:
             from .privacy import blocked
@@ -1832,6 +1874,9 @@ class Store:
                     metadata["approval_for"] = presentation["approval_for"]
                 if task["kind"] == "conversation" and "work_status" in presentation:
                     metadata["status_reply_digest"] = _reply_digest(reply)
+                    target = task["args"].get("status_target")
+                    if target is not None and presentation["work_status"].get("task_id") == target:
+                        metadata["status_target"] = target
                 self._enqueue_reply(db, task, reply, task["id"] + ":reply", metadata=metadata)
             return True
 

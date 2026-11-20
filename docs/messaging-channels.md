@@ -129,6 +129,51 @@ $env:PYTHONPATH = $vanceWheel.FullName + ';prototype/tests;ops'
 .\.venv\Scripts\python.exe .vance/probe-text-queued-notice.py wheel
 ```
 
+## Status texts during an active action
+
+The managed worker can answer `STATUS <id>` or `What's the status of <id>?`
+while that exact action is waiting on a connector. It uses the
+authenticated incoming turn, the account's current context and a saved
+action receipt or active lease. Status uses no additional inference or
+provider read. Texts about other work and ordinary conversational turns
+retain the normal queue.
+
+While the connector runs on a background thread, the worker leases one
+exact status request or its outbox reply at a time. It verifies the
+action's current lease, account, context and permission epoch. The
+outbound reply still uses the bound transport and its normal dispatch
+checks. A busy database leaves the status queued. If the action finishes
+before the reply goes out, the worker refreshes it against the saved
+result and withholds stale progress wording.
+
+In three matched runs of the previous wheel, the status request stayed
+queued for 1.5 seconds while Gmail was held. Three source and three wheel
+runs of the change all posted the progress reply before Gmail was released.
+The local request-to-outbound-POST median was 283 ms and the observed
+range was 261–343 ms across six runs. Each run verified one exact Gmail
+effect after approval and made only the fixture planner call for the
+original request. The tests used loopback Bandwidth HTTP and a fixture
+Gmail mailbox. Carrier and handset timing remain unmeasured.
+
+The full pilot passed 968 tests with two scheduler skips in 211.74
+seconds. The wheel passed 132 checks and matched all 150 packaged
+paths to source. Ruff, targeted typing for the CLI, Store and status
+module, compilation and dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe .vance/probe-inflight-text-status.py source
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/inflight-text-status
+.\.venv\Scripts\python.exe .vance/check-inflight-text-status-wheel.py
+$vanceWheel = Get-ChildItem .vance/wheels/inflight-text-status/*.whl
+$env:PYTHONPATH = $vanceWheel.FullName + ';prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-inflight-text-status.py wheel
+$vanceBaseline = Get-ChildItem .vance/wheels/text-queued-notice/*.whl
+$env:PYTHONPATH = $vanceBaseline.FullName + ';prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-inflight-text-status.py baseline
+```
+
 ## Production direction (proposed, not deployed)
 
 Use provider messaging connections around the shared assistant service, with
