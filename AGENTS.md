@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/voice-turn-timing.md and PROJECT_STATE.
+  A full date and same-time correction survives read-only Calendar
+  reconciliation. The worker saves the original receipt and one new
+  unapproved exact review together. Owner disabled, $0, voice call
+  and outbound handset 403 open.
+
+- Latest increment in docs/voice-turn-timing.md and PROJECT_STATE.
   A reviewed “wait actually Friday” transcript now binds the existing
   Calendar correction. Loopback Vosk and signed fixture SMS verified
   read-only reconciliation, fresh approval and one updated event.

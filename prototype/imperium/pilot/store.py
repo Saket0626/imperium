@@ -1112,12 +1112,15 @@ class Store:
         revision_id=None,
         calendar_plan=None,
         mail_contact=None,
+        messages_binding=None,
+        _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
         if len(name + encode(args)) > 1000:
             raise ValueError("action-too-long-for-sms-review")
-        with self.db() as db:
-            db.execute("BEGIN IMMEDIATE")
+        with self.db() if _db is None else nullcontext(_db) as db:
+            if _db is None:
+                db.execute("BEGIN IMMEDIATE")
             account = db.execute("SELECT enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
             from .privacy import blocked
 
@@ -1138,6 +1141,7 @@ class Store:
                     "arguments": args,
                     "approval_required": True,
                     **contact,
+                    **({"messages_binding": messages_binding} if messages_binding is not None else {}),
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
                 },
                 source + ":" + event_id,
@@ -1713,9 +1717,10 @@ class Store:
             )
         return True
 
-    def finish(self, task, state, *, result=None, error=None, retry_at=None, reply=None):
-        with self.db() as db:
-            db.execute("BEGIN IMMEDIATE")
+    def finish(self, task, state, *, result=None, error=None, retry_at=None, reply=None, _db=None):
+        with self.db() if _db is None else nullcontext(_db) as db:
+            if _db is None:
+                db.execute("BEGIN IMMEDIATE")
             from .privacy import blocked
 
             if blocked(db, task["account_id"], task["id"]):

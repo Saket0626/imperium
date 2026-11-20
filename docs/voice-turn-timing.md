@@ -290,3 +290,48 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 .\.vance\activity-env\Scripts\python.exe .vance/probe-wait-repair-voice.py source
 .\.vance\activity-env\Scripts\python.exe .vance/probe-wait-repair-voice.py wheel
 ```
+
+## Exact Calendar correction survives reconciliation
+
+When a reviewed correction supplies a full date and explicitly keeps
+the original time, the worker can prepare the new review after it
+resolves the old operation. A verified event becomes a proposed update
+to the same event ID and ETag. If the worker proves an original create
+never dispatched, it can prepare a new create. Both require fresh exact
+approval before a provider write.
+
+The original receipt, replacement review and reconciliation job finish
+in one database transaction. Throwing immediately before commit rolled
+back both the receipt and review. After the lease expired, a fresh read
+committed one review. Dropping the topic, changing context, supplying
+newer bound details or adding an unresolved condition prevents the old
+turn from automatically making a review. A native turn keeps its bound
+route and cannot approve the new review with a plain SMS token.
+
+The source and wheel browser WebSocket replays used installed Vosk with
+a pre-rendered correction clip. Vosk heard “wait actually Friday.” The
+exact date and same-time instruction were entered during transcript
+review and submitted once. The existing operation remained running
+until the Calendar fixture returned. One read-only reconciliation
+produced the new review without a second inference. A fresh signed
+fixture SMS approval produced one update
+to the original event. Voice and text then reported the same verified
+Friday outcome. The fixture recorded one create, one update and one
+remaining event. This replay used no microphone, carrier or real Google
+requests and spent $0.
+
+On the prior code, the focused regression found no replacement review
+after the original Calendar effect was verified. The updated revision
+suite passed 35 tests. The full pilot passed 952 tests with two scheduler
+skips in 201.35 seconds. The wheel passed 164 tests and matched all 150
+package paths.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_revisions -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-resume
+.\.venv\Scripts\python.exe .vance/check-calendar-resume-wheel.py
+.\.vance\activity-env\Scripts\python.exe .vance/probe-calendar-resume-voice.py source
+.\.vance\activity-env\Scripts\python.exe .vance/probe-calendar-resume-voice.py wheel
+```

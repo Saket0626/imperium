@@ -1,5 +1,32 @@
 # VANCE project state
 
+## Active increment — carry an exact Calendar correction through reconciliation
+
+The authenticated correction can supply the date and keep the original
+time before the provider resolves the old operation. A read-only result
+now produces a fresh unapproved review from the same turn. A verified
+event yields an update with its event ID and ETag. A proved undispatched
+create yields a new create proposal.
+
+- The original receipt, new review and completed reconciliation share
+  a database transaction. An injected crash rolled back the review.
+  Retrying the read produced exactly one review. Stale context, newer
+  details and unresolved conditions withheld automatic review.
+- The source and wheel browser replays each accepted one full
+  correction during transcript review. After a read-only GET and a
+  fresh signed fixture approval, Calendar recorded one original create
+  and one update to that event.
+  The fixture SMS and saved voice outcome matched. The review needed
+  no additional inference.
+- The revision suite passed 35 tests. The full pilot passed 952 with
+  two scheduler skips. The wheel passed 164 tests and matched all 150
+  package paths. Lint, formatting, targeted typing, compilation and
+  dependency checks passed.
+- Owner runtime disabled, spending $0. An actual voice call, acoustic
+  timing and Bandwidth outbound HTTP 403 remain open.
+
+See [the exact Calendar correction workflow](docs/voice-turn-timing.md#exact-calendar-correction-survives-reconciliation).
+
 ## Active increment — bind an interrupted Calendar correction
 
 The authenticated transcript “wait actually Friday” previously

@@ -1,10 +1,13 @@
 """Repeated correction outcomes against synthetic external state; no live access."""
 
 from copy import deepcopy
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import threading
 import unittest
+from unittest.mock import patch
 
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
@@ -434,18 +437,22 @@ class RevisionTests(unittest.TestCase):
             self.pilot.run_once()
         self.assertEqual(google.http.create_count, 1)
         self.assertEqual(self.store.task(old)["stage"], "issuing")
-        self.assertIsNone(self.turn("wait actually friday december 4")["action_id"])
+        calls = len(self.model.contexts)
+        self.assertIsNone(self.turn("Wait, actually Friday December 4, 2026, same time.")["action_id"])
         google.http.request = request
         self.now += 121
         before = len(google.http.calls)
         self.run_next()
         self.assertTrue(all(method == "GET" for method, _, _ in google.http.calls[before:]))
         receipt = self.store.task(old)["result"]["data"]
-        self.model.plan["action"] = {
-            "name": "calendar.update",
-            "arguments": deepcopy(FRIDAY) | {"event_id": receipt["event_id"], "etag": receipt["etag"]},
-        }
-        new = self.turn("Friday December 4 at 2 PM America/Chicago, same attendees")["action_id"]
+        [revision] = self.store.status("owner")["revisions"]
+        new = revision["replacement_id"]
+        self.assertIsNotNone(new)
+        self.assertEqual(len(self.model.contexts), calls)
+        self.assertEqual(
+            self.store.task(new)["args"]["arguments"],
+            FRIDAY | {"event_id": receipt["event_id"], "etag": receipt["etag"]},
+        )
         self.assert_pending_replacement(old, new)
         self.store.approve("owner", new)
         self.run_next()
@@ -473,6 +480,105 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(len(self.calendar.writes), 1)
         with self.store.db() as db:
             self.assertTrue(revisions.held(db, old))
+
+    def test_exact_review_and_receipt_roll_back_together_and_resume_once(self):
+        old = self.crash_original("Wait, actually Friday December 4, 2026, same time.")
+        finish = self.store.finish
+
+        def stop_before_commit(task, state, **kwargs):
+            if task["kind"] != "revision_reconcile":
+                return finish(task, state, **kwargs)
+            self.assertIsNotNone(kwargs["result"]["replacement_id"])
+            self.assertTrue(finish(task, state, **kwargs))
+            raise CrashAfterAcceptance()
+
+        with patch.object(self.store, "finish", side_effect=stop_before_commit):
+            with self.assertRaises(CrashAfterAcceptance):
+                self.run_next()
+        [revision] = self.store.status("owner")["revisions"]
+        self.assertEqual(revision["state"], "reconcile-required")
+        self.assertIsNone(revision["replacement_id"])
+        self.assertNotEqual(self.store.task(old)["state"], "verified")
+        self.assertEqual(len(self.calendar.writes), 1)
+        self.now += 121
+        self.run_next()
+        [revision] = self.store.status("owner")["revisions"]
+        self.assert_pending_replacement(old, revision["replacement_id"])
+        self.assertEqual(self.store.task(old)["state"], "verified")
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 2)
+            self.assertEqual(
+                db.execute(
+                    "SELECT count(*) FROM tasks WHERE parent=? AND kind='sms'", (revision["replacement_id"],)
+                ).fetchone()[0],
+                1,
+            )
+        self.assertEqual(len(self.calendar.writes), 1)
+
+    def test_reconciled_date_waits_when_turn_is_stale_or_has_newer_details(self):
+        for further_turn in (
+            "Let's drop it.",
+            "Company on habitat",
+            "Keep the date, but change the time to 3 PM",
+        ):
+            with self.subTest(further_turn=further_turn):
+                old = self.crash_original("Wait, actually Friday December 4, 2026, same time.")
+                if further_turn.startswith("Keep"):
+                    self.session.begin(further_turn)
+                else:
+                    self.assertIsNone(self.turn(further_turn)["action_id"])
+                self.run_next()
+                revision = next(
+                    row for row in self.store.status("owner")["revisions"] if row["target_id"] == old
+                )
+                self.assertEqual(revision["state"], "effect-verified")
+                self.assertIsNone(revision["replacement_id"])
+                self.assertEqual(self.store.task(old)["state"], "verified")
+                if further_turn.startswith("Company"):
+                    self.turn("Company off")
+                    self.turn("Let's drop it.")
+
+    def test_reconciled_native_date_review_keeps_the_bound_route(self):
+        old = self.proposal()
+        self.assertTrue(self.store.approve("owner", old))
+        self.calendar.after_accept = lambda: (_ for _ in ()).throw(CrashAfterAcceptance())
+        self.retire_fixture_sms()
+        with self.assertRaises(CrashAfterAcceptance):
+            self.pilot.run_once()
+        self.calendar.after_accept = None
+        binding = "fixture-route:" + "a" * 64
+        self.pilot.messages["owner"] = SimpleNamespace(current=lambda candidate: candidate == binding)
+        self.assertEqual(
+            self.store.receive(
+                "owner",
+                "native-date",
+                "Actually, Friday December 4, 2026, same time.",
+                messages_binding=binding,
+                source_current=lambda: True,
+                source_owner="+13125550101",
+            ),
+            "accepted",
+        )
+        self.now += 121
+        self.run_next()
+        [revision] = self.store.status("owner")["revisions"]
+        new = revision["replacement_id"]
+        self.assert_pending_replacement(old, new)
+        self.assertEqual(self.store.task(new)["args"]["messages_binding"], binding)
+        with self.store.db() as db:
+            [review] = db.execute("SELECT args FROM tasks WHERE parent=? AND kind='sms'", (new,)).fetchall()
+        self.assertEqual(json.loads(review["args"])["messages_binding"], binding)
+        self.assertFalse(self.store.approve("owner", new))
+        self.assertEqual(len(self.calendar.writes), 1)
+
+    def test_reconciled_date_does_not_assume_a_qualified_correction(self):
+        old = self.crash_original("Wait, actually Friday December 4, 2026, same time if Sam is free.")
+        self.run_next()
+        [revision] = self.store.status("owner")["revisions"]
+        self.assertEqual(revision["state"], "effect-verified")
+        self.assertIsNone(revision["replacement_id"])
+        self.assertEqual(self.store.task(old)["state"], "verified")
+        self.assertEqual(len(self.calendar.writes), 1)
 
     def test_bandwidth_old_delivered_review_never_approves_new_payload(self):
         with self.store.db() as db:
@@ -565,14 +671,17 @@ class RevisionTests(unittest.TestCase):
         self.retire_fixture_sms()
         leased = self.store.claim()
         self.assertTrue(self.store.mark_issuing(leased))
-        self.assertIsNone(self.turn("actually, Friday December 4")["action_id"])
+        self.assertIsNone(self.turn("Wait, actually Friday December 4, 2026, same time.")["action_id"])
         self.now += 121
         self.run_next()
         self.assertEqual(self.store.task(old)["state"], "cancelled")
         self.assertEqual(self.store.task(old)["error"], "no-connector-write-reservation")
         self.assertEqual(google.http.create_count, 0)
-        self.model.plan["action"]["arguments"] = deepcopy(FRIDAY)
-        replacement = self.turn("Friday December 4 at 2 PM America/Chicago, same attendees")["action_id"]
+        [revision] = self.store.status("owner")["revisions"]
+        replacement = revision["replacement_id"]
+        self.assertIsNotNone(replacement)
+        self.assertEqual(self.store.task(replacement)["args"]["name"], "calendar.create")
+        self.assertEqual(self.store.task(replacement)["args"]["arguments"], FRIDAY)
         self.assert_pending_replacement(old, replacement)
         self.store.approve("owner", replacement)
         self.run_next()

@@ -98,6 +98,13 @@ CONTROLS = {
 MATERIAL = re.compile(
     r"(?i)\d|@|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|date|time|subject|body|recipient|attendees?|amount|price|rename)\b|call it"
 )
+_DATE_ONLY_REMAINDER = re.compile(
+    r"(?:make that\s+|(?:move|change) (?:it|that) to\s+|on\s+)?"
+    r"(?:(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+)?"
+    r"[\s,;—–-]*(?:(?:at\s+(?:the\s+)?)?same time|keep (?:the )?time)"
+    r"(?:\s+and (?:keep )?all other details)?[.!]?",
+    re.IGNORECASE,
+)
 
 
 def control_text(text):
@@ -513,12 +520,21 @@ def base_arguments(revision):
     return before
 
 
-def date_only_plan(revision, text):
+def date_only_plan(revision, text, *, exact=False):
     """Explicit full date + same clock times: a deterministic, reviewed proposal."""
     if not revision or not revision["original"]["args"]["name"].startswith("calendar."):
         return None
     if revision["original"]["args"]["name"] not in {"calendar.create", "calendar.update"}:
         return None
+    if exact:
+        command = EXPLICIT.fullmatch(text.strip())
+        repair = REPAIR.fullmatch(text.strip())
+        if command:
+            text = command[2]
+        elif repair:
+            text = repair[1]
+        else:
+            return None
     if not re.search(r"(?i)\bsame time\b|\bkeep (?:the )?time\b|\bonly (?:the )?date\b", text):
         return None
     months = "january february march april may june july august september october november december".split()
@@ -536,6 +552,8 @@ def date_only_plan(revision, text):
             else date(int(match[3]), months.index(match[1].lower()) + 1, int(match[2]))
         )
         remaining = text[: match.start()] + text[match.end() :]
+        if exact and not _DATE_ONLY_REMAINDER.fullmatch(remaining.strip()):
+            return None
         if re.search(
             r"(?i)\b(?:at|start|end)\s+\d|recipient|attendee|subject|body|description|rename|title|send updates|notify|\b[ap]m\b",
             remaining,
@@ -806,6 +824,70 @@ def commit_replacement(db, account_id, revision_id, action_id, name, arguments):
     db.execute("DELETE FROM revision_focus WHERE account_id=? AND revision_id=?", (account_id, revision_id))
 
 
+def _finish_reconciliation(pilot, db, job, original, *, result, reply):
+    """Finish the read and publish a complete date-only review in one transaction."""
+    from .engine import validate_arguments
+    from .presence import current_db
+
+    store, account_id = pilot.store, job["account_id"]
+    revision_id = job["args"]["revision_id"]
+    source = db.execute(
+        "SELECT r.event_id,r.fingerprint,r.state,m.content FROM action_revisions r "
+        "JOIN revision_focus f ON f.account_id=r.account_id AND f.revision_id=r.id "
+        "JOIN messages m ON m.account_id=r.account_id AND m.event_id=r.event_id AND m.role='user' "
+        "WHERE r.id=? AND r.account_id=? AND r.epoch=? AND m.created>? AND m.created<=? "
+        "AND NOT EXISTS(SELECT 1 FROM revision_turns t JOIN messages newer "
+        "ON newer.account_id=t.account_id AND newer.event_id=t.event_id AND newer.role='user' "
+        "WHERE t.account_id=r.account_id AND t.revision_id=r.id AND newer.id>m.id)",
+        (revision_id, account_id, job["epoch"], store.clock() - 86400, store.clock()),
+    ).fetchone()
+    binding = job["args"].get("messages_binding")
+    if (
+        source is not None
+        and current_db(db, account_id, source["event_id"])
+        and source["fingerprint"] == hashlib.sha256(source["content"].encode()).hexdigest()
+    ):
+        try:
+            plan = date_only_plan(
+                {"original": original, "state": source["state"]}, source["content"], exact=True
+            )
+        except ProviderError as error:
+            if error.code not in {
+                "revision-weekday-date-conflict",
+                "revision-daylight-time-ambiguous",
+                "revision-duration-needs-clarification",
+            }:
+                raise
+            reply = clarification_reply({"original": original}, date_clarification(error), trusted=True)
+            plan = None
+        messages = pilot.messages.get(account_id)
+        if plan and (binding is None or messages is not None and messages.current(binding)):
+            action = plan["action"]
+            name, args = action["name"], action["arguments"]
+            capability = pilot.capabilities.get(name)
+            if capability is not None and len(name + encode(args)) <= 1000:
+                try:
+                    validate_arguments(capability["parameters"], args)
+                except ProviderError:
+                    reply += " Please confirm the exact replacement details."
+                else:
+                    replacement = store.propose_from_channel(
+                        account_id,
+                        source["event_id"],
+                        name,
+                        args,
+                        current=lambda: current_db(db, account_id, source["event_id"]),
+                        source="Calendar correction",
+                        revision_id=revision_id,
+                        messages_binding=binding,
+                        _db=db,
+                    )
+                    if replacement:
+                        result["replacement_id"], reply = replacement, None
+    if not store.finish(job, "verified", result=result, reply=reply, _db=db):
+        raise ProviderError("revision-reconciliation-expired")
+
+
 def reconcile(pilot, job):
     """Read-only recovery of an immutable original operation; never execute()."""
     store = pilot.store
@@ -874,12 +956,18 @@ def reconcile(pilot, job):
                             store.clock(),
                         ),
                     )
-                store.finish(
-                    job,
-                    "verified",
-                    result={"revision_id": revision_id, "original_task": target_id, "write_attempted": False},
-                    reply="The original action wasn't dispatched, and its proposal is cancelled. The correction still needs a new review.",
-                )
+                    _finish_reconciliation(
+                        pilot,
+                        db,
+                        job,
+                        original | {"state": "cancelled", "result": None},
+                        result={
+                            "revision_id": revision_id,
+                            "original_task": target_id,
+                            "write_attempted": False,
+                        },
+                        reply="The original action wasn't dispatched, and its proposal is cancelled. The correction still needs a new review.",
+                    )
                 return
     if not receipt_matches(original, evidence):
         raise ProviderError("revision-reconciliation-unverified", uncertain=True)
@@ -907,9 +995,11 @@ def reconcile(pilot, job):
                 store.clock(),
             ),
         )
-    store.finish(
-        job,
-        "verified",
-        result={"revision_id": revision_id, "original_task": target_id, "original_verified": True},
-        reply="I've verified the original action. The correction still needs its own review; I haven't applied a replacement.",
-    )
+        _finish_reconciliation(
+            pilot,
+            db,
+            job,
+            original | {"state": "verified", "result": evidence.as_dict()},
+            result={"revision_id": revision_id, "original_task": target_id, "original_verified": True},
+            reply="I've verified the original action. The correction still needs its own review; I haven't applied a replacement.",
+        )
