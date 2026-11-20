@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Active increment — measure native interruption recovery
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- The optional local model batch limit keeps the existing default when
+  omitted. A smaller batch binds to its own synthetic startup seed.
+- Native slot release after interruption fell from 28.04 s to 6.50 s
+  median with 128 tokens across two trials per setting. Client cancellation
+  stayed near 0.8 s. Subsequent Calendar fixture reviews took longer with
+  the smaller batch. Each of five direct comparison runs verified one exact
+  action with no additional effects on approval replay.
+- The 128-token seed passed a cold startup and two sealed restores. A managed
+  run retained a second request sent during the interrupted one. It finished
+  24.57 s after cancellation, followed by one exact Calendar fixture write.
+  The seed hash matched and the supervisor closed all three ports.
+- The full pilot passed 883 tests with two existing scheduler skips. The
+  isolated wheel passed 154 checks and matched 147 source paths. Lint,
+  formatting, compilation, dependency and targeted typing checks passed.
+
+See [measurements and commands](docs/public-model-restart.md#logical-decode-batches-and-interrupted-work).
+Production use still needs broader responsiveness measurements. Physical
+voice and live handset verification remain open. The immediate handset
+dependency is Bandwidth's Build outbound HTTP 403.
+
 ## Active increment — restore the synthetic cache through the managed runtime
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

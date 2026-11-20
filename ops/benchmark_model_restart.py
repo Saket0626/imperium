@@ -14,7 +14,7 @@ import subprocess
 import time
 
 from imperium.pilot.model_readiness import synthetic_probe
-from imperium.pilot.model_runtime import model_health, model_slot_idle, read_model_runtime
+from imperium.pilot.model_runtime import DEFAULT_BATCH_SIZE, model_health, model_slot_idle, read_model_runtime
 from imperium.pilot.model_startup_cache import cache_binding
 from imperium.pilot.reasoning import Cancellation, ChatReasoner
 from imperium.pilot.store import utc
@@ -137,6 +137,9 @@ def owned_model(output, slot_directory, case):
     ]
     if case["prefill_threads"]:
         command += ["--threads-batch", str(case["prefill_threads"])]
+    if (logical_batch := case.get("logical_batch")) is not None:
+        command += ["--batch-size", str(logical_batch)]
+        config["reasoning"]["local_runtime"]["batch_size"] = logical_batch
     with (output / f"{case['name']}-native.log").open("x", encoding="utf-8") as log:
         started = time.perf_counter()
         child = subprocess.Popen(
@@ -236,8 +239,10 @@ def fixture_calendar_followup(config, key):
         fixture.doCleanups()
 
 
-def trial(output, report, name, *, create_seed=False, restore=False, prefill_threads=None):
-    case = {"name": name, "prefill_threads": prefill_threads}
+def trial(
+    output, report, name, *, create_seed=False, restore=False, prefill_threads=None, logical_batch=None
+):
+    case = {"name": name, "prefill_threads": prefill_threads, "logical_batch": logical_batch}
     report["trials"].append(case)
     directory = output / "synthetic-slot"
     seed = directory / SLOT_NAME
@@ -290,7 +295,12 @@ def main():
         "output", type=Path, help="New directory directly inside the ignored .vance directory"
     )
     parser.add_argument("--compare-prefill-threads", type=int, choices=range(1, 17))
+    parser.add_argument(
+        "--batch-size", type=int, metavar="TOKENS", help="Native logical decode batch size for every trial"
+    )
     args = parser.parse_args()
+    if args.batch_size is not None and not 1 <= args.batch_size <= DEFAULT_BATCH_SIZE:
+        parser.error(f"--batch-size must be between 1 and {DEFAULT_BATCH_SIZE}")
     output = args.output.resolve()
     if os.name != "nt" or output.parent != PRIVATE:
         parser.error("This lab requires Windows and a fresh output directory directly inside .vance")
@@ -299,12 +309,18 @@ def main():
     directory = output / "synthetic-slot"
     directory.mkdir()
     report = {"live_provider_requests": 0, "spent_usd": 0, "trials": []}
-    trial(output, report, "cold", create_seed=True)
+    trial(output, report, "cold", create_seed=True, logical_batch=args.batch_size)
     if args.compare_prefill_threads is not None:
-        trial(output, report, "prefill", prefill_threads=args.compare_prefill_threads)
+        trial(
+            output,
+            report,
+            "prefill",
+            prefill_threads=args.compare_prefill_threads,
+            logical_batch=args.batch_size,
+        )
     seal_slot(directory)
     for number in (1, 2):
-        trial(output, report, f"restored-{number}", restore=True)
+        trial(output, report, f"restored-{number}", restore=True, logical_batch=args.batch_size)
     assert sha256(directory / SLOT_NAME) == report["slot"]["sha256"]
     report["verified_immutable_seed"] = True
     (output / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

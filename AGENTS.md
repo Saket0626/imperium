@@ -1,6 +1,13 @@
 # VANCE working agreement
 
 - Latest increment in docs/public-model-restart.md and PROJECT_STATE.
+  The optional 128-token logical batch reduced median native slot release
+  from 28.04 s to 6.50 s in paired local trials. Managed restore used a
+  matching synthetic seed and retained a second submitted request.
+  Calendar fixture verification passed. Owner disabled, $0. The Bandwidth
+  403 and live handset, native messaging and voice tests remain open.
+
+- Latest increment in docs/public-model-restart.md and PROJECT_STATE.
   The optional managed cache path uses a separate native key and removes
   staging before assistant traffic. Two restored Windows runs passed
   readiness in 17.34 s and 17.77 s and verified one fixture Calendar write

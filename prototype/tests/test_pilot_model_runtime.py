@@ -13,7 +13,9 @@ import unittest
 from unittest.mock import patch
 
 from imperium.pilot.model_runtime import (
+    DEFAULT_BATCH_SIZE,
     _environment,
+    _launch_native,
     _verify_file,
     model_health,
     model_slot_idle,
@@ -59,12 +61,37 @@ class ModelRuntimeTests(unittest.TestCase):
             self.assertEqual(stage_seed(config, spec, staging, stop), ("incompatible", 0))
             self.assertFalse((staging / SLOT_FILE).exists())
             del config["google"]
+            local_runtime["batch_size"] = 128
+            self.assertEqual(
+                stage_seed(config, read_model_runtime(config), staging, stop), ("incompatible", 0)
+            )
+            self.assertFalse((staging / SLOT_FILE).exists())
+            del local_runtime["batch_size"]
             slot.write_bytes(b"different fixture bytes")
             self.assertEqual(stage_seed(config, spec, staging, stop), ("rejected", 0))
             (staging / SLOT_FILE).unlink()
             slot.write_bytes(public_seed)
             self.assertEqual(stage_seed(config, spec, staging, stop), ("staged", len(public_seed)))
             self.assertEqual((staging / SLOT_FILE).read_bytes(), public_seed)
+
+    def test_optional_batch_size_binds_native_launch_and_cache(self):
+        config = configuration()
+        runtime = config["reasoning"]["local_runtime"]
+        default = read_model_runtime(config)
+        default_binding = cache_binding(config, default)
+        with (
+            patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True),
+            patch("imperium.pilot.model_runtime.subprocess.Popen") as launch,
+        ):
+            _launch_native(default, 8089, {})
+            self.assertNotIn("--batch-size", launch.call_args.args[0])
+            runtime["batch_size"] = DEFAULT_BATCH_SIZE
+            self.assertEqual(cache_binding(config, read_model_runtime(config)), default_binding)
+            runtime["batch_size"] = 128
+            smaller = read_model_runtime(config)
+            self.assertNotEqual(cache_binding(config, smaller), default_binding)
+            _launch_native(smaller, 8089, {})
+            self.assertEqual(launch.call_args.args[0][-2:], ["--batch-size", "128"])
 
     def test_rejects_remote_or_ambiguous_launch_configuration(self):
         self.assertIsNone(read_model_runtime({}))
@@ -82,6 +109,9 @@ class ModelRuntimeTests(unittest.TestCase):
             ("extra_args", ["--host", "0.0.0.0"]),
             ("threads", True),
             ("context_size", 100000),
+            ("batch_size", False),
+            ("batch_size", 0),
+            ("batch_size", DEFAULT_BATCH_SIZE + 1),
             ("model_sha256", "invalid"),
             ("executable", "relative.exe"),
         ):

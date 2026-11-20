@@ -15,6 +15,9 @@ import threading
 from urllib.parse import urlsplit
 
 
+DEFAULT_BATCH_SIZE = 2048
+
+
 def read_model_runtime(config):
     reasoning = config.get("reasoning", {})
     value = reasoning.get("local_runtime")
@@ -27,6 +30,7 @@ def read_model_runtime(config):
         "model_sha256",
         "threads",
         "context_size",
+        "batch_size",
         "startup_cache",
     }:
         raise ValueError("invalid-local-model-configuration")
@@ -61,6 +65,11 @@ def read_model_runtime(config):
         if type(number) is not int or not low <= number <= high:
             raise ValueError("local-model-limit-invalid")
         result[name] = number
+    if "batch_size" in value:
+        batch_size = value["batch_size"]
+        if type(batch_size) is not int or not 1 <= batch_size <= DEFAULT_BATCH_SIZE:
+            raise ValueError("local-model-limit-invalid")
+        result["batch_size"] = batch_size
     env_name = reasoning.get("api_key_env")
     if env_name != "VANCE_LOCAL_MODEL_KEY":
         raise ValueError("local-model-key-environment-required")
@@ -300,6 +309,8 @@ def _launch_native(spec, port, environment, *, restore_directory=None):
         "--cache-ram",
         "0",
     ]
+    if "batch_size" in spec:
+        arguments += ["--batch-size", str(spec["batch_size"])]
     if restore_directory is not None:
         arguments += ["--slot-save-path", str(restore_directory)]
     return subprocess.Popen(

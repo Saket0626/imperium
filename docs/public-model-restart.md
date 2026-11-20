@@ -135,3 +135,73 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 
 The runner starts no owner service and uses fixture RCS and Calendar state.
 Budget and provider effects were zero. Raw data and the snapshot stay local.
+
+## Logical decode batches and interrupted work
+
+The optional integer `reasoning.local_runtime.batch_size` sets the native
+logical decode batch size in tokens. Omitting it uses the pinned binary's
+default of 2,048. The runtime accepts 1 through 2,048. A smaller value changes
+the startup-cache binding, so a saved seed for the default layout is
+incompatible with 128. Generate a new synthetic seed for the chosen setting.
+
+The pinned native loop services its task queue between slot updates, and a
+disconnect posts a high-priority cancellation task for that request. A shorter
+decode batch can let the loop service that queue sooner.
+[Native task loop](https://github.com/ggml-org/llama.cpp/blob/6c01da627/tools/server/server-queue.cpp#L278-L301)
+· [Cancellation scheduling](https://github.com/ggml-org/llama.cpp/blob/6c01da627/tools/server/server-queue.cpp#L556-L571).
+
+Five sequential trials used the same pinned Qwen model, the same synthetic
+prompt and a fixed warm startup state on one Windows host. The client
+interrupted 200 ms after receiving the initial streaming headers and before
+receiving content. An authenticated native slot read measured when the slot
+was observed idle again. Each trial then verified one Calendar fixture write
+with the exact approved date, no attendees and zero duplicate effects on replay.
+
+| Trial | Client returned | Native slot idle | Following Calendar review |
+| --- | ---: | ---: | ---: |
+| Default, first | 0.80 s | 29.04 s | 33.04 s |
+| Default with progress and stream pings | 0.80 s | 28.75 s | 31.74 s |
+| 128 tokens, first | 0.79 s | 4.62 s | 35.23 s |
+| 128 tokens, second | 0.79 s | 8.37 s | 42.57 s |
+| Default, last | 0.81 s | 27.05 s | 28.87 s |
+
+Median native slot release was 28.04 s with the stock configuration and
+6.50 s with 128 tokens, with two observations each. Client cancellation
+remained around 0.8 s. The longer following reviews make this an opt-in
+tradeoff. These observations measure direct local inference, not speech playback
+or live carrier behavior. The exploratory comparison retained a common
+warm seed across arms. Managed restore uses a fresh, configuration-bound seed.
+
+With 128 tokens, launch through validated readiness took 162.29 s from cold
+and 20.80 s and 18.16 s on two sealed restores. Both restored processes
+reused the synthetic prompt and denied both save attempts. The archive hash
+matched after all three processes exited. Each independently verified one
+exact Calendar fixture write. The cold sample was close to the existing
+170-second inference budget for startup validation.
+
+A managed run restored that bound seed while the broader unit suite was
+running. The relay and model took 66.56 s to reach transport readiness.
+The startup inference took 13.39 s and managed readiness was observed at
+80.40 s. The long pre-inference interval was not reproduced in the
+direct starts. Treat this managed run as a behavior test.
+
+The first turn was interrupted before streaming any content. A second
+request had already been written to the same relay and was still awaiting
+headers. The cancelled client exited in 0.99 s. The second turn finished in
+24.57 s after cancellation with an ordinary answer and no action. The same
+runtime then verified one exact approved Calendar fixture write. Native
+slot operations stayed inaccessible to the assistant key, the seed was
+unchanged, and the supervisor closed all three ports.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-native-cancel-batches.py .vance/native-cancel-batches
+.\.venv\Scripts\python.exe ops/benchmark_model_restart.py .vance/native-cancel-batch-128-seed --batch-size 128
+.\.venv\Scripts\python.exe .vance/probe-native-cancel-managed-queue.py .vance/native-cancel-managed-queue batch-queue
+```
+
+The exploratory trace is in `.vance/native-cancel-batches/report.json`.
+The archive and startup trials are in `.vance/native-cancel-batch-128-seed`.
+The two probe scripts and the managed queue report are local lab evidence.
+Use fresh output directories and keep the seed path expected by the managed
+probe when rerunning the checks.

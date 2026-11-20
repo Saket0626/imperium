@@ -15,6 +15,7 @@ CACHE_STATES = {"restored", "absent", "incompatible", "rejected", "restore-faile
 
 def cache_binding(config, spec):
     from .model_readiness import STARTUP_PROMPT, startup_capabilities
+    from .model_runtime import DEFAULT_BATCH_SIZE
     from .reasoning import INSTRUCTION_VERSION, SYSTEM, _plan_schema
     from .profiles import profile_instruction
 
@@ -29,6 +30,9 @@ def cache_binding(config, spec):
         "catalog": catalog,
         "schema": _plan_schema(catalog),
     }
+    batch_size = spec.get("batch_size", DEFAULT_BATCH_SIZE)
+    if batch_size != DEFAULT_BATCH_SIZE:
+        public_recipe["logical_batch_size"] = batch_size
     data = json.dumps(public_recipe, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode(
         "utf-8"
     )
