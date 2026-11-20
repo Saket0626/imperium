@@ -14,7 +14,8 @@ On November 20 the real saved inbound number challenge gave a positive
 control. The authenticated callback had been recorded locally. An exact
 native-ID search through the existing approved credential returned
 HTTP 200 with zero rows. This confirms that an empty log can occur for
-known Build traffic in this account. The first outbound probe lacks a
+known Build traffic in this account. A second exact read returned the
+same empty response. The first outbound probe lacks a
 native ID. Its earlier empty route/time search is still inconclusive,
 so the original uncertain journal is preserved.
 
@@ -23,7 +24,7 @@ failed status and no native ID. The read works with older journals that
 lack the optional privacy table and predate attempt numbering. For those
 responses it reports a status only when the stored task had one attempt
 and the scoped HTTP records agree. That view made zero provider requests.
-The live inbound check used one OAuth exchange and one GET. Spending was $0.
+Each live inbound check used one OAuth exchange and one GET. Spending was $0.
 
 The synthetic CLI trial used authenticated intake, a durable exact
 review and a read-only database opening. A matched provider log with
