@@ -57,6 +57,17 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
         password = hmac.digest(self._password.encode("ascii"), identity.encode("ascii"), "sha256").hex()
         return "vance-call", password[:48]
 
+    def prepare_media(self, call_id):
+        """Reserve the streaming lane for an explicit host after the owner PIN."""
+        from .bandwidth_media import BandwidthMediaOffer
+
+        return BandwidthMediaOffer(
+            "wss://" + self.base_url.removeprefix("https://"),
+            self.account_sid,
+            call_id,
+            authorized=self._reserve_media(call_id),
+        )
+
     def authenticates(self, endpoint, query, authorization):
         if type(authorization) is not str or len(authorization) > 256:
             return False

@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — verify the Bandwidth bidirectional audio candidate
+
+After the signed owner PIN, a trusted host can reserve one call's
+media lane and create a one-time authenticated WebSocket offer.
+The offer binds the carrier account, call and PCMU track. The adapter
+checks contiguous packet sequences, submits paced audio and sends a
+clear event on interruption. Revocation and a new playback generation
+fence further use of stale input and output.
+
+- A real loopback WebSocket checked credentials, replay, frames,
+  interruption and revoke. The signed call can reserve only one
+  media lane, including after a process reopen.
+- Six source and wheel replays yielded identical PCM and the exact
+  synthetic transcript through real Vosk. Each decoded 27,920 samples.
+- The wheel passed all 105 voice, transport, analysis and gateway
+  checks and matched 151 source paths. The three changed runtime
+  modules passed typing. Ruff and dependency checks passed.
+- Owner runtime disabled, $0 and zero live provider requests. The
+  carrier path needs a mounted speech host, approved Voice ingress
+  and confirmed streaming entitlement and eligible trial balance.
+  Physical playback and the separate outbound SMS 403 remain open.
+
+See [Bandwidth bidirectional audio](docs/bandwidth-provider.md#bidirectional-audio-candidate).
+
 ## Active increment — complete the framed model request before rejecting its format
 
 The local inference gateway reads an authenticated request with valid,

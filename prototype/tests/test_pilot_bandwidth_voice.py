@@ -21,6 +21,7 @@ from xml.etree import ElementTree as ET
 from cryptography.fernet import Fernet
 
 from imperium.pilot.bandwidth import BandwidthAdapter
+from imperium.pilot.bandwidth_media import BandwidthMediaError, BandwidthMediaOffer
 from imperium.pilot.bandwidth_speech import speak as render_speech
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
@@ -46,6 +47,31 @@ SMS_USER, SMS_PASSWORD = "fixture-sms", "synthetic-sms-callback-secret-012345678
 
 def basic(username, password):
     return "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode()
+
+
+def stream_event(kind="start", **metadata):
+    return {
+        "eventType": kind,
+        "metadata": {
+            "accountId": ACCOUNT,
+            "callId": CALL,
+            "streamId": "s-fixture-stream",
+            "streamName": "vance-owner",
+            "tracks": [{"name": "inbound", "mediaFormat": {"encoding": "PCMU", "sampleRate": 8000}}],
+            **metadata,
+        },
+    }
+
+
+def media_frame(sequence, data=b"\xff" * 160):
+    return json.dumps(
+        {
+            "eventType": "media",
+            "track": "inbound",
+            "sequenceNumber": str(sequence),
+            "payload": base64.b64encode(data).decode(),
+        }
+    )
 
 
 class BandwidthVoiceTests(unittest.TestCase):
@@ -109,6 +135,156 @@ class BandwidthVoiceTests(unittest.TestCase):
             services = build_voice_services(self.pilot, self.config)
         self.addCleanup(services.close)
         return services
+
+    def test_media_reservation_requires_pin_and_excludes_gather_after_reopen(self):
+        adapter = self.runtime.adapter
+        with self.assertRaisesRegex(ProviderError, "voice-media-refused"):
+            adapter.prepare_media(CALL)
+        status, _ = self.post(PREFIX + "initiate", self.voice_event("initiate"), basic(USER, PASSWORD))
+        self.assertEqual(status, "200 OK")
+        with self.assertRaisesRegex(ProviderError, "voice-media-refused"):
+            adapter.prepare_media(CALL)
+        gather = self.authenticate()
+        offer = adapter.prepare_media(CALL)
+        root = ET.fromstring(offer.bxml())
+        self.assertEqual([verb.tag for verb in root], ["StartStream", "StopStream", "Hangup"])
+        self.assertEqual(root[0].attrib["mode"], "bidirectional")
+        self.assertEqual(root[0].attrib["tracks"], "inbound")
+        self.assertEqual(root[0].attrib["destination"], "wss://voice-ingress.example.test" + offer.path)
+        self.assertEqual(root[1].attrib, {"name": root[0].attrib["name"], "wait": "true"})
+        self.assertNotIn(PASSWORD, offer.bxml())
+        status, body = self.follow(gather, text="Can you hear me?")
+        self.assertEqual(status, "200 OK")
+        self.assertEqual([verb.tag for verb in ET.fromstring(body)], ["Hangup"])
+        reopened = self.build().runtimes["owner"].adapter
+        with self.assertRaisesRegex(ProviderError, "voice-media-already-offered"):
+            reopened.prepare_media(CALL)
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.payloads, [])
+
+    def test_bandwidth_media_frames_and_clear_on_authenticated_loopback(self):
+        from websockets.exceptions import ConnectionClosedError, InvalidStatus
+        from websockets.sync.client import connect
+        from websockets.sync.server import serve
+
+        self.authenticate()
+        offer = self.runtime.adapter.prepare_media(CALL)
+        stream_settings = ET.fromstring(offer.bxml())[0].attrib
+        header = basic(stream_settings["destinationUsername"], stream_settings["destinationPassword"])
+        streams = {}
+        outcomes, errors = [], []
+
+        def upgrade(ws, request):
+            try:
+                credentials = request.headers.get_all("Authorization")
+                streams[ws] = offer.open(
+                    request.path, credentials[0] if len(credentials) == 1 else None, ws.send
+                )
+            except BandwidthMediaError:
+                return ws.respond(403, "Refused")
+            return None
+
+        def run(ws):
+            stream = streams.pop(ws)
+            try:
+                self.assertIsNone(stream.receive(ws.recv(timeout=3)))
+                for _ in range(2):
+                    frame = stream.receive(ws.recv(timeout=3))
+                    outcomes.append((frame.start_sample, frame.samples, frame.pcm))
+                self.assertTrue(stream.play(0, b"\xff" * 160))
+                self.assertEqual(stream.interrupt(), 1)
+                self.assertFalse(stream.play(0, b"\xfe" * 160))
+                self.assertTrue(stream.play(1, b"\xfd" * 160))
+                with self.assertRaisesRegex(BandwidthMediaError, "bandwidth-media-session-unavailable"):
+                    stream.receive(ws.recv(timeout=3))
+                ws.close(code=1008, reason="Revoked")
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                stream.close()
+
+        with serve(run, "127.0.0.1", 0, process_request=upgrade, max_size=4096) as server:
+            address = server.socket.getsockname()
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                target = f"ws://127.0.0.1:{address[1]}" + offer.path
+                with self.assertRaises(InvalidStatus) as denied:
+                    connect(target, additional_headers={"Authorization": basic(USER, PASSWORD)})
+                self.assertEqual(denied.exception.response.status_code, 403)
+                with connect(target, additional_headers={"Authorization": header}) as ws:
+                    ws.send(json.dumps(stream_event()))
+                    ws.send(media_frame(1))
+                    ws.send(media_frame(2))
+                    first, clear, second = (json.loads(ws.recv(timeout=3)) for _ in range(3))
+                    self.assertEqual(first["media"]["contentType"], "audio/pcmu")
+                    self.assertEqual(base64.b64decode(first["media"]["payload"]), b"\xff" * 160)
+                    self.assertEqual(clear, {"eventType": "clear"})
+                    self.assertEqual(base64.b64decode(second["media"]["payload"]), b"\xfd" * 160)
+                    with self.assertRaises(InvalidStatus):
+                        connect(target, additional_headers={"Authorization": header})
+                    self.store.revoke("owner", "voice.inbound")
+                    ws.send(media_frame(3))
+                    with self.assertRaises(ConnectionClosedError):
+                        ws.recv(timeout=3)
+            finally:
+                server.shutdown()
+                thread.join(3)
+                self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(outcomes, [(0, 318, bytes(636)), (318, 320, bytes(640))])
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.payloads, [])
+
+    def test_media_rejects_foreign_metadata_gaps_and_expired_start(self):
+        def new_offer():
+            return BandwidthMediaOffer(
+                "wss://voice.example.test", ACCOUNT, CALL, authorized=lambda: True, clock=lambda: self.now
+            )
+
+        def connect_offer(offer):
+            settings = ET.fromstring(offer.bxml())[0].attrib
+            return offer.open(
+                offer.path,
+                basic(settings["destinationUsername"], settings["destinationPassword"]),
+                lambda _: None,
+            )
+
+        for metadata in ({"accountId": "2345678"}, {"callId": "c-other"}, {"tracks": []}):
+            with self.subTest(metadata=metadata):
+                stream = connect_offer(new_offer())
+                with self.assertRaises(BandwidthMediaError):
+                    stream.receive(json.dumps(stream_event(**metadata)))
+                self.assertTrue(stream.closed)
+        stream = connect_offer(new_offer())
+        self.now += 31
+        with self.assertRaisesRegex(BandwidthMediaError, "bandwidth-media-start-refused"):
+            stream.receive(json.dumps(stream_event()))
+        stream = connect_offer(new_offer())
+        stream.receive(json.dumps(stream_event()))
+        with self.assertRaisesRegex(BandwidthMediaError, "bandwidth-media-sequence-gap"):
+            stream.receive(media_frame(2))
+
+    def test_media_paces_submission_and_flushes_only_the_bound_stream(self):
+        sent = []
+        offer = BandwidthMediaOffer(
+            "wss://voice.example.test", ACCOUNT, CALL, authorized=lambda: True, clock=lambda: self.now
+        )
+        settings = ET.fromstring(offer.bxml())[0].attrib
+        stream = offer.open(
+            offer.path, basic(settings["destinationUsername"], settings["destinationPassword"]), sent.append
+        )
+        stream.receive(json.dumps(stream_event()))
+        first = stream.receive(media_frame(1))
+        for _ in range(5):
+            self.assertTrue(stream.play(0, b"\xff" * 1600))
+        self.assertFalse(stream.play(0, b"\xff"))
+        self.now += 0.25
+        self.assertTrue(stream.play(0, b"\xff" * 1600))
+        tail = stream.receive(json.dumps(stream_event("stop")))
+        self.assertEqual((tail.start_sample, first.samples + tail.samples), (318, 320))
+        self.assertTrue(stream.closed)
+        self.assertEqual(len(sent), 6)
 
     def post(self, target, event, authorization, **overrides):
         raw = json.dumps(event).encode() if not isinstance(event, bytes) else event

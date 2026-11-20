@@ -201,6 +201,55 @@ callback port failed startup and released the private listener. The five-turn
 Calendar fixture through this listener still verified exactly one corrected
 write and a matching text.
 
+### Bidirectional audio candidate
+
+An explicit host can call `prepare_media(call_id)` after the existing
+signed owner PIN and before the first Gather turn. It returns a
+short-lived, single-use WebSocket offer. Its BXML starts an inbound
+audio track in bidirectional mode and waits for the stream to close.
+The journal reserves one media lane per call, including after a process
+reopen. Once reserved, a Gather turn cannot start on that call.
+
+The WebSocket upgrade checks the exact temporary path and separate
+per-call Basic credentials. The start frame must match the expected
+Bandwidth account, call, stream name and PCMU track. Inbound packet
+sequences and sample positions stay continuous through the shared
+8 kHz μ-law to 16 kHz PCM converter. An exact stop frame flushes its
+tail. Closing or revoking the call stops further frames and sends.
+[Bandwidth stream protocol](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/startStream/)
+· [Stop Stream](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/stopStream/).
+
+The host submits bounded PCMU audio chunks and advances a generation
+on interruption. The adapter sends the carrier's clear event before
+allowing new-generation audio. Its one-second pacing allowance measures
+the local submission budget. Carrier playback remains unverified. The
+published protocol describes stream lifecycle and buffer clearing, and
+provides no audio-prefix receipt for the assistant journal.
+
+The local fixtures use the signed PIN route and a real loopback
+WebSocket. They check replay, call and account mismatch, sample
+alignment, incomplete packet sequences, revoked access, speech
+generation fences and permitted audio submission. An offline Vosk
+replay uses the existing synthetic recording and grades the exact
+transcript and decoded PCM across three packet layouts. All six source
+and wheel trials decoded 27,920 identical PCM samples and recognized
+“what time is it”. These fixture runs retained no assistant turn.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_twilio_media test_pilot_voice -q
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-stream-boundary.py source
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-stream-boundary
+```
+
+The carrier step needs a mounted speech host, approved Voice ingress,
+confirmed Build entitlement, and sufficient eligible trial credits.
+Bandwidth advertises Build Voice trial credits and posts a per-minute
+price for bidirectional streaming. The owner account's balance,
+streaming entitlement and cost for the proposed test remain open.
+[Build trial](https://dev.bandwidth.com/docs/voice/programmable-voice/build-free-trial/)
+· [Bandwidth pricing](https://www.bandwidth.com/pricing/).
+
 ## Read-only Voice provisioning check
 
 On November 20, the scoped OAuth credential confirmed inbound and national

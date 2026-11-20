@@ -63,6 +63,8 @@ def voice_journal_path(state_directory, account_id, provider):
 class VoiceTurnAdapter(ABC):
     """Durable PIN and turn state shared by owner call transports."""
 
+    call_pattern: re.Pattern[str]
+
     @staticmethod
     @abstractmethod
     def _hangup(message=None):
@@ -206,6 +208,43 @@ class VoiceTurnAdapter(ABC):
 
     def _live(self, call):
         return call["state"] == "open" and self.clock() < call["expires"]
+
+    def _reserve_media(self, call_sid):
+        """Reserve one stream on a live PIN-authenticated call before its first turn."""
+        if (
+            type(call_sid) is not str
+            or not self.call_pattern.fullmatch(call_sid)
+            or not self._permit(call_sid, "voice.turn")
+        ):
+            raise ProviderError("voice-media-refused")
+        with self._db() as db:
+            call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_sid,)).fetchone()
+            if (
+                not call
+                or not self._live(call)
+                or not call["authenticated"]
+                or call["sequence"] != 0
+                or self._trial_call(db, call_sid)
+            ):
+                raise ProviderError("voice-media-refused")
+            epoch = call["epoch"]
+            if not db.execute(
+                "INSERT OR IGNORE INTO voice_media_offers VALUES (?,?)", (call_sid, epoch)
+            ).rowcount:
+                raise ProviderError("voice-media-already-offered")
+
+        def authorized():
+            if not self._permit(call_sid, "voice.turn"):
+                return False
+            with self._db(read_only=True) as db:
+                row = db.execute(
+                    "SELECT c.* FROM voice_calls c JOIN voice_media_offers m USING(call_sid) "
+                    "WHERE c.call_sid=? AND c.epoch=? AND m.epoch=c.epoch AND c.authenticated=1 AND c.sequence=0",
+                    (call_sid, epoch),
+                ).fetchone()
+                return bool(row and self._live(row))
+
+        return authorized
 
     def _trial_call(self, db, call_sid):
         return (
@@ -684,40 +723,11 @@ class TwilioVoiceAdapter(VoiceTurnAdapter):
         """Reserve one streaming lane after the signed PIN handshake."""
         from .twilio_media import MediaOffer
 
-        if (
-            type(call_sid) is not str
-            or not _CALL.fullmatch(call_sid)
-            or not self._permit(call_sid, "voice.turn")
-        ):
-            raise ProviderError("voice-media-refused")
-        with self._db() as db:
-            call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_sid,)).fetchone()
-            if not call or not self._live(call) or not call["authenticated"] or call["sequence"] != 0:
-                raise ProviderError("voice-media-refused")
-            if self._trial_call(db, call_sid):
-                raise ProviderError("voice-media-refused")
-            epoch = call["epoch"]
-            if not db.execute(
-                "INSERT OR IGNORE INTO voice_media_offers VALUES (?,?)", (call_sid, epoch)
-            ).rowcount:
-                raise ProviderError("voice-media-already-offered")
-
-        def authorized():
-            if not self._permit(call_sid, "voice.turn"):
-                return False
-            with self._db(read_only=True) as db:
-                row = db.execute(
-                    "SELECT c.* FROM voice_calls c JOIN voice_media_offers m USING(call_sid) "
-                    "WHERE c.call_sid=? AND c.epoch=? AND m.epoch=c.epoch AND c.authenticated=1 AND c.sequence=0",
-                    (call_sid, epoch),
-                ).fetchone()
-                return bool(row and self._live(row))
-
         return MediaOffer(
             "wss://" + self.base_url.removeprefix("https://") + "/voice/media",
             self.account_sid,
             call_sid,
-            authorized=authorized,
+            authorized=self._reserve_media(call_sid),
             validate=self.validate,
         )
 

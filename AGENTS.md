@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  The explicit Bandwidth media offer uses the signed PIN, durable call
+  reservation, separate WebSocket credentials and playback generation.
+  Source and wheel synthetic clips passed local Vosk. Owner disabled,
+  $0, physical playback and actual outbound handset 403 open.
+
 - Latest increment in docs/google-provider.md and PROJECT_STATE.
   Owner-local reconciliation can verify a past Google write after
   reconnecting the original identity. Historical activity preserves
