@@ -267,6 +267,17 @@ class VoiceServiceTests(unittest.TestCase):
             time.sleep(0.005)
         self.fail("synthetic voice turn did not finish")
 
+    def ready_trial_turn(self, text, *, sequence=1):
+        adapter = self.runtime.adapter
+        render = adapter._render_result
+
+        def render_ready(call_sid, turn, poll):
+            self.assertEqual(self.wait_turn(call_sid=call_sid, sequence=turn), "ready")
+            return render(call_sid, turn, poll)
+
+        with patch.object(adapter, "_render_result", side_effect=render_ready):
+            return self.turn(text, sequence=sequence)
+
     def tasks(self):
         with self.store.db() as db:
             return [dict(row) for row in db.execute("SELECT * FROM tasks ORDER BY rowid")]
@@ -383,7 +394,7 @@ class VoiceServiceTests(unittest.TestCase):
             return reserved
 
         with patch.object(adapter, "_reserve_link", side_effect=close_during_reservation):
-            status, body = self.turn("What is 2 plus 2?")
+            status, body = self.ready_trial_turn("What is 2 plus 2?")
         self.assertEqual(status, "200 OK")
         self.assertEqual([node.tag for node in ElementTree.fromstring(body)], ["Hangup"])
         self.assertEqual(self.model.contexts, [])
@@ -620,7 +631,8 @@ class VoiceServiceTests(unittest.TestCase):
             if slow_trial:
                 self.model.block = True
             began = self.now
-            status, body = self.turn(text, sequence=sequence)
+            turn = self.ready_trial_turn if trial and not slow_trial else self.turn
+            status, body = turn(text, sequence=sequence)
             self.assertEqual(status, "200 OK")
             if trial:
                 pauses = []
@@ -802,7 +814,7 @@ class VoiceServiceTests(unittest.TestCase):
         record = self.store.task(replacement["id"])
         self.assertEqual(record["state"], "verified")
         if trial:
-            status, body = self.turn("Any update on that calendar event?", sequence=5)
+            status, body = self.ready_trial_turn("Any update on that calendar event?", sequence=5)
             self.assertIn("Hangup", body)
             self.assertNotIn("Gather", body)
             with self.runtime.adapter._db() as db:

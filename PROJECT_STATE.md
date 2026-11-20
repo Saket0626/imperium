@@ -18,6 +18,14 @@ with their original epoch.
   and no queued recovery text. Three previous-wheel trials stayed uncertain.
 - The exact wheel passed 107 checks and matched all 150 source paths.
   The CLI type check, lint, compilation and dependency checks passed.
+- The first full run found three fixture failures. The home-message
+  loopback now supplies its encrypted Google credential store after a
+  database reopen. The two trial voice fixtures wait for a saved ready
+  state before testing a ready reply. With an injected 300 ms worker
+  delay, the original fixtures failed both cases and the updated
+  fixtures passed both. The signed-call test still exercises its
+  deliberately slow turn, verified Calendar write and matching reply.
+  The packaged Presence and Voice Service suites passed 77 checks.
 - Owner runtime disabled, $0, no live provider requests. Outbound Build
   authorization remains the next live handset gate.
 

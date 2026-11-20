@@ -644,6 +644,7 @@ assert pilot.run_once()
         )
         loopback = f"http://127.0.0.1:{server.server_port}"
         self.pilot.connector = lambda account: google.GoogleConnector(account, tokens, clock=lambda: self.now)
+        self.pilot.local_token_store = tokens
         with patch.object(google, "GMAIL_URL", loopback):
             self.sms("Company on habitat")
             self.sms("Company online")
@@ -668,6 +669,7 @@ assert pilot.run_once()
             self.now += 3 * 86400
             self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
             tokens = google.EncryptedTokenStore(self.path.parent / "google", key)
+            self.pilot.local_token_store = tokens
             self.sms("Company online")
             self.assertIn(original, self.sms("HOME REVIEW " + draft["id"])["result"]["reply"])
             self.assertEqual(mailbox.send_count, 1)
