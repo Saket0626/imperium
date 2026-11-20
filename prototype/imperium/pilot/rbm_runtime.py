@@ -10,6 +10,7 @@ from google.auth.exceptions import GoogleAuthError
 import requests
 
 from .contracts import ProviderError
+from .provider_time import parse_provider_time
 from .rbm import RbmChannel, RbmTesterGrant
 from .store import identity
 
@@ -20,6 +21,8 @@ _REFRESH_SECONDS = 30
 _VALID_SECONDS = 90
 _BRAND = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 _ENV = re.compile(r"VANCE_[A-Z0-9_]{1,96}\Z")
+_LAUNCH_REGION = re.compile(r"(?:/v1/)?regions/([A-Za-z0-9_-]{1,128})\Z")
+_LAUNCH_STATES = ("PENDING", "LAUNCHED", "REJECTED", "SUSPENDED", "UNLAUNCHED")
 
 
 def _secret(route, key):
@@ -85,6 +88,11 @@ class TesterCache:
                 "CREATE TABLE IF NOT EXISTS rbm_tester_cache ("
                 "scope TEXT PRIMARY KEY, revision TEXT NOT NULL, checked REAL NOT NULL, expires REAL NOT NULL)"
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS rbm_launch_events ("
+                "scope TEXT NOT NULL, region TEXT NOT NULL, sent_at REAL NOT NULL, version INTEGER NOT NULL, "
+                "PRIMARY KEY(scope, region))"
+            )
 
     def lookup(self):
         with self.store.db(timeout=0.5) as db:
@@ -95,19 +103,45 @@ class TesterCache:
             ).fetchone()
         return tuple(row) if row else None
 
-    def update(self, accepted):
+    def _launch_version(self, db):
+        return db.execute(
+            "SELECT COALESCE(SUM(version),0) FROM rbm_launch_events WHERE scope=?", (self.scope,)
+        ).fetchone()[0]
+
+    def launch_version(self):
+        with self.store.db(timeout=0.5) as db:
+            return self._launch_version(db)
+
+    def invalidate_launch(self, region, sent_at):
         with self.store.db(timeout=1) as db:
             db.execute("BEGIN IMMEDIATE")
+            if sent_at > self.store.clock() + 30:
+                return
+            changed = db.execute(
+                "INSERT INTO rbm_launch_events(scope,region,sent_at,version) VALUES(?,?,?,1) "
+                "ON CONFLICT(scope,region) DO UPDATE SET sent_at=excluded.sent_at,version=version+1 "
+                "WHERE excluded.sent_at>sent_at",
+                (self.scope, region, sent_at),
+            ).rowcount
+            if changed:
+                db.execute("DELETE FROM rbm_tester_cache WHERE scope=?", (self.scope,))
+
+    def update(self, accepted, launch_version):
+        with self.store.db(timeout=1) as db:
+            db.execute("BEGIN IMMEDIATE")
+            if self._launch_version(db) != launch_version:
+                return False
             now = self.store.clock()
             if not accepted:
                 db.execute("DELETE FROM rbm_tester_cache WHERE scope=?", (self.scope,))
-                return
+                return False
             db.execute(
                 "INSERT INTO rbm_tester_cache VALUES(?,?,?,?) ON CONFLICT(scope) DO UPDATE SET "
                 "revision=CASE WHEN checked<=excluded.checked AND expires>excluded.checked "
                 "THEN revision ELSE excluded.revision END, checked=excluded.checked, expires=excluded.expires",
                 (self.scope, secrets.token_hex(16), now, now + _VALID_SECONDS),
             )
+            return True
 
 
 class ConfiguredRbm(RbmChannel):
@@ -137,7 +171,7 @@ class ConfiguredRbm(RbmChannel):
         )
         if worker:
             self._sessions = RbmSessions(_secret(route, "service_account_env"))
-        self.webhook = RbmHttp(self, store, account["id"])
+        self.webhook = RbmHttp(self, store, account["id"], on_agent_event=self.launch_event)
 
     def close(self):
         if self._sessions is not None:
@@ -146,6 +180,22 @@ class ConfiguredRbm(RbmChannel):
     def _cached_grant(self, agent, owner):
         value = self._cache.lookup()
         return RbmTesterGrant(agent, owner, "ACCEPTED", *value) if value else None
+
+    def launch_event(self, event):
+        if (event.get("agentId"), event.get("brandId")) != (self.agent, self._brand):
+            return
+        region, identifier = event.get("regionId"), event.get("eventId")
+        if (
+            type(region) is not str
+            or (match := _LAUNCH_REGION.fullmatch(region)) is None
+            or type(identifier) is not str
+            or not 1 <= len(identifier) <= 256
+            or event.get("newLaunchState") not in _LAUNCH_STATES
+        ):
+            return
+        sent_at = parse_provider_time(event.get("sendTime"))
+        if sent_at is not None:
+            self._cache.invalidate_launch(match[1], sent_at)
 
     def _read(self, url, **kwargs):
         assert self._sessions is not None
@@ -167,6 +217,10 @@ class ConfiguredRbm(RbmChannel):
         if not force and now < self._refresh_at:
             return False
         self._refresh_at = now + _REFRESH_SECONDS
+        try:
+            launch_version = self._cache.launch_version()
+        except sqlite3.OperationalError:
+            return False
         agent_id = self.agent.removesuffix("@rbm.goog")
         tester_name = f"testers/{self.owner}"
         launch_name = f"brands/{self._brand}/agents/{agent_id}/launch"
@@ -190,10 +244,9 @@ class ConfiguredRbm(RbmChannel):
         except (GoogleAuthError, requests.RequestException, OSError, ValueError):
             pass
         try:
-            self._cache.update(accepted)
+            return self._cache.update(accepted, launch_version)
         except sqlite3.OperationalError:
             return False
-        return accepted
 
     def _post_message(self, url, **kwargs):
         if self._sessions is None:

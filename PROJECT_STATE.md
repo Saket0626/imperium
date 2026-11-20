@@ -1,5 +1,32 @@
 # VANCE project state
 
+## Active increment — retire RCS tester access on launch changes
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- A verified launch event retires cached tester access on the matching agent
+  and brand. Older or duplicate events in the same carrier region leave fresh
+  evidence in place. A worker management read already in flight cannot restore
+  the previous authority.
+- The previous wheel admitted fresh text after the launch callback in three
+  loopback runs. Updated source and wheel each passed three repeats with
+  intake held until verified recovery. Each sent one fixture reply and
+  recorded its matching signed delivery.
+- The independent Gmail comparison used exact delivered RCS reviews.
+  The prior wheel wrote after the launch event in all three cases. Updated
+  source and wheel held those approvals. Three runs each then verified one
+  exact fixture Gmail write after fresh authorization.
+- Final source regression passed 885 tests with two existing scheduler skips.
+  The wheel passed 60 checks and matched 147 source paths. The initial full
+  run overlapped the callback wiring edit and failed the two new tests. Both
+  tests passed when isolated against each built version.
+
+See [RCS launch and approval evidence](docs/messaging-channels.md#retire-tester-access-on-a-signed-launch-change).
+The owner has no configured RCS agent. The next live RCS gate is an approved
+partner and agent with an accepted compatible handset tester. Bandwidth's
+Build outbound HTTP 403 still awaits account-specific diagnosis.
+
 ## Active increment — measure native interruption recovery
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

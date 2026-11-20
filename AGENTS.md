@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE.
+  A signed RCS launch event retires the cached tester grant and fences an
+  in-flight management read. Source and wheel each paused intake and
+  verified one exact Gmail fixture action after fresh approval in three
+  runs. Owner disabled, $0. Live RCS and Bandwidth outbound 403 remain open.
+
 - Latest increment in docs/public-model-restart.md and PROJECT_STATE.
   The optional 128-token logical batch reduced median native slot release
   from 28.04 s to 6.50 s in paired local trials. Managed restore used a

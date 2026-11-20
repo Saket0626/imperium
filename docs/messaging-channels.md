@@ -353,3 +353,52 @@ contract tests ran on Windows. Live RCS still requires an approved RBM
 partner and agent, an accepted compatible tester phone and authorized
 HTTPS ingress under the existing budget. A trusted Mac transport and
 live iMessage delivery also remain open.
+
+## Retire tester access on a signed launch change
+
+The configured RCS ingress now handles Google agent launch events without
+waiting for the worker's next scheduled management read. After verifying the
+signature, it checks the configured brand and agent, the carrier region,
+the launch state and the signed event time. A new transition retires the
+cached tester grant in the same transaction as the event watermark.
+An in-flight management read that began before that transaction cannot create
+a grant afterward. A new accepted tester and explicit unlaunched result can
+establish a new grant. A callback alone never grants access.
+[Google launch event contract](https://developers.google.com/business-communications/rcs-business-messaging/guides/build/events/receive-events#agent_launch_state_has_changed).
+
+Older or duplicate events for the same carrier region leave recovered access
+in place. Different regions have independent ordering. Callbacks retry during
+SQLite lock failure under the existing retryable response. Fresh owner text
+received while access is unavailable continues through the existing provider
+retry behavior. Terminal receipts for earlier submissions still reconcile.
+An exact approval already accepted under a valid account grant has its own
+action journal and dispatch checks.
+
+| Observation | Previous wheel, three runs | Updated source and wheel, three runs each |
+| --- | --- | --- |
+| Fresh input after a signed launch change | HTTP 200 and input entered the conversation | HTTP 503 and no conversation entry |
+| Launch callback during the worker's management read | Previous source restored access in the focused regression | HTTP 503 until fresh verification |
+| Exact Gmail approval received after a launch change | One fixture Gmail write in each run | Zero before fresh verification and approval, then one exact write |
+
+The transport comparison used a real loopback Waitress ingress and separate
+CLI worker processes. The Gmail comparison used real loopback HTTP callbacks,
+synthetic RCS status and the production Google connector against fixture Gmail.
+It checked one actual Sent item in the fixture with the reviewed recipient,
+subject and body. The updated runs repeated the fresh approval and still
+wrote once. No provider traffic, spending or handset delivery occurred.
+
+```powershell
+.\.venv\Scripts\python.exe .vance/probe-rbm-launch-fence.py baseline
+.\.venv\Scripts\python.exe .vance/probe-rbm-launch-fence.py source
+.\.venv\Scripts\python.exe .vance/probe-rbm-launch-fence.py wheel
+.\.venv\Scripts\python.exe .vance/probe-rbm-launch-approval.py baseline
+.\.venv\Scripts\python.exe .vance/probe-rbm-launch-approval.py source
+.\.venv\Scripts\python.exe .vance/probe-rbm-launch-approval.py wheel
+.\.venv\Scripts\python.exe .vance/probe-rbm-launch-fence-wheel.py
+```
+
+The probe scripts and raw results are local evidence. The owner configuration
+has no RCS agent. Real acceptance still requires approved partner and agent
+access, an accepted compatible handset tester, and authorized scoped HTTPS
+ingress. Test-device messaging is uncharged on the documented Google route.
+[Google tester requirements](https://developers.google.com/business-communications/rcs-business-messaging/guides/build/test).

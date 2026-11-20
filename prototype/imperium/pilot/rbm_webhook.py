@@ -13,8 +13,9 @@ _MAX_BYTES = 24576
 
 
 class RbmHttp:
-    def __init__(self, channel, store, account_id):
+    def __init__(self, channel, store, account_id, *, on_agent_event=None):
         self.channel, self.store, self.account_id = channel, store, account_id
+        self.on_agent_event = on_agent_event
         self.path = f"/rcs/{account_id}/callback"
 
     def _verification(self, body):
@@ -86,7 +87,13 @@ class RbmHttp:
                         status = self._message(RbmWebhook(raw, environ.get("HTTP_X_GOOG_SIGNATURE", "")))
                     elif kind == "agent_callback":
                         envelope = RbmWebhook(raw, environ.get("HTTP_X_GOOG_SIGNATURE", ""))
-                        status = "200 OK" if _signed_data(envelope, self.channel._key) else "403 Forbidden"
+                        event = _signed_data(envelope, self.channel._key)
+                        if event is None:
+                            status = "403 Forbidden"
+                        else:
+                            if self.on_agent_event is not None:
+                                self.on_agent_event(event)
+                            status = "200 OK"
         except (ValueError, RecursionError):
             status = "400 Bad Request"
         except sqlite3.OperationalError:

@@ -154,6 +154,24 @@ class RbmRuntimeTests(unittest.TestCase):
             | extra
         )
 
+    def launch_event(self, sent_at, *, state="PENDING", **extra):
+        return fixtures.RbmTests.signed(
+            {
+                "agentId": AGENT,
+                "eventId": f"launch/{sent_at}",
+                "brandId": "fixture-brand",
+                "regionId": "/v1/regions/us-fixture",
+                "newLaunchState": state,
+                "sendTime": utc(sent_at),
+            }
+            | extra
+        )
+
+    def launch_callback(self, envelope, *, authenticated=True):
+        return self.request(
+            envelope.body, signature=envelope.signature if authenticated else "", kind="agent_callback"
+        )[0]
+
     def test_cli_mounts_only_the_rcs_callback_and_verifies_challenge(self):
         path = Path(self.config["state_directory"]) / "fixture.json"
         path.write_text(json.dumps(self.config | {"google": {"encryption_key_env": "FIXTURE_ABSENT"}}))
@@ -316,6 +334,77 @@ class RbmRuntimeTests(unittest.TestCase):
         self.assertIsNone(self.ingress_owner.messages["owner"].binding())
         self.assertTrue(channel.refresh_if_due(force=True))
         self.assertNotEqual(channel.binding(), first)
+
+    def test_launch_callback_retires_test_access_across_processes(self):
+        worker = self.worker()
+        channel = worker.messages["owner"]
+        ingress = self.ingress_owner.messages["owner"]
+        now = self.store.clock()
+        self.store.clock = worker.store.clock = self.ingress_owner.store.clock = lambda: now
+        self.assertTrue(channel.refresh_if_due(force=True))
+        binding = channel.binding()
+        event = self.launch_event(now)
+        self.assertEqual(self.launch_callback(event, authenticated=False), "403 Forbidden")
+        for unrelated in (
+            self.launch_event(now, brandId="other-brand"),
+            self.launch_event(now, agentId="other@rbm.goog"),
+            self.launch_event(now, regionId="not-a-region"),
+            self.launch_event(now + 31),
+        ):
+            self.assertEqual(self.launch_callback(unrelated), "200 OK")
+        self.assertEqual(ingress.binding(), binding)
+
+        pending = self.text("before-launch-event")
+        self.assertEqual(self.request(pending.body, signature=pending.signature)[0], "200 OK")
+        self.assertEqual(self.launch_callback(event), "200 OK")
+        self.assertIsNone(ingress.binding())
+        self.assertTrue(worker.run_once())
+        self.assertFalse(self.provider.posts)
+        fresh = self.text("new-after-launch-event")
+        self.assertEqual(self.request(fresh.body, signature=fresh.signature)[0], "503 Service Unavailable")
+
+        reopened = self.worker()
+        reopened.store.clock = lambda: now
+        current = reopened.messages["owner"]
+        self.assertIsNone(current.binding())
+        self.provider.states = {"/v1/regions/us-fixture": {"launchState": "LAUNCH_STATE_PENDING"}}
+        self.assertFalse(current.refresh_if_due(force=True))
+        self.provider.states = {}
+        now += 5
+        self.assertTrue(current.refresh_if_due(force=True))
+        restored = current.binding()
+        self.assertNotEqual(restored, binding)
+        self.assertEqual(self.launch_callback(event), "200 OK")
+        self.assertEqual(
+            self.launch_callback(self.launch_event(now - 6, regionId="regions/us-fixture")), "200 OK"
+        )
+        self.assertEqual(ingress.binding(), restored)
+        self.assertEqual(self.request(fresh.body, signature=fresh.signature)[0], "200 OK")
+        for _ in range(6):
+            if not reopened.run_once():
+                break
+        self.assertEqual(len(self.provider.posts), 1)
+        other_region = self.launch_event(now - 6, regionId="/v1/regions/second-fixture")
+        self.assertEqual(self.launch_callback(other_region), "200 OK")
+        self.assertIsNone(current.binding())
+
+    def test_launch_callback_fences_an_inflight_management_read(self):
+        worker = self.worker()
+        channel = worker.messages["owner"]
+        read = self.provider.get
+        now = self.store.clock()
+
+        def with_transition(url, **kwargs):
+            response = read(url, **kwargs)
+            if url.endswith("/launch"):
+                self.assertEqual(self.launch_callback(self.launch_event(now)), "200 OK")
+            return response
+
+        with patch.object(self.provider.management, "get", side_effect=with_transition):
+            self.assertFalse(channel.refresh_if_due(force=True))
+        self.assertIsNone(channel.binding())
+        self.assertIsNone(self.ingress_owner.messages["owner"].binding())
+        self.assertFalse(self.provider.posts)
 
     def test_malformed_and_irrelevant_callbacks_do_not_enqueue(self):
         raw = json.dumps({"clientToken": "wrong", "secret": "private-challenge"}).encode()
