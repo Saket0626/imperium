@@ -587,10 +587,8 @@ class BandwidthIntegrationTests(unittest.TestCase):
             try:
                 self.assertTrue(active.wait(4))
                 signed = self.event(f"What's the status of {action}?", "same-action-status")
-                other = self.event("STATUS " + "f" * 32, "other-action-status")
-                ordinary = self.event("Could you also draft a reply?", "other-text")
                 self.assertEqual(self.post([signed], auth=False), "403 Forbidden")
-                self.assertEqual(self.post([other, ordinary, signed, signed]), "200 OK")
+                self.assertEqual(self.post([signed, signed]), "200 OK")
                 self.assertTrue(reply.wait(5))
                 self.assertEqual(effects, [])
                 self.assertEqual(self.store.task(action)["state"], "running")
@@ -604,10 +602,6 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 captured = self.store.task(identity("owner", "conversation", "natural-status"))
                 self.assertEqual(captured["args"]["status_target"], action)
                 self.assertEqual(captured["result"]["presentation"]["work_status"]["task_id"], action)
-                for receipt in ("other-action-status", "other-text"):
-                    self.assertEqual(
-                        self.store.task(identity("owner", "conversation", receipt))["state"], "waiting"
-                    )
             finally:
                 stop.set()
                 release.set()
@@ -616,6 +610,184 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.store.task(action)["state"], "verified")
         saved = self.store.task(identity("owner", "conversation", "same-action-status"))
         self.assertEqual(saved["result"]["presentation"]["work_status"]["progress"], "active-lease")
+
+    def test_owner_can_keep_chatting_while_an_approved_action_waits(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        args = {"to": "first@example.test", "subject": "Approved", "body": "First body"}
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": args, "approval_required": True},
+            "paused-action",
+            approved_until=self.now + 300,
+        )
+        active, release, answered, stop = Event(), Event(), Event(), Event()
+        model_turns, effects = [], []
+
+        def execute(name, values, operation, authorized):
+            self.assertTrue(authorized())
+            if operation == action:
+                active.set()
+                self.assertTrue(release.wait(12))
+            effects.append((operation, values))
+            return Evidence(
+                "google",
+                name,
+                "fixture-" + operation,
+                utc(self.now),
+                {
+                    "status": "verified-in-sent-mailbox",
+                    "to": values["to"],
+                    "subject": values["subject"],
+                },
+            )
+
+        def reason(**context):
+            model_turns.append(context["history"][-1]["content"])
+            return {
+                "action": None,
+                "reply": "Rainbows form when water droplets bend and reflect sunlight.",
+            }, {}
+
+        submit = self.adapter.client.send
+
+        def send(payload):
+            result = submit(payload)
+            if "Rainbows form" in payload["text"]:
+                answered.set()
+            return result
+
+        self.adapter.client.send = send
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = lambda _: SimpleNamespace(execute=execute)
+        self.pilot.reasoner = SimpleNamespace(respond=reason)
+        self.pilot.daily_model_calls = 10
+        question = "How are rainbows formed?"
+        with ThreadPoolExecutor(1) as pool:
+            worker = pool.submit(self.pilot.run_worker, stop)
+            try:
+                self.assertTrue(active.wait(4))
+                later_args = args | {"to": "second@example.test", "body": "Second body"}
+                second = self.store.enqueue(
+                    "owner",
+                    "action",
+                    {"name": "gmail.send", "arguments": later_args, "approval_required": True},
+                    "second-approved-action",
+                    approved_until=self.now + 300,
+                )
+                self.assertEqual(self.post([self.event(question, "parallel-chat")]), "200 OK")
+                self.assertTrue(answered.wait(4))
+                self.assertEqual(model_turns, [question])
+                self.assertEqual(effects, [])
+                self.assertEqual(self.store.task(second)["state"], "waiting")
+                self.assertEqual(self.payloads[0]["to"], ["+13125550101"])
+            finally:
+                stop.set()
+                release.set()
+            worker.result(timeout=5)
+        self.assertEqual(effects, [(action, args)])
+        self.assertEqual(self.store.task(action)["state"], "verified")
+
+    def test_two_accounts_can_work_while_a_third_can_still_receive_replies(self):
+        for account, tail in (("other", "03"), ("third", "04")):
+            self.store.register(
+                account,
+                "+131255501" + tail,
+                "+131255502" + tail,
+                "1234567",
+                "America/Chicago",
+                sms_provider="bandwidth",
+            )
+            self.store.set_provisioned(account, verified=True)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1")
+        active = {account: Event() for account in ("owner", "other", "third")}
+        release, answered, stop = Event(), Event(), Event()
+        sent, effects = [], []
+        jobs = {}
+        for account in active:
+            args = {"to": account + "@example.test", "subject": "Approved", "body": account}
+            jobs[account] = self.store.enqueue(
+                account,
+                "action",
+                {"name": "gmail.send", "arguments": args, "approval_required": True},
+                "bounded-action",
+                approved_until=self.now + 300,
+            )
+
+        def connector(account):
+            def execute(name, args, operation, authorized):
+                self.assertTrue(authorized())
+                active[account].set()
+                self.assertTrue(release.wait(12))
+                effects.append((account, args["to"], operation))
+                return Evidence(
+                    "google",
+                    name,
+                    "fixture-" + operation,
+                    utc(self.now),
+                    {
+                        "status": "verified-in-sent-mailbox",
+                        "to": args["to"],
+                        "subject": args["subject"],
+                    },
+                )
+
+            return SimpleNamespace(execute=execute)
+
+        def submit(route_id, **args):
+            sent.append((route_id, args["recipient"], args["body"]))
+            answered.set()
+            return "fixture-text"
+
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = connector
+        self.pilot.sms_adapter = lambda account: SimpleNamespace(
+            submit=lambda **args: submit(account, **args)
+        )
+        with ThreadPoolExecutor(1) as pool:
+            worker = pool.submit(self.pilot.run_worker, stop)
+            try:
+                self.assertTrue(active["owner"].wait(4))
+                self.assertTrue(active["other"].wait(4))
+                self.assertEqual(self.store.receive("third", "third-turn", "What time is it?"), "accepted")
+                self.assertTrue(answered.wait(4))
+                self.assertEqual(sent[0][:2], ("third", "+13125550104"))
+                self.assertFalse(active["third"].is_set())
+                self.assertEqual(self.store.task(jobs["third"])["state"], "waiting")
+                self.assertEqual(effects, [])
+            finally:
+                stop.set()
+                release.set()
+            worker.result(timeout=5)
+        self.assertCountEqual(
+            effects,
+            [
+                ("owner", "owner@example.test", jobs["owner"]),
+                ("other", "other@example.test", jobs["other"]),
+            ],
+        )
+        self.assertEqual(self.store.task(jobs["owner"])["state"], "verified")
+        self.assertEqual(self.store.task(jobs["other"])["state"], "verified")
+
+    def test_expired_issuing_lease_does_not_free_live_accounts_action_slot(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        args = {"name": "gmail.send", "arguments": {"to": "owner@example.test"}}
+        first = self.store.enqueue("owner", "action", args, "expiring-action")
+        second = self.store.enqueue("owner", "action", args, "waiting-action")
+        claimed = self.store.claim(lease_seconds=3)
+        self.assertEqual(claimed["id"], first)
+        self.assertTrue(self.store.mark_issuing(claimed))
+        self.now += 4
+        self.assertIsNone(self.store.claim(action_slots=1, active_action_accounts=("owner",)))
+        self.assertEqual(self.store.task(first)["state"], "uncertain")
+        self.assertEqual(self.store.task(second)["state"], "waiting")
+        self.assertEqual(self.store.claim(action_slots=2)["id"], second)
 
     def test_ambiguous_followup_asks_while_work_waits_without_exposing_other_actions(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))

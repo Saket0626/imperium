@@ -135,8 +135,7 @@ The managed worker can answer `STATUS <id>` or `What's the status of <id>?`
 while that exact action is waiting on a connector. It uses the
 authenticated incoming turn, the account's current context and a saved
 action receipt or active lease. Status uses no additional inference or
-provider read. Texts about other work and ordinary conversational turns
-retain the normal queue.
+provider read. Ordinary conversational turns use the foreground queue.
 
 While the connector runs on a background thread, the worker leases one
 exact status request or its outbox reply at a time. It verifies the
@@ -216,6 +215,51 @@ $vanceBaseline = Get-ChildItem .vance/wheels/inflight-text-status/*.whl
 $env:PYTHONPATH = $vanceBaseline.FullName + ';prototype/tests;ops'
 .\.venv\Scripts\python.exe .vance/probe-natural-inflight-status.py baseline
 ```
+
+### Conversation while a connector is waiting
+
+The managed pilot worker has two action slots and a serial foreground
+queue. It can process ordinary text and its replies while an approved
+connector action is waiting. Explicit status still gets an early turn.
+A second action for the same account waits. Another account can use
+the remaining action slot. With both slots occupied, text remains
+eligible. The pool drains during cooperative shutdown.
+
+An action with an expired issuing lease becomes uncertain. The live
+worker keeps that account's action slot fenced until the original
+provider call returns. The text worker can still answer while the
+call is held. The existing dispatch-time grant and exact review checks
+apply to every action. The `worker --once` command executes one task
+synchronously.
+
+The prior worker failed the owner chat and second-account action cases.
+The updated regression also verifies a third account receives an exact
+route reply while both action slots are held, and an expired issuing
+lease never frees the active account's slot for another dispatch.
+
+In three trials of the prior wheel, both the chat reply and the second
+account's Gmail action waited until the first Gmail request was released.
+All six updated source and wheel trials submitted the chat reply and
+verified the other account's Gmail action before release. The median
+from signed intake to simulated text submission was 302 ms, with an
+observed range of 133–345 ms. Each trial verified the exact recipient,
+subject and body of one email in each fixture mailbox. One fixture
+reasoning call generated the chat reply in each trial.
+
+The full pilot passed 989 tests with two scheduler skips. The wheel
+passed 130 checks and matched all 150 package paths to source.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_integration -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe .vance/probe-connector-work-slots.py source
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/connector-work-slots
+```
+
+The managed pilot has one foreground text loop and a local
+SQLite journal. This covers a bounded pilot. Carrier acceptance and
+production capacity remain open.
 
 ## Production direction (proposed, not deployed)
 

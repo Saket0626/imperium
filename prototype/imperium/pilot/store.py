@@ -1423,7 +1423,8 @@ class Store:
             result[key] = json.loads(result[key]) if result[key] is not None else None
         return result
 
-    def claim(self, lease_seconds=120):
+    def claim(self, lease_seconds=120, *, action_slots=None, active_action_accounts=()):
+        """In the managed worker, a running action only shares its account with text."""
         now = self.clock()
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -1455,15 +1456,23 @@ class Store:
                 "SELECT t.id,t.kind,t.account_id,t.epoch,t.attempts,a.epoch AS live_epoch "
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.state='waiting' AND t.due<=? AND a.enabled=1 AND a.sms_provider!='local' "
+                "AND (? OR t.kind!='action') "
+                "AND (t.kind IN ('conversation','sms') OR t.account_id NOT IN (SELECT value FROM json_each(?))) "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.sms_review_action) "
                 "AND NOT EXISTS(SELECT 1 FROM home_drafts d LEFT JOIN company_state s ON s.account_id=d.account_id "
                 "WHERE d.account_id=t.account_id AND d.review_id=t.id AND s.link IS NOT 'online') "
-                "AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.account_id=t.account_id AND r.state='running') "
+                "AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.account_id=t.account_id AND r.state='running' "
+                "AND NOT (? AND r.kind='action' AND t.kind IN ('conversation','sms'))) "
                 "AND (t.sms_previous IS NULL OR EXISTS(SELECT 1 FROM tasks p WHERE p.id=t.sms_previous "
                 "AND p.account_id=t.account_id AND p.state IN ('submitted','delivered'))) "
                 "ORDER BY t.due,t.created,t.rowid LIMIT 1",
-                (now,),
+                (
+                    now,
+                    action_slots is None or action_slots > 0,
+                    encode(active_action_accounts),
+                    action_slots is not None,
+                ),
             ).fetchone()
             if row is None:
                 return None

@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — keep text responsive during connector actions
+
+The managed worker runs up to two connector actions in separate
+accounts while the foreground text loop continues. A pending action's
+account cannot start its next action until the provider call returns,
+even when its issuing lease has expired and the effect is uncertain.
+
+- In three prior-wheel trials, a held Gmail POST blocked both the
+  owner's ordinary text and a second account's approved Gmail action.
+  All six updated trials answered the text and verified the other
+  email before release. Each trial checked exactly one approved
+  recipient, subject and body in each fixture mailbox.
+- The median from signed intake to fixture text submission was 302 ms
+  across six runs. The observed range was 133–345 ms. Actual carrier
+  and handset timing remain open.
+- The full pilot passed 989 tests with two scheduler skips in
+  211.903 s. The exact wheel passed 130 and matched 150 source paths.
+  Targeted typing reproduced one existing engine diagnostic.
+- Owner runtime disabled, $0, no live provider requests. Outbound
+  Build authorization remains the next live handset gate.
+
+See [conversation during a connector wait](docs/messaging-channels.md#conversation-while-a-connector-is-waiting).
+
 ## Active increment — clear saved read replies at Google disconnect
 
 Disconnect removes Google-backed Calendar and Gmail read results,

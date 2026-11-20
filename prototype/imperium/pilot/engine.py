@@ -1,7 +1,7 @@
 """Channel-independent conversation, durable tools, schedules and outbox worker."""
 
 from datetime import datetime, timedelta, timezone
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 import json
 import math
@@ -17,6 +17,8 @@ from . import contacts, revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
 from .work_status import HOME_STATUS_TOOL
 
+
+CONNECTOR_ACTION_SLOTS = 2
 
 LOCAL_CAPABILITIES = {
     "reminder.create": {
@@ -889,14 +891,14 @@ class Pilot:
             },
         )
 
-    def _claim(self):
+    def _claim(self, *, action_slots=None, active_action_accounts=()):
         for channel in self.messages.values():
             refresh = getattr(channel, "refresh_if_due", None)
             if callable(refresh):
                 refresh()
         self.store.heartbeat()
         self.tick_schedules()
-        return self.store.claim()
+        return self.store.claim(action_slots=action_slots, active_action_accounts=active_action_accounts)
 
     def run_once(self):
         task = self._claim()
@@ -906,23 +908,34 @@ class Pilot:
         return True
 
     def run_worker(self, stop):
-        """Serve scoped read-only text status while one connector action is waiting."""
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="vance-action") as actions:
+        """Run bounded connector actions alongside the serial text worker."""
+        with ThreadPoolExecutor(
+            max_workers=CONNECTOR_ACTION_SLOTS, thread_name_prefix="vance-action"
+        ) as actions:
+            pending: dict[Future, dict] = {}
             while not stop.is_set():
-                task = self._claim()
-                if task is None:
-                    stop.wait(1)
-                elif task["kind"] == "action":
-                    pending = actions.submit(self._run_task, task)
-                    while not pending.done() and not stop.is_set():
-                        status = self.store.claim_status_for(task)
-                        if status is None:
-                            stop.wait(0.25)
-                        else:
+                for future, action in tuple(pending.items()):
+                    if future.done():
+                        future.result()
+                        del pending[future]
+                    elif not stop.is_set():
+                        status = self.store.claim_status_for(action)
+                        if status is not None:
                             self._run_task(status, status_only=True)
-                    pending.result()
+                if stop.is_set():
+                    break
+                task = self._claim(
+                    action_slots=CONNECTOR_ACTION_SLOTS - len(pending),
+                    active_action_accounts=tuple(action["account_id"] for action in pending.values()),
+                )
+                if task is None:
+                    stop.wait(0.25 if pending else 1)
+                elif task["kind"] == "action":
+                    pending[actions.submit(self._run_task, task)] = task
                 else:
                     self._run_task(task)
+            for future in pending:
+                future.result()
 
     def _status_conversation(self, task):
         from .work_status import respond
