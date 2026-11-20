@@ -1,9 +1,9 @@
 """Synthetic provider transport through the real durable pilot and WSGI router."""
 
-from io import BytesIO
+from io import BytesIO, StringIO
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime
 import json
 import os
@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from imperium.pilot.bandwidth import BandwidthAdapter, BandwidthClient
+from imperium.pilot.cli import main
 from imperium.pilot.engine import Pilot
 from imperium.pilot.config import Adapters
 from imperium.pilot.contracts import ProviderError
@@ -581,6 +582,45 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 )
         adapters.close()
         self.assertEqual(calls, [])
+
+    def test_voice_check_reads_the_configured_number_without_opening_a_mutable_store(self):
+        directory = self.path.parent
+        config = directory / "voice-check.json"
+        config.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "state_directory": str(directory),
+                    "bandwidth": {
+                        "owner": {
+                            "account_id": "1234567",
+                            "client_id_env": "VANCE_TEST_ID",
+                            "client_secret_env": "VANCE_TEST_SECRET",
+                        }
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        original = self.path.read_bytes()
+        report = {"number_match": True}
+        stdout, stderr = StringIO(), StringIO()
+        with (
+            patch.dict(os.environ, {"VANCE_TEST_ID": "test-id", "VANCE_TEST_SECRET": "test-secret"}),
+            patch("imperium.pilot.cli.Store") as store,
+            patch("imperium.pilot.bandwidth.BandwidthClient") as client,
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            client.return_value.inspect_voice.return_value = report
+            self.assertEqual(main(["--config", str(config), "bandwidth-voice-check", "owner"]), 0)
+            client.return_value.inspect_voice.assert_called_once_with("+13125550102")
+            client.return_value.close.assert_called_once()
+            self.assertEqual(json.loads(stdout.getvalue()), report)
+            self.assertEqual(main(["--config", str(config), "bandwidth-voice-check", "other"]), 2)
+            client.assert_called_once()
+            store.assert_not_called()
+        self.assertEqual(self.path.read_bytes(), original)
 
 
 if __name__ == "__main__":

@@ -248,6 +248,13 @@ class Response:
         self.status_code = status
         self.raw = json.dumps(value).encode() if not isinstance(value, bytes) else value
         self.closed = False
+        self.headers = {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
 
     def iter_content(self, chunk_size):
         for i in range(0, len(self.raw), chunk_size):
@@ -260,9 +267,17 @@ class Response:
 class Session:
     def __init__(self, responses):
         self.responses, self.calls, self.closed = list(responses), [], False
+        self.reads = []
 
     def post(self, url, **kwargs):
         self.calls.append((url, kwargs))
+        return self._response()
+
+    def get(self, url, **kwargs):
+        self.reads.append((url, kwargs))
+        return self._response()
+
+    def _response(self):
         item = self.responses.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -277,6 +292,105 @@ def token():
 
 
 class BandwidthTransportTests(unittest.TestCase):
+    def test_voice_inventory_links_the_number_to_the_exact_voice_application(self):
+        phone = {
+            "phoneNumber": NUMBER,
+            "inboundActivated": True,
+            "outboundNationalActivated": False,
+            "voiceConfigurationPackage": {"accountId": int(ACCOUNT), "httpVoiceV2ApplicationId": APP},
+        }
+        detail = Response(404, {"description": "private number"})
+        detail.headers = {"X-Request-Id": "request-404", "X-Bandwidth-Request-Id": "private\ninjected"}
+        inventory = Response(200, {"data": [{"phoneNumber": OWNER}, phone]})
+        app = Response(
+            200,
+            {
+                "applicationId": APP,
+                "serviceType": "Voice-V2",
+                "callInitiatedCallbackUrl": "https://private.example.test/number",
+                "callbackCredentials": "sensitive",
+            },
+        )
+        session = Session([token(), detail, inventory, app])
+        client = BandwidthClient(ACCOUNT, "client", "secret", session=session)
+        report = client.inspect_voice(NUMBER)
+        self.assertEqual(
+            report,
+            {
+                "number_detail": {"http_status": 404, "request_id": "request-404"},
+                "number_inventory": {"http_status": 200},
+                "number_match": True,
+                "voice_application_attached": True,
+                "inbound_active": True,
+                "national_outbound_active": False,
+                "application_detail": {"http_status": 200},
+                "matching_voice_application": True,
+                "callback_uses_https": True,
+            },
+        )
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertEqual(
+            [url for url, _ in session.reads],
+            [
+                f"https://api.bandwidth.com/v2/accounts/{ACCOUNT}/phoneNumbers/%2B15555550202/voice",
+                f"https://api.bandwidth.com/v2/accounts/{ACCOUNT}/phoneNumbers/voice?limit=100",
+                f"https://api.bandwidth.com/api/v2/accounts/{ACCOUNT}/applications/{APP}",
+            ],
+        )
+        self.assertTrue(all(options["allow_redirects"] is False for _, options in session.reads))
+        self.assertTrue(all(response.closed for response in (detail, inventory, app)))
+
+    def test_voice_inventory_does_not_follow_unrelated_or_unavailable_application_data(self):
+        for value in (
+            {"data": {"phoneNumber": OWNER}},
+            {"data": {"phoneNumber": NUMBER, "voiceConfigurationPackage": {"accountId": 1}}},
+            {
+                "data": {
+                    "phoneNumber": NUMBER,
+                    "voiceConfigurationPackage": {
+                        "accountId": int(ACCOUNT),
+                        "httpVoiceV2ApplicationId": "other/path",
+                    },
+                }
+            },
+            b"sensitive" * MAX_BYTES,
+        ):
+            with self.subTest(kind=type(value).__name__):
+                response = Response(200, value)
+                session = Session([token(), response])
+                client = BandwidthClient(ACCOUNT, "client", "secret", session=session)
+                report = client.inspect_voice(NUMBER)
+                self.assertIsNone(report["voice_application_attached"])
+                self.assertNotIn("application_detail", report)
+                self.assertTrue(response.closed)
+                self.assertEqual(len(session.reads), 1)
+                self.assertNotIn("sensitive", json.dumps(report))
+
+    def test_voice_application_access_denial_leaves_application_details_unverified(self):
+        rows = [
+            token(),
+            Response(
+                200,
+                {
+                    "data": {
+                        "phoneNumber": NUMBER,
+                        "voiceConfigurationPackage": {
+                            "accountId": int(ACCOUNT),
+                            "httpVoiceV2ApplicationId": APP,
+                        },
+                    }
+                },
+            ),
+            Response(403, b"private raw refusal"),
+        ]
+        session = Session(rows)
+        client = BandwidthClient(ACCOUNT, "client", "secret", session=session)
+        report = client.inspect_voice(NUMBER)
+        self.assertTrue(report["voice_application_attached"])
+        self.assertEqual(report["application_detail"], {"http_status": 403})
+        self.assertNotIn("matching_voice_application", report)
+        self.assertNotIn("private", json.dumps(report))
+
     def test_sanitized_status_survives_invalid_body_before_adapter_validation(self):
         observations = []
         response = Response(202, b"not-json-containing-private-data")

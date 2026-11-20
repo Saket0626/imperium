@@ -12,6 +12,7 @@ import json
 import re
 import threading
 import time
+from urllib.parse import quote, urlsplit
 
 import requests
 
@@ -237,6 +238,93 @@ class BandwidthClient:
             headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
             json=payload,
         )
+
+    def _read_inventory(self, path, token):
+        """Read one fixed account route. Keep response bodies in process only."""
+        started = self._clock()
+        result = {}
+        try:
+            with self._session.get(
+                "https://api.bandwidth.com" + path,
+                headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+                timeout=(5, 12),
+                stream=True,
+                allow_redirects=False,
+            ) as response:
+                result["http_status"] = response.status_code
+                for name in (
+                    "X-Request-Id",
+                    "X-Bandwidth-Request-Id",
+                    "X-Amzn-Requestid",
+                    "X-Correlation-Id",
+                ):
+                    value = response.headers.get(name)
+                    if type(value) is str and re.fullmatch(r"[A-Za-z0-9_:\-]{1,128}", value):
+                        result["request_id"] = value
+                        break
+                if response.status_code != 200:
+                    return result, None
+                raw = bytearray()
+                for chunk in response.iter_content(chunk_size=4096):
+                    raw.extend(chunk)
+                    if len(raw) > MAX_BYTES or self._clock() - started > 20:
+                        raise ValueError("provider-response-limit")
+                data = _json(bytes(raw))
+                if type(data) is not dict:
+                    raise ValueError("provider-object-required")
+                return result, data
+        except (requests.RequestException, ValueError, TypeError, OSError, RecursionError):
+            result["evidence"] = "response-unavailable"
+            return result, None
+
+    def inspect_voice(self, number):
+        """Observe the registered number and its assigned Voice application."""
+        if not _matches(_PHONE, number):
+            raise ValueError("invalid-bandwidth-number")
+        token = self._access_token()
+        origin = f"/v2/accounts/{self.account}"
+        detail, data = self._read_inventory(f"{origin}/phoneNumbers/{quote(number, safe='')}/voice", token)
+        report = {"number_detail": detail, "number_match": None, "voice_application_attached": None}
+        record = data.get("data") if data is not None else None
+        if detail.get("http_status") in {403, 404}:
+            inventory, data = self._read_inventory(f"{origin}/phoneNumbers/voice?limit=100", token)
+            report["number_inventory"] = inventory
+            rows = data.get("data") if data is not None else None
+            if type(rows) is list:
+                matches = [row for row in rows if type(row) is dict and row.get("phoneNumber") == number]
+                record = matches[0] if len(matches) == 1 else None
+        if type(record) is not dict:
+            return report
+        report["number_match"] = record.get("phoneNumber") == number
+        if not report["number_match"]:
+            return report
+        for label, field in (
+            ("inbound_active", "inboundActivated"),
+            ("national_outbound_active", "outboundNationalActivated"),
+        ):
+            status = record.get(field)
+            report[label] = status if type(status) is bool else None
+        package = record.get("voiceConfigurationPackage")
+        if type(package) is not dict or str(package.get("accountId")) != self.account:
+            return report
+        app_id = package.get("httpVoiceV2ApplicationId")
+        if app_id is None and "httpVoiceV2ApplicationId" in package:
+            report["voice_application_attached"] = False
+        elif _matches(_APPLICATION, app_id):
+            report["voice_application_attached"] = True
+            app_read, body = self._read_inventory(
+                f"/api/v2/accounts/{self.account}/applications/{app_id}", token
+            )
+            report["application_detail"] = app_read
+            if body and body.get("applicationId") == app_id and body.get("serviceType") == "Voice-V2":
+                report["matching_voice_application"] = True
+                callback = body.get("callInitiatedCallbackUrl") or body.get("callbackUrl")
+                try:
+                    route = urlsplit(callback) if type(callback) is str else None
+                    report["callback_uses_https"] = bool(route and route.scheme == "https" and route.hostname)
+                except ValueError:
+                    report["callback_uses_https"] = False
+        return report
 
 
 class CallbackError(ValueError):

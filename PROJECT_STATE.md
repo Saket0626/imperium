@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — verify Bandwidth Voice provisioning
+
+The read-only diagnostic confirmed that the registered number has active inbound
+and national outbound Voice, an attached Voice-V2 application, and a configured
+HTTPS callback. The exact-number read returned HTTP 404, and the account Voice
+inventory and exact application reads each returned HTTP 200. The diagnostic
+retains sanitized provider status and correlation IDs.
+
+The full pilot passed 907 tests with two scheduler skips. The 42 focused source
+checks and 42 wheel checks passed. All 148 package files matched source. This
+was a live provisioning read with zero live calls. Owner runtime disabled,
+spending $0. The SMS send HTTP 403 remains separate.
+
+See [Voice provisioning evidence](docs/bandwidth-provider.md#read-only-voice-provisioning-check).
+Next, verify usable trial credits and prepare a Bandwidth Voice callback using
+the shared assistant and executor. An owner call needs approved Voice ingress
+and handset evidence. All batches remain open.
+
 ## Active increment — fit Gather waits into the trial call budget
 
 Opt-in trial calls share a durable budget across PIN, speech and result

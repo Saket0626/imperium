@@ -106,6 +106,9 @@ def parser():
     register.add_argument("--sms-provider", choices=("twilio", "bandwidth"), default="twilio")
     for name in ("link", "verify-number", "status", "google-connect", "google-revoke"):
         sub.add_parser(name).add_argument("account")
+    sub.add_parser("bandwidth-voice-check", help="Read existing Bandwidth Voice provisioning").add_argument(
+        "account"
+    )
     preferences = sub.add_parser("preferences")
     preferences.add_argument("account")
     preferences.add_argument("--set", dest="update", help="JSON object of owner preferences")
@@ -225,6 +228,28 @@ def main(argv=None):
         config = read_config(args.config)
         state = Path(config["state_directory"])
         database = state / "pilot.sqlite3"
+        if args.command == "bandwidth-voice-check":
+            from contextlib import closing
+            import sqlite3
+
+            from .bandwidth import BandwidthClient
+
+            with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                row = db.execute(
+                    "SELECT number,provider_account FROM accounts WHERE id=? AND sms_provider='bandwidth'",
+                    (args.account,),
+                ).fetchone()
+            provider = config.get("bandwidth", {}).get(args.account)
+            if not row or not provider or provider.get("account_id") != row[1]:
+                raise ValueError("provider-account-mismatch")
+            client = BandwidthClient(
+                row[1], secret(provider, "client_id_env"), secret(provider, "client_secret_env")
+            )
+            try:
+                print(json.dumps(client.inspect_voice(row[0]), indent=2))
+            finally:
+                client.close()
+            return 0
         if args.command == "company-priority-mute" and not database.is_file():
             raise ValueError("crew-profile-not-initialized")
         store = Store(database)

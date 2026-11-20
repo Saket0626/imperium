@@ -1,5 +1,29 @@
 # Bandwidth Build pilot
 
+## Read-only Voice provisioning check
+
+On November 20, the scoped OAuth credential confirmed inbound and national
+outbound Voice activation for the exact registered number, an attached Voice-V2
+application, and an HTTPS callback on that application. The exact-number Voice
+read returned HTTP 404. The bounded account Voice inventory and exact attached
+application reads each returned HTTP 200. The diagnostic reports sanitized status
+and available correlation IDs. Private evidence retains those IDs.
+
+```powershell
+.\ops\vance-local.ps1 -PilotArguments @('bandwidth-voice-check','aarav')
+```
+
+This command opens the existing account database read-only and makes provisioning
+reads without starting the assistant. The Voice callback hostname stays private.
+Current trial credits, a callback to VANCE, and a real owner call need separate
+verification. The earlier browser safeguard stopped the balance check. No call or
+configuration change occurred, and spending was $0. The separate SMS send HTTP 403
+and original uncertain SMS remain open.
+
+[Voice provisioning](https://dev.bandwidth.com/apis/universal-platform/voice-provisioning/) ·
+[Voice configuration packages](https://dev.bandwidth.com/apis/universal-platform/voice-configuration-packages/) ·
+[Application management](https://dev.bandwidth.com/docs/account/applications/)
+
 ## Live access checkpoint
 
 On November 16 the owner approved a 30-day `Vance Pilot SMS` credential. It was

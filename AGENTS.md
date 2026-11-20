@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  A read-only live probe confirmed inbound and national outbound Voice
+  provisioning and the exact attached Voice-V2 application. Current credits,
+  VANCE ingress and an owner call remain unverified. Owner disabled, $0.
+  The separate SMS send HTTP 403 remains open.
+
 - Latest increment in docs/voice-provider.md and PROJECT_STATE.
   Opt-in Gather trial mode budgets PIN, speech and result links across
   the call. Held 18- and 32-second replies stayed under the simulated cap.
