@@ -143,6 +143,11 @@ def respond(
     if clarify:
         revisions.awaiting_details(pilot.store, revision)
         return revisions.clarification_reply(revision, clarify, trusted=True), None
+    if revision is None:
+        from .calendar_plan import arrival_date_question
+
+        if question := arrival_date_question(pilot, account, event_id, text):
+            return question, None
     # A correction's saved action state takes precedence over a local answer.
     if fast and revision is None:
         from .quick_replies import answer, record_timing

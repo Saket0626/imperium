@@ -15,6 +15,7 @@ import re
 import secrets
 
 from ..text_channel import TwilioWebhook
+from .bandwidth_voice import BandwidthVoiceAdapter, dispatch_bandwidth_voice
 from .contracts import ProviderError
 from .policy import contact_decision
 from .store import encode
@@ -22,7 +23,6 @@ from .voice_conversation import control_reply, respond as voice_respond
 from .voice import TwilioVoiceAdapter
 
 
-_CALL = re.compile(r"CA[0-9a-fA-F]{32}")
 _OPERATION = re.compile(r"[a-f0-9]{32}")
 _EVENT = re.compile(r"voice:[a-f0-9]{64}")
 _ROUTES = {
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS voice_pins (
 CREATE TABLE IF NOT EXISTS voice_events (
  account_id TEXT NOT NULL, event_id TEXT NOT NULL, call_sid TEXT NOT NULL,
  sequence INTEGER NOT NULL, created REAL NOT NULL, context_generation INTEGER,
- intake_timezone TEXT, prior_message_id INTEGER,
+ intake_timezone TEXT, prior_message_id INTEGER, provider_time REAL,
  PRIMARY KEY(account_id,event_id));
 CREATE TABLE IF NOT EXISTS voice_bridge_turns (
  account_id TEXT NOT NULL, event_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
@@ -81,19 +81,25 @@ class VoiceRuntime:
         database,
         *,
         public_base_url,
-        validate,
-        create,
-        fetch,
+        validate=None,
+        create=None,
+        fetch=None,
         calls_per_24h=0,
         max_call_seconds=300,
         turn_timeout_seconds=60,
         close_transport=None,
         trial_mode=False,
+        bandwidth=None,
     ):
         if type(calls_per_24h) is not int or not 0 <= calls_per_24h <= 100:
             raise ValueError("invalid-voice-call-limit")
+        if bandwidth is not None and (calls_per_24h or trial_mode is not False):
+            raise ValueError("invalid-bandwidth-voice-options")
         self.pilot, self.store, self.account_id = pilot, pilot.store, account_id
         self.binding = self.store.account(account_id)
+        self.provider = "twilio" if bandwidth is None else "bandwidth"
+        if self.binding["sms_provider"] != self.provider:
+            raise ValueError("voice-provider-account-mismatch")
         self.calls_per_24h, self.max_call_seconds = calls_per_24h, max_call_seconds
         self._close_transport = close_transport
         with self.store.db() as db:
@@ -103,18 +109,20 @@ class VoiceRuntime:
                 ("context_generation", "INTEGER"),
                 ("intake_timezone", "TEXT"),
                 ("prior_message_id", "INTEGER"),
+                ("provider_time", "REAL"),
             ):
                 if name not in {row[1] for row in db.execute("PRAGMA table_info(voice_events)")}:
                     db.execute(f"ALTER TABLE voice_events ADD COLUMN {name} {declaration}")
-        self.adapter = TwilioVoiceAdapter(
+        adapter_type = TwilioVoiceAdapter if bandwidth is None else BandwidthVoiceAdapter
+        transport = (
+            {"validate": validate, "create": create, "fetch": fetch} if bandwidth is None else bandwidth
+        )
+        self.adapter = adapter_type(
             database,
             account_sid=self.binding["provider_account"],
             owner_number=self.binding["owner"],
             service_number=self.binding["number"],
             public_base_url=public_base_url,
-            validate=validate,
-            create=create,
-            fetch=fetch,
             authorized=self.authorized,
             verify_pin=self.verify_pin,
             handle_turn=self.handle_turn,
@@ -126,13 +134,16 @@ class VoiceRuntime:
             max_call_seconds=max_call_seconds,
             max_parallel_turns=1,
             trial_mode=trial_mode,
+            **transport,
         )
 
     def _account(self, db):
         row = db.execute("SELECT * FROM accounts WHERE id=?", (self.account_id,)).fetchone()
         if not row or not row["enabled"] or not row["provisioned"]:
             return None
-        if any(row[key] != self.binding[key] for key in ("owner", "number", "provider_account")):
+        if any(
+            row[key] != self.binding[key] for key in ("owner", "number", "provider_account", "sms_provider")
+        ):
             return None
         return row
 
@@ -152,6 +163,8 @@ class VoiceRuntime:
 
     def authorized(self, identity, operation):
         if type(identity) is not str:
+            return False
+        if self.provider == "bandwidth" and operation == "voice.outbound":
             return False
         if _OPERATION.fullmatch(identity) and operation == "voice.outbound":
             with self.store.db() as db:
@@ -184,7 +197,7 @@ class VoiceRuntime:
                         (self.account_id, identity, self.store.clock()),
                     )
                 return True
-        if not _CALL.fullmatch(identity):
+        if not self.adapter.call_pattern.fullmatch(identity):
             return False
         if operation == "voice.audit":
             with self.store.db() as db:
@@ -227,16 +240,19 @@ class VoiceRuntime:
 
     def issue_pin(self, *, call_sid=None, lifetime=300):
         """Return a new six-digit PIN once; store only a salted stretched digest."""
-        if (call_sid is not None and (type(call_sid) is not str or not _CALL.fullmatch(call_sid))) or (
-            type(lifetime) is not int or not 30 <= lifetime <= 600
-        ):
+        if (
+            call_sid is not None
+            and (type(call_sid) is not str or not self.adapter.call_pattern.fullmatch(call_sid))
+        ) or (type(lifetime) is not int or not 30 <= lifetime <= 600):
             raise ValueError("invalid-voice-pin-request")
         digits, salt = f"{secrets.randbelow(1_000_000):06d}", secrets.token_hex(16)
         digest = self._pin_digest(salt, digits)
         with self.store.db() as db:
             db.execute("BEGIN IMMEDIATE")
             account = self._account(db)
-            if not account or not any(self._grant(db, op) for op in ("voice.inbound", "voice.outbound")):
+            inbound = self._grant(db, "voice.inbound")
+            outbound = self.provider == "twilio" and self._grant(db, "voice.outbound")
+            if not account or not (inbound or outbound):
                 raise ProviderError("voice-permission-denied")
             if call_sid:
                 session = db.execute(
@@ -291,10 +307,26 @@ class VoiceRuntime:
             )
             return passed
 
+    def verify_pin_replay(self, call_sid, digits):
+        if not re.fullmatch(r"[0-9]{6}", digits):
+            return False
+        with self.store.db() as db:
+            account = self._account(db)
+            pin = db.execute("SELECT * FROM voice_pins WHERE account_id=?", (self.account_id,)).fetchone()
+        return bool(
+            account
+            and pin
+            and pin["consumed"]
+            and pin["call_sid"] == call_sid
+            and pin["epoch"] == account["epoch"]
+            and pin["expires"] > self.store.clock()
+            and hmac.compare_digest(pin["digest"], self._pin_digest(pin["salt"], digits))
+        )
+
     def reply_authorized(self, call_sid, sequence):
         if (
             type(call_sid) is not str
-            or not _CALL.fullmatch(call_sid)
+            or not self.adapter.call_pattern.fullmatch(call_sid)
             or type(sequence) is not int
             or not 1 <= sequence <= 100
         ):
@@ -363,7 +395,7 @@ class VoiceRuntime:
                     raise
                 return UNAVAILABLE
 
-    def note_turn(self, call_sid, sequence):
+    def note_turn(self, call_sid, sequence, *, provider_time=None):
         """Record signed routing provenance; transcript waits for the adapter's PIN fence."""
         received_at = self.store.clock()
         if type(received_at) not in (int, float) or not math.isfinite(received_at):
@@ -376,8 +408,8 @@ class VoiceRuntime:
             intake_zone, prior_message_id = self.store.intake_context(self.account_id, db)
             db.execute(
                 "INSERT OR IGNORE INTO voice_events"
-                "(account_id,event_id,call_sid,sequence,created,context_generation,intake_timezone,prior_message_id) "
-                "VALUES(?,?,?,?,?,?,?,?)",
+                "(account_id,event_id,call_sid,sequence,created,context_generation,intake_timezone,prior_message_id,"
+                "provider_time) VALUES(?,?,?,?,?,?,?,?,?)",
                 (
                     self.account_id,
                     event_id,
@@ -387,6 +419,7 @@ class VoiceRuntime:
                     context[0] if context else 0,
                     intake_zone,
                     prior_message_id,
+                    provider_time,
                 ),
             )
         return event_id
@@ -442,6 +475,11 @@ class VoiceRuntime:
                 "INSERT INTO voice_bridge_turns VALUES(?,?,?,'running',NULL,NULL,?)",
                 (self.account_id, event_id, fingerprint, self.store.clock()),
             )
+            if self.provider == "bandwidth":
+                db.execute(
+                    "INSERT INTO receipts(account_id,event_id,digest,created,bandwidth_created_at) VALUES(?,?,?,?,?)",
+                    (self.account_id, event_id, fingerprint, received_at, provenance["provider_time"]),
+                )
             db.execute(
                 "INSERT INTO messages(account_id,event_id,role,content,created,intake_timezone,prior_message_id) "
                 "VALUES(?,?,'user',?,?,?,?)",
@@ -529,6 +567,8 @@ class VoiceRuntime:
                 "INSERT OR IGNORE INTO voice_status_receipts VALUES(?,?,?)",
                 (self.account_id, evidence.external_id, state),
             ).rowcount
+            if self.provider == "bandwidth" and not changed:
+                return
             if changed or "provider_price" in evidence.data:
                 db.execute(
                     "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'voice-provider-status',?,?)",
@@ -565,10 +605,11 @@ class VoiceRuntime:
                 else:
                     usage = db.execute(
                         "INSERT INTO usage(account_id,task_id,provider,units,unit,cost,currency,outcome,created) "
-                        "VALUES(?,?,'twilio-voice',?,'second',?,?,?,?)",
+                        "VALUES(?,?,?,?,'second',?,?,?,?)",
                         (
                             self.account_id,
                             evidence.data.get("operation_id") or evidence.external_id,
+                            self.provider + "-voice",
                             duration,
                             cost,
                             currency,
@@ -582,12 +623,16 @@ class VoiceRuntime:
                     )
 
     def dial(self, operation_id):
+        if not isinstance(self.adapter, TwilioVoiceAdapter):
+            raise ProviderError("voice-outbound-unavailable")
         evidence = self.adapter.outbound(operation_id)
         self.authorized(evidence.external_id, "voice.outbound")
         self.record_status(evidence)
         return evidence
 
     def reconcile(self, operation_id):
+        if not isinstance(self.adapter, TwilioVoiceAdapter):
+            raise ProviderError("voice-outbound-unavailable")
         evidence = self.adapter.reconcile(operation_id)
         self.record_status(evidence)
         return evidence
@@ -609,6 +654,9 @@ class VoiceServices:
     def __init__(self, pilot, runtimes):
         self.pilot = pilot
         self.runtimes = {runtime.account_id: runtime for runtime in runtimes}
+        self.bandwidth_runtimes = tuple(
+            runtime for runtime in self.runtimes.values() if runtime.provider == "bandwidth"
+        )
         if any(runtime.pilot is not pilot for runtime in self.runtimes.values()):
             raise ValueError("voice-pilot-binding-mismatch")
         self.application = self
@@ -634,6 +682,8 @@ class VoiceServices:
 
     def _dispatch(self, environ):
         path, query = environ.get("PATH_INFO", ""), environ.get("QUERY_STRING", "")
+        if self.bandwidth_runtimes and path.startswith("/voice/bandwidth/"):
+            return dispatch_bandwidth_voice(self.bandwidth_runtimes, environ)
         if path not in _ROUTES or type(query) is not str or not _ROUTES[path].fullmatch(query):
             return "404 Not Found", None, b""
         if environ.get("REQUEST_METHOD") != "POST":
@@ -656,7 +706,8 @@ class VoiceServices:
             runtime
             for runtime in self.runtimes.values()
             if (
-                fields.get("AccountSid") == runtime.binding["provider_account"]
+                runtime.provider == "twilio"
+                and fields.get("AccountSid") == runtime.binding["provider_account"]
                 and (fields.get("From"), fields.get("To"))
                 in {
                     (runtime.binding["owner"], runtime.binding["number"]),
@@ -693,7 +744,7 @@ class VoiceServices:
 
 
 def build_voice_services(pilot, config):
-    """Build optional routes with the same Twilio credentials and HTTPS origin.
+    """Build optional provider routes with the configured HTTPS origin.
 
     Configuration never grants permission. No enabled voice account means an
     empty WSGI router; outgoing calls remain disabled unless an explicit positive
@@ -713,6 +764,38 @@ def build_voice_services(pilot, config):
             if not options.get("enabled", False):
                 continue
             account = pilot.store.account(account_id)
+            transport = options.get("provider", "twilio")
+            journal = Path(config["state_directory"]) / "voice" / (account_id + ".sqlite3")
+            voice_options = {
+                "public_base_url": config.get("public_base_url", ""),
+                "calls_per_24h": options.get("calls_per_24h", 0),
+                "max_call_seconds": options.get("max_call_seconds", 300),
+                "turn_timeout_seconds": options.get("turn_timeout_seconds", 60),
+                "trial_mode": options.get("trial_mode", False),
+            }
+            if transport == "bandwidth":
+                provider = config.get("bandwidth", {}).get(account_id, {})
+                if (
+                    provider.get("account_id") != account["provider_account"]
+                    or account["sms_provider"] != transport
+                ):
+                    raise ValueError("voice-provider-account-mismatch")
+                runtimes.append(
+                    VoiceRuntime(
+                        pilot,
+                        account_id,
+                        journal.with_suffix(".bandwidth.sqlite3"),
+                        bandwidth={
+                            "application_id": options.get("application_id"),
+                            "callback_username": secret(options, "callback_username_env"),
+                            "callback_password": secret(options, "callback_password_env"),
+                        },
+                        **voice_options,
+                    )
+                )
+                continue
+            if transport != "twilio" or account["sms_provider"] != transport:
+                raise ValueError("voice-provider-account-mismatch")
             provider = config.get("twilio", {}).get(account_id, {})
             if provider.get("account_sid") != account["provider_account"]:
                 raise ValueError("voice-provider-account-mismatch")
@@ -721,16 +804,12 @@ def build_voice_services(pilot, config):
                 runtime = VoiceRuntime(
                     pilot,
                     account_id,
-                    Path(config["state_directory"]) / "voice" / (account_id + ".sqlite3"),
-                    public_base_url=config.get("public_base_url", ""),
+                    journal,
                     validate=RequestValidator(secret(provider, "auth_token_env")).validate,
                     create=client.calls.create,
                     fetch=lambda sid, client=client: client.calls(sid).fetch(),
-                    calls_per_24h=options.get("calls_per_24h", 0),
-                    max_call_seconds=options.get("max_call_seconds", 300),
-                    turn_timeout_seconds=options.get("turn_timeout_seconds", 60),
                     close_transport=client.http_client.session.close,
-                    trial_mode=options.get("trial_mode", False),
+                    **voice_options,
                 )
             except Exception:
                 client.http_client.session.close()

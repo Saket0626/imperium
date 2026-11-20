@@ -1,5 +1,89 @@
 # Bandwidth Build pilot
 
+## Owner call BXML path
+
+The opt-in Bandwidth Voice route reuses the pilot's owner account, six-digit PIN,
+turn journal, model and exact SMS approval. The normal pilot web service mounts
+it for an enabled Bandwidth account. The path handles inbound calls.
+
+| POST endpoint | Bandwidth event | Response |
+| --- | --- | --- |
+| `/voice/bandwidth/initiate` | Initiate | BXML keypad Gather for the one-time code |
+| `/voice/bandwidth/auth?call=<id>` | Gather | BXML speech Gather after the code is verified |
+| `/voice/bandwidth/turn?call=<id>&turn=<n>` | Gather | BXML Pause and Redirect while shared reasoning runs |
+| `/voice/bandwidth/result?call=<id>&turn=<n>` | Redirect | Another bounded wait, the current reply or Hangup |
+| `/voice/bandwidth/disconnect` | Disconnect | HTTP 204 after closing the call and recording status |
+
+Initiate and Disconnect use the dedicated Voice application's Basic credential
+over HTTPS. Gather and Redirect carry a derived credential scoped to the exact
+call link. The application secret stays out of BXML and callback URLs. A
+callback must match the account, Voice application, owner, destination, event
+and expected call. The six-digit code also has to match on a retry. An
+out-of-order Disconnect keeps the call closed across a restart. Duplicate
+terminal callbacks retain the first receipt and any duration measured from its
+provider timestamps. Billing and handset playback require separate evidence.
+
+Speech uses Bandwidth Gather and standard US English SpeakSentence. The shared
+model supplies dialogue. The activity journal holds the exact payload and
+verification. The assistant asks for the exact Calendar date when trusted
+callback and receipt times put a relative date on different civil days. The
+provider supplies final transcripts in Gather. Interactive streaming, measured
+interruptions and history truncated to heard audio need separate work.
+[Initiate](https://dev.bandwidth.com/docs/voice/programmable-voice/webhooks/initiate/) ·
+[Gather](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/gather/) ·
+[Gather callback](https://dev.bandwidth.com/docs/voice/programmable-voice/webhooks/gather/) ·
+[Redirect](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/redirect/) ·
+[Disconnect](https://dev.bandwidth.com/docs/voice/programmable-voice/webhooks/disconnect/).
+
+Example private configuration for the registered Bandwidth account.
+
+```json
+{
+  "voice": {
+    "accounts": {
+      "owner": {
+        "enabled": false,
+        "provider": "bandwidth",
+        "application_id": "PROVIDER-VOICE-APPLICATION-UUID",
+        "callback_username_env": "VANCE_BANDWIDTH_VOICE_CALLBACK_USERNAME",
+        "callback_password_env": "VANCE_BANDWIDTH_VOICE_CALLBACK_PASSWORD",
+        "max_call_seconds": 300,
+        "turn_timeout_seconds": 60
+      }
+    }
+  }
+}
+```
+
+The HTTPS origin and enabled, provisioned account are required, along with an
+unexpired local `voice.inbound` grant for the exact owner route. The application
+credential is separate from the Bandwidth SMS credential. Keep both Voice
+values in the existing protected environment mechanism. The local `voice-pin`
+command issues the PIN. This provider has no dial or outbound allowance path.
+
+The wait, correction and text follow-up ran through the production WSGI app
+over loopback HTTP. The fixture carrier followed the BXML links, the first
+spoken turn read prior SMS context, and fixture Calendar received one Friday
+write after the corrected SMS review was delivered and explicitly approved.
+The owner could ask about progress while verification was held. The BXML
+response and delivered fixture text receipts both named Friday. Other fixtures
+exercised wrong route, scope, PIN replay, duplicate and out-of-order Disconnect,
+pending reply suppression, and a Calendar date crossing midnight. No live
+call, external provider request or expense occurred in this increment.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice -q
+```
+
+The owner runtime remains disabled. Before a handset call, verify current
+eligible Build credits and speech features, add an approved Voice-only ingress
+boundary to the managed web process, and read back the exact Initiate and
+Disconnect settings. The existing tunnel authorization covers SMS only. The
+independent Bandwidth SMS outbound HTTP 403 still gates real exact SMS approval
+and the matching handset text.
+[Build trial description](https://www.bandwidth.com/build-sign-up/).
+
 ## Read-only Voice provisioning check
 
 On November 20, the scoped OAuth credential confirmed inbound and national

@@ -2,14 +2,19 @@
 
 The optional voice service uses the same account, SMS/voice conversation history,
 saved memories, reasoner, capability schemas, model allowance, and durable action
-queue as SMS. The service accepts signed Twilio calls only between the account's
-configured owner and service numbers. A valid caller number is insufficient:
+queue as SMS. The service accepts signed Twilio calls and authenticated inbound
+Bandwidth calls between the account's configured owner and service numbers.
+A valid caller number is insufficient.
 every call must consume a fresh owner-issued PIN before accessing conversation
 context.
 
-This is a turn-taking TwiML pilot. The automated evidence uses synthetic carrier
+This is a turn-taking pilot using TwiML or Bandwidth BXML. The automated evidence uses synthetic carrier
 and model responses; no real phone conversation, speech quality, billing amount,
 or live delivery is verified by those tests.
+
+See the [Bandwidth owner call path](bandwidth-provider.md#owner-call-bxml-path)
+for its configuration, callback contract, and loopback evidence. The Twilio
+examples below apply to the Twilio transport.
 
 The authenticated “text me instead” control ends the phone's listening turn
 when the text handoff can continue. See [phone transition](voice-text-handoff.md#phone-transition)

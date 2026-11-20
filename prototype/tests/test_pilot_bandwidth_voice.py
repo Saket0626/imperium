@@ -1,0 +1,536 @@
+"""The carrier, model, phone and Google effects in these tests are fixtures."""
+
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from http.client import HTTPConnection
+from io import BytesIO
+import json
+from pathlib import Path
+import re
+import socket
+from tempfile import TemporaryDirectory
+import threading
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlsplit
+from xml.etree import ElementTree as ET
+
+from cryptography.fernet import Fernet
+
+from imperium.pilot.bandwidth import BandwidthAdapter
+from imperium.pilot.contracts import ProviderError
+from imperium.pilot.engine import Pilot
+from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
+from imperium.pilot.lifecycle import run_web
+from imperium.pilot.service import Application
+from imperium.pilot.store import Store, utc
+from imperium.pilot.voice_service import build_voice_services
+from test_pilot_google import GoogleHTTP
+from test_pilot_voice_service import BASE, OWNER, SERVICE, Model
+
+
+ACCOUNT = "1234567"
+VOICE_APP = "12345678-1234-1234-1234-123456789abc"
+SMS_APP = "87654321-1234-1234-1234-123456789abc"
+CALL = "c-95ac8d6e-1a31c52e-b38f-4198-93c1-51633ec68f8d"
+PREFIX = "/voice/bandwidth/"
+USER, PASSWORD = "fixture-voice", "synthetic-voice-callback-secret"
+SMS_USER, SMS_PASSWORD = "fixture-sms", "synthetic-sms-callback-secret-0123456789"
+
+
+def basic(username, password):
+    return "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode()
+
+
+class BandwidthVoiceTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+        self.now = 1794844800.0
+        self.store = Store(self.directory / "pilot.sqlite3", clock=lambda: self.now)
+        self.store.register("owner", OWNER, SERVICE, ACCOUNT, "America/Chicago", sms_provider="bandwidth")
+        self.store.set_provisioned("owner", verified=True)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.store.grant("owner", "voice.inbound", {}, self.now + 3600)
+        self.model = Model()
+        self.payloads = []
+        self.port = None
+
+        def send(payload):
+            self.payloads.append(payload)
+            return dict(
+                payload,
+                id=f"message{len(self.payloads)}",
+                owner=SERVICE,
+                direction="out",
+                segmentCount=1,
+                text="Bandwidth Free Trial Message - " + payload["text"],
+            )
+
+        sms = BandwidthAdapter(
+            ACCOUNT, SMS_APP, OWNER, SERVICE, SMS_USER, SMS_PASSWORD, SimpleNamespace(send=send)
+        )
+        self.pilot = Pilot(
+            self.store,
+            reasoner=self.model,
+            sms_adapter=lambda _: sms,
+            capabilities=CAPABILITIES,
+            daily_model_calls=25,
+        )
+        self.options = {
+            "enabled": True,
+            "provider": "bandwidth",
+            "application_id": VOICE_APP,
+            "callback_username_env": "FIXTURE_VOICE_USERNAME",
+            "callback_password_env": "FIXTURE_VOICE_PASSWORD",
+        }
+        self.config = {
+            "state_directory": str(self.directory),
+            "public_base_url": BASE,
+            "bandwidth": {"owner": {"account_id": ACCOUNT}},
+            "voice": {"accounts": {"owner": self.options}},
+        }
+        self.services = self.build()
+        self.runtime = self.services.runtimes["owner"]
+        self.app = Application(self.pilot, voice=self.services)
+        self.addCleanup(self.model.release.set)
+
+    def build(self):
+        with patch.dict("os.environ", {"FIXTURE_VOICE_USERNAME": USER, "FIXTURE_VOICE_PASSWORD": PASSWORD}):
+            services = build_voice_services(self.pilot, self.config)
+        self.addCleanup(services.close)
+        return services
+
+    def post(self, target, event, authorization, **overrides):
+        raw = json.dumps(event).encode() if not isinstance(event, bytes) else event
+        url = urlsplit(target)
+        if self.port is not None:
+            self.assertFalse(overrides)
+            connection = HTTPConnection("127.0.0.1", self.port, timeout=5)
+            try:
+                target = url.path + ("?" + url.query if url.query else "")
+                connection.request(
+                    "POST", target, raw, {"Content-Type": "application/json", "Authorization": authorization}
+                )
+                response = connection.getresponse()
+                if url.path.startswith(PREFIX):
+                    self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                return f"{response.status} {response.reason}", response.read().decode()
+            finally:
+                connection.close()
+        fields = {
+            "PATH_INFO": url.path,
+            "QUERY_STRING": url.query,
+            "REQUEST_METHOD": "POST",
+            "CONTENT_TYPE": "application/json",
+            "CONTENT_LENGTH": str(len(raw)),
+            "HTTP_AUTHORIZATION": authorization,
+            "wsgi.input": BytesIO(raw),
+        } | overrides
+        result = []
+        body = b"".join(self.app(fields, lambda status, headers: result.append((status, dict(headers)))))
+        if url.path.startswith(PREFIX):
+            self.assertEqual(result[0][1]["Cache-Control"], "no-store")
+        return result[0][0], body.decode()
+
+    def start_loopback(self):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        stop = threading.Event()
+        server = threading.Thread(target=run_web, args=(self.app, "127.0.0.1", self.port, stop))
+        server.start()
+
+        def close():
+            stop.set()
+            server.join(5)
+            self.assertFalse(server.is_alive())
+
+        self.addCleanup(close)
+        for _ in range(100):
+            try:
+                status, _ = self.post(PREFIX + "initiate", {}, "Basic invalid")
+                self.assertEqual(status, "403 Forbidden")
+                return
+            except ConnectionRefusedError:
+                stop.wait(0.02)
+        self.fail("The fixture voice application did not start.")
+
+    def voice_event(self, kind, **fields):
+        return {
+            "accountId": ACCOUNT,
+            "applicationId": VOICE_APP,
+            "callId": CALL,
+            "direction": "inbound",
+            "from": OWNER,
+            "to": SERVICE,
+            "eventType": kind,
+            "eventTime": utc(self.now),
+            "startTime": utc(self.now),
+        } | fields
+
+    def static(self, kind, **fields):
+        return self.post(PREFIX + kind, self.voice_event(kind, **fields), basic(USER, PASSWORD))
+
+    def follow(self, node, **fields):
+        redirect = node.tag == "Redirect"
+        method = "redirect" if redirect else "gather"
+        return self.post(
+            node.attrib[method + "Url"],
+            self.voice_event(method, **fields),
+            basic(node.attrib["username"], node.attrib["password"]),
+        )
+
+    def pin_link(self):
+        status, body = self.static("initiate")
+        self.assertEqual(status, "200 OK")
+        return ET.fromstring(body).find("Gather")
+
+    def authenticate(self):
+        pin = self.services.issue_pin("owner")
+        link = self.pin_link()
+        status, body = self.follow(link, digits=pin)
+        self.assertEqual(status, "200 OK")
+        return ET.fromstring(body).find("Gather")
+
+    def wait(self, sequence, expected="ready"):
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            with self.runtime.adapter._db(read_only=True) as db:
+                row = db.execute("SELECT state FROM voice_turns WHERE sequence=?", (sequence,)).fetchone()
+            if row and row["state"] == expected:
+                return
+            time.sleep(0.005)
+        self.fail(f"Turn {sequence} did not reach {expected}.")
+
+    def sms(self, text, receipt):
+        status, _ = self.post(
+            "/sms/owner/bandwidth",
+            [
+                {
+                    "type": "message-received",
+                    "to": SERVICE,
+                    "time": utc(self.now),
+                    "message": {
+                        "id": receipt,
+                        "owner": SERVICE,
+                        "applicationId": SMS_APP,
+                        "from": OWNER,
+                        "to": [SERVICE],
+                        "direction": "in",
+                        "time": utc(self.now),
+                        "text": text,
+                    },
+                }
+            ],
+            basic(SMS_USER, SMS_PASSWORD),
+        )
+        self.assertEqual(status, "200 OK")
+
+    def deliver(self, first):
+        for index, payload in enumerate(self.payloads[first:], start=first + 1):
+            self.assertEqual((payload["to"], payload["from"]), ([OWNER], SERVICE))
+            status, _ = self.post(
+                "/sms/owner/bandwidth",
+                [
+                    {
+                        "type": "message-delivered",
+                        "to": OWNER,
+                        "message": {
+                            "id": f"message{index}",
+                            "owner": SERVICE,
+                            "applicationId": SMS_APP,
+                            "from": SERVICE,
+                            "to": [OWNER],
+                            "direction": "out",
+                            "segmentCount": 1,
+                            "tag": payload["tag"],
+                        },
+                    }
+                ],
+                basic(SMS_USER, SMS_PASSWORD),
+            )
+            self.assertEqual(status, "200 OK")
+
+    def drain(self, *, stop=None):
+        for _ in range(40):
+            if stop and stop():
+                return
+            if not self.pilot.run_once():
+                if not stop:
+                    return
+            self.now += 11
+        self.fail("The fixture worker did not reach its expected state.")
+
+    def actions(self):
+        with self.store.db() as db:
+            return [dict(row) for row in db.execute("SELECT * FROM tasks WHERE kind='action' ORDER BY rowid")]
+
+    def test_opt_in_uses_a_separate_journal_and_disallows_dialing(self):
+        self.assertTrue(self.runtime.adapter.database.name.endswith(".bandwidth.sqlite3"))
+        for action in (self.services.dial, self.services.reconcile):
+            with self.assertRaisesRegex(ProviderError, "voice-outbound-unavailable"):
+                action("owner", "a" * 32)
+        self.options["enabled"] = False
+        self.assertFalse(self.build().runtimes)
+        self.options.update(enabled=True, calls_per_24h=1)
+        with self.assertRaisesRegex(ValueError, "invalid-bandwidth-voice-options"):
+            self.build()
+        self.config["bandwidth"]["owner"]["account_id"] = "7654321"
+        with self.assertRaisesRegex(ValueError, "voice-provider-account-mismatch"):
+            self.build()
+
+    def test_bounds_authentication_and_exact_event_shape(self):
+        class Unreadable:
+            def read(self, count):
+                raise AssertionError("An unauthenticated body was read.")
+
+        url, event = PREFIX + "initiate", self.voice_event("initiate")
+        self.assertEqual(
+            self.post(url, event, basic(SMS_USER, SMS_PASSWORD), **{"wsgi.input": Unreadable()})[0],
+            "403 Forbidden",
+        )
+        self.assertEqual(
+            self.post(url, event, basic(USER, PASSWORD), CONTENT_LENGTH="65537")[0], "413 Payload Too Large"
+        )
+        self.assertEqual(
+            self.post(url, b'{"callId":"one","callId":"two"}', basic(USER, PASSWORD))[0], "400 Bad Request"
+        )
+        for fields in (
+            {"callId": "another-provider"},
+            {"applicationId": SMS_APP},
+            {"from": SERVICE},
+            {"direction": "outbound"},
+            {"parentCallId": CALL},
+            {"eventTime": utc(self.now - 301)},
+            {"eventType": "gather"},
+        ):
+            self.assertEqual(self.static("initiate", **fields)[0], "403 Forbidden")
+        with self.runtime.adapter._db(read_only=True) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM voice_calls").fetchone()[0], 0)
+
+    def test_pin_redelivery_must_match_and_credentials_are_link_scoped(self):
+        pin = self.services.issue_pin("owner")
+        link = self.pin_link()
+        self.assertNotEqual(link.attrib["password"], PASSWORD)
+        self.assertNotIn(PASSWORD, ET.tostring(link, encoding="unicode"))
+        status, first = self.follow(link, digits=pin)
+        self.assertEqual(status, "200 OK")
+        self.assertEqual(self.follow(link, digits=pin), (status, first))
+        self.assertEqual([node.tag for node in ET.fromstring(self.follow(link, digits="x")[1])], ["Hangup"])
+        speech = ET.fromstring(first).find("Gather")
+        self.assertEqual(
+            self.post(
+                speech.attrib["gatherUrl"],
+                self.voice_event("gather", text="Hello"),
+                basic(link.attrib["username"], link.attrib["password"]),
+            )[0],
+            "403 Forbidden",
+        )
+        self.assertEqual(self.follow(speech, text="Hello", callId=CALL + "-other")[0], "403 Forbidden")
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT consumed,attempts FROM voice_pins").fetchone()[:], (1, 1))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM voice_events").fetchone()[0], 0)
+
+    def test_out_of_order_disconnect_stays_terminal_and_duplicate_status_counts_once(self):
+        fields = {"answerTime": utc(self.now - 4), "endTime": utc(self.now)}
+        self.assertEqual(self.static("disconnect", **fields), ("204 No Content", ""))
+        self.assertEqual(
+            self.static("disconnect", **(fields | {"answerTime": utc(self.now - 3)})), ("204 No Content", "")
+        )
+        self.services.close()
+        self.services = self.build()
+        self.app = Application(self.pilot, voice=self.services)
+        self.assertEqual([node.tag for node in ET.fromstring(self.static("initiate")[1])], ["Hangup"])
+        self.assertEqual(self.model.contexts, [])
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT provider, units, cost FROM usage").fetchone()[:],
+                ("bandwidth-voice", 4, None),
+            )
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM voice_status_receipts").fetchone()[0], 1)
+
+    def test_disconnect_while_reasoning_suppresses_reply_and_proposal(self):
+        speech = self.authenticate()
+        self.model.block = True
+        self.model.plan = {"action": {"name": "calendar.delete", "arguments": {}}, "reply": "Done"}
+        status, waiting = self.follow(speech, text="Please make a change to my meeting.")
+        self.assertEqual(status, "200 OK")
+        self.assertTrue(self.model.entered.wait(2))
+        redirect = ET.fromstring(waiting).find("Redirect")
+        self.assertEqual(self.static("disconnect"), ("204 No Content", ""))
+        self.model.release.set()
+        self.wait(1, "cancelled")
+        self.assertEqual([node.tag for node in ET.fromstring(self.follow(redirect)[1])], ["Hangup"])
+        self.assertEqual((self.actions(), self.payloads), ([], []))
+
+    def test_relative_calendar_date_with_disagreeing_clocks_asks_before_inference(self):
+        self.now = datetime.fromisoformat("2026-11-24T00:00:02-06:00").timestamp()
+        self.store.grant("owner", "voice.inbound", {}, self.now + 3600)
+        speech = self.authenticate()
+        self.pilot.daily_model_calls = 0
+        status, waiting = self.follow(
+            speech,
+            text="Check my primary calendar tomorrow from 9 AM to 10 AM.",
+            eventTime=utc(self.now - 4),
+        )
+        self.assertEqual(status, "200 OK")
+        self.wait(1)
+        status, result = self.follow(ET.fromstring(waiting).find("Redirect"))
+        self.assertEqual(status, "200 OK")
+        self.assertIn(
+            "Which exact calendar date should I use?", ET.fromstring(result).findtext("Gather/SpeakSentence")
+        )
+        self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
+
+    def test_corrected_calendar_work_requires_exact_sms_and_returns_verified_result(self):
+        self.start_loopback()
+        http = GoogleHTTP()
+        tokens = EncryptedTokenStore(self.directory / "google-fixture", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=http, clock=lambda: self.now
+        )
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO messages(account_id,event_id,role,content,created) VALUES(?,?,?,?,?)",
+                ("owner", "fixture-sms-history", "user", "The radio project is called Iris.", self.now - 10),
+            )
+        speech = self.authenticate()
+
+        def speak(sequence, text):
+            nonlocal speech
+            status, waiting = self.follow(speech, text=text)
+            self.assertEqual(status, "200 OK")
+            root = ET.fromstring(waiting)
+            self.assertEqual(root.find("Pause").get("duration"), "2")
+            redirect = root.find("Redirect")
+            self.assertEqual(self.follow(speech, text=text), (status, waiting))
+            self.assertEqual(self.follow(speech, text=text + " changed")[0], "403 Forbidden")
+            self.wait(sequence)
+            status, body = self.follow(redirect)
+            self.assertEqual(status, "200 OK")
+            speech = ET.fromstring(body).find("Gather")
+            return speech.findtext("SpeakSentence")
+
+        self.model.plan = {"reply": "The radio project is called Iris.", "action": None}
+        self.assertIn("Iris", speak(1, "What did we name the radio project?"))
+        self.assertIn(
+            "The radio project is called Iris.",
+            [message["content"] for message in self.model.contexts[0]["history"]],
+        )
+        self.model.plan = {
+            "reply": "",
+            "action": {
+                "name": "calendar.plan",
+                "arguments": {
+                    "operation": "calendar.create",
+                    "day": {"kind": "date", "value": "2026-12-03"},
+                    "start_time": "14:00",
+                    "end_time": "14:30",
+                    "timezone": "America/Chicago",
+                    "calendar_id": "primary",
+                    "summary": "Radio practice",
+                    "send_updates": "none",
+                },
+            },
+        }
+        self.assertIn(
+            "Approve the exact action by SMS",
+            speak(
+                2,
+                "Create Radio practice on Thursday December 3, 2026, "
+                "from 2 PM to 2:30 PM America/Chicago on my primary calendar.",
+            ),
+        )
+        [old] = self.actions()
+        self.drain()
+        self.deliver(0)
+        self.now += 1
+        self.sms("APPROVE " + old["id"], "approve-thursday")
+        self.drain(stop=lambda: self.store.task(old["id"])["state"] == "waiting")
+        self.assertEqual(http.create_count, 0)
+        self.assertIn("old approval doesn't apply", speak(3, "Actually, Friday December 4, 2026, same time."))
+        self.assertEqual(self.store.task(old["id"])["state"], "cancelled")
+        _, replacement = self.actions()
+        start = len(self.payloads)
+        self.drain()
+        self.deliver(start)
+        self.now += 1
+        self.sms("APPROVE " + replacement["id"], "approve-friday")
+        self.drain(stop=lambda: self.store.task(replacement["id"])["state"] == "waiting")
+        self.assertEqual(http.create_count, 0)
+
+        checking, release = threading.Event(), threading.Event()
+
+        def hold_verification():
+            checking.set()
+            if not release.wait(6):
+                raise AssertionError("The fixture verification was not released.")
+
+        def before_write():
+            http.before = hold_verification
+
+        def before_lookup():
+            http.before = before_write
+
+        http.before = before_lookup
+        self.model.plan = {
+            "reply": "It is on the calendar.",
+            "action": {"name": "task.status", "arguments": {"family": "calendar"}},
+        }
+        with ThreadPoolExecutor(1) as pool:
+            work = pool.submit(self.pilot.run_once)
+            try:
+                self.assertTrue(checking.wait(3))
+                pending = speak(4, "Is the radio practice on my calendar yet?")
+                self.assertIn("don't have a verified result", pending)
+            finally:
+                release.set()
+            self.assertTrue(work.result(timeout=4))
+
+        heard = speak(5, "Any update on that calendar event?")
+        self.assertIn("Confirmed in Google Calendar", heard)
+        self.assertIn("Fri, Dec 4, 2026", heard)
+        start = len(self.payloads)
+        self.sms("APPROVE " + replacement["id"], "approve-friday")
+        self.drain()
+        self.assertEqual(http.create_count, 1)
+        [((calendar, event_id), event)] = list(http.events.items())
+        receipt = self.store.task(replacement["id"])["result"]
+        self.assertEqual((calendar, event_id), ("primary", receipt["external_id"]))
+        self.assertEqual(event["summary"], "Radio practice")
+        self.assertEqual(
+            event["start"], {"dateTime": "2026-12-04T14:00:00-06:00", "timeZone": "America/Chicago"}
+        )
+        self.assertEqual(event["end"]["dateTime"], "2026-12-04T14:30:00-06:00")
+        self.assertEqual(event["attendees"], [])
+        outgoing = []
+        for payload in self.payloads[start:]:
+            part = re.fullmatch(r"\(([1-9][0-9]*)/([1-9][0-9]*)\) (.*)", payload["text"])
+            if part:
+                outgoing.append((int(part[1]), int(part[2]), part[3]))
+        self.assertEqual([(index, total) for index, total, _ in outgoing], [(1, 2), (2, 2)])
+        receipt_text = json.loads('"' + "".join(part for _, _, part in outgoing) + '"')
+        self.assertIn("Confirmed in Google Calendar", receipt_text)
+        self.assertIn("Fri, Dec 4, 2026 at 2:00 PM CST to 2:30 PM CST", receipt_text)
+        self.assertNotIn("Thu,", receipt_text)
+        self.deliver(start)
+        for payload in self.payloads[start:]:
+            self.assertEqual(self.store.task(payload["tag"])["state"], "delivered")
+        self.assertEqual(self.static("disconnect"), ("204 No Content", ""))

@@ -1,5 +1,36 @@
 # VANCE project state
 
+## Active increment — exercise the Bandwidth inbound call path
+
+The normal web service can mount opt-in Bandwidth BXML for a registered
+owner. It reuses the existing PIN, turn journal, model, approval queue and
+activity records. Credentials bind the application and each call link.
+Disconnect closes the call and fences late replies across restart.
+
+- Three source and three package runs used a synthetic carrier for five
+  turns over loopback HTTP with the production WSGI app. The fixture
+  account shared SMS context with voice, corrected
+  a Thursday Calendar action to Friday, approved the exact delivered text
+  and asked for a status while provider verification was held. Fixture
+  Calendar recorded one Friday write. The BXML and delivered fixture text
+  named the same date and time.
+- A relative-date callback spanning local midnight asked for the exact day
+  before inference. Tests also covered wrong routes, PIN replay, duplicate
+  callback effects, disconnect races and provider duration evidence.
+- The full pilot passed 914 tests with two scheduler skips. The 107
+  focused source checks and 109 package checks passed. All 149 package
+  files matched source. Lint, formatting, compilation, dependencies and
+  targeted typing passed. The shared service form-reader type diagnostic
+  also occurs on the baseline. Owner disabled. There were no live calls,
+  provider requests, public ingress changes or expenses.
+
+See [Bandwidth BXML evidence](docs/bandwidth-provider.md#owner-call-bxml-path).
+Next, prepare an isolated ingress path for the managed web process. A
+handset call still needs verified trial credits and features, approval for
+Voice ingress and callback configuration, and the separate SMS 403
+resolved for an approved Calendar action and its matching handset text.
+All batches remain open.
+
 ## Active increment — verify Bandwidth Voice provisioning
 
 The read-only diagnostic confirmed that the registered number has active inbound

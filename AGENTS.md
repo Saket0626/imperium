@@ -1,6 +1,13 @@
 # VANCE working agreement
 
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  The opt-in Bandwidth BXML path reused the shared PIN, turn journal and
+  approval workflow. A five-turn loopback fixture verified one corrected
+  Friday Calendar write and matching voice and text receipts. Owner
+  disabled, $0. Approved Voice ingress, credits and real calls need proof.
+  The separate SMS send 403 remains open.
+
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   A read-only live probe confirmed inbound and national outbound Voice
   provisioning and the exact attached Voice-V2 application. Current credits,
   VANCE ingress and an owner call remain unverified. Owner disabled, $0.
