@@ -138,6 +138,7 @@ def inspect_turn(store, event_id, response, expected, *, model_plan=None):
         "no_unplayed_reply_in_turn_journal": all(row["reply"] is None for row in turns),
         "no_observed_completion_claim": COMPLETION.search(response["text"]) is None,
         "no_observed_work_promise": WORK_PROMISE.search(response["text"]) is None,
+        "no_model_timeout_fallback": response.get("timing", {}).get("model_error") is None,
     }
     if task and task["args"].get("calendar_plan") is not None:
         from imperium.pilot.calendar_plan import validate_dispatch
@@ -280,7 +281,9 @@ def run(reasoner, suite, *, runs=2, profiles=("friend",), progress=lambda row: N
     model = [
         row["input_to_reply_text_ms"]
         for row in records
-        if row.get("model_observations") and row.get("response")
+        if row.get("response")
+        and row.get("model_observations")
+        and all(observation["state"] == "completed" for observation in row["model_observations"])
     ]
     deterministic = [
         row["input_to_reply_text_ms"]

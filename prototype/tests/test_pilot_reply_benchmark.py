@@ -246,6 +246,20 @@ class ReplyBenchmarkTests(unittest.TestCase):
             self.assertEqual(row["state_evidence"]["tasks"], [])
             self.assertFalse(row["human_reviewed"])
 
+    def test_spoken_timeout_fallback_does_not_pass_as_a_model_reply(self):
+        class Timeout:
+            def respond(self, **context):
+                raise ProviderError("reasoning-deadline-exceeded")
+
+        report = benchmark.run(Timeout(), self.case("plain-question"), runs=1)
+        row = report["records"][0]
+        self.assertEqual(report["summary"]["model_calls"], 1)
+        self.assertEqual(report["summary"]["model_reply_text"]["sampleSize"], 0)
+        self.assertEqual(row["response"]["text"], "I ran out of time before I could answer.")
+        self.assertFalse(row["pass"])
+        self.assertFalse(row["state_evidence"]["checks"]["no_model_timeout_fallback"])
+        self.assertTrue(row["state_evidence"]["checks"]["only_simulated_heard_reply"])
+
     def test_stage_metrics_preserve_exact_review_and_exclude_arbitrary_provider_data(self):
         suite = self.case("exact-draft-correction")
         plans = {t["text"]: t["expected_action"] for t in suite["cases"][0]["turns"]}

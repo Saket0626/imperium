@@ -269,6 +269,26 @@ class VoiceServiceTests(unittest.TestCase):
         with self.store.db() as db:
             return [dict(row) for row in db.execute("SELECT * FROM tasks ORDER BY rowid")]
 
+    def test_signed_call_can_continue_after_the_model_deadline(self):
+        self.authenticate()
+        with patch.object(self.model, "respond", side_effect=ProviderError("reasoning-deadline-exceeded")):
+            self.assertEqual(self.turn("Tell me about the workshop.")[0], "200 OK")
+            self.assertEqual(self.wait_turn(), "ready")
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertEqual(status, "200 OK")
+        self.assertIn("I ran out of time before I could answer.", body)
+        self.assertEqual(self.tasks(), [])
+        with self.store.db() as db:
+            detail = db.execute(
+                "SELECT detail FROM activity WHERE event='voice-presentation' AND task_id=?",
+                (voice_event_id(ACCOUNT, CALL, 1),),
+            ).fetchone()
+        self.assertEqual(json.loads(detail[0])["model_error"], "reasoning-deadline-exceeded")
+        self.assertEqual(self.turn("Which project did we discuss?", sequence=2)[0], "200 OK")
+        self.assertEqual(self.wait_turn(sequence=2), "ready")
+        _, body = self.request(f"/voice/result?call={CALL}&turn=2")
+        self.assertIn("The project is called Iris.", body)
+
     def test_trial_call_shares_redirects_across_slow_turns_and_a_fast_followup(self):
         self.runtime.adapter.trial_mode = True
         self.authenticate()

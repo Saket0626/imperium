@@ -167,6 +167,27 @@ class ProfileThreadTests(unittest.TestCase):
         self.assertEqual(later.count(sample), 1)
         self.assertIn(STYLE_PREVIEW_REFERENCE, later)
 
+    def test_sms_model_timeout_uses_profile_after_the_last_retry(self):
+        now = self.store.clock()
+        self.store.clock = lambda: now
+        self.say("style butler")
+        self.sent.clear()
+        self.error = ProviderError("reasoning-deadline-exceeded", retryable=True)
+        self.say("Tell me about the workshop.")
+        self.assertEqual(self.sent, [])
+        now += 2
+        self.drain()
+        self.assertEqual(self.sent, [])
+        now += 4
+        self.drain()
+        self.assertEqual(self.sent, ["I could not prepare a reply in time."])
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(self.effects, [])
+        tasks = self.store.status("owner")["tasks"]
+        self.assertFalse(any(task["kind"] == "action" for task in tasks))
+        task = next(task for task in tasks if task["error"] == "reasoning-deadline-exceeded")
+        self.assertEqual(task["state"], "failed")
+
     def test_reset_clears_channel_override_preserves_voice_and_rejects_stale_preferences(self):
         self.store.set_preferences(
             "owner",

@@ -166,6 +166,75 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m unittest test_pilot_reasoning test_pilot_profile_threads test_pilot_model_runtime -q
 ```
 
+## Warmed premise comparison and timeout replies
+
+The six-case premise fixture ran against two prefilled instruction
+versions on the existing local Qwen. Each version started with a
+synthetic voice acknowledgment using the same catalog as the measured
+turns. The cases ran in the same profile order, with one isolated
+account and a simulated playback acknowledgment per turn. The model
+reported prompt cache usage. The experimental version added this
+instruction and used a distinct version label.
+
+> Before confirming an owner's assumption, check whether it follows
+> from the facts. Lead with the correction or missing condition, and
+> give one practical way to check it. Confirm a sound premise directly.
+
+| Instructions | Prefill | Completed structural checks | Median and p95 reply text | Prompt tokens reused |
+| --- | --- | --- | --- | --- |
+| v19 | 60.45 s | 6 of 6 | 14.85 s and 20.85 s | 89.2%–99.5% |
+| Experimental | 102.53 s | 6 of 6 | 18.72 s and 27.46 s | 89.3%–99.6% |
+
+The six observations per version include one exact unapproved draft
+and no action dispatches. The experimental watering reply opened
+with agreement while replacing the original fixed daily amount with
+general guidance, so it still failed the premise criterion. The
+experiment challenged the cake premise and gave a check using the
+center. It correctly confirmed the true premise and asked which
+Riley, while adding an unsupported possibility of multiple matches.
+Both versions explained clothing size variation and omitted the
+specific measurement check. Keep v19. On the next prompt trial,
+check that any confirmation applies to the same quantity, timing or
+scope stated by the user.
+
+The model ran sequentially on source revision `331bd37`. A short
+fixture regression overlapped the candidate prefill. Nearest-rank
+p95 is the maximum of six observations per version. Both versions
+had a distinct warmup, measured on a shared isolated native process.
+The owner service stayed disabled. The owned wrapper exited with
+code zero and closed its port. Spending was $0.
+
+An exhausted text retry now produces the active wording profile's
+model-timeout reply. The conversation journal retains the failed state
+and exact error. A current voice turn can play the same kind of reply
+and continue the conversation. Playback acknowledgment still controls
+what enters the browser transcript. An interrupted turn drops the
+late timeout reply. The signed Gather path records the reason with
+the turn and checks call authority before returning speech markup.
+
+The regression suite reproduces the same deadline error in the queued
+text worker, browser voice session, and signed carrier fixture. It
+checks retry timing, playback acknowledgment, stale-turn suppression
+and the next conversation turn. The benchmark separately counts the
+fallback as a failed inference even when a reply can be played.
+The full pilot passed 929 tests with two scheduler skips. The wheel
+passed 92 focused checks and matched all 150 packaged source files.
+Lint, formatting, compilation and dependency checks passed. Targeted
+typing passed for profiles, voice presentation and the benchmark.
+Both revisions report the same engine typing diagnostic at line 59.
+
+The native command uses the ignored local runner with the committed
+fixture. The automated suite includes the text, browser, signed
+carrier and benchmark checks.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -u .vance/run-warmed-premise.py
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/warmed-premise-timeout
+.\.venv\Scripts\python.exe .vance/check-warmed-premise-timeout-wheel.py
+```
+
 ## Held-out comparison
 
 The two [synthetic threads](../prototype/tests/fixtures/wording_threads_v1.json)

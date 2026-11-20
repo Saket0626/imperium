@@ -242,6 +242,11 @@ _EVENTS = {
         "robotic": "Request failed. ",
         "friend": "I couldn't complete that request. ",
     },
+    "model_timeout": {
+        "butler": "I could not prepare a reply in time.",
+        "robotic": "Reply timed out.",
+        "friend": "I ran out of time before I could answer.",
+    },
     "ending": {"butler": "Of course.", "robotic": "Understood.", "friend": "All right."},
     "ack": {"butler": "Certainly.", "robotic": "Understood.", "friend": "Got it."},
     "text_handoff": {

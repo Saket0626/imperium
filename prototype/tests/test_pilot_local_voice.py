@@ -60,6 +60,39 @@ class LocalVoiceTests(unittest.TestCase):
         generation, event_id, token = self.session.begin(text)
         return self.session.generate(text, generation, event_id, token)
 
+    def test_model_timeout_uses_voice_profile_and_waits_for_playback(self):
+        self.store.set_preferences(
+            "owner",
+            {"communication": {"wording_profile": "butler", "channel_profiles": {"voice": "robotic"}}},
+        )
+        with patch.object(self.model, "respond", side_effect=ProviderError("reasoning-deadline-exceeded")):
+            reply = self.turn()
+        self.assertEqual(reply["text"], "Reply timed out.")
+        self.assertEqual(reply["timing"]["model_error"], "reasoning-deadline-exceeded")
+        self.assertIsNone(reply["action_id"])
+        self.assertEqual([row["role"] for row in self.store.history("owner")], ["user"])
+        heard = "Reply timed"
+        self.assertTrue(self.session.acknowledge(reply["generation"], len(heard)))
+        self.session.interrupt()
+        self.assertFalse(self.session.acknowledge(reply["generation"], len(reply["text"]), complete=True))
+        self.assertEqual(self.store.history("owner")[-1]["content"], heard)
+        self.assertEqual(self.turn("What name did you choose?")["text"], self.model.plan["reply"])
+
+    def test_late_model_timeout_after_interruption_cannot_be_played(self):
+        text = "Tell me about the workshop."
+        generation, event_id, token = self.session.begin(text)
+
+        def timeout(**context):
+            self.session.interrupt()
+            raise ProviderError("reasoning-deadline-exceeded")
+
+        with patch.object(self.model, "respond", side_effect=timeout):
+            with self.assertRaisesRegex(ProviderError, "voice-turn-interrupted"):
+                self.session.generate(text, generation, event_id, token)
+        self.assertFalse(self.session.acknowledge(generation, 0, complete=True))
+        self.assertEqual([row["role"] for row in self.store.history("owner")], ["user"])
+        self.assertEqual(self.store.status("owner")["tasks"], [])
+
     def test_only_acknowledged_prefix_enters_shared_context(self):
         reply = self.turn()
         with self.store.db() as db:

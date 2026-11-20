@@ -553,7 +553,7 @@ class VoiceRuntime:
 
                 if not self._account(db) or not current() or not current_db(db, self.account_id, event_id):
                     raise ProviderError("voice-turn-interrupted")
-                fields = ("work_status", "model_guard")
+                fields: tuple[str, ...] = ("work_status", "model_guard", "model_error")
                 if self.provider == "bandwidth":
                     fields += ("apply_pronunciations", "style_preview")
                 details = {key: presentation_evidence[key] for key in fields if key in presentation_evidence}

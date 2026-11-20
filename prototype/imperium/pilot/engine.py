@@ -939,17 +939,24 @@ class Pilot:
                 and not self.store.cancellation_requested(task["account_id"], task["id"])
             )
             state = "uncertain" if failure.uncertain else ("waiting" if retry else "failed")
-            message = (
-                None
-                if retry or task["kind"] in ("sms", "sms_audit")
-                else render_event(
+            if retry or task["kind"] in ("sms", "sms_audit"):
+                message = None
+            elif (
+                task["kind"] == "conversation"
+                and failure.code == "reasoning-deadline-exceeded"
+                and not failure.uncertain
+            ):
+                message = render_event(
+                    "model_timeout", preferences=self.store.account(task["account_id"])["preferences"]
+                )
+            else:
+                message = render_event(
                     "uncertain" if failure.uncertain else "failed",
                     "The activity view has the details. I won't resend an uncertain action."
                     if failure.uncertain
                     else "Check the activity view for the reason before trying again.",
                     preferences=self.store.account(task["account_id"])["preferences"],
                 )
-            )
             self.store.finish(
                 task,
                 state,

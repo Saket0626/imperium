@@ -1,5 +1,33 @@
 # VANCE project state
 
+## Active increment — warm both prompt versions and report deadlines
+
+VANCE now uses the active wording profile when it runs out of time
+preparing a reply. An exhausted text turn retains its failed task
+record and exact error. A current voice turn can play a short timeout
+reply and resume conversation. Browser playback saves only the heard
+prefix, and an interrupted turn suppresses the late reply. The signed
+phone fixture saves the reason and resumes its next turn. The
+benchmark grades the fallback as a model failure.
+
+- The pinned local Qwen reported 89.2%–99.6% prompt token reuse after
+  prefill. Each instruction version passed six structural checks,
+  saved one exact unapproved draft and dispatched zero actions.
+  Observed median reply text was 14.85 seconds for v19 and 18.72
+  seconds for the compact candidate, with six samples each.
+- Both replies failed to challenge the fixed daily watering premise.
+  The compact candidate agreed with a weaker version of the claim.
+  Keep v19. In the next trial, test explicit comparison with the
+  precise claim before agreeing and retain the exact action controls.
+- The full pilot passed 929 tests with two scheduler skips. The wheel
+  passed 92 focused checks and matched all 150 package paths. The
+  engine's type diagnostic also occurs on the baseline.
+- The owned wrapper exited with code zero and closed its port.
+  Owner disabled, spending $0. The separate outbound SMS HTTP 403,
+  live handset, phone and all milestone acceptance gates remain open.
+
+See [warmed premise comparison and timeout reply evidence](docs/wording-evaluation.md#warmed-premise-comparison-and-timeout-replies).
+
 ## Active increment — measure managed startup and premise correction
 
 Isolated managed Qwen on source revision `2a361c8` verified inference

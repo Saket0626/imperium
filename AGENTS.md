@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
+  Both prefilled prompt versions passed six structural checks. Both
+  missed the fixed watering premise. Keep v19. Text and current voice
+  turns use the selected profile for a model deadline. Owner disabled, $0.
+
+- Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
   Managed first-turn checks returned in 49.81 s and 28.33 s. The
   experimental premise prompt timed out on watering and exact drafting.
   Keep v19. Both isolated runtimes stopped cleanly. Owner disabled, $0.

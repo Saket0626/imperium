@@ -252,9 +252,19 @@ def respond(
             context["memories"].append(revisions.context_memory(revision))
         if cancellation is not None:
             context["cancellation"] = cancellation
-        plan, usage = pilot.reasoner.respond(**context)
-        if timings is not None:
-            timings["model_ms"] = (time.monotonic() - started) * 1000
+        try:
+            plan, usage = pilot.reasoner.respond(**context)
+        except ProviderError as error:
+            if error.code != "reasoning-deadline-exceeded" or error.uncertain:
+                raise
+            if not current():
+                raise ProviderError("voice-turn-interrupted") from None
+            if timings is not None:
+                timings["model_error"] = error.code
+            return render_event("model_timeout", preferences=preferences, channel="voice"), None
+        finally:
+            if timings is not None:
+                timings["model_ms"] = (time.monotonic() - started) * 1000
         pilot.store.record_usage(
             {"account_id": account_id, "id": event_id},
             "reasoning-tokens",
