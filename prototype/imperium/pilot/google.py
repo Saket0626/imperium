@@ -263,6 +263,15 @@ class EncryptedTokenStore:
             row = db.execute("SELECT revision FROM connections WHERE account=?", (account_id,)).fetchone()
         return row[0] if row else 0
 
+    def revoked_revision(self, account_id):
+        """Read the current revocation marker without opening credentials."""
+        _account_id(account_id)
+        with self._db() as db:
+            row = db.execute(
+                "SELECT revision FROM connections WHERE account=? AND revoked=1", (account_id,)
+            ).fetchone()
+        return row[0] if row else None
+
     def save(self, account_id, record, *, expected_revision=None):
         _account_id(account_id)
         record = dict(record)

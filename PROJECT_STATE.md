@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — clear saved read replies at Google disconnect
+
+Disconnect removes Google-backed Calendar and Gmail read results,
+scheduled briefings, and tracked status and text renderings. The
+worker checks the current local revocation marker before any text
+dispatch. An older still-disconnected Store can clean cancelled
+copies from older epochs without advancing the permission epoch.
+
+- Three prior-code failures covered saved replies, a worker that
+  missed the revoke notification, and an upgraded Store.
+- A signed Bandwidth fixture posted a seven-part Calendar briefing.
+  One part reached fixture submission before revocation. Updated
+  source and wheel cleared all seven local bodies. The other six
+  stayed cancelled and duplicate callbacks retained one delivery.
+- The full pilot passed 986 tests with two scheduler skips in
+  218.175 s. The wheel passed 161 and matched all 150 source paths.
+  The targeted type comparison reproduced three existing diagnostics.
+- Owner runtime disabled, $0, no live provider requests. The next
+  live gate is outbound Build authorization for the existing account.
+
+See [Google disconnect and cached reply evidence](docs/privacy-lifecycle.md#retire-cached-read-replies-at-disconnect).
+
 ## Active increment — recheck Calendar access before sending briefings
 
 Scheduled briefings verify the Google receipt and exact grant when they

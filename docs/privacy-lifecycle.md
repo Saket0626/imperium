@@ -188,18 +188,52 @@ Disconnect increments the existing account permission epoch, removes Google
 standing grants, cancels pending old work/responses and invalidates voice sessions.
 Already issuing work remains uncertain. It clears ordinary work conversation
 retrieval, known provider-sourced memories, imported Gmail lead records/actions
-and cached read-result payloads. It clears revision focus so old imported context
-cannot enter the next correction. The model's available operations exclude
-Google while the locally configured connection is absent/revoked.
+and cached read-result payloads. The cache cleanup follows the saved IDs to
+Google-backed briefings, saved read-status replies and their SMS or native text
+parts. The same transaction clears the rendered bodies and retains delivery
+identifiers. It clears revision focus so old imported context cannot enter the
+next correction. The model's available operations exclude Google while the
+locally configured connection is absent or revoked.
 
 Explicit owner-saved facts/company contexts and owner-intake lead records remain
 user-selected data. The current implementation has no automatic extraction into
-those explicit company facts. Historic conversation/outbox audit payloads and
-encrypted mutation journals can remain after **disconnect**; disconnect is not
-an erasure request. They are excluded from fresh conversation/source retrieval.
+those explicit company facts. Historical audit records outside the tracked
+Google read lineage and encrypted mutation journals can remain after disconnect.
+The old account epoch fences those records from fresh conversation retrieval.
 Preserving mutation identity prevents reconnect from causing duplicate effects.
-Use scoped erasure for the company copies described above. Broader account-wide
-audit retention/deletion controls remain open.
+Account-wide audit retention and physical purge remain separate.
+
+### Retire cached read replies at disconnect
+
+The text worker checks the local revocation marker before dispatch, including
+when the revocation notification was missed. This check reads the revision
+without opening credentials or contacting Google. A still-revoked account on
+an older Store schema can clean previously cancelled copies in old account
+epochs and keep its current permission epoch.
+
+Three regression cases failed on the previous code. A direct Calendar reply
+sent after a missed revocation notification. Calendar and Gmail read replies,
+a saved status reply and a briefing retained their imported content after
+revocation. An older disconnected Store retained its cancelled text copy.
+The updated tests exercise the real Google connector with fixture HTTP, a
+separate account, preserved owner text, reconnect and repeat notifications.
+
+A scheduled Calendar fixture through the signed Bandwidth routes produced
+seven text parts. The worker submitted one before revocation and cancelled the
+remaining six. The prior wheel kept all seven stored message bodies. Updated
+source and wheel cleared all seven. A signed callback after database reopen
+still verified the first part and a duplicate caused no second send. This
+used one fixture Google GET, one fixture SMS submission and $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_privacy test_pilot_google test_pilot_calendar_plan -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-disconnect-cache
+```
+
+The owner grant stayed intact. The live handset workflow still needs
+outbound Bandwidth authorization and independent handset and callback proof.
 
 ## Verification and remaining acceptance
 

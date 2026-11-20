@@ -115,11 +115,9 @@ class Pilot:
 
     def sync_google_disconnect(self, account_id):
         if self.local_token_store is not None:
-            status = self.local_token_store.status(account_id)
-            if status.get("reason") == "google-revoked":
-                self.store.revoke(
-                    account_id, "google", provider_revision=self.local_token_store.revision(account_id)
-                )
+            revision = self.local_token_store.revoked_revision(account_id)
+            if revision is not None:
+                self.store.revoke(account_id, "google", provider_revision=revision)
 
     def model_capabilities(self, account_id):
         if self.local_token_store is not None and not self.local_token_store.status(account_id).get(
@@ -775,8 +773,7 @@ class Pilot:
             self.store.finish(task, "verified", result=result, reply=reply, _db=db)
 
     def _sms(self, task):
-        if task["args"].get("status_reply_digest") or task["args"].get("briefing_calendar"):
-            self.sync_google_disconnect(task["account_id"])
+        self.sync_google_disconnect(task["account_id"])
         if "messages_binding" in task["args"]:
             return self._send_message(task)
         account = self.store.account(task["account_id"])

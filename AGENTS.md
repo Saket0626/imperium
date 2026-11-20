@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/privacy-lifecycle.md and PROJECT_STATE.
+  Google disconnect clears tracked read, briefing and status text copies.
+  The signed synthetic Bandwidth callback still reconciles the submitted
+  part after reopen. Owner disabled, $0, actual outbound handset 403 open.
+
 - Latest increment in docs/policy.md and PROJECT_STATE.
   Scheduled Calendar briefings recheck the exact grant and source age
   before each queued text part. A fixture submitted one part and retired

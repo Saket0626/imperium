@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS privacy_provider_items (
  PRIMARY KEY(job_id,operation_id)
 );
 CREATE TABLE IF NOT EXISTS google_disconnects (
- account_id TEXT PRIMARY KEY REFERENCES accounts(id), revision INTEGER NOT NULL
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id), revision INTEGER NOT NULL,
+ cached_reads_cleared INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -381,6 +382,39 @@ def erase_company(
     return result | {"state": "complete", "local_content_erased": True}
 
 
+def clear_google_read_caches(db, account_id, *, old_epochs_only=False):
+    """Remove connected read results and their tracked text copies."""
+    db.execute("PRAGMA secure_delete=ON")
+    db.execute(
+        """WITH reads(id) AS MATERIALIZED (
+            SELECT id FROM tasks
+            WHERE account_id=:account
+            AND (NOT :old_epochs_only OR epoch<(SELECT epoch FROM accounts WHERE id=:account))
+            AND (
+                (kind='action' AND json_extract(args,'$.name') IN
+                    ('gmail.read','gmail.search','calendar.list','calendar.availability'))
+                OR (kind='briefing' AND EXISTS (
+                    SELECT 1 FROM json_each(tasks.result,'$.sources') AS source
+                    WHERE CASE WHEN source.type='object' THEN json_extract(source.value,'$.category') END='meetings'
+                ))
+            )
+        ), outputs(id) AS MATERIALIZED (
+            SELECT id FROM reads
+            UNION ALL SELECT id FROM tasks
+            WHERE account_id=:account AND kind='conversation'
+            AND json_extract(result,'$.presentation.work_status.task_id') IN (SELECT id FROM reads)
+        )
+        UPDATE tasks SET
+            result=CASE WHEN kind='sms' THEN result ELSE NULL END,
+            args=CASE WHEN kind='sms' THEN json_remove(args,'$.body') ELSE args END
+        WHERE account_id=:account AND (
+            id IN (SELECT id FROM outputs) OR
+            (kind='sms' AND parent IN (SELECT id FROM outputs) AND json_type(args,'$.body') IS NOT NULL)
+        )""",
+        {"account": account_id, "old_epochs_only": int(old_epochs_only)},
+    )
+
+
 def disconnect_in_db(store, db, account_id):
     """Forget imported working context; retain explicitly owner-saved facts.
 
@@ -410,18 +444,7 @@ def disconnect_in_db(store, db, account_id):
         "AND state IN ('proposed','waiting','running')",
         (account_id,),
     )
-    # Source reads and their response copies are no longer available as cached facts.
-    for row in db.execute(
-        "SELECT id,kind,args,result FROM tasks WHERE account_id=?", (account_id,)
-    ).fetchall():
-        args = json.loads(row["args"])
-        if row["kind"] == "action" and args.get("name") in {
-            "gmail.read",
-            "gmail.search",
-            "calendar.list",
-            "calendar.availability",
-        }:
-            db.execute("UPDATE tasks SET result=NULL WHERE id=?", (row["id"],))
+    clear_google_read_caches(db, account_id)
     if _table(db, "lead_records"):
         imported = [
             r[0]

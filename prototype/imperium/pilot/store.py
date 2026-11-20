@@ -205,6 +205,7 @@ class Store:
                 ("receipts", "bandwidth_created_at", "REAL"),
                 ("receipts", "rcs_sent_at", "REAL"),
                 ("crew_priority_signals", "request_id", "TEXT"),
+                ("google_disconnects", "cached_reads_cleared", "INTEGER NOT NULL DEFAULT 0"),
             ):
                 columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
                 if name not in columns:
@@ -881,9 +882,18 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             if capability == "google" and provider_revision is not None:
                 old = db.execute(
-                    "SELECT revision FROM google_disconnects WHERE account_id=?", (account_id,)
+                    "SELECT revision,cached_reads_cleared FROM google_disconnects WHERE account_id=?",
+                    (account_id,),
                 ).fetchone()
                 if old and old[0] >= provider_revision:
+                    if old["revision"] == provider_revision and not old["cached_reads_cleared"]:
+                        from .privacy import clear_google_read_caches
+
+                        clear_google_read_caches(db, account_id, old_epochs_only=True)
+                        db.execute(
+                            "UPDATE google_disconnects SET cached_reads_cleared=1 WHERE account_id=?",
+                            (account_id,),
+                        )
                     return False
             if capability == "google":
                 db.execute(
@@ -902,7 +912,7 @@ class Store:
                 disconnect_in_db(self, db, account_id)
                 if provider_revision is not None:
                     db.execute(
-                        "INSERT OR REPLACE INTO google_disconnects VALUES(?,?)",
+                        "INSERT OR REPLACE INTO google_disconnects(account_id,revision,cached_reads_cleared) VALUES(?,?,1)",
                         (account_id, provider_revision),
                     )
             return True
@@ -1941,8 +1951,6 @@ class Store:
                     (task["account_id"], task["id"], reply, self.clock(), journal_reply),
                 )
                 metadata = {}
-                if task["kind"] == "briefing" and (result or {}).get("calendar_query"):
-                    metadata["briefing_calendar"] = True
                 if task["kind"] == "conversation" and "approval_for" in presentation:
                     metadata["approval_for"] = presentation["approval_for"]
                 if task["kind"] == "conversation" and "work_status" in presentation:

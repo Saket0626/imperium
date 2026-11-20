@@ -413,6 +413,149 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(epoch, self.store.account("owner")["epoch"])
         self.assertEqual(self.http.calls, [])
 
+    def _cached_calendar_read(self, key="cache-read"):
+        start, end = utc(self.now + 60), utc(self.now + 3600)
+        self.http.events[("primary", "cached-event")] = {
+            "id": "cached-event",
+            "summary": SECRET,
+            "start": {"dateTime": start},
+            "end": {"dateTime": end},
+            "status": "confirmed",
+        }
+        self.store.grant("owner", "calendar.list", {}, self.now + 120)
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {
+                "name": "calendar.list",
+                "arguments": {"calendar_id": "primary", "time_min": utc(self.now), "time_max": end},
+            },
+            key,
+        )
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        return action
+
+    def test_disconnect_removes_read_briefing_and_status_renderings_and_retains_delivery_identity(self):
+        self.store.set_preferences(
+            "owner",
+            {
+                "temporary_restriction": {
+                    "until": self.now + 60,
+                    "channels": ["sms"],
+                    "allow_urgent": False,
+                }
+            },
+        )
+        action = self._cached_calendar_read()
+        status = self.sms("Status " + action)
+        self.assertIn(SECRET, status["result"]["reply"])
+        briefing = self.store.enqueue("owner", "briefing", {}, "cache-briefing")
+        self.assertTrue(self.pilot.run_once())
+        self.assertIn(SECRET, json.dumps(self.store.task(briefing)["result"]))
+        self.http.messages["cached-mail"] = {
+            "id": "cached-mail",
+            "threadId": "cached-thread",
+            "payload": {
+                "headers": [
+                    {"name": "From", "value": "source@example.test"},
+                    {"name": "Subject", "value": SECRET},
+                ]
+            },
+        }
+        self.store.grant("owner", "gmail.search", {}, self.now + 120)
+        mail = self.store.enqueue(
+            "owner", "action", {"name": "gmail.search", "arguments": {"query": "in:inbox"}}, "cache-mail"
+        )
+        self.assertTrue(self.pilot.run_once())
+        self.assertIn(SECRET, json.dumps(self.store.task(mail)["result"]))
+        ordinary = self.store.enqueue("owner", "sms", {"body": "Owner-authored reminder"}, "owner-reminder")
+        foreign = self.store.enqueue("other", "sms", {"body": SECRET}, "other-reminder")
+        parents = action, status["id"], briefing, mail
+        with self.store.db() as db:
+            reply_ids = {
+                parent: row[0]
+                for parent in parents
+                for row in db.execute("SELECT id FROM tasks WHERE parent=? AND kind='sms'", (parent,))
+            }
+            self.assertEqual(len(reply_ids), len(parents))
+            for reply in reply_ids.values():
+                self.assertIn(SECRET, self.store.task(reply)["args"]["body"])
+            issued = reply_ids[action]
+            db.execute(
+                "UPDATE tasks SET stage='issuing',state='submitted',result=? WHERE id=?",
+                (encode({"external_id": "existing-native-id", "delivery": "unknown"}), issued),
+            )
+        before = len(self.http.calls)
+        self.tokens.revoke("owner")
+        self.assertNotIn(SECRET, self.active_dump())
+        for parent in parents:
+            self.assertIsNone(self.store.task(parent)["result"])
+            self.assertNotIn("body", self.store.task(reply_ids[parent])["args"])
+        self.assertEqual(self.store.task(ordinary)["args"]["body"], "Owner-authored reminder")
+        self.assertEqual(self.store.task(foreign)["args"]["body"], SECRET)
+        self.assertEqual(self.store.delivery("owner", issued, "other-native-id", "delivered"), "refused")
+        self.assertEqual(
+            self.store.delivery("owner", issued, "existing-native-id", "delivered"), "reconciled"
+        )
+        self.assertEqual(self.store.delivery("owner", issued, "existing-native-id", "delivered"), "duplicate")
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertEqual(len(self.http.calls), before)
+        self.assertEqual(self.http.send_count, 0)
+
+    def test_dispatch_repairs_missed_disconnect_before_sending_saved_read(self):
+        action = self._cached_calendar_read()
+        with self.store.db() as db:
+            reply_id = db.execute("SELECT id FROM tasks WHERE parent=? AND kind='sms'", (action,)).fetchone()[
+                0
+            ]
+        self.assertIn(SECRET, self.store.task(reply_id)["args"]["body"])
+        self.tokens.on_revoke = None
+        self.tokens.revoke("owner")
+        attempted = []
+
+        class SMS:
+            def submit(self, **payload):
+                attempted.append(payload)
+                return "fixture-accepted"
+
+        self.pilot.sms_adapter = lambda _: SMS()
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(attempted, [])
+        self.assertEqual(self.store.task(reply_id)["state"], "cancelled")
+        self.assertNotIn(SECRET, self.active_dump())
+
+    def test_old_disconnected_store_retires_cached_copy_without_advancing_epoch_again(self):
+        action = self._cached_calendar_read()
+        connection = self.tokens.load("owner")
+        self.tokens.on_revoke = None
+        self.tokens.revoke("owner")
+        revision = self.tokens.revision("owner")
+        with self.store.db() as db:
+            fields = {row[1] for row in db.execute("PRAGMA table_info(google_disconnects)")}
+            if "cached_reads_cleared" in fields:
+                db.execute("ALTER TABLE google_disconnects DROP COLUMN cached_reads_cleared")
+            db.execute("INSERT INTO google_disconnects VALUES('owner',?)", (revision,))
+            db.execute("UPDATE accounts SET epoch=epoch+1 WHERE id='owner'")
+            db.execute("DELETE FROM messages WHERE account_id='owner'")
+            db.execute("UPDATE tasks SET result=NULL WHERE id=?", (action,))
+            db.execute(
+                "UPDATE tasks SET state='cancelled',error='google-disconnected' WHERE parent=?", (action,)
+            )
+        self.assertIn(SECRET, self.active_dump())
+        old_epoch = self.store.account("owner")["epoch"]
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.pilot.sync_google_disconnect("owner")
+        self.assertNotIn(SECRET, self.active_dump())
+        self.pilot.sync_google_disconnect("owner")
+        self.assertEqual(self.store.account("owner")["epoch"], old_epoch)
+        self.tokens.save("owner", connection)
+        new_action = self._cached_calendar_read("reconnected-read")
+        self.assertFalse(self.store.revoke("owner", "google", provider_revision=revision))
+        self.assertIsNone(self.store.task(action)["result"])
+        self.assertIn(SECRET, json.dumps(self.store.task(new_action)["result"]))
+        self.assertEqual(self.store.account("owner")["epoch"], old_epoch)
+
     def test_disconnect_during_model_generation_cannot_cache_or_send_stale_reply(self):
         self.model.after = lambda: self.tokens.revoke("owner")
         result = self.sms("Summarize earlier work")
