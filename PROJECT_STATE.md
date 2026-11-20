@@ -1,5 +1,32 @@
 # VANCE project state
 
+## Active increment — select home drafts by recipient or subject
+
+Company could previously return a lone saved draft for an explicitly
+different address. It now checks exact addresses, quoted subjects
+and draft IDs together against the current account and context.
+Ambiguous details prompt clarification.
+
+- The regression also covers case-insensitive addresses, exact
+  subject case and addresses inside quoted subjects. Typed status
+  from a different account or Company context disclosed no receipt.
+- After the socket drop, a held SMS used an address and held browser
+  playback used a quoted subject. A second matching draft arrived
+  later. Both replies reported the original verified Sent outcome.
+  The mailbox recorded one send and recipient delivery stayed unknown.
+- Local Qwen passed eight synthetic text and browser voice checks
+  including conflicting references and two named recipients. With
+  synthetic prefill, replies took 6.31 seconds median and 14.05
+  seconds maximum. The owned model closed its port.
+- Four focused tests and 948 full-suite tests passed, with two
+  scheduler skips in the full run. The wheel passed 184 checks and
+  matched all 150 package paths. Lint, formatting, targeted typing,
+  compilation and dependency checks passed.
+- Owner disabled, spending $0. Bandwidth outbound HTTP 403 and
+  participant trials remain open.
+
+See [draft selection evidence](docs/home-link-recovery.md#selecting-a-saved-draft-by-recipient-or-subject).
+
 ## Active increment — Company startup trials and draft-state safeguards
 
 The established Company prompt reproduced its cold 60-second

@@ -6,6 +6,54 @@ When the worker had claimed the action and authenticated intake set the analog
 link offline, the stale worker still wrote one message to the fixture mailbox.
 The replay used an isolated SQLite store and the existing connector fixture.
 
+## Selecting a saved draft by recipient or subject
+
+The previous resolver could return the only saved home draft when
+the owner asked about a different recipient. It could also report
+ambiguity when the owner gave an exact address that matched one of
+several drafts. The initial regression reproduced both behaviors.
+
+Company now takes exact address and quoted-subject filters from the
+authenticated owner's current turn. Address comparisons ignore ASCII
+case. Subject comparisons use the exact saved text. An address or
+long hexadecimal string inside the quoted subject stays part of
+that subject. If the owner supplies more than one type of reference,
+all of them must identify the same draft. Multiple candidates or a
+recipient phrase without an address prompt a clarification. Candidate
+lookup remains scoped to the current account, Company context and
+permission epoch. The model still selects a read with empty arguments.
+
+The socket-drop fixture used a recipient for the held SMS and a
+quoted subject for the held browser reply. A new matching draft
+arrived after both questions. After reconciliation, both replies
+still reported the verified result for the original draft. A separate
+question about a mismatched address disclosed no receipt, and the
+independent fixture mailbox still counted one send.
+
+The existing local Qwen passed eight synthetic text and browser voice
+checks. It selected the read for literal address, quoted subject,
+combined selectors and a plain request. A missing address match and
+conflicting details stayed unavailable. Two named-recipient questions
+prompted clarification. The matched synthetic warm-up took 41.91
+seconds. After warm-up, the eight reply-text times had a 6.31-second
+median and 14.05-second maximum. The isolated wrapper exited
+successfully and closed its port. Spending and external provider
+requests were zero.
+
+The full pilot passed 948 tests with two scheduler skips in 214.92
+seconds. The wheel passed 184 checks and matched all 150 package
+paths. Lint, formatting, targeted typing, compilation and dependencies
+passed. Live handset verification still depends on resolving
+Bandwidth's outbound HTTP 403.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/run-company-selectors-model.py company
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/company-selectors
+.\.venv\Scripts\python.exe .vance/check-company-selectors-wheel.py
+```
+
 ## First Company question after startup
 
 The pinned local Qwen ran four fresh model-only processes in sequence

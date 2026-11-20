@@ -121,8 +121,8 @@ class PresenceTests(unittest.TestCase):
         self.pilot._conversation(task)
         return self.store.task(task_id)
 
-    def queued(self, *, account="owner"):
-        result = self.sms("HOME QUEUE " + json.dumps(PAYLOAD), account=account)
+    def queued(self, *, account="owner", payload=PAYLOAD):
+        result = self.sms("HOME QUEUE " + json.dumps(payload), account=account)
         with self.store.db() as db:
             row = db.execute(
                 "SELECT * FROM home_drafts WHERE account_id=? ORDER BY created DESC,id DESC LIMIT 1",
@@ -589,7 +589,7 @@ assert pilot.run_once()
                 "reply": "Invented completion",
                 "action": {"name": HOME_STATUS_TOOL, "arguments": {}},
             }
-            pending = self.sms("Did my message home go through?")
+            pending = self.sms("Did my message to home@example.test go through?")
             self.assertIn("may have reached", pending["result"]["reply"])
             self.assertIsNone(pending["result"]["action"])
             with self.store.db() as db:
@@ -598,7 +598,7 @@ assert pilot.run_once()
                 ).fetchone()["id"]
             voice = LocalVoiceSession(self.pilot, "owner")
             self.addCleanup(voice.close)
-            ask = "Did that email home get sent?"
+            ask = "Did that email with subject “A note” get sent?"
             generation, event_id, cancellation = voice.begin(ask)
             voice.request_id = "a" * 24
             self.assertEqual(
@@ -629,6 +629,10 @@ assert pilot.run_once()
             self.assertIn("recipient delivery is unconfirmed", played["text"])
             self.assertEqual(played["timing"]["work_status"]["task_id"], original)
             self.assertIsNone(played["action_id"])
+            unmatched = self.sms("Did the note to somebody-else@example.test get sent?")["result"]
+            self.assertIn("isn't available", unmatched["reply"])
+            self.assertNotIn(PAYLOAD["to"], unmatched["reply"])
+            self.assertNotIn("task_id", unmatched["presentation"]["work_status"])
             verified = self.sms(status)["result"]
             self.assertEqual(verified["reply"], played["text"])
             self.assertNotIn(PAYLOAD["body"], verified["reply"])
@@ -655,7 +659,7 @@ assert pilot.run_once()
             self.assertIn("isn't available", self.sms(status)["result"]["reply"])
             self.assertIn("isn't available", self.sms("STATUS " + original)["result"]["reply"])
             self.assertEqual(len(mailbox.calls), after)
-            self.assertEqual(len(self.model.contexts), 2)
+            self.assertEqual(len(self.model.contexts), 3)
             self.assertEqual(len(self.actions()), 1)
             self.assertEqual(mailbox.send_count, 1)
 
@@ -670,6 +674,79 @@ assert pilot.run_once()
         self.assertIsNone(reply["action"])
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.mailbox.send_attempts, [])
+
+    def test_home_status_respects_owner_recipient_and_subject(self):
+        self.sms("Company on habitat")
+        first = self.queued()
+        self.model.plan = {"reply": "", "action": {"name": HOME_STATUS_TOOL, "arguments": {}}}
+
+        def check(text):
+            result = self.sms(text)["result"]
+            self.assertIsNone(result["action"])
+            return result["presentation"]["work_status"]
+
+        for question, expected in (
+            ("Did my message to missing@example.test go through?", "unavailable"),
+            ("Was the message to my cousin sent?", "ambiguous"),
+            ("Did the one to my sister send?", "ambiguous"),
+            ("Did my cousin receive my note?", "ambiguous"),
+            ("Did my message reach Alex?", "ambiguous"),
+            ("Did the email with subject “Other note” go through?", "unavailable"),
+            ("Was the note titled Other note sent?", "ambiguous"),
+            ("Was the note to morgan@home sent?", "ambiguous"),
+        ):
+            with self.subTest(question=question):
+                result = check(question)
+                self.assertEqual(result["resolution"], expected)
+                self.assertNotIn("home_draft_id", result)
+        self.assertEqual(check("Did they receive my message?")["home_draft_id"], first["id"])
+
+        self.now += 1
+        second = self.queued(
+            payload=PAYLOAD | {"to": "crew+test@example.test", "subject": "Viagem para casa"}
+        )
+        for question, expected in (
+            ("Has the email to HOME@EXAMPLE.TEST gone out?", first["id"]),
+            ('Did the letter with subject "Viagem para casa" go through?', second["id"]),
+            ("Did the letter ‘Viagem para casa’ go through?", second["id"]),
+            ('Did the message to crew+test@example.test with subject "Viagem para casa" go?', second["id"]),
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(check(question)["home_draft_id"], expected)
+        for question in (
+            'Did the note to home@example.test with subject "Viagem para casa" get sent?',
+            f"Did draft {first['id']} to crew+test@example.test get sent?",
+        ):
+            self.assertEqual(check(question)["resolution"], "unavailable")
+        self.assertEqual(
+            check("Did my email to home@example.test or crew+test@example.test send?")["resolution"],
+            "ambiguous",
+        )
+
+        self.now += 1
+        email_subject = self.queued(payload=PAYLOAD | {"subject": "Note about crew+test@example.test"})
+        self.assertEqual(
+            check('Did the email with subject "Note about crew+test@example.test" get sent?')[
+                "home_draft_id"
+            ],
+            email_subject["id"],
+        )
+        self.assertEqual(check("Did the message to home@example.test send?")["resolution"], "ambiguous")
+        self.now += 1
+        long_local = first["id"] + "@example.test"
+        addressed = self.queued(payload=PAYLOAD | {"to": long_local})
+        self.assertEqual(check("Did the email to " + long_local + " send?")["home_draft_id"], addressed["id"])
+        self.assertEqual(check('Did the letter titled "viagem para casa" send?')["resolution"], "unavailable")
+        self.sms("Company on private-crew")
+        self.assertEqual(
+            check("Did the message to home@example.test go through?")["resolution"], "unavailable"
+        )
+        self.sms("Company on habitat", account="other")
+        isolated = self.sms('Did the note titled "Viagem para casa" go through?', account="other")["result"]
+        self.assertEqual(isolated["presentation"]["work_status"]["resolution"], "unavailable")
+        self.assertIsNone(isolated["action"])
+        self.assertEqual(self.actions(), [])
         self.assertEqual(self.mailbox.send_attempts, [])
 
     def test_model_selects_only_the_scoped_saved_status_and_can_continue_a_clarification(self):

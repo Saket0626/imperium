@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
+  Home status binds exact address and quoted subject to the selected
+  draft. Held SMS and browser replies refresh the original receipt.
+  Local Qwen passed eight checks. Owner disabled, $0, handset 403 open.
+
+- Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
   Measured four isolated warm-up arms and compact prompt variants.
   Existing prompt remains active after an ordinary chat failure.
   Draft-status guard replay withheld seven unsupported results.

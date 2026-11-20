@@ -268,10 +268,10 @@ Queued replies refresh against the journal before SMS dispatch or
 supported voice playback. [Verification](home-link-recovery.md#live-gmail-search-and-saved-home-status)
 
 When the Company's model is ready, ask about the saved outcome in
-ordinary language. If there are several drafts, use the exact draft ID
-to answer the clarification. The model selects a scoped read and the
-host renders the saved result. The outage reply gives the exact local
-command. [Natural status evidence](home-link-recovery.md#natural-questions-about-home-drafts)
+ordinary language. You can include the recipient's exact email address,
+the subject in quotes, or the draft ID. VANCE uses the details together
+and asks which draft if several match. The outage reply gives the exact
+local command. [Lookup verification](home-link-recovery.md#selecting-a-saved-draft-by-recipient-or-subject)
 
 The local activity view exposes draft state separately from the linked action's
 current state and receipt. Provider-verified sent mail does not prove a recipient

@@ -14,6 +14,28 @@ VERSION = "vance-work-status-v4"
 _EXPLICIT = re.compile(r"(?:work )?status\s+([a-f0-9]{32})", re.IGNORECASE)
 HOME_STATUS = re.compile(r"home status\s+([a-f0-9]{32})", re.IGNORECASE)
 _OWNER_ID = re.compile(r"(?<![A-Za-z0-9])[a-fA-F0-9]{32}(?![A-Za-z0-9])")
+_HOME_ADDRESS = re.compile(
+    r"(?<![\w.!#$%&'*+/=?^_\x60{|}~@-])"
+    r"[A-Za-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}"
+    r"(?![\w@-]|\.[\w-])"
+)
+_SUBJECT_LABEL = r"\b(?:subject(?:\s+line)?|titled|entitled|called|named)\b"
+_HOME_NOUN = r"(?:draft|email|message|note|letter)"
+_HOME_SUBJECT = re.compile(
+    r"(?:" + _SUBJECT_LABEL + r"|\b" + _HOME_NOUN + r"\b)"
+    r"""\s*:?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”|'([^'\r\n]+)'|‘([^’\r\n]+)’)""",
+    re.IGNORECASE,
+)
+_HOME_RECIPIENT = re.compile(
+    r"\b(?:(?:" + _HOME_NOUN + r"|the one)(?:\s+home)?(?:\s+[a-f0-9]{32})?\s+(?:to|for|reach)|"
+    r"(?:sent|addressed)\s+to)\b",
+    re.IGNORECASE,
+)
+_HOME_RECEIVER = re.compile(
+    r"\b(?:did|has|have)\s+([^.!?,]{1,80}?)\s+(?:get|receive|got|received)\s+"
+    r"(?:my|the|that|this)\s+(?:home\s+)?" + _HOME_NOUN + r"\b",
+    re.IGNORECASE,
+)
 _AMBIGUOUS = "Which task do you mean? Give me one task ID from activity."
 UNAVAILABLE = "That work isn't available in this context. Check the task ID in activity."
 HOME_UNAVAILABLE = "That home draft isn't available in this context."
@@ -23,7 +45,8 @@ HOME_CAPABILITIES = {
         "description": (
             "Read the saved status of an existing home draft in the current Company context. Use for "
             "questions about whether it was saved, reviewed, sent or delivered. The host resolves the "
-            "current owner's draft ID or asks which draft when several match. Use empty arguments. "
+            "exact draft ID, recipient address or quoted subject from the current owner message. Use empty arguments. "
+            "If a person is named without their address, ask for the exact address or draft ID. "
             "Asking if you can send something now is a request to send, not a status question. "
             "There is no fresh provider check, send, review, approval or retry."
         ),
@@ -189,29 +212,70 @@ def _visible_task(db, account, task_id, *, home_draft=None):
     return None
 
 
+def _home_reference(text):
+    command = HOME_STATUS.fullmatch(text.strip())
+    if command:
+        return command[1].lower(), None, None
+    subjects = {
+        next(value for value in match.groups() if value is not None) for match in _HOME_SUBJECT.finditer(text)
+    }
+    # A quoted subject may itself contain an address or an ID.
+    remainder = _HOME_SUBJECT.sub(" ", text)
+    emails = _HOME_ADDRESS.findall(remainder)
+    addresses = {address.lower() for address in emails}
+    ids = {value.lower() for value in _OWNER_ID.findall(_HOME_ADDRESS.sub(" ", remainder))}
+    if (
+        max(len(ids), len(addresses), len(subjects)) > 1
+        or remainder.count("@") != len(emails)
+        or re.search(_SUBJECT_LABEL, remainder, re.IGNORECASE)
+    ):
+        return None
+    for recipient in _HOME_RECIPIENT.finditer(remainder):
+        literal = remainder[recipient.end() :].lstrip().lstrip('"<“‘')
+        if not _HOME_ADDRESS.match(literal):
+            return None
+    receiver = _HOME_RECEIVER.search(remainder)
+    if receiver:
+        literal = receiver[1].strip(' <>"')
+        if literal.lower() not in {"she", "he", "they"} and not _HOME_ADDRESS.fullmatch(literal):
+            return None
+    return next(iter(ids), None), next(iter(addresses), None), next(iter(subjects), None)
+
+
 def _home_status(db, account, turn, draft_id, now, channel):
-    command = HOME_STATUS.fullmatch(turn["content"].strip())
-    owner_ids = (
-        {command[1].lower()} if command else {value.lower() for value in _OWNER_ID.findall(turn["content"])}
-    )
+    reference = _home_reference(turn["content"])
     evidence = {"version": VERSION, "as_of": utc(now)}
     ambiguous = (
-        "Which home draft do you mean? You can give me its draft ID from activity.",
+        "Which home draft do you mean? Give me its exact recipient address, quoted subject, or draft ID.",
         evidence | {"resolution": "ambiguous"},
     )
     unavailable = (
         HOME_UNAVAILABLE,
         evidence | {"resolution": "unavailable"},
     )
-    if len(owner_ids) > 1:
+    if reference is None:
         return ambiguous
-    target = next(iter(owner_ids), None)
+    target, address, subject = reference
     rows = db.execute(
         "SELECT d.id,d.review_id FROM home_drafts d JOIN company_state s ON s.account_id=d.account_id "
         "WHERE d.account_id=? AND d.epoch=? AND d.context=? AND s.context=d.context "
         "AND s.enabled=1 AND (?!='voice' OR s.muted=0) "
-        "AND (d.id=? OR (? IS NULL AND d.created<=?)) LIMIT 2",
-        (account["id"], account["epoch"], turn["company_context"], channel, target, target, turn["created"]),
+        "AND (d.id=? OR (? IS NULL AND d.created<=?)) "
+        "AND (? IS NULL OR lower(json_extract(CASE WHEN json_valid(d.payload) THEN d.payload END,'$.to'))=?) "
+        "AND (? IS NULL OR json_extract(CASE WHEN json_valid(d.payload) THEN d.payload END,'$.subject')=?) LIMIT 2",
+        (
+            account["id"],
+            account["epoch"],
+            turn["company_context"],
+            channel,
+            target,
+            target,
+            turn["created"],
+            address,
+            address,
+            subject,
+            subject,
+        ),
     ).fetchall()
     if len(rows) > 1:
         return ambiguous
