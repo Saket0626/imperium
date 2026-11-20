@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
+  Measured four isolated warm-up arms and compact prompt variants.
+  Existing prompt remains active after an ordinary chat failure.
+  Draft-status guard replay withheld seven unsupported results.
+  The outage reply offers HOME STATUS. Owner disabled, $0.
+
+- Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
   Company resolves ordinary home status questions through a scoped
   local receipt read. The v4 Qwen arm passed 11 of 12 checks. Cold
   deadline and a guarded send misroute remain recorded. Owner

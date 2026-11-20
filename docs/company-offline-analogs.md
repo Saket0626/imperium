@@ -270,8 +270,8 @@ supported voice playback. [Verification](home-link-recovery.md#live-gmail-search
 When the Company's model is ready, ask about the saved outcome in
 ordinary language. If there are several drafts, use the exact draft ID
 to answer the clarification. The model selects a scoped read and the
-host renders the saved result. The exact command remains available
-during a model outage. [Natural status evidence](home-link-recovery.md#natural-questions-about-home-drafts)
+host renders the saved result. The outage reply gives the exact local
+command. [Natural status evidence](home-link-recovery.md#natural-questions-about-home-drafts)
 
 The local activity view exposes draft state separately from the linked action's
 current state and receipt. Provider-verified sent mail does not prove a recipient

@@ -945,7 +945,12 @@ os._exit(23)
         self.assertEqual(turn["state"], "verified")
         self.assertIsNone(turn["result"]["action"])
         self.assertIn("short routine", turn["result"]["reply"])
+        self.assertIn("HOME STATUS", turn["result"]["reply"])
         self.assertEqual(turn["result"]["presentation"]["model_outcome"], "unavailable")
+        self.assertEqual(len(self.model.contexts), 1)
+        saved = self.sms("HOME STATUS " + draft["id"])["result"]
+        self.assertIn("saved locally", saved["reply"])
+        self.assertIsNone(saved["action"])
         self.assertEqual(len(self.model.contexts), 1)
         self.assertFalse(self.actions())
         self.assertFalse(self.mailbox.send_attempts)
@@ -969,7 +974,14 @@ os._exit(23)
             return voice.generate(text, *voice.begin(text))
 
         self.assertIn("habitat", speak("Company on habitat")["text"])
-        self.assertIn("still available", speak("Could you stay for a while?")["text"])
+        self.assertIn("Saved home draft", speak("HOME QUEUE " + json.dumps(PAYLOAD))["text"])
+        [draft] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        fallback = speak("Could you stay for a while?")["text"]
+        self.assertIn("still available", fallback)
+        self.assertIn("HOME STATUS", fallback)
+        saved = speak("HOME STATUS " + draft["id"])
+        self.assertIn("saved locally", saved["text"])
+        self.assertIsNone(saved["action_id"])
         self.assertIn("short routine", speak("Could you tell me more?")["text"])
         self.assertIn("comfortable breath", speak("Short routine")["text"])
         self.assertIn("Open conversation is unavailable", speak("Company status")["text"])
@@ -1004,6 +1016,29 @@ os._exit(23)
         self.assertIn("reply didn't perform", result["result"]["reply"])
         self.assertFalse(self.actions())
         self.assertFalse(self.mailbox.messages)
+
+    def test_company_requires_saved_evidence_for_affirmative_and_negative_draft_status(self):
+        self.sms("Company on habitat")
+        draft = self.queued()
+        for claim in (
+            "No, the home draft has not been sent. It requires another approval.",
+            f"The home draft with ID {draft['id']} was saved but not sent.",
+            f"Draft ID {draft['id']} has been saved but not sent.",
+            "Your note is still a draft.",
+            "Saved home draft locally.",
+            "It hasn't yet been sent.",
+        ):
+            with self.subTest(claim=claim):
+                self.model.plan = {"reply": claim, "action": None}
+                result = self.sms("Did my message home go through?")["result"]
+                self.assertNotIn(claim, result["reply"])
+                self.assertIn("HOME STATUS", result["reply"])
+                self.assertEqual(result["presentation"]["model_guard"]["reason"], "unverified-home-status")
+                self.assertIsNone(result["action"])
+        self.model.plan["reply"] = "A draft is an unsent copy of a message."
+        self.assertEqual(self.sms("What does draft mean?")["result"]["reply"], self.model.plan["reply"])
+        self.assertFalse(self.actions())
+        self.assertFalse(self.mailbox.send_attempts)
 
     def test_three_profiles_keep_facts_controls_and_permissions(self):
         replies = []

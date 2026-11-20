@@ -6,6 +6,92 @@ When the worker had claimed the action and authenticated intake set the analog
 link offline, the stale worker still wrote one message to the fixture mailbox.
 The replay used an isolated SQLite store and the existing connector fixture.
 
+## First Company question after startup
+
+The pinned local Qwen ran four fresh model-only processes in sequence
+with the other test suites stopped. All used the same synthetic draft,
+first SMS question and subsequent browser voice turn. The native model
+had one slot. The Company warm-up contained the public offline
+knowledge note and a synthetic acknowledgment request. It carried
+zero owner messages, personal facts or connected data.
+
+| Warm-up before first SMS | Warm-up | First SMS | Subsequent browser voice text |
+| --- | ---: | ---: | ---: |
+| Transport ready only | 0 s | 60.08 s, deadline | 5.19 s |
+| Existing assistant probe | 71.87 s | 41.28 s | 5.24 s |
+| Company probe, first run | 83.57 s | 18.85 s | 4.93 s |
+| Company probe, second run | 77.99 s | 17.99 s | 4.88 s |
+
+The first SMS reused 1,676 of 2,724 prompt tokens after the assistant
+probe and 2,336 after the first Company probe. The matched probe cuts
+the wait after the question. The two warm-up-plus-reply totals were
+102.42 and 95.98 seconds. Managed startup continues with its existing
+single assistant probe.
+
+A compact experimental prompt completed the first question in 46.71
+seconds and passed 7 of 15 routing and saved-state checks. It gave saved
+draft outcomes in prose when it should have used the tool. One fixture
+had a verified Sent receipt while the model asserted that the draft
+had never been sent. The host now withholds recognizable affirmative
+and negative draft-state claims without a receipt. The fallback points
+to the exact local `HOME STATUS` control.
+
+A second experiment added synthetic examples of status, clarification
+and a new send request. It passed 15 of 15 routing and saved-state
+checks, including both held-out requests. Its first question took
+48.59 seconds. A four-turn replay through the actual prompt selector
+passed, with a 44.20-second first question. In the standalone
+conversation case, the experimental model invented a childhood memory.
+That behavior required a further change before adoption.
+
+A third compact trial added instructions about personal memories and
+passed 16 of 16 routing and saved-state checks. The first question took
+47.60 seconds, with a 6.23-second median and 21.16-second maximum for
+the remaining 15 turns. Its answer about childhood correctly declined
+to claim one. Its ordinary rain conversation still claimed to remember
+walking through a garden and offered unrelated drafting. The existing
+guard returned a generic reply. The established Company prompt remains
+active because that ordinary case missed the intended conversation.
+
+With the compact candidate loaded after the regular assistant warm-up,
+one first question took 45.11 seconds after 69.34 seconds of warm-up.
+The candidate reused 148 of 1,620 prompt tokens. The current prompt's
+corresponding run used 1,676 of 2,724 and took 41.28 seconds after its
+71.87-second warm-up. These single-run comparisons do not demonstrate a
+startup gain for that path.
+
+The released reply guard withheld all seven archived draft-status
+assertions from the first compact trial. Text and browser voice
+fixtures exercised terminal Company model outages, discovered the
+exact `HOME STATUS` command from the fallback, and read the saved
+draft without inference or external work. Socket-drop recovery still
+reported the verified Sent receipt. All isolated model processes
+closed their ports with zero external provider requests and $0 spent.
+
+The full pilot passed 947 tests with two scheduler skips in
+217.32 seconds. The wheel passed 183 checks and matched all 150
+package paths. Lint, formatting, targeted typing, compilation and
+dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+foreach ($arm in @('cold','assistant','company','company-repeat')) {
+    .\.venv\Scripts\python.exe .vance/run-company-prefill.py $arm
+}
+.\.venv\Scripts\python.exe .vance/run-company-compact-candidate.py
+.\.venv\Scripts\python.exe .vance/run-company-compact-examples.py
+.\.venv\Scripts\python.exe .vance/run-company-compact-production.py
+.\.venv\Scripts\python.exe .vance/run-company-compact-verified.py
+.\.venv\Scripts\python.exe .vance/run-company-prefill-compact.py assistant
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/company-startup
+.\.venv\Scripts\python.exe .vance/check-company-startup-wheel.py
+```
+
+The private record identifies which experimental source each arm
+loaded. Both selector-based compact replays use that experimental
+source. The published branch retains the established selector.
+
 ## Natural questions about home drafts
 
 A Company conversation can ask about a saved home draft in ordinary
@@ -57,9 +143,7 @@ tests passed immediately on their own. The isolated full run passed
 compilation and dependency checks passed. The engine typing diagnostic
 matched the baseline.
 
-The cold timing follow-up is to run the same first Company question
-with other checks stopped, then measure it after a synthetic Company
-prompt warm-up.
+The follow-up cold and synthetic warm-up trials appear above.
 
 ```powershell
 $env:PYTHONPATH = 'prototype;prototype/tests;ops'

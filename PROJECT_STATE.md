@@ -1,5 +1,34 @@
 # VANCE project state
 
+## Active increment — Company startup trials and draft-state safeguards
+
+The established Company prompt reproduced its cold 60-second
+deadline. A matched synthetic warm-up made the first reply take
+17.99 to 18.85 seconds, following 77.99 to 83.57 seconds of warm-up.
+Managed startup continues with its existing proof.
+
+- The latest compact trial took 47.60 seconds for the first question
+  and passed all 16 routing and saved-state checks. It missed an
+  ordinary conversation with a false personal memory and an
+  unrelated offer. The established prompt remains active.
+- On the regular assistant warm-up path, the compact candidate took
+  45.11 seconds for the first request versus the earlier 41.28-second
+  run. Each setting had one observation.
+- The host now withholds recognizable unsupported draft states.
+  Seven archived model replies were replayed and withheld, including
+  mistaken assertions that an already-sent draft was unsent.
+- The Company outage reply offers HOME STATUS. Four focused checks
+  passed, including text and browser voice without inference, plus
+  verified receipt recovery. The full pilot passed 947 tests with two
+  scheduler skips. The wheel passed 183 checks and matched all 150
+  package paths. Lint, formatting, targeted typing, compilation and
+  dependency checks passed.
+- Owner runtime disabled, spending $0. Bandwidth outbound HTTP 403
+  and participant trials remain open. Further prompt experiments
+  need ordinary conversation and first-call timing on the same suite.
+
+See [startup and guard evidence](docs/home-link-recovery.md#first-company-question-after-startup).
+
 ## Active increment — natural questions about saved home drafts
 
 Company uses a read-only model capability for ordinary home-draft

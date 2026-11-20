@@ -18,7 +18,8 @@ VERSION = "vance-presence-2026-11-20-v4"
 _HOME_QUEUE = "HOME QUEUE "
 _LOCAL_FALLBACK = (
     "I can't continue the conversation right now. "
-    "A short routine, a word game, and home drafts are still available here."
+    "A short routine, a word game, and home drafts are still available here. "
+    "For a saved draft's status, use HOME STATUS followed by its ID."
 )
 _MODEL_OUTAGES = {
     "reasoning-deadline-exceeded",
@@ -629,7 +630,7 @@ def respond(
             else "Open conversation uses the configured model when ready."
         )
         home = (
-            "Home drafts stay on this device."
+            "Use HOME STATUS <id> for a saved result. Home drafts stay on this device."
             if local_profile
             else "Use HOME STATUS <id> for a saved result. Sending requires HOME REVIEW <id> and exact SMS approval."
         )

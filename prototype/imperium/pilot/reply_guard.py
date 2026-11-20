@@ -11,10 +11,10 @@ import re
 import unicodedata
 
 from .contracts import ProviderError
-from .profiles import effective_profile
+from .profiles import effective_profile, render_event
 
 
-VERSION = "vance-reply-guard-v6"
+VERSION = "vance-reply-guard-v7"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -55,6 +55,17 @@ _CONTACT_RESULT = re.compile(
 )
 _SENTENCE_BOUNDARY = re.compile(r"(?<=[.?!。？！؟])\s+|\n+")
 _COMPANY_OFFER = re.compile(r"\b(?:i can|we can)\s+(?:help\s+)?" + _BASE + r"\b", re.IGNORECASE)
+_HOME_OBJECT = r"(?:draft|message|email|note|letter)"
+_HOME_STATUS_CLAIM = re.compile(
+    r"\b(?:(?:the|your|that|this|no)\s+(?:home\s+)?"
+    + _HOME_OBJECT
+    + r"(?:\s+(?:with\s+)?id\s+[a-f0-9]{32})?|(?:home\s+)?draft\s+id\s+[a-f0-9]{32}|it)"
+    r"(?:\s+(?:is|was|has|had|isn't|wasn't|hasn't|hadn't)|'s)\s+"
+    r"(?:(?:already|still|just|not|never|yet|been|being)\s+){0,5}"
+    r"(?:saved|sent|delivered|queued|submitted|a draft)\b"
+    r"|^(?:saved|sent|queued|submitted)\s+(?:your\s+)?(?:home\s+)?" + _HOME_OBJECT + r"\b",
+    re.IGNORECASE,
+)
 _LANGUAGE_REQUEST = re.compile(
     r"^(?:what tense|what does|explain|translate|rewrite|proofread|summarize)\b", re.IGNORECASE
 )
@@ -153,8 +164,11 @@ def present(reply, preferences, *, channel, user_text, company=False):
         ),
         None,
     )
-    if reason is None and company and _COMPANY_OFFER.search(normalized):
-        reason = "company-work-offer"
+    if reason is None and company:
+        if _HOME_STATUS_CLAIM.search(normalized):
+            reason = "unverified-home-status"
+        elif _COMPANY_OFFER.search(normalized):
+            reason = "company-work-offer"
     if (
         reason is None
         and _is_work_request(user_text.strip())
@@ -200,6 +214,11 @@ def present(reply, preferences, *, channel, user_text, company=False):
             reason = "work-without-proposal-or-clarification"
     if reason is None:
         return Reply(reply, None)
+    if reason == "unverified-home-status":
+        return Reply(
+            render_event("uncertain", "Use HOME STATUS followed by the draft ID.", preferences, channel),
+            reason,
+        )
     profile = effective_profile(preferences, channel)
     if company:
         text = {
