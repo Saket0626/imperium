@@ -1,6 +1,14 @@
 # VANCE working agreement
 
 - Latest increment in docs/voice-turn-timing.md and PROJECT_STATE.
+  The browser lab can speak a freshly checked work update when enabled.
+  Four Chrome trials at volume zero started the update while fixture
+  Calendar waited. Both builds suppressed playback after Calendar finished.
+  Vosk replay dropped its own echo and retained the corrective transcript.
+  Stop kept the work running. Owner disabled, $0. Physical playback,
+  an owner call and the Bandwidth outbound 403 remain open.
+
+- Latest increment in docs/voice-turn-timing.md and PROJECT_STATE.
   Browser voice shows one scoped text update during a verified active lease.
   Three source and three package runs showed the update under a held
   Calendar fixture. Four updated runs also answered a typed follow-up before

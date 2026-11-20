@@ -57,6 +57,33 @@ class RecognitionGateTests(unittest.TestCase):
         self.assertIsNone(gate.offer("we can", reply="we can talk"))
         self.assertTrue(gate.offer("we can actually friday", reply="we can talk")["review_required"])
 
+    def test_work_update_is_an_echo_reference_and_does_not_mask_a_correction(self):
+        gate = InterruptionGate()
+        update = "I'm still working on it. I don't have a verified result yet."
+        self.assertIsNone(
+            gate.offer("still working on it", reply="Your review is ready.", work_update=update)
+        )
+        self.assertTrue(gate.offer("wait actually friday", work_update=update)["review_required"])
+        fresh = InterruptionGate()
+        self.assertIsNone(fresh.offer("still working on it", final=True, work_update=update))
+        self.assertFalse(fresh.offer("wait", work_update=update)["review_required"])
+        partial = "i don't have a very"
+        recovering = InterruptionGate()
+        self.assertIsNone(recovering.offer(partial, work_update=update))
+        self.assertIsNone(
+            recovering.offer("i don't have a verified result yet", final=True, work_update=update)
+        )
+        self.assertFalse(recovering.contaminated)
+        changed = InterruptionGate()
+        self.assertIsNone(changed.offer(partial, work_update=update))
+        self.assertTrue(
+            changed.offer("i don't have a very long time", final=True, work_update=update)["review_required"]
+        )
+        self.assertTrue(
+            InterruptionGate().offer("still working on it stop", work_update=update)["review_required"]
+            is False
+        )
+
     def test_single_unknown_word_waits_and_confirmation_is_single_use(self):
         gate = InterruptionGate()
         self.assertIsNone(gate.offer("the"))

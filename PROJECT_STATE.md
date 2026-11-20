@@ -1,5 +1,39 @@
 # VANCE project state
 
+## Active increment — let the browser speak a current work update
+
+The private browser lab offers an opt-in spoken update using the chosen
+installed voice. It requests a fresh check while the conversation is quiet.
+The notice stays outside history, and stopping speech leaves the action
+under its existing approval and execution policy.
+
+- Signed fixture SMS and authenticated loopback replay verified two current
+  grants per updated build. Each build rejected six wrong, duplicate or
+  retired requests. Each run verified one exact Calendar read and a matching
+  fixture text.
+- Chrome at volume zero started two updates each from source and the wheel.
+  Both builds also suppressed a deferred request after Calendar finished.
+  Across four starts, the synthesis request to browser start event was
+  101 ms median and 111 ms nearest-rank p95. Stop muted the local speech
+  before sending the interrupt. Each time, a second typed turn completed
+  while Calendar still waited. These are browser events from synthetic trials.
+- A local Vosk replay exposed a false interrupt on a provisional word.
+  Source and package each dropped the same rendered echo, stopped on
+  recognized “wait” and retained “wait actually Friday” for review.
+  Both verified the unaffected Calendar action exactly once.
+- The full pilot passed 889 tests with two scheduler skips. The wheel
+  passed 118 checks and matched all 147 source paths. Eight browser VM
+  suites plus lint, formatting, compilation and targeted typing passed.
+  The RCS dispatch test now advances a shared fixture clock past the
+  recovered grant before sending new input. Under the previous fixture,
+  Windows could assign both events the same tick and correctly reject
+  the message. The same failure reproduced on the previous package.
+
+See [spoken work evidence](docs/voice-turn-timing.md#spoken-work-updates).
+Next, check a physical microphone interruption during a tool wait and obtain a
+complete approved owner call. Bandwidth's outbound HTTP 403 still gates
+the live SMS path. All batches remain open. Owner disabled, spending $0.
+
 ## Active increment — show work status during a voice turn
 
 The authenticated browser lab now shows one inline notice when the exact

@@ -42,7 +42,7 @@ const socket=sockets[0];socket.onopen();
 assert.equal(events.at(-1).token,'test-token');
 assert.equal(events.at(-1).work_progress_protocol,'vance-foreground-work-v1');
 const receive=value=>socket.onmessage({data:JSON.stringify(value)});
-receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',expires_in:60});
+receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',work_speech:true,expires_in:60});
 element('voice').onchange();assert.equal(events.at(-1).type,'voice-select');
 assert.equal(events.at(-1).voice_id,'installed');
 receive({type:'voice-selected',voice:{voice_id:'installed'}});
@@ -126,7 +126,7 @@ receive({type:'turn',generation:7,text:'Company erase'});
 assert.equal(element('speak').checked,false);
 assert.equal(element('thread').children.length,1);
 assert.equal(element('thread').children[0].textContent,'You: Company erase');
-receive({type:'ready',asr:false,expires_in:60,company:{active:true,context:'fixture',recall:'facts',checkins:'off'}});
+receive({type:'ready',asr:false,work_speech:true,expires_in:60,company:{active:true,context:'fixture',recall:'facts',checkins:'off'}});
 assert.equal(element('recall').value,'facts');assert.equal(element('apply-recall').disabled,false);
 element('recall').value='off';element('apply-recall').onclick();
 assert.equal(events.at(-1).text,'Company recall off');
@@ -145,7 +145,7 @@ receive({type:'turn',generation:10,text:'hello'});
 receive({type:'reply',generation:10,text:'Same verified words.',voice:{speed:1},delivery:{speed_factor:7},timing:{}});
 assert.equal(utterances.at(-1).rate,1);utterances.at(-1).onend();
 
-// A real work update has its own status line and never enters speech or history.
+// Work updates are visual by default and stay outside the conversation.
 const action='a'.repeat(32);
 receive({type:'turn',generation:11,text:'Check my calendar tomorrow.'});
 receive({type:'reply',generation:11,text:'Review saved.',voice:{},action_id:action,action_state:'proposed'});
@@ -163,6 +163,59 @@ assert.equal(element('work-progress').hidden,true);
 element('stop').onclick();
 receive(update);
 assert.equal(element('work-progress').hidden,true);
+
+element('speak-work').checked=true;
+function proposeWork(generation){
+  receive({type:'turn',generation,text:'Check my calendar tomorrow.'});
+  receive({type:'reply',generation,text:'Review saved.',voice:{speed:.85},action_id:action,action_state:'proposed'});
+  return {...update,generation};
+}
+const spokenNotice=proposeWork(12),main=utterances.at(-1);
+const beforePrepare=events.length;
+receive(spokenNotice);
+assert.equal(events.length,beforePrepare); // Finish the normal reply first.
+main.onend();
+assert.deepEqual(events.at(-1),{type:'prepare-work-playback',generation:12,request:null,action_id:action});
+const offer={...spokenNotice,type:'work-playback'};
+const beforeSpeech=[utterances.length,events.length,element('thread').children.length];
+receive({...offer,generation:11});
+assert.equal(utterances.length,beforeSpeech[0]);
+receive(offer);
+const work=utterances.at(-1);
+assert.equal(work.text,offer.message);assert.equal(work.rate,.85);assert.equal(work.voice,local);
+work.onstart();work.onboundary?.({name:'word',charIndex:8});
+receive(offer);
+assert.deepEqual([utterances.length,events.length,element('thread').children.length],
+  [beforeSpeech[0]+1,beforeSpeech[1],beforeSpeech[2]]);
+element('stop').onclick();
+assert.equal(events[beforeSpeech[1]],'cancel');assert.equal(events[beforeSpeech[1]+1].type,'interrupt');
+const afterStop=events.length;work.onend();receive(offer);assert.equal(events.length,afterStop);
+const clearNotice=proposeWork(13);utterances.at(-1).onend();receive(clearNotice);
+receive({...clearNotice,message:null});
+const afterClear=utterances.length;receive({...clearNotice,type:'work-playback'});
+assert.equal(utterances.length,afterClear);
+const expired=proposeWork(14);utterances.at(-1).onend();receive(expired);
+clock+=751;receive({...expired,type:'work-playback'});
+assert.equal(utterances.at(-1).text,'Review saved.');
+const noise=proposeWork(15);utterances.at(-1).onend();
+vm.runInContext('watchTalkAt=performance.now()',context);
+const beforeNoise=events.length;receive(noise);
+assert.equal(events.length,beforeNoise);assert.equal(element('work-progress').hidden,false);
+vm.runInContext('watchTalkAt=-Infinity',context);
+const off=proposeWork(16);utterances.at(-1).onend();receive(off);
+element('speak-work').checked=false;element('speak-work').onchange();
+receive({...off,type:'work-playback'});assert.equal(utterances.at(-1).text,'Review saved.');
+element('speak-work').checked=true;
+const barged=proposeWork(17);utterances.at(-1).onend();receive(barged);
+receive({...barged,type:'work-playback'});
+const beforeBarge=events.length,bargedUtterance=utterances.at(-1);
+vm.runInContext("wireCapture={id:'work-watch',watch:true,auto:true}",context);
+receive({type:'speech-confirmed',capture:'work-watch',generation:17,source_samples:1600});
+assert.equal(events[beforeBarge],'cancel');
+assert.deepEqual(events[beforeBarge+1],{type:'interrupt',generation:17,heard:13,capture:'work-watch'});
+bargedUtterance.onend();assert.equal(events.length,beforeBarge+2);
+assert.equal(vm.runInContext('wireCapture.confirmed&&transcribing',context),true);
+vm.runInContext('cancelCapture()',context);
 
 // Exercise actual capture callbacks: analysis patience is bounded and explicit
 // user controls win. A cancelled capture cannot change the next capture's timer.
@@ -235,5 +288,6 @@ export const report={passed:true,checks:['voice-loading-race','local-voices-only
  'queued-context-error-is-request-scoped',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',
- 'same-local-voice-bounded-delivery-rate','scoped-work-update-with-no-playback','capture-patience-and-stale-cues','explicit-patience-precedence',
+ 'same-local-voice-bounded-delivery-rate','scoped-work-update-with-no-playback','fresh-interruptible-work-playback',
+ 'capture-patience-and-stale-cues','explicit-patience-precedence',
  '48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};

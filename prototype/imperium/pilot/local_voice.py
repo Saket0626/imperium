@@ -84,6 +84,7 @@ class _WorkProgress:
     observed_at: float = 0.0
     announced: bool = False
     visible: bool = False
+    speech_checked: bool = False
 
 
 class LocalVoiceSession:
@@ -642,6 +643,7 @@ class BrowserVoiceLab:
         watch_generation = None
         confirmed_capture = None
         echo_reply: tuple[int, str] | None = None
+        work_echo: tuple[int, str] | None = None
         presentation: tuple[int, str] | None = None
         activity = None
         activity_failure_sent = None
@@ -739,6 +741,23 @@ class BrowserVoiceLab:
                     }
                 )
 
+        def work_is_current(work):
+            assert session is not None
+            return (
+                foreground_work is work
+                and pending_text is None
+                and (work.generation, work.event_id) == (session.generation, session.event_id)
+            )
+
+        def observe_work(work):
+            assert session is not None
+            try:
+                return session.work_progress(work)
+            except sqlite3.OperationalError as error:
+                if not _sqlite_busy(error):
+                    raise
+                return True, None
+
         def poll_work_progress():
             nonlocal foreground_work
             now = self.clock()
@@ -746,25 +765,13 @@ class BrowserVoiceLab:
                 work = foreground_work
                 if work is None or now < work.next_poll:
                     return
-                if pending_text is not None or (work.generation, work.event_id) != (
-                    session.generation,
-                    session.event_id,
-                ):
+                if not work_is_current(work):
                     foreground_work = None
                     return
                 work.next_poll = now + WORK_POLL_SECONDS
-            try:
-                watching, progress = session.work_progress(work)
-            except sqlite3.OperationalError as error:
-                if not _sqlite_busy(error):
-                    raise
-                watching, progress = True, None
+            watching, progress = observe_work(work)
             with work_lock:
-                if (
-                    foreground_work is not work
-                    or pending_text is not None
-                    or (work.generation, work.event_id) != (session.generation, session.event_id)
-                ):
+                if not work_is_current(work):
                     return
                 if not watching:
                     foreground_work = None
@@ -791,6 +798,30 @@ class BrowserVoiceLab:
                     "as_of": as_of,
                 }
             )
+
+        def prepare_work_playback(value):
+            nonlocal work_echo
+            with work_lock:
+                work = foreground_work
+                if (
+                    work is None
+                    or not work_is_current(work)
+                    or not work.visible
+                    or work.speech_checked
+                    or type(value["generation"]) is not int
+                    or (value["generation"], value["request"], value["action_id"])
+                    != (work.generation, work.request, work.action_id)
+                ):
+                    return
+                work.speech_checked = True
+                lease = work.lease
+            _, progress = observe_work(work)
+            with work_lock:
+                if progress is None or lease != progress[0] or not work_is_current(work):
+                    return
+                _, message, as_of = progress
+                work_echo = (work.generation, message)
+                send(value | {"type": "work-playback", "message": message, "as_of": as_of})
 
         def feed_frames(frames):
             if session is None:
@@ -829,7 +860,8 @@ class BrowserVoiceLab:
                 ):
                     reference = echo_reply[1][:2000]
                 try:
-                    decision = watch.offer(text, final=final, reply=reference)
+                    work_reference = work_echo[1] if work_echo and work_echo[0] == watch_generation else ""
+                    decision = watch.offer(text, final=final, reply=reference, work_update=work_reference)
                 except ValueError as error:
                     raise CaptureError("capture-transcript-bounds") from error
                 if decision is None:
@@ -1194,6 +1226,7 @@ class BrowserVoiceLab:
                     "endpoint_protocol": ENDPOINT_VERSION,
                     "playback_protocol": PLAYBACK_PROTOCOL,
                     "work_progress_protocol": WORK_PROGRESS_PROTOCOL,
+                    "work_speech": work_updates,
                     "presentation_protocol": PRESENTATION_PROTOCOL,
                     "activity": {
                         "protocol": ACTIVITY_VERSION,
@@ -1400,6 +1433,12 @@ class BrowserVoiceLab:
                                     "journal_saved": session.interruption_persisted,
                                 }
                             )
+                elif (
+                    work_updates
+                    and kind == "prepare-work-playback"
+                    and set(value) == {"type", "generation", "request", "action_id"}
+                ):
+                    prepare_work_playback(value)
                 elif (
                     status_playback
                     and kind == "prepare-playback"

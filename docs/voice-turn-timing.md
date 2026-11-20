@@ -185,3 +185,50 @@ $env:PYTHONPATH = 'prototype;prototype/tests'
 
 Private matched replay commands and reports are in
 `.vance/foreground-work-evidence-index.json`.
+
+## Spoken work updates
+
+The browser offers **Speak work updates** for the current private session
+when local reply speech is enabled. The option starts off. The next scoped
+notice can play through the selected installed voice after the main reply
+ends, subject to recent speech activity and the current microphone state.
+The browser asks the host to check the same action and lease again before
+speech. A delayed grant, expired lease, finished action or new turn suppresses
+playback. The visual update is still available with speech off.
+
+The update does not create an assistant history entry or a playback
+acknowledgment. Stop, recognized interruption, human mute and context change
+retire its local playback. The speech recognizer can compare a partial transcript
+with the progress words to avoid reacting to its own output. If the same
+capture contains new words after matching playback, the transcript requires
+review. The durable action continues under its own policy.
+
+The loopback comparison uses signed fixture SMS and the production Google
+connector against held fixture Calendar. Updated source and package each
+granted two current playback requests and rejected six wrong, duplicate or
+retired requests across three cases. Each run verified one Calendar read and
+one matching fixture text. No progress words reached the saved conversation.
+
+The native Chrome probe uses the actual installed voice at volume zero and
+records browser synthesis and cancellation events. It checks the ordinary
+reply, local progress, continued typed conversation before release, and
+the final Calendar receipt. The baseline browser displayed the visual
+notice. Source and package each played two progress updates and skipped
+one when Calendar finished before the deferred playback check. Across
+four starts, the synthesis request to browser start event was 101 ms
+median and 111 ms nearest-rank p95. The Stop click to the return of the
+browser cancel call was 0.30 ms median and 0.40 ms p95.
+
+A local Vosk replay exposed a false interruption while the decoder
+temporarily heard “verified” as “very.” The gate now waits for more
+evidence when the last word in a work-update echo is still changing.
+Explicit interruption words remain eligible immediately. Across two
+authenticated transport replays of the synthesized clips, the corrected
+gate dropped the echo and confirmed “wait” after 11,200 input samples
+(0.7 seconds of audio) while Calendar still waited. The complete “wait
+actually Friday” transcript stayed available for review. Both replays
+verified the original Calendar result once. Microphone audio, acoustic
+stop time and an owner hearing the update remain unmeasured.
+
+Private replay commands and report hashes are in
+`.vance/audible-work-evidence-index.json`.
