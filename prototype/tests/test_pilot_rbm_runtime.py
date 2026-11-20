@@ -292,6 +292,8 @@ class RbmRuntimeTests(unittest.TestCase):
         self.assertEqual(len(self.provider.posts), 1)
 
     def test_launch_or_lost_tester_blocks_after_queue_before_dispatch(self):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
         for change in ("launch", "removed", "wrong-phone", "offline"):
             with self.subTest(change=change):
                 self.provider.states = {}
@@ -299,7 +301,10 @@ class RbmRuntimeTests(unittest.TestCase):
                 self.provider.phone = OWNER
                 self.provider.offline = False
                 worker = self.worker()
+                worker.store.clock = lambda: now
                 self.assertFalse(worker.run_once())
+                # A new message must be sent strictly after a renewed grant.
+                now += 1
                 envelope = self.text(change)
                 self.assertEqual(self.request(envelope.body, signature=envelope.signature)[0], "200 OK")
                 self.assertTrue(worker.run_once())
