@@ -11,7 +11,10 @@ body bytes and returned HTTP 400 with zero native model requests.
   the SSE and media-type test. All 150 source paths matched. Only the
   gateway module changed compared with the Google recovery wheel.
 - The packaged gateway, managed runtime and supervision suites
-  passed all 14 checks.
+  passed all 14 checks. The broad run on the preceding gateway
+  recorded 990 passes, two scheduler skips and one Windows 10053
+  error while reading the unsupported-media response. The rebuilt
+  package passed the regression for that exact path.
 - The CLI and gateway type checks, lint, compilation and dependency
   checks passed. Owner runtime disabled, $0.
 
