@@ -175,7 +175,11 @@ class RevisionTests(unittest.TestCase):
         self.assertTrue(task["args"]["approval_required"])
 
     def test_correction_before_dispatch_in_all_three_pending_states(self):
-        for state in ("proposed", "waiting", "running"):
+        for state, phrase in (
+            ("proposed", "Wait—actually, Friday December 4, same time"),
+            ("waiting", "wait actually friday december 4 same time"),
+            ("running", "Hold on. Make that Friday December 4, same time"),
+        ):
             with self.subTest(state=state):
                 old = self.proposal()
                 if state != "proposed":
@@ -185,7 +189,9 @@ class RevisionTests(unittest.TestCase):
                     leased = self.store.claim()
                     self.assertEqual(leased["id"], old)
                 self.model.plan["action"]["arguments"] = deepcopy(FRIDAY)
-                corrected = self.turn("actually, Friday December 4, same time")
+                self.session.interrupt()
+                self.assertEqual(self.store.task(old)["state"], state)
+                corrected = self.turn(phrase)
                 self.assertEqual(self.store.task(old)["state"], "cancelled")
                 self.assertEqual(self.store.task(old)["args"]["arguments"], THURSDAY)
                 self.assert_pending_replacement(old, corrected["action_id"])
@@ -200,7 +206,7 @@ class RevisionTests(unittest.TestCase):
         self.retire_fixture_sms()
         leased = self.store.claim()
         self.assertEqual(leased["id"], old)
-        text = "actually, Friday December 4 at 2 PM America/Chicago"
+        text = "Wait, actually Friday December 4 at 2 PM America/Chicago"
         self.assertEqual(self.store.receive("owner", "sms-correction", text), "accepted")
         self.assertFalse(self.store.current(leased))
         self.assertFalse(self.store.approve("owner", old))
@@ -278,12 +284,13 @@ class RevisionTests(unittest.TestCase):
         old = self.proposal()
         self.store.approve("owner", old)
         tickets = []
-        self.calendar.after_accept = lambda: tickets.append(self.session.begin("actually, Friday December 4"))
+        correction = "wait actually friday december 4"
+        self.calendar.after_accept = lambda: tickets.append(self.session.begin(correction))
         self.run_next()
         self.calendar.after_accept = None
         self.assertEqual(self.store.task(old)["state"], "uncertain")
         self.assertEqual(self.store.task(old)["error"], "correction-awaiting-reconciliation")
-        reply = self.session.generate("actually, Friday December 4", *tickets[0])
+        reply = self.session.generate(correction, *tickets[0])
         self.assertIsNone(reply["action_id"])
         self.run_next()
         self.assertEqual(self.store.task(old)["state"], "verified")
@@ -427,7 +434,7 @@ class RevisionTests(unittest.TestCase):
             self.pilot.run_once()
         self.assertEqual(google.http.create_count, 1)
         self.assertEqual(self.store.task(old)["stage"], "issuing")
-        self.assertIsNone(self.turn("actually, Friday December 4")["action_id"])
+        self.assertIsNone(self.turn("wait actually friday december 4")["action_id"])
         google.http.request = request
         self.now += 121
         before = len(google.http.calls)
@@ -667,7 +674,9 @@ class RevisionTests(unittest.TestCase):
         old = self.proposal()
         calls = len(self.model.contexts)
         for text in (
+            "wait",
             "actually, wait",
+            "wait, actually give me a second",
             "actually, just listen",
             "actually, let's drop it",
             "actually, talk slower",

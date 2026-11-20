@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-turn-timing.md and PROJECT_STATE.
+  A reviewed “wait actually Friday” transcript now binds the existing
+  Calendar correction. Loopback Vosk and signed fixture SMS verified
+  read-only reconciliation, fresh approval and one updated event.
+  Owner disabled, $0, live call and outbound handset 403 open.
+
 - Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
   Home status binds exact address and quoted subject to the selected
   draft. Held SMS and browser replies refresh the original receipt.

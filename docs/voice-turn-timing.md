@@ -232,3 +232,61 @@ stop time and an owner hearing the update remain unmeasured.
 
 Private replay commands and report hashes are in
 `.vance/audible-work-evidence-index.json`.
+
+## Interruption followed by a Calendar correction
+
+The previous revision intake missed the transcript “wait actually
+Friday.” The pending-action tests reproduced a live old approval and
+an extra proposal after the fixture provider had already accepted the
+original. Revision intake now recognizes an interruption preface when
+the same authenticated utterance explicitly continues with a correction.
+A standalone “wait” still pauses speech. The correction keeps its normal
+rules for material details and approval.
+
+The isolated browser WebSocket probe sent pre-rendered 16 kHz clips
+through the installed Vosk recognizer while the production Calendar
+connector awaited a fixture response. The fixture already held the
+approved Thursday event. The progress echo made no interruption. The
+next clip produced “wait actually friday” and the host acknowledged the
+interruption while the original remained running. The transcript
+required review. Submitting it linked the correction to the original
+operation and queued read-only reconciliation with no replacement yet.
+
+After the fixture released its response, the worker verified Thursday
+with one GET. The owner then supplied the exact Friday date and kept the
+time. That produced a new exact review for an update to the same event.
+A fresh signed fixture approval moved it to Friday, December 4 at
+2:00 p.m. Central and kept the same attendee. The fixture had one
+Calendar create, one update, one surviving event and one matching
+result text. A saved voice status read used the same receipt. Replay
+of either approval made no additional effect. Work-progress speech
+stayed out of conversation history. The initial proposal used the
+fixture planner. Reconciliation and the exact-date review used the
+journal and existing Calendar rules.
+
+Signed fixture SMS callbacks used the production adapter. An independent
+in-memory Calendar fixture sat behind the production connector.
+Audio came from local WAV files. No microphone, physical playback or
+carrier delivery was measured.
+
+The source and wheel replays each confirmed the interruption
+after 11,200 input samples, or 0.70 seconds. Across the two runs, the
+WebSocket interrupt request to host acknowledgment took 200.32 ms
+median and 200.38 ms nearest-rank p95. The progress notice arrived
+2.77 to 2.86 seconds after fixture Calendar acceptance. These
+measurements cover protocol timing. Acoustic stop time remains open.
+
+The full pilot passed 948 tests with two scheduler skips in 197.14
+seconds. The wheel passed 150 tests, matched all 150 package paths
+and passed the same audio workflow. Lint, formatting, targeted typing,
+compilation and dependency checks passed. Spending was $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_revisions -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/wait-repair
+.\.venv\Scripts\python.exe .vance/check-wait-repair-wheel.py
+.\.vance\activity-env\Scripts\python.exe .vance/probe-wait-repair-voice.py source
+.\.vance\activity-env\Scripts\python.exe .vance/probe-wait-repair-voice.py wheel
+```

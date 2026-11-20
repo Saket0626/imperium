@@ -81,7 +81,11 @@ def receipt_matches(original, evidence):
 
 
 EXPLICIT = re.compile(r"(?is)^revise\s+([a-f0-9]{32})\s*:\s*(.{1,1900})$")
-REPAIR = re.compile(r"(?is)^(?:actually[,\s]+|make that\s+|change that to\s+|correction:\s*)(\S.{0,1900})$")
+_REPAIR_SEPARATOR = r"[,.;:!?\s—–-]+"
+REPAIR = re.compile(
+    r"(?is)^(?:(?:wait|hold on)" + _REPAIR_SEPARATOR + r")?"
+    r"(?:actually" + _REPAIR_SEPARATOR + r"|make that\s+|change that to\s+|correction:\s*)(\S.{0,1900})$"
+)
 CONTROLS = {
     "wait",
     "give me a second",

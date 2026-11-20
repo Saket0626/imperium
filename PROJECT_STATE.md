@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — bind an interrupted Calendar correction
+
+The authenticated transcript “wait actually Friday” previously
+missed the existing correction path. It now binds to the applicable
+prior action. A standalone pause retains the action's independent
+approval and execution state.
+
+- Test cases cover proposed, queued, leased, already accepted and
+  restarted work, plus the same construction in SMS.
+- In the local audio probe, Vosk recognized the correction during a
+  fixture Calendar wait. The playback stop left the old work running.
+  Submitting the reviewed transcript queued read-only reconciliation.
+- A resolved Friday date then required fresh exact approval. The
+  fixture recorded one create, one update and one remaining event.
+  Voice and fixture text both used the verified Friday receipt.
+- The revision suite passed 31 tests and the full pilot passed 948
+  with two scheduler skips. The wheel passed 150 tests and matched
+  all 150 package paths. Source and wheel both passed the Vosk replay.
+  Lint, formatting, targeted typing, compilation and dependencies passed.
+- Owner disabled, spending $0. A physical owner call, acoustic timing
+  and Bandwidth's outbound HTTP 403 remain open.
+
+See [the interrupted Calendar workflow](docs/voice-turn-timing.md#interruption-followed-by-a-calendar-correction).
+
 ## Active increment — select home drafts by recipient or subject
 
 Company could previously return a lone saved draft for an explicitly
