@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/home-link-recovery.md and docs/google-provider.md.
+  Read-only Gmail reconciliation recovered a rewritten ID after a
+  loopback response drop. Three GETs verified the exact payload and
+  total fixture sends stayed one. Owner disabled, $0, handset 403 open.
+
 - Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
   An abrupt restart previously sent an approved fixture home draft.
   A new worker now fences the saved online link before its first claim.

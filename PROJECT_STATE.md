@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Active increment — recover Gmail receipts after a dropped send response
+
+A real loopback HTTP fixture accepted an exact home message, rewrote
+its RFC Message-ID and closed the response socket. The connector
+retained uncertainty and the original operation ID. An explicit
+read-only reconciliation now searches the exact operation marker
+when the original RFC ID gives an empty result.
+
+- After a simulated three-day delay and store reopen, repeated
+  review produced no new operation. Reconciliation used three GETs
+  to verify the exact original Sent message. The fixture counted one
+  send and kept recipient delivery unknown.
+- Two candidates, a partial page, a mismatched marker or a rewritten
+  legacy message without a marker leave the outcome uncertain.
+  The lookup requires a pre-existing recorded operation and exact
+  verification of the raw message.
+- The existing Gmail MIME parameter type diagnostics reproduce on
+  the baseline. Lint, formatting, compilation and dependency checks
+  passed. The custom-header search still needs a live approved check.
+- The full pilot passed 941 tests with two scheduler skips. The wheel
+  passed 94 focused checks and matched all 150 package paths.
+- Owner runtime disabled, spending $0. Bandwidth outbound HTTP 403,
+  physical outage and participant acceptance remain open.
+
+See [socket-loss recovery evidence](docs/home-link-recovery.md#connection-drops-before-gmails-response).
+
 ## Active increment — require a fresh home review after worker restart
 
 The baseline sent one fixture home message after the worker stopped

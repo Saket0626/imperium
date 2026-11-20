@@ -6,6 +6,42 @@ When the worker had claimed the action and authenticated intake set the analog
 link offline, the stale worker still wrote one message to the fixture mailbox.
 The replay used an isolated SQLite store and the existing connector fixture.
 
+## Connection drops before Gmail's response
+
+A loopback mailbox accepted one approved home message, rewrote its
+RFC Message-ID and closed the socket before returning the API ID.
+The production connector recorded uncertainty. After a simulated
+three-day offline period and store reopen, reconnect and repeat
+review left that same operation attached to the draft.
+
+Explicit reconciliation previously returned uncertainty because
+the RFC lookup could no longer find the message. It now searches
+for the reserved operation's custom header when the RFC search is
+empty. The fixture recovered the original receipt with three GETs.
+It compared the raw sender, recipient, subject and full body.
+The task moved from uncertain to verified in the Sent mailbox.
+The independent mailbox still contained one message and recipient
+delivery stayed unknown.
+
+The negative cases supplied duplicate results, a partial page,
+the wrong marker, and a legacy message with no marker and a
+rewritten RFC ID. All retained uncertainty. These checks used real
+loopback HTTP with synthetic credentials and message data. Live
+Gmail verification of the header lookup remains open.
+
+The full pilot passed 941 tests with two scheduler skips. The wheel
+passed 94 focused checks, and all 150 packaged paths matched source.
+Lint, formatting, compilation and dependency checks passed. The
+Gmail MIME typing diagnostics match the baseline. Spending was $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_google test_pilot_google_review test_pilot_presence test_pilot_privacy -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-link-socket-recovery
+.\.venv\Scripts\python.exe .vance/check-home-link-socket-recovery-wheel.py
+```
+
 ## Worker restart with a saved online link
 
 The previous implementation could dispatch an approved home draft

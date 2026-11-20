@@ -721,6 +721,7 @@ class GoogleConnector:
                 args,
                 thread_id,
                 authorized,
+                search_marker=True,
             )
         payload = self._event_payload(args, operation_hash, digest, update=operation == "calendar.update")
         event_id = operation_hash if operation == "calendar.create" else args["event_id"]
@@ -944,7 +945,7 @@ class GoogleConnector:
                 thread_id,
                 authorized,
                 operation_hash=operation_hash,
-                accepted=True,
+                require_operation_marker=True,
             )
             self.tokens.finish(self.account_id, operation_id, digest, "verified", evidence.as_dict())
         except (KeyError, TypeError, ProviderError, sqlite3.Error, OSError):
@@ -968,7 +969,7 @@ class GoogleConnector:
         authorized,
         *,
         operation_hash=None,
-        accepted=False,
+        require_operation_marker=False,
     ):
         sent = self._get_message(sent_id, authorized, format="raw")
         if (
@@ -997,7 +998,7 @@ class GoogleConnector:
             if any(len(message.get_all(name, [])) != 1 for name in required):
                 raise ValueError()
             markers = message.get_all("X-Vance-Id", [])
-            if (accepted and not markers) or (
+            if (require_operation_marker and not markers) or (
                 markers and (len(markers) != 1 or str(markers[0]).strip() != operation_hash)
             ):
                 raise ValueError()
@@ -1030,7 +1031,11 @@ class GoogleConnector:
                 ("From", self.tokens.load(self.account_id)["email"]),
             ):
                 addresses = getaddresses([str(message[header])])
-                if len(addresses) != 1 or self._address(addresses[0][1]).casefold() != expected.casefold():
+                if (
+                    addresses is None
+                    or len(addresses) != 1
+                    or self._address(addresses[0][1]).casefold() != expected.casefold()
+                ):
                     raise ValueError()
             reply_headers = {}
             if operation == "gmail.reply":
@@ -1056,7 +1061,7 @@ class GoogleConnector:
             actual_message_id = str(message["Message-ID"]).strip()
             if (
                 not re.fullmatch(r"<[^<>\s]{1,500}>", actual_message_id)
-                or (not accepted and actual_message_id != message_id)
+                or (not require_operation_marker and actual_message_id != message_id)
                 or str(message.get("X-Vance-Operation", "")).strip() != digest
                 or str(message.get("Subject", "")) != args["subject"]
                 or type(body) is not str
@@ -1080,7 +1085,9 @@ class GoogleConnector:
             },
         )
 
-    def _reconcile_mail(self, operation, operation_id, digest, message_id, args, thread_id, authorized):
+    def _reconcile_mail(
+        self, operation, operation_id, digest, message_id, args, thread_id, authorized, *, search_marker=False
+    ):
         operation_hash = _digest([self.account_id, operation_id])
         saved = self.tokens.operation(self.account_id, operation_id, digest)
         if saved is None:
@@ -1089,8 +1096,8 @@ class GoogleConnector:
             _require_authorized(authorized)
             return Evidence(**saved["payload"])
         receipt = saved.get("payload")
-        accepted = receipt is not None
-        if accepted:
+        require_operation_marker = receipt is not None
+        if receipt is not None:
             if (
                 type(receipt) is not dict
                 or receipt.get("kind") != "gmail-submission"
@@ -1102,22 +1109,35 @@ class GoogleConnector:
                 raise ProviderError("gmail-outcome-unknown", uncertain=True)
             sent_id = receipt["message_id"]
         else:
-            # Legacy/lost-response receipts lack an accepted API ID. Only the
-            # exact deterministic RFC ID can identify them; content/subject
-            # searches cannot distinguish two legitimate identical sends.
+            # Search only for identities bound to this operation. Subject or
+            # content alone cannot distinguish legitimate identical sends.
+            params = {"q": "rfc822msgid:" + message_id[1:-1], "labelIds": "SENT", "maxResults": 2}
             result = self._call(
                 [GMAIL_READ],
                 authorized,
                 "GET",
                 GMAIL_URL + "/messages",
-                params={"q": "rfc822msgid:" + message_id[1:-1], "labelIds": "SENT", "maxResults": 2},
+                params=params,
             )
             rows = result.get("messages", [])
+            if search_marker and rows == [] and result.get("nextPageToken") in (None, ""):
+                try:
+                    result = self._call(
+                        [GMAIL_READ],
+                        authorized,
+                        "GET",
+                        GMAIL_URL + "/messages",
+                        params=params | {"q": f"header:X-Vance-Id:{operation_hash}"},
+                    )
+                except ProviderError:
+                    raise ProviderError("gmail-outcome-unknown", uncertain=True) from None
+                rows = result.get("messages", [])
+                require_operation_marker = True
             if (
                 type(rows) is not list
                 or len(rows) != 1
                 or type(rows[0]) is not dict
-                or result.get("nextPageToken")
+                or result.get("nextPageToken") not in (None, "")
             ):
                 raise ProviderError("gmail-outcome-unknown", uncertain=True)
             sent_id = rows[0].get("id")
@@ -1131,7 +1151,7 @@ class GoogleConnector:
                 thread_id,
                 authorized,
                 operation_hash=operation_hash,
-                accepted=accepted,
+                require_operation_marker=require_operation_marker,
             )
             self.tokens.finish(self.account_id, operation_id, digest, "verified", evidence.as_dict())
         except (ProviderError, sqlite3.Error, OSError) as error:

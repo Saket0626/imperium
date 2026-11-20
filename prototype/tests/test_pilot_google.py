@@ -113,6 +113,14 @@ class GoogleHTTP:
                     if "raw" in self.messages[key]
                     and str(self.parsed(key)["Message-ID"]).strip("<>") == query.split(":", 1)[1]
                 ]
+            elif query.startswith("header:X-Vance-Id:"):
+                operation_hash = query.split(":", 2)[2]
+                ids = [
+                    key
+                    for key in ids
+                    if "raw" in self.messages[key]
+                    and str(self.parsed(key)["X-Vance-Id"]).strip() == operation_hash
+                ]
             return Response({"messages": [{"id": item} for item in ids]})
         if url.startswith(GMAIL_URL + "/messages/"):
             if self.fail_verify:
@@ -322,6 +330,53 @@ class GoogleTests(unittest.TestCase):
         self.assertFalse(any(row[1] == GMAIL_URL + "/messages" for row in self.http.calls[count:]))
         self.assertEqual(self.http.send_count, 1)
 
+    def test_read_only_recovery_rejects_ambiguous_or_wrong_operation_marker_match(self):
+        self.http.rewrite_message_id = True
+        self.http.fail_send = "after"
+        args = self.email_args()
+        with self.assertRaises(ProviderError):
+            self.execute("gmail.send", args)
+        original = copy.deepcopy(self.http.messages["sent1"])
+        self.http.messages["duplicate"] = original | {"id": "duplicate"}
+        before = len(self.http.calls)
+        with self.assertRaisesRegex(ProviderError, "gmail-outcome-unknown") as ambiguous:
+            self.connector.reconcile("gmail.send", args, "task1", lambda: True)
+        self.assertTrue(ambiguous.exception.uncertain)
+        queries = [call[2]["params"]["q"] for call in self.http.calls[before:]]
+        self.assertEqual(len(queries), 2)
+        self.assertTrue(queries[1].startswith("header:X-Vance-Id:"))
+        del self.http.messages["duplicate"]
+
+        search_extras = {"nextPageToken": "fixture-continuation"}
+
+        def search_returns_one_candidate(method, url, options):
+            if options.get("params", {}).get("q", "").startswith("rfc822msgid:"):
+                self.http.override = search_returns_one_candidate
+                return Response({"messages": []})
+            self.assertTrue(options["params"]["q"].startswith("header:X-Vance-Id:"))
+            return Response({"messages": [{"id": "sent1"}]} | search_extras)
+
+        self.http.override = search_returns_one_candidate
+        before_page = len(self.http.calls)
+        with self.assertRaisesRegex(ProviderError, "gmail-outcome-unknown"):
+            self.connector.reconcile("gmail.send", args, "task1", lambda: True)
+        self.assertEqual(len(self.http.calls) - before_page, 2)
+        search_extras.clear()
+
+        message = self.http.parsed("sent1")
+        message.replace_header("X-Vance-Id", "0" * 64)
+        self.http.messages["sent1"]["raw"] = base64.urlsafe_b64encode(
+            message.as_bytes(policy=policy.SMTP)
+        ).decode()
+        self.http.override = search_returns_one_candidate
+        with self.assertRaisesRegex(ProviderError, "gmail-send-unverified") as wrong:
+            self.connector.reconcile("gmail.send", args, "task1", lambda: True)
+        self.assertTrue(wrong.exception.uncertain)
+        self.assertTrue(all(method == "GET" for method, _, _ in self.http.calls[before:]))
+        self.assertEqual(self.http.send_count, 1)
+        digest = str(message["X-Vance-Operation"]).strip()
+        self.assertEqual(self.tokens.operation("owner", "task1", digest)["state"], "uncertain")
+
     def test_journal_failure_after_acceptance_cannot_verify_or_resend(self):
         self.http.rewrite_message_id = True
         with (
@@ -442,7 +497,7 @@ class GoogleTests(unittest.TestCase):
         self.assertTrue(all(row[0] == "GET" for row in self.http.calls[count:]))
         self.assertEqual(self.http.send_count, 1)
 
-    def test_legacy_missing_accepted_id_only_uses_exact_rfc_id(self):
+    def test_legacy_missing_operation_marker_still_requires_exact_rfc_id(self):
         for rewritten in (False, True):
             with self.subTest(rewritten=rewritten):
                 operation_id = "legacy-" + str(rewritten)
@@ -452,6 +507,7 @@ class GoogleTests(unittest.TestCase):
                     self.execute("gmail.send", self.email_args(), operation_id)
                 sent_id = "sent" + str(self.http.send_count)
                 message = self.http.parsed(sent_id)
+                marker = str(message["X-Vance-Id"]).strip()
                 del message["X-Vance-Id"]  # Existing journal/message format before this repair.
                 self.http.messages[sent_id]["raw"] = base64.urlsafe_b64encode(message.as_bytes()).decode()
                 count, sends = len(self.http.calls), self.http.send_count
@@ -468,12 +524,10 @@ class GoogleTests(unittest.TestCase):
                     self.assertTrue(recovered.verified)
                 calls = self.http.calls[count:]
                 self.assertTrue(all(row[0] == "GET" for row in calls))
-                self.assertTrue(
-                    all(
-                        row[2]["params"]["q"].startswith("rfc822msgid:")
-                        for row in calls
-                        if row[1] == GMAIL_URL + "/messages"
-                    )
+                rfc_query = f"rfc822msgid:{marker}@vance.invalid"
+                self.assertEqual(
+                    [row[2]["params"]["q"] for row in calls if row[1] == GMAIL_URL + "/messages"],
+                    [rfc_query, f"header:X-Vance-Id:{marker}", rfc_query] if rewritten else [rfc_query],
                 )
                 self.assertEqual(self.http.send_count, sends)
 

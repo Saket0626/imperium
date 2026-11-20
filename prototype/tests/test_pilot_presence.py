@@ -1,6 +1,9 @@
 """Company and habitat analog outcomes against actual Store/executor state."""
 
+from contextlib import redirect_stdout
 from copy import deepcopy
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
@@ -10,13 +13,18 @@ import subprocess
 import sys
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
-from imperium.pilot import cli, presence
+from cryptography.fernet import Fernet
+import requests
+
+from imperium.pilot import cli, google, presence
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
 from imperium.pilot.store import Store, identity, utc
+from test_pilot_google import GoogleHTTP
 
 
 PAYLOAD = {
@@ -489,6 +497,110 @@ assert pilot.run_once()
         self.assertIsNone(saved["review_id"])
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.mailbox.send_attempts, [])
+
+    def test_home_send_recovers_over_loopback_after_connection_drops_before_response(self):
+        mailbox = GoogleHTTP()
+        mailbox.rewrite_message_id = True
+        mailbox.fail_send = "after"
+        upstream = google.GMAIL_URL
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def mail_request(self):
+                target = urlsplit(self.path)
+                options = {
+                    "params": {key: values[0] for key, values in parse_qs(target.query).items()},
+                    "headers": dict(self.headers),
+                    "stream": True,
+                    "timeout": (5, 15),
+                    "allow_redirects": False,
+                }
+                if self.command == "POST":
+                    options["json"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                try:
+                    result = mailbox.request(self.command, upstream + target.path, **options)
+                except requests.Timeout:
+                    # The independent mailbox committed before the transport returned a receipt.
+                    self.close_connection = True
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                    return
+                self.send_response(result.status_code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(result.body)))
+                self.end_headers()
+                self.wfile.write(result.body)
+
+            do_GET = mail_request
+            do_POST = mail_request
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 3)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        key = Fernet.generate_key()
+        tokens = google.EncryptedTokenStore(self.path.parent / "google", key)
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+                "scopes": list(google.SCOPES),
+                "expires_at": self.now + 7 * 86400,
+            },
+        )
+        loopback = f"http://127.0.0.1:{server.server_port}"
+        self.pilot.connector = lambda account: google.GoogleConnector(account, tokens, clock=lambda: self.now)
+        with patch.object(google, "GMAIL_URL", loopback):
+            self.sms("Company on habitat")
+            self.sms("Company online")
+            draft = self.queued()
+            self.sms("HOME REVIEW " + draft["id"])
+            original = self.actions()[0]["id"]
+            self.assertTrue(self.store.approve("owner", original))
+            with self.store.db() as db:
+                db.execute("UPDATE tasks SET due=? WHERE kind='sms'", (self.now + 600,))
+            self.assertTrue(self.pilot.run_once())
+            task = self.store.task(original)
+            self.assertEqual((task["state"], task["error"]), ("uncertain", "google-network-error"))
+            self.assertEqual(mailbox.send_count, 1)
+            message = mailbox.parsed("sent1")
+            self.assertEqual(message["To"], PAYLOAD["to"])
+            self.assertEqual(message["Subject"], PAYLOAD["subject"])
+            self.assertEqual(message.get_content().replace("\r\n", "\n"), PAYLOAD["body"] + "\n")
+            digest = str(message["X-Vance-Operation"]).strip()
+            self.assertIsNone(tokens.operation("owner", original, digest)["payload"])
+
+            self.sms("Company offline")
+            self.now += 3 * 86400
+            self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
+            tokens = google.EncryptedTokenStore(self.path.parent / "google", key)
+            self.sms("Company online")
+            self.assertIn(original, self.sms("HOME REVIEW " + draft["id"])["result"]["reply"])
+            self.assertEqual(mailbox.send_count, 1)
+            config = self.path.with_name("reconcile-config.json")
+            config.write_text(json.dumps({"version": 1, "state_directory": str(self.path.parent)}))
+            output = StringIO()
+            reconcile = ["--config", str(config), "reconcile", "owner", original]
+            before = len(mailbox.calls)
+            with patch.object(cli, "build", return_value=self.pilot), redirect_stdout(output):
+                self.assertEqual(cli.main(reconcile), 0)
+            receipt = json.loads(output.getvalue())
+            self.assertEqual(receipt["external_id"], "sent1")
+            self.assertEqual(receipt["data"]["recipient_delivery"], "unknown")
+            self.assertEqual([call[0] for call in mailbox.calls[before:]], ["GET"] * 3)
+            self.assertEqual(
+                mailbox.calls[before + 1][2]["params"]["q"], "header:X-Vance-Id:" + message["X-Vance-Id"]
+            )
+            self.assertEqual(self.store.task(original)["state"], "verified")
+            self.assertEqual(self.store.task(original)["result"], receipt)
+            self.assertEqual(len(self.actions()), 1)
+            self.assertEqual(mailbox.send_count, 1)
 
     def test_offline_intake_invalidates_approval_before_dispatch_and_reconnect(self):
         self.sms("Company on habitat")

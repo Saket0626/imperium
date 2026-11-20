@@ -68,7 +68,26 @@ The caller supplies the same stable operation ID after a worker restart. The con
 
 `connector.reconcile(operation, args, operation_id, authorized)` is the dedicated recovery entry point. It requires a previously recorded mutation and only reads provider state (plus token refresh if needed); it never sends mail, inserts an event or patches an event. A missing journal reservation returns `operation-not-recorded` with an uncertain outcome. An absent sent item/event also stays uncertain. This prevents an executor crash before connector reservation from being treated as permission for a fresh write.
 
-Gmail has no assumed idempotency key. The connector reserves a send before the network request, assigns a deterministic RFC Message-ID and a unique `X-Vance-Id` account/operation marker, and journals the accepted Gmail API message ID before verification. A separate raw sent-mailbox read verifies that exact API identity, unique marker, content digest, approved recipients/body/MIME and reply context. Google's observed RFC Message-ID rewrite is accepted only with the strongly bound submission receipt; evidence preserves both requested and observed RFC IDs. A failed verification or final journal write remains uncertain, and later execution performs read-only reconciliation by the saved API ID. Legacy/lost-response entries without that ID use exact deterministic RFC-ID lookup; if it was rewritten, they remain uncertain rather than guessing from matching subject/content. There is **no blind resend**. A definite rate-limit rejection can still be retried by the bounded task scheduler. Sent-mailbox evidence is not proof of arbitrary recipient delivery. [Live evidence and repair](google-live-evidence.md), [Gmail message identity](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages), [Gmail threading requirements](https://developers.google.com/workspace/gmail/api/guides/threads)
+The connector reserves a Gmail send before the network request and
+assigns a deterministic RFC Message-ID and a unique `X-Vance-Id`
+account/operation marker. It journals the accepted Gmail API ID before
+verification. A separate raw Sent read checks the API identity,
+operation marker, content digest, approved recipients and body, MIME
+shape and reply context. Evidence preserves both the requested and
+observed RFC IDs. A failure during verification or the final journal
+write stays uncertain. A definite rate-limit rejection can be retried
+by the bounded scheduler. The Sent receipt carries recipient delivery
+as unknown. [Live evidence](google-live-evidence.md) · [Message identity](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages) · [Threading requirements](https://developers.google.com/workspace/gmail/api/guides/threads)
+
+For a recorded operation without an accepted API ID, the connector
+first looks for the exact RFC Message-ID. The dedicated read-only
+reconciliation entry point can follow an empty result with a bounded
+Sent lookup for the operation's custom header. The result needs exactly
+one candidate and a complete page. Raw verification then requires the
+exact operation marker and all original payload checks. A missing,
+ambiguous or partial search stays uncertain. These checks used a
+loopback mailbox. Live support for this custom-header query awaits
+an approved provider run. [Search operators](https://support.google.com/mail/answer/7190?hl=en) · [Gmail API filtering](https://developers.google.com/workspace/gmail/api/guides/filtering)
 
 Calendar create uses an account/operation-derived ID and checks for an existing matching event before submission. A lost response can be reconciled by GET. Update uses the reviewed ETag in `If-Match`; concurrent edits produce a conflict instead of overwriting them. The connector preserves unrelated private event metadata. These checks provide an application recovery boundary; real provider duplicate and notification behavior still needs live acceptance. [Calendar resource versions](https://developers.google.com/workspace/calendar/api/guides/version-resources), [Calendar event IDs](https://developers.google.com/workspace/calendar/api/v3/reference/events)
 
