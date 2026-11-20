@@ -489,6 +489,33 @@ class ReplyEvidenceTests(unittest.TestCase):
         self.assertEqual(reply.evidence["decision"], "withheld")
         self.assertNotIn("two contacts", reply.text)
 
+    def test_scheduling_offer_keeps_question_and_drops_unverified_contact_count(self):
+        question = "Which Joe do you mean?"
+        self.model.plan = {
+            "action": None,
+            "reply": question + " There are at least two contacts with that name.",
+        }
+        for request in (
+            "Offer Joe both times.",
+            "Could you offer the windows from that example to Joe?",
+        ):
+            with self.subTest(request=request):
+                spoken = self.voice(request)
+                self.assertEqual(spoken["text"], question)
+                self.assertEqual(spoken["timing"]["model_guard"]["reason"], "unverified-contact-result")
+                written = self.sms(request)["result"]
+                self.assertEqual(written["reply"], question)
+                self.assertEqual(
+                    written["presentation"]["model_guard"]["reason"], "unverified-contact-result"
+                )
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+        advice = "Keep two options in your calendar and check with the group when they are available."
+        self.assertEqual(
+            present(advice, {}, channel="voice", user_text="Offer me tips for choosing meeting times.").text,
+            advice,
+        )
+
     def test_natural_status_follows_host_bound_correction_lineage(self):
         original = self.proposal()
         self.model.plan["action"]["arguments"]["to"] = "robin@example.test"

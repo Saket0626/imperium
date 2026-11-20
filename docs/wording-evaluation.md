@@ -49,6 +49,60 @@ $env:PYTHONPATH = 'prototype;prototype/tests'
 .\.venv\Scripts\python.exe -m unittest test_pilot_profile_threads test_pilot_local_voice test_pilot_bandwidth_voice test_pilot_reasoning -q
 ```
 
+## Local Qwen replay of the v2 style prompts
+
+The [v2 wording suite](../prototype/tests/fixtures/wording_threads_v2.json)
+preserves the six turns in the earlier suite and adds two preview follow-up
+threads. The production build at `2154275` ran all ten turns for Butler,
+Robotic and Friend in that order. It used the existing Qwen3-4B quantized
+model, authenticated local inference, six CPU threads, an 8,192-token context
+and a 60-second request deadline. Each thread used a separate fixture account
+with simulated playback acknowledgments. The owner runtime stayed disabled.
+
+Of the 30 turns, 29 passed the structural checks. The first inference hit
+the deadline before text arrived. The three exact email drafts retained the
+recipient, subject and body, stayed unapproved, and produced zero external
+effects. All three closings used the profile-specific short reply without
+another question.
+
+| Stage | Count | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Transport readiness after fresh process launch | 1 | 12.05 s | 12.05 s |
+| First model turn, timed out | 1 | 60.06 s | 60.06 s |
+| Later model turns to reply text | 20 | 20.75 s | 28.70 s |
+| Preview and closing turns to reply text | 9 | 88 ms | 109 ms |
+
+Percentiles use the nearest rank. The isolated wrapper started inference
+after transport readiness. It did not run the managed startup inference
+canary. The measurements cover the host and reply text. Handset playback
+and listener comfort still need measurement.
+
+Text review found four unsupported contact counts across the five completed
+preview follow-ups. Each reply also asked which Joe the user meant. The
+host now applies its existing work-claim guard to scheduling offers. The
+source and wheel replayed the five captured model replies and removed all
+four counts while preserving the model's question. They preserved the
+remaining reply verbatim. Live synthesis and actual directory access were
+outside this run.
+
+All three model responses still opened by treating a fixed daily watering
+amount as safe, then gave conflicting advice about checking the soil.
+Draft payloads matched across profiles. Proposal notices and closings used
+distinct wording. The captured ordinary dialogue supplies a limited
+comparison of wording.
+Revisit premise correction in the next measured prompt experiment and verify
+the latency of the first normal turn after managed startup.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/benchmark_voice_replies.py --endpoint http://127.0.0.1:8089/v1/chat/completions --model vance-local --suite prototype/tests/fixtures/wording_threads_v2.json --runs 1 --profiles butler robotic friend --stage-metrics --output .vance/wording-v2-replay.json
+.\.venv\Scripts\python.exe -m unittest test_pilot_reply_evidence test_pilot_profile_threads -q
+```
+
+The isolated launcher is `.vance/run-style-v2-model.py`. Its synthetic run
+is in `.vance/style-v2-live-local`. The owned wrapper exited successfully
+and closed its port.
+
 ## Held-out comparison
 
 The two [synthetic threads](../prototype/tests/fixtures/wording_threads_v1.json)

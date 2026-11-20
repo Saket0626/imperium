@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
+  Local Qwen replay kept all three exact drafts unapproved. The new
+  scheduling guard removed four unsupported contact counts from the
+  captured replies. The first inference timed out. Owner disabled, $0.
+
+- Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
   Model context carries a short reference for style previews. Previous
   SMS, phone and interrupted browser fixtures kept their exact owner
   transcripts after reopen. The v2 tone prompt uses a different example.

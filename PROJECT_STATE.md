@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Active increment — replay the v2 style prompts on local Qwen
+
+The existing model ran the original wording suite and two new preview
+follow-ups per profile. It passed 29 of 30 structural checks. It kept all
+three exact email drafts unapproved and made zero external writes. The
+first inference reached the 60-second deadline. Later model replies
+took 20.75 seconds median and 28.70 seconds p95 across 20 turns. The nine
+deterministic replies took 88 ms median.
+
+- Four completed preview follow-ups invented matching contacts. The source
+  and package reused the existing reply guard for scheduling offers.
+  Replaying the actual model text suppressed all four counts and retained
+  the model's question. SMS and voice fixture tests confirm zero actions.
+- All three profiles still treated a fixed daily watering amount as safe
+  before qualifying the advice. Repeat the premise correction experiment
+  and measure the first normal turn after managed startup.
+- The full pilot passed 924 tests with two scheduler skips. Source and
+  package passed 132 focused checks each, and all 150 wheel paths matched
+  source. Lint, formatting, targeted typing, compilation and dependencies
+  passed.
+- The isolated native wrapper exited successfully and closed its port.
+  Owner disabled, spending $0. All batches remain open.
+
+See [local wording replay evidence](docs/wording-evaluation.md#local-qwen-replay-of-the-v2-style-prompts).
+The separate SMS 403 and live handset gates remain open.
+
 ## Active increment — keep illustrative previews out of work context
 
 The exact Butler, Robotic and Friend examples stay visible to the owner.

@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile
 
 
-VERSION = "vance-reply-guard-v5"
+VERSION = "vance-reply-guard-v6"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -58,11 +58,14 @@ _COMPANY_OFFER = re.compile(r"\b(?:i can|we can)\s+(?:help\s+)?" + _BASE + r"\b"
 _LANGUAGE_REQUEST = re.compile(
     r"^(?:what tense|what does|explain|translate|rewrite|proofread|summarize)\b", re.IGNORECASE
 )
-_WORK_REQUEST = re.compile(
+_REQUEST_START = (
     r"^(?:(?:hi|hello|hey)(?:,? vance)?[,!]?\s+)?"
     r"(?:(?:please|can you|could you|would you|i need you to|i'd like you to|i would like you to)\s+){0,2}"
-    + _BASE
-    + r"\b",
+)
+_WORK_REQUEST = re.compile(_REQUEST_START + _BASE + r"\b", re.IGNORECASE)
+_SCHEDULE_OFFER = re.compile(
+    _REQUEST_START
+    + r"offer\s+(?!me\b|us\b)[^.!?\n]{1,160}\b(?:times|slots|windows|availability|appointments?|meetings?)\b",
     re.IGNORECASE,
 )
 _CAPABILITY_QUESTIONS = {"can you send email", "can you send emails", "can you book appointments"}
@@ -77,7 +80,9 @@ _WORK_OBJECT = re.compile(
 
 def _is_work_request(text):
     match = _WORK_REQUEST.match(text)
-    return bool(match and (not _CONTEXTUAL.search(match[0]) or _WORK_OBJECT.search(text[match.end() :])))
+    if match:
+        return not _CONTEXTUAL.search(match[0]) or bool(_WORK_OBJECT.search(text[match.end() :]))
+    return _SCHEDULE_OFFER.match(text) is not None
 
 
 def _normalized_text(text):
