@@ -152,6 +152,139 @@ class PrivacyTests(unittest.TestCase):
             self.store.enqueue("owner", "sms", {"body": SECRET}, "late", parent=action)
         self.assertEqual(self.http.send_count, 0)
 
+    def saved_home_revision(self, original, *, key, state):
+        source = self.sms(f"Revise {original}: keep the body {SECRET}")
+        revision = source["args"]["revision_id"]
+        replacement = self.store.enqueue(
+            "owner", "action", {"name": "gmail.send", "arguments": MAIL}, key, state=state
+        )
+        notice = self.store.enqueue("owner", "sms", {"body": SECRET}, key + ":notice", parent=source["id"])
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE action_revisions SET target_id=?,replacement_id=?,state='replacement-proposed' WHERE id=?",
+                (original, replacement, revision),
+            )
+            db.execute(
+                "UPDATE messages SET content=? WHERE event_id=? AND role='assistant'", (SECRET, source["id"])
+            )
+        return replacement, notice, source["args"]["event_id"], revision
+
+    def test_legacy_home_revision_erasure_fences_and_reconciles_only_scoped_copies(self):
+        self.sms("Company on private-other")
+        self.sms("Remember separate: keep this other crew fact")
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        original = self.review()
+        self.sms("Company off")
+        old, _, _, _ = self.saved_home_revision(original, key="legacy-one", state="cancelled")
+        last, notice, source, revision = self.saved_home_revision(old, key="legacy-two", state="waiting")
+        other_payload = {"to": "home@example.test", "subject": "Keep", "body": "Separate account message"}
+        other = self.store.enqueue(
+            "other", "action", {"name": "gmail.send", "arguments": other_payload}, "keep-other"
+        )
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        speech = "Remember the body " + SECRET
+        generation, voice_event, token = voice.begin(speech)
+        reply = voice.generate(speech, generation, voice_event, token)
+        self.assertEqual(reply["text"], SECRET)
+        self.assertTrue(voice.acknowledge(generation, len(SECRET), complete=True))
+        # Reproduce a legacy connector acceptance with no main-journal receipt.
+        self.http.fail_send = "after"
+        with self.assertRaises(ProviderError):
+            self.connector.execute("gmail.send", MAIL, last, lambda: True)
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET stage='issuing',state='running' WHERE id=?", (last,))
+            db.execute("INSERT INTO revision_turns VALUES('owner',?,?)", (voice_event, revision))
+            db.execute(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES('owner',?,'legacy',?,?)",
+                (last, encode({"old_copy": SECRET}), self.now),
+            )
+        self.sms("Company on habitat")
+        self.assertEqual(self.store.receive("owner", "erase-legacy", "Company erase"), "accepted")
+        with self.store.db() as db:
+            self.assertTrue(privacy.blocked(db, "owner", last))
+            self.assertTrue(privacy.blocked(db, "owner", notice))
+            self.assertTrue(privacy.blocked(db, "owner", source))
+        job = self.store.status("owner")["privacy"][0]["id"]
+        self.store = Store(self.root / "main.sqlite3", clock=lambda: self.now)
+        result = privacy.erase_company(self.store, "owner", None, token_store=self.tokens, resume_job=job)
+        self.assertEqual(result["state"], "awaiting-reconciliation")
+        self.assertEqual(result["unresolved_tasks"], [last])
+        self.assertEqual(self.store.task(last)["args"]["arguments"], MAIL)
+        self.assertEqual(self.store.task(notice)["args"], {"content_erased": True})
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM messages WHERE event_id=?", (source,)).fetchone())
+            details = db.execute("SELECT detail FROM activity WHERE task_id=?", (last,)).fetchall()
+            self.assertEqual({row["detail"] for row in details}, {"{}"})
+            self.assertIsNone(
+                db.execute("SELECT 1 FROM messages WHERE event_id=?", (voice_event,)).fetchone()
+            )
+            self.assertEqual(
+                tuple(
+                    db.execute(
+                        "SELECT state,reply FROM local_voice_turns WHERE event_id=?", (voice_event,)
+                    ).fetchone()
+                ),
+                ("interrupted", None),
+            )
+            self.assertEqual(
+                db.execute("SELECT state FROM action_revisions WHERE id=?", (revision,)).fetchone()[0],
+                "context-cleared",
+            )
+        calls = len(self.http.calls)
+        receipt = self.connector.reconcile("gmail.send", MAIL, last, lambda: True)
+        self.assertTrue(all(call[0] == "GET" for call in self.http.calls[calls:]))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(receipt.as_dict()), last)
+            )
+        result = privacy.erase_company(self.store, "owner", None, token_store=self.tokens, resume_job=job)
+        self.assertEqual(result["state"], "complete")
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertIn("keep this other crew fact", self.active_dump())
+        self.assertEqual(self.store.task(other)["args"]["arguments"], other_payload)
+        with self.tokens._db() as db:
+            self.assertEqual(
+                tuple(
+                    db.execute(
+                        "SELECT state,payload FROM operations WHERE operation_id=?", (last,)
+                    ).fetchone()
+                ),
+                ("erased", None),
+            )
+        self.assertEqual(self.http.send_count, 1)
+        for path in self.root.glob("main.sqlite3*"):
+            self.assertNotIn(SECRET.encode(), path.read_bytes())
+
+    def test_resume_completed_legacy_job_erases_omitted_copies_without_erasing_new_draft(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        original = self.review()
+        self.sms("Company off")
+        replacement, _, _, revision = self.saved_home_revision(original, key="old-omitted", state="proposed")
+        # Save a completed job with the graph edge the old collector missed.
+        with self.store.db() as db:
+            db.execute("UPDATE action_revisions SET target_id=NULL WHERE id=?", (revision,))
+        result = self.erase()
+        self.assertEqual(result["state"], "complete")
+        with self.store.db() as db:
+            db.execute("UPDATE action_revisions SET target_id=? WHERE id=?", (original, revision))
+        self.sms("Company on habitat")
+        self.sms("Remember new: new content in the same named context")
+        new = self.sms('HOME QUEUE {"to":"other@example.test","subject":"New draft","body":"Keep this"}')
+        self.assertIn("New draft", self.active_dump())
+        resumed = privacy.erase_company(
+            self.store, "owner", None, token_store=self.tokens, resume_job=result["job_id"]
+        )
+        self.assertEqual(resumed["state"], "complete")
+        self.assertEqual(self.store.task(replacement)["args"], {"content_erased": True})
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertIn("new content in the same named context", self.active_dump())
+        self.assertIn("New draft", self.active_dump())
+        self.assertEqual(self.store.task(new["id"])["stage"], "ready")
+        self.assertEqual(self.http.send_count, 0)
+
     def test_completed_google_receipt_is_purged_without_replaying_actual_send(self):
         self.sms("Company on habitat")
         self.sms("Company online")

@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — erase copies made by older home corrections
+
+Company erasure now follows the saved correction links from a private
+home review through older replacement payloads, review notices and
+voice/text replies. Resuming an already completed job can remove copies
+the old collector missed while preserving new data in the same named
+context.
+
+- Three CLI upgrade trials removed old fixture bytes from current
+  SQLite files and kept each newer fact and home draft. Repeating the
+  resume stayed complete.
+- Authenticated text fenced a two-revision chain before worker pickup.
+  The worker kept the uncertain Gmail recovery payload until GETs
+  verified one existing fixture email. Resume then removed the local
+  receipt and payload. The fixture mailbox count stayed one.
+- The full pilot passed 976 tests with two scheduler skips. The wheel
+  passed 112 checks and matched all 150 source paths. The 3,000-turn
+  collection sample dropped from 19.59 seconds to 109 ms.
+- The owner runtime stayed disabled. Spending was $0. The outbound
+  Bandwidth HTTP 403 and human rehearsal remain open.
+
+See [home correction erasure evidence](docs/privacy-lifecycle.md#erasure-of-older-home-correction-copies).
+
 ## Active increment — keep corrections inside their original context
 
 An exact or implicit correction in normal conversation can no longer

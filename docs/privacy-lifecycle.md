@@ -80,6 +80,7 @@ deleted context label. A job belonging to another account is refused.
 | Home drafts | Delete local draft payloads; linked operation IDs are captured before deletion. |
 | Conversation task arguments/results and SMS bodies | Replace selected content with deletion metadata; cancel undispatched work and remove its approvals. |
 | Descendant task/outbox copies and schedules | Include descendants, disable matching schedules and remove their arguments. |
+| Legacy replacements of private home reviews | Follow the exact correction links into replacement payloads, review and reconciliation tasks, copied text turns, and voice reply caches. |
 | Activity details | Remove selected tasks' detailed payloads; retain state/usage metadata. |
 | Local/phone voice reply caches | Clear cached reply text and invalidate old turns/playback acknowledgments. |
 | Context labels | Replace old labels with an opaque scope ID; retain no selected label in these current database records. |
@@ -108,6 +109,55 @@ other contexts and ordinary assistant work remain available. Resume uses the
 original fenced scope. Resuming an already completed job does not erase data
 entered after completion. A restart before the worker runs can resume the
 requested scope by opaque job ID, without retaining its label after cleanup.
+
+### Erasure of older home correction copies
+
+In three isolated CLI trials, the `a190f8d` package reported a completed
+erasure while a replacement of a private home review retained its email
+payload and text notice. The original task tree did not include the
+replacement. The updated collector follows the saved correction target,
+replacement and related turns inside the account. It excludes ambiguity
+holds because those rows can point to unrelated work.
+
+Resuming the old job uses its saved scope, including when a new session
+has reused the context name. In the three upgrade trials the new package
+removed the old text, arguments and fixture marker from current SQLite
+files. The new draft and fact survived, and a duplicate resume stayed
+complete. The upgrade trials used the actual owner-management CLI with
+isolated databases and zero external requests.
+
+A separate test fenced a two-revision chain at authenticated text intake
+and reopened the database before running cleanup. It removed the old
+notice, text and cached spoken reply, while keeping the final uncertain
+Gmail operation's recovery payload. The production connector then
+verified one fixture mailbox copy using GETs. Resuming erased the local
+encrypted receipt and recovery payload. The independent mailbox still
+contained exactly one email. A separate account and another Company
+context kept their own data.
+
+The first collector scanned the task journal for each selected turn.
+The final collector builds the account's copy links once before walking
+them. On the matched 3,000-turn packaged fixture, the collection step
+took 19.59 seconds in the first build and 109 ms in the final build.
+Both selected the same 6,000 event IDs and 3,000 task IDs. These are
+single local samples of collection, with commit and compaction outside
+the timed interval. The full pilot passed 976 tests with two scheduler
+skips. The final wheel passed 112 tests and matched all 150 package
+paths. Lint, format, targeted typing, compilation and dependency checks
+passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_privacy -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-erasure
+.\.venv\Scripts\python.exe .vance/check-home-erasure-wheel.py
+.\.venv\Scripts\python.exe .vance/probe-home-erasure-upgrade.py
+```
+
+The next Batch C check is a participant rehearsal with a private voice
+session, deliberate link loss and a saved draft. Compare the journal
+before reconnect, after recovery and after any explicitly approved send.
 
 | State | Meaning and exact next step |
 | --- | --- |

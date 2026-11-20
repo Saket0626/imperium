@@ -101,24 +101,48 @@ def _clear_legacy_phone_replies(store, account_id, turns):
 
 
 def _collect(db, account_id, context, job_id, exempt):
-    events = [
+    db.executemany(
+        "INSERT OR IGNORE INTO privacy_items VALUES(?,?,?,'event')",
+        (
+            (job_id, account_id, row[0])
+            for row in db.execute(
+                "SELECT event_id FROM company_turns WHERE account_id=? AND context=?", (account_id, context)
+            )
+            if row[0] not in exempt
+        ),
+    )
+    # Older revisions could copy a home proposal into an ordinary turn. Follow
+    # the exact target and replacement edges. Ambiguity holds select no owner payload.
+    db.execute(
+        """WITH RECURSIVE copy_links(source_kind,source_id,kind,id) AS MATERIALIZED (
+            SELECT 'event',id,'task',id FROM tasks WHERE account_id=:account
+            UNION ALL SELECT 'task',parent,'task',id FROM tasks
+                  WHERE account_id=:account AND parent IS NOT NULL
+            UNION ALL SELECT 'task',target_id,'revision',id FROM action_revisions
+                  WHERE account_id=:account AND target_id IS NOT NULL
+            UNION ALL SELECT 'revision',id,'task',replacement_id FROM action_revisions
+                  WHERE account_id=:account AND replacement_id IS NOT NULL
+            UNION ALL SELECT 'revision',id,'event',event_id FROM action_revisions WHERE account_id=:account
+            UNION ALL SELECT 'revision',revision_id,'event',event_id FROM revision_turns WHERE account_id=:account
+            UNION ALL SELECT 'event',json_extract(args,'$.event_id'),'task',id FROM tasks
+                  WHERE account_id=:account AND kind='conversation'
+            UNION ALL SELECT 'revision',json_extract(args,'$.revision_id'),'task',id FROM tasks
+                  WHERE account_id=:account AND kind='revision_reconcile'
+        ), scoped(kind,id) AS (
+            SELECT kind,item_id FROM privacy_items WHERE job_id=:job AND account_id=:account
+            UNION SELECT 'task',review_id FROM home_drafts
+                  WHERE account_id=:account AND context=:context AND review_id IS NOT NULL
+            UNION SELECT c.kind,c.id FROM scoped s JOIN copy_links c ON c.source_kind=s.kind AND c.source_id=s.id
+        ) INSERT OR IGNORE INTO privacy_items SELECT :job,:account,id,kind FROM scoped""",
+        {"job": job_id, "account": account_id, "context": context},
+    )
+    return [
         row[0]
         for row in db.execute(
-            "SELECT event_id FROM company_turns WHERE account_id=? AND context=?", (account_id, context)
+            "SELECT item_id FROM privacy_items WHERE job_id=? AND account_id=? AND kind='event'",
+            (job_id, account_id),
         )
-        if row[0] not in exempt
     ]
-    for item in events:
-        db.execute("INSERT OR IGNORE INTO privacy_items VALUES(?,?,?,'event')", (job_id, account_id, item))
-    db.execute(
-        "WITH RECURSIVE scoped(id) AS (SELECT t.id FROM tasks t WHERE t.account_id=? AND "
-        "(t.id IN (SELECT item_id FROM privacy_items WHERE job_id=?) OR "
-        "t.id IN (SELECT review_id FROM home_drafts WHERE account_id=? AND context=?)) "
-        "UNION SELECT t.id FROM tasks t JOIN scoped s ON t.parent=s.id WHERE t.account_id=?) "
-        "INSERT OR IGNORE INTO privacy_items SELECT ?,?,id,'task' FROM scoped",
-        (account_id, job_id, account_id, context, account_id, job_id, account_id),
-    )
-    return events
 
 
 def request_in_db(store, db, account_id, context, event_id):
@@ -159,38 +183,7 @@ def erase_company(
     if resume_job:
         if event_id or not isinstance(resume_job, str) or not re.fullmatch(r"[a-f0-9]{32}", resume_job):
             raise ValueError("invalid-erasure-job")
-        with store.db() as db:
-            job = db.execute(
-                "SELECT scope,state,result FROM privacy_jobs WHERE id=? AND account_id=?",
-                (resume_job, account_id),
-            ).fetchone()
-        if not job:
-            raise ValueError("erasure-job-not-found")
-        if job[1] == "complete":
-            return json.loads(job[2]) | {"state": "complete", "local_content_erased": True}
-        context, job_id = job[0], resume_job
-        with store.db() as db:
-            candidates = [
-                row[0]
-                for row in db.execute(
-                    "SELECT DISTINCT c.context FROM company_turns c JOIN privacy_items i "
-                    "ON i.account_id=c.account_id AND i.item_id=c.event_id WHERE i.job_id=?",
-                    (job_id,),
-                )
-            ]
-            state = db.execute(
-                "SELECT context FROM company_state WHERE account_id=?", (account_id,)
-            ).fetchone()
-            if state:
-                candidates.append(state[0])
-        context = next(
-            (
-                value
-                for value in candidates
-                if identity(account_id, "company-content-erasure", value) == job_id
-            ),
-            context,
-        )
+        job_id = resume_job
     else:
         if not isinstance(context, str) or not re.fullmatch(r"[a-z0-9_-]{1,32}", context):
             raise ValueError("invalid-company-context")
@@ -200,6 +193,35 @@ def erase_company(
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("PRAGMA secure_delete=ON")
+        if resume_job:
+            job = db.execute(
+                "SELECT state,result FROM privacy_jobs WHERE id=? AND account_id=?", (job_id, account_id)
+            ).fetchone()
+            if not job:
+                raise ValueError("erasure-job-not-found")
+            context = scope_id
+            if job["state"] == "requested":
+                # Intake has fenced the original context but has yet to erase its label.
+                candidates = db.execute(
+                    "SELECT c.context FROM company_turns c JOIN privacy_items i "
+                    "ON i.account_id=c.account_id AND i.item_id=c.event_id WHERE i.job_id=? "
+                    "UNION SELECT context FROM company_state WHERE account_id=?",
+                    (job_id, account_id),
+                )
+                context = next(
+                    (
+                        row[0]
+                        for row in candidates
+                        if identity(account_id, "company-content-erasure", row[0]) == job_id
+                    ),
+                    scope_id,
+                )
+            before = db.total_changes
+            events = _collect(
+                db, account_id, context if job["state"] == "requested" else None, job_id, exempt
+            )
+            if job["state"] == "complete" and db.total_changes == before:
+                return json.loads(job["result"]) | {"state": "complete", "local_content_erased": True}
         account = db.execute("SELECT enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
         if not account:
             raise ValueError("unknown-account")
@@ -217,7 +239,8 @@ def erase_company(
             "state='fenced',updated=excluded.updated",
             (job_id, account_id, scope_id, store.clock()),
         )
-        events = _collect(db, account_id, context, job_id, exempt)
+        if not resume_job:
+            events = _collect(db, account_id, context, job_id, exempt)
         tasks = [
             dict(r)
             for r in db.execute(
@@ -237,11 +260,17 @@ def erase_company(
             )
             if connected and mutation and (task["stage"] == "issuing" or task["state"] == "verified"):
                 db.execute("INSERT OR IGNORE INTO privacy_provider_items VALUES(?,?)", (job_id, task["id"]))
+            if not unknown or connected:
+                db.execute(
+                    "UPDATE activity SET detail='{}' WHERE account_id=? AND task_id=?",
+                    (account_id, task["id"]),
+                )
             if unknown:
                 unresolved.append(task["id"])
                 # Preserve only the unresolved operation's recovery payload; its dispatch is fenced.
                 db.execute(
                     "UPDATE tasks SET state='uncertain',approved_until=NULL,lease=NULL,"
+                    "result=CASE WHEN kind='action' THEN NULL ELSE result END,"
                     "error='erasure-awaiting-reconciliation' WHERE id=?",
                     (task["id"],),
                 )
@@ -256,9 +285,6 @@ def erase_company(
                     state,
                     task["id"],
                 ),
-            )
-            db.execute(
-                "UPDATE activity SET detail='{}' WHERE account_id=? AND task_id=?", (account_id, task["id"])
             )
             db.execute(
                 "UPDATE schedules SET args='{}',enabled=0 WHERE account_id=? AND id=?",

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/privacy-lifecycle.md and PROJECT_STATE.
+  Company erasure follows older home correction copies. Resume of a
+  previously completed job preserves new data in the same context.
+  Owner disabled, $0, actual outbound handset 403 open.
+
 - Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
   Ordinary corrections cannot copy a Company review into a replacement
   that escapes the analog link. Legacy replacements retain private scope.
