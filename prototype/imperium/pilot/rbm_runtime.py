@@ -1,5 +1,6 @@
 """Configured tester-only RBM runtime and its split-process authority cache."""
 
+import hashlib
 import json
 import os
 import re
@@ -12,7 +13,7 @@ import requests
 from .contracts import ProviderError
 from .provider_time import parse_provider_time
 from .rbm import RbmChannel, RbmTesterGrant
-from .store import identity
+from .store import encode, identity
 
 _MANAGEMENT = "https://businesscommunications.googleapis.com/v1"
 _TOKEN_URI = "https://oauth2.googleapis.com/token"
@@ -81,13 +82,20 @@ class RbmSessions:
 
 
 class TesterCache:
-    def __init__(self, store, scope):
-        self.store, self.scope = store, scope
+    def __init__(self, store, scope, account_id):
+        self.store, self.scope, self.account_id = store, scope, account_id
         with store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute(
                 "CREATE TABLE IF NOT EXISTS rbm_tester_cache ("
-                "scope TEXT PRIMARY KEY, revision TEXT NOT NULL, checked REAL NOT NULL, expires REAL NOT NULL)"
+                "scope TEXT PRIMARY KEY, revision TEXT NOT NULL, checked REAL NOT NULL, expires REAL NOT NULL, "
+                "input_since REAL)"
             )
+            if "input_since" not in {
+                column[1] for column in db.execute("PRAGMA table_info(rbm_tester_cache)")
+            }:
+                db.execute("ALTER TABLE rbm_tester_cache ADD COLUMN input_since REAL")
+                db.execute("UPDATE rbm_tester_cache SET input_since=checked")
             db.execute(
                 "CREATE TABLE IF NOT EXISTS rbm_launch_events ("
                 "scope TEXT NOT NULL, region TEXT NOT NULL, sent_at REAL NOT NULL, version INTEGER NOT NULL, "
@@ -98,7 +106,8 @@ class TesterCache:
         with self.store.db(timeout=0.5) as db:
             now = self.store.clock()
             row = db.execute(
-                "SELECT revision,expires FROM rbm_tester_cache WHERE scope=? AND checked<=? AND expires>?",
+                "SELECT revision,expires,input_since FROM rbm_tester_cache "
+                "WHERE scope=? AND checked<=? AND expires>?",
                 (self.scope, now, now),
             ).fetchone()
         return tuple(row) if row else None
@@ -112,6 +121,53 @@ class TesterCache:
         with self.store.db(timeout=0.5) as db:
             return self._launch_version(db)
 
+    def _retire(self, db):
+        # Preserve proof that this route had authority across process restarts.
+        db.execute("UPDATE rbm_tester_cache SET expires=MIN(expires,checked) WHERE scope=?", (self.scope,))
+
+    def _row(self, db):
+        return db.execute(
+            "SELECT revision,checked,expires,input_since FROM rbm_tester_cache WHERE scope=?", (self.scope,)
+        ).fetchone()
+
+    def _has_history(self, db):
+        # Older builds deleted retired cache rows. Existing RCS work still
+        # proves that this account has used the transport before.
+        return db.execute(
+            "SELECT EXISTS(SELECT 1 FROM receipts WHERE account_id=? AND rcs_sent_at IS NOT NULL) "
+            "OR EXISTS(SELECT 1 FROM tasks WHERE account_id=? AND native_message_id IS NOT NULL)",
+            (self.account_id, self.account_id),
+        ).fetchone()[0]
+
+    def discard_input(self, owner, receipt, text, arrived, sent_at):
+        with self.store.db(timeout=1) as db:
+            db.execute("BEGIN IMMEDIATE")
+            now = self.store.clock()
+            previous = self._row(db)
+            if previous is None:
+                if self._launch_version(db) == 0 and not self._has_history(db):
+                    return False
+            elif previous["checked"] <= now < previous["expires"] and (
+                previous["input_since"] is None or min(arrived, sent_at) > previous["input_since"]
+            ):
+                return False
+            recorded = db.execute(
+                "INSERT OR IGNORE INTO receipts(account_id,event_id,digest,created) "
+                "SELECT id,?,?,? FROM accounts WHERE id=? AND owner=? AND sms_provider!='local'",
+                (receipt, hashlib.sha256(text.encode()).hexdigest(), arrived, self.account_id, owner),
+            ).rowcount
+            if recorded:
+                db.execute(
+                    "INSERT INTO activity(account_id,event,detail,created) VALUES(?,?,?,?)",
+                    (
+                        self.account_id,
+                        "rcs-stale-input",
+                        encode({"source": receipt, "reason": "tester-authority-gap"}),
+                        now,
+                    ),
+                )
+            return True
+
     def invalidate_launch(self, region, sent_at):
         with self.store.db(timeout=1) as db:
             db.execute("BEGIN IMMEDIATE")
@@ -124,7 +180,7 @@ class TesterCache:
                 (self.scope, region, sent_at),
             ).rowcount
             if changed:
-                db.execute("DELETE FROM rbm_tester_cache WHERE scope=?", (self.scope,))
+                self._retire(db)
 
     def update(self, accepted, launch_version):
         with self.store.db(timeout=1) as db:
@@ -133,13 +189,22 @@ class TesterCache:
                 return False
             now = self.store.clock()
             if not accepted:
-                db.execute("DELETE FROM rbm_tester_cache WHERE scope=?", (self.scope,))
+                self._retire(db)
                 return False
+            previous = self._row(db)
+            if previous is not None and previous["checked"] <= now < previous["expires"]:
+                revision, input_since = previous["revision"], previous["input_since"]
+            else:
+                revision = secrets.token_hex(16)
+                if previous is not None:
+                    input_since = max(now, previous["checked"], previous["input_since"] or now)
+                else:
+                    input_since = now if launch_version or self._has_history(db) else None
             db.execute(
-                "INSERT INTO rbm_tester_cache VALUES(?,?,?,?) ON CONFLICT(scope) DO UPDATE SET "
-                "revision=CASE WHEN checked<=excluded.checked AND expires>excluded.checked "
-                "THEN revision ELSE excluded.revision END, checked=excluded.checked, expires=excluded.expires",
-                (self.scope, secrets.token_hex(16), now, now + _VALID_SECONDS),
+                "INSERT INTO rbm_tester_cache(scope,revision,checked,expires,input_since) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(scope) DO UPDATE SET revision=excluded.revision, checked=excluded.checked, "
+                "expires=excluded.expires, input_since=excluded.input_since",
+                (self.scope, revision, now, now + _VALID_SECONDS, input_since),
             )
             return True
 
@@ -152,7 +217,9 @@ class ConfiguredRbm(RbmChannel):
         if type(brand) is not str or not _BRAND.fullmatch(brand) or type(route.get("region")) is not str:
             raise ValueError("invalid-rbm-brand")
         self._cache = TesterCache(
-            store, identity(account["id"], account["owner"], brand, route["agent"], route["region"])
+            store,
+            identity(account["id"], account["owner"], brand, route["agent"], route["region"]),
+            account["id"],
         )
         self._refresh_at = float("-inf")
         self._sessions = None
@@ -180,6 +247,11 @@ class ConfiguredRbm(RbmChannel):
     def _cached_grant(self, agent, owner):
         value = self._cache.lookup()
         return RbmTesterGrant(agent, owner, "ACCEPTED", *value) if value else None
+
+    def _discard_during_gap(self, account_id, receipt, text, arrived, sent_at):
+        return account_id == self._cache.account_id and self._cache.discard_input(
+            self.owner, receipt, text, arrived, sent_at
+        )
 
     def launch_event(self, event):
         if (event.get("agentId"), event.get("brandId")) != (self.agent, self._brand):

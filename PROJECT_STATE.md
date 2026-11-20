@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Active increment — require fresh RCS input after tester recovery
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- Recovered grants record the first verified time. Messages sent or
+  observed before it cannot start work. A signed message observed during a
+  known outage gets a hashed receipt so clock skew cannot revive it on retry.
+  Initial tester verification, STOP and earlier delivery receipts retain
+  their existing paths.
+- Legacy cache timestamps and previous RCS activity preserve the recovery
+  decision on reopen, including when the previous build deleted the grant.
+- The previous wheel made nine fixture Gmail writes after delayed or
+  retried approvals. Updated source and wheel each made zero until a fresh
+  approval, then verified one exact write per trial. Three separate process
+  recoveries per build compared history after replay. The updated builds
+  each submitted one reply to fresh input and reconciled its delivery.
+- The full pilot passed 887 tests with two existing scheduler skips.
+  The wheel passed 66 checks and matched 147 source paths. Lint,
+  formatting, compilation, dependency and targeted typing checks passed.
+
+See [RCS recovery checks](docs/messaging-channels.md#require-fresh-input-after-rcs-access-recovers).
+Live RCS needs an approved agent and compatible accepted tester. The
+dedicated SMS path still needs account-specific diagnosis of Bandwidth's
+Build outbound HTTP 403.
+
 ## Active increment — retire RCS tester access on launch changes
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

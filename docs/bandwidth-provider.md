@@ -246,6 +246,14 @@ from the existing journal. No support request was sent.
 [Build trial](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
 · [Messaging errors](https://dev.bandwidth.com/docs/messaging/errors/)
 
+The public incident timing was checked against the saved 403. The reply
+was rejected at 01:41 UTC on November 17. Bandwidth's ticketing incident
+ended at 19:58 UTC the previous day and affected support and Help Center.
+The reported SMS maintenance began at 05:00 UTC, after the rejection.
+Neither report explains this account's API response.
+[Ticketing incident](https://status.bandwidth.com/incidents/v5nsckpwxnsn)
+· [SMS maintenance](https://status.bandwidth.com/incidents/rwjh8b79ldjg).
+
 After the bounded run, the provider's original callback URLs and absent callback
 credentials were restored by API and read back successfully. Ingress exited 0,
 the tunnel child was stopped, the private public origin was cleared and outbound

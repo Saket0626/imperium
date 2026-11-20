@@ -54,6 +54,9 @@ class MessagesChannel:
     def provider_message_id(self, operation):
         return None
 
+    def _receipt_id(self, identifier):
+        return self.transport.lower() + ":" + identity(self.route_key, identifier)
+
     def receive(self, store, account_id, ingress):
         try:
             event = self._verify(ingress)
@@ -64,7 +67,7 @@ class MessagesChannel:
         binding = self._binding(event.grant)
         return store.receive(
             account_id,
-            self.transport.lower() + ":" + identity(self.route_key, event.identifier),
+            self._receipt_id(event.identifier),
             event.text,
             messages_binding=binding,
             source_current=lambda: self.current(binding),

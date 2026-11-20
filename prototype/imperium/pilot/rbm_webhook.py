@@ -50,8 +50,6 @@ class RbmHttp:
                 needs_tester = text is not None and not is_opt_out(text)
                 if needs_tester and self.channel.fresh_text(event) is None:
                     return "200 OK"
-                if needs_tester and not self.channel.binding():
-                    return "503 Service Unavailable"
                 disposition = self.channel.receive(self.store, self.account_id, envelope)
                 if (
                     disposition == "refused"

@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/messaging-channels.md and PROJECT_STATE.
+  RCS recovery requires newly sent input. Known outages retain a hashed
+  receipt for rejected callbacks. Updated source and wheel each blocked
+  nine stale fixture Gmail approvals and verified one write per fresh
+  approval. Owner disabled, $0. Live handset and native messaging remain open.
+
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE.
   A signed RCS launch event retires the cached tester grant and fences an
   in-flight management read. Source and wheel each paused intake and
   verified one exact Gmail fixture action after fresh approval in three

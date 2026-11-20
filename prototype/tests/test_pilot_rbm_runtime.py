@@ -18,7 +18,7 @@ import requests
 
 from imperium.pilot.cli import main
 from imperium.pilot.config import build
-from imperium.pilot.rbm_runtime import RbmSessions
+from imperium.pilot.rbm_runtime import RbmSessions, TesterCache
 from imperium.pilot.service import Application, WebhookIngress
 from imperium.pilot.store import Store, utc
 from test_pilot_rbm import AGENT, OTHER, OWNER, TOKEN
@@ -314,9 +314,7 @@ class RbmRuntimeTests(unittest.TestCase):
                 self.assertTrue(worker.run_once())
                 self.assertFalse(self.provider.posts)
                 retry = self.text(change + "-retry")
-                self.assertEqual(
-                    self.request(retry.body, signature=retry.signature)[0], "503 Service Unavailable"
-                )
+                self.assertEqual(self.request(retry.body, signature=retry.signature)[0], "200 OK")
 
     def test_provider_revision_preserved_only_during_continuous_fresh_evidence(self):
         worker = self.worker()
@@ -335,11 +333,56 @@ class RbmRuntimeTests(unittest.TestCase):
         self.assertTrue(channel.refresh_if_due(force=True))
         self.assertNotEqual(channel.binding(), first)
 
+    def test_legacy_tester_cache_uses_last_verified_time_after_reopen(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "pilot.sqlite3"
+            now = 100
+            store = Store(path, clock=lambda: now)
+            with store.db() as db:
+                db.execute(
+                    "CREATE TABLE rbm_tester_cache ("
+                    "scope TEXT PRIMARY KEY, revision TEXT NOT NULL, checked REAL NOT NULL, expires REAL NOT NULL)"
+                )
+                db.execute("INSERT INTO rbm_tester_cache VALUES('route','old-revision',95,185)")
+            cache = TesterCache(store, "route", "owner")
+            self.assertEqual(cache.lookup(), ("old-revision", 185, 95))
+            self.assertTrue(cache.update(True, 0))
+            self.assertEqual(cache.lookup(), ("old-revision", 190, 95))
+            self.assertFalse(cache.update(False, 0))
+            reopened = TesterCache(Store(path, clock=lambda: now), "route", "owner")
+            self.assertIsNone(reopened.lookup())
+            now += 1
+            self.assertTrue(reopened.update(True, 0))
+            revision, _, input_since = reopened.lookup()
+            self.assertNotEqual(revision, "old-revision")
+            self.assertEqual(input_since, now)
+
+    def test_recovery_uses_previous_rcs_work_when_an_older_worker_deleted_the_grant(self):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO receipts(account_id,event_id,digest,created,rcs_sent_at) VALUES(?,?,?,?,?)",
+                ("owner", "rcs:legacy-message", "fixture-digest", now - 20, now - 20),
+            )
+        held = self.text("held-during-upgrade", sendTime=utc(now + 10))
+        self.assertEqual(self.request(held.body, signature=held.signature)[0], "200 OK")
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        now += 1
+        self.assertTrue(worker.messages["owner"].refresh_if_due(force=True))
+        self.assertEqual(self.request(held.body, signature=held.signature)[0], "200 OK")
+        delayed = self.text("delayed-during-upgrade", sendTime=utc(now - 1))
+        self.assertEqual(self.request(delayed.body, signature=delayed.signature)[0], "200 OK")
+        self.assertFalse(worker.run_once())
+        self.assertEqual(self.store.history("owner"), [])
+        self.assertEqual(self.provider.posts, [])
+
     def test_launch_callback_retires_test_access_across_processes(self):
         worker = self.worker()
         channel = worker.messages["owner"]
         ingress = self.ingress_owner.messages["owner"]
-        now = self.store.clock()
+        now = 1_800_000_000.0
         self.store.clock = worker.store.clock = self.ingress_owner.store.clock = lambda: now
         self.assertTrue(channel.refresh_if_due(force=True))
         binding = channel.binding()
@@ -360,8 +403,9 @@ class RbmRuntimeTests(unittest.TestCase):
         self.assertIsNone(ingress.binding())
         self.assertTrue(worker.run_once())
         self.assertFalse(self.provider.posts)
-        fresh = self.text("new-after-launch-event")
-        self.assertEqual(self.request(fresh.body, signature=fresh.signature)[0], "503 Service Unavailable")
+        held = self.text("during-launch-event", sendTime=utc(now + 8))
+        delayed = self.text("delayed-during-launch", "Carried over from the old grant")
+        self.assertEqual(self.request(held.body, signature=held.signature)[0], "200 OK")
 
         reopened = self.worker()
         reopened.store.clock = lambda: now
@@ -379,7 +423,22 @@ class RbmRuntimeTests(unittest.TestCase):
             self.launch_callback(self.launch_event(now - 6, regionId="regions/us-fixture")), "200 OK"
         )
         self.assertEqual(ingress.binding(), restored)
+        before = self.store.history("owner")
+        for _ in range(2):
+            self.assertEqual(self.request(held.body, signature=held.signature)[0], "200 OK")
+        self.assertEqual(self.request(delayed.body, signature=delayed.signature)[0], "200 OK")
+        at_recovery = self.text("at-recovery", "Sent exactly at the recovery timestamp")
+        self.assertEqual(self.request(at_recovery.body, signature=at_recovery.signature)[0], "200 OK")
+        self.assertEqual(self.store.history("owner"), before)
+        with self.store.db() as db:
+            rejected = db.execute(
+                "SELECT rcs_sent_at FROM receipts WHERE account_id='owner' AND rcs_sent_at IS NULL"
+            ).fetchall()
+        self.assertEqual(len(rejected), 3)
+        now += 1
+        fresh = self.text("after-recovery")
         self.assertEqual(self.request(fresh.body, signature=fresh.signature)[0], "200 OK")
+        self.assertEqual(len(self.store.history("owner")), len(before) + 1)
         for _ in range(6):
             if not reopened.run_once():
                 break

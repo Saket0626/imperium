@@ -21,6 +21,7 @@ from ..messages_conversation import (
     MessagesIngressProof,
     MessagesOutboundRoute,
     MessagesRoute,
+    _valid_message_text,
 )
 from .contracts import ProviderError
 from .messages import MessagesChannel
@@ -46,6 +47,7 @@ class RbmTesterGrant:
     status: str
     revision: str
     expires_at: float
+    input_since: float | None = None
 
 
 @dataclass(frozen=True)
@@ -146,7 +148,7 @@ class RbmChannel(MessagesChannel):
             verify_delivery=self._resolve_delivery,
         )
 
-    def _authorized(self, _):
+    def _active_tester(self):
         proof = self._tester_grant(self.agent, self.owner)
         if (
             type(proof) is RbmTesterGrant
@@ -154,9 +156,17 @@ class RbmChannel(MessagesChannel):
             and type(proof.expires_at) in (int, float)
             and math.isfinite(proof.expires_at)
             and proof.expires_at > self._clock()
+            and (
+                proof.input_since is None
+                or (type(proof.input_since) in (int, float) and math.isfinite(proof.input_since))
+            )
         ):
-            return proof.revision
+            return proof
         return None
+
+    def _authorized(self, _):
+        proof = self._active_tester()
+        return proof.revision if proof is not None else None
 
     def receive(self, store, account_id, ingress):
         event = _signed_data(ingress, self._key)
@@ -179,7 +189,26 @@ class RbmChannel(MessagesChannel):
             return store.receive(
                 account_id, event_id, "STOP" if unsubscribe else text, source_owner=self.owner
             )
-        return super().receive(store, account_id, event)
+        arrived = self._clock()
+        disposition = super().receive(store, account_id, (event, arrived))
+        if disposition != "refused":
+            return disposition
+        text, sent_at = self._fresh_input(event)
+        identifier = event.get("messageId")
+        if (
+            sent_at is not None
+            and _valid_message_text(identifier, 1024)
+            and len(identifier) <= 256
+            and _valid_message_text(text, 1024)
+            and self._discard_during_gap(
+                account_id, self._receipt_id(identity(identifier)), text, arrived, sent_at
+            )
+        ):
+            return "stale-inbound"
+        return disposition
+
+    def _discard_during_gap(self, account_id, receipt, text, arrived, sent_at):
+        return False
 
     def _fresh_input(self, event):
         text, sent_at = plain_text(event), parse_provider_time(event.get("sendTime"))
@@ -192,16 +221,24 @@ class RbmChannel(MessagesChannel):
     def fresh_text(self, event):
         return self._fresh_input(event)[0]
 
-    def _resolve_event(self, event):
+    def _resolve_event(self, incoming):
+        event, arrived = incoming
         identifier = event.get("messageId")
         text, sent_at = self._fresh_input(event)
-        if type(identifier) is not str or not 1 <= len(identifier) <= 256 or text is None:
+        if type(identifier) is not str or not 1 <= len(identifier) <= 256 or text is None or sent_at is None:
             return None
-        grant = self._grant()
-        if grant is None:
+        proof = self._active_tester()
+        if proof is None or (proof.input_since is not None and min(sent_at, arrived) <= proof.input_since):
             return None
         return MessagesIngressProof(
-            self.route, identity(identifier), "incoming", "RCS", True, grant, lambda: text, sent_at=sent_at
+            self.route,
+            identity(identifier),
+            "incoming",
+            "RCS",
+            True,
+            proof.revision,
+            lambda: text,
+            sent_at=sent_at,
         )
 
     def _resolve_delivery(self, ingress):

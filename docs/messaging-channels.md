@@ -216,8 +216,9 @@ The explicit `ingress --channel rcs` entry point binds loopback and
 only exposes the configured `POST /rcs/<account>/callback` paths.
 It handles the token-authenticated verification challenge and signed
 message and delivery callbacks. It returns a retryable 503 for a
-valid owner message when tester evidence is unavailable. The owner
-can still send a signed Stop or unsubscribe. Duplicate deliveries
+valid owner message while initial tester evidence is pending. Known grant
+loss follows the [recovery behavior below](#require-fresh-input-after-rcs-access-recovers).
+The owner can still send a signed Stop or unsubscribe. Duplicate deliveries
 and authenticated unrelated events cause no additional work. Signed
 delivery updates require the reserved UUID. Sanitized HTTP status
 and available correlation IDs are stored before the worker records
@@ -368,9 +369,10 @@ establish a new grant. A callback alone never grants access.
 
 Older or duplicate events for the same carrier region leave recovered access
 in place. Different regions have independent ordering. Callbacks retry during
-SQLite lock failure under the existing retryable response. Fresh owner text
-received while access is unavailable continues through the existing provider
-retry behavior. Terminal receipts for earlier submissions still reconcile.
+SQLite lock failure under the existing retryable response. The later
+[recovery check](#require-fresh-input-after-rcs-access-recovers) handles
+messages sent through interrupted tester access. Terminal receipts for
+earlier submissions still reconcile.
 An exact approval already accepted under a valid account grant has its own
 action journal and dispatch checks.
 
@@ -402,3 +404,55 @@ has no RCS agent. Real acceptance still requires approved partner and agent
 access, an accepted compatible handset tester, and authorized scoped HTTPS
 ingress. Test-device messaging is uncharged on the documented Google route.
 [Google tester requirements](https://developers.google.com/business-communications/rcs-business-messaging/guides/build/test).
+
+## Require fresh input after RCS access recovers
+
+Google can retry callbacks after an unavailable response. The signed
+`sendTime` comes from the original message. In VANCE's previous build, an
+approval sent during a tester outage could arrive again under a new grant
+and execute an old review.
+[Webhook retries](https://developers.google.com/business-communications/rcs-business-messaging/guides/integrate/webhooks#message_handling)
+· [Signed message timestamp](https://developers.google.com/business-communications/rcs-business-messaging/reference/rest/v1/UserMessage).
+
+A recovered tester grant now records its first verified time. Both local
+arrival and the message's signed send time must come after that boundary.
+VANCE acknowledges a signed, valid message seen during a known outage and
+keeps a hashed receipt so a later retry cannot act, including when the
+carrier clock is ahead. The receipt keeps the text out of conversation,
+does not advance the timestamp of accepted input, and survives a restart.
+When tester access returns, the owner resends any request or approval from
+the outage.
+Initial tester verification still allows ordinary callback retries. Signed
+STOP and delivery receipts still take effect under their own rules.
+
+Existing databases retain active grant revisions. The last verified cache
+timestamp supplies the conservative start time during migration. If an older
+worker had already deleted a retired grant, earlier RCS receipts or persisted
+native submissions identify the account's prior use. Recovery then requires
+fresh input even when the old cache row is gone.
+
+| Fixture trial | Previous wheel | Updated source and wheel |
+| --- | --- | --- |
+| Nine exact Gmail approvals across launch change, tester removal, and expiry | Nine writes from the delayed or retried approval | Zero writes until fresh approval, then one exact write per trial |
+| Three split loopback ingress and CLI recoveries per build | Old callback entered history on each retry | No old callback entered history. Each fresh input produced one reply and one signed delivery |
+
+The Gmail probe checked what the production connector wrote to fixture
+Sent state, including exact recipient, subject and body. The nine trials
+included callbacks observed during the outage, callbacks whose signed clock
+was eight seconds ahead, and a delayed first delivery. Repeated fresh
+approvals did not duplicate writes. These comparisons used local fixtures
+with zero live traffic and zero spending.
+
+```powershell
+.\.venv\Scripts\python.exe .vance/probe-rbm-recovery-approval.py baseline
+.\.venv\Scripts\python.exe .vance/probe-rbm-recovery-approval.py source source-final
+.\.venv\Scripts\python.exe .vance/probe-rbm-recovery-approval.py wheel wheel-final
+.\.venv\Scripts\python.exe .vance/probe-rbm-recovery-transport.py baseline
+.\.venv\Scripts\python.exe .vance/probe-rbm-recovery-transport.py source source-final
+.\.venv\Scripts\python.exe .vance/probe-rbm-recovery-transport.py wheel wheel-final
+.\.venv\Scripts\python.exe .vance/probe-rbm-recovery-wheel.py
+```
+
+The scripts, reports and fixture state are local. Real RCS still requires
+an approved agent and a compatible accepted handset tester within the
+existing budget. Dedicated SMS acceptance remains a separate live check.
