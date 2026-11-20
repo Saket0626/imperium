@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
+  Managed first-turn checks returned in 49.81 s and 28.33 s. The
+  experimental premise prompt timed out on watering and exact drafting.
+  Keep v19. Both isolated runtimes stopped cleanly. Owner disabled, $0.
+
+- Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
   Local Qwen replay kept all three exact drafts unapproved. The new
   scheduling guard removed four unsupported contact counts from the
   captured replies. The first inference timed out. Owner disabled, $0.

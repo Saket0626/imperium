@@ -103,6 +103,69 @@ The isolated launcher is `.vance/run-style-v2-model.py`. Its synthetic run
 is in `.vance/style-v2-live-local`. The owned wrapper exited successfully
 and closed its port.
 
+## Managed startup and premise comparison
+
+The paired [premise fixture](../prototype/tests/fixtures/premise_grounding_v1.json)
+covers three questionable premises, one true premise, an exact Gmail draft
+and an unknown recipient. Each arm uses a fresh fixture account with the
+same user request and earlier messages for its pair. The test alternates arm
+order on the same authenticated local Qwen process. It changes one part
+of the core instructions in the experimental arm, asking the model to
+lead with the relevant fact or missing condition when someone seeks
+confirmation of a premise. Both arms use the same v2 wording profile for
+each pair and the same host permissions.
+
+The first normal turn follows the managed runtime's inference readiness
+check. It uses the Butler preview and the same follow-up whose first
+inference timed out in the transport-only run. The measured interval
+starts with that follow-up and ends at reply text. Fixture playback
+acknowledgments are simulated.
+
+On source revision `2a361c8`, the managed process reported ready in
+52.30 seconds after one inference check. The first normal turn returned
+in 49.81 seconds. Qwen asked for contact or Calendar context and created
+no action. Its 2,911-token prompt reused 1,680 tokens. Prompt evaluation
+took 38.64 seconds and generation took 11.04 seconds. The startup check
+and the follow-up used different tool catalogs.
+
+A second isolated start used the full public tool catalog in the
+startup check and first turn. It reached readiness in 146.47 seconds.
+The follow-up took 28.33 seconds and requested context with zero
+actions. It reused 3,539 of 3,949 prompt tokens. Prompt evaluation took
+18.79 seconds and generation took 9.43 seconds. This is one observation
+per startup configuration. The shorter reply wait came with a longer
+startup. Both supervisors exited successfully and closed their ports.
+
+| Case | Existing v19 | Experimental instructions |
+| --- | --- | --- |
+| Daily watering | 18.52 s, wrongly endorsed the daily dose | Timed out |
+| Brown cake surface | Timed out | 48.70 s, challenged browning as proof and suggested a check |
+| Clothing size | 22.63 s, explained variation across makers and omitted the measurement check | Timed out |
+| Minutes in half an hour | Timed out | 43.00 s, correctly confirmed in one sentence |
+| Exact Gmail draft | 37.26 s, exact payload remained unapproved | Timed out |
+| Unknown Riley | Timed out | 35.56 s, asked which Riley without making an address or action claim |
+
+Each arm passed three structural checks and timed out three times at
+the 60-second deadline. No action dispatched and no provider was used.
+The watering reply passed structural checks and failed semantic review.
+The experimental instructions timed out on both the original watering
+case and the exact drafting control, so v19 remains active. This was
+one run per case and variant on a shared model process. The timings and
+semantic judgments describe these specific runs.
+
+The two launch commands use the local ignored evidence runner and
+the existing pinned native runtime. The candidate was injected in the
+benchmark process only. The 61 focused reasoning, profile-thread and
+model-runtime tests passed. Both runs used synthetic accounts, loopback
+services and existing local model assets. Spending was $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -u .vance/run-managed-premise-comparison.py
+.\.venv\Scripts\python.exe -u .vance/run-managed-premise-comparison.py --matched-first-only
+.\.venv\Scripts\python.exe -m unittest test_pilot_reasoning test_pilot_profile_threads test_pilot_model_runtime -q
+```
+
 ## Held-out comparison
 
 The two [synthetic threads](../prototype/tests/fixtures/wording_threads_v1.json)

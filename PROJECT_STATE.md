@@ -1,5 +1,33 @@
 # VANCE project state
 
+## Active increment — measure managed startup and premise correction
+
+Isolated managed Qwen on source revision `2a361c8` verified inference
+and finished the first follow-up that timed out in the transport-only
+run. Startup took 52.30 seconds. The first normal turn took 49.81
+seconds and asked for contact or Calendar context with no action.
+
+- A second isolated run matched the public tool catalog at startup and
+  on the first turn. Readiness took 146.47 seconds and the follow-up
+  took 28.33 seconds. Both runs ended
+  with their supervised processes gone and ports closed.
+- A six-case comparison alternated the existing v19 and an experimental
+  premise instruction on the same model. Each arm passed three
+  structural checks and hit three 60-second deadlines. The existing
+  prompt still wrongly endorsed a fixed daily watering dose. The
+  experimental prompt timed out on watering and the exact Gmail draft.
+  The existing draft remained exact and unapproved. No action ran.
+- Keep v19. For the next premise trial, establish a ready prompt prefix
+  for each arm and repeat the original failure alongside exact drafts
+  and true premises. Judge the resulting text and the saved action
+  state before changing the prompt.
+- All 61 focused reasoning, profile-thread and model-runtime tests
+  passed. This checkpoint records the benchmark and adds its fixture.
+
+See [managed startup and premise evidence](docs/wording-evaluation.md#managed-startup-and-premise-comparison).
+The owner runtime stayed disabled and spending was $0. The separate
+SMS 403, live handset and all batch acceptance gates remain open.
+
 ## Active increment — replay the v2 style prompts on local Qwen
 
 The existing model ran the original wording suite and two new preview
