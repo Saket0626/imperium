@@ -669,6 +669,9 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.now += 1
         self.sms("APPROVE " + replacement["id"], "approve-friday")
         self.drain(stop=lambda: self.store.task(replacement["id"])["state"] == "waiting")
+        self.assertTrue(self.pilot.run_once())
+        self.assertIn("recorded your approval", self.payloads[-1]["text"])
+        self.assertEqual(self.store.task(replacement["id"])["state"], "waiting")
         self.assertEqual(http.create_count, 0)
 
         checking, release = threading.Event(), threading.Event()

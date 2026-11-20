@@ -82,17 +82,15 @@ def review_text(name, arguments, action_id, queued, preferences, source=None, *,
         "reminder.create": "Create a reminder",
         "briefing.schedule": "Schedule a briefing",
     }.get(name, name)
+    if queued:
+        return render_event("queued", label + ".", preferences=preferences)
     exact = label + ":\n" + encode(arguments)
     if source:
         exact += "\nRequested by " + source + "."
     if review_destination:
         exact += "\nCheck the exact destination before approving."
-    exact += (
-        f"\nTask {action_id}."
-        if queued
-        else f"\nReply APPROVE {action_id} for this exact action, or CANCEL {action_id}."
-    )
-    return render_event("queued" if queued else "proposed", exact, preferences=preferences)
+    exact += f"\nReply APPROVE {action_id} for this exact action, or CANCEL {action_id}."
+    return render_event("proposed", exact, preferences=preferences)
 
 
 SCHEMA = """
@@ -892,8 +890,8 @@ class Store:
                     )
             return True
 
-    def permitted(self, account_id, capability, args):
-        with self.db() as db:
+    def permitted(self, account_id, capability, args, *, _db=None):
+        with self.db() if _db is None else nullcontext(_db) as db:
             row = db.execute(
                 "SELECT * FROM grants WHERE account_id=? AND capability=? AND expires>?",
                 (account_id, capability, self.clock()),
@@ -1354,9 +1352,9 @@ class Store:
                 (encode({"reply": reply, "action": action_id}), task["id"]),
             )
             db.execute(
-                "INSERT OR IGNORE INTO messages(account_id,event_id,role,content,created) "
-                "VALUES(?,?,'assistant',?,?)",
-                (task["account_id"], task["id"], reply, self.clock()),
+                "INSERT OR IGNORE INTO messages(account_id,event_id,role,content,created,journal_reply) "
+                "VALUES(?,?,'assistant',?,?,?)",
+                (task["account_id"], task["id"], reply, self.clock(), queued),
             )
             self._enqueue(
                 db,
@@ -1364,6 +1362,7 @@ class Store:
                 "sms",
                 {
                     "body": reply,
+                    **({"queued_action": action_id} if queued else {}),
                     **(
                         {
                             "calendar_review_action": action_id,
@@ -1375,11 +1374,14 @@ class Store:
                 },
                 task["id"] + ":reply",
                 parent=action_id
-                if "messages_binding" in task["args"]
-                or db.execute(
-                    "SELECT sms_provider FROM accounts WHERE id=?", (task["account_id"],)
-                ).fetchone()[0]
-                == "bandwidth"
+                if not queued
+                and (
+                    "messages_binding" in task["args"]
+                    or db.execute(
+                        "SELECT sms_provider FROM accounts WHERE id=?", (task["account_id"],)
+                    ).fetchone()[0]
+                    == "bandwidth"
+                )
                 else task["id"],
             )
             return True
@@ -1423,7 +1425,8 @@ class Store:
                 (now,),
             )
             row = db.execute(
-                "SELECT t.id FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "SELECT t.id,t.kind,t.account_id,t.epoch,t.attempts,a.epoch AS live_epoch "
+                "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.state='waiting' AND t.due<=? AND a.enabled=1 AND a.sms_provider!='local' "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.sms_review_action) "
@@ -1437,11 +1440,21 @@ class Store:
             ).fetchone()
             if row is None:
                 return None
+            task_id = row["id"]
+            if row["kind"] == "action" and row["attempts"] == 0 and row["epoch"] == row["live_epoch"]:
+                notice = db.execute(
+                    "SELECT id FROM tasks WHERE account_id=? AND epoch=? AND kind='sms' "
+                    "AND state='waiting' AND due<=? AND expires>? AND attempts=0 AND sms_previous IS NULL "
+                    "AND COALESCE(json_extract(args,'$.queued_action'),json_extract(args,'$.approval_for'))=? "
+                    "ORDER BY due,created,rowid LIMIT 1",
+                    (row["account_id"], row["epoch"], now, now, task_id),
+                ).fetchone()
+                if notice:
+                    task_id = notice["id"]
             db.execute(
                 "UPDATE tasks SET state='running',attempts=attempts+1,lease=?,lease_until=? WHERE id=?",
-                (secrets.token_hex(16), now + lease_seconds, row[0]),
+                (secrets.token_hex(16), now + lease_seconds, task_id),
             )
-            task_id = row[0]
         return self.task(task_id)
 
     def current(self, task):
@@ -1584,19 +1597,24 @@ class Store:
                     command = re.fullmatch(r"(?i)approve\s+([a-f0-9]{32})", parent[0].strip())
                     if command:
                         approval_for = command[1]
-            if approval_for:
-                approval = db.execute(
-                    "SELECT state,approved_until FROM tasks WHERE id=? AND account_id=? AND epoch=? "
-                    "AND kind='action'",
-                    (approval_for, task["account_id"], task["epoch"]),
+            notice_for = approval_for or task["args"].get("queued_action")
+            if notice_for:
+                pending = db.execute(
+                    "SELECT approved_until,args FROM tasks WHERE id=? AND account_id=? AND epoch=? "
+                    "AND kind='action' AND state='waiting' AND attempts=0 AND expires>?",
+                    (notice_for, task["account_id"], task["epoch"], self.clock()),
                 ).fetchone()
                 if (
-                    approval is None
-                    or approval["approved_until"] is None
-                    or approval["state"] == "cancelled"
-                    or held(db, approval_for)
+                    pending is None
+                    or (approval_for and not (pending[0] and pending[0] > self.clock()))
+                    or blocked(db, task["account_id"], notice_for)
+                    or held(db, notice_for)
                 ):
-                    return {"allowed": False, "reason": "contact-revoked", "next_at": None}
+                    return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
+                if not approval_for:
+                    action = json.loads(pending["args"])
+                    if not self.permitted(task["account_id"], action["name"], action["arguments"], _db=db):
+                        return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
             decision = contact_decision(
                 json.loads(row[0]),
                 self.clock(),
@@ -1652,7 +1670,11 @@ class Store:
         from .contracts import ProviderError
         from .work_status import refresh
 
-        if task["parent"] is None or task["args"].get("waiting_for_model"):
+        if (
+            task["parent"] is None
+            or task["args"].get("waiting_for_model")
+            or task["args"].get("queued_action")
+        ):
             return False
         account_id, parent_id = task["account_id"], task["parent"]
         parent = db.execute(

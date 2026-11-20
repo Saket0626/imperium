@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE.
+  Ready text acknowledgments can precede their exact queued action.
+  Late acknowledgments recheck the grant, context and pending work.
+  A carrier rejection or quiet hours leaves approved work eligible.
+  Owner disabled, $0, actual outbound handset 403 open.
+
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   A Bandwidth receipt expiry now leaves handset delivery unknown.
   Later matching delivery can settle the SMS. Expired action reviews

@@ -104,6 +104,27 @@ class PilotServiceTests(unittest.TestCase):
         self.drain()
         self.sends.clear()
 
+    def test_queued_notice_uses_the_current_grant_on_the_conversation_route(self):
+        for receipt, grant_live in ((80, True), (81, False)):
+            with self.subTest(grant_live=grant_live):
+                self.store.grant("owner", "gmail.search", {"query": ["fixture"]}, self.now + 20)
+                self.assertEqual(self.post("Search my inbox", receipt), "200 OK")
+                turn = self.store.claim()
+                self.assertTrue(self.store.propose(turn, "gmail.search", {"query": "fixture"}, True))
+                notice = identity("owner", "sms", turn["id"] + ":reply")
+                self.assertEqual(self.store.task(notice)["parent"], turn["id"])
+                if not grant_live:
+                    self.now += 21
+                self.sends.clear()
+                self.assertTrue(self.pilot.run_once())
+                self.assertEqual(len(self.sends), int(grant_live))
+                self.assertEqual(self.store.task(notice)["state"], "submitted" if grant_live else "failed")
+                self.assertEqual(
+                    self.store.task(notice)["error"], None if grant_live else "work-notice-stale"
+                )
+                action = self.store.task(turn["id"])["result"]["action"]
+                self.assertTrue(self.store.cancel("owner", action))
+
     def make_pilot(self, store):
         return Pilot(
             store,

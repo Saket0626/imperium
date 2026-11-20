@@ -443,6 +443,94 @@ class BandwidthIntegrationTests(unittest.TestCase):
             self.assertTrue(self.pilot.run_once())
         self.assertEqual(self.store.task(action)["state"], "waiting")
 
+    def test_fresh_approval_notice_precedes_its_slow_action(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        action = self.store.propose_from_channel(
+            "owner",
+            "foreground-review",
+            "gmail.send",
+            {"to": "recipient@example.test", "subject": "Exact review", "body": "Reviewed body"},
+            current=lambda: True,
+        )
+        while self.pilot.run_once():
+            self.now += 11
+        for index, payload in enumerate(self.payloads, start=1):
+            self.assertEqual(self.post([self.terminal(payload["tag"], f"message{index}")]), "200 OK")
+        self.now += 1
+        approval = self.event(f"APPROVE {action}", "owner-approved")
+        self.assertEqual(self.post([approval, approval]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        with patch.object(self.pilot, "_action") as execute:
+            self.assertTrue(self.pilot.run_once())
+            execute.assert_not_called()
+        self.assertEqual(self.store.task(action)["state"], "waiting")
+        self.assertEqual(sum("recorded your approval" in part["text"] for part in self.payloads), 1)
+
+    def test_queued_read_notice_is_short_and_precedes_its_action(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        self.assertEqual(self.post([self.event("Search my inbox", "search")]), "200 OK")
+        self.store.grant("owner", "gmail.search", {}, self.now + 60)
+        turn = self.store.claim()
+        self.assertTrue(self.store.propose(turn, "gmail.search", {"query": "sensitive account query"}, True))
+        action = self.store.task(turn["id"])["result"]["action"]
+        with patch.object(self.pilot, "_action") as execute:
+            self.assertTrue(self.pilot.run_once())
+            execute.assert_not_called()
+        [message] = self.payloads
+        self.assertIn("Search email", message["text"])
+        self.assertNotIn("sensitive", message["text"])
+        self.assertEqual(self.store.task(action)["state"], "waiting")
+
+    def test_notice_delayed_beyond_the_result_does_not_send(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        self.assertEqual(self.post([self.event("Search my inbox", "search")]), "200 OK")
+        self.store.grant("owner", "gmail.search", {}, self.now + 60)
+        turn = self.store.claim()
+        self.assertTrue(self.store.propose(turn, "gmail.search", {"query": "query"}, True))
+        action = self.store.task(turn["id"])["result"]["action"]
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET due=? WHERE account_id='owner' AND kind='sms' AND state='waiting'",
+                (self.now + 30,),
+            )
+        claimed = self.store.claim()
+        self.assertEqual(claimed["id"], action)
+        self.assertTrue(self.store.finish(claimed, "verified"))
+        self.now += 31
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.payloads, [])
+        self.assertEqual(self.store.task(action)["state"], "verified")
+
+    def test_queued_notice_stays_in_its_original_context(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        self.assertEqual(self.post([self.event("Search my inbox", "search")]), "200 OK")
+        self.store.grant("owner", "gmail.search", {}, self.now + 60)
+        turn = self.store.claim()
+        self.assertTrue(self.store.propose(turn, "gmail.search", {"query": "private"}, True))
+        action = self.store.task(turn["id"])["result"]["action"]
+        notice = identity("owner", "sms", turn["id"] + ":reply")
+        self.assertEqual(self.post([self.event("Company on habitat", "switch")]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(notice)["state"], "failed")
+        self.assertEqual(self.store.task(action)["state"], "waiting")
+        self.assertEqual(self.payloads, [])
+
     def test_403_during_an_exact_review_cannot_reconcile_as_delivered(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
         while self.pilot.run_once():

@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — acknowledge queued work before the connector starts
+
+An eligible acknowledgment now gets one priority send attempt before
+its own first action attempt. Automatic work acknowledges the operation
+in the selected profile and keeps its exact arguments in activity.
+Pending acknowledgments recheck the original context and current
+grant or approval. A stale reply is withheld if work has started.
+
+- Signed integration covers an approval before the connector, quiet
+  contact policy, an expired grant and an intervening context switch.
+  The signed voice repair still withholds the old acknowledgment and
+  sends the replacement acknowledgment before the verified Friday write.
+- In source loopback, an accepted acknowledgment needed no delivery
+  callback before Gmail started. A simulated 403 did not block Gmail.
+  During a temporary SMS restriction, Gmail verified its work first.
+  The SMS path later sent the result and withheld the stale notice.
+- Source and wheel each passed all three loopback cases. The full
+  pilot passed 966 tests with two scheduler skips. The wheel passed
+  188 checks and matched all 150 package paths.
+- Owner runtime disabled, spending $0. The actual Bandwidth outbound
+  403, signed-in account inspection and handset acceptance remain open.
+
+See [queued action acknowledgments](docs/messaging-channels.md#queued-action-acknowledgments).
+
 ## Active increment — distinguish receipt expiry from failed delivery
 
 Bandwidth's documented `9902` callback says the delivery receipt

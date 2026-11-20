@@ -745,8 +745,13 @@ class VoiceServiceTests(unittest.TestCase):
         deliver(corrected_review)
 
         sms(100, "APPROVE " + old["id"])  # Replay the previously accepted Thursday approval.
-        sms(101, "APPROVE " + replacement["id"])
+        replacement_approval = sms(101, "APPROVE " + replacement["id"])
         advance(replacement["id"], "waiting")
+        replacement_turn = identity("owner", "conversation", replacement_approval)
+        replacement_ack = identity("owner", "sms", replacement_turn + ":reply:0")
+        advance(replacement_ack, "submitted")
+        self.assertIn("recorded your approval", sends[-1]["body"])
+        self.assertEqual(self.store.task(replacement["id"])["state"], "waiting")
         self.assertEqual(http.create_count, 0)
         checking, release = threading.Event(), threading.Event()
 

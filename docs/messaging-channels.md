@@ -84,6 +84,51 @@ a one-owner, one-to-one handset run with correlated native delivery. A public
 route, deployed relay and RCS integration are still open. Keep the original
 uncertain SMS in its own journal.
 
+## Queued action acknowledgments
+
+A ready SMS acknowledgment can take the next worker turn before the
+action it acknowledges begins. It uses the existing signed route, queue,
+provider quota and dispatch policy. Newly queued actions get the selected
+wording profile and the operation label. The exact input stays in activity.
+Actions that require approval still receive the full exact review.
+
+The worker checks the account, original conversation context, current
+grant or fresh approval, and the action's waiting state before issuing
+the acknowledgment. A late acknowledgment is withheld after work starts,
+after the grant expires or after the account changes context. Muting SMS
+can postpone the acknowledgment. A rejected or delayed acknowledgment
+does not gate the action on delivery.
+
+Three regressions reproduced work running before its acknowledgment
+or a stale acknowledgment being sent after the result. Source and wheel
+loopback probes each held the Gmail connector at the fixture write
+boundary. They observed the acknowledgment POST first with both a
+simulated acceptance and HTTP 403. With SMS temporarily muted, Gmail
+entered the connector before any acknowledgment. Lifting the restriction
+after verification sent the result and withheld the stale acknowledgment.
+Each case verified exactly one fixture email using the approved
+recipient, subject and body. These probes made no live carrier or Google
+requests and spent $0.
+
+The full pilot passed 966 tests with two scheduler skips in 233.76
+seconds. The earlier run exposed an acknowledgment selected ahead of
+revoked work and a voice fixture that assumed the action was next.
+The queue now preserves revoked-work handling and the fixture verifies
+the new ordering. The wheel passed 188 checks and matched all 150
+packaged paths to source. Ruff, targeted Store typing, compilation
+and dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe .vance/probe-text-queued-notice.py source
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/text-queued-notice
+.\.venv\Scripts\python.exe .vance/check-text-queued-notice-wheel.py
+$vanceWheel = Get-ChildItem .vance/wheels/text-queued-notice/*.whl
+$env:PYTHONPATH = $vanceWheel.FullName + ';prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-text-queued-notice.py wheel
+```
+
 ## Production direction (proposed, not deployed)
 
 Use provider messaging connections around the shared assistant service, with

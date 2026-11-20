@@ -782,8 +782,8 @@ class Pilot:
         if not decision["allowed"]:
             if decision["reason"] == "status-reply-retired":
                 return
-            if decision["reason"] == "contact-revoked":
-                raise ProviderError("contact-revoked")
+            if decision["reason"] in {"contact-revoked", "work-notice-stale"}:
+                raise ProviderError(decision["reason"])
             return self.store.finish(
                 task,
                 "waiting",
@@ -837,8 +837,8 @@ class Pilot:
         if not decision["allowed"]:
             if decision["reason"] == "status-reply-retired":
                 return
-            if decision["reason"] == "contact-revoked":
-                raise ProviderError("contact-revoked")
+            if decision["reason"] in {"contact-revoked", "work-notice-stale"}:
+                raise ProviderError(decision["reason"])
             return self.store.finish(
                 task,
                 "waiting",
