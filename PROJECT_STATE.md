@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — answer exact duration questions locally
+
+The existing fast-reply path uses rational arithmetic for complete
+questions about hours, minutes and seconds. The observed 90-minute
+failure now receives the correct confirmation with the calculation.
+Mixed or ambiguous requests still reach the shared reasoning path.
+
+- SMS and browser fixtures agreed on eight cases without hitting the
+  model. Signed Twilio and Bandwidth callbacks returned exact speech
+  markup. Mixed Gmail and Calendar fixtures preserved the exact
+  proposed payloads with no approval or dispatch.
+- Across all three profiles, 72 source and 72 packaged benchmark
+  turns passed with zero inference and work. Source turn-to-text
+  took 29.58 ms median and 38.12 ms p95 under the local fixture.
+- The full pilot passed 936 tests with two scheduler skips. The wheel
+  passed 80 focused checks and matched all 150 package paths.
+  Lint, formatting, targeted typing, compilation and dependencies passed.
+- The active [acceptance gates](docs/PILOT_ACCEPTANCE.md#active-acceptance-gates)
+  now distinguish actual carrier evidence from the historical handoff.
+  The separate SMS HTTP 403, live voice and native messaging, Hume
+  and participant acceptance remain open. Owner disabled, spending $0.
+
+See [exact duration replies](docs/wording-evaluation.md#exact-duration-replies).
+
 ## Active increment — keep managed phone replies in the assistant journal
 
 Twilio and Bandwidth preserve ready and receipt state in their local

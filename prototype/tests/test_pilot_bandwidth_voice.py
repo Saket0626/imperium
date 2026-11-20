@@ -548,6 +548,17 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertNotIn("Hangup", {node.tag for node in parsed.iter()})
         self.assertIn("<Hangup/>", "".join(parsed.itertext()))
 
+    def test_signed_duration_question_returns_exact_bxml_without_inference(self):
+        self.pilot.daily_model_calls = 0
+        speech = self.authenticate()
+        status, waiting = self.follow(speech, text="How many seconds are in a quarter of an hour?")
+        self.assertEqual(status, "200 OK")
+        self.wait(1)
+        status, body = self.follow(ET.fromstring(waiting).find("Redirect"))
+        self.assertEqual(status, "200 OK")
+        self.assertEqual(ET.fromstring(body).findtext(".//SpeakSentence"), "0.25 hours equals 900 seconds.")
+        self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
+
     def test_revocation_after_reading_speech_settings_fences_bxml(self):
         speech = self.authenticate()
         status, waiting = self.follow(speech, text="What number is twice four?")

@@ -381,7 +381,9 @@ def main():
     reasoner: ChatReasoner | NoInference
     if args.deterministic_only:
         suite["cases"] = [
-            case for case in suite["cases"] if case.get("quick_route") in {"arithmetic", "local-time"}
+            case
+            for case in suite["cases"]
+            if case.get("quick_route") in {"arithmetic", "duration", "local-time"}
         ]
         reasoner = NoInference()
     else:

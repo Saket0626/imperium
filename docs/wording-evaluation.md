@@ -270,6 +270,42 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -u .vance/run-precise-premise.py
 ```
 
+## Exact duration replies
+
+The shared quick-reply path handles complete questions comparing or
+converting durations in hours, minutes and seconds. It uses exact
+rational arithmetic for decimal values, common spoken fractions and
+compound durations. It can explain an equality without inference.
+For the previously failed 90-minute question, it returns “Yes, 1 hour
+and 30 minutes add up to 90 minutes (60 plus 30).”
+
+The parser requires a complete arithmetic utterance. Mixed email or
+Calendar instructions, quoted content, wall-clock times and ambiguous
+compound comparisons reach ordinary reasoning. The action fixtures
+kept the exact Gmail payload and Calendar window pending approval.
+The SMS and browser fixtures agreed on all eight calculations. Signed
+Twilio and Bandwidth fixtures returned exact speech markup with zero
+model calls and zero external work.
+
+The [duration suite](../prototype/tests/fixtures/duration_replies_v1.json)
+ran eight cases across all three profiles, three repeats each. All
+72 source and 72 packaged replies passed. The source turn-to-text
+median was 29.58 ms and nearest-rank p95 was 38.12 ms. This measured
+local fixture intake and generated text with simulated playback.
+The full regression and wheel build overlapped that run.
+
+The full pilot passed 936 tests with two scheduler skips. The wheel
+passed 80 focused checks and matched all 150 packaged paths. Lint,
+formatting, targeted typing, compilation and dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/benchmark_voice_replies.py --deterministic-only --suite prototype/tests/fixtures/duration_replies_v1.json --profiles butler robotic friend --runs 3 --output .vance/duration-replies-benchmark.json
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/duration-replies
+.\.venv\Scripts\python.exe .vance/check-duration-replies-wheel.py
+```
+
 ## Held-out comparison
 
 The two [synthetic threads](../prototype/tests/fixtures/wording_threads_v1.json)

@@ -14,12 +14,50 @@ from .profiles import effective_profile
 
 
 VERSION = "vance-quick-replies-v1"
-_NUMBER = r"-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?"
+_UNSIGNED_NUMBER = r"(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?"
+_NUMBER = rf"-?{_UNSIGNED_NUMBER}"
 _MATH = re.compile(
     rf"(?:(?:what is|what's|calculate)\s+)?({_NUMBER})\s*"
     rf"(\+|-|\*|/|×|÷|plus|minus|times|multiplied by|divided by)\s*({_NUMBER})",
     re.IGNORECASE,
 )
+
+_SMALL_NUMBERS = (
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+    "fifteen sixteen seventeen eighteen nineteen"
+).split()
+_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+_WORD_VALUES = {word: value for value, word in enumerate(_SMALL_NUMBERS)} | dict(
+    zip(_TENS, range(20, 100, 10))
+)
+_SINGLE_DIGIT = "|".join(_SMALL_NUMBERS[1:10])
+_COUNT = rf"(?:{_UNSIGNED_NUMBER}|an?|{'|'.join(_SMALL_NUMBERS)}|(?:{'|'.join(_TENS)})(?:[- ](?:{_SINGLE_DIGIT}))?)"
+_FRACTIONS = {"half": Fraction(1, 2), "a quarter": Fraction(1, 4), "three quarters": Fraction(3, 4)}
+_QUANTITY = rf"(?:{_COUNT}(?: and a half)?|(?:{'|'.join(_FRACTIONS)})(?: of)?(?: an?)?)"
+_UNIT_NAMES = {
+    "hour": "hour",
+    "hr": "hour",
+    "minute": "minute",
+    "min": "minute",
+    "second": "second",
+    "sec": "second",
+}
+_UNIT = rf"(?:{'|'.join(alias + 's?' for alias in _UNIT_NAMES)})\b"
+_SECONDS = {"hour": 3600, "minute": 60, "second": 1}
+_TERM = re.compile(rf"({_QUANTITY}) ({_UNIT})( and a half)?")
+_DURATION_PART = rf"{_QUANTITY} {_UNIT}(?: and a half)?"
+_DURATION = rf"{_DURATION_PART}(?:(?: and)? {_DURATION_PART}){{0,2}}"
+_DURATION_EQUALITY = re.compile(
+    rf"(?:is ({_DURATION}) (?:equal to|the same as) ({_DURATION})|"
+    rf"is ({_DURATION_PART}) ({_DURATION_PART})|"
+    rf"does ({_DURATION}) equal ({_DURATION})|"
+    rf"({_DURATION})(?: (?:is|are|equals?) | ?= ?)({_DURATION})(?:,? right)?)"
+)
+_DURATION_CONVERSION = re.compile(
+    rf"(?:(?:convert |what(?: is|'s) )({_DURATION}) (?:to|in) ({_UNIT})|"
+    rf"how many ({_UNIT}) (?:are in|in|is) ({_DURATION}))"
+)
+_DURATION_EXPLANATION = re.compile(r"\? (?:explain|tell me why) in (?:one|a) (?:short )?sentence$")
 
 
 @dataclass(frozen=True)
@@ -46,6 +84,82 @@ def _number(value: Fraction) -> str:
     scaled = abs(value.numerator) * (10**places // value.denominator)
     digits = str(scaled).zfill(places + 1)
     return ("-" if value < 0 else "") + digits[:-places] + "." + digits[-places:]
+
+
+def _parse_duration(text: str) -> list[tuple[Fraction, str]] | None:
+    terms = []
+    end = 0
+    for part in _TERM.finditer(text):
+        if text[end : part.start()] not in {"", " ", " and "}:
+            return None
+        end = part.end()
+        quantity, spelling, trailing_half = part.groups()
+        base = quantity.removesuffix(" and a half")
+        fraction = _FRACTIONS.get(re.sub(r"(?: of)? an?$| of$", "", base))
+        if trailing_half and (base != quantity or fraction is not None):
+            return None
+        if fraction is not None:
+            value = fraction
+        elif base in {"a", "an"}:
+            value = Fraction(1)
+        elif base[0].isdigit():
+            value = Fraction(base)
+        else:
+            value = Fraction(sum(_WORD_VALUES[word] for word in base.replace("-", " ").split()))
+        if trailing_half or base != quantity:
+            value += Fraction(1, 2)
+        terms.append((value, _UNIT_NAMES[spelling.rstrip("s")]))
+    return terms if end == len(text) and len(terms) == len({unit for _, unit in terms}) else None
+
+
+def _duration_label(value: Fraction, unit: str) -> str:
+    return f"{_number(value)} {unit}{'' if value == 1 else 's'}"
+
+
+def _converted_duration(terms: list[tuple[Fraction, str]], unit: str) -> list[Fraction]:
+    return [value * _SECONDS[source] / _SECONDS[unit] for value, source in terms]
+
+
+def _explain_duration(terms: list[tuple[Fraction, str]], unit: str) -> str:
+    parts = _converted_duration(terms, unit)
+    total = _duration_label(sum(parts, Fraction()), unit)
+    if len(terms) == 1:
+        return f"{_duration_label(*terms[0])} equals {total}"
+    text = " and ".join(_duration_label(value, source) for value, source in terms)
+    arithmetic = " plus ".join(_number(value) for value in parts)
+    return f"{text} add up to {total} ({arithmetic})"
+
+
+def _duration_answer(text: str) -> QuickReply | None:
+    text = _DURATION_EXPLANATION.sub("", " ".join(text.replace("’", "'").split()))
+    if match := _DURATION_CONVERSION.fullmatch(text):
+        duration, target, alternate_target, alternate_duration = match.groups()
+        terms = _parse_duration(duration or alternate_duration)
+        if not terms:
+            return None
+        unit = _UNIT_NAMES[(target or alternate_target).rstrip("s")]
+        return QuickReply(_explain_duration(terms, unit) + ".", "duration")
+    match = _DURATION_EQUALITY.fullmatch(text)
+    if match is None:
+        return None
+    lhs, rhs = (part for part in match.groups() if part is not None)
+    left, right = _parse_duration(lhs), _parse_duration(rhs)
+    if not left or not right:
+        return None
+    unit = min((source for _, source in right), key=_SECONDS.__getitem__)
+    left_total = sum(_converted_duration(left, unit), Fraction())
+    right_total = sum(_converted_duration(right, unit), Fraction())
+    if len(right) > 1:
+        first, second = _duration_label(left_total, unit), _duration_label(right_total, unit)
+        text = (
+            f"Yes, both durations equal {first}."
+            if left_total == right_total
+            else (f"No, the first duration equals {first} and the second equals {second}.")
+        )
+    else:
+        prefix = "Yes" if left_total == right_total else "No"
+        text = f"{prefix}, {_explain_duration(left, unit)}."
+    return QuickReply(text, "duration")
 
 
 def answer(text, preferences, *, channel, now, timezone_name):
@@ -80,7 +194,7 @@ def answer(text, preferences, *, channel, now, timezone_name):
         return QuickReply(text, "local-time", (source,))
     match = _MATH.fullmatch(normalized)
     if match is None:
-        return None
+        return _duration_answer(normalized)
     left, operation, right = match.groups()
     # Bare dates/ranges such as 1/2 or 11-17 need interpretation in context.
     explicit = normalized.startswith(("what is ", "what's ", "calculate "))

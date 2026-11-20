@@ -1,6 +1,7 @@
 """Exact local answers through real Store/shared channels; no live providers."""
 
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -101,6 +102,93 @@ class QuickReplyTests(unittest.TestCase):
         self.assertIn("didn't start any work", result["text"])
         self.assertEqual(result["timing"]["model_guard"]["reason"], "work-without-proposal-or-clarification")
         self.assertIsNone(result["action_id"])
+
+    def test_duration_fixture_agrees_through_sms_and_voice_without_inference(self):
+        fixture = Path(__file__).with_name("fixtures") / "duration_replies_v1.json"
+        cases = json.loads(fixture.read_bytes())["cases"]
+        self.pilot.daily_model_calls = 0
+        for case in cases:
+            with self.subTest(case=case["id"]):
+                [turn] = case["turns"]
+                voice = self.voice(turn["text"])
+                sms = self.sms(turn["text"])
+                self.assertEqual(voice["text"], sms["result"]["reply"])
+                self.assertEqual(voice["timing"]["model_ms"], 0)
+                self.assertTrue(voice["timing"]["reply_route"].endswith(":duration"))
+                self.assertEqual(voice["timing"]["reply_route"], sms["result"]["presentation"]["reply_route"])
+                for expected in turn["reply_contains"]:
+                    self.assertIn(expected, voice["text"])
+                self.assertIsNone(voice["action_id"])
+        self.assertEqual(self.model.contexts, [])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+    def test_duration_boundary_preserves_mixed_work_and_unresolved_scope(self):
+        for text in (
+            "Convert 1 hour to minutes and send that to Alex.",
+            "An hour is 60 minutes, right? Explain in one short sentence and email Alex.",
+            'Quote "an hour is 60 minutes".',
+            "Is one hour thirty minutes ninety minutes?",
+            "Convert one minute and 5 minutes to seconds",
+            "Is 1.0000001 hours equal to 60 minutes?",
+            "Convert 1 meter to seconds",
+            "4:30 PM is 16:30, right?",
+            "What is 1 hour in New York?",
+            "Schedule an appointment for thirty minutes.",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(answer(text, {}, channel="voice", now=self.now, timezone_name="UTC"))
+
+    def test_duration_in_an_outgoing_message_keeps_exact_approval(self):
+        payload = {"to": "alex@example.test", "subject": "Duration", "body": "An hour is 60 minutes."}
+        text = (
+            "An hour is 60 minutes, right? Draft an email to alex@example.test "
+            "with subject Duration and body An hour is 60 minutes."
+        )
+        self.model.plan = {"reply": "", "action": {"name": "gmail.send", "arguments": payload}}
+        voice = self.voice(text)
+        self.sms(text)
+        self.assertEqual([call["channel"] for call in self.model.contexts], ["voice", "sms"])
+        self.assertIsNotNone(voice["action_id"])
+        actions = [task for task in self.store.status("owner")["tasks"] if task["kind"] == "action"]
+        self.assertEqual(len(actions), 2)
+        for action in actions:
+            task = self.store.task(action["id"])
+            self.assertEqual(task["args"]["arguments"], payload)
+            self.assertTrue(task["args"]["approval_required"])
+            self.assertEqual(task["state"], "proposed")
+            self.assertEqual(task["attempts"], 0)
+            self.assertIsNone(task["approved_until"])
+
+    def test_scheduling_after_duration_statement_keeps_reviewed_calendar_window(self):
+        self.model.plan = {
+            "reply": "",
+            "action": {
+                "name": "calendar.plan",
+                "arguments": {
+                    "operation": "calendar.create",
+                    "day": {"kind": "date", "value": "2026-12-03"},
+                    "start_time": "14:00",
+                    "end_time": "15:00",
+                    "timezone": "America/Chicago",
+                    "calendar_id": "primary",
+                    "summary": "Review",
+                    "send_updates": "none",
+                },
+            },
+        }
+        response = self.voice(
+            "An hour is 60 minutes. Schedule Review on December 3, 2026, from 2 PM to 3 PM Central."
+        )
+        self.assertEqual(len(self.model.contexts), 1)
+        task = self.store.task(response["action_id"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertIsNone(task["approved_until"])
+        self.assertEqual(task["attempts"], 0)
+        self.assertEqual(task["args"]["name"], "calendar.create")
+        self.assertEqual(task["args"]["arguments"]["start"], "2026-12-03T14:00:00-06:00")
+        self.assertEqual(task["args"]["arguments"]["end"], "2026-12-03T15:00:00-06:00")
 
     def test_profiles_and_channel_override_change_wording_not_arithmetic(self):
         self.store.set_preferences(

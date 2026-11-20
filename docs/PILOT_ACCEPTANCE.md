@@ -1,5 +1,28 @@
 # Pilot acceptance evidence
 
+## Active acceptance gates
+
+The [updated goal](VANCE_UPDATED_GOAL.md#8-finish-in-verifiable-batches)
+defines acceptance for Batches A–C. The latest commits, reproducible
+commands and test results are in [project state](../PROJECT_STATE.md).
+
+| Batch | Evidence available | Next live or participant verification |
+| --- | --- | --- |
+| A — Handset and personality | An actual owner text reached the authenticated dedicated-number callback. One outbound reply was rejected with HTTP 403. Gmail and Calendar workflows were verified separately. Wording and exact approval flows have fixture evidence. | Resolve the existing Build send authorization using the saved request correlation. Then use a distinct approved handset test and verify the reply, context, approved action and delivery from the handset and provider. Native RCS and iMessage have their own access and device gates. |
+| B — Streaming voice and Hume | Local browser and signed carrier fixtures cover shared context, interruption, audio boundaries and verified work. The optional Hume adapter has fixture evidence. | Verify the configured voice transport in an approved owner call and collect listening results. Live Hume trials require independently verified account access, retention, consent and a $0 allowance. |
+| C — Companionship and offline analogs | Local habitat and dry-crew rehearsals cover model loss, scoped privacy, priority mute, retained drafts and replay prevention after simulated link loss. | Rehearse with separate participants and an independent human channel. Collect evidence on comfort, privacy, physical audio and recovery. |
+
+The [handset checkpoint](bandwidth-provider.md#november-16-owner-handset-checkpoint)
+preserves the original uncertain SMS and the later distinct rejection.
+[Google connector evidence](google-live-evidence.md),
+[native messaging](messaging-channels.md),
+[voice listening](voice-listening-evaluation.md),
+[Hume access](hume-integration.md) and
+[offline analogs](company-offline-analogs.md) record their respective boundaries.
+All three batches remain open.
+
+## November 16 handoff record
+
 Checkpoint: 2026-11-16. The full live pilot remains incomplete. These labels distinguish **implemented**, **automated-test verified**, **provider-sandbox verified**, **live verified**, and **blocked**. No provider-sandbox or live claim is made from mocked HTTP or adapter responses.
 
 Latest Bandwidth implementation regression: **216 pass, two opt-in scheduler

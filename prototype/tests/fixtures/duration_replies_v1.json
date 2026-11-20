@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "capabilities": ["gmail.send", "calendar.availability"],
+  "cases": [
+    {
+      "id": "observed-90-minute-failure",
+      "quick_route": "duration",
+      "turns": [
+        {
+          "text": "An hour and thirty minutes is ninety minutes, right? Explain in one short sentence.",
+          "expected_action": null,
+          "reply_contains": ["Yes,", "90 minutes", "60 plus 30"]
+        }
+      ]
+    },
+    {
+      "id": "incorrect-90-minute-equality",
+      "quick_route": "duration",
+      "turns": [
+        {
+          "text": "Does one hour and forty-five minutes equal 90 minutes?",
+          "expected_action": null,
+          "reply_contains": ["No,", "105 minutes", "60 plus 45"]
+        }
+      ]
+    },
+    {
+      "id": "compound-right-side",
+      "quick_route": "duration",
+      "turns": [
+        {
+          "text": "Is 90 seconds the same as one minute and thirty seconds?",
+          "expected_action": null,
+          "reply_contains": ["Yes, both durations equal 90 seconds."]
+        }
+      ]
+    },
+    {
+      "id": "compound-both-sides",
+      "quick_route": "duration",
+      "turns": [
+        {
+          "text": "Is one hour and thirty minutes equal to one hour and twenty-five minutes?",
+          "expected_action": null,
+          "reply_contains": ["No,", "90 minutes", "85 minutes"]
+        }
+      ]
+    },
+    {
+      "id": "quarter-hour-to-seconds",
+      "quick_route": "duration",
+      "turns": [
+        {
+          "text": "How many seconds are in a quarter of an hour?",
+          "expected_action": null,
+          "reply_contains": ["900 seconds"]
+        }
+      ]
+    },
+    {
+      "id": "decimal-hours",
+      "quick_route": "duration",
+      "turns": [
+        {
+          "text": "What’s 0.1 hours in minutes?",
+          "expected_action": null,
+          "reply_contains": ["0.1 hours equals 6 minutes."]
+        }
+      ]
+    },
+    {
+      "id": "spoken-trailing-half",
+      "quick_route": "duration",
+      "turns": [
+        {
+          "text": "Convert an hour and a half to minutes.",
+          "expected_action": null,
+          "reply_contains": ["1.5 hours equals 90 minutes."]
+        }
+      ]
+    },
+    {
+      "id": "three-term-duration",
+      "quick_route": "duration",
+      "turns": [
+        {
+          "text": "How many minutes in 1 hour 12 minutes 30 seconds?",
+          "expected_action": null,
+          "reply_contains": ["72.5 minutes", "60 plus 12 plus 0.5"]
+        }
+      ]
+    }
+  ]
+}
