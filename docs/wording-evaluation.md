@@ -17,6 +17,38 @@ proposal notices also use the channel profile. Each notice says the same
 thing about approval and saved work. The exact reviewed payload is generated
 and stored separately, and the wording has no effect on authorization.
 
+## Style previews in model context
+
+The display and spoken previews keep the exact reference fixtures. Model
+history uses a short reference when the originating user input was an
+explicit style preview command and the saved assistant text matches that
+sample. It accepts a heard prefix from interrupted voice playback. The
+projection uses the account's saved turn and, for queued text, its original
+conversation request. It applies to existing history on read. Matching
+wording in an ordinary reply retains its usual context. The v2 style prompt
+uses tone examples about explanation length and asks for current evidence
+for real availability. The saved style and voice settings keep their schema.
+
+Tests reopened three synthetic journals written by the previous package.
+The prior reader exposed the full SMS and Bandwidth previews and the
+interrupted browser prefix to reasoning. Updated source and the wheel
+substituted a reference in all three journals. Transcript hashes matched
+the previous reader. An SMS follow-up asking to offer the example times
+returned a clarification and created zero action proposals. The fixture
+model only proposes an offer when the sample is present in its history.
+
+The browser and SMS shared one fixture context. Reasoning received neither
+sample content, and the transcript showed both the full SMS and the heard
+browser prefix. The Bandwidth fixture also returned its exact British
+English preview. The ChatReasoner request fixture confirmed that none of the
+three appointment samples appeared in the system prompt. These checks use
+synthetic accounts and model responses.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests'
+.\.venv\Scripts\python.exe -m unittest test_pilot_profile_threads test_pilot_local_voice test_pilot_bandwidth_voice test_pilot_reasoning -q
+```
+
 ## Held-out comparison
 
 The two [synthetic threads](../prototype/tests/fixtures/wording_threads_v1.json)

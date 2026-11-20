@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
+  Model context carries a short reference for style previews. Previous
+  SMS, phone and interrupted browser fixtures kept their exact owner
+  transcripts after reopen. The v2 tone prompt uses a different example.
+  Owner disabled, $0. Live handset and SMS 403 remain open.
+
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   Bandwidth BXML uses saved Standard voice settings after PIN. Loopback
   verified the British Butler preview, speed update, name preview/reset

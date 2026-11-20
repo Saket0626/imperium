@@ -9,7 +9,7 @@ from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.profiles import effective_profile, preview_profile
-from imperium.pilot.store import Store, utc
+from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, utc
 
 
 class ProfileThreadTests(unittest.TestCase):
@@ -91,6 +91,11 @@ class ProfileThreadTests(unittest.TestCase):
                 self.say("Offer Joe a meeting")
                 self.assertEqual(self.calls[-1]["wording_profile"], profile)
                 self.assertEqual(self.calls[-1]["channel"], "sms")
+                projected = [
+                    row["content"] for row in self.calls[-1]["history"] if row["role"] == "assistant"
+                ]
+                self.assertNotIn(preview_profile(profile), projected)
+                self.assertIn(STYLE_PREVIEW_REFERENCE, projected)
                 self.assertFalse(self.effects)
                 args = {
                     "to": "joe@example.test",
@@ -120,6 +125,47 @@ class ProfileThreadTests(unittest.TestCase):
                 self.say("Thanks")
                 self.assertEqual(len(self.calls), before)
                 self.assertNotIn("?", self.sent[-1])
+
+    def test_sms_preview_keeps_its_exact_text_after_reopen_without_seeding_an_offer(self):
+        sample = preview_profile("butler")
+        self.say("Preview style Butler")
+        self.assertEqual(self.sent[-1], sample)
+        before = self.store.history("owner")
+        self.pilot.store = self.store = Store(self.path)
+        self.assertEqual(self.store.history("owner"), before)
+        respond = self.pilot.reasoner.respond
+
+        def plan_from_context(**context):
+            if any(message["content"] == sample for message in context["history"]):
+                self.plan = {
+                    "reply": "I prepared the offer.",
+                    "action": {
+                        "name": "gmail.send",
+                        "arguments": {
+                            "to": "joe@example.test",
+                            "subject": "Availability",
+                            "body": "Can you meet Thursday at 12 or 2:30?",
+                        },
+                    },
+                }
+            return respond(**context)
+
+        self.pilot.reasoner.respond = plan_from_context
+        self.say("Offer Joe both times.")
+        self.assertIn("confirm the email address", self.sent[-1])
+        self.assertFalse(self.effects)
+        with self.store.db() as db:
+            self.assertFalse(db.execute("SELECT 1 FROM tasks WHERE kind='action'").fetchone())
+        self.pilot.reasoner.respond = respond
+
+        # Match provenance, so identical words in an ordinary answer retain their context.
+        self.plan = {"reply": sample, "action": None}
+        self.say("Show me the line from the rehearsal.")
+        self.plan = {"reply": "That was the rehearsal line.", "action": None}
+        self.say("What line did you just quote?")
+        later = [row["content"] for row in self.calls[-1]["history"] if row["role"] == "assistant"]
+        self.assertEqual(later.count(sample), 1)
+        self.assertIn(STYLE_PREVIEW_REFERENCE, later)
 
     def test_reset_clears_channel_override_preserves_voice_and_rejects_stale_preferences(self):
         self.store.set_preferences(

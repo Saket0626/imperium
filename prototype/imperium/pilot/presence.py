@@ -825,7 +825,7 @@ def respond(
         return _LOCAL_FALLBACK, None
     if not store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
         raise ProviderError("reasoning-usage-limit")
-    history = store.history(account_id, event_id=event_id)
+    history = store.history(account_id, event_id=event_id, for_reasoning=True)
     with store.db() as db:
         facts = [
             dict(r)

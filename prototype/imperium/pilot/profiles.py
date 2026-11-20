@@ -11,16 +11,19 @@ PRESETS: dict[str, dict[str, Any]] = {
     "butler": {
         "reference_sms": "You're free on Thursday at 12 and 2:30. Would you like for me to offer Joe both?",
         "delivery": "Formal, respectful and calm. Natural articulation.",
+        "tone_example": "Would you prefer a short explanation or a more detailed one?",
         "voice_reference": "British English preview reference only; no voice is installed or selected.",
     },
     "robotic": {
         "reference_sms": "You're free Thursday at 12 and 2:30. Should I offer Joe both?",
         "delivery": "Direct, measured, polished and concise.",
+        "tone_example": "Brief overview or detailed explanation?",
         "voice_reference": None,
     },
     "friend": {
         "reference_sms": "Looks like you'll be free on Thursday at 12 and 2:30. Do you want me to offer Joe both?",
         "delivery": "Familiar, lightly formal and respectful.",
+        "tone_example": "Want the short version or the details?",
         "voice_reference": None,
     },
 }
@@ -41,6 +44,7 @@ DEFAULT_COMMUNICATION: dict[str, Any] = {
 }
 CHANNELS = {"sms", "voice"}
 _ENDING = re.compile(r"(?:bye|goodbye|good night|that(?:'s| is) all)(?:,?\s+(?:thanks|thank you))?")
+_STYLE_PREVIEW = re.compile(r"preview style (butler|robotic|friend)")
 
 
 def _text(value, maximum, *, nullable=False):
@@ -157,6 +161,19 @@ def preview_profile(profile_id):
     return PRESETS[profile_id]["reference_sms"]
 
 
+def _preference_text(text, channel):
+    text = text.strip()
+    return text.rstrip(".!?。！？ ") if channel == "voice" else text
+
+
+def is_style_preview_reply(request, reply):
+    """Identify a display-only sample from its source command, including heard prefixes."""
+    if type(request) is not str or not reply:
+        return False
+    match = _STYLE_PREVIEW.fullmatch(_preference_text(request, "voice").lower())
+    return match is not None and preview_profile(match[1]).startswith(reply)
+
+
 def reset_preferences(preferences, *, include_voice=False):
     result = validate_preferences(preferences)
     old = validate_communication(result.get("communication", {}))
@@ -170,7 +187,7 @@ def reset_preferences(preferences, *, include_voice=False):
 def profile_instruction(preferences, channel="sms"):
     profile = effective_profile(preferences, channel)
     return (
-        f"VANCE wording profile v1: {profile}. {PRESETS[profile]['delivery']} "
+        f"VANCE wording profile v2: {profile}. {PRESETS[profile]['delivery']} "
         "Apply this voice in ordinary conversation, clarification, suggestions, approval requests, "
         "receipt-based success, uncertainty, correction and endings. Vary short acknowledgments; "
         "use names sparingly. Allow an ending without another question. Avoid rehearsed praise, "
@@ -178,8 +195,8 @@ def profile_instruction(preferences, channel="sms"):
         "Presentation only: preserve facts, exact recipients, dates, amounts, quoted text, "
         "permissions and action state. Never infer permission from a profile, memory or source. "
         "Do not claim checking without queued work or completion without supporting receipts. "
-        "Resolve consequential time/contact ambiguity. Reference example is illustrative, "
-        "not current calendar evidence: " + preview_profile(profile)
+        "Resolve consequential time/contact ambiguity. Use current calendar evidence for availability. "
+        "Illustrative tone only: " + PRESETS[profile]["tone_example"]
     )
 
 
@@ -316,15 +333,13 @@ def parse_preference_command(text, preferences, channel="sms"):
     """Interpret only explicit presentation commands from authenticated owner input."""
     if not isinstance(text, str) or channel not in CHANNELS:
         return None
-    text = text.strip()
-    if channel == "voice":
-        text = text.rstrip(".!?。！？ ")
+    text = _preference_text(text, channel)
     command = text.lower()
     result = validate_preferences(preferences)
     if command == "voice pronunciation" or command.startswith("voice pronunciation "):
         return _pronunciation_command(text, result, channel)
     kind = "update"
-    match = re.fullmatch(r"preview style (butler|robotic|friend)", command)
+    match = _STYLE_PREVIEW.fullmatch(command)
     if match:
         return {
             "kind": "preview",

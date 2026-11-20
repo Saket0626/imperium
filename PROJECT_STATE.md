@@ -1,5 +1,36 @@
 # VANCE project state
 
+## Active increment — keep illustrative previews out of work context
+
+The exact Butler, Robotic and Friend examples stay visible to the owner.
+When VANCE prepares context for reasoning, it recognizes a sample by its
+original preview request and the displayed reply. It substitutes a short
+account of the preview. The v2 style prompt uses examples about the level
+of detail in an explanation. Real availability requires current Calendar
+evidence and identifying the actual contact.
+
+- The prior package wrote fixture transcripts for SMS, Bandwidth Voice
+  and an interrupted browser preview. It carried all three sample replies
+  into reasoning. Reopening the same records with updated source and the
+  wheel produced identical owner-visible transcripts and removed all three
+  samples from model context.
+- The SMS fixture followed a preview with “Offer Joe both times.” It asked
+  for the contact address and created zero action proposals or effects.
+  Identical wording from an ordinary answer still reached context.
+- The browser fixture preserved only the heard prefix in its transcript
+  and omitted that prefix and a prior SMS preview from reasoning. The
+  Bandwidth fixture retained the British English preview.
+- The full pilot passed 923 tests with two scheduler skips. The 188
+  focused source checks and 190 package checks passed, and all 150 wheel
+  paths matched source. Lint, formatting, compilation, dependencies and
+  targeted typing passed. A package fixture rejected the previous prompt's
+  startup-cache binding.
+
+See [wording preview evidence](docs/wording-evaluation.md#style-previews-in-model-context).
+The owner runtime stayed disabled and spending was $0. The handset still
+needs verified Build credits, approved Voice ingress and a carrier test.
+The separate outbound SMS HTTP 403 and all batches remain open.
+
 ## Active increment — use saved speech settings on Bandwidth calls
 
 Authenticated Bandwidth replies now use supported Standard speakers, language

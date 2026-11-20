@@ -27,7 +27,8 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.lifecycle import run_web
 from imperium.pilot.service import Application
-from imperium.pilot.store import Store, utc
+from imperium.pilot.profiles import preview_profile
+from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, utc
 from imperium.pilot.voice_service import build_voice_services
 from test_pilot_google import GoogleHTTP
 from test_pilot_voice_service import BASE, OWNER, SERVICE, Model
@@ -516,6 +517,11 @@ class BandwidthVoiceTests(unittest.TestCase):
         )
         self.assertEqual(len(self.model.contexts), 1)
         self.assertEqual(self.model.contexts[0]["wording_profile"], "robotic")
+        sample = preview_profile("butler")
+        self.assertIn(sample, [row["content"] for row in self.store.history("owner")])
+        context = [row["content"] for row in self.model.contexts[0]["history"] if row["role"] == "assistant"]
+        self.assertNotIn(sample, context)
+        self.assertIn(STYLE_PREVIEW_REFERENCE, context)
         self.assertEqual(self.store.history("owner")[-1]["content"], ordinary)
         reply(6, "Voice pronunciation reset José.")
         again = reply(7, "Who did you mention again?")

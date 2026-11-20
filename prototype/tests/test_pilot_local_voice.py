@@ -14,9 +14,10 @@ from unittest.mock import patch
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.local_voice import PLAYBACK_PROTOCOL, BrowserVoiceLab, LocalVoiceSession, _WorkProgress
+from imperium.pilot.profiles import preview_profile
 from imperium.pilot.reasoning import Cancellation, ChatReasoner
 from imperium.pilot.service import Application
-from imperium.pilot.store import Store, encode, utc
+from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, encode, utc
 from imperium.pilot.voice_capture import packet
 
 
@@ -74,6 +75,25 @@ class LocalVoiceTests(unittest.TestCase):
         history = self.model.contexts[-1]["history"]
         self.assertEqual([r["content"] for r in history if r["role"] == "assistant"], [prefix])
         self.assertFalse(any("tail was never played" in r["content"] for r in history))
+
+    def test_interrupted_style_preview_keeps_heard_prefix_out_of_model_history(self):
+        self.assertEqual(self.store.receive("owner", "sms-preview", "Preview style Robotic"), "accepted")
+        self.assertTrue(self.pilot.run_once())
+        preview = self.turn("Preview style Friend.")
+        sample = preview_profile("friend")
+        self.assertEqual(preview["text"], sample)
+        prefix = sample.split("Do you want", 1)[0].rstrip()
+        self.assertTrue(self.session.acknowledge(preview["generation"], len(prefix)))
+        self.session.interrupt()
+        self.assertFalse(self.session.acknowledge(preview["generation"], len(sample), complete=True))
+        self.assertEqual(self.model.contexts, [])
+        self.assertIn(prefix, [row["content"] for row in self.store.history("owner")])
+        self.turn("Should we send them those times?")
+        history = [row["content"] for row in self.model.contexts[-1]["history"] if row["role"] == "assistant"]
+        self.assertEqual(history, [STYLE_PREVIEW_REFERENCE, STYLE_PREVIEW_REFERENCE])
+        transcript = [row["content"] for row in self.store.history("owner")]
+        self.assertIn(preview_profile("robotic"), transcript)
+        self.assertIn(prefix, transcript)
 
     def test_shared_pronunciation_stays_separate_from_text_history_and_work(self):
         self.assertEqual(

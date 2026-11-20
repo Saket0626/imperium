@@ -112,10 +112,10 @@ fixture retained its exact event name with a pronunciation rule on that name.
 The evidence covers BXML and task state. Carrier timing and listening quality
 remain open.
 
-The exact sample remains visible in later model context after a phone or SMS
-preview. Separate fixtures observed this with zero actions. Keep the preview
-in the owner's transcript and exclude it from work context before accepting
-follow-up work based on a preview.
+The exact preview remains in the owner's transcript. Later model context
+gets a short reference to the illustrative preview. Reopened SMS, phone
+and interrupted browser fixtures confirm the history behavior.
+[Style preview evidence](wording-evaluation.md#style-previews-in-model-context).
 
 ### Dedicated Voice callback listener
 

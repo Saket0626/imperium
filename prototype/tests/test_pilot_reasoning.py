@@ -198,13 +198,14 @@ class ReasoningTests(unittest.TestCase):
         self.assertTrue(self.response.closed)
 
     def test_trace_is_content_free_and_common_catalog_precedes_profile(self):
-        from imperium.pilot.profiles import profile_instruction
+        from imperium.pilot.profiles import PRESETS, preview_profile, profile_instruction
 
         metrics = {}
         self.respond(metrics=metrics, memories=[{"content": "private fixture note"}])
         prompt = self.session.calls[0][1]["json"]["messages"][0]["content"]
         profile = profile_instruction({"communication": {"version": 1, "wording_profile": "friend"}}, "sms")
         self.assertLess(prompt.index("Available capabilities:"), prompt.index(profile))
+        self.assertTrue(all(preview_profile(style) not in prompt for style in PRESETS))
         self.assertIn("started_at_utc", metrics)
         self.assertIn("ended_at_utc", metrics)
         self.assertIn("complete_ms", metrics)

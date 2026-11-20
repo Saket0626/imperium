@@ -17,10 +17,14 @@ import time
 from zoneinfo import ZoneInfo
 
 from .bandwidth import bandwidth_sms_parts as bandwidth_sms_parts, fits_trial_sms
+from .profiles import is_style_preview_reply
 from .provider_time import fresh_provider_time, parse_provider_time
 
 
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
+STYLE_PREVIEW_REFERENCE = (
+    "Earlier illustrative style preview. Use current calendar evidence and confirm the contact for real work."
+)
 VOICE_HANDOFF_TTL = 120
 VOICE_HANDOFF_KEY = "voice-handoff:"
 OPT_OUT_WORDS = {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}
@@ -662,7 +666,7 @@ class Store:
         return "accepted"
 
     def history(self, account_id, limit=24, *, event_id=None, for_reasoning=False):
-        """Project journal replies as references while keeping their transcript intact."""
+        """Project status and style previews for the model while preserving the transcript."""
         with self.db() as db:
             current = (
                 db.execute(
@@ -682,7 +686,13 @@ class Store:
                 "SELECT 1 FROM tasks t WHERE t.id=m.event_id AND t.account_id=m.account_id AND ("
                 "t.kind='action' OR (t.kind='conversation' AND json_valid(t.result) "
                 "AND json_type(t.result,'$.presentation.work_status')='object')))) "
-                "THEN ? ELSE m.content END AS content,m.created FROM messages m LEFT JOIN company_turns c "
+                "THEN ? ELSE m.content END AS content,m.created,"
+                "CASE WHEN ? AND m.role='assistant' THEN COALESCE("
+                "(SELECT source.content FROM messages source WHERE source.account_id=m.account_id "
+                "AND source.event_id=m.event_id AND source.role='user'),"
+                "(SELECT json_extract(t.args,'$.text') FROM tasks t WHERE t.account_id=m.account_id "
+                "AND t.id=m.event_id AND t.kind='conversation' AND json_valid(t.args))) END AS source_text "
+                "FROM messages m LEFT JOIN company_turns c "
                 "ON c.account_id=m.account_id AND c.event_id=m.event_id WHERE m.account_id=? "
                 "AND COALESCE(c.context,'')=? AND NOT EXISTS(SELECT 1 FROM company_recall_exclusions x "
                 "WHERE x.account_id=m.account_id AND x.event_id=m.event_id) "
@@ -697,6 +707,7 @@ class Store:
                 (
                     for_reasoning,
                     JOURNAL_REFERENCE,
+                    for_reasoning,
                     account_id,
                     (current["context"] or "") if current else "",
                     current["id"] if current else 2**63 - 1,
@@ -712,7 +723,14 @@ class Store:
 
                 if settings_db(db, account_id, current["context"])["recall"] != "on":
                     rows = []
-        history = [dict(r) for r in reversed(rows)]
+        history = []
+        for row in reversed(rows):
+            content = (
+                STYLE_PREVIEW_REFERENCE
+                if is_style_preview_reply(row["source_text"], row["content"])
+                else row["content"]
+            )
+            history.append({"role": row["role"], "content": content, "created": row["created"]})
         if current:
             history.append({k: current[k] for k in ("role", "content", "created")})
         return history[-limit:]
