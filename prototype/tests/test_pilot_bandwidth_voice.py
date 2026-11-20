@@ -37,6 +37,7 @@ VOICE_APP = "12345678-1234-1234-1234-123456789abc"
 SMS_APP = "87654321-1234-1234-1234-123456789abc"
 CALL = "c-95ac8d6e-1a31c52e-b38f-4198-93c1-51633ec68f8d"
 PREFIX = "/voice/bandwidth/"
+VOICE_BASE = "https://voice-ingress.example.test"
 USER, PASSWORD = "fixture-voice", "synthetic-voice-callback-secret"
 SMS_USER, SMS_PASSWORD = "fixture-sms", "synthetic-sms-callback-secret-0123456789"
 
@@ -59,7 +60,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.store.grant("owner", "voice.inbound", {}, self.now + 3600)
         self.model = Model()
         self.payloads = []
-        self.port = None
+        self.port = self.voice_port = None
 
         def send(payload):
             self.payloads.append(payload)
@@ -85,6 +86,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.options = {
             "enabled": True,
             "provider": "bandwidth",
+            "public_base_url": VOICE_BASE,
             "application_id": VOICE_APP,
             "callback_username_env": "FIXTURE_VOICE_USERNAME",
             "callback_password_env": "FIXTURE_VOICE_PASSWORD",
@@ -111,7 +113,10 @@ class BandwidthVoiceTests(unittest.TestCase):
         url = urlsplit(target)
         if self.port is not None:
             self.assertFalse(overrides)
-            connection = HTTPConnection("127.0.0.1", self.port, timeout=5)
+            is_voice = url.path.startswith(PREFIX)
+            if url.netloc:
+                self.assertEqual(f"{url.scheme}://{url.netloc}", VOICE_BASE)
+            connection = HTTPConnection("127.0.0.1", self.voice_port if is_voice else self.port, timeout=5)
             try:
                 target = url.path + ("?" + url.query if url.query else "")
                 connection.request(
@@ -139,11 +144,15 @@ class BandwidthVoiceTests(unittest.TestCase):
         return result[0][0], body.decode()
 
     def start_loopback(self):
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            self.port = probe.getsockname()[1]
+        with socket.socket() as web, socket.socket() as voice:
+            web.bind(("127.0.0.1", 0))
+            voice.bind(("127.0.0.1", 0))
+            self.port, self.voice_port = web.getsockname()[1], voice.getsockname()[1]
+        ingress = self.services.bandwidth_ingress({"account": "owner", "port": self.voice_port})
         stop = threading.Event()
-        server = threading.Thread(target=run_web, args=(self.app, "127.0.0.1", self.port, stop))
+        server = threading.Thread(
+            target=run_web, args=(self.app, "127.0.0.1", self.port, stop), kwargs={"ingress": ingress}
+        )
         server.start()
 
         def close():
@@ -160,6 +169,64 @@ class BandwidthVoiceTests(unittest.TestCase):
             except ConnectionRefusedError:
                 stop.wait(0.02)
         self.fail("The fixture voice application did not start.")
+
+    def test_ingress_only_accepts_the_configured_owner_and_exact_voice_routes(self):
+        other_account = "2345678"
+        other_owner, other_number = "+13125550121", "+13125550122"
+        other_password = "other-synthetic-voice-callback"
+        self.store.register(
+            "other", other_owner, other_number, other_account, "America/Chicago", sms_provider="bandwidth"
+        )
+        self.store.set_provisioned("other", verified=True)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='other'")
+        self.store.grant("other", "voice.inbound", {}, self.now + 3600)
+        self.config["bandwidth"]["other"] = {"account_id": other_account}
+        self.config["voice"]["accounts"]["other"] = self.options | {
+            "callback_password_env": "OTHER_VOICE_KEY"
+        }
+        with patch.dict("os.environ", {"OTHER_VOICE_KEY": other_password}):
+            self.services = self.build()
+        self.app = Application(self.pilot, voice=self.services, include_sms=False)
+
+        path = PREFIX + "initiate"
+        other = self.voice_event(
+            "initiate", accountId=other_account, **{"from": other_owner, "to": other_number}
+        )
+        self.assertIn("Gather", self.post(path, other, basic(USER, other_password))[1])
+        self.assertIsNone(self.services.bandwidth_ingress(None))
+        callback, port = self.services.bandwidth_ingress({"account": "owner", "port": 8792})
+        self.assertEqual(port, 8792)
+        self.app = callback
+        self.assertEqual(self.post(path, other, basic(USER, other_password))[0], "403 Forbidden")
+        self.assertEqual(self.post(path, other, basic(USER, PASSWORD))[0], "403 Forbidden")
+        event = self.voice_event("initiate")
+        for blocked in (
+            "/health",
+            "/v1/chat/completions",
+            "/sms/owner/bandwidth",
+            "/voice/inbound",
+            PREFIX + "initiate/",
+            PREFIX + "initiate?extra=1",
+            PREFIX + "unknown",
+        ):
+            self.assertEqual(self.post(blocked, event, basic(USER, PASSWORD))[0], "404 Not Found")
+        self.assertEqual(
+            self.post(path, event, basic(USER, PASSWORD), SCRIPT_NAME="/mount")[0], "404 Not Found"
+        )
+        self.assertEqual(
+            self.post(path, event, basic(USER, PASSWORD), REQUEST_METHOD="GET")[0], "404 Not Found"
+        )
+        self.assertIn("Gather", self.post(path, event, basic(USER, PASSWORD))[1])
+        for options in (
+            {},
+            {"account": "owner", "port": True},
+            {"account": "owner", "port": 65536},
+            {"account": "owner", "port": 8792, "host": "0.0.0.0"},
+            {"account": "missing", "port": 8792},
+        ):
+            with self.assertRaises(ValueError):
+                self.services.bandwidth_ingress(options)
 
     def voice_event(self, kind, **fields):
         return {

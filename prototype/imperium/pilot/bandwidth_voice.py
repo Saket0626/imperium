@@ -16,7 +16,7 @@ _CALL = re.compile(r"c-[A-Za-z0-9-]{1,94}")
 _USER = re.compile(r"[A-Za-z0-9_-]{1,63}")
 _PASSWORD = re.compile(r"[A-Za-z0-9_-]{24,63}")
 _NON_XML = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
-_BASE = "/voice/bandwidth/"
+BANDWIDTH_VOICE_PREFIX = "/voice/bandwidth/"
 _CALL_QUERY = r"call=(" + _CALL.pattern + ")"
 _TURN_QUERY = _CALL_QUERY + r"&turn=([1-9][0-9]?)"
 _ROUTES = {
@@ -70,7 +70,7 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
     def _callback_attributes(self, endpoint, query, verb):
         username, password = self._credentials(endpoint, query)
         return {
-            verb + "Url": f"{self.base_url}{_BASE}{endpoint}?{query}",
+            verb + "Url": f"{self.base_url}{BANDWIDTH_VOICE_PREFIX}{endpoint}?{query}",
             verb + "Method": "POST",
             "username": username,
             "password": password,
@@ -208,7 +208,10 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
 
 
 def dispatch_bandwidth_voice(runtimes, environ):
-    endpoint = environ.get("PATH_INFO", "").removeprefix(_BASE)
+    path = environ.get("PATH_INFO", "")
+    if not path.startswith(BANDWIDTH_VOICE_PREFIX) or environ.get("SCRIPT_NAME", ""):
+        return "404 Not Found", None, b""
+    endpoint = path.removeprefix(BANDWIDTH_VOICE_PREFIX)
     query = environ.get("QUERY_STRING", "")
     route = _ROUTES.get(endpoint)
     if route is None or type(query) is not str:

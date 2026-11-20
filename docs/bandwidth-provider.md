@@ -77,12 +77,41 @@ $env:PYTHONPATH = 'prototype;prototype/tests'
 ```
 
 The owner runtime remains disabled. Before a handset call, verify current
-eligible Build credits and speech features, add an approved Voice-only ingress
-boundary to the managed web process, and read back the exact Initiate and
-Disconnect settings. The existing tunnel authorization covers SMS only. The
-independent Bandwidth SMS outbound HTTP 403 still gates real exact SMS approval
-and the matching handset text.
+eligible Build credits and speech features, approve public ingress for the
+dedicated listener below, and read back the exact Initiate and Disconnect
+settings. The existing tunnel authorization covers SMS only. The independent
+Bandwidth SMS outbound HTTP 403 still gates real exact SMS approval and the
+matching handset text.
 [Build trial description](https://www.bandwidth.com/build-sign-up/).
+
+### Dedicated Voice callback listener
+
+The managed web process can open a second loopback listener for the five BXML
+POST routes above. Set `voice.bandwidth_ingress` to an object such as
+`{"account":"owner","port":8792}` in private configuration. The selected account
+must have Bandwidth Voice enabled. The port must differ from the private web
+port. Leave the setting absent to run without the extra listener.
+
+Set the Voice account's `public_base_url` to its approved HTTPS origin when
+Voice and SMS use separate ingress. The root `public_base_url` remains the SMS
+origin. The Voice listener binds only to `127.0.0.1` and shares the managed web
+process's assistant, credentials and call journal. Its own bounded request
+workers allow private health to remain responsive during callback work.
+Provider authentication and call ownership checks still apply.
+
+Target only this listener when establishing a scoped Voice tunnel. The listener
+returns 404 for health, model, management, SMS, other voice routes, and invalid
+callback URLs. The previously scoped SMS listener continues to handle SMS
+separately. Binding a local port does not open a tunnel or change Bandwidth.
+
+A temporary managed runtime served authenticated BXML on the dedicated port
+and health on the private port. Following a web-process restart, the same
+Disconnect receipt kept the call closed. The fixture supervisor closed both
+ports on stop. Another test held two callback requests, checked private health,
+and verified that shutdown returned both complete responses. An occupied
+callback port failed startup and released the private listener. The five-turn
+Calendar fixture through this listener still verified exactly one corrected
+write and a matching text.
 
 ## Read-only Voice provisioning check
 

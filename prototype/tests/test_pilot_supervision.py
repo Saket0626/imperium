@@ -5,6 +5,7 @@ retained handles for children advertised by this test's live supervisor, never
 process IDs copied from stale runtime state.
 """
 
+import base64
 import ctypes
 import http.client
 import json
@@ -21,9 +22,12 @@ import threading
 import time
 import unittest
 import uuid
+from unittest.mock import patch
+from xml.etree import ElementTree
 
 from imperium.pilot.config import read_config
 from imperium.pilot.lifecycle import run_web
+from imperium.pilot.store import Store, utc
 from imperium.pilot.supervision import RuntimeLock, runtime_directory, runtime_status, stop_runtime
 
 
@@ -188,6 +192,120 @@ class RuntimeTests(unittest.TestCase):
             return json.loads(response.read())
         finally:
             connection.close()
+
+    def test_bandwidth_voice_ingress_shares_the_managed_web_lifecycle(self):
+        with socket.socket() as web, socket.socket() as voice:
+            web.bind(("127.0.0.1", 0))
+            voice.bind(("127.0.0.1", 0))
+            web_port, voice_port = web.getsockname()[1], voice.getsockname()[1]
+        account, owner, number = "1234567", "+13125550101", "+13125550102"
+        voice_application = "12345678-1234-1234-1234-123456789abc"
+        voice_origin = "https://voice.example.test"
+        store = Store(self.directory / "state" / "pilot.sqlite3")
+        store.register("owner", owner, number, account, "America/Chicago", sms_provider="bandwidth")
+        store.set_provisioned("owner", verified=True)
+        with store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        store.grant("owner", "voice.inbound", {}, time.time() + 600)
+        self.config.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "state_directory": "state",
+                    "public_base_url": "https://text.example.test",
+                    "bandwidth": {
+                        "owner": {
+                            "account_id": account,
+                            "application_id": "87654321-1234-1234-1234-123456789abc",
+                            "client_id_env": "FIXTURE_BW_ID",
+                            "client_secret_env": "FIXTURE_BW_SECRET",
+                            "callback_username_env": "FIXTURE_BW_SMS_USER",
+                            "callback_password_env": "FIXTURE_BW_SMS_KEY",
+                        }
+                    },
+                    "voice": {
+                        "bandwidth_ingress": {"account": "owner", "port": voice_port},
+                        "accounts": {
+                            "owner": {
+                                "provider": "bandwidth",
+                                "enabled": True,
+                                "application_id": voice_application,
+                                "public_base_url": voice_origin,
+                                "callback_username_env": "FIXTURE_BW_VOICE_USER",
+                                "callback_password_env": "FIXTURE_BW_VOICE_KEY",
+                            }
+                        },
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        secret = "fixture-dedicated-voice-password"
+        with patch.dict(
+            os.environ,
+            {
+                "FIXTURE_BW_ID": "fixture-id",
+                "FIXTURE_BW_SECRET": "fixture-secret",
+                "FIXTURE_BW_SMS_USER": "sms-fixture",
+                "FIXTURE_BW_SMS_KEY": "fixture-sms-password-123456789000",
+                "FIXTURE_BW_VOICE_USER": "voice-fixture",
+                "FIXTURE_BW_VOICE_KEY": secret,
+            },
+        ):
+            supervisor, _, status, handles = self.start(web_port)
+
+        def request(method, path, event=None, *, authorized=False):
+            credentials = base64.b64encode(f"voice-fixture:{secret}".encode()).decode()
+            headers = {"Content-Type": "application/json"}
+            if authorized:
+                headers["Authorization"] = "Basic " + credentials
+            connection = http.client.HTTPConnection("127.0.0.1", voice_port, timeout=2)
+            try:
+                connection.request(method, path, None if event is None else json.dumps(event), headers)
+                response = connection.getresponse()
+                return response.status, response.read()
+            finally:
+                connection.close()
+
+        notice = {
+            "eventType": "initiate",
+            "eventTime": utc(time.time()),
+            "accountId": account,
+            "applicationId": voice_application,
+            "from": owner,
+            "to": number,
+            "direction": "inbound",
+            "callId": "c-95ac8d6e-1a31c52e-b38f-4198-93c1-51633ec68f8d",
+        }
+        initiate = "/voice/bandwidth/initiate"
+        close = "/voice/bandwidth/disconnect"
+        for path in ("/health", "/v1/chat/completions", "/sms/owner/bandwidth", "/voice/inbound"):
+            self.assertEqual(request("POST", path, notice, authorized=True), (404, b""))
+        self.assertEqual(request("GET", "/health"), (404, b""))
+        self.assertEqual(self.health(web_port)["runtime_instance"], status["instance"])
+        self.assertEqual(request("POST", initiate, notice), (403, b""))
+        code, body = request("POST", initiate, notice, authorized=True)
+        self.assertEqual(code, 200)
+        self.assertTrue(ElementTree.fromstring(body).find("Gather").get("gatherUrl").startswith(voice_origin))
+        self.assertEqual(
+            request("POST", close, notice | {"eventType": "disconnect"}, authorized=True), (204, b"")
+        )
+        handles["web"].kill()
+
+        def restarted():
+            data = runtime_status(self.runtime)
+            return (
+                data.get("ready") and data["children"]["web"].get("restarts") == 1 and listening(voice_port)
+            )
+
+        eventually(restarted, description="both managed listeners after web restart")
+        code, body = request("POST", initiate, notice, authorized=True)
+        self.assertEqual(code, 200)
+        self.assertEqual([element.tag for element in ElementTree.fromstring(body)], ["Hangup"])
+        self.assertTrue(stop_runtime(self.runtime, timeout=10)["stop_complete"])
+        self.assertEqual(supervisor.wait(timeout=5), 0)
+        self.assertFalse(listening(web_port))
+        self.assertFalse(listening(voice_port))
 
     def cleanup_processes(self):
         # Capture only children still advertised by one of our live Popen objects.
@@ -435,6 +553,25 @@ class RuntimeTests(unittest.TestCase):
 
 
 class WebDrainTests(unittest.TestCase):
+    def test_conflicting_dedicated_port_releases_private_listener(self):
+        stop = threading.Event()
+        stop.set()
+        with socket.socket() as occupied:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen()
+            voice_port = occupied.getsockname()[1]
+            private_port = unused_port()
+
+            def application(environ, start_response):
+                raise AssertionError("A partially started server handled a request.")
+
+            with self.assertRaisesRegex(ValueError, "invalid-dedicated-ingress-port"):
+                run_web(application, "127.0.0.1", private_port, stop, ingress=(application, private_port))
+            with self.assertRaises(OSError):
+                run_web(application, "127.0.0.1", private_port, stop, ingress=(application, voice_port))
+            self.assertFalse(listening(private_port))
+            self.assertTrue(listening(voice_port))
+
     @unittest.skipUnless(os.name == "nt", "Windows socket ownership semantics")
     def test_windows_listener_cannot_share_an_existing_or_owned_port(self):
         def application(environ, start_response):
@@ -459,12 +596,12 @@ class WebDrainTests(unittest.TestCase):
         thread.join(timeout=5)
         self.assertEqual(result, [True])
 
-    def launch_web(self, application):
-        port, stop, result = unused_port(), threading.Event(), []
+    def launch_web(self, application, *, ingress=None, port=None):
+        port, stop, result = unused_port() if port is None else port, threading.Event(), []
 
         def serve():
             try:
-                result.append(run_web(application, "127.0.0.1", port, stop, drain_seconds=3))
+                result.append(run_web(application, "127.0.0.1", port, stop, drain_seconds=3, ingress=ingress))
             except BaseException as exc:
                 result.append(exc)
 
@@ -480,6 +617,54 @@ class WebDrainTests(unittest.TestCase):
         eventually(lambda: listening(port) or result, description="loopback listener")
         self.assertEqual(result, [])
         return port, stop, result, thread
+
+    def test_private_health_responds_during_ingress_load_and_shutdown_drains_both(self):
+        entered, release = threading.Barrier(3), threading.Event()
+        body = b"fixture-voice-response\n" * 16384
+
+        def private(environ, start_response):
+            start_response("200 OK", [("Content-Length", "2")])
+            return [b"ok"]
+
+        def ingress(environ, start_response):
+            entered.wait(timeout=4)
+            if not release.wait(6):
+                raise RuntimeError("An accepted ingress request did not drain.")
+            start_response("200 OK", [("Content-Length", str(len(body)))])
+            return [body]
+
+        with socket.socket() as web, socket.socket() as callbacks:
+            web.bind(("127.0.0.1", 0))
+            callbacks.bind(("127.0.0.1", 0))
+            private_port, ingress_port = web.getsockname()[1], callbacks.getsockname()[1]
+        port, stop, result, thread = self.launch_web(
+            private, ingress=(ingress, ingress_port), port=private_port
+        )
+        self.addCleanup(release.set)
+        eventually(lambda: listening(ingress_port), description="dedicated ingress listener")
+        connections = [http.client.HTTPConnection("127.0.0.1", ingress_port, timeout=5) for _ in range(2)]
+        for connection in connections:
+            self.addCleanup(connection.close)
+            connection.request("POST", "/fixture")
+        entered.wait(timeout=4)
+        health = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        self.addCleanup(health.close)
+        health.request("GET", "/health")
+        response = health.getresponse()
+        self.assertEqual((response.status, response.read()), (200, b"ok"))
+        stop.set()
+        eventually(
+            lambda: not listening(port) and not listening(ingress_port),
+            description="both listeners to stop accepting",
+        )
+        self.assertTrue(thread.is_alive())
+        release.set()
+        for connection in connections:
+            response = connection.getresponse()
+            self.assertEqual((response.status, response.read()), (200, body))
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result, [True])
 
     def test_stop_drains_active_request_and_complete_response(self):
         entered, release = threading.Event(), threading.Event()

@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  The optional managed Bandwidth Voice listener serves one account's five
+  BXML routes on a separate loopback port. Fixture restart retained terminal
+  state. Held Voice requests drained while private health remained reachable.
+  Owner disabled, $0. Live credits, approved ingress and SMS 403 remain open.
+
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   The opt-in Bandwidth BXML path reused the shared PIN, turn journal and
   approval workflow. A five-turn loopback fixture verified one corrected
   Friday Calendar write and matching voice and text receipts. Owner

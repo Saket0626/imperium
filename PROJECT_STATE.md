@@ -1,5 +1,35 @@
 # VANCE project state
 
+## Active increment — isolate Bandwidth Voice callbacks
+
+An opt-in second loopback port serves the exact five BXML callback routes
+for one configured Bandwidth account. It uses the managed web process's
+assistant and durable call journal. Voice can use a different HTTPS
+origin from SMS. The Voice port excludes health, model, SMS, management
+and other accounts' callbacks.
+
+- The temporary supervisor served working BXML and private health on
+  separate ports. After restarting the web child, the terminal call
+  stayed closed and both listeners recovered. Stopping the supervisor
+  closed both ports.
+- With both Voice workers held, the private listener returned health.
+  Both accepted responses drained on shutdown. A conflicting Voice port
+  released the partially bound private listener.
+- The five-turn loopback fixture used the restricted Voice port, route
+  credentials, separate SMS approvals and fixture Calendar. It recorded
+  one corrected Friday write and a matching text.
+- The full pilot passed 918 tests with two scheduler skips. Source and
+  package each passed 124 focused checks, including real subprocesses.
+  All 149 wheel paths matched source. Lint, formatting, compilation,
+  dependencies and targeted typing passed.
+
+See [dedicated Voice ingress evidence](docs/bandwidth-provider.md#dedicated-voice-callback-listener).
+The real owner runtime stayed disabled. There was no public tunnel,
+provider request, live call or expense. Next, verify the account's
+available Build credits and speech access, then stage the exact Voice
+callback readback after scoped public ingress is approved. The separate
+SMS outbound HTTP 403 remains open. All batches remain open.
+
 ## Active increment — exercise the Bandwidth inbound call path
 
 The normal web service can mount opt-in Bandwidth BXML for a registered

@@ -15,7 +15,7 @@ import re
 import secrets
 
 from ..text_channel import TwilioWebhook
-from .bandwidth_voice import BandwidthVoiceAdapter, dispatch_bandwidth_voice
+from .bandwidth_voice import BANDWIDTH_VOICE_PREFIX, BandwidthVoiceAdapter, dispatch_bandwidth_voice
 from .contracts import ProviderError
 from .policy import contact_decision
 from .store import encode
@@ -671,7 +671,11 @@ class VoiceServices:
         return self.runtimes[account_id].reconcile(operation_id)
 
     def __call__(self, environ, start_response):
-        status, content_type, body = self._dispatch(environ)
+        return self._respond(start_response, self._dispatch(environ))
+
+    @staticmethod
+    def _respond(start_response, result):
+        status, content_type, body = result
         headers = [("Content-Length", str(len(body))), ("Cache-Control", "no-store")]
         if content_type:
             headers.append(("Content-Type", content_type))
@@ -680,9 +684,32 @@ class VoiceServices:
         start_response(status, headers)
         return [body] if body else []
 
+    def bandwidth_ingress(self, options):
+        """Return a dedicated loopback listener target for one Bandwidth owner."""
+        if options is None:
+            return None
+        if type(options) is not dict or set(options) != {"account", "port"}:
+            raise ValueError("invalid-bandwidth-voice-ingress")
+        account, port = options["account"], options["port"]
+        if type(account) is not str or type(port) is not int or not 1 <= port <= 65535:
+            raise ValueError("invalid-bandwidth-voice-ingress")
+        runtime = self.runtimes.get(account)
+        if runtime is None or runtime.provider != "bandwidth":
+            raise ValueError("bandwidth-voice-ingress-account-required")
+
+        def callback(environ, start_response):
+            result = (
+                dispatch_bandwidth_voice((runtime,), environ)
+                if environ.get("REQUEST_METHOD") == "POST"
+                else ("404 Not Found", None, b"")
+            )
+            return self._respond(start_response, result)
+
+        return callback, port
+
     def _dispatch(self, environ):
         path, query = environ.get("PATH_INFO", ""), environ.get("QUERY_STRING", "")
-        if self.bandwidth_runtimes and path.startswith("/voice/bandwidth/"):
+        if self.bandwidth_runtimes and path.startswith(BANDWIDTH_VOICE_PREFIX):
             return dispatch_bandwidth_voice(self.bandwidth_runtimes, environ)
         if path not in _ROUTES or type(query) is not str or not _ROUTES[path].fullmatch(query):
             return "404 Not Found", None, b""
@@ -774,6 +801,9 @@ def build_voice_services(pilot, config):
                 "trial_mode": options.get("trial_mode", False),
             }
             if transport == "bandwidth":
+                voice_options["public_base_url"] = options.get(
+                    "public_base_url", voice_options["public_base_url"]
+                )
                 provider = config.get("bandwidth", {}).get(account_id, {})
                 if (
                     provider.get("account_id") != account["provider_account"]

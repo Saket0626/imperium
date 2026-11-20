@@ -42,7 +42,7 @@ def stop_event(*, supervised=False):
             signal.signal(name, handler)
 
 
-def run_web(application, host, port, stop, *, drain_seconds=DRAIN_SECONDS):
+def run_web(application, host, port, stop, *, drain_seconds=DRAIN_SECONDS, ingress=None):
     """Stop intake, flush accepted requests, then close Waitress threads/sockets.
 
     Waitress 3's single-socket close() does not shut down its dispatcher. Keep
@@ -57,33 +57,43 @@ def run_web(application, host, port, stop, *, drain_seconds=DRAIN_SECONDS):
         def readable(self):
             return not stop.is_set() and super().readable()
 
-    sockets = {}
+    endpoints = [(application, host, port, 4)]
+    if ingress is not None:
+        ingress_app, ingress_port = ingress
+        if type(ingress_port) is not int or not 1 <= ingress_port <= 65535 or ingress_port == port:
+            raise ValueError("invalid-dedicated-ingress-port")
+        endpoints.append((ingress_app, "127.0.0.1", ingress_port, 2))
+
+    sockets: dict[int, wasyncore.dispatcher] = {}
     bound_sockets = []
-    dispatcher = ThreadedTaskDispatcher()
-    dispatcher.set_thread_count(4)
+    dispatchers = []
     try:
-        listen = {"host": host, "port": port}
-        if os.name == "nt":
-            # Waitress normally enables SO_REUSEADDR, which on Windows allows
-            # two servers to bind the same port with indeterminate routing.
-            # Bind exclusively before handing sockets to Waitress.
-            addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-            for family, kind, protocol, _, address in addresses:
-                bound = socket.socket(family, kind, protocol)
-                bound_sockets.append(bound)
-                bound.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-                if family == socket.AF_INET6:
-                    bound.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-                bound.bind(address)
-            listen = {"sockets": bound_sockets}
-        create_server(
-            application,
-            **listen,
-            map=sockets,
-            _dispatcher=dispatcher,
-            max_request_body_size=24576,
-            channel_timeout=30,
-        )
+        for app, bind_host, bind_port, threads in endpoints:
+            listen = {"host": bind_host, "port": bind_port}
+            if os.name == "nt":
+                # Bind exclusively before Waitress can enable SO_REUSEADDR.
+                addresses = socket.getaddrinfo(bind_host, bind_port, type=socket.SOCK_STREAM)
+                endpoint_sockets = []
+                for family, kind, protocol, _, address in addresses:
+                    bound = socket.socket(family, kind, protocol)
+                    bound_sockets.append(bound)
+                    endpoint_sockets.append(bound)
+                    bound.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                    if family == socket.AF_INET6:
+                        bound.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                    bound.bind(address)
+                listen = {"sockets": endpoint_sockets}
+            dispatcher = ThreadedTaskDispatcher()
+            dispatchers.append(dispatcher)
+            dispatcher.set_thread_count(threads)
+            create_server(
+                app,
+                **listen,
+                map=sockets,
+                _dispatcher=dispatcher,
+                max_request_body_size=24576,
+                channel_timeout=30,
+            )
         listeners = [item for item in sockets.values() if isinstance(item, BaseWSGIServer)]
         for listener in listeners:
             listener.channel_class = DrainingChannel
@@ -97,9 +107,11 @@ def run_web(application, host, port, stop, *, drain_seconds=DRAIN_SECONDS):
         deadline = time.monotonic() + drain_seconds
 
         def pending():
-            with dispatcher.lock:
-                working = bool(dispatcher.active_count or dispatcher.queue)
-            return working or any(
+            for dispatcher in dispatchers:
+                with dispatcher.lock:
+                    if dispatcher.active_count or dispatcher.queue:
+                        return True
+            return any(
                 isinstance(item, HTTPChannel) and (item.requests or item.total_outbufs_len)
                 for item in tuple(sockets.values())
             )
@@ -110,7 +122,8 @@ def run_web(application, host, port, stop, *, drain_seconds=DRAIN_SECONDS):
             wasyncore.loop(timeout=0.1, count=1, map=sockets)
         return True
     finally:
-        dispatcher.shutdown(timeout=1)
+        for dispatcher in dispatchers:
+            dispatcher.shutdown(timeout=1)
         wasyncore.close_all(sockets)
         for bound in bound_sockets:
             bound.close()
