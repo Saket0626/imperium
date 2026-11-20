@@ -15,6 +15,7 @@ from .store import encode, identity, utc
 
 
 VERSION = "vance-presence-2026-11-17-v2"
+_HOME_QUEUE = "HOME QUEUE "
 _LOCAL_FALLBACK = (
     "I can't continue the conversation right now. "
     "A short routine, a word game, and home drafts are still available here."
@@ -97,6 +98,48 @@ def _fence_home_reviews(store, db, account_id):
                 "INSERT INTO activity(account_id,task_id,event,detail,created) "
                 "VALUES(?,?,'home-review-interrupted','{}',?)",
                 (account_id, review["task_id"], store.clock()),
+            )
+
+
+def recover_home_link(store):
+    """The newly owned worker must revalidate saved analog links before dispatch."""
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            "UPDATE tasks AS t SET state='uncertain',error='worker-interrupted',"
+            "approved_until=NULL,lease=NULL,lease_until=NULL "
+            "WHERE t.kind='action' AND t.stage='issuing' AND t.state IN ('running','waiting') "
+            "AND EXISTS(SELECT 1 FROM home_drafts d WHERE d.account_id=t.account_id AND d.review_id=t.id)"
+        )
+        links = db.execute(
+            "SELECT s.account_id,s.generation,s.enabled FROM company_state s JOIN accounts a ON a.id=s.account_id "
+            "WHERE s.link='online' AND a.sms_provider!='local'"
+        ).fetchall()
+        for link in links:
+            account_id = link["account_id"]
+            _fence_home_reviews(store, db, account_id)
+            if link["enabled"]:
+                # Preserve accepted local draft intake in this same context.
+                # Other pending turns still lose their old link generation.
+                db.execute(
+                    "WITH pending(id,source) AS (SELECT t.id,json_extract(t.args,'$.event_id') FROM tasks t "
+                    "JOIN company_turns c ON c.account_id=t.account_id AND c.event_id=t.id "
+                    "WHERE t.account_id=? AND c.generation=? AND t.kind='conversation' "
+                    "AND t.state IN ('waiting','running') AND instr(upper(ltrim(json_extract(t.args,'$.text'))),?)=1) "
+                    "UPDATE company_turns SET generation=generation+1 WHERE account_id=? AND generation=? "
+                    "AND event_id IN (SELECT id FROM pending UNION SELECT source FROM pending)",
+                    (account_id, link["generation"], _HOME_QUEUE, account_id, link["generation"]),
+                )
+            now = store.clock()
+            db.execute(
+                "UPDATE company_state SET link='unknown',generation=generation+enabled,updated=? "
+                "WHERE account_id=?",
+                (now, account_id),
+            )
+            db.execute(
+                "INSERT INTO activity(account_id,event,detail,created) "
+                "VALUES(?,'home-link-unconfirmed-after-worker-start','{}',?)",
+                (account_id, now),
             )
 
 
@@ -684,9 +727,9 @@ def respond(
             "Removed that fact and cleared this company conversation. Home drafts, authorized work and local audit copies are separate; Company clear removes unreviewed local drafts too.",
             None,
         )
-    if text.upper().startswith("HOME QUEUE "):
+    if text.upper().startswith(_HOME_QUEUE):
         try:
-            payload = _payload(text[len("HOME QUEUE ") :])
+            payload = _payload(text[len(_HOME_QUEUE) :])
         except ValueError:
             return (
                 'Use HOME QUEUE {"to":"name@example.com","subject":"...","body":"exact message"}. Nothing was queued or sent.',

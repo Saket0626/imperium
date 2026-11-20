@@ -515,6 +515,10 @@ def main(argv=None):
                             if not drained:
                                 return 2
                         elif args.command == "worker":
+                            from .presence import recover_home_link
+
+                            if not stop.is_set():
+                                recover_home_link(pilot.store)
                             while not stop.is_set():
                                 did_work = pilot.run_once()
                                 if args.once:

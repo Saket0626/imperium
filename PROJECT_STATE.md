@@ -1,5 +1,36 @@
 # VANCE project state
 
+## Active increment — require a fresh home review after worker restart
+
+The baseline sent one fixture home message after the worker stopped
+abruptly. It reused the saved online link and an unexpired approval.
+The worker now marks that link unknown and retires unissued home
+reviews before claiming work, under its exclusive runtime lock.
+
+- The first worker committed approval while holding its lock and
+  exited abruptly. The replacement sent nothing to the fixture mailbox and
+  processed an ordinary pending turn. After a simulated three-day
+  gap, reconnect created no work. Fresh review and approval then
+  verified one send of the saved exact payload.
+- A separate fixture persisted one acceptance before the worker
+  could save its receipt. The replacement recorded the same operation
+  as uncertain immediately. Reconnect and repeat review kept one
+  operation and issued no additional attempts.
+- A third fixture restarted after `HOME QUEUE` intake and before
+  the first draft save. The worker saved the exact private payload
+  and left it unreviewed while the link was unknown.
+- The restart check applies to a fresh `worker --once` invocation.
+  Use the continuous worker for a rehearsal that rechecks the link
+  and approves a draft after startup. Physical outage and crew
+  participant checks remain open.
+- The full pilot passed 939 tests with two scheduler skips. The wheel
+  passed 62 focused checks and matched all 150 package paths.
+  Lint, formatting, targeted typing, compilation and dependencies passed.
+- Owner runtime disabled, spending $0. Bandwidth outbound HTTP 403
+  still blocks live handset verification. All acceptance batches remain open.
+
+See [worker restart evidence](docs/home-link-recovery.md#worker-restart-with-a-saved-online-link).
+
 ## Active increment — answer exact duration questions locally
 
 The existing fast-reply path uses rational arithmetic for complete

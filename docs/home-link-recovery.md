@@ -6,6 +6,55 @@ When the worker had claimed the action and authenticated intake set the analog
 link offline, the stale worker still wrote one message to the fixture mailbox.
 The replay used an isolated SQLite store and the existing connector fixture.
 
+## Worker restart with a saved online link
+
+The previous implementation could dispatch an approved home draft
+after the worker stopped abruptly, even though no new process had
+confirmed the saved online link. The reproduction acquired the worker
+lock, approved the draft and exited with `os._exit(23)`. The replacement
+entered the actual worker command with its fixture clock advanced by
+30 seconds and sent once using the old approval.
+
+The worker now checks the saved link before its first claim, under its
+exclusive runtime lock. It marks the saved online link unknown and
+retires unissued home approvals and their pending review notices in one
+SQLite transaction. The exact local draft and its previous operation
+remain inspectable. Already issuing home operations become uncertain
+immediately. Their original ID and recovery arguments stay attached to
+the draft for verification.
+
+Restart also preserves an authenticated `HOME QUEUE` request waiting
+to save its draft in the same private context. The worker saves that
+literal payload locally. Other stale turns retain their prior generation.
+
+In the updated fixture, the worker processed ordinary pending work
+and made zero home sends after restart. After a simulated three-day
+gap, reconnect produced neither a send nor a review. Fresh exact
+review and approval produced one verified fixture send of the
+original payload. A second fixture persisted acceptance before
+exiting. The restarted worker retained the uncertain operation and
+made zero additional attempts across reconnect and repeat review.
+
+Run the continuous worker during a connected rehearsal. A fresh
+`worker --once` invocation also applies the restart check before its
+one claim. Then `Company online` confirms the analog link, and
+`HOME REVIEW` and exact approval govern any later dispatch. The
+rehearsal uses abrupt process exit and an on-disk fixture mailbox.
+Physical outage and participant acceptance remain open.
+
+The full suite passed 939 tests with two scheduler skips. The packaged
+restart and related privacy/control checks passed 62 tests. All 150
+wheel paths match source. Lint, formatting, targeted typing,
+compilation and dependency checks passed. Spending was $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_presence test_pilot_company_controls test_pilot_voice_worker_storage -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-worker-restart-final
+.\.venv\Scripts\python.exe .vance/check-home-worker-restart-final-wheel.py
+```
+
 ## Recovery behavior
 
 - The account's analog link change and its dispatch fence are committed in the

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
+  An abrupt restart previously sent an approved fixture home draft.
+  A new worker now fences the saved online link before its first claim.
+  Saved drafts survive and issuing operations stay uncertain. Owner
+  disabled, $0, handset 403 open.
+
 - Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
   Complete duration comparisons and conversions use exact arithmetic.
   All 72 turns passed in source and wheel with zero inference. Mixed

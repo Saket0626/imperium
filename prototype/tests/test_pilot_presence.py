@@ -9,8 +9,9 @@ import threading
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
-from imperium.pilot import presence
+from imperium.pilot import cli, presence
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
@@ -73,7 +74,7 @@ class PresenceTests(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.path = Path(temp.name) / "state.sqlite3"
+        self.path = Path(temp.name) / "pilot.sqlite3"
         self.now = 1794844800.0
         self.store = Store(self.path, clock=lambda: self.now)
         for suffix, number in (("owner", "01"), ("other", "03")):
@@ -124,6 +125,64 @@ class PresenceTests(unittest.TestCase):
     def actions(self):
         with self.store.db() as db:
             return [dict(r) for r in db.execute("SELECT * FROM tasks WHERE kind='action'")]
+
+    def crash_home_worker(self, action_id, *, issuing):
+        accepted = self.path.with_name("fixture-mailbox.json")
+        with self.store.db() as db:
+            # Keep the fixture SMS notices in the outbox without running a carrier adapter.
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms' AND state='waiting'", (self.now + 600,))
+        script = """
+import json, os, sys
+from pathlib import Path
+from imperium.pilot.engine import Pilot
+from imperium.pilot.google import CAPABILITIES
+from imperium.pilot.store import Store
+from imperium.pilot.supervision import RuntimeLock
+
+path, now, action_id, stage, mailbox = sys.argv[1:]
+lock = RuntimeLock(Path(path).parent / 'runtime' / 'worker.lock')
+assert lock.claim()
+store = Store(path, clock=lambda: float(now))
+assert store.approve('owner', action_id)
+if stage == 'approved':
+    os._exit(23)
+
+class FixtureMailbox:
+    def execute(self, name, args, operation, authorized):
+        assert name == 'gmail.send' and operation == action_id and authorized()
+        with open(mailbox, 'x', encoding='utf-8') as result:
+            json.dump({operation: args}, result)
+            result.flush()
+            os.fsync(result.fileno())
+        os._exit(23)
+
+pilot = Pilot(store, reasoner=None, sms_adapter=None, connector=lambda _: FixtureMailbox(),
+              capabilities=CAPABILITIES)
+assert pilot.run_once()
+"""
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                script,
+                str(self.path),
+                str(self.now),
+                action_id,
+                "issuing" if issuing else "approved",
+                str(accepted),
+            ],
+            capture_output=True,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, 23, result.stderr.decode(errors="replace"))
+        return accepted
+
+    def restart_worker(self):
+        config = self.path.with_name("recovery-config.json")
+        config.write_text(json.dumps({"version": 1, "state_directory": str(self.path.parent)}))
+        self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
+        with patch("imperium.pilot.cli.build", return_value=self.pilot):
+            self.assertEqual(cli.main(["--config", str(config), "worker", "--once"]), 0)
 
     def test_private_draft_editor_preserves_literals_and_freezes_reviewed_payload(self):
         from imperium.pilot.company_controls import view
@@ -332,6 +391,104 @@ class PresenceTests(unittest.TestCase):
         self.sms("HOME REVIEW " + draft["id"])
         self.assertEqual(len(self.actions()), 1)
         self.assertEqual(len(self.mailbox.messages), 1)
+
+    def test_abrupt_worker_restart_retires_approval_before_claim_and_keeps_draft(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        self.sms("HOME REVIEW " + draft["id"])
+        original = self.actions()[0]["id"]
+        self.sms("Company on personal", account="other")
+        self.sms("Company online", account="other")
+        self.sms("Company off", account="other")
+        accepted = self.crash_home_worker(original, issuing=False)
+        self.assertEqual(self.store.task(original)["state"], "waiting")
+        self.assertFalse(accepted.exists())
+        self.assertEqual(presence._state(self.store, "owner")["link"], "online")
+        self.assertEqual(self.store.receive("other", "ordinary-check", "2 + 3"), "accepted")
+        ordinary = identity("other", "conversation", "ordinary-check")
+
+        # Restart before the previous worker's 10-minute approval window expires.
+        self.now += 30
+        self.restart_worker()
+        self.assertEqual(self.mailbox.send_attempts, [])
+        self.assertEqual(self.store.task(ordinary)["result"]["reply"], "2 + 3 = 5.")
+        original_task = self.store.task(original)
+        self.assertEqual(original_task["state"], "cancelled")
+        self.assertIsNone(original_task["approved_until"])
+        self.assertEqual(presence._state(self.store, "owner")["link"], "unknown")
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"][0]["payload"], PAYLOAD)
+        self.assertFalse(self.store.approve("owner", original))
+        with self.store.db() as db:
+            self.assertEqual(
+                {row[0] for row in db.execute("SELECT state FROM tasks WHERE parent=?", (original,))},
+                {"cancelled"},
+            )
+
+        self.now += 3 * 86400
+        self.assertIn("offline or unknown", self.sms("HOME REVIEW " + draft["id"])["result"]["reply"])
+        self.sms("Company online")
+        self.assertEqual(len(self.actions()), 1)
+        self.assertEqual(self.mailbox.send_attempts, [])
+        self.sms("HOME REVIEW " + draft["id"])
+        replacement = presence.inspect(self.store, "owner", "habitat")["drafts"][0]["review_id"]
+        self.assertNotEqual(replacement, original)
+        task = self.store.task(replacement)
+        self.assertEqual(task["args"]["arguments"], PAYLOAD)
+        self.assertEqual(task["state"], "proposed")
+        self.assertIsNone(task["approved_until"])
+        self.assertTrue(self.store.approve("owner", replacement))
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms' AND state='waiting'", (self.now + 600,))
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.mailbox.send_attempts, [replacement])
+        self.assertEqual(self.mailbox.messages, {replacement: PAYLOAD})
+
+    def test_abrupt_worker_restart_preserves_issued_operation_without_replaying_it(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        self.sms("HOME REVIEW " + draft["id"])
+        original = self.actions()[0]["id"]
+        accepted = self.crash_home_worker(original, issuing=True)
+        self.assertEqual(json.loads(accepted.read_bytes()), {original: PAYLOAD})
+        stale = self.store.task(original)
+        self.assertEqual((stale["stage"], stale["state"]), ("issuing", "running"))
+        ordinary = self.store.enqueue("owner", "reminder", {"text": "Fixture schedule"}, "next-reminder")
+
+        self.now += 30
+        self.restart_worker()
+        task = self.store.task(original)
+        self.assertEqual((task["stage"], task["state"]), ("issuing", "uncertain"))
+        self.assertEqual(self.store.task(ordinary)["state"], "verified")
+        self.assertFalse(self.pilot._action_authorized(stale))
+        self.assertFalse(self.store.approve("owner", original))
+        self.sms("Company online")
+        self.assertIn(original, self.sms("HOME REVIEW " + draft["id"])["result"]["reply"])
+        self.assertEqual(len(self.actions()), 1)
+        self.assertEqual(json.loads(accepted.read_bytes()), {original: PAYLOAD})
+        self.assertEqual(self.mailbox.send_attempts, [])
+
+    def test_worker_restart_keeps_accepted_local_draft_intake_before_its_save(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft_event = "draft-intake-before-restart"
+        self.assertEqual(
+            self.store.receive("owner", draft_event, "HOME QUEUE " + json.dumps(PAYLOAD)), "accepted"
+        )
+        task = identity("owner", "conversation", draft_event)
+        self.assertEqual(self.store.task(task)["state"], "waiting")
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"], [])
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms'", (self.now + 600,))
+        self.restart_worker()
+        self.assertEqual(self.store.task(task)["state"], "verified")
+        self.assertEqual(presence._state(self.store, "owner")["link"], "unknown")
+        [saved] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        self.assertEqual(saved["payload"], PAYLOAD)
+        self.assertIsNone(saved["review_id"])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.mailbox.send_attempts, [])
 
     def test_offline_intake_invalidates_approval_before_dispatch_and_reconnect(self):
         self.sms("Company on habitat")

@@ -1,5 +1,12 @@
 # Company and offline analog increment
 
+The [worker restart rehearsal](home-link-recovery.md#worker-restart-with-a-saved-online-link)
+verifies that an old online state cannot authorize a home send after
+the worker stops. Saved drafts survive and remain available for fresh
+review. An operation already issuing stays attached for verification.
+A local draft request already accepted in the same context can finish
+saving after restart.
+
 The [messages-home recovery record](home-link-recovery.md) covers the later
 dispatch fence. Simulated link loss retires unissued approvals at intake, and
 reconnect requires a fresh review for those drafts. Work that reached issuing
