@@ -14,6 +14,7 @@ from .profiles import effective_profile, is_ending, parse_preference_command, re
 from .receipts import render_receipt
 from . import contacts, revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
+from .work_status import HOME_STATUS_TOOL
 
 
 LOCAL_CAPABILITIES = {
@@ -613,7 +614,7 @@ class Pilot:
 
     def _action(self, task):
         name, args = task["args"]["name"], task["args"]["arguments"]
-        if name in INTERNAL_READ_CAPABILITIES:
+        if name in INTERNAL_READ_CAPABILITIES or name == HOME_STATUS_TOOL:
             raise ProviderError("internal-read-not-dispatchable")
         if name == "calendar.plan":
             raise ProviderError("calendar-plan-not-dispatchable")

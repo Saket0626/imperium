@@ -664,12 +664,12 @@ class ReplyEvidenceTests(unittest.TestCase):
         self.assertEqual(voice["timing"]["work_status"]["resolution"], "unavailable")
         self.assertTrue(all(self.store.task(key)["attempts"] == 0 for key in (first, second)))
 
-    def test_model_selected_status_is_not_available_in_company_context(self):
+    def test_normal_work_status_is_not_available_in_company_context(self):
         task_id = self.proposal()
         self.status_plan(task_id=task_id)
         self.sms("Company on private-crew")
         result = self.voice("Look up the normal work record.")
-        self.assertEqual(self.model.contexts[-1]["capabilities"], {})
+        self.assertEqual(self.model.contexts[-1]["capabilities"], work_status.HOME_CAPABILITIES)
         self.assertIn("Company off", result["text"])
         self.assertNotIn(PAYLOAD["to"], result["text"])
         self.assertIsNone(result["action_id"])
@@ -677,11 +677,13 @@ class ReplyEvidenceTests(unittest.TestCase):
     def test_internal_read_can_never_be_dispatched_as_a_persisted_action(self):
         task_id = self.proposal()
         self.status_plan(task_id=task_id)
-        with self.store.db() as db:
-            db.execute("UPDATE tasks SET args=? WHERE id=?", (encode(self.model.plan["action"]), task_id))
-        with self.assertRaises(ProviderError) as error:
-            self.pilot._action(self.store.task(task_id))
-        self.assertEqual(error.exception.code, "internal-read-not-dispatchable")
+        for action in (self.model.plan["action"], {"name": work_status.HOME_STATUS_TOOL, "arguments": {}}):
+            with self.subTest(capability=action["name"]):
+                with self.store.db() as db:
+                    db.execute("UPDATE tasks SET args=? WHERE id=?", (encode(action), task_id))
+                with self.assertRaises(ProviderError) as error:
+                    self.pilot._action(self.store.task(task_id))
+                self.assertEqual(error.exception.code, "internal-read-not-dispatchable")
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM schedules").fetchone()[0], 0)
 

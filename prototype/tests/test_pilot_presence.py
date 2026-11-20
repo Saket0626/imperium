@@ -24,6 +24,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
 from imperium.pilot.store import Store, identity, utc
+from imperium.pilot.work_status import HOME_CAPABILITIES, HOME_STATUS_TOOL
 from test_pilot_google import GoogleHTTP
 
 
@@ -279,7 +280,7 @@ assert pilot.run_once()
         self.sms("Remember garden: orchids")
         self.sms("Talk about my garden")
         context = self.model.contexts[-1]
-        self.assertEqual(context["capabilities"], {})
+        self.assertEqual(context["capabilities"], HOME_CAPABILITIES)
         self.assertEqual(context["conversation_mode"], "company")
         self.assertNotIn("comet", json.dumps(context))
         self.assertNotIn("confidential launch", json.dumps(context))
@@ -584,7 +585,11 @@ assert pilot.run_once()
             self.assertIn(original, self.sms("HOME REVIEW " + draft["id"])["result"]["reply"])
             self.assertEqual(mailbox.send_count, 1)
             status = "HOME STATUS " + draft["id"]
-            pending = self.sms(status)
+            self.model.plan = {
+                "reply": "Invented completion",
+                "action": {"name": HOME_STATUS_TOOL, "arguments": {}},
+            }
+            pending = self.sms("Did my message home go through?")
             self.assertIn("may have reached", pending["result"]["reply"])
             self.assertIsNone(pending["result"]["action"])
             with self.store.db() as db:
@@ -593,14 +598,15 @@ assert pilot.run_once()
                 ).fetchone()["id"]
             voice = LocalVoiceSession(self.pilot, "owner")
             self.addCleanup(voice.close)
-            generation, event_id, cancellation = voice.begin(status)
+            ask = "Did that email home get sent?"
+            generation, event_id, cancellation = voice.begin(ask)
             voice.request_id = "a" * 24
             self.assertEqual(
-                voice.generate(status, generation, event_id, cancellation, defer_status_playback=True)[
-                    "type"
-                ],
+                voice.generate(ask, generation, event_id, cancellation, defer_status_playback=True)["type"],
                 "playback-pending",
             )
+            self.now += 1
+            self.queued()
             config = self.path.with_name("reconcile-config.json")
             config.write_text(json.dumps({"version": 1, "state_directory": str(self.path.parent)}))
             output = StringIO()
@@ -649,7 +655,7 @@ assert pilot.run_once()
             self.assertIn("isn't available", self.sms(status)["result"]["reply"])
             self.assertIn("isn't available", self.sms("STATUS " + original)["result"]["reply"])
             self.assertEqual(len(mailbox.calls), after)
-            self.assertEqual(self.model.contexts, [])
+            self.assertEqual(len(self.model.contexts), 2)
             self.assertEqual(len(self.actions()), 1)
             self.assertEqual(mailbox.send_count, 1)
 
@@ -665,6 +671,72 @@ assert pilot.run_once()
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.model.contexts, [])
         self.assertEqual(self.mailbox.send_attempts, [])
+
+    def test_model_selects_only_the_scoped_saved_status_and_can_continue_a_clarification(self):
+        self.sms("Company on habitat")
+        draft = self.queued()
+        self.model.plan = {
+            "reply": "I sent it and they received it.",
+            "action": {"name": HOME_STATUS_TOOL, "arguments": {}},
+        }
+        local = self.sms("Did my message home go through?")["result"]
+        self.assertIn("saved locally", local["reply"])
+        self.assertNotIn("received", local["reply"])
+        self.assertIsNone(local["action"])
+        self.assertEqual(local["presentation"]["work_status"]["home_draft_id"], draft["id"])
+        self.assertNotIn(PAYLOAD["body"], json.dumps(self.model.contexts[-1]))
+        self.assertIn(
+            PAYLOAD["body"], presence.inspect(self.store, "owner", "habitat")["drafts"][0]["payload"]["body"]
+        )
+
+        self.now += 1
+        other = self.queued()
+        uncertain = self.sms("Was my home email sent?")["result"]
+        self.assertIn("Which home draft", uncertain["reply"])
+        self.assertNotIn(draft["id"], uncertain["reply"])
+        self.assertNotIn(other["id"], uncertain["reply"])
+        self.assertEqual(uncertain["presentation"]["work_status"]["resolution"], "ambiguous")
+        self.assertIn("Earlier Company update", json.dumps(self.model.contexts[-1]))
+
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        text = "The one with draft ID " + draft["id"] + "."
+        selected = voice.generate(text, *voice.begin(text))
+        self.assertEqual(selected["timing"]["work_status"]["home_draft_id"], draft["id"])
+        self.assertIn("saved locally", selected["text"])
+        self.assertIsNone(selected["action_id"])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.mailbox.send_attempts, [])
+
+    def test_home_status_rejects_model_supplied_target_and_retains_context_fence(self):
+        self.sms("Company on habitat")
+        draft = self.queued()
+        self.model.plan = {
+            "reply": "It was sent.",
+            "action": {"name": HOME_STATUS_TOOL, "arguments": {"draft_id": draft["id"]}},
+        }
+        forged = self.sms("What's happened?")["result"]
+        self.assertIn("Nothing has run", forged["reply"])
+        self.assertNotIn("work_status", forged.get("presentation", {}))
+
+        self.model.plan = {"reply": "", "action": {"name": HOME_STATUS_TOOL, "arguments": {}}}
+        for request, expected in (
+            ("Could you send the note now?", "HOME REVIEW"),
+            ("Hi Vance, please resend my message home.", "Check the saved action"),
+            ("Can you cancel the message home?", "Check the saved action"),
+        ):
+            with self.subTest(request=request):
+                blocked = self.sms(request)["result"]
+                self.assertIn(expected, blocked["reply"])
+                self.assertEqual(blocked["presentation"]["home_status_guard"], "write-request")
+                self.assertNotIn("work_status", blocked["presentation"])
+        read = self.sms("Could you check if the message home got sent?")["result"]
+        self.assertEqual(read["presentation"]["work_status"]["home_draft_id"], draft["id"])
+        self.sms("Company on private-crew")
+        other = self.sms("Did home draft " + draft["id"] + " send?")["result"]
+        self.assertIn("isn't available", other["reply"])
+        self.assertEqual(other["presentation"]["work_status"]["resolution"], "unavailable")
+        self.assertEqual(self.actions(), [])
 
     def test_offline_intake_invalidates_approval_before_dispatch_and_reconnect(self):
         self.sms("Company on habitat")

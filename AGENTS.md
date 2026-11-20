@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
+  Company resolves ordinary home status questions through a scoped
+  local receipt read. The v4 Qwen arm passed 11 of 12 checks. Cold
+  deadline and a guarded send misroute remain recorded. Owner
+  disabled, $0, outbound handset HTTP 403 open.
+
+- Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
   Live Gmail found the previously approved Sent test by its exact
   marker. HOME STATUS refreshes the scoped saved result for queued
   SMS and held playback. Fixture sends stayed one. Owner disabled,

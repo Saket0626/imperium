@@ -22,6 +22,12 @@ from .provider_time import fresh_provider_time, parse_provider_time
 
 
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
+HOME_DRAFT_REFERENCE = (
+    "An earlier owner turn stored a home draft. Its payload stays in the private draft view."
+)
+HOME_STATUS_REFERENCE = (
+    "Earlier Company update. Use company.home_status for the current saved home draft status."
+)
 STYLE_PREVIEW_REFERENCE = (
     "Earlier illustrative style preview. Use current calendar evidence and confirm the contact for real work."
 )
@@ -686,7 +692,7 @@ class Store:
                 "SELECT 1 FROM tasks t WHERE t.id=m.event_id AND t.account_id=m.account_id AND ("
                 "t.kind='action' OR (t.kind='conversation' AND json_valid(t.result) "
                 "AND json_type(t.result,'$.presentation.work_status')='object')))) "
-                "THEN ? ELSE m.content END AS content,m.created,"
+                "THEN CASE WHEN c.event_id IS NOT NULL THEN ? ELSE ? END ELSE m.content END AS content,m.created,"
                 "CASE WHEN ? AND m.role='assistant' THEN COALESCE("
                 "(SELECT source.content FROM messages source WHERE source.account_id=m.account_id "
                 "AND source.event_id=m.event_id AND source.role='user'),"
@@ -706,6 +712,7 @@ class Store:
                 "AND l.event_id=source.event_id))))) ORDER BY m.id DESC LIMIT ?",
                 (
                     for_reasoning,
+                    HOME_STATUS_REFERENCE,
                     JOURNAL_REFERENCE,
                     for_reasoning,
                     account_id,
@@ -725,11 +732,17 @@ class Store:
                     rows = []
         history = []
         for row in reversed(rows):
-            content = (
-                STYLE_PREVIEW_REFERENCE
-                if is_style_preview_reply(row["source_text"], row["content"])
-                else row["content"]
-            )
+            content = row["content"]
+            if (
+                for_reasoning
+                and current
+                and current["context"]
+                and row["role"] == "user"
+                and content.lstrip().upper().startswith("HOME QUEUE ")
+            ):
+                content = HOME_DRAFT_REFERENCE
+            elif is_style_preview_reply(row["source_text"], content):
+                content = STYLE_PREVIEW_REFERENCE
             history.append({"role": row["role"], "content": content, "created": row["created"]})
         if current:
             history.append({k: current[k] for k in ("role", "content", "created")})

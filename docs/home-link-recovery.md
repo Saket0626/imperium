@@ -6,6 +6,70 @@ When the worker had claimed the action and authenticated intake set the analog
 link offline, the stale worker still wrote one message to the fixture mailbox.
 The replay used an isolated SQLite store and the existing connector fixture.
 
+## Natural questions about home drafts
+
+A Company conversation can ask about a saved home draft in ordinary
+language. The model selects `company.home_status` with empty arguments.
+The host reads the authenticated turn and uses its exact draft ID or
+the only draft in that account and Company context when the question
+arrived. Several drafts prompt a clarification. The model receives no
+candidate payloads and cannot designate a draft or dispatch work.
+
+The reply uses the saved receipt. An open draft, uncertain provider
+attempt and verified Sent result each have distinct wording. Exact
+`HOME STATUS <draft-id>` remains available while the model is offline.
+The outbox and supported voice playback refresh the selected draft
+before release. In the socket-drop test, a new draft arrived after the
+status question. Both queued replies still reported the original
+verified Sent result. The independent mailbox counted one send.
+
+Previously entered literal home-message payloads stay in the private
+draft view and are represented by a short reference in model history.
+The host also refuses a status selection for recognizable direct
+requests to send, retry or change work. The normal action executor
+rejects the read capability if it appears as a persisted action.
+
+### Local Qwen results
+
+The first isolated Qwen3-4B arm passed 9 of 10 routing and saved-state
+checks. It misclassified a request to send as an outcome question.
+The revised Company instructions and host guard passed 11 of 12 checks
+with two held-out prompts. The first status query hit its 60-second
+deadline. On the later held-out send request, the model again selected
+the read. The host withheld the read and pointed to exact review.
+Neither trial sent another message or produced an approval.
+
+The first request took 49.95 seconds for v3 and 60.10 seconds for v4.
+Subsequent v3 turns had a 10.10-second median and 25.61-second maximum
+(9 turns). Subsequent v4 turns had a 13.14-second median and
+44.00-second maximum (11 turns). Tests overlapped the native runs.
+These are wall times for synthetic text and browser voice turns against
+loopback model transport. The quote case selected no tool and
+received a generic reply from the completion guard. Both isolated
+model processes exited successfully and closed their ports. External
+provider calls and spending were zero.
+
+The concurrent full regression run hit Windows socket error 10053 while
+testing the model gateway's content-type rejection. The three gateway
+tests passed immediately on their own. The isolated full run passed
+946 tests with two scheduler skips in 216.59 seconds. The wheel passed
+244 tests and matched all 150 packaged paths. Lint, formatting,
+compilation and dependency checks passed. The engine typing diagnostic
+matched the baseline.
+
+The cold timing follow-up is to run the same first Company question
+with other checks stopped, then measure it after a synthetic Company
+prompt warm-up.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/run-natural-home-model.py
+.\.venv\Scripts\python.exe .vance/run-natural-home-model-v4.py
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/natural-home-v4
+.\.venv\Scripts\python.exe .vance/check-natural-home-v4-wheel.py
+```
+
 ## Live Gmail search and saved home status
 
 On November 20 at 11:06 UTC, a read-only probe used the already

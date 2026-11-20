@@ -16,6 +16,21 @@ HOME_STATUS = re.compile(r"home status\s+([a-f0-9]{32})", re.IGNORECASE)
 _OWNER_ID = re.compile(r"(?<![A-Za-z0-9])[a-fA-F0-9]{32}(?![A-Za-z0-9])")
 _AMBIGUOUS = "Which task do you mean? Give me one task ID from activity."
 UNAVAILABLE = "That work isn't available in this context. Check the task ID in activity."
+HOME_UNAVAILABLE = "That home draft isn't available in this context."
+HOME_STATUS_TOOL = "company.home_status"
+HOME_CAPABILITIES = {
+    HOME_STATUS_TOOL: {
+        "description": (
+            "Read the saved status of an existing home draft in the current Company context. Use for "
+            "questions about whether it was saved, reviewed, sent or delivered. The host resolves the "
+            "current owner's draft ID or asks which draft when several match. Use empty arguments. "
+            "Asking if you can send something now is a request to send, not a status question. "
+            "There is no fresh provider check, send, review, approval or retry."
+        ),
+        "mutation": False,
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+}
 _FAMILIES = {
     "any": None,
     "mail": {"gmail.send", "gmail.reply", "gmail.search", "gmail.read"},
@@ -176,28 +191,46 @@ def _visible_task(db, account, task_id, *, home_draft=None):
 
 def _home_status(db, account, turn, draft_id, now, channel):
     command = HOME_STATUS.fullmatch(turn["content"].strip())
-    if command is None or command[1].lower() != draft_id:
-        raise ProviderError("work-status-context-changed")
-    unavailable = (
-        "That home draft isn't available in this context.",
-        {"version": VERSION, "resolution": "unavailable", "as_of": utc(now)},
+    owner_ids = (
+        {command[1].lower()} if command else {value.lower() for value in _OWNER_ID.findall(turn["content"])}
     )
-    draft = db.execute(
-        "SELECT d.review_id,d.payload FROM home_drafts d JOIN company_state s ON s.account_id=d.account_id "
-        "WHERE d.id=? AND d.account_id=? AND d.epoch=? AND d.context=? AND s.context=d.context "
-        "AND s.enabled=1 AND (?!='voice' OR s.muted=0)",
-        (draft_id, account["id"], account["epoch"], turn["company_context"], channel),
-    ).fetchone()
-    if draft is None:
+    evidence = {"version": VERSION, "as_of": utc(now)}
+    ambiguous = (
+        "Which home draft do you mean? You can give me its draft ID from activity.",
+        evidence | {"resolution": "ambiguous"},
+    )
+    unavailable = (
+        HOME_UNAVAILABLE,
+        evidence | {"resolution": "unavailable"},
+    )
+    if len(owner_ids) > 1:
+        return ambiguous
+    target = next(iter(owner_ids), None)
+    rows = db.execute(
+        "SELECT d.id,d.review_id FROM home_drafts d JOIN company_state s ON s.account_id=d.account_id "
+        "WHERE d.account_id=? AND d.epoch=? AND d.context=? AND s.context=d.context "
+        "AND s.enabled=1 AND (?!='voice' OR s.muted=0) "
+        "AND (d.id=? OR (? IS NULL AND d.created<=?)) LIMIT 2",
+        (account["id"], account["epoch"], turn["company_context"], channel, target, target, turn["created"]),
+    ).fetchall()
+    if len(rows) > 1:
+        return ambiguous
+    if not rows or draft_id is not None and rows[0]["id"] != draft_id:
         return unavailable
+    draft = rows[0]
+    draft_id = draft["id"]
     if draft["review_id"] is None:
         return (
             "The draft is saved locally and hasn't been submitted for review.",
-            {"version": VERSION, "home_draft_id": draft_id, "state": "queued-local", "as_of": utc(now)},
+            evidence | {"home_draft_id": draft_id, "state": "queued-local"},
         )
     task = _visible_task(db, account, draft["review_id"], home_draft=draft_id)
+    payload = db.execute(
+        "SELECT payload FROM home_drafts WHERE id=? AND account_id=? AND epoch=? AND context=?",
+        (draft_id, account["id"], account["epoch"], turn["company_context"]),
+    ).fetchone()
     try:
-        if task is None or task["args"]["arguments"] != json.loads(draft["payload"]):
+        if task is None or payload is None or task["args"]["arguments"] != json.loads(payload["payload"]):
             return unavailable
     except (KeyError, TypeError, ValueError):
         return unavailable

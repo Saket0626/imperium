@@ -63,6 +63,9 @@ _REQUEST_START = (
     r"(?:(?:please|can you|could you|would you|i need you to|i'd like you to|i would like you to)\s+){0,2}"
 )
 _WORK_REQUEST = re.compile(_REQUEST_START + _BASE + r"\b", re.IGNORECASE)
+_HOME_WRITE_REQUEST = re.compile(
+    _REQUEST_START + r"(send|email|resend|retry|submit|approve|cancel|delete)\b", re.IGNORECASE
+)
 _SCHEDULE_OFFER = re.compile(
     _REQUEST_START
     + r"offer\s+(?!me\b|us\b)[^.!?\n]{1,160}\b(?:times|slots|windows|availability|appointments?|meetings?)\b",
@@ -88,6 +91,11 @@ def _is_work_request(text):
 def _normalized_text(text):
     text = unicodedata.normalize("NFKC", text).translate(str.maketrans("’‘“”", "''\"\""))
     return "".join(char for char in text if unicodedata.category(char) != "Cf").strip()
+
+
+def home_write_request(text):
+    match = _HOME_WRITE_REQUEST.match(_normalized_text(text))
+    return match[1].lower() if match else None
 
 
 def _standalone_question(reply):

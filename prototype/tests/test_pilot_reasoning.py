@@ -536,6 +536,22 @@ class ReasoningTests(unittest.TestCase):
             self.respond(conversation_mode="company")
         self.assertEqual(len(self.session.calls), 1)
 
+    def test_company_status_schema_exposes_only_a_read_with_empty_arguments(self):
+        from imperium.pilot.work_status import HOME_CAPABILITIES, HOME_STATUS_TOOL
+
+        self.session.response = Response({"reply": "", "action": {"name": HOME_STATUS_TOOL, "arguments": {}}})
+        plan, _ = self.respond(capabilities=HOME_CAPABILITIES, conversation_mode="company")
+        self.assertEqual(plan["action"], {"name": HOME_STATUS_TOOL, "arguments": {}})
+        request = self.session.calls[0][1]["json"]
+        actions = request["response_format"]["json_schema"]["schema"]["properties"]["action"]["anyOf"]
+        self.assertEqual(len(actions), 2)
+        self.assertEqual(actions[1]["properties"]["name"], {"const": HOME_STATUS_TOOL})
+        self.assertEqual(actions[1]["properties"]["arguments"]["properties"], {})
+        self.assertFalse(actions[1]["properties"]["arguments"]["additionalProperties"])
+        with self.assertRaises(ProviderError):
+            self.respond(capabilities=HOME_CAPABILITIES | CAPABILITIES, conversation_mode="company")
+        self.assertEqual(len(self.session.calls), 1)
+
     def test_remote_http_missing_host_credentials_fragments_and_bad_ports_are_refused(self):
         bad = [
             "http://model.example.test/v1/chat/completions",

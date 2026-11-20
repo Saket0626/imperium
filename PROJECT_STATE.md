@@ -1,5 +1,34 @@
 # VANCE project state
 
+## Active increment — natural questions about saved home drafts
+
+Company uses a read-only model capability for ordinary home-draft
+status questions. The host resolves an owner-supplied ID or the only
+draft in the active scope at intake. Several drafts prompt clarification.
+Exact HOME STATUS still works through a model outage.
+
+- Prior literal draft payloads stay in the private draft view. The
+  model sees a short history reference. Saved status uses current
+  journal evidence and cannot dispatch an action.
+- After simulated socket loss, queued SMS and browser playback updated
+  to the verified result for the original draft after a new draft arrived.
+  The fixture mailbox contained one send. Delivery stayed unconfirmed.
+- Local v4 Qwen passed 11 of 12 routing and saved-state checks. The
+  first status request hit the deadline. The host caught a held-out
+  send request that the model routed to status. The quoted-language
+  question received a generic guarded reply. Subsequent turns took
+  13.14 seconds median and 44.00 seconds maximum across 11 turns.
+- The isolated full suite passed 946 tests with two scheduler skips.
+  It reran after a Windows socket error in the concurrent run. The
+  wheel passed 244 checks and matched all 150 package paths. Ruff,
+  compilation and dependency checks passed. The engine typing
+  diagnostic reproduced on the baseline.
+- Owner runtime disabled and spending $0. Bandwidth outbound SMS still
+  requires account-specific resolution of HTTP 403. Natural Company
+  questions still need faster cold starts and participant trials.
+
+See [natural status evidence](docs/home-link-recovery.md#natural-questions-about-home-drafts).
+
 ## Active increment — live Gmail marker and saved home status
 
 A read-only Gmail probe found the previously approved owner test

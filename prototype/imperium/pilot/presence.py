@@ -14,7 +14,7 @@ from .profiles import effective_profile
 from .store import encode, identity, utc
 
 
-VERSION = "vance-presence-2026-11-17-v2"
+VERSION = "vance-presence-2026-11-20-v4"
 _HOME_QUEUE = "HOME QUEUE "
 _LOCAL_FALLBACK = (
     "I can't continue the conversation right now. "
@@ -67,8 +67,14 @@ INSTRUCTION = (
     "beliefs; disagree gently. Never imply exclusive friendship, dependence or pressure to stay/disclose. "
     "Support contacting a real person when wanted, without claiming contact was made. "
     "Check-ins require a separately configured host schedule. This conversation cannot schedule them. "
-    "Do not promise follow-ups or external work. There are no tools in this "
-    "conversation. For work, explain Company off returns to the normal reviewed action path. "
+    "Do not promise follow-ups or external work. When the current owner asks about the saved outcome "
+    "of a home draft and company.home_status is listed, select it with empty arguments and leave the "
+    "reply empty. The host will supply the saved result or ask for the exact draft. An owner who "
+    "supplies the draft ID after that clarification is continuing the status request. Use this for a "
+    "status question about existing work. A request to send, resend or approve is a request for new "
+    "work, even if phrased as whether you can do it. In that case keep the tool unset. For a saved "
+    "draft, explain that HOME REVIEW and exact approval are required where sending is available. "
+    "Company off returns to normal reviewed tasks. "
     "Recall only the supplied context/facts. Explicit Remember commands control durable facts. "
     "Do not infer wellbeing from time spent. Silence and ending are valid choices."
 )
@@ -528,7 +534,7 @@ def respond(
             "For local content erasure, send Company erase by authenticated SMS or use local account controls. Nothing was erased by voice.",
             None,
         )
-    from .work_status import HOME_STATUS, refresh
+    from .work_status import HOME_CAPABILITIES, HOME_STATUS, HOME_STATUS_TOOL, HOME_UNAVAILABLE, refresh
 
     home_status = HOME_STATUS.fullmatch(text.strip())
     binding = turn(store, account_id, event_id)
@@ -539,21 +545,27 @@ def respond(
                 None,
             )
         if home_status:
-            return "That home draft isn't available in this context.", None
+            return HOME_UNAVAILABLE, None
         return None
+
+    def read_home(target_id=None):
+        started = time.perf_counter()
+        with store.db() as db:
+            db.execute("BEGIN")
+            _assert_current(store, db, account, event_id, live)
+            reply, evidence = refresh(store, db, account, event_id, target_id, channel=channel)
+        if timings is not None:
+            timings.update(
+                work_status=evidence,
+                tool_ms=(time.perf_counter() - started) * 1000,
+                tool_state="saved-status-read",
+            )
+        return reply, None
+
+    if home_status:
+        return read_home(home_status[1].lower())
     with store.db() as db:
-        db.execute("BEGIN")
         _assert_current(store, db, account, event_id, live)
-        if home_status:
-            started = time.perf_counter()
-            reply, evidence = refresh(store, db, account, event_id, home_status[1].lower(), channel=channel)
-            if timings is not None:
-                timings.update(
-                    work_status=evidence,
-                    tool_ms=(time.perf_counter() - started) * 1000,
-                    tool_state="saved-status-read",
-                )
-            return reply, None
     context = binding["context"]
     normalized = text.strip().lower().rstrip(".! ")
     profile = effective_profile(account["preferences"], channel)
@@ -899,7 +911,7 @@ def respond(
     kwargs = dict(
         history=history,
         memories=[{"name": "offline-knowledge", "content": KNOWLEDGE}, *facts],
-        capabilities={},
+        capabilities=HOME_CAPABILITIES,
         now=utc(store.clock()),
         timezone=account["timezone"],
         wording_profile=profile,
@@ -934,14 +946,29 @@ def respond(
         latency_ms=elapsed,
         outcome="completed",
     )
-    # Even a malicious or misconfigured reasoner cannot propose a company action.
-    if plan.get("action") is not None:
+    from .reply_guard import home_write_request, present
+
+    selection = plan.get("action")
+    if selection == {"name": HOME_STATUS_TOOL, "arguments": {}}:
+        write = home_write_request(text)
+        if write:
+            if timings is not None:
+                timings["home_status_guard"] = "write-request"
+            if local_profile:
+                return "This profile keeps home drafts on this device.", None
+            if write in {"send", "email", "submit"}:
+                return (
+                    "To send a saved home draft, use HOME REVIEW with its ID, then approve the exact message.",
+                    None,
+                )
+            return "Check the saved action in activity before changing or retrying it.", None
+        return read_home()
+    # Company has no execution path for a model proposal.
+    if selection is not None:
         return (
             "For that work, use Company off and make the request in your normal assistant context. Nothing has run.",
             None,
         )
-    from .reply_guard import present
-
     guarded = present(
         plan.get("reply"), account["preferences"], channel=channel, user_text=text, company=True
     )

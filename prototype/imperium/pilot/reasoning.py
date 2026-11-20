@@ -256,8 +256,9 @@ class ChatReasoner:
             prompt = SYSTEM + "\nInstruction version: " + INSTRUCTION_VERSION
             if conversation_mode == "company":
                 from .presence import INSTRUCTION, VERSION
+                from .work_status import HOME_CAPABILITIES
 
-                if capabilities or catalog:
+                if capabilities not in ({}, HOME_CAPABILITIES) or catalog != capabilities:
                     raise ValueError()
                 prompt += "\nHost-selected conversation contract " + VERSION + ": " + INSTRUCTION
             compact_capabilities = {
