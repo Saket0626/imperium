@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
+  Ordinary corrections cannot copy a Company review into a replacement
+  that escapes the analog link. Legacy replacements retain private scope.
+  Owner disabled, $0, actual outbound handset 403 open.
+
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   Ordinary reply echo uses the partial-recognition settling check.
   The genuine Friday correction and exact fixture write still pass.

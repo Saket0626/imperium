@@ -11,6 +11,7 @@ from datetime import datetime, date, timezone
 from zoneinfo import ZoneInfo
 
 from .contracts import ProviderError
+from .presence import private_action
 from .store import encode, identity
 
 
@@ -218,7 +219,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
                 "AND EXISTS(SELECT 1 FROM messages m WHERE m.account_id=r.account_id AND m.event_id=r.event_id AND m.role='user' AND m.id<=?)",
                 (account_id, account["epoch"], boundary),
             ).fetchone()
-            if focus:
+            if focus and not private_action(db, account_id, focus["target_id"]):
                 if focus["state"] == "effect-verified" and re.match(
                     r"(?i)^(?:yes[,\s]+)?(?:draft|prepare)\s+(?:a\s+)?follow[ -]?up", text.strip()
                 ):
@@ -228,6 +229,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
                 return focus[0]
         return None
     targets = []
+    private_boundary = False
     cue_text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', text)
     cue_repair = REPAIR.fullmatch(cue_text.strip())
     unclear_repair = bool(repair and (not cue_repair or not MATERIAL.search(cue_repair[1])))
@@ -236,11 +238,15 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     else:
         for index, row in enumerate(previous):
             match = db.execute(
-                "SELECT l.action_id FROM owner_action_links l JOIN tasks t ON t.id=l.action_id "
-                "WHERE l.account_id=? AND l.event_id=? AND t.epoch=? AND t.state!='cancelled'",
+                "SELECT l.action_id,t.state FROM owner_action_links l JOIN tasks t ON t.id=l.action_id "
+                "WHERE l.account_id=? AND l.event_id=? AND t.epoch=?",
                 (account_id, row[0], account["epoch"]),
             ).fetchone()
-            if match and match[0] not in targets:
+            if match and private_action(db, account_id, match[0]):
+                # An ambiguous correction after home review must not fall back to older, unrelated work.
+                private_boundary = True
+                break
+            if match and match["state"] != "cancelled" and match[0] not in targets:
                 leaf = latest_target(db, account_id, match[0], before_message_id=boundary)
                 if leaf and leaf not in targets:
                     targets.append(leaf)
@@ -259,9 +265,15 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
             "AND EXISTS(SELECT 1 FROM messages m WHERE m.account_id=r.account_id AND m.event_id=r.event_id AND m.role='user' AND m.id<=?)",
             (account_id, account["epoch"], boundary),
         ).fetchone()
-        if focus and focus[0] and not immediate:
+        if (
+            focus
+            and focus[0]
+            and not immediate
+            and not private_boundary
+            and not private_action(db, account_id, focus[0])
+        ):
             targets = [latest_target(db, account_id, focus[0], before_message_id=boundary)]
-        if unclear_repair and not immediate and not focus:
+        if unclear_repair and not immediate and not focus and not private_boundary:
             return None  # A factual chat correction does not select older work.
     from .privacy import blocked
 
@@ -269,6 +281,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         target
         for target in targets
         if target is not None and not blocked(db, account_id, target)
+        if not private_action(db, account_id, target)
         if db.execute(
             "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND kind='action' AND epoch=?",
             (target, account_id, account["epoch"]),
@@ -277,6 +290,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     if (
         not explicit
         and not targets
+        and not private_boundary
         and previous
         and not db.execute(
             "SELECT 1 FROM tasks WHERE account_id=? AND kind='action' AND state!='cancelled' LIMIT 1",
@@ -405,12 +419,15 @@ def for_turn(store, account_id, event_id):
         ).fetchone()
         if not row:
             return None
+        if private_action(db, account_id, row["target_id"]):
+            return {"state": "clarification"}
         result = dict(row)
         result["candidates"] = [
             r[0]
             for r in db.execute(
                 "SELECT target_id FROM revision_holds WHERE revision_id=? ORDER BY target_id", (row["id"],)
             )
+            if not private_action(db, account_id, r[0])
         ]
         job = db.execute(
             "SELECT state FROM tasks WHERE account_id=? AND kind='revision_reconcile' "
@@ -426,7 +443,7 @@ def reply_before_model(revision):
     if not revision:
         return None
     state = revision["state"]
-    if state == "clarification":
+    if state == "clarification" or (state == "ambiguous" and not revision["candidates"]):
         return "Which action would you like changed? Use REVISE followed by its task ID, a colon, and the correction."
     if state == "ambiguous":
         return (
@@ -811,6 +828,8 @@ def commit_replacement(db, account_id, revision_id, action_id, name, arguments):
     ).fetchone()
     if not row or not row["enabled"] or row["epoch"] != row["live_epoch"]:
         raise ProviderError("revision-permission-expired")
+    if private_action(db, account_id, row["target_id"]):
+        raise ProviderError("revision-context-changed")
     if row["replacement_id"]:
         if row["replacement_id"] != action_id:
             raise ProviderError("revision-already-replaced")
@@ -900,11 +919,12 @@ def reconcile(pilot, job):
     def current():
         with store.db() as db:
             row = db.execute(
-                "SELECT 1 FROM action_revisions WHERE id=? AND account_id=? AND epoch=? "
+                "SELECT target_id FROM action_revisions WHERE id=? AND account_id=? AND epoch=? "
                 "AND state='reconcile-required'",
                 (revision_id, job["account_id"], job["epoch"]),
             ).fetchone()
-        return bool(row) and store.current(job)
+            scoped = row is not None and not private_action(db, job["account_id"], row["target_id"])
+        return scoped and store.current(job)
 
     if not current():
         raise ProviderError("revision-reconciliation-expired")

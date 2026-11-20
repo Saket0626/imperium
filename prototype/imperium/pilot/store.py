@@ -158,6 +158,7 @@ CREATE TABLE IF NOT EXISTS action_revisions (
  target_id TEXT REFERENCES tasks(id), state TEXT NOT NULL, created REAL NOT NULL,
  replacement_id TEXT REFERENCES tasks(id), error TEXT, UNIQUE(account_id,event_id)
 );
+CREATE INDEX IF NOT EXISTS action_revision_replacement ON action_revisions(account_id,replacement_id);
 CREATE TABLE IF NOT EXISTS revision_holds (
  revision_id TEXT NOT NULL REFERENCES action_revisions(id),
  target_id TEXT NOT NULL REFERENCES tasks(id), PRIMARY KEY(revision_id,target_id)
@@ -697,7 +698,7 @@ class Store:
                 "SELECT 1 FROM tasks t WHERE t.id=m.event_id AND t.account_id=m.account_id AND ("
                 "t.kind='action' OR (t.kind='conversation' AND json_valid(t.result) "
                 "AND json_type(t.result,'$.presentation.work_status')='object')))) "
-                "THEN CASE WHEN c.event_id IS NOT NULL THEN ? ELSE ? END ELSE m.content END AS content,m.created,"
+                "THEN CASE WHEN c.event_id IS NOT NULL THEN ? ELSE ? END ELSE m.content END AS content,m.created,m.event_id,"
                 "CASE WHEN ? AND m.role='assistant' THEN COALESCE("
                 "(SELECT source.content FROM messages source WHERE source.account_id=m.account_id "
                 "AND source.event_id=m.event_id AND source.role='user'),"
@@ -735,6 +736,15 @@ class Store:
 
                 if settings_db(db, account_id, current["context"])["recall"] != "on":
                     rows = []
+            else:
+                from .presence import private_revision_turn, unbound_private_action
+
+                rows = [
+                    row
+                    for row in rows
+                    if not private_revision_turn(db, account_id, row["event_id"])
+                    and not unbound_private_action(db, account_id, row["event_id"])
+                ]
         history = []
         for row in reversed(rows):
             content = row["content"]
@@ -1616,9 +1626,16 @@ class Store:
                     db, task["account_id"], task["args"]["company_checkin"], self.clock(), json.loads(row[0])
                 ):
                     return {"allowed": False, "reason": "contact-revoked", "next_at": None}
-            from .presence import current_db
+            from .presence import current_db, private_revision_turn, unbound_private_action
 
-            if not current_db(db, task["account_id"], task["id"]):
+            account_id, parent = task["account_id"], task["parent"]
+            if not current_db(db, account_id, task["id"]) or (
+                parent
+                and (
+                    private_revision_turn(db, account_id, parent)
+                    or unbound_private_action(db, account_id, parent)
+                )
+            ):
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             if row["stage"] == "issuing":
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}

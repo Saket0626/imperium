@@ -6,6 +6,53 @@ When the worker had claimed the action and authenticated intake set the analog
 link offline, the stale worker still wrote one message to the fixture mailbox.
 The replay used an isolated SQLite store and the existing connector fixture.
 
+## Corrections stay in their own context
+
+The `5ef7d10` package let an ordinary conversation revise a private
+home review after Company mode ended. Both an exact task ID and an
+implicit subject correction sent the original payload to the normal
+reasoner. Each created a replacement with a fresh approval but no home
+draft binding. The worker sent each replacement to a fixture mailbox
+after authenticated intake marked the analog link offline.
+
+Normal corrections now exclude Company actions. An implicit correction
+stops looking for older work when it reaches a Company action link.
+It asks for clarification when it has no newer eligible link.
+The original review stays attached to the home draft until the owner
+requests fresh review in Company after reconnect.
+Normal correction, approval and dispatch checks follow saved replacement
+lineage, so an older replacement cannot acquire home review authority.
+Known legacy correction replies stay out of ordinary recall and pending
+text delivery. Their saved audit state is available for local inspection.
+
+The regression runs both correction forms against the old wheel and
+the updated source and wheel. It also reopens a journal containing a
+legacy replacement and outbox notice, then checks normal recall,
+explicit status, approval and the issuing boundary. The updated path
+makes zero sends in the regression. The existing reconnect scenario
+still verifies one exact fixture email after fresh home review and
+approval. These use isolated state and a fixture mailbox. The owner
+runtime stayed disabled and spending was $0. An intermediate package
+also found a regression in ordinary action recovery across a mode
+switch. The final package preserves the original read-only recovery.
+The full pilot passed 974 tests with two scheduler skips. The final
+wheel passed 107 tests and matched all 150 source paths.
+Lint, formatting, typing for the four changed modules, compilation and
+dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_presence test_pilot_revisions test_pilot_privacy test_pilot_context_handoff -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-correction
+.\.venv\Scripts\python.exe .vance/check-home-correction-wheel.py
+```
+
+Next rehearse private voice and a deliberate link loss with a participant,
+then reconcile the original operation before any new approved dispatch.
+Actual owner texting still needs Bandwidth send authorization and evidence
+from the handset. Physical power loss still needs separate verification.
+
 ## Selecting a saved draft by recipient or subject
 
 The previous resolver could return the only saved home draft when

@@ -150,13 +150,53 @@ def recover_home_link(store):
             )
 
 
+def private_action(db, account_id, task_id):
+    """Find Company provenance, including replacements saved by earlier workers."""
+    return (
+        db.execute(
+            "WITH RECURSIVE lineage(id) AS (SELECT id FROM tasks WHERE id=? AND account_id=? AND kind='action' "
+            "UNION SELECT r.target_id FROM action_revisions r "
+            "JOIN lineage l ON r.replacement_id=l.id WHERE r.account_id=? AND r.target_id IS NOT NULL) "
+            "SELECT 1 FROM lineage l WHERE EXISTS(SELECT 1 FROM company_turns c "
+            "WHERE c.account_id=? AND c.event_id=l.id) OR EXISTS(SELECT 1 FROM home_drafts d "
+            "WHERE d.account_id=? AND d.review_id=l.id) LIMIT 1",
+            (task_id, account_id, account_id, account_id, account_id),
+        ).fetchone()
+        is not None
+    )
+
+
+def private_revision_turn(db, account_id, event_id):
+    """Identify old normal-channel replies to a correction of Company work."""
+    row = db.execute(
+        "SELECT target_id FROM action_revisions WHERE account_id=? AND id IN ("
+        "SELECT revision_id FROM revision_turns WHERE account_id=? AND event_id=? "
+        "UNION SELECT json_extract(args,'$.revision_id') FROM tasks WHERE account_id=? AND id=? "
+        "AND kind IN ('conversation','revision_reconcile'))",
+        (account_id, account_id, event_id, account_id, event_id),
+    ).fetchone()
+    return row is not None and private_action(db, account_id, row["target_id"])
+
+
+def unbound_private_action(db, account_id, task_id):
+    return (
+        private_action(db, account_id, task_id)
+        and not db.execute(
+            "SELECT 1 FROM home_drafts WHERE account_id=? AND review_id=?", (account_id, task_id)
+        ).fetchone()
+    )
+
+
 def home_review_online(db, account_id, task_id):
     row = db.execute(
         "SELECT s.link FROM home_drafts d LEFT JOIN company_state s ON s.account_id=d.account_id "
         "WHERE d.account_id=? AND d.review_id=?",
         (account_id, task_id),
     ).fetchone()
-    return row is None or row["link"] == "online"
+    if row is not None:
+        return row["link"] == "online"
+    # A Company action without its active draft binding has no home review authority.
+    return not private_action(db, account_id, task_id)
 
 
 def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):

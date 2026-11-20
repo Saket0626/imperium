@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — keep corrections inside their original context
+
+An exact or implicit correction in normal conversation can no longer
+reuse a private home review. The home draft keeps its original
+operation, and reconnect leaves the usual fresh review and approval
+in place.
+
+- The previous wheel exposed the fixture payload to the normal model
+  input and sent both replacement messages while offline. Updated
+  source and wheel made zero sends across the four matched replays
+  and kept the private payload out of the model input.
+- A saved replacement and pending notice stay blocked after reopening
+  the database. An ordinary Gmail action still reconciles read-only
+  after a context switch. The legitimate home review still sends
+  exactly once after fresh approval on a confirmed link.
+- The full pilot passed 974 tests with two scheduler skips. The
+  wheel passed 107 checks and matched all 150 package paths.
+- Owner runtime disabled, $0 spent. The actual Bandwidth outbound
+  403 and the participant link-loss rehearsal remain open.
+
+See [home correction evidence](docs/home-link-recovery.md#corrections-stay-in-their-own-context).
+
 ## Active increment — wait for a transient reply-echo word to settle
 
 One trailing word change in an otherwise matching partial no longer

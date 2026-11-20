@@ -24,7 +24,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
 from imperium.pilot.store import Store, identity, utc
-from imperium.pilot.work_status import HOME_CAPABILITIES, HOME_STATUS_TOOL
+from imperium.pilot.work_status import HOME_CAPABILITIES, HOME_STATUS_TOOL, UNAVAILABLE
 from test_pilot_google import GoogleHTTP
 
 
@@ -360,6 +360,93 @@ assert pilot.run_once()
         self.sms("Actually, my garden has lilies")
         self.assertEqual(self.store.task(work_id)["state"], "proposed")
         self.assertEqual(self.actions()[0]["id"], work_id)
+
+    def test_normal_revisions_cannot_move_a_private_home_message_outside_its_link(self):
+        ordinary = PAYLOAD | {"to": "work@example.test", "body": "Normal work note"}
+        self.model.plan = {"action": {"name": "gmail.send", "arguments": ordinary}, "reply": "Draft."}
+        work = self.sms("Draft an email to work@example.test")["result"]["action"]
+        self.assertEqual(self.store.task(work)["state"], "proposed")
+        for explicit in (True, False):
+            with self.subTest(explicit=explicit):
+                self.sms("Company on habitat")
+                self.sms("Company online")
+                draft = self.queued(payload=PAYLOAD | {"body": "Private habitat note"})
+                original = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+                self.sms("Company off")
+                revised = PAYLOAD | {"subject": "New subject", "body": "Private habitat note"}
+                self.model.plan = {"action": {"name": "gmail.send", "arguments": revised}, "reply": "Draft."}
+                count = len(self.model.contexts)
+                reply = self.sms(
+                    f'Revise {original}: change the subject to "New subject"'
+                    if explicit
+                    else 'Actually, change the subject to "New subject"'
+                )
+                replacement = reply["result"].get("action")
+                self.sms("Company on habitat")
+                self.sms("Company offline")
+                if replacement and self.store.approve("owner", replacement):
+                    with self.store.db() as db:
+                        db.execute(
+                            "UPDATE tasks SET state='running',lease='test-action',lease_until=? WHERE id=?",
+                            (self.now + 120, replacement),
+                        )
+                    self.pilot._run_task(self.store.task(replacement))
+                self.assertEqual(self.mailbox.send_attempts, [])
+                self.assertNotIn("Private habitat note", json.dumps(self.model.contexts[count:]))
+                self.assertIsNone(replacement)
+                self.assertEqual(self.store.task(original)["error"], "home-link-interrupted")
+                self.assertEqual(self.store.task(work)["state"], "proposed")
+
+    def test_saved_normal_replacement_of_home_review_stays_private_and_cannot_dispatch(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        original = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        self.sms("Company off")
+        source = self.sms(f"Revise {original}: change the subject")
+        legacy_text = "Previously exposed private home review"
+        replacement = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": PAYLOAD},
+            "old-replacement",
+            state="proposed",
+        )
+        notice_id = self.store.enqueue(
+            "owner", "sms", {"body": legacy_text}, "old-notice", parent=source["id"]
+        )
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE action_revisions SET target_id=?,replacement_id=?,state='replacement-proposed' WHERE id=?",
+                (original, replacement, source["args"]["revision_id"]),
+            )
+            db.execute(
+                "UPDATE messages SET content=? WHERE event_id=? AND role='assistant'",
+                (legacy_text, source["id"]),
+            )
+            db.execute(
+                "UPDATE tasks SET state='running',lease='test-notice',lease_until=? WHERE id=?",
+                (self.now + 120, notice_id),
+            )
+        self.now += 30
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot.store = self.store
+        self.assertFalse(self.store.approve("owner", replacement))
+        self.assertFalse(self.store.prepare_sms(self.store.task(notice_id))["allowed"])
+        self.assertNotIn(legacy_text, json.dumps(self.store.history("owner")))
+        self.assertEqual(self.sms("STATUS " + replacement)["result"]["reply"], UNAVAILABLE)
+        self.sms("Company on habitat")
+        self.sms("Company offline")
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',approved_until=?,lease='old-lease',lease_until=? WHERE id=?",
+                (self.now + 120, self.now + 120, replacement),
+            )
+        task = self.store.task(replacement)
+        self.assertFalse(self.store.mark_issuing(task))
+        self.pilot._run_task(task)
+        self.assertEqual(self.mailbox.send_attempts, [])
+        self.assertEqual(self.store.task(replacement)["state"], "failed")
 
     def test_home_queue_restart_delay_and_reconnection_never_dispatch(self):
         self.sms("Company on habitat")

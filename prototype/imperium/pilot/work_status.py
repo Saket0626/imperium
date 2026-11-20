@@ -213,9 +213,12 @@ def _owner_turn(db, account, event_id, *, include_company=False):
 
 
 def _visible_task(db, account, task_id, *, home_draft=None):
+    from .presence import private_action
     from .privacy import blocked
 
     if task_id is None or blocked(db, account["id"], task_id):
+        return None
+    if home_draft is None and private_action(db, account["id"], task_id):
         return None
     row = db.execute(
         "SELECT t.*,EXISTS(SELECT 1 FROM activity a WHERE a.account_id=t.account_id "
