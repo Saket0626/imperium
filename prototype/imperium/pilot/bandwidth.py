@@ -511,6 +511,7 @@ class BandwidthWebhook:
                     "number-verification-ignored",
                     "stale-inbound",
                     "ignored",
+                    "held",
                     "reconciled",
                 }
                 if type(outcome) is list and "refused" in outcome:

@@ -1,5 +1,32 @@
 # VANCE project state
 
+## Active increment — reconcile early SMS delivery with the provider response
+
+An authenticated callback that arrives while a Bandwidth send is
+issuing is now held by attempt. The worker checks submission evidence
+before using that callback to mark delivery or unlock an exact review.
+
+- The previous code let the first callback override HTTP 403, an
+  accepted response with a different ID, and an HTTP 429. The updated
+  worker keeps the rejection, waits for the accepted ID, or leaves the
+  conflicting rate limit uncertain without retrying.
+- The held receipt survives a reopen. A matching 202 can settle once.
+  Missing or contradictory HTTP evidence stays uncertain in the
+  worker-loss cases. The worker checks evidence from the current attempt
+  when a previous, uncontested 429 allowed a retry.
+- Source and wheel each passed three loopback cases. The rejected
+  review produced zero fixture Gmail writes. The mismatched-ID and
+  matching cases each produced one exact write after fresh approval.
+  The full suite passed 957 tests with two scheduler skips. The
+  focused suite passed 131 tests in source and in the wheel, which
+  matched all 150 package paths. The engine's existing type diagnostic
+  reproduced on the previous commit.
+- The owner runtime remains disabled and spending was $0. The next
+  live dependency is account-specific diagnosis of the previously
+  recorded outbound Build HTTP 403 using its saved correlation ID.
+
+See [early terminal callback evidence](docs/bandwidth-provider.md#terminal-callbacks-before-the-http-response).
+
 ## Active increment — carry an exact Calendar correction through reconciliation
 
 The authenticated correction can supply the date and keep the original

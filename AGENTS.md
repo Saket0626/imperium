@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  A terminal SMS callback now waits for the outcome of an issuing
+  Bandwidth request. Rejection, a conflicting 429 and the wrong
+  native ID leave exact reviews blocked. Owner disabled, $0, live
+  outbound handset 403 open.
+
 - Latest increment in docs/voice-turn-timing.md and PROJECT_STATE.
   A full date and same-time correction survives read-only Calendar
   reconciliation. The worker saves the original receipt and one new

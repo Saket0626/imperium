@@ -296,9 +296,10 @@ revocation and execution-time constraints still apply.
 
 The adapter verifies the accepted response against the exact payload, native ID,
 trial prefix and single-segment result. Ambiguous writes become uncertain and are
-never blindly repeated. Authenticated terminal callbacks correlate the operation
-tag and receipt; they can recover an uncertain send even before its HTTP response
-returns. `message-sent` is nonterminal. Per-message billing retrieval is not
+never blindly repeated. An authenticated terminal callback can arrive before
+the HTTP response. The worker holds it as evidence while the request is issuing
+and checks the HTTP result and native ID before using it. `message-sent` is
+nonterminal. Per-message billing retrieval is not
 established for Build, so this transport reports billing unavailable rather than
 inventing a charge or using Twilio's audit API.
 
@@ -387,6 +388,61 @@ execution by the automatic command policy. No fresh account-level evidence was
 obtained. The next live step is a provider diagnosis of the retained request ID
 for the existing free Build route, followed by a distinct authorized handset
 test if outbound access is confirmed.
+
+### Terminal callbacks before the HTTP response
+
+Three synthetic provider cases reproduced a callback changing task state
+before the worker saved its POST outcome. A callback had marked a rejected
+message delivered, superseded a different ID from a valid 202, and turned a
+conflicting 429 into delivery. These cases use the real adapter and authenticated
+WSGI route, with a local provider fixture.
+
+The journal now holds the first compatible terminal callback for the issuing
+attempt. A duplicate leaves the held evidence unchanged. With a validated
+202, only a callback with the accepted message ID can settle delivery.
+A final rejection leaves the review blocked, and a 429 in conflict with
+a held callback cannot retry the message. HTTP evidence is scoped to its
+attempt so a prior 429 without a callback does not affect a later attempt.
+
+After worker loss, recovery can use the held callback once compatible
+HTTP evidence is available. An observed 202 needs a matching candidate
+ID in the saved response object. In the recovery tests, a missing HTTP
+head, rejected response, incomplete 202 and different ID each remained
+uncertain. A matching response and authenticated callback settled once
+after the database reopened. Holding a callback never unlocks an exact
+action approval. The review still needs evidence for every message part,
+followed by a fresh authenticated approval.
+
+The source and wheel probes each ran three loopback cases. They held
+each POST open while a separate callback listener processed delivery.
+The HTTP 403 case recorded zero mailbox writes. With a mismatched
+early ID, the review stayed submitted and
+the first approval produced zero writes. The later matching ID and
+fresh approval produced one. The matching early callback case also
+produced one write after approval. In both successful fixture flows,
+the real Google connector sent the exact approved recipient, subject
+and body to the fixture mailbox. Each first review had one POST and
+one recorded HTTP status and correlation. The callback and provider
+ports closed.
+
+The full suite passed 957 tests with two scheduler skips in 202.75
+seconds. The focused suite passed 131 tests in source and from the
+wheel. All 150 packaged paths matched source. Ruff, packaging, targeted
+typing for Bandwidth and Store, compilation and dependency checks
+passed. The engine retains one type diagnostic reproduced at the
+previous commit. The tests did not contact Bandwidth or Gmail.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_bandwidth test_pilot_privacy test_pilot_revisions test_pilot_messages test_pilot_rbm_runtime -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-early-terminal.py source
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-early-terminal
+.\.venv\Scripts\python.exe .vance/check-bandwidth-early-terminal-wheel.py
+$vanceWheel = Get-ChildItem .vance/wheels/bandwidth-early-terminal/*.whl
+$env:PYTHONPATH = $vanceWheel.FullName + ';prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-early-terminal.py wheel
+```
 
 ## November 16 owner handset checkpoint
 

@@ -1398,12 +1398,20 @@ class Store:
         now = self.clock()
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute(
+            expired = db.execute(
                 "UPDATE tasks SET state=CASE WHEN stage='issuing' THEN 'uncertain' "
                 "WHEN attempts>=3 THEN 'failed' ELSE 'waiting' END,error='worker-interrupted',lease=NULL "
-                "WHERE state='running' AND lease_until<=?",
+                "WHERE state='running' AND lease_until<=? RETURNING id,account_id,kind,stage,attempts",
                 (now,),
-            )
+            ).fetchall()
+            for task in expired:
+                if task["kind"] != "sms" or task["stage"] != "issuing":
+                    continue
+                pending = self._bandwidth_pending(db, task["account_id"], task["id"], task["attempts"])
+                if pending:
+                    self.delivery(
+                        task["account_id"], task["id"], *pending, bandwidth=True, recovering=True, _db=db
+                    )
             db.execute(
                 "UPDATE tasks SET state='failed',error='expired' WHERE state IN ('waiting','proposed') AND expires<=?",
                 (now,),
@@ -1751,6 +1759,14 @@ class Store:
                     (task["id"], task["lease"]),
                 )
                 return False
+            pending = (
+                self._bandwidth_pending(db, task["account_id"], task["id"], task["attempts"])
+                if task["kind"] == "sms"
+                else None
+            )
+            conflicting_retry = pending is not None and state == "waiting"
+            if conflicting_retry:
+                state, error, retry_at = "uncertain", "bandwidth-conflicting-delivery", None
             updated = db.execute(
                 "UPDATE tasks SET state=?,result=?,error=?,due=COALESCE(?,due),lease=NULL,"
                 "stage=CASE WHEN ?='waiting' THEN 'ready' ELSE stage END "
@@ -1763,6 +1779,8 @@ class Store:
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
                 (task["account_id"], task["id"], state, encode({"error": error}), self.clock()),
             )
+            if pending and state in {"submitted", "uncertain"} and not conflicting_retry:
+                self.delivery(task["account_id"], task["id"], *pending, bandwidth=True, _db=db)
             if reply:
                 presentation = (result or {}).get("presentation", {})
                 journal_reply = task["kind"] == "action" or (
@@ -1782,15 +1800,36 @@ class Store:
                 self._enqueue_reply(db, task, reply, task["id"] + ":reply", metadata=metadata)
             return True
 
+    @staticmethod
+    def _bandwidth_pending(db, account_id, operation, attempt):
+        return db.execute(
+            "SELECT json_extract(detail,'$.external_id'),json_extract(detail,'$.delivery') FROM activity "
+            "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+            "AND json_extract(detail,'$.phase')='terminal-held' AND json_extract(detail,'$.attempt')=? "
+            "ORDER BY id DESC LIMIT 1",
+            (account_id, operation, attempt),
+        ).fetchone()
+
     def delivery(
-        self, account_id, operation, receipt, status, *, messages_route=None, messages_transport="iMessage"
+        self,
+        account_id,
+        operation,
+        receipt,
+        status,
+        *,
+        messages_route=None,
+        messages_transport="iMessage",
+        bandwidth=False,
+        recovering=False,
+        _db=None,
     ):
-        with self.db() as db:
-            db.execute("BEGIN IMMEDIATE")
+        with self.db() if _db is None else nullcontext(_db) as db:
+            if _db is None:
+                db.execute("BEGIN IMMEDIATE")
             native = messages_transport == "RCS" and messages_route is not None and operation is None
             match = "native_message_id" if native else "id"
             row = db.execute(
-                "SELECT id,result,state,stage,json_extract(args,'$.messages_binding') AS binding FROM tasks "
+                "SELECT id,result,state,stage,attempts,json_extract(args,'$.messages_binding') AS binding FROM tasks "
                 f"WHERE {match}=? AND account_id=? AND kind='sms'",
                 (receipt if native else operation, account_id),
             ).fetchone()
@@ -1826,8 +1865,9 @@ class Store:
                 response = db.execute(
                     "SELECT json_extract(detail,'$.status') FROM activity "
                     "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
-                    "AND json_extract(detail,'$.phase')='http-response' ORDER BY id DESC LIMIT 1",
-                    (account_id, row["id"]),
+                    "AND json_extract(detail,'$.phase')='http-response' "
+                    "AND COALESCE(json_extract(detail,'$.attempt'),?)=? ORDER BY id DESC LIMIT 1",
+                    (account_id, row["id"], row["attempts"], row["attempts"]),
                 ).fetchone()
                 if (
                     response
@@ -1835,6 +1875,45 @@ class Store:
                     and not (native and response[0] == 409)
                 ):
                     return "refused"
+                if bandwidth:
+                    if previous == "running":
+                        pending = self._bandwidth_pending(db, account_id, row["id"], row["attempts"])
+                        if pending:
+                            return "duplicate" if tuple(pending) == (receipt, status) else "refused"
+                        db.execute(
+                            "INSERT INTO activity(account_id,task_id,event,detail,created) "
+                            "VALUES(?,?,'provider-boundary',?,?)",
+                            (
+                                account_id,
+                                row["id"],
+                                encode(
+                                    {
+                                        "provider": "bandwidth",
+                                        "phase": "terminal-held",
+                                        "attempt": row["attempts"],
+                                        "external_id": receipt,
+                                        "delivery": status,
+                                    }
+                                ),
+                                self.clock(),
+                            ),
+                        )
+                        return "held"
+                    candidate = db.execute(
+                        "SELECT json_extract(detail,'$.external_id') FROM activity "
+                        "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+                        "AND json_extract(detail,'$.phase')='response-object' "
+                        "AND COALESCE(json_extract(detail,'$.attempt'),?)=? ORDER BY id DESC LIMIT 1",
+                        (account_id, row["id"], row["attempts"], row["attempts"]),
+                    ).fetchone()
+                    if (response and response[0] == 429) or (
+                        candidate and candidate[0] not in (None, receipt)
+                    ):
+                        return "refused"
+                    if recovering and (
+                        not response or response[0] == 202 and not (candidate and candidate[0])
+                    ):
+                        return "refused"
             result.update({receipt_key: receipt, "delivery": status, "retrieved_at": utc(self.clock())})
             if messages_route is not None:
                 result["transport"] = messages_transport
@@ -1852,11 +1931,13 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             task = db.execute(
-                "SELECT id FROM tasks WHERE id=? AND account_id=? AND kind='sms' AND stage='issuing'",
+                "SELECT attempts FROM tasks WHERE id=? AND account_id=? AND kind='sms' AND stage='issuing'",
                 (operation, account_id),
             ).fetchone()
             if task is None:
                 raise ValueError("sms-boundary-operation-mismatch")
+            if provider == "bandwidth":
+                record = {**record, "attempt": task["attempts"]}
             db.execute(
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'provider-boundary',?,?)",
                 (account_id, operation, encode({"provider": provider, **record}), self.clock()),

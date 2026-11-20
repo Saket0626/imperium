@@ -100,7 +100,7 @@ class SmsPartsTests(unittest.TestCase):
             row = db.execute(
                 "SELECT detail FROM activity WHERE task_id=? AND event='provider-boundary'", (operation,)
             ).fetchone()
-        self.assertEqual(json.loads(row[0]), {"provider": "bandwidth", **record})
+        self.assertEqual(json.loads(row[0]), {"provider": "bandwidth", "attempt": 1, **record})
         self.assertEqual(restarted.task(operation)["state"], "running")
         self.assertIsNone(restarted.task(operation)["result"])
         with self.assertRaises(ValueError):

@@ -240,6 +240,7 @@ class Pilot:
                         event["operation"],
                         event["receipt"],
                         "delivered" if event["state"] == "delivered" else "undelivered",
+                        bandwidth=True,
                     )
                 )
             else:

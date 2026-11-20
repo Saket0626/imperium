@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from imperium.pilot.bandwidth import BandwidthAdapter, BandwidthClient
+from imperium.pilot.bandwidth import BandwidthAdapter, BandwidthClient, TRIAL_PREFIX
 from imperium.pilot.cli import main
 from imperium.pilot.engine import Pilot
 from imperium.pilot.config import Adapters
@@ -228,6 +228,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
         task = self.store.claim()
         self.assertTrue(self.store.prepare_sms(task)["allowed"])
+        self.assertTrue(self.store.finish(task, "submitted", result={"external_id": "native-id"}))
         self.now += 3600
         stale = self.event("Company on habitat", "stale", created=self.now - 3600)
         terminal = self.terminal(task["id"])
@@ -337,9 +338,10 @@ class BandwidthIntegrationTests(unittest.TestCase):
         task = self.store.claim()
         self.assertTrue(self.store.prepare_sms(task)["allowed"])
         event = {"kind": "delivery", "operation": task["id"], "receipt": "accepted-id", "state": "delivered"}
-        self.assertEqual(self.pilot.ingest_bandwidth_events("owner", [event]), ["reconciled"])
-        self.assertFalse(self.store.finish(task, "submitted", result={"external_id": "accepted-id"}))
+        self.assertEqual(self.pilot.ingest_bandwidth_events("owner", [event]), ["held"])
+        self.assertEqual(self.store.task(task["id"])["state"], "running")
         fresh = Store(self.path, clock=lambda: self.now)
+        self.assertTrue(fresh.finish(task, "submitted", result={"external_id": "accepted-id"}))
         self.assertEqual(fresh.task(task["id"])["state"], "delivered")
         self.assertEqual(self.pilot.ingest_bandwidth_events("owner", [event]), ["duplicate"])
 
@@ -471,10 +473,99 @@ class BandwidthIntegrationTests(unittest.TestCase):
             {
                 "provider": "bandwidth",
                 "phase": "http-response",
+                "attempt": 1,
                 "status": 403,
                 "correlations": {"x-request-id": "fixture-request-1"},
             },
         )
+
+    def test_early_terminal_callback_cannot_override_403_or_unlock_review(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        action = self.store.propose_from_channel(
+            "owner",
+            "held-review",
+            "gmail.send",
+            {"to": "recipient@example.test", "subject": "Exact review", "body": "Reviewed body"},
+            current=lambda: True,
+        )
+        session = self.transport(403)
+        post = session.post
+        operations = []
+
+        def post_with_callback(url, **kwargs):
+            if "json" in kwargs:
+                operation = kwargs["json"]["tag"]
+                operations.append(operation)
+                self.assertEqual(self.post([self.terminal(operation)]), "200 OK")
+            return post(url, **kwargs)
+
+        session.post = post_with_callback
+        self.assertTrue(self.pilot.run_once())
+        [operation] = operations
+        self.assertEqual(self.store.task(operation)["state"], "failed")
+        self.assertEqual(self.post([self.terminal(operation)]), "403 Forbidden")
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(session.calls), 2)
+
+    def test_early_terminal_with_different_id_cannot_override_accepted_response(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        operation = self.store.enqueue("owner", "sms", {"body": "Short test"}, "early-id")
+        session = self.transport(202)
+        post = session.post
+
+        def post_with_callback(url, **kwargs):
+            if "json" not in kwargs:
+                return post(url, **kwargs)
+            self.assertEqual(self.post([self.terminal(operation, "unrelated-id")]), "200 OK")
+            payload = kwargs["json"]
+            response = post(url, **kwargs)
+            return Response(
+                response.status_code,
+                payload
+                | {
+                    "id": "accepted-id",
+                    "owner": payload["from"],
+                    "direction": "out",
+                    "segmentCount": 1,
+                    "text": TRIAL_PREFIX + payload["text"],
+                },
+            )
+
+        session.post = post_with_callback
+        self.assertTrue(self.pilot.run_once())
+        saved = self.store.task(operation)
+        self.assertEqual((saved["state"], saved["result"]["external_id"]), ("submitted", "accepted-id"))
+        self.assertEqual(self.post([self.terminal(operation, "unrelated-id")]), "403 Forbidden")
+        self.assertEqual(self.post([self.terminal(operation, "accepted-id")]), "200 OK")
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
+
+    def test_early_terminal_does_not_authorize_delivery_or_retry_on_conflicting_429(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        operation = self.store.enqueue("owner", "sms", {"body": "Short test"}, "early-429")
+        session = self.transport(429)
+        post = session.post
+
+        def post_with_callback(url, **kwargs):
+            if "json" in kwargs:
+                self.assertEqual(self.post([self.terminal(operation)]), "200 OK")
+            return post(url, **kwargs)
+
+        session.post = post_with_callback
+        self.assertTrue(self.pilot.run_once())
+        saved = self.store.task(operation)
+        self.assertEqual((saved["state"], saved["error"]), ("uncertain", "bandwidth-conflicting-delivery"))
+        self.now += 121
+        self.assertEqual(self.post([self.terminal(operation)]), "403 Forbidden")
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(session.calls), 2)
 
     def test_recorded_response_controls_callback_reconciliation_after_worker_loss(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
@@ -501,6 +592,67 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 self.assertEqual(self.store.task(operation)["state"], final_state)
                 self.assertFalse(self.pilot.run_once())
                 self.assertEqual(len(session.calls), 2)
+
+    def test_held_terminal_recovery_requires_compatible_http_evidence(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        for case, records, expected in (
+            ("lost-head", (), "uncertain"),
+            ("rejected", ({"phase": "http-response", "status": 403},), "uncertain"),
+            ("accepted-head-only", ({"phase": "http-response", "status": 202},), "uncertain"),
+            (
+                "accepted-other-id",
+                (
+                    {"phase": "http-response", "status": 202},
+                    {"phase": "response-object", "status": 202, "external_id": "other-id"},
+                ),
+                "uncertain",
+            ),
+            (
+                "accepted-matching-id",
+                (
+                    {"phase": "http-response", "status": 202},
+                    {"phase": "response-object", "status": 202, "external_id": "native-id"},
+                ),
+                "delivered",
+            ),
+        ):
+            with self.subTest(case=case):
+                operation = self.store.enqueue("owner", "sms", {"body": "Short test"}, case)
+                task = self.store.claim()
+                self.assertTrue(self.store.prepare_sms(task)["allowed"])
+                callback = self.terminal(operation)
+                self.assertEqual(self.post([callback]), "200 OK")
+                for record in records:
+                    self.store.record_sms_boundary("owner", operation, record)
+                self.now += 121
+                self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+                self.assertIsNone(self.store.claim())
+                self.assertEqual(self.store.task(operation)["state"], expected)
+                self.assertFalse(self.pilot.run_once())
+
+    def test_previous_rate_limit_does_not_block_a_later_distinct_attempt(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        operation = self.store.enqueue("owner", "sms", {"body": "Short test"}, "retry-then-timeout")
+        first = self.transport(429)
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(operation)["state"], "waiting")
+        self.now += 11
+        second = self.transport(500)
+        post = second.post
+
+        def post_with_callback(url, **kwargs):
+            if "json" in kwargs:
+                self.assertEqual(self.post([self.terminal(operation)]), "200 OK")
+            return post(url, **kwargs)
+
+        second.post = post_with_callback
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
+        self.assertEqual((len(first.calls), len(second.calls)), (2, 2))
 
     def test_concurrent_conflicting_callbacks_keep_one_terminal_receipt(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
@@ -535,10 +687,11 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertCountEqual(replies, ["200 OK", "403 Forbidden"])
         accepted = events[replies.index("200 OK")]
         state = "delivered" if accepted["type"] == "message-delivered" else "undelivered"
+        native_id = accepted["message"]["id"]
+        self.assertEqual(self.store.task(task["id"])["state"], "running")
+        self.assertTrue(self.store.finish(task, "submitted", result={"external_id": native_id}))
         result = self.store.task(task["id"])
-        self.assertEqual(
-            (result["state"], result["result"]["external_id"]), (state, accepted["message"]["id"])
-        )
+        self.assertEqual((result["state"], result["result"]["external_id"]), (state, native_id))
         self.now += 1
         self.assertEqual(self.post([accepted]), "200 OK")
         self.assertEqual(self.store.task(task["id"]), result)
