@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — wait for a transient reply-echo word to settle
+
+One trailing word change in an otherwise matching partial no longer
+causes an automatic interruption. Current reply and spoken work
+updates use the same check. Explicit stop words and confirmed novel
+speech still interrupt.
+
+- The previous wheel falsely stopped all four synthetic echo trials.
+  Updated source and wheel kept playback on in all eight matched PCM
+  and phone-format cases. The genuine Friday correction still
+  confirmed at 700 ms of source audio in both formats.
+- The packaged Calendar flow reconciled the original effect with a
+  GET, then applied one update after fresh approval. Voice and text
+  shared the verified result.
+- All 11 original primary cases kept the expected interruption
+  decision. Two identical-waveform diagnostic failures remain open.
+  The full pilot passed 972 tests with two scheduler skips. The wheel
+  passed 118 checks and matched all 150 package paths.
+- Owner runtime disabled, spending $0. Acoustic stop latency,
+  listener comfort, actual phone voice and Bandwidth outbound 403
+  remain open.
+
+See [ordinary reply echo evidence](docs/recognition-interruption.md#a-temporary-word-change-in-ordinary-reply-echo).
+
 ## Active increment — resolve short status follow-ups from their conversation
 
 The managed worker can answer a short owner follow-up such as “Any

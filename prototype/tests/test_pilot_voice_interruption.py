@@ -36,9 +36,27 @@ class RecognitionGateTests(unittest.TestCase):
         self.assertFalse(gate.contaminated)
 
     def test_a_changed_date_is_not_discarded_as_an_echo_substitution(self):
-        self.assertIsNotNone(
-            InterruptionGate().offer("we can move it to friday", reply="we can move it to thursday")
+        gate = InterruptionGate()
+        reference = "we can move it to thursday"
+        self.assertIsNone(gate.offer("we can move it to friday", reply=reference))
+        self.assertTrue(
+            gate.offer("we can move it to friday", final=True, reply=reference)["review_required"]
         )
+
+    def test_transient_last_word_in_ordinary_reply_echo_does_not_confirm(self):
+        reference = "I'm still working on it. I don't have a verified result yet."
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("i don't have a very", reply=reference))
+        self.assertIsNone(gate.offer("i don't have a verified result yet", final=True, reply=reference))
+        self.assertFalse(gate.contaminated)
+
+    def test_confirmed_new_words_and_explicit_stop_escape_ordinary_echo(self):
+        reference = "I don't have a verified result yet."
+        for text in ("i don't have a very long", "i don't have a wait"):
+            with self.subTest(text=text):
+                gate = InterruptionGate()
+                self.assertIsNone(gate.offer("i don't have a very", reply=reference))
+                self.assertTrue(gate.offer(text, reply=reference)["review_required"])
 
     def test_actual_recognizer_preserves_bounds_for_host_rejection_and_short_tails(self):
         from imperium.pilot.local_voice import OfflineRecognizer

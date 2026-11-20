@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  Ordinary reply echo uses the partial-recognition settling check.
+  The genuine Friday correction and exact fixture write still pass.
+  Owner disabled, $0, actual outbound handset 403 open.
+
 - Latest increment in docs/messaging-channels.md and PROJECT_STATE.
   A short linked status follow-up can get progress while work waits.
   Ambiguous requests ask which task the owner means. Owner disabled,

@@ -46,25 +46,25 @@ class InterruptionGate:
         self.confirmed = False
 
     def offer(self, text, *, final=False, reply="", work_update=""):
-        tokens, reference = words(text), words(reply)
+        tokens = words(text)
+        references = (words(reply), words(work_update))
         if self.confirmed:
             return None
         filler = bool(tokens) and (
             all(t in FILLER for t in tokens) or tokens in (["mm", "him"], ["mm", "hm"], ["uh", "huh"])
         )
-        work_reference = words(work_update)
-        echo = echo_prefix(tokens, reference) or echo_prefix(tokens, work_reference)
-        # During a progress update, the last word of a matching partial may be
-        # replaced by the decoder. Keep explicit interruption words responsive.
-        unstable_work_echo = (
+        echo = any(echo_prefix(tokens, reference) for reference in references)
+        # One trailing mismatch after matching the reply can be a partial
+        # decoder revision. A final mismatch or further new words still count.
+        unstable_echo = (
             not final
             and len(tokens) >= 3
             and tokens[-1] not in CONTROLS
-            and echo_prefix(tokens[:-1], work_reference)
+            and any(echo_prefix(tokens[:-1], reference) for reference in references)
         )
-        if echo or unstable_work_echo:
+        if echo or unstable_echo:
             self.contaminated = True
-        if not tokens or filler or echo or unstable_work_echo:
+        if not tokens or filler or echo or unstable_echo:
             if final:
                 self.contaminated = False
             return None

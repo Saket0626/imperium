@@ -164,7 +164,13 @@ def run(model_path, manifest_path, *, phone_only=False, activity_factory=None):
                             until("voice-selected")
 
                         send({"token": lab.token})
-                        assert until("ready")["interruption_protocol"] == VERSION
+                        ready = until("ready")
+                        assert ready["interruption_protocol"] == VERSION
+                        recognition = ready["recognition"]
+                        if recognition["state"] == "preparing":
+                            recognition = until("recognition-state")
+                        if recognition["state"] != "ready":
+                            raise ValueError("synthetic-recognition-unavailable")
                         send({"type": "text", "text": "Synthetic reply fixture"})
                         reply = until("reply")
                         assert reply["text"] == REPLY and reply["action_id"] is None

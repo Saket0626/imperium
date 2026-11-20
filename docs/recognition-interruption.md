@@ -171,3 +171,58 @@ configuration hashes matched.
 The [early control comparison](streaming-recognizer-comparison.md#shorter-vosk-control-windows)
 evaluates lower-latency candidates on the existing fixtures and additional
 pause phrases. Spoken latency and actual audio output remain open.
+
+## A temporary word change in ordinary reply echo
+
+A live ASR partial can change its last word as more audio arrives.
+The classifier now waits when one trailing word differs after a
+matching prefix of either the current reply or a spoken work update.
+An explicit stop word, further distinct speech or a finalized
+substitution can still interrupt. If the input may include echo, the
+full transcript is available for review. Playback stop cannot
+authorize or cancel an external action.
+
+The preserved synthetic work-update clip was injected as ordinary
+reply echo through the real Vosk WebSocket. On the previous wheel,
+all four echo trials stopped falsely in two PCM and two phone-format
+replays. The final segment transcript matched the reply. Updated
+source and wheel kept playback on in all eight matched trials.
+The genuine “wait actually Friday” clip still interrupted at 700
+ms of source audio in both formats. The replay verified the retained
+prefix and rejected late acknowledgment. These are synthetic media
+and recognizer positions, with no physical speaker or listener
+measurement.
+
+The replay runner now waits for the actual recognition-ready event.
+Its earlier run failed before capture with the decoder still preparing.
+The separate packaged Calendar exercise verified the original event
+through a read-only GET and accepted one fresh approval. It produced
+one update to the same fixture event with matching voice and text.
+Spending and live provider requests were zero.
+
+The packaged build also matched all 11 original primary watch cases.
+The one-sample tail passed. The two identical-waveform counterexamples
+still fail because repeating the reply and speaking from a second
+person cannot be distinguished by this gate alone.
+
+The full pilot passed 972 tests with two scheduler skips in 236.58
+seconds. The focused suite passed 34 tests. The wheel passed 118
+checks and matched all 150 package paths. Ruff, targeted typing,
+compilation and dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.vance\activity-env\Scripts\python.exe .vance/probe-ordinary-echo.py source
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/ordinary-echo
+.\.venv\Scripts\python.exe .vance/check-ordinary-echo-wheel.py
+$vanceWheel = Get-ChildItem .vance/wheels/ordinary-echo/*.whl
+$env:PYTHONPATH = $vanceWheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/probe-ordinary-echo.py wheel
+.\.vance\activity-env\Scripts\python.exe .vance/probe-ordinary-echo-calendar.py wheel
+.\.vance\activity-env\Scripts\python.exe ops/probe_voice_interruptions.py --asr-model .vance/assets/vosk-model-small-en-us-0.15 --synthetic-waveforms .vance/interruption-baseline-waveforms.json --output .vance/NEW-watch-pcm.json
+.\.vance\activity-env\Scripts\python.exe ops/probe_voice_interruptions.py --asr-model .vance/assets/vosk-model-small-en-us-0.15 --synthetic-waveforms .vance/interruption-baseline-waveforms.json --phone-only --output .vance/NEW-watch-phone.json
+$vanceBaseline = Get-ChildItem .vance/wheels/natural-inflight-status/*.whl
+$env:PYTHONPATH = $vanceBaseline.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/probe-ordinary-echo.py baseline
+```
