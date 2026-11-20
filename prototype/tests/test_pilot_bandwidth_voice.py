@@ -553,6 +553,8 @@ class BandwidthVoiceTests(unittest.TestCase):
         status, waiting = self.follow(speech, text="What number is twice four?")
         self.assertEqual(status, "200 OK")
         self.wait(1)
+        with self.runtime.adapter._db(read_only=True) as db:
+            self.assertIsNone(db.execute("SELECT reply FROM voice_turns WHERE sequence=1").fetchone()[0])
         snapshot = self.runtime.adapter.speech_options
 
         def revoke_after_read(*args):

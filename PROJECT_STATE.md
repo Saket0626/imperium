@@ -1,5 +1,32 @@
 # VANCE project state
 
+## Active increment — keep managed phone replies in the assistant journal
+
+Twilio and Bandwidth preserve ready and receipt state in their local
+transport journals. Callback replies load text from the assistant
+journal, and task statuses refresh from the bound task. Managed
+restart clears the old secondary reply payloads and retains call state.
+
+- Scoped company erasure also removes matching legacy reply payloads
+  from the known local carrier paths. A real busy-reader fixture
+  blocked cleanup and playback was fenced. Resume removed the
+  selected copy after release and preserved an unrelated turn.
+  A restart fixture loaded a current ready reply with one inference.
+- The isolated Qwen trial warmed both prompts, completed 16 of 16
+  structural checks and saved two exact unapproved drafts with no
+  external effects. Both prompts endorsed the original watering claim
+  and contradicted a true 90-minute claim. Keep v19. The next fast-path
+  check can cover exact duration equivalences using local arithmetic.
+- The full pilot passed 931 tests with two scheduler skips. The wheel
+  passed 103 focused checks and matched all 150 package paths. Lint,
+  formatting, targeted typing, compilation and dependencies passed.
+- The isolated model closed its port. Owner disabled, spending $0.
+  Live handset and call, Hume, native messaging and all batch
+  acceptance gates remain open. The separate outbound HTTP 403 persists.
+
+See [carrier reply storage](docs/privacy-lifecycle.md#managed-carrier-reply-storage)
+and [exact premise scope results](docs/wording-evaluation.md#exact-premise-scope-trial).
+
 ## Active increment — warm both prompt versions and report deadlines
 
 VANCE now uses the active wording profile when it runs out of time

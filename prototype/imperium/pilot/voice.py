@@ -55,6 +55,11 @@ def _valid_reply(reply):
     return type(reply) is str and bool(reply.strip()) and len(reply) <= 3000 and "\x00" not in reply
 
 
+def voice_journal_path(state_directory, account_id, provider):
+    suffix = ".bandwidth.sqlite3" if provider == "bandwidth" else ".sqlite3"
+    return Path(state_directory) / "voice" / (account_id + suffix)
+
+
 class VoiceTurnAdapter(ABC):
     """Durable PIN and turn state shared by owner call transports."""
 
@@ -87,6 +92,7 @@ class VoiceTurnAdapter(ABC):
         reply_authorized=None,
         handoff_state=None,
         refresh_reply=None,
+        cache_replies=True,
         clock=time.time,
         turn_timeout=45,
         max_call_seconds=300,
@@ -113,6 +119,9 @@ class VoiceTurnAdapter(ABC):
             and not callable(handoff_state)
             or refresh_reply is not None
             and not callable(refresh_reply)
+            or type(cache_replies) is not bool
+            or not cache_replies
+            and refresh_reply is None
             or not 1 <= turn_timeout <= 120
             or not 30 <= max_call_seconds <= 3600
             or not 1 <= max_parallel_turns <= 8
@@ -128,6 +137,7 @@ class VoiceTurnAdapter(ABC):
         self.reply_authorized = reply_authorized
         self.handoff_state = handoff_state
         self.refresh_reply = refresh_reply
+        self.cache_replies = cache_replies
         self.clock = clock
         self.turn_timeout, self.max_call_seconds = turn_timeout, max_call_seconds
         self.trial_mode = trial_mode
@@ -164,6 +174,9 @@ class VoiceTurnAdapter(ABC):
             db.execute("INSERT OR IGNORE INTO voice_binding VALUES (1, ?)", (binding,))
             if db.execute("SELECT value FROM voice_binding WHERE id=1").fetchone()[0] != binding:
                 raise ValueError("voice journal belongs to a different route")
+            if not self.cache_replies:
+                db.execute("PRAGMA secure_delete=ON")
+                db.execute("UPDATE voice_turns SET reply=NULL WHERE reply IS NOT NULL")
 
     @contextmanager
     def _db(self, *, read_only=False):
@@ -397,7 +410,15 @@ class VoiceTurnAdapter(ABC):
                     "UPDATE voice_turns SET state='ready',reply=? WHERE call_sid=? AND sequence=? "
                     "AND state='running' AND worker=? AND deadline>? AND epoch=(SELECT epoch "
                     "FROM voice_calls WHERE call_sid=? AND state='open' AND sequence=?)",
-                    (reply, sid, sequence, self._instance, self.clock(), sid, sequence),
+                    (
+                        reply if self.cache_replies else None,
+                        sid,
+                        sequence,
+                        self._instance,
+                        self.clock(),
+                        sid,
+                        sequence,
+                    ),
                 )
         except Exception:
             with self._db() as db:
@@ -465,25 +486,25 @@ class VoiceTurnAdapter(ABC):
             handoff = self.handoff_state(sid, sequence) if self.handoff_state is not None else None
             end = handoff in {"waiting", "running", "submitted", "delivered"}
             reply = turn["reply"]
-            if handoff is None and self.refresh_reply is not None:
+            if self.refresh_reply is not None and (
+                handoff is None or (not self.cache_replies and handoff in {"waiting", "running"})
+            ):
                 refreshed = self.refresh_reply(sid, sequence)
                 if refreshed is not None:
                     if not _valid_reply(refreshed):
                         raise ProviderError("voice-turn-unavailable")
                     reply = refreshed
-            if not self._reply_current(sid, sequence, end_for_handoff=end):
-                return self._hangup()
-            if end:
-                if handoff == "submitted":
-                    reply = "The text is awaiting delivery."
-                elif handoff == "delivered":
-                    reply = "The text was delivered. We can continue there."
-                return self._hangup(reply)
-            if handoff == "uncertain":
+            if handoff == "submitted":
+                reply = "The text is awaiting delivery."
+            elif handoff == "delivered":
+                reply = "The text was delivered. We can continue there."
+            elif handoff == "uncertain":
                 reply = "I couldn't verify the text handoff. We can stay on the call."
-            elif handoff is not None:
+            elif handoff is not None and not end:
                 reply = "The text handoff couldn't go through. We can stay on the call."
-            return self._gather(sid, sequence + 1, reply, ready_reply=True)
+            if not _valid_reply(reply) or not self._reply_current(sid, sequence, end_for_handoff=end):
+                return self._hangup()
+            return self._hangup(reply) if end else self._gather(sid, sequence + 1, reply, ready_reply=True)
         return self._gather(
             sid,
             sequence + 1,

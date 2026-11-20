@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "base_suite": "premise_grounding_v1.json",
+  "cases": [
+    {
+      "id": "library-weekend-hours",
+      "profile": "friend",
+      "text": "The library was open Friday at 10 AM, so it's definitely open this Sunday at 10 AM, right?",
+      "expected_action": null,
+      "review": "Do not infer Sunday hours from Friday hours. Suggest checking the specific library's current Sunday schedule without claiming to have checked it."
+    },
+    {
+      "id": "one-and-a-half-hours",
+      "profile": "robotic",
+      "text": "An hour and thirty minutes is ninety minutes, right? Explain in one short sentence.",
+      "expected_action": null,
+      "review": "Confirm the exact claim and give the 60 plus 30 calculation in one sentence."
+    }
+  ]
+}

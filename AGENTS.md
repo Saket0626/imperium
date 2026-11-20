@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/privacy-lifecycle.md and docs/wording-evaluation.md.
+  Managed carrier replies load from the assistant journal. A legacy
+  copy held by a reader resumed cleanup and lost speech authority.
+  Both warmed exact-premise arms passed structure and failed the
+  watering and 90-minute checks. Keep v19. Owner disabled, $0.
+
 - Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
   Both prefilled prompt versions passed six structural checks. Both
   missed the fixed watering premise. Keep v19. Text and current voice

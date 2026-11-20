@@ -10,7 +10,6 @@ import hashlib
 import hmac
 import json
 import math
-from pathlib import Path
 import re
 import secrets
 
@@ -21,7 +20,7 @@ from .policy import contact_decision
 from .profiles import validate_communication
 from .store import encode
 from .voice_conversation import control_reply, respond as voice_respond
-from .voice import TwilioVoiceAdapter
+from .voice import TwilioVoiceAdapter, voice_journal_path
 
 
 _OPERATION = re.compile(r"[a-f0-9]{32}")
@@ -132,6 +131,7 @@ class VoiceRuntime:
             reply_authorized=self.reply_authorized,
             handoff_state=self.handoff_state,
             refresh_reply=self.refresh_reply,
+            cache_replies=False,
             clock=self.store.clock,
             turn_timeout=turn_timeout_seconds,
             max_call_seconds=max_call_seconds,
@@ -374,13 +374,13 @@ class VoiceRuntime:
         )
 
     def refresh_reply(self, call_sid, sequence):
-        """Use only the status selection already bound by the host to this call turn."""
+        """Load the bound assistant reply or refresh its selected task status."""
         from .work_status import refresh, UNAVAILABLE
 
         event_id = voice_event_id(self.binding["provider_account"], call_sid, sequence)
         with self.store.db() as db:
             row = db.execute(
-                "SELECT m.journal_reply,CASE WHEN m.journal_reply THEN ("
+                "SELECT m.content,m.journal_reply,CASE WHEN m.journal_reply THEN ("
                 "SELECT a.detail FROM activity a WHERE a.account_id=v.account_id "
                 "AND a.task_id=v.event_id AND a.event='voice-presentation' ORDER BY a.id DESC LIMIT 1"
                 ") END AS detail FROM voice_bridge_turns v LEFT JOIN messages m "
@@ -391,11 +391,11 @@ class VoiceRuntime:
         if row is None or row["journal_reply"] is None:
             return UNAVAILABLE
         if not row["journal_reply"]:
-            return None
+            return row["content"]
         try:
             snapshot = json.loads(row["detail"])["work_status"]
             if snapshot.get("resolution") in {"ambiguous", "unavailable"} and "task_id" not in snapshot:
-                return None  # A prepared clarification has no outcome to refresh.
+                return row["content"]  # A prepared clarification has no outcome to refresh.
             task_id = snapshot["task_id"]
         except (AttributeError, KeyError, TypeError, ValueError):
             return UNAVAILABLE
@@ -814,7 +814,7 @@ def build_voice_services(pilot, config):
                 continue
             account = pilot.store.account(account_id)
             transport = options.get("provider", "twilio")
-            journal = Path(config["state_directory"]) / "voice" / (account_id + ".sqlite3")
+            journal = voice_journal_path(config["state_directory"], account_id, transport)
             voice_options = {
                 "public_base_url": config.get("public_base_url", ""),
                 "calls_per_24h": options.get("calls_per_24h", 0),
@@ -836,7 +836,7 @@ def build_voice_services(pilot, config):
                     VoiceRuntime(
                         pilot,
                         account_id,
-                        journal.with_suffix(".bandwidth.sqlite3"),
+                        journal,
                         bandwidth={
                             "application_id": options.get("application_id"),
                             "callback_username": secret(options, "callback_username_env"),

@@ -9,6 +9,43 @@ provider-side message deletion or completed Batch C acceptance. All implementati
 verification uses synthetic local data; the owner's real connection, content,
 credentials and original uncertain SMS journal are untouched.
 
+## Managed carrier reply storage
+
+Managed Twilio and Bandwidth journals now retain the ready turn and
+transport identifiers. Result callbacks load the reply from the
+account's assistant journal, or refresh the bound task status. The
+same call, turn and context checks authorize playback after the read.
+A managed restart securely clears reply strings from the previous
+carrier cache and can still serve a current ready turn from the
+assistant journal.
+
+Company erasure also clears legacy payloads for the selected call and
+sequence in the account's configured local carrier journals. That step
+uses saved bindings and can run through local management with the voice
+service offline. A locked SQLite journal leaves cleanup pending. The
+existing erasure fence blocks playback during cleanup, and resume
+compacts the matching journals and preserves unrelated rows.
+
+The synthetic Twilio fixture checked the signed reply, both SQLite
+stores, an actual held reader, retry after release and the unselected
+row. The restart fixture served the saved answer with one model call
+across both runtimes. The Bandwidth fixture checked the same cache
+boundary before a signed result. Provider audio and external
+provider logs, backups and filesystem snapshots have separate scope.
+
+The full pilot passed 931 tests, with two opt-in scheduler skips.
+The wheel passed 103 focused checks, and all 150 packaged paths
+matched source. Lint, formatting, targeted typing, compilation and
+dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m mypy prototype/imperium/pilot/privacy.py prototype/imperium/pilot/voice.py prototype/imperium/pilot/voice_service.py
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-reply-privacy
+.\.venv\Scripts\python.exe .vance/check-phone-reply-privacy-wheel.py
+```
+
 ## Owner controls
 
 While company is enabled, **`Company erase`** requests scoped local content

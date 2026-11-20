@@ -26,7 +26,9 @@ from imperium.pilot.google import (
     GoogleConnector,
 )
 from imperium.pilot.service import Application
+from imperium.pilot.privacy import erase_company
 from imperium.pilot.store import Store, encode, identity, utc
+from imperium.pilot.voice import voice_journal_path
 from imperium.pilot.voice_service import VoiceRuntime, VoiceServices, build_voice_services, voice_event_id
 from imperium.text_channel import TwilioTextAdapter
 from test_pilot_google import GoogleHTTP
@@ -95,7 +97,7 @@ class VoiceServiceTests(unittest.TestCase):
         self.runtime = VoiceRuntime(
             self.pilot,
             "owner",
-            Path(self.temp.name) / "voice.sqlite3",
+            voice_journal_path(self.temp.name, "owner", "twilio"),
             public_base_url=BASE,
             validate=self.validator.validate,
             create=create,
@@ -1072,6 +1074,89 @@ class VoiceServiceTests(unittest.TestCase):
                     "SELECT reply FROM voice_turns WHERE call_sid=? AND sequence=1", (CALL,)
                 ).fetchone()[0]
             )
+
+    def test_managed_phone_reply_uses_assistant_journal_and_erases_legacy_copy(self):
+        private_text = "The synthetic crew note is ink-arch-849."
+        other_text = "This unrelated legacy text is outside the erased scope."
+        self.model.plan = {"reply": private_text, "action": None}
+        self.assertEqual(self.store.receive("owner", "enable-crew", "Company on habitat"), "accepted")
+        self.authenticate()
+        self.turn("Can you read my crew note?")
+        self.assertEqual(self.wait_turn(), "ready")
+        journal = self.runtime.adapter.database
+        with self.runtime.adapter._db() as db:
+            row = db.execute(
+                "SELECT state,reply FROM voice_turns WHERE call_sid=? AND sequence=1", (CALL,)
+            ).fetchone()
+            self.assertEqual(tuple(row), ("ready", None))
+        self.assertNotIn(private_text.encode(), journal.read_bytes())
+        self.assertIn(private_text, self.request(f"/voice/result?call={CALL}&turn=1")[1])
+        event_id = voice_event_id(ACCOUNT, CALL, 1)
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT content FROM messages WHERE account_id='owner' AND event_id=? AND role='assistant'",
+                    (event_id,),
+                ).fetchone()[0],
+                private_text,
+            )
+
+        # Restore the shape of two carrier rows written before managed replies moved.
+        with self.runtime.adapter._db() as db:
+            db.execute("UPDATE voice_turns SET reply=? WHERE call_sid=? AND sequence=1", (private_text, CALL))
+            db.execute(
+                "INSERT INTO voice_turns SELECT call_sid,2,fingerprint,state,worker,epoch,deadline,? "
+                "FROM voice_turns WHERE call_sid=? AND sequence=1",
+                (other_text, CALL),
+            )
+        self.assertIn(private_text.encode(), journal.read_bytes())
+        with self.runtime.adapter._db(read_only=True) as db:
+            self.assertEqual(
+                db.execute("SELECT reply FROM voice_turns WHERE sequence=1").fetchone()[0], private_text
+            )
+            pending = erase_company(self.store, "owner", "habitat")
+            self.assertEqual(pending["state"], "storage-cleanup-pending")
+            self.assertFalse(pending["local_content_erased"])
+            self.assertFalse(self.runtime.reply_authorized(CALL, 1))
+        result = erase_company(self.store, "owner", None, resume_job=pending["job_id"])
+        self.assertEqual(result["state"], "complete")
+        with self.runtime.adapter._db(read_only=True) as db:
+            rows = db.execute(
+                "SELECT sequence,reply FROM voice_turns WHERE call_sid=? ORDER BY sequence", (CALL,)
+            )
+            self.assertEqual([tuple(row) for row in rows], [(1, None), (2, other_text)])
+        self.assertNotIn(private_text.encode(), journal.read_bytes())
+        self.assertNotIn(private_text, self.request(f"/voice/result?call={CALL}&turn=1")[1])
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM messages WHERE event_id=?", (event_id,)).fetchone())
+
+    def test_managed_restart_removes_old_cache_and_recovers_ready_reply_from_store(self):
+        self.authenticate()
+        self.turn("What project did we discuss?")
+        self.assertEqual(self.wait_turn(), "ready")
+        journal = self.runtime.adapter.database
+        old_copy = "Legacy cached text should not be used on restart."
+        with self.runtime.adapter._db() as db:
+            db.execute("UPDATE voice_turns SET reply=? WHERE call_sid=? AND sequence=1", (old_copy, CALL))
+        self.assertIn(old_copy.encode(), journal.read_bytes())
+
+        replacement = VoiceRuntime(
+            self.pilot,
+            "owner",
+            journal,
+            public_base_url=BASE,
+            validate=self.validator.validate,
+            create=lambda **kwargs: self.fail("unexpected outgoing call"),
+            fetch=lambda sid: self.fail("unexpected provider read"),
+        )
+        services = VoiceServices(self.pilot, [replacement])
+        self.addCleanup(services.close)
+        self.assertNotIn(old_copy.encode(), journal.read_bytes())
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1", application=services)
+        self.assertEqual(status, "200 OK")
+        self.assertIn("The project is called Iris.", body)
+        self.assertNotIn(old_copy, body)
+        self.assertEqual(len(self.model.contexts), 1)
 
     def test_spoken_answer_uses_sms_history_memory_and_persists_once_without_sms_echo(self):
         self.store.remember("owner", "project", "Iris", "owner-sms")

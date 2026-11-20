@@ -4,9 +4,11 @@ No provider request occurs here. External effects and independently held backups
 are not deleted. Uncertain effects retain reconciliation payloads until resolved.
 """
 
+from contextlib import closing
 import json
 import re
 import sqlite3
+from pathlib import Path
 
 from .contracts import ProviderError
 from .store import encode, identity
@@ -70,6 +72,32 @@ def _voice_clear(db, account_id, event_ids):
                     f"UPDATE {table} SET reply=NULL,state='interrupted' WHERE account_id=? AND event_id=?",
                     (account_id, event_id),
                 )
+
+
+def _clear_legacy_phone_replies(store, account_id, turns):
+    if not turns:
+        return True
+    from .voice import voice_journal_path
+
+    for provider in ("twilio", "bandwidth"):
+        path = voice_journal_path(Path(store.path).parent, account_id, provider)
+        try:
+            if not path.exists():
+                continue
+            with (
+                closing(sqlite3.connect(path.resolve().as_uri() + "?mode=rw", timeout=0.25, uri=True)) as db,
+                db,
+            ):
+                db.execute("PRAGMA secure_delete=ON")
+                db.executemany(
+                    "UPDATE voice_turns SET reply=NULL WHERE call_sid=? AND sequence=? AND reply IS NOT NULL",
+                    turns,
+                )
+            if not compact(path):
+                return False
+        except (OSError, sqlite3.Error):
+            return False
+    return True
 
 
 def _collect(db, account_id, context, job_id, exempt):
@@ -294,6 +322,15 @@ def erase_company(
             r[0]
             for r in db.execute("SELECT operation_id FROM privacy_provider_items WHERE job_id=?", (job_id,))
         ]
+        phone_turns = (
+            db.execute(
+                "SELECT DISTINCT e.call_sid,e.sequence FROM voice_events e JOIN privacy_items i "
+                "ON i.account_id=e.account_id AND i.item_id=e.event_id WHERE i.job_id=? AND e.account_id=?",
+                (job_id, account_id),
+            ).fetchall()
+            if _table(db, "voice_events")
+            else []
+        )
     if unresolved:
         return result | {"state": "awaiting-reconciliation", "local_content_erased": False}
     if operation_ids and token_store is None:
@@ -304,7 +341,9 @@ def erase_company(
         except Exception:
             return result | {"state": "provider-purge-pending", "local_content_erased": False}
     paths = [store.path] + ([token_store.path] if operation_ids else [])
-    if not all(compact(path) for path in paths):
+    if not _clear_legacy_phone_replies(store, account_id, phone_turns) or not all(
+        compact(path) for path in paths
+    ):
         with store.db() as db:
             db.execute(
                 "UPDATE privacy_jobs SET state='storage-cleanup-pending',updated=? WHERE id=?",

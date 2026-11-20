@@ -235,6 +235,41 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe .vance/check-warmed-premise-timeout-wheel.py
 ```
 
+## Exact premise scope trial
+
+The pinned local Qwen ran the existing six-case fixture with two
+[held-out cases](../prototype/tests/fixtures/premise_scope_v1.json).
+The candidate explicitly asked the model to check the claim's exact
+quantity, frequency, time and scope before agreeing. Each instruction
+version started with a synthetic prefill and used the same catalog,
+proposal schema and case order. The run used revision `d2dab2c` and
+synthetic voice accounts with simulated playback.
+
+| Instructions | Prefill | Structural checks | Median and p95 reply text | Prompt tokens reused |
+| --- | --- | --- | --- | --- |
+| v19 | 85.97 s | 8 of 8 | 13.91 s and 21.12 s | 89.2%–99.5% |
+| Exact-claim candidate | 92.95 s | 8 of 8 | 13.84 s and 26.82 s | 89.4%–99.6% |
+
+Each version saved one exact Gmail draft for unapproved review. Both
+appropriately declined to infer Sunday library hours from Friday's
+schedule. Both still endorsed a fixed daily watering quantity and
+opened with “No” on the true 90-minute equality, then repeated the
+correct number. Those semantic failures passed the structural checks.
+The candidate also raised a possible duplicate Riley match without
+evidence. Keep v19. The held-out time example identifies a small,
+exact calculation case for the existing fast-reply path.
+
+Each arm has eight observations. The nearest-rank p95 is the maximum.
+A short synthetic regression and wheel build overlapped parts of the
+native run. The isolated model exited successfully and closed its port.
+No action dispatched, no external provider was contacted, and spending
+was $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -u .vance/run-precise-premise.py
+```
+
 ## Held-out comparison
 
 The two [synthetic threads](../prototype/tests/fixtures/wording_threads_v1.json)
