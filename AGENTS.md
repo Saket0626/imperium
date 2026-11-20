@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  Bandwidth BXML uses saved Standard voice settings after PIN. Loopback
+  verified the British Butler preview, speed update, name preview/reset
+  and exact Calendar wording. Owner disabled, $0. Carrier sound and the
+  separate SMS send 403 remain open.
+
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   The optional managed Bandwidth Voice listener serves one account's five
   BXML routes on a separate loopback port. Fixture restart retained terminal
   state. Held Voice requests drained while private health remained reachable.

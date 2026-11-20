@@ -316,14 +316,23 @@ def parse_preference_command(text, preferences, channel="sms"):
     """Interpret only explicit presentation commands from authenticated owner input."""
     if not isinstance(text, str) or channel not in CHANNELS:
         return None
-    command = text.strip().lower()
+    text = text.strip()
+    if channel == "voice":
+        text = text.rstrip(".!?。！？ ")
+    command = text.lower()
     result = validate_preferences(preferences)
     if command == "voice pronunciation" or command.startswith("voice pronunciation "):
-        return _pronunciation_command(text.strip(), result, channel)
+        return _pronunciation_command(text, result, channel)
     kind = "update"
     match = re.fullmatch(r"preview style (butler|robotic|friend)", command)
     if match:
-        kind, reply = "preview", preview_profile(match[1])
+        return {
+            "kind": "preview",
+            "preferences": result,
+            "reply": preview_profile(match[1]),
+            "style_preview": match[1],
+            "external_work_authority": False,
+        }
     elif command in {"voice analysis on", "voice analysis off"}:
         enabled = command.endswith(" on")
         result = update_preferences(

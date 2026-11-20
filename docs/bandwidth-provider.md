@@ -23,8 +23,9 @@ out-of-order Disconnect keeps the call closed across a restart. Duplicate
 terminal callbacks retain the first receipt and any duration measured from its
 provider timestamps. Billing and handset playback require separate evidence.
 
-Speech uses Bandwidth Gather and standard US English SpeakSentence. The shared
-model supplies dialogue. The activity journal holds the exact payload and
+Speech uses Bandwidth Gather and Standard SpeakSentence. Authenticated replies
+can use the saved speech settings described below. The shared model supplies
+dialogue. The activity journal holds the exact payload and
 verification. The assistant asks for the exact Calendar date when trusted
 callback and receipt times put a relative date on different civil days. The
 provider supplies final transcripts in Gather. Interactive streaming, measured
@@ -83,6 +84,38 @@ settings. The existing tunnel authorization covers SMS only. The independent
 Bandwidth SMS outbound HTTP 403 still gates real exact SMS approval and the
 matching handset text.
 [Build trial description](https://www.bandwidth.com/build-sign-up/).
+
+### Speech preferences on owner calls
+
+After the owner PIN, VANCE reads current speech settings when it renders a
+reply. A recognized `bandwidth:<voice>` ID selects a Standard speaker. Supported
+locale values such as `en-GB` and `es-MX` map to Standard choices when a
+provider-specific voice is absent. The language also controls the next Gather.
+The default is US English. The transport uses only the Standard voice list,
+which includes British English Emma. [SpeakSentence voice options](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/speakSentence/).
+
+`Preview style Butler` speaks the exact reference in British English for that
+reply. The saved speaker and wording profile remain as selected for later turns.
+`Talk slower` applies the new speed to its own reply. Named pronunciation
+preview and reset use the shared preferences. Saved pronunciation aliases are
+used in ordinary eligible dialogue and explicit previews. Spoken preference
+commands also accept trailing sentence punctuation. Exact action
+proposals and receipt names retain their original words. The shared transcript
+keeps the unaltered name. [SpeakSentence SSML options](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/speakSentence/#supported-ssml-tags).
+
+The loopback fixture checked the British preview, reinstatement of the saved
+Standard voice, a 90% rate, next-turn Spanish recognition, longest matching
+name, and pronunciation reset. It also checked that a change in wording style
+did not change the selected speaker. A separate fixture revoked access after
+reading settings and received Hangup without the pending reply. The Calendar
+fixture retained its exact event name with a pronunciation rule on that name.
+The evidence covers BXML and task state. Carrier timing and listening quality
+remain open.
+
+The exact sample remains visible in later model context after a phone or SMS
+preview. Separate fixtures observed this with zero actions. Keep the preview
+in the owner's transcript and exclude it from work context before accepting
+follow-up work based on a preview.
 
 ### Dedicated Voice callback listener
 

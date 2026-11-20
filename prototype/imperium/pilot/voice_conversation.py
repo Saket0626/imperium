@@ -118,6 +118,8 @@ def respond(
                 source=event_id,
                 expected_epoch=account["epoch"],
             )
+        if timings is not None and presentation.get("style_preview"):
+            timings["style_preview"] = presentation["style_preview"]
         if presentation.get("pronunciation_preview"):
             if not pronunciation_playback:
                 return "Open the local voice lab to hear your saved pronunciation.", None

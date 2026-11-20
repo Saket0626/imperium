@@ -21,6 +21,7 @@ from xml.etree import ElementTree as ET
 from cryptography.fernet import Fernet
 
 from imperium.pilot.bandwidth import BandwidthAdapter
+from imperium.pilot.bandwidth_speech import speak as render_speech
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
@@ -455,7 +456,114 @@ class BandwidthVoiceTests(unittest.TestCase):
         )
         self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
 
+    def test_local_voice_preferences_apply_to_authenticated_phone_playback(self):
+        self.store.set_preferences(
+            "owner",
+            {
+                "communication": {
+                    "voice": {
+                        "accent": "British English",
+                        "language": "es-MX",
+                        "voice_id": "bandwidth:joey",
+                        "pronunciations": {"José": "ho-ZAY", "José Luis": "ho-ZAY loo-EES"},
+                    }
+                }
+            },
+        )
+        self.start_loopback()
+        speech = self.authenticate()
+        self.assertEqual(speech.attrib["language"], "es-MX")
+        self.assertEqual(speech.find("SpeakSentence").attrib["voice"], "joey")
+
+        def reply(sequence, text):
+            nonlocal speech
+            status, waiting = self.follow(speech, text=text)
+            self.assertEqual(status, "200 OK")
+            self.wait(sequence)
+            status, body = self.follow(ET.fromstring(waiting).find("Redirect"))
+            self.assertEqual(status, "200 OK")
+            speech = ET.fromstring(body).find("Gather")
+            self.assertEqual(speech.attrib["language"], "es-MX")
+            return speech.find("SpeakSentence")
+
+        presentation = reply(1, "Preview style Butler.")
+        self.assertEqual(presentation.attrib["voice"], "emma")
+        self.assertEqual(
+            "".join(presentation.itertext()),
+            "You're free on Thursday at 12 and 2:30. Would you like for me to offer Joe both?",
+        )
+        preferences = self.store.account("owner")["preferences"]["communication"]
+        self.assertEqual(
+            (preferences["wording_profile"], preferences["voice"]["voice_id"]), ("friend", "bandwidth:joey")
+        )
+        slower = reply(2, "Talk slower.")
+        self.assertEqual(slower.attrib["voice"], "joey")
+        self.assertEqual(slower.find("prosody").get("rate"), "90%")
+        self.assertEqual(
+            slower.find("prosody/lang").get("{http://www.w3.org/XML/1998/namespace}lang"), "es-MX"
+        )
+        pronunciation = reply(3, "Voice pronunciation preview JOSÉ.")
+        self.assertEqual(pronunciation.find(".//sub").attrib["alias"], "ho-ZAY")
+        changed = reply(4, "Style here Robotic.")
+        self.assertEqual(changed.attrib["voice"], "joey")
+        ordinary = "José Luis and José visited. José-Ann uses José+desk@example.test."
+        self.model.plan = {"reply": ordinary, "action": None}
+        dialogue = reply(5, "Who visited in the story?")
+        self.assertEqual("".join(dialogue.itertext()), ordinary)
+        self.assertEqual(
+            [(node.text, node.get("alias")) for node in dialogue.findall(".//sub")],
+            [("José Luis", "ho-ZAY loo-EES"), ("José", "ho-ZAY")],
+        )
+        self.assertEqual(len(self.model.contexts), 1)
+        self.assertEqual(self.model.contexts[0]["wording_profile"], "robotic")
+        self.assertEqual(self.store.history("owner")[-1]["content"], ordinary)
+        reply(6, "Voice pronunciation reset José.")
+        again = reply(7, "Who did you mention again?")
+        self.assertEqual([node.text for node in again.findall(".//sub")], ["José Luis"])
+        self.assertEqual((self.actions(), self.payloads), ([], []))
+
+    def test_tts_only_emits_standard_voices_and_bounded_literal_substitutions(self):
+        root = ET.Element("Response")
+        phrase = "Jose\u0301, <Hangup/>. " + "José " * 40
+        render_speech(
+            root,
+            phrase,
+            {
+                "voice_id": "bandwidth:emma_enh",
+                "accent": "British English",
+                "pronunciations": {"José": "ho-ZAY", "Hangup": "<Dial>"},
+            },
+            pronounce=True,
+        )
+        parsed = ET.fromstring(ET.tostring(root, encoding="unicode"))
+        self.assertEqual(parsed.find("SpeakSentence").attrib["voice"], "emma")
+        self.assertEqual(len(parsed.findall(".//sub")), 24)
+        self.assertTrue(all(node.attrib == {"alias": "ho-ZAY"} for node in parsed.findall(".//sub")))
+        self.assertNotIn("Hangup", {node.tag for node in parsed.iter()})
+        self.assertIn("<Hangup/>", "".join(parsed.itertext()))
+
+    def test_revocation_after_reading_speech_settings_fences_bxml(self):
+        speech = self.authenticate()
+        status, waiting = self.follow(speech, text="What number is twice four?")
+        self.assertEqual(status, "200 OK")
+        self.wait(1)
+        snapshot = self.runtime.adapter.speech_options
+
+        def revoke_after_read(*args):
+            options = snapshot(*args)
+            self.store.revoke("owner", "voice.inbound")
+            return options
+
+        with patch.object(self.runtime.adapter, "speech_options", side_effect=revoke_after_read):
+            status, body = self.follow(ET.fromstring(waiting).find("Redirect"))
+        self.assertEqual(status, "200 OK")
+        self.assertEqual([node.tag for node in ET.fromstring(body)], ["Hangup"])
+
     def test_corrected_calendar_work_requires_exact_sms_and_returns_verified_result(self):
+        self.store.set_preferences(
+            "owner",
+            {"communication": {"voice": {"pronunciations": {"Radio practice": "Different Event"}}}},
+        )
         self.start_loopback()
         http = GoogleHTTP()
         tokens = EncryptedTokenStore(self.directory / "google-fixture", Fernet.generate_key())
@@ -493,6 +601,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             status, body = self.follow(redirect)
             self.assertEqual(status, "200 OK")
             speech = ET.fromstring(body).find("Gather")
+            self.assertIsNone(speech.find(".//sub"))
             return speech.findtext("SpeakSentence")
 
         self.model.plan = {"reply": "The radio project is called Iris.", "action": None}

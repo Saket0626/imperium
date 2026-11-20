@@ -18,6 +18,7 @@ from ..text_channel import TwilioWebhook
 from .bandwidth_voice import BANDWIDTH_VOICE_PREFIX, BandwidthVoiceAdapter, dispatch_bandwidth_voice
 from .contracts import ProviderError
 from .policy import contact_decision
+from .profiles import validate_communication
 from .store import encode
 from .voice_conversation import control_reply, respond as voice_respond
 from .voice import TwilioVoiceAdapter
@@ -115,7 +116,9 @@ class VoiceRuntime:
                     db.execute(f"ALTER TABLE voice_events ADD COLUMN {name} {declaration}")
         adapter_type = TwilioVoiceAdapter if bandwidth is None else BandwidthVoiceAdapter
         transport = (
-            {"validate": validate, "create": create, "fetch": fetch} if bandwidth is None else bandwidth
+            {"validate": validate, "create": create, "fetch": fetch}
+            if bandwidth is None
+            else bandwidth | {"speech_options": self.speech_options}
         )
         self.adapter = adapter_type(
             database,
@@ -344,6 +347,25 @@ class VoiceRuntime:
                 and current_db(db, self.account_id, event_id)
             )
 
+    def speech_options(self, call_sid, sequence):
+        """Read current settings and trusted presentation flags for this reply."""
+        with self.store.db() as db:
+            account = self._account(db)
+            if not account:
+                return None
+            options = validate_communication(json.loads(account["preferences"]).get("communication", {}))
+            evidence = {}
+            if sequence is not None:
+                event_id = voice_event_id(self.binding["provider_account"], call_sid, sequence)
+                row = db.execute(
+                    "SELECT detail FROM activity WHERE account_id=? AND task_id=? AND event='voice-presentation' "
+                    "ORDER BY id DESC LIMIT 1",
+                    (self.account_id, event_id),
+                ).fetchone()
+                if row:
+                    evidence = json.loads(row["detail"])
+        return options["voice"], evidence.get("apply_pronunciations") is True, evidence.get("style_preview")
+
     def handoff_state(self, call_sid, sequence):
         event_id = voice_event_id(self.binding["provider_account"], call_sid, sequence)
         channel = self.pilot.messages.get(self.account_id)
@@ -523,6 +545,7 @@ class VoiceRuntime:
                 current,
                 fast=True,
                 timings=presentation_evidence,
+                pronunciation_playback=self.provider == "bandwidth",
             )
             with self.store.db() as db:
                 db.execute("BEGIN IMMEDIATE")
@@ -530,11 +553,10 @@ class VoiceRuntime:
 
                 if not self._account(db) or not current() or not current_db(db, self.account_id, event_id):
                     raise ProviderError("voice-turn-interrupted")
-                details = {
-                    key: presentation_evidence[key]
-                    for key in ("work_status", "model_guard")
-                    if key in presentation_evidence
-                }
+                fields = ("work_status", "model_guard")
+                if self.provider == "bandwidth":
+                    fields += ("apply_pronunciations", "style_preview")
+                details = {key: presentation_evidence[key] for key in fields if key in presentation_evidence}
                 if details:
                     db.execute(
                         "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'voice-presentation',?,?)",

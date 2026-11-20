@@ -7,6 +7,7 @@ import re
 from xml.etree import ElementTree as ET
 
 from .bandwidth import MAX_BYTES, _ACCOUNT, _APPLICATION, _CONTENT_TYPE, _json, _matches
+from .bandwidth_speech import _NON_XML, gather_language, speak
 from .contracts import Evidence, ProviderError
 from .provider_time import fresh_provider_time, parse_provider_time
 from .voice import VoiceTurnAdapter, _xml
@@ -15,7 +16,6 @@ from .voice import VoiceTurnAdapter, _xml
 _CALL = re.compile(r"c-[A-Za-z0-9-]{1,94}")
 _USER = re.compile(r"[A-Za-z0-9_-]{1,63}")
 _PASSWORD = re.compile(r"[A-Za-z0-9_-]{24,63}")
-_NON_XML = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 BANDWIDTH_VOICE_PREFIX = "/voice/bandwidth/"
 _CALL_QUERY = r"call=(" + _CALL.pattern + ")"
 _TURN_QUERY = _CALL_QUERY + r"&turn=([1-9][0-9]?)"
@@ -28,24 +28,24 @@ _ROUTES = {
 }
 
 
-def _speak(parent, text):
-    ET.SubElement(parent, "SpeakSentence", locale="en_US").text = _NON_XML.sub("", text)
-
-
 class BandwidthVoiceAdapter(VoiceTurnAdapter):
     """Basic auth for Initiate/Disconnect and separately scoped BXML links."""
 
     call_pattern = _CALL
 
-    def __init__(self, database, *, application_id, callback_username, callback_password, **options):
+    def __init__(
+        self, database, *, application_id, callback_username, callback_password, speech_options, **options
+    ):
         if (
             not _matches(_APPLICATION, application_id)
             or not _matches(_USER, callback_username)
             or not _matches(_PASSWORD, callback_password)
+            or not callable(speech_options)
         ):
             raise ValueError("invalid-bandwidth-voice-configuration")
         self.application_id = application_id
         self._username, self._password = callback_username, callback_password
+        self.speech_options = speech_options
         super().__init__(
             database, account_pattern=_ACCOUNT, route_binding=["bandwidth-voice", application_id], **options
         )
@@ -80,7 +80,7 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
     def _hangup(message=None):
         root = ET.Element("Response")
         if message:
-            _speak(root, message)
+            speak(root, message)
         ET.SubElement(root, "Hangup")
         return _xml(root)
 
@@ -89,6 +89,26 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
             call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_id,)).fetchone()
         if not call or not self._live(call) or not call["authenticated"] or call["sequence"] != sequence - 1:
             return self._hangup()
+        options = self.speech_options(call_id, sequence - 1 if ready_reply else None)
+        if options is None:
+            return self._hangup()
+        settings, pronunciation, preview = options
+        root = ET.Element("Response")
+        target = root
+        if sequence <= 99:
+            language = gather_language(settings)
+            target = ET.SubElement(
+                root,
+                "Gather",
+                input="speech",
+                language=language,
+                speechModel="phone_call" if language == "en-US" else "default",
+                speechTimeout="10",
+                **self._callback_attributes("turn", f"call={call_id}&turn={sequence}", "gather"),
+            )
+        speak(target, text, settings, pronounce=pronunciation, style_preview=preview)
+        if sequence > 99:
+            ET.SubElement(root, "Hangup")
         current = (
             self._reply_current(call_id, sequence - 1)
             if ready_reply
@@ -96,25 +116,12 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
         )
         if not current:
             return self._hangup()
-        if sequence > 99:
-            return self._hangup(text)
-        root = ET.Element("Response")
-        gather = ET.SubElement(
-            root,
-            "Gather",
-            input="speech",
-            language="en-US",
-            speechModel="phone_call",
-            speechTimeout="10",
-            **self._callback_attributes("turn", f"call={call_id}&turn={sequence}", "gather"),
-        )
-        _speak(gather, text)
         return _xml(root)
 
     def _waiting(self, call_sid, sequence, *, pause=2, poll=None, announce=False):
         root = ET.Element("Response")
         if announce:
-            _speak(root, "I'm still working on that.")
+            speak(root, "I'm still working on that.")
         ET.SubElement(root, "Pause", duration=str(pause))
         ET.SubElement(
             root,
@@ -177,7 +184,7 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
             firstDigitTimeout="12",
             **self._callback_attributes("auth", f"call={call_id}", "gather"),
         )
-        _speak(gather, "I'm Vance, your AI assistant. Enter your current six digit call code.")
+        speak(gather, "I'm Vance, your AI assistant. Enter your current six digit call code.")
         return _xml(root)
 
     def _disconnect(self, call_id, created, event):

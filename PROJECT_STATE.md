@@ -1,5 +1,37 @@
 # VANCE project state
 
+## Active increment — use saved speech settings on Bandwidth calls
+
+Authenticated Bandwidth replies now use supported Standard speakers, language
+and speed independently of wording style. The Butler preview uses British
+English for one reply. Name previews and eligible ordinary dialogue can use
+saved pronunciation guides. Exact action names and verified receipts retain
+their original words.
+
+- A seven-turn loopback fixture exercised the exact Butler preview, saved
+  speaker, Spanish recognition, `Talk slower`, pronunciation preview and
+  reset, and the Robotic wording override. It included punctuation added by
+  a recognizer. The transcript retained the names.
+- A revocation during speech setup suppressed the pending reply. The Calendar
+  fixture kept the actual event name and verified one corrected write.
+- Separate phone and SMS fixtures confirmed that the illustrative Butler
+  reply still reaches later model history. Both recorded zero actions.
+  Preserve the owner-visible transcript and exclude these samples from work
+  context in the next local increment.
+- The full pilot passed 921 tests with two scheduler skips. The 98 focused
+  source checks and 100 packaged checks passed, including three repetitions
+  of the seven-turn fixture from both source and wheel. All 150 wheel paths
+  matched source. Lint, formatting, compilation, dependencies and targeted
+  typing passed.
+- The owner runtime stayed disabled and spending was $0. No public ingress or
+  live call occurred. The real SpeakSentence output still needs listening.
+
+See [Bandwidth call speech settings](docs/bandwidth-provider.md#speech-preferences-on-owner-calls).
+Next, verify the current Build balance and Standard speech eligibility for the
+existing account. Approved public Voice ingress and exact carrier callback
+readback are still needed. The separate outbound SMS HTTP 403 remains open.
+All batches remain open.
+
 ## Active increment — isolate Bandwidth Voice callbacks
 
 An opt-in second loopback port serves the exact five BXML callback routes
