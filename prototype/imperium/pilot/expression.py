@@ -478,17 +478,20 @@ class ExpressionSidecar:
         self._failure_code: str | None = None
 
     @classmethod
-    def from_preferences(cls, preferences, provider, **kwargs):
+    def from_preferences(cls, preferences, provider, *, initial_preferences=None, **kwargs):
         from .profiles import validate_communication
 
         read_preferences = preferences if callable(preferences) else lambda: preferences
 
-        def enabled_now():
-            preferences = read_preferences() or {}
-            analysis = validate_communication(preferences.get("communication", {}))["analysis"]
+        def requested(preferences):
+            analysis = validate_communication((preferences or {}).get("communication", {}))["analysis"]
             return analysis["enabled"] and analysis["provider"] == "hume-expression"
 
-        return cls(provider, enabled=enabled_now(), settings_current=enabled_now, **kwargs)
+        def enabled_now():
+            return requested(read_preferences())
+
+        enabled = enabled_now() if initial_preferences is None else requested(initial_preferences)
+        return cls(provider, enabled=enabled, settings_current=enabled_now, **kwargs)
 
     def _enabled_now(self):
         try:
@@ -496,10 +499,10 @@ class ExpressionSidecar:
         except Exception:
             return False
 
-    def start(self):
+    def start(self, *, allow=None):
         if not self.enabled:
             return False
-        if not self._enabled_now():
+        if not (self._enabled_now() if allow is None else allow is True):
             self._retire("disabled")
             return False
         if self._thread is not None or self._stop.is_set():
@@ -538,7 +541,8 @@ class ExpressionSidecar:
         self._retire("backpressure")
         return False
 
-    def take(self, binding, *, retain=False):
+    def take(self, binding, *, retain=False, allow=None):
+        """Use a current host decision when the caller has already verified settings."""
         with self._lock:
             cue = self._cue
         usable = (
@@ -546,7 +550,8 @@ class ExpressionSidecar:
             and not self._stop.is_set()
             and cue.binding == binding
             and 0 <= self.clock() - cue.captured_end_at <= 1.5
-            and self._enabled_now()
+            and self.enabled
+            and (self._enabled_now() if allow is None else allow is True)
             and self.current(binding)
             and self.provider.authorized(binding)
             and 0 <= self.clock() - cue.captured_end_at <= 1.5
@@ -583,6 +588,9 @@ class ExpressionSidecar:
     def _run(self):
         next_frame_at = None
         try:
+            if not self._enabled_now() or self._stop.is_set():
+                self._retire("disabled")
+                return
             self.provider.open()
             with self._lock:
                 if not self._stop.is_set():

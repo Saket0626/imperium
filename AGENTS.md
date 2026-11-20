@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-analysis-lab.md and PROJECT_STATE.
+  Capture and reply use existing current settings instead of waiting
+  on the analysis reader. Real local recognition passed held-reader
+  trials. Owner disabled, $0, actual outbound handset 403 open.
+
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   Saved SMS metadata reads are local owner diagnostics. The real known
   inbound ID returned an empty log; the original probe stays uncertain.

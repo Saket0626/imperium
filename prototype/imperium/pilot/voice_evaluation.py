@@ -167,13 +167,14 @@ def delivery(item):
     prefs = parse_preference_command("voice analysis on", {})["preferences"]
     if item["explicit_speed"]:
         prefs = parse_preference_command("voice speed 1", prefs)["preferences"]
+    communication = prefs["communication"]
     analysis = CaptureAnalysis(Session(), lambda: prefs, fixture=item["fixture"])
     try:
-        binding = analysis.start()
+        binding = analysis.start(communication)
         for _ in range(4):
-            analysis.offer(bytes(3200))
+            analysis.offer(bytes(3200), communication=communication)
             time.sleep(0.105)
-        value = analysis.delivery(binding)
+        value = analysis.delivery(binding, communication)
         # Silence/priority commands take precedence over any synthetic cue.
         if item["contract"]["state"] in {"listening", "priority-muted"}:
             value = {"extra_silence_ms": 0, "speed_factor": 1.0}

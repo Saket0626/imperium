@@ -70,6 +70,61 @@ There is no automatic reconnect, replay or renewal inside a failed capture.
 
 ## Evidence and limitations
 
+### Hold the analysis preference reader while voice continues
+
+The browser checks analysis consent with the normal authenticated session
+read after receiving a message. Capture start and cadence use those
+already-read preferences. Reply delivery uses the same current settings
+read that supplies the voice and speed. The analysis worker verifies
+consent separately before opening its provider and sending media.
+An observed opt-out retires the queue before the next frame offer.
+Unavailable or expired cues produce neutral delivery, and explicit speed
+still wins.
+
+The previous package stalled on an independent analysis preference read
+at both capture start and while applying a cue. The two automated
+regressions hold that read and verify capture and reply progress. One
+tracks opt-out during the stall and checks that no additional frame is
+sent. The other closes the capture before the held startup check returns
+and verifies that the abandoned worker never opens its transport.
+
+The matched loopback trial sent the same synthetic clock question through
+real Vosk. Each condition used three trials per implementation. The prior
+package had zero capture acknowledgments before release during startup,
+and zero replies before release in the mid-capture opt-out trials. Two of
+the latter audio captures expired and recovered through typed input. Every
+updated source and package trial kept the exact transcript, exact reply and
+saved playback acknowledgment. The revised voice path made zero calls to
+the held analysis reader. All queues closed empty.
+
+| Finish to reply text while analysis remained held | Source median / p95 | Wheel median / p95 |
+| --- | ---: | ---: |
+| Initial preference check | 103.6 / 107.6 ms | 76.0 / 128.9 ms |
+| Opt-out during capture | 110.5 / 115.7 ms | 91.3 / 113.7 ms |
+
+p95 uses nearest rank with three trials per cell. The timing measures
+the local transcript and reply boundary with a controlled stall. Voice
+render, human listening, Hume access and carrier acceptance remain open.
+All runs used scripted analysis, zero model inference, zero tasks, and $0.
+The full pilot passed 981 tests with two scheduler skips. The final package
+passed 144 checks and matched all 150 source paths. Lint, formatting,
+targeted typing, compilation and dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_voice_analysis test_pilot_expression test_pilot_voice_evaluation -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/analysis-foreground
+.\.venv\Scripts\python.exe .vance/check-analysis-foreground-wheel.py
+.\.venv\Scripts\python.exe .vance/probe-analysis-foreground.py source
+```
+
+The native driver also accepts `baseline` and `wheel` to import the
+corresponding package. Keep the older capture failures visible when
+comparing the runs. The next Batch B check needs the same-voice listening
+rehearsal, and an account with verified Hume entitlement, consent and $0
+eligibility before transmitting any real audio.
+
 ### Separate recognition and expression queue timing
 
 The browser now queues audio for recognition before offering it to expression

@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from imperium.pilot.engine import Pilot
-from imperium.pilot.local_voice import BrowserVoiceLab
+from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
 from imperium.pilot.store import Store
 from imperium.pilot.audio import PcmFrame, TurnBinding
 from imperium.pilot.expression import AnalysisPermit, ExpressionSidecar, HumeExpression
@@ -126,10 +126,10 @@ class VoiceAnalysisTests(unittest.TestCase):
         self.sequence += 1
         self.position += len(data) // 2
 
-    def until(self, ws, kind):
+    def until(self, ws, kind, *, timeout=3):
         for _ in range(30):
             try:
-                event = json.loads(ws.recv(timeout=3))
+                event = json.loads(ws.recv(timeout=timeout))
             except TimeoutError as error:
                 recent = [(event["type"], event.get("code")) for event in self.events[-8:]]
                 raise AssertionError(f"Missing {kind}; recent event types/codes: {recent}") from error
@@ -325,6 +325,85 @@ class VoiceAnalysisTests(unittest.TestCase):
             reply = self.until(ws, "reply")
             self.assertEqual(lab.analysis.sidecar.snapshot()["sent"], sent)
             self.assertEqual(reply["delivery"]["speed_factor"], 1)
+
+    def test_slow_analysis_preferences_do_not_hold_audio_or_reply_after_opt_out(self):
+        self.preferences()
+        original = LocalVoiceSession.analysis_preferences
+        block, worker_waiting, voice_waiting, release = (threading.Event() for _ in range(4))
+
+        def delayed_preferences(session):
+            if block.is_set():
+                waiting = (
+                    worker_waiting if threading.current_thread().name == "vance-expression" else voice_waiting
+                )
+                waiting.set()
+                release.wait(3)
+            return original(session)
+
+        with (
+            patch.object(LocalVoiceSession, "analysis_preferences", delayed_preferences),
+            self.lab("hesitation") as (lab, ws),
+        ):
+            try:
+                self.send(ws, {"type": "mic-start", "auto": True})
+                self.until(ws, "capture")
+                self.audio(ws, bytes(3200))
+                self.until(ws, "transcript")
+                deadline = time.monotonic() + 1
+                while not lab.analysis.sidecar.snapshot()["measurements"] and time.monotonic() < deadline:
+                    time.sleep(0.005)
+                self.assertEqual(lab.analysis.sidecar.snapshot()["measurements"], 1)
+                block.set()
+                self.assertTrue(worker_waiting.wait(0.8))
+                self.preferences(enabled=False)
+                self.audio(ws, bytes(3200))
+                self.send(ws, {"type": "mic-finish"})
+                reply = None
+                while reply is None:
+                    try:
+                        event = json.loads(ws.recv(timeout=0.8))
+                    except TimeoutError:
+                        self.fail("No voice reply while the analysis preference worker was held")
+                    if event["type"] == "cadence":
+                        self.assertEqual(event["extra_silence_ms"], 0)
+                    if event["type"] == "reply":
+                        reply = event
+                self.assertFalse(voice_waiting.is_set())
+                self.assertEqual(reply["delivery"], {"extra_silence_ms": 0, "speed_factor": 1.0})
+                self.assertEqual(lab.analysis.sidecar.snapshot()["sent"], 1)
+            finally:
+                release.set()
+        self.assert_no_effects_or_scores()
+
+    def test_slow_initial_analysis_check_does_not_hold_the_first_voice_capture(self):
+        self.preferences()
+        original = LocalVoiceSession.analysis_preferences
+        waiting, release = threading.Event(), threading.Event()
+
+        def delayed_preferences(session):
+            waiting.set()
+            release.wait(3)
+            return original(session)
+
+        with (
+            patch.object(LocalVoiceSession, "analysis_preferences", delayed_preferences),
+            patch.object(FixtureTransport, "open") as provider_open,
+            self.lab() as (lab, ws),
+        ):
+            try:
+                self.send(ws, {"type": "mic-start", "auto": True})
+                self.until(ws, "capture", timeout=0.8)
+                self.assertTrue(waiting.wait(0.8))
+                self.audio(ws, bytes(3200))
+                self.assertEqual(self.until(ws, "transcript", timeout=0.8)["text"], "hello")
+                self.send(ws, {"type": "mic-finish"})
+                reply = self.until(ws, "reply", timeout=0.8)
+                self.assertEqual(reply["delivery"], {"extra_silence_ms": 0, "speed_factor": 1.0})
+                self.assertEqual(lab.analysis.sidecar.snapshot()["sent"], 0)
+            finally:
+                release.set()
+        provider_open.assert_not_called()
+        self.assert_no_effects_or_scores()
 
     def test_invalid_audio_frame_closes_without_model_or_external_effect(self):
         self.preferences()

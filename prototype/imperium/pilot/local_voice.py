@@ -260,7 +260,9 @@ class LocalVoiceSession:
             self.busy = True
             return generation, self.event_id, self.token
 
-    def generate(self, text, generation, event_id, token, *, defer_status_playback=False):
+    def generate(
+        self, text, generation, event_id, token, *, defer_status_playback=False, analysis_delivery=None
+    ):
         started = time.perf_counter()
         timings: dict[str, Any] = {}
         try:
@@ -294,6 +296,9 @@ class LocalVoiceSession:
                         raise
                     raise ProviderError("voice-journal-busy", retryable=True) from None
                 self.reply_uses_journal = "work_status" in timings
+                communication = validate_communication(
+                    self.store.account(self.account_id)["preferences"].get("communication", {})
+                )
                 value = {
                     "type": "reply",
                     "generation": generation,
@@ -301,9 +306,7 @@ class LocalVoiceSession:
                     "action_state": "proposed" if action_id else None,
                     "apply_pronunciations": timings.pop("apply_pronunciations", False),
                     "company": company_view(self.store, self.account_id),
-                    "voice": validate_communication(
-                        self.store.account(self.account_id)["preferences"].get("communication", {})
-                    )["voice"],
+                    "voice": communication["voice"],
                     "timing": {
                         "reasoning_and_proposal_ms": (time.perf_counter() - started) * 1000,
                         **timings,
@@ -314,6 +317,8 @@ class LocalVoiceSession:
                 if defer_status_playback and target is not None:
                     self.playback_offer = (target, value)
                     return {"type": "playback-pending", "generation": generation}
+                if analysis_delivery is not None:
+                    value.update(analysis_delivery(communication))
                 self.reply = reply  # Never journal generated text before playback acknowledgment.
                 return value | {"text": reply}
         except Exception:
@@ -337,7 +342,7 @@ class LocalVoiceSession:
             with self.lock:
                 self.busy = False
 
-    def prepare_playback(self, generation, request_id):
+    def prepare_playback(self, generation, request_id, *, analysis_delivery=None):
         """Release a status once, using the latest saved state of its selected task."""
         from .work_status import refresh
 
@@ -365,7 +370,7 @@ class LocalVoiceSession:
                 return None
             self.playback_offer = None
             self.reply = reply
-            return offer[1] | {
+            value = offer[1] | {
                 "text": reply,
                 "request": request_id,
                 "timing": offer[1]["timing"]
@@ -374,6 +379,10 @@ class LocalVoiceSession:
                     "playback_refresh_ms": (time.perf_counter() - started) * 1000,
                 },
             }
+            if analysis_delivery is not None:
+                communication = validate_communication(account["preferences"].get("communication", {}))
+                value.update(analysis_delivery(communication))
+            return value
 
     def work_progress(self, work):
         from .work_status import foreground_progress
@@ -824,7 +833,7 @@ class BrowserVoiceLab:
                 work_echo = (work.generation, message)
                 send(value | {"type": "work-playback", "message": message, "as_of": as_of})
 
-        def feed_frames(frames):
+        def feed_frames(frames, communication):
             if session is None:
                 return
             for frame in frames:
@@ -833,13 +842,13 @@ class BrowserVoiceLab:
                     activity.offer(frame)
                     poll_activity()
                 if watch is None:
-                    analysis.offer(frame.pcm, captured_at=frame.captured_at)
+                    analysis.offer(frame.pcm, captured_at=frame.captured_at, communication=communication)
                     if self.analysis_fixture and analysis.binding is not None:
                         send(
                             {
                                 "type": "cadence",
                                 "capture": analysis.binding.turn,
-                                **analysis.delivery(analysis.binding),
+                                **analysis.delivery(analysis.binding, communication),
                             }
                         )
 
@@ -1102,15 +1111,29 @@ class BrowserVoiceLab:
                                 }
                             )
                         try:
+
+                            def analysis_delivery(communication):
+                                return {
+                                    "delivery": analysis.delivery(capture, communication),
+                                    "analysis": analysis.snapshot(),
+                                }
+
+                            adapt = (
+                                analysis_delivery if analysis is not None and capture is not None else None
+                            )
                             reply = session.generate(
-                                current_text, generation, event_id, token, defer_status_playback=True
+                                current_text,
+                                generation,
+                                event_id,
+                                token,
+                                defer_status_playback=True,
+                                analysis_delivery=adapt,
                             )
                             if reply["type"] == "playback-pending" and not status_playback:
-                                reply = session.prepare_playback(generation, request_id)
+                                reply = session.prepare_playback(
+                                    generation, request_id, analysis_delivery=adapt
+                                )
                             if reply is not None and session.current(generation):
-                                if reply["type"] == "reply" and analysis and capture is not None:
-                                    reply["delivery"] = analysis.delivery(capture)
-                                    reply["analysis"] = analysis.snapshot()
                                 reply["request"] = request_id
                                 echo_reply = (generation, reply["text"]) if reply["type"] == "reply" else None
                                 send(reply)
@@ -1248,9 +1271,26 @@ class BrowserVoiceLab:
                     target=watch_priority, args=(signal_path,), daemon=True, name="vance-crew-priority"
                 )
                 priority_watch.start()
-            while self.clock() < self.expires and session._valid():
+            while self.clock() < self.expires:
                 from .presence import current as company_current
 
+                try:
+                    message = connection.recv(
+                        timeout=0.02
+                        if endpoint.pending is not None or (recognizer and recognizer.pending())
+                        else idle_poll
+                    )
+                except TimeoutError:
+                    message = None
+                # Read consent with the normal session check after the receive wait.
+                active = session._active_session(preferences=self.analysis_fixture is not None)
+                if active is None:
+                    break
+                communication = (
+                    validate_communication(json.loads(active[0]).get("communication", {}))
+                    if self.analysis_fixture is not None and message is not None
+                    else None
+                )
                 request = priority_id
                 if request != saved_priority:
                     if request != retired_priority:
@@ -1307,13 +1347,7 @@ class BrowserVoiceLab:
                     outcome = endpoint.poll()
                     if outcome is not None:
                         publish_end_decision(*outcome)
-                try:
-                    message = connection.recv(
-                        timeout=0.02
-                        if endpoint.pending is not None or (recognizer and recognizer.pending())
-                        else idle_poll
-                    )
-                except TimeoutError:
+                if message is None:
                     poll_activity()
                     continue
                 if priority_id != cleared_priority:
@@ -1331,7 +1365,7 @@ class BrowserVoiceLab:
                         # capture packet. Late packets cannot enter a new turn.
                         continue
                     try:
-                        feed_frames(media.offer(message))
+                        feed_frames(media.offer(message), communication)
                     except (CaptureError, RecognitionError) as error:
                         audio_error(error)
                     # ASR segment boundaries are not conversational end-of-turn.
@@ -1567,7 +1601,7 @@ class BrowserVoiceLab:
                         watch = InterruptionGate()
                         watch_generation = session.generation
                     captures.add(capture)
-                    binding = analysis.start()
+                    binding = analysis.start(communication)
                     try:
                         media = CaptureStream(capture, binding, value["format"], clock=self.clock)
                         recognizer.start(capture, binding, ordered_host=watch is not None)
@@ -1654,7 +1688,7 @@ class BrowserVoiceLab:
                                 capture_context,
                                 self.pilot.store.intake_context(session.account_id),
                             )
-                            feed_frames(media.finish(value["capture"]))
+                            feed_frames(media.finish(value["capture"]), communication)
                             endpoint.cancel_pending()
                             finishing_capture = media.capture
                             recognizer.finish(media.capture)

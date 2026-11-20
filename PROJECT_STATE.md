@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — keep voice moving when the analysis reader stalls
+
+The browser reuses the authenticated session's current analysis setting
+for capture and cadence. Reply delivery uses the same preference read as
+voice selection. The independent worker rechecks opt-in before opening
+its transport or sending media.
+
+- The prior wheel held all three initial capture acknowledgments and
+  all three mid-capture replies until the stalled reader was released.
+  Two mid-capture runs needed typed fallback. All 12 source and wheel
+  trials completed the original audio turn while the reader was held.
+- The updated replay used real Vosk, verified exact transcripts and
+  saved replies, and closed every analysis queue empty. Fixture
+  Finish-to-reply text medians were 76–111 ms across the four groups.
+- The full pilot passed 981 tests with two scheduler skips. The wheel
+  passed 144 checks and matched all 150 source paths.
+- Owner runtime disabled, $0, no live Hume or provider writes. Human
+  listening, live call acceptance and Bandwidth outbound 403 remain open.
+
+See [analysis preference stall evidence](docs/voice-analysis-lab.md#hold-the-analysis-preference-reader-while-voice-continues).
+
 ## Active increment — check Bandwidth logs against known handset traffic
 
 The owner-local SMS check compares one saved native message ID with the

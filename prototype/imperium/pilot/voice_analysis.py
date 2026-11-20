@@ -16,7 +16,6 @@ from typing import Any
 
 from .audio import PcmFrame, TurnBinding
 from .expression import AnalysisPermit, ExpressionSidecar, HumeExpression, cadence
-from .profiles import validate_communication
 
 
 FIXTURES = ("hesitation", "confusion", "lag", "loss", "throttle", "overlap")
@@ -122,7 +121,14 @@ class CaptureAnalysis:
         except Exception:
             return None
 
-    def start(self):
+    @staticmethod
+    def _enabled(communication):
+        if communication is None:
+            return False
+        analysis = communication["analysis"]
+        return analysis["enabled"] and analysis["provider"] == "hume-expression"
+
+    def start(self, communication):
         self.invalidate()
         with self.lock:
             if self.sidecar and not self.last_cleanup:
@@ -142,12 +148,16 @@ class CaptureAnalysis:
                     clock=self.clock,
                 )
                 self.sidecar = ExpressionSidecar.from_preferences(
-                    self._current_preferences, provider, current=self._bound, clock=self.clock
+                    self._current_preferences,
+                    provider,
+                    initial_preferences={"communication": communication or {}},
+                    current=self._bound,
+                    clock=self.clock,
                 )
-                self.sidecar.start()
+                self.sidecar.start(allow=self._enabled(communication))
             return self.binding
 
-    def offer(self, pcm, *, captured_at=None):
+    def offer(self, pcm, *, captured_at=None, communication=None):
         with self.lock:
             if self.binding is None:
                 return
@@ -158,27 +168,20 @@ class CaptureAnalysis:
                 self.started = self.clock() - len(pcm) / 32000 if captured_at is None else captured_at
             frame = PcmFrame(self.binding, self.samples, self.started + self.samples / 16000, pcm)
             self.samples += frame.samples
-            if self.sidecar:
-                self.sidecar.offer(frame)
+            if self.sidecar and self.sidecar.enabled:
+                if self._enabled(communication):
+                    self.sidecar.offer(frame)
+                else:
+                    self.sidecar.invalidate()
 
-    def delivery(self, binding):
+    def delivery(self, binding, communication):
         with self.lock:
-            if not self._bound(binding) or self.sidecar is None:
+            if not self._bound(binding) or self.sidecar is None or communication is None:
                 return {"extra_silence_ms": 0, "speed_factor": 1.0}
-            cue = self.sidecar.take(binding, retain=True)
-            if cue is None:
-                return {"extra_silence_ms": 0, "speed_factor": 1.0}
+            cue = self.sidecar.take(binding, retain=True, allow=self._enabled(communication))
             adjustment = cadence(cue, current=binding, now=self.clock())
-            if adjustment.speed_factor == 1.0:
-                return {"extra_silence_ms": adjustment.extra_silence_ms, "speed_factor": 1.0}
-            preferences = self._current_preferences() or {}
-            communication = preferences.get("communication", {})
-            analysis = validate_communication(communication)["analysis"]
-            if not analysis["enabled"] or analysis["provider"] != "hume-expression":
-                return {"extra_silence_ms": 0, "speed_factor": 1.0}
-            voice = communication.get("voice", {})
             # An explicit saved speed always wins, including an explicit 1.0.
-            speed = 1.0 if voice.get("speed_explicit", "speed" in voice) else adjustment.speed_factor
+            speed = 1.0 if communication["voice"]["speed_explicit"] else adjustment.speed_factor
             return {"extra_silence_ms": adjustment.extra_silence_ms, "speed_factor": speed}
 
     def snapshot(self):
