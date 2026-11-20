@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  Saved SMS metadata reads are local owner diagnostics. The real known
+  inbound ID returned an empty log; the original probe stays uncertain.
+  Owner disabled, $0, actual outbound handset 403 open.
+
 - Latest increment in docs/speech-pipeline-timing.md and PROJECT_STATE.
   Brief clicks after established quiet invalidate the old end check
   without restarting the whole wait. Sustained quiet speech resets it.

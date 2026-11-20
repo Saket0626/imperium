@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — check Bandwidth logs against known handset traffic
+
+The owner-local SMS check compares one saved native message ID with the
+provider account and route. It reports metadata independently of the
+delivery callback used for approval.
+
+- The exact native ID of the real authenticated number challenge
+  returned HTTP 200 with zero rows. This positive control limits the
+  earlier empty search for the uncertain outbound probe.
+- The later welcome attempt still shows HTTP 403 with no message ID.
+  The diagnostic read its older journal without opening a mutable
+  Store or repeating the request.
+- A matching fixture log marked delivered left the exact review
+  locked until its signed callbacks arrived. Owner runtime disabled,
+  $0 spent. The first probe remains uncertain and live outbound
+  Build authorization is unresolved.
+- The isolated full pilot passed 979 tests with two scheduler skips.
+  The wheel passed 74 checks and matched all 150 package paths.
+
+See [Bandwidth log evidence](docs/bandwidth-provider.md#read-a-saved-sms-in-the-provider-log).
+
 ## Active increment — carry turn timing through brief keyboard clicks
 
 Automatic voice finish keeps the previous quiet window after an

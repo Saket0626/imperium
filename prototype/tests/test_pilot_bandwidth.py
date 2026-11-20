@@ -14,6 +14,7 @@ from imperium.pilot.bandwidth import (
     BandwidthWebhook,
     BUILD_URL,
     MAX_BYTES,
+    MESSAGE_LOG_URL,
     TOKEN_URL,
     TRIAL_PREFIX,
 )
@@ -292,6 +293,73 @@ def token():
 
 
 class BandwidthTransportTests(unittest.TestCase):
+    def test_exact_message_log_does_not_imply_handset_delivery(self):
+        record = {
+            "messageId": MESSAGE,
+            "accountId": ACCOUNT,
+            "sourceTn": NUMBER,
+            "destinationTn": OWNER,
+            "messageDirection": "OUTBOUND",
+            "messageType": "sms",
+            "messageStatus": "DELIVERED",
+            "segmentCount": 1,
+            "text": "private content",
+        }
+        for status, data, expected in (
+            (200, {"messages": [record], "pageInfo": {}, "totalCount": 1}, "matched-provider-log"),
+            (200, {"messages": [], "pageInfo": {}, "totalCount": 0}, "log-empty"),
+            (
+                200,
+                {"messages": [record], "pageInfo": {"nextPage": "https://example.test"}, "totalCount": 1},
+                "log-unmatched",
+            ),
+            (200, {"messages": [record, record], "pageInfo": {}, "totalCount": 2}, "log-unmatched"),
+            (403, b"private error", "log-unavailable"),
+        ):
+            with self.subTest(status=status, evidence=expected):
+                response = Response(status, data)
+                response.headers = {"X-Request-Id": "sanitized-request"}
+                session = Session([token(), response])
+                client = BandwidthClient(ACCOUNT, "client", "secret", session=session)
+                report = client.inspect_message(MESSAGE, NUMBER, OWNER, direction="OUTBOUND")
+                self.assertEqual(report["evidence"], expected)
+                self.assertFalse(report["handset_verified"])
+                self.assertEqual(report["request_id"], "sanitized-request")
+                self.assertEqual(
+                    report.get("provider_status"), "DELIVERED" if expected == "matched-provider-log" else None
+                )
+                self.assertNotIn("private", json.dumps(report))
+                self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+                [(url, options)] = session.reads
+                self.assertEqual(url, MESSAGE_LOG_URL.format(account=ACCOUNT))
+                self.assertEqual(options["params"], {"messageId": MESSAGE})
+                self.assertFalse(options["allow_redirects"])
+                self.assertTrue(response.closed)
+        for boundary, wrong in (
+            ("messageId", "another-id"),
+            ("accountId", "531"),
+            ("sourceTn", OWNER),
+            ("destinationTn", NUMBER),
+            ("messageDirection", "INBOUND"),
+            ("messageType", "mms"),
+            ("messageStatus", ["DELIVERED"]),
+            ("segmentCount", 2),
+        ):
+            with self.subTest(boundary=boundary):
+                session = Session(
+                    [
+                        token(),
+                        Response(
+                            200, {"messages": [record | {boundary: wrong}], "pageInfo": {}, "totalCount": 1}
+                        ),
+                    ]
+                )
+                client = BandwidthClient(ACCOUNT, "client", "secret", session=session)
+                self.assertEqual(
+                    client.inspect_message(MESSAGE, NUMBER, OWNER, direction="OUTBOUND")["evidence"],
+                    "log-unmatched",
+                )
+
     def test_voice_inventory_links_the_number_to_the_exact_voice_application(self):
         phone = {
             "phoneNumber": NUMBER,

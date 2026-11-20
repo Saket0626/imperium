@@ -22,6 +22,7 @@ from .provider_time import parse_provider_time
 
 TOKEN_URL = "https://api.bandwidth.com/api/v1/oauth2/token"
 BUILD_URL = "https://api.bandwidth.com/v1/build/accounts/{account}/messages"
+MESSAGE_LOG_URL = "https://messaging.bandwidth.com/api/v2/users/{account}/messages"
 TRIAL_PREFIX = "Bandwidth Free Trial Message - "
 _TRIAL_BODY_UNITS = 160 - len(TRIAL_PREFIX)
 _GSM_EXTENSIONS = frozenset(r"^{}\[]~|")
@@ -34,6 +35,16 @@ _IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 _OPERATION = re.compile(r"[0-9a-f]{32}\Z")
 _CONTENT_TYPE = re.compile(r"application/json(?:;[ \t]*charset=utf-8)?\Z", re.I)
 _DELIVERY_RECEIPT_EXPIRED = 9902
+_MESSAGE_LOG_STATES = {
+    "RECEIVED",
+    "QUEUED",
+    "SENDING",
+    "SENT",
+    "FAILED",
+    "DELIVERED",
+    "ACCEPTED",
+    "UNDELIVERED",
+}
 
 
 def final_submission_rejection(status):
@@ -240,13 +251,14 @@ class BandwidthClient:
             json=payload,
         )
 
-    def _read_inventory(self, path, token):
+    def _read_json(self, url, token, *, params=None):
         """Read one fixed account route. Keep response bodies in process only."""
         started = self._clock()
         result = {}
         try:
             with self._session.get(
-                "https://api.bandwidth.com" + path,
+                url,
+                **({"params": params} if params is not None else {}),
                 headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
                 timeout=(5, 12),
                 stream=True,
@@ -278,17 +290,65 @@ class BandwidthClient:
             result["evidence"] = "response-unavailable"
             return result, None
 
+    def inspect_message(self, message_id, sender, recipient, *, direction):
+        """Report exact provider log metadata without changing delivery or approval."""
+        if (
+            not _matches(_IDENTIFIER, message_id)
+            or not _matches(_PHONE, sender)
+            or not _matches(_PHONE, recipient)
+            or direction not in ("INBOUND", "OUTBOUND")
+        ):
+            raise ValueError("invalid-bandwidth-message-lookup")
+        result, data = self._read_json(
+            MESSAGE_LOG_URL.format(account=self.account),
+            self._access_token(),
+            params={"messageId": message_id},
+        )
+        report = result | {"evidence": "log-unavailable", "handset_verified": False}
+        if data is None:
+            return report
+        messages, count, page = data.get("messages"), data.get("totalCount"), data.get("pageInfo")
+        report["evidence"] = "log-unmatched"
+        if type(messages) is not list or type(count) is not int or type(page) is not dict:
+            return report
+        if page.get("nextPage") or page.get("prevPage"):
+            return report
+        if count == 0 and not messages:
+            return report | {"evidence": "log-empty"}
+        if count != 1 or len(messages) != 1 or type(messages[0]) is not dict:
+            return report
+        record = messages[0]
+        provider_status, segments = record.get("messageStatus"), record.get("segmentCount")
+        if (
+            record.get("messageId") != message_id
+            or str(record.get("accountId")) != self.account
+            or record.get("sourceTn") != sender
+            or record.get("destinationTn") != recipient
+            or record.get("messageDirection") != direction
+            or record.get("messageType") != "sms"
+            or type(provider_status) is not str
+            or provider_status not in _MESSAGE_LOG_STATES
+            or type(segments) is not int
+            or not 1 <= segments <= (1 if direction == "OUTBOUND" else 1000)
+        ):
+            return report
+        return report | {
+            "evidence": "matched-provider-log",
+            "provider_status": provider_status,
+            "segments": segments,
+        }
+
     def inspect_voice(self, number):
         """Observe the registered number and its assigned Voice application."""
         if not _matches(_PHONE, number):
             raise ValueError("invalid-bandwidth-number")
         token = self._access_token()
-        origin = f"/v2/accounts/{self.account}"
-        detail, data = self._read_inventory(f"{origin}/phoneNumbers/{quote(number, safe='')}/voice", token)
+        origin = f"https://api.bandwidth.com/v2/accounts/{self.account}"
+        detail, data = self._read_json(f"{origin}/phoneNumbers/{quote(number, safe='')}/voice", token)
         report = {"number_detail": detail, "number_match": None, "voice_application_attached": None}
         record = data.get("data") if data is not None else None
         if detail.get("http_status") in {403, 404}:
-            inventory, data = self._read_inventory(f"{origin}/phoneNumbers/voice?limit=100", token)
+            inventory, data = self._read_json(f"{origin}/phoneNumbers/voice?limit=100", token)
             report["number_inventory"] = inventory
             rows = data.get("data") if data is not None else None
             if type(rows) is list:
@@ -313,8 +373,8 @@ class BandwidthClient:
             report["voice_application_attached"] = False
         elif _matches(_APPLICATION, app_id):
             report["voice_application_attached"] = True
-            app_read, body = self._read_inventory(
-                f"/api/v2/accounts/{self.account}/applications/{app_id}", token
+            app_read, body = self._read_json(
+                f"https://api.bandwidth.com/api/v2/accounts/{self.account}/applications/{app_id}", token
             )
             report["application_detail"] = app_read
             if body and body.get("applicationId") == app_id and body.get("serviceType") == "Voice-V2":

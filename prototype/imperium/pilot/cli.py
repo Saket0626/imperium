@@ -92,6 +92,86 @@ def _lead_command(args, config, store):
     raise ValueError("unknown-lead-operation")
 
 
+def _bandwidth_check(args, config, database):
+    from contextlib import closing
+    import sqlite3
+
+    from .bandwidth import BandwidthClient
+
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        route = db.execute(
+            "SELECT number,owner,provider_account,epoch FROM accounts WHERE id=? AND sms_provider='bandwidth'",
+            (args.account,),
+        ).fetchone()
+        provider = config.get("bandwidth", {}).get(args.account)
+        if not route or not provider or provider.get("account_id") != route["provider_account"]:
+            raise ValueError("provider-account-mismatch")
+        if args.command == "bandwidth-sms-check":
+            if args.verified_inbound:
+                row = db.execute(
+                    "SELECT r.event_id FROM activity a JOIN receipts r ON r.account_id=a.account_id "
+                    "AND r.event_id=json_extract(a.detail,'$.receipt') WHERE a.account_id=? "
+                    "AND a.event='number-route-verified' AND json_extract(a.detail,'$.provider')='bandwidth' "
+                    "AND json_extract(a.detail,'$.method')='authenticated-owner-sms-challenge' "
+                    "ORDER BY a.id DESC LIMIT 1",
+                    (args.account,),
+                ).fetchone()
+                if row is None:
+                    raise ValueError("bandwidth-verified-inbound-missing")
+                message_id, sender, recipient, direction = row[0], route["owner"], route["number"], "INBOUND"
+            else:
+                from .privacy import blocked
+
+                # The disabled pilot may be several schema versions behind. This
+                # command must not migrate a journal just to inspect a saved send.
+                has_privacy_items = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='privacy_items'"
+                ).fetchone()
+                row = db.execute(
+                    "SELECT json_extract(t.result,'$.external_id') AS message_id,t.state,t.attempts FROM tasks t "
+                    "WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='sms' "
+                    "AND json_type(t.args,'$.messages_binding') IS NULL",
+                    (args.outbound_task, args.account, route["epoch"]),
+                ).fetchone()
+                if row is None or (has_privacy_items and blocked(db, args.account, args.outbound_task)):
+                    raise ValueError("bandwidth-outbound-task-missing")
+                local = {"local_state": row["state"]}
+                if not row["message_id"]:
+                    response = db.execute(
+                        "SELECT MIN(json_extract(detail,'$.status')) FROM activity "
+                        "WHERE account_id=:account AND task_id=:task "
+                        "AND event='provider-boundary' AND json_extract(detail,'$.provider')='bandwidth' "
+                        "AND json_extract(detail,'$.phase')='http-response' "
+                        "AND (json_extract(detail,'$.attempt')=:attempt OR "
+                        "(:attempt=1 AND json_type(detail,'$.attempt') IS NULL)) "
+                        "HAVING COUNT(DISTINCT json_extract(detail,'$.status'))=1",
+                        {"account": args.account, "task": args.outbound_task, "attempt": row["attempts"]},
+                    ).fetchone()
+                    if response and type(response[0]) is int and 100 <= response[0] <= 599:
+                        local["submission_http_status"] = response[0]
+                    return local | {"evidence": "no-saved-message-id", "handset_verified": False}
+                message_id, sender, recipient, direction = (
+                    row["message_id"],
+                    route["number"],
+                    route["owner"],
+                    "OUTBOUND",
+                )
+    client = BandwidthClient(
+        route["provider_account"], secret(provider, "client_id_env"), secret(provider, "client_secret_env")
+    )
+    try:
+        if args.command == "bandwidth-voice-check":
+            return client.inspect_voice(route["number"])
+        report = client.inspect_message(message_id, sender, recipient, direction=direction) | {
+            "direction": direction
+        }
+        return report if args.verified_inbound else report | local
+    finally:
+        client.close()
+
+
 def parser():
     command = argparse.ArgumentParser(prog="vance")
     command.add_argument("--config", default="pilot.local.json")
@@ -109,6 +189,13 @@ def parser():
     sub.add_parser("bandwidth-voice-check", help="Read existing Bandwidth Voice provisioning").add_argument(
         "account"
     )
+    bandwidth_sms = sub.add_parser("bandwidth-sms-check", help="Read provider metadata for one saved SMS")
+    bandwidth_sms.add_argument("account")
+    message = bandwidth_sms.add_mutually_exclusive_group(required=True)
+    message.add_argument(
+        "--verified-inbound", action="store_true", help="Use the saved number challenge receipt"
+    )
+    message.add_argument("--outbound-task", help="Use a saved outbound SMS task ID")
     preferences = sub.add_parser("preferences")
     preferences.add_argument("account")
     preferences.add_argument("--set", dest="update", help="JSON object of owner preferences")
@@ -228,27 +315,8 @@ def main(argv=None):
         config = read_config(args.config)
         state = Path(config["state_directory"])
         database = state / "pilot.sqlite3"
-        if args.command == "bandwidth-voice-check":
-            from contextlib import closing
-            import sqlite3
-
-            from .bandwidth import BandwidthClient
-
-            with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-                row = db.execute(
-                    "SELECT number,provider_account FROM accounts WHERE id=? AND sms_provider='bandwidth'",
-                    (args.account,),
-                ).fetchone()
-            provider = config.get("bandwidth", {}).get(args.account)
-            if not row or not provider or provider.get("account_id") != row[1]:
-                raise ValueError("provider-account-mismatch")
-            client = BandwidthClient(
-                row[1], secret(provider, "client_id_env"), secret(provider, "client_secret_env")
-            )
-            try:
-                print(json.dumps(client.inspect_voice(row[0]), indent=2))
-            finally:
-                client.close()
+        if args.command in {"bandwidth-voice-check", "bandwidth-sms-check"}:
+            print(json.dumps(_bandwidth_check(args, config, database), indent=2))
             return 0
         if args.command == "company-priority-mute" and not database.is_file():
             raise ValueError("crew-profile-not-initialized")

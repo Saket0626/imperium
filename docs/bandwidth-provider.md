@@ -1,5 +1,59 @@
 # Bandwidth Build pilot
 
+## Read a saved SMS in the provider log
+
+The owner-local `bandwidth-sms-check` command uses a saved native message
+ID from the authenticated number challenge or a scoped outbound task. It
+compares the provider row's ID, account, direction, sender, recipient and
+segment count. It reports only bounded status and request metadata. An
+empty, ambiguous or unavailable log stays inconclusive. The HTTP read
+does not serve as a delivery callback or unlock an exact review.
+[Bandwidth message information](https://dev.bandwidth.com/docs/messaging/getMessage/).
+
+On November 20 the real saved inbound number challenge gave a positive
+control. The authenticated callback had been recorded locally. An exact
+native-ID search through the existing approved credential returned
+HTTP 200 with zero rows. This confirms that an empty log can occur for
+known Build traffic in this account. The first outbound probe lacks a
+native ID. Its earlier empty route/time search is still inconclusive,
+so the original uncertain journal is preserved.
+
+The local view of the later welcome reply reported a saved HTTP 403,
+failed status and no native ID. The read works with older journals that
+lack the optional privacy table and predate attempt numbering. For those
+responses it reports a status only when the stored task had one attempt
+and the scoped HTTP records agree. That view made zero provider requests.
+The live inbound check used one OAuth exchange and one GET. Spending was $0.
+
+The synthetic CLI trial used authenticated intake, a durable exact
+review and a read-only database opening. A matched provider log with
+status `DELIVERED` left the SMS submitted and the action proposed.
+The action became approvable after the authenticated delivery callbacks.
+Other-account, route-mismatched, wrong-ID and paginated results were
+reported as unmatched.
+
+The final isolated pilot passed 979 tests with two scheduler skips.
+The package passed 74 checks and matched all 150 source paths. An
+earlier parallel run hit a Windows loopback connection abort in the
+model gateway test. The gateway suite and full pilot passed in sequence.
+Lint, formatting, targeted typing, compilation and dependency checks
+passed.
+
+```powershell
+.\ops\vance-local.ps1 -PilotArguments @('bandwidth-sms-check','aarav','--verified-inbound')
+.\ops\vance-local.ps1 -PilotArguments @('bandwidth-sms-check','aarav','--outbound-task','<task-id>')
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth test_pilot_bandwidth_integration -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+```
+
+The remaining live dependency is authorization for the existing free
+Build credential and number to send. Diagnose the saved request with
+Bandwidth using its retained correlation ID. After access is confirmed,
+the next distinct authorized trial needs the callback, the handset reply,
+and a matching verified Google result. [Build SMS rules](https://dev.bandwidth.com/docs/messaging/build-free-trial/) ·
+[HTTP errors](https://dev.bandwidth.com/docs/messaging/errors/#http-status-codes).
+
 ## Owner call BXML path
 
 The opt-in Bandwidth Voice route reuses the pilot's owner account, six-digit PIN,

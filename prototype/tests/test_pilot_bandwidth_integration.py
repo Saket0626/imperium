@@ -1135,9 +1135,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
         adapters.close()
         self.assertEqual(calls, [])
 
-    def test_voice_check_reads_the_configured_number_without_opening_a_mutable_store(self):
+    def bandwidth_check_config(self):
         directory = self.path.parent
-        config = directory / "voice-check.json"
+        config = directory / "bandwidth-check.json"
         config.write_text(
             json.dumps(
                 {
@@ -1154,6 +1154,127 @@ class BandwidthIntegrationTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
+        return config
+
+    def test_sms_metadata_check_uses_bound_ids_and_cannot_unlock_review(self):
+        config = self.bandwidth_check_config()
+        self.store.set_provisioned("owner", verified=False)
+        challenge = self.store.begin_number_verification("owner")
+        self.assertEqual(self.post([self.event(challenge, "inbound-proof")]), "200 OK")
+        while self.pilot.run_once():
+            self.now += 11
+        self.payloads.clear()
+        self.now += 61
+        action = self.store.propose_from_channel(
+            "owner",
+            "read-log-review",
+            "gmail.send",
+            {"to": "fixture@example.test", "subject": "Exact", "body": "Private exact message"},
+            current=lambda: True,
+        )
+        while self.pilot.run_once():
+            self.now += 11
+        task = self.payloads[0]["tag"]
+        before = self.store.task(task)
+        call_id = before["result"]["external_id"]
+        original = self.path.read_bytes()
+        inbound_response = Response(200, {"messages": [], "totalCount": 0, "pageInfo": {}})
+        outbound_response = Response(
+            200,
+            {
+                "messages": [
+                    {
+                        "messageId": call_id,
+                        "accountId": "1234567",
+                        "sourceTn": self.adapter.number,
+                        "destinationTn": self.adapter.owner,
+                        "messageDirection": "OUTBOUND",
+                        "messageType": "sms",
+                        "messageStatus": "DELIVERED",
+                        "segmentCount": 1,
+                    }
+                ],
+                "totalCount": 1,
+                "pageInfo": {},
+            },
+        )
+        inbound_session, outbound_session = (
+            Session([token(), inbound_response]),
+            Session([token(), outbound_response]),
+        )
+        clients = [
+            BandwidthClient("1234567", "test", "secret", session=session)
+            for session in (inbound_session, outbound_session)
+        ]
+        with (
+            patch.dict(os.environ, {"VANCE_TEST_ID": "test-id", "VANCE_TEST_SECRET": "test-secret"}),
+            patch("imperium.pilot.cli.Store") as store,
+            patch("imperium.pilot.bandwidth.BandwidthClient", side_effect=clients) as client,
+            redirect_stderr(StringIO()),
+        ):
+            args = ["--config", str(config), "bandwidth-sms-check", "owner"]
+            for options, expected in (
+                (["--verified-inbound"], "log-empty"),
+                (["--outbound-task", task], "matched-provider-log"),
+            ):
+                with redirect_stdout(StringIO()) as stdout:
+                    self.assertEqual(main(args + options), 0)
+                report = json.loads(stdout.getvalue())
+                self.assertEqual(report["evidence"], expected)
+                self.assertFalse(report["handset_verified"])
+            self.assertEqual(main(args + ["--outbound-task", action]), 2)
+            self.assertEqual(client.call_count, 2)
+            store.assert_not_called()
+        self.assertEqual(inbound_session.reads[0][1]["params"], {"messageId": "inbound-proof"})
+        self.assertEqual(outbound_session.reads[0][1]["params"], {"messageId": call_id})
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(self.store.task(task), before)
+        self.assertFalse(self.store.approve("owner", action))
+        for payload in self.payloads:
+            current = self.store.task(payload["tag"])
+            self.assertEqual(
+                self.post([self.terminal(current["id"], receipt=current["result"]["external_id"])]), "200 OK"
+            )
+        self.assertTrue(self.store.approve("owner", action))
+
+    def test_sms_check_keeps_local_403_without_querying_an_unidentified_message(self):
+        config = self.bandwidth_check_config()
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        self.transport(403)
+        task = self.store.claim()
+        self.pilot._run_task(task)
+        # Older disabled pilots have the HTTP boundary journal without this optional table.
+        with self.store.db() as db:
+            db.execute("DROP TABLE privacy_items")
+            db.execute(
+                "UPDATE activity SET detail=json_remove(detail,'$.attempt') WHERE task_id=? AND event='provider-boundary'",
+                (task["id"],),
+            )
+        original = self.path.read_bytes()
+        with (
+            patch("imperium.pilot.bandwidth.BandwidthClient") as client,
+            redirect_stdout(StringIO()) as stdout,
+        ):
+            self.assertEqual(
+                main(
+                    ["--config", str(config), "bandwidth-sms-check", "owner", "--outbound-task", task["id"]]
+                ),
+                0,
+            )
+        client.assert_not_called()
+        self.assertEqual(
+            json.loads(stdout.getvalue()),
+            {
+                "evidence": "no-saved-message-id",
+                "local_state": "failed",
+                "submission_http_status": 403,
+                "handset_verified": False,
+            },
+        )
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_voice_check_reads_the_configured_number_without_opening_a_mutable_store(self):
+        config = self.bandwidth_check_config()
         original = self.path.read_bytes()
         report = {"number_match": True}
         stdout, stderr = StringIO(), StringIO()
