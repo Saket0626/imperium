@@ -1,5 +1,7 @@
 """Local privacy outcomes, real connector against synthetic HTTP state only."""
 
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -8,6 +10,7 @@ import unittest
 
 from cryptography.fernet import Fernet
 
+from imperium.pilot.cli import main
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
@@ -109,6 +112,19 @@ class PrivacyTests(unittest.TestCase):
         return privacy.erase_company(
             self.store, "owner", context, token_store=self.tokens if tokens else None
         )
+
+    def reconcile(self, action, *, account="owner", expected=0):
+        output, errors = StringIO(), StringIO()
+        with (
+            redirect_stdout(output),
+            redirect_stderr(errors),
+            patch("imperium.pilot.cli.read_config", return_value={"state_directory": self.root}),
+            patch("imperium.pilot.cli.Store", return_value=self.store),
+            patch("imperium.pilot.cli.build", return_value=self.pilot),
+        ):
+            result = main(["--config", str(self.root / "fixture.json"), "reconcile", account, action])
+        self.assertEqual(result, expected, errors.getvalue())
+        return json.loads(output.getvalue()) if result == 0 else errors.getvalue()
 
     def active_dump(self):
         with self.store.db() as db:
@@ -331,16 +347,95 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(result["unresolved_tasks"], [action])
         self.assertEqual(self.store.task(action)["args"]["arguments"], MAIL)
         self.assertFalse(self.store.current(self.store.task(action)))
-        # The existing explicit owner-local reconcile command uses this read-only API.
+        approved_identity = self.tokens.load("owner")
+        self.tokens.revoke("owner")
+        self.assertGreater(self.store.account("owner")["epoch"], self.store.task(action)["epoch"])
         before = len(self.http.calls)
-        proof = self.connector.reconcile("gmail.send", MAIL, action, lambda: True)
+        self.reconcile(action, expected=2)
+        self.assertEqual(len(self.http.calls), before)
+        self.store.revoke("owner", "google")  # The explicit reconnect command clears old working context.
+        self.tokens.save("owner", approved_identity | {"subject": "a-different-google-identity"})
+        self.assertIn("operation-id-reused", self.reconcile(action, expected=2))
+        self.reconcile(action, account="other", expected=2)
+        self.assertEqual(len(self.http.calls), before)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.tokens.save("owner", approved_identity)
+        proof = self.reconcile(action)
+        self.assertEqual(proof["data"]["to"], MAIL["to"])
+        self.assertTrue(self.http.calls[before:])
         self.assertTrue(all(call[0] == "GET" for call in self.http.calls[before:]))
+        self.assertEqual(self.store.task(action)["state"], "verified")
         with self.store.db() as db:
-            db.execute(
-                "UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(proof.as_dict()), action)
+            self.assertIsNone(
+                db.execute("SELECT 1 FROM tasks WHERE kind='sms' AND state='waiting'").fetchone()
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT event FROM activity WHERE task_id=? ORDER BY id DESC LIMIT 1", (action,)
+                ).fetchone()[0],
+                "reconciled",
             )
         self.assertEqual(self.erase()["state"], "complete")
         self.assertNotIn(SECRET, self.active_dump())
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_reconnected_calendar_reconciliation_checks_exact_original_event(self):
+        args = {
+            "calendar_id": "primary",
+            "start": utc(self.now + 3600),
+            "end": utc(self.now + 5400),
+            "summary": "Approved event",
+        }
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "calendar.create", "arguments": args},
+            "calendar-reconnect",
+            approved_until=self.now + 600,
+        )
+        self.http.fail_create = "after"
+        self.pilot._run_task(self.store.claim())
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(self.http.create_count, 1)
+        approved_identity = self.tokens.load("owner")
+        self.tokens.revoke("owner")
+        self.tokens.save("owner", approved_identity)
+        (event,) = self.http.events.values()
+        before = len(self.http.calls)
+        event["summary"] = "Changed elsewhere"
+        self.assertIn("calendar-outcome-unknown", self.reconcile(action, expected=2))
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        event["summary"] = args["summary"]
+        proof = self.reconcile(action)
+        self.assertEqual(proof["external_id"], event["id"])
+        self.assertEqual(proof["data"]["summary"], args["summary"])
+        self.assertEqual(proof["data"]["start"]["dateTime"], args["start"])
+        self.assertEqual(proof["data"]["end"]["dateTime"], args["end"])
+        self.assertEqual([call[0] for call in self.http.calls[before:]], ["GET", "GET"])
+        self.assertEqual(self.http.create_count, 1)
+        self.assertLess(self.store.task(action)["epoch"], self.store.account("owner")["epoch"])
+
+    def test_reconciliation_loses_authority_when_google_subject_switches_during_read(self):
+        args = {"to": "fixture@example.test", "subject": "Earlier work", "body": "Exact earlier content"}
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": args},
+            "subject-switch",
+            approved_until=self.now + 600,
+        )
+        self.http.fail_send = "after"
+        self.pilot._run_task(self.store.claim())
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        current_identity = self.tokens.load("owner")
+        before = len(self.http.calls)
+        self.http.before = lambda: self.tokens.save(
+            "owner", current_identity | {"subject": "replacement-subject"}
+        )
+        self.reconcile(action, expected=2)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertTrue(self.http.calls[before:])
+        self.assertTrue(all(call[0] == "GET" for call in self.http.calls[before:]))
         self.assertEqual(self.http.send_count, 1)
 
     def test_provider_cleanup_failure_resumes_after_reopening_without_reintroducing_content(self):

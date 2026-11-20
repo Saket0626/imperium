@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/google-provider.md and PROJECT_STATE.
+  Owner-local reconciliation can verify a past Google write after
+  reconnecting the original identity. Historical activity preserves
+  the original epoch. Owner disabled, $0, live outbound handset 403 open.
+
 - Latest increment in docs/messaging-channels.md and PROJECT_STATE.
   Text continues while an approved connector action waits. Two pilot
   action slots keep concurrent dispatch scoped to separate accounts.

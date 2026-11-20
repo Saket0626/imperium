@@ -184,10 +184,25 @@ class ManagementTests(unittest.TestCase):
 
     def test_read_only_reconciliation_records_activity_and_checks_late_revocation(self):
         arguments = {"to": "test@example.test", "subject": "Test", "body": "Test body"}
+        self.pilot.local_token_store = SimpleNamespace(
+            status=lambda _: {"connected": True, "subject": "fixture-subject"}
+        )
 
         def reconcile(name, _arguments, operation, current):
             self.assertTrue(current())
-            return Evidence("google", name, operation, utc(self.now), {"status": "verified-in-sent-mailbox"})
+            return Evidence(
+                "google",
+                name,
+                operation,
+                utc(self.now),
+                {
+                    "status": "verified-in-sent-mailbox",
+                    "to": arguments["to"],
+                    "subject": arguments["subject"],
+                    "message_id": operation,
+                    "thread_id": "fixture-thread",
+                },
+            )
 
         self.pilot.connector = lambda _: SimpleNamespace(reconcile=reconcile)
         task = self.store.enqueue(

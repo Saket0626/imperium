@@ -1,6 +1,7 @@
 """Local owner management and independently supervised service entry points."""
 
 import argparse
+from contextlib import nullcontext
 from datetime import datetime
 import json
 from pathlib import Path
@@ -24,6 +25,68 @@ def _json_file(path):
     if type(value) is not dict:
         raise ValueError("management-object-required")
     return value
+
+
+def _reconcile_google_action(pilot, store, account_id, task_id):
+    from .contracts import ProviderError
+    from .privacy import blocked
+    from .revisions import receipt_matches
+
+    task = store.task(task_id)
+    account = store.account(account_id)
+    if task["account_id"] != account_id or task["kind"] != "action" or task["state"] != "uncertain":
+        raise ValueError("uncertain-connected-action-required")
+    tokens = pilot.local_token_store
+    if not account["enabled"] or pilot.connector is None or tokens is None:
+        raise ValueError("current-account-connection-required")
+    connection = tokens.status(account_id)
+    if not connection.get("connected"):
+        raise ProviderError("reconciliation-google-connection-unavailable", uncertain=True)
+    subject = connection["subject"]
+
+    def current(db=None):
+        with store.db() if db is None else nullcontext(db) as journal:
+            row = journal.execute(
+                "SELECT a.enabled,a.epoch,t.state,t.args FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "WHERE t.id=? AND t.account_id=? AND t.kind='action'",
+                (task_id, account_id),
+            ).fetchone()
+            if (
+                row is None
+                or not row["enabled"]
+                or row["epoch"] != account["epoch"]
+                or row["state"] != "uncertain"
+                or json.loads(row["args"]) != task["args"]
+            ):
+                return False
+        live = tokens.status(account_id)
+        return live.get("connected") and live.get("subject") == subject
+
+    # The connector binds its original reservation to the payload and Google subject.
+    with pilot.connected(account_id) as connector:
+        evidence = connector.reconcile(task["args"]["name"], task["args"]["arguments"], task_id, current)
+    if not receipt_matches(task, evidence):
+        raise ProviderError("reconciliation-result-unverified", uncertain=True)
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not current(db):
+            raise ProviderError("reconciliation-permission-revoked", uncertain=True)
+        db.execute(
+            "UPDATE tasks SET state='verified',result=?,error=NULL WHERE id=? AND account_id=?",
+            (json.dumps(evidence.as_dict()), task_id, account_id),
+        )
+        historical = task["epoch"] != account["epoch"] or blocked(db, account_id, task_id)
+        db.execute(
+            "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
+            (
+                account_id,
+                task_id,
+                "reconciled" if historical else "verified",
+                json.dumps({"reconciled": True}),
+                store.clock(),
+            ),
+        )
+    return evidence.as_dict()
 
 
 def _lead_command(args, config, store):
@@ -455,46 +518,11 @@ def main(argv=None):
             store.revoke(args.account, args.capability)
             print("Permission revoked; pending work must satisfy the new permission revision.")
         elif args.command == "reconcile":
-            from .contracts import Evidence, ProviderError
-
             pilot = build(config, with_reasoning=False)
-            task = store.task(args.task)
-            account = store.account(args.account)
-            if task["account_id"] != args.account or task["state"] != "uncertain" or task["kind"] != "action":
-                raise ValueError("uncertain-connected-action-required")
-            if pilot.connector is None or not account["enabled"] or task["epoch"] != account["epoch"]:
-                raise ValueError("current-account-connection-required")
-
-            def current():
-                live = store.account(args.account)
-                return bool(live["enabled"] and live["epoch"] == task["epoch"])
-
-            with pilot.connected(args.account) as connector:
-                evidence = connector.reconcile(
-                    task["args"]["name"], task["args"]["arguments"], task["id"], current
-                )
-            if (
-                not isinstance(evidence, Evidence)
-                or not evidence.verified
-                or evidence.provider != "google"
-                or evidence.operation != task["args"]["name"]
-            ):
-                raise ProviderError("reconciliation-result-unverified")
-            with store.db() as db:
-                db.execute("BEGIN IMMEDIATE")
-                if not current():
-                    raise ProviderError("reconciliation-permission-revoked")
-                changed = db.execute(
-                    "UPDATE tasks SET state='verified',result=?,error=NULL WHERE id=? AND state='uncertain'",
-                    (json.dumps(evidence.as_dict()), task["id"]),
-                ).rowcount
-                if not changed:
-                    raise ProviderError("reconciliation-task-changed")
-                db.execute(
-                    "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'verified',?,?)",
-                    (args.account, task["id"], json.dumps({"reconciled": True}), store.clock()),
-                )
-            print(json.dumps(evidence.as_dict(), indent=2))
+            try:
+                print(json.dumps(_reconcile_google_action(pilot, store, args.account, args.task), indent=2))
+            finally:
+                pilot.close()
         elif args.command in ("google-connect", "google-revoke"):
             from .google import EncryptedTokenStore, authorize_google, revoke_google
 

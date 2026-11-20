@@ -95,6 +95,40 @@ Calendar create uses an account/operation-derived ID and checks for an existing 
 
 All API requests use fixed Google hosts, bearer headers, TLS, no automatic redirects or mutation retries, response byte limits and connect/read timeouts. Refresh and each subsequent read/write recheck the caller's current permission and local connection. Provider exceptions expose category codes, not URLs, tokens or response bodies. A verification failure after a write is explicitly uncertain, even when the verification GET failed transiently.
 
+### Read-only recovery after reconnect
+
+The explicit owner-local `reconcile ACCOUNT TASK_ID` command can recover
+an uncertain write after reconnecting the original Google identity. The
+connector's encrypted journal binds the reservation to the exact operation
+ID, original arguments and Google subject. The command checks the current
+account epoch, subject, saved payload and uncertain state during provider
+reads and again before journal commit. It checks the returned receipt
+against the task's original arguments.
+
+The command records historical evidence in local activity with the
+original epoch. New writes use current authorization. A scoped erasure
+that had been waiting on the provider outcome can then resume. A changed
+Google subject, a changed or unverified provider record, and an absent
+reservation leave the outcome uncertain. The tests use the existing
+connector code and synthetic provider HTTP state.
+
+The prior wheel refused historical Gmail and Calendar recovery at the
+epoch check. The updated CLI test recovered the original email and then
+completed the scoped erasure. The Calendar test verified the original
+event ID, title and times after first refusing an altered title.
+
+Six matched source and wheel runs reopened the normal CLI Store and used
+one fixture token refresh plus two Gmail GETs per run. They found one
+exact email each. In three prior-wheel runs the task stayed uncertain.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_management test_pilot_privacy test_pilot_google -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe .vance/probe-google-recovery-reconnect.py source
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-recovery-reconnect
+```
+
 ## Reproducible checks and next proof
 
 From the repository root:
@@ -106,4 +140,9 @@ From the repository root:
 
 The tests cover encrypted restart/account isolation, revoked-refresh and consent races, actual OAuth scope/identity validation, unauthorized actions, duplicate workers, send-timeout reconciliation, missing/wrong sent evidence, definite rate-limit retry, threaded replies, source-recipient changes, Calendar creation recovery, conditional updates, invitation/timezone validation, incomplete availability and sanitized error states.
 
-The next live proof is one authorized Google login followed by a confirmed test mailbox read/reply and test-calendar availability/create/update sequence. Record provider IDs, retrieval timestamps and exact action outcomes in private evidence. Do not commit account contents or tokens. The connected Work/ChatGPT Google account is not automatically a credential for this independently deployed VANCE service.
+An authorized Google login, mailbox read and reply, and test-calendar availability,
+creation and update are recorded in the [live Google evidence](google-live-evidence.md).
+After the carrier authorization gate clears, the next live check is a distinct
+owner-authorized action from the handset with matching provider evidence and a
+reply in the same thread. Keep provider IDs, timestamps and account content in
+private evidence.

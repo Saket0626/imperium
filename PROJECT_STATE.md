@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — verify an uncertain Google write after reconnect
+
+The owner-local recovery command can inspect a previously reserved
+Google write from an older permission epoch after the original Google
+identity reconnects. It verifies the saved payload and current authority
+before recording the result. Historical findings stay in local activity
+with their original epoch.
+
+- Two cases on the prior wheel refused recovery at the epoch check.
+  Updated tests recover an exact Gmail send for scoped erasure and an
+  exact Calendar event. A different Google identity, a changed event
+  and an identity change during the read keep the task uncertain.
+- In six updated source and wheel trials, the CLI reopened the Store,
+  refreshed an expired fixture OAuth token once, and used two GETs to
+  verify one exact email. Each trial recorded one total business effect
+  and no queued recovery text. Three previous-wheel trials stayed uncertain.
+- The exact wheel passed 107 checks and matched all 150 source paths.
+  The CLI type check, lint, compilation and dependency checks passed.
+- Owner runtime disabled, $0, no live provider requests. Outbound Build
+  authorization remains the next live handset gate.
+
+See [Google recovery after reconnect](docs/google-provider.md#read-only-recovery-after-reconnect).
+
 ## Active increment — keep text responsive during connector actions
 
 The managed worker runs up to two connector actions in separate
