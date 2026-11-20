@@ -40,6 +40,7 @@ assert.equal(element('voice').children.length,1);
 assert.equal(element('voice').value,'installed');
 const socket=sockets[0];socket.onopen();
 assert.equal(events.at(-1).token,'test-token');
+assert.equal(events.at(-1).work_progress_protocol,'vance-foreground-work-v1');
 const receive=value=>socket.onmessage({data:JSON.stringify(value)});
 receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',expires_in:60});
 element('voice').onchange();assert.equal(events.at(-1).type,'voice-select');
@@ -144,6 +145,25 @@ receive({type:'turn',generation:10,text:'hello'});
 receive({type:'reply',generation:10,text:'Same verified words.',voice:{speed:1},delivery:{speed_factor:7},timing:{}});
 assert.equal(utterances.at(-1).rate,1);utterances.at(-1).onend();
 
+// A real work update has its own status line and never enters speech or history.
+const action='a'.repeat(32);
+receive({type:'turn',generation:11,text:'Check my calendar tomorrow.'});
+receive({type:'reply',generation:11,text:'Review saved.',voice:{},action_id:action,action_state:'proposed'});
+utterances.at(-1).onend();
+const update={type:'work-progress',generation:11,action_id:action,message:'Still in progress.',request:null};
+const beforeNotice=[utterances.length,events.length,element('thread').children.length,element('status').textContent];
+receive({...update,action_id:'f'.repeat(32)});
+assert.equal(element('work-progress').hidden,true);
+receive(update);
+assert.equal(element('work-progress').hidden,false);
+assert.equal(element('work-progress').textContent,'Still in progress.');
+assert.deepEqual([utterances.length,events.length,element('thread').children.length,element('status').textContent],beforeNotice);
+receive({...update,message:null});
+assert.equal(element('work-progress').hidden,true);
+element('stop').onclick();
+receive(update);
+assert.equal(element('work-progress').hidden,true);
+
 // Exercise actual capture callbacks: analysis patience is bounded and explicit
 // user controls win. A cancelled capture cannot change the next capture's timer.
 let processor;
@@ -215,5 +235,5 @@ export const report={passed:true,checks:['voice-loading-race','local-voices-only
  'queued-context-error-is-request-scoped',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',
- 'same-local-voice-bounded-delivery-rate','capture-patience-and-stale-cues','explicit-patience-precedence',
+ 'same-local-voice-bounded-delivery-rate','scoped-work-update-with-no-playback','capture-patience-and-stale-cues','explicit-patience-precedence',
  '48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};

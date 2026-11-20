@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
-from imperium.pilot.local_voice import PLAYBACK_PROTOCOL, BrowserVoiceLab, LocalVoiceSession
+from imperium.pilot.local_voice import PLAYBACK_PROTOCOL, BrowserVoiceLab, LocalVoiceSession, _WorkProgress
 from imperium.pilot.reasoning import Cancellation, ChatReasoner
 from imperium.pilot.service import Application
 from imperium.pilot.store import Store, encode, utc
@@ -224,6 +224,41 @@ class LocalVoiceTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT state FROM local_voice_turns").fetchone()[0], "failed")
         self.assertEqual([row["role"] for row in self.store.history("owner")], ["user"])
+
+    def test_foreground_progress_requires_this_turn_and_a_current_worker_lease(self):
+        self.model.plan = {
+            "reply": "",
+            "action": {"name": "calendar.create", "arguments": {"summary": "Fixture review"}},
+        }
+        reply = self.turn("Create a calendar event for the review.")
+        target = reply["action_id"]
+        work = _WorkProgress(reply["generation"], None, self.session.event_id, target)
+        self.assertEqual(self.session.work_progress(work), (True, None))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running', lease='fixture-lease', lease_until=? WHERE id=?",
+                (self.now + 5, target),
+            )
+        watching, progress = self.session.work_progress(work)
+        self.assertTrue(watching)
+        self.assertEqual(
+            progress,
+            ("fixture-lease", "I'm still working on it. I don't have a verified result yet.", utc(self.now)),
+        )
+        other = _WorkProgress(work.generation, None, work.event_id, "a" * 32)
+        self.assertEqual(self.session.work_progress(other), (False, None))
+        self.now += 5
+        self.assertEqual(self.session.work_progress(work), (True, None))
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET lease_until=? WHERE id=?", (self.now + 5, target))
+            db.execute(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
+                ("owner", target, "cancellation-requested", "{}", self.now),
+            )
+        self.assertEqual(self.session.work_progress(work), (True, None))
+        self.session.interrupt()
+        self.assertEqual(self.session.work_progress(work), (False, None))
+        self.assertEqual(self.store.task(target)["state"], "running")
 
     def test_loopback_status_waits_for_playback_and_drops_revoked_offer(self):
         try:

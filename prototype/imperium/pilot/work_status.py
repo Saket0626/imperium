@@ -180,6 +180,27 @@ def refresh(store, db, account, event_id, task_id, *, channel):
     return _render(task, account, now, channel)
 
 
+def foreground_progress(store, db, account, event_id, task_id):
+    """Observe one exact normal-context action without changing its lifecycle."""
+    _owner_turn(db, account, event_id)
+    task = _visible_task(db, account, task_id)
+    if task is None or task["state"] not in {"proposed", "waiting", "running"}:
+        return False, None
+    now = store.clock()
+    if (
+        task["state"] != "running"
+        or task["stage"] not in {"ready", "issuing"}
+        or not task["lease"]
+        or not task["lease_until"]
+        or now >= min(task["lease_until"], task["expires"])
+        or task["cancellation_requested"]
+        or task["held_for_revision"]
+    ):
+        return True, None
+    message = render_event("in_progress", preferences=account["preferences"], channel="voice")
+    return True, (task["lease"], message, utc(now))
+
+
 def resolve(store, account, arguments, event_id, *, channel):
     """Select by the current owner turn or by recent journal links."""
     from .engine import validate_arguments

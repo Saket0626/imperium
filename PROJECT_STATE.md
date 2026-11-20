@@ -1,5 +1,32 @@
 # VANCE project state
 
+## Active increment — show work status during a voice turn
+
+The authenticated browser lab now shows one inline notice when the exact
+action proposed in the current turn has stayed active under the same
+worker lease for two seconds. The notice clears when the work stops being
+current or the conversation moves on. It stays outside playback and history.
+
+- Three baseline package runs showed no automatic notice while fixture
+  Calendar was held for four seconds. Three source and three new package
+  runs showed one notice each. Combined median was 2.58 s and nearest-rank
+  p95 was 2.61 s from fixture Calendar ingress. Four updated runs answered a
+  separate typed question while the Calendar connector still waited.
+- Each run accepted a signed fixture review and approval, then verified one
+  exact Calendar read and a matching fixture text. Approval replay left the
+  Calendar read count at one. The probe uses typed input, a fixture model
+  and no live provider calls.
+- The full pilot passed 888 tests with two existing scheduler skips.
+  The 114 focused source tests, 117 package tests and eight browser VM
+  suites passed. All 147 wheel paths matched source. Lint, formatting,
+  compilation, dependencies and targeted typing passed.
+
+See [Calendar wait evidence](docs/voice-turn-timing.md#work-status-during-a-calendar-wait).
+Next, test an interruptible audible update during a real tool wait without
+adding a misleading claim to conversation history. The owner runtime stayed
+disabled, SMS allowance zero and spending $0. All batches remain open.
+Bandwidth's Build outbound HTTP 403 still gates the live SMS path.
+
 ## Active increment — require fresh RCS input after tester recovery
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

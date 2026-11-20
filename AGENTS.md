@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-turn-timing.md and PROJECT_STATE.
+  Browser voice shows one scoped text update during a verified active lease.
+  Three source and three package runs showed the update under a held
+  Calendar fixture. Four updated runs also answered a typed follow-up before
+  Calendar returned. Owner disabled, $0. Audible progress and live calls
+  remain open along with the Bandwidth outbound 403.
+
 - Latest increment in docs/messaging-channels.md and PROJECT_STATE.
   RCS recovery requires newly sent input. Known outages retain a hashed
   receipt for rejected callbacks. Updated source and wheel each blocked

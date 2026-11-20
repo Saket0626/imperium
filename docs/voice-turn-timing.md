@@ -149,3 +149,39 @@ tune one clip into a broad voice acceptance claim. The $0 cap and live gates rem
 
 Reference: [ws primary implementation](https://github.com/websockets/ws),
 [Node module API](https://nodejs.org/api/module.html).
+
+## Work status during a Calendar wait
+
+The authenticated browser lab shows one inline update when the action proposed
+in its current turn has been observed running under the same worker lease for
+at least two seconds. Proposed and queued work stay quiet. The notice says the
+work is still in progress and the result is pending. It clears when that evidence
+stops being current or the user moves on. The worker can finish independently.
+The browser renders this notice as text outside the conversation transcript.
+
+A matched loopback probe held the Calendar response while a worker used the
+production Google connector with fixture Calendar. Signed fixture SMS review
+delivery and owner approval used the Twilio request validator. The previous
+package showed no automatic update in three four-second observation windows.
+Updated source and package showed exactly one update in each of three runs per
+build. Taken together, the six updates arrived in 2.58 seconds median and
+2.61 seconds nearest-rank p95 from fixture Calendar ingress. In four updated
+runs, a separate typed question returned a fixture model reply before Calendar
+was released. Every run verified one exact Calendar read, a saved busy window
+of 9:00–10:00 a.m. Central, and a matching fixture text. Replaying approval
+left the provider-read count at one.
+
+The browser tests exercise update scoping and clearing. The Python tests also
+check the current lease, wrong action, cancellation and Stop. The probe used
+typed input and a synthetic model reply. Audible progress, live provider
+timing and a call heard by the owner remain open. Spending was $0.
+
+Run the focused source tests with the project virtual environment:
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests'
+.\.venv\Scripts\python.exe -m unittest test_pilot_local_voice test_pilot_reply_evidence test_pilot_voice_timing test_pilot_voice_interruption test_pilot_voice_endpoint test_pilot_context_handoff -q
+```
+
+Private matched replay commands and reports are in
+`.vance/foreground-work-evidence-index.json`.

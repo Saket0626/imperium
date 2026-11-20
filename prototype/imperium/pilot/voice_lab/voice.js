@@ -15,6 +15,7 @@ let priorityPending=null;
 let activitySamples=[];
 let endpointEnabled=false,endpointSamples=[];
 let replyPresentation=false;
+let workProgressTarget=null;
 let homeScope=null,homeRequest=null,homeDraft=null,homeOffset=0;
 const sampleClocks=new WeakMap();
 function elapsed(end,start){const value=end-start;return Number.isFinite(end)&&Number.isFinite(start)&&end!==null&&start!==null&&value>=0&&value<=3600000?value:null;}
@@ -67,6 +68,9 @@ function audioPacket(data){
 function send(value){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(value));}
 function entry(who,text){const p=document.createElement('div');p.className=`entry ${who==='You'?'owner':''}`;p.textContent=`${who}: ${text}`;el('thread').append(p);p.scrollIntoView({block:'nearest'});}
 function metrics(){el('metrics').textContent=JSON.stringify(samples,null,2);}
+function clearWorkProgress(){
+  workProgressTarget=null;const line=el('work-progress');line.textContent='';line.hidden=true;
+}
 function suspendSpeech(){speechRequested=false;el('speak').checked=false;}
 function clearHomeEditor(){
   homeDraft=null;
@@ -147,6 +151,7 @@ function companyPreference(value){
 }
 function submitText(text){
   if(!connected||!text||priorityPending!==null)return;
+  clearWorkProgress();
   // Retire unfinished microphone setup before admitting the typed turn.
   if(micStarting)shutdownMic();
   if(pending||speechSynthesis.speaking)stopSpeaking();else cancelCapture();
@@ -220,6 +225,7 @@ function stopSpeaking(notify=true,keepCapture=false){
   const active=pending||playing,firstCancel=active&&clock&&clock.cancelledAt===null;
   if(firstCancel){clock.cancelledAt=began;sample.cancel_requested_at=began;}
   speechSynthesis.cancel(); // Clear local playback before sending any cancellation frames.
+  clearWorkProgress();
   if(firstCancel)sample.stop_command_to_cancel_return_ms=performance.now()-began;
   const request=submittedRequest?.id;
   submittedRequest=null;
@@ -261,6 +267,7 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   }next();
 }
 function startCapture(watch=false){
+  if(!watch)clearWorkProgress();
   if(!watch&&submittedRequest){send({type:'cancel-reply',request:submittedRequest.id});submittedRequest=null;awaitingTranscript=null;}
   captureId=null;extraSilence=0;
   transcribing=!watch;voicedMs=0;silenceMs=0;hadSpeech=false;turnStart=performance.now();
@@ -339,7 +346,7 @@ async function microphone(){
   }
   finally{if(epoch===micEpoch)micStarting=false;}
 }
-ws.onopen=()=>{if(!closed)send({token,playback_protocol:'vance-status-playback-v1'});token='';};
+ws.onopen=()=>{if(!closed)send({token,playback_protocol:'vance-status-playback-v1',work_progress_protocol:'vance-foreground-work-v1'});token='';};
 function clearPrivateMedia(){
   stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();
   heard=0;reply='';el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
@@ -418,6 +425,7 @@ ws.onmessage=({data})=>{
   if(value.type==='transcript'){if(value.capture!==(wireCapture?.id||awaitingTranscript))return;if(wireCapture&&!wireCapture.watch&&!value.final&&value.text&&value.text!==el('partial').textContent){if(!hadSpeech){silenceMs=0;lastVoice=performance.now();}wireCapture.recognized=true;hadSpeech=true;invalidateEnd();}el('partial').textContent=value.text;if(value.final){if(submittedRequest?.id===value.capture&&submittedRequest.timing){submittedRequest.timing.transcriptAt=performance.now();submittedRequest.timing.asr=value.timing;}awaitingTranscript=null;if(value.review_required===true||!submittedRequest?.auto){submittedRequest=null;el('text').value=value.text;status('Review the transcript, then send it.');}}return;}
   if(value.type==='turn'){
     if(value.request&&value.request!==submittedRequest?.id)return;
+    clearWorkProgress();
     if(/^company erase[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();}
     if(/^company (on(?: [a-z0-9_-]{1,32})?|off|clear|erase)[.! ]*$/i.test(value.text.trim()))el('thread').replaceChildren();
     if(/^(priority mute|human channel)[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);shutdownMic();suspendSpeech();}
@@ -432,11 +440,19 @@ ws.onmessage=({data})=>{
   if(value.type==='reply'){
     if(value.request&&value.request!==submittedRequest?.id)return;
     if(value.generation!==generation||!pending)return;
+    if(value.action_state==='proposed'&&/^[a-f0-9]{32}$/.test(value.action_id??''))
+      workProgressTarget={generation,action:value.action_id,request:value.request??null};
     pending=false;reply=value.text;companyPreference(value.company);const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery,value.request??null,value.apply_pronunciations===true);return;
   }
   if(value.type==='error'){if(value.request&&value.request!==submittedRequest?.id)return;if(value.generation!==undefined&&value.generation!==generation)return;if(value.context_changed===true){stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();companyPreference(value.company);generation=value.live_generation;heard=0;reply='';el('thread').replaceChildren();el('text').value='';el('partial').textContent='';}pending=false;status(value.message);}
   if(value.type==='waiting'){if(value.request&&value.request!==submittedRequest?.id)return;status(value.message);}
   if(value.type==='progress'){if(value.stage!=='reply'||!pending||value.generation!==generation||(value.request&&value.request!==submittedRequest?.id))return;status(value.message);}
+  if(value.type==='work-progress'){
+    const target=workProgressTarget;
+    if(!target||target.generation!==value.generation||target.action!==value.action_id||(value.request??null)!==target.request)return;
+    if(value.message!==null&&(typeof value.message!=='string'||!value.message||value.message.length>200))return;
+    const line=el('work-progress');line.textContent=value.message??'';line.hidden=value.message===null;
+  }
 };
 function retireSession(notify=false){
   if(closed)return;

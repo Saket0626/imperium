@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import nullcontext, suppress
+from dataclasses import dataclass
 from http import HTTPStatus
 from importlib.resources import files
 import json
@@ -61,12 +62,28 @@ CONTROL_WRITE_TIMEOUT = 0.05
 CREW_PRIORITY_POLL_SECONDS = 0.025
 PLAYBACK_PROTOCOL = "vance-status-playback-v1"
 PRESENTATION_PROTOCOL = "vance-reply-presentation-v1"
+WORK_PROGRESS_PROTOCOL = "vance-foreground-work-v1"
+WORK_PROGRESS_SECONDS = 2.0
+WORK_POLL_SECONDS = 0.5
 _RECEIVE_NOW = object()
 
 
 def _sqlite_busy(error):
     code = getattr(error, "sqlite_errorcode", None)
     return type(code) is int and code & 255 in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
+
+
+@dataclass
+class _WorkProgress:
+    generation: int
+    request: str | None
+    event_id: str
+    action_id: str
+    next_poll: float = 0.0
+    lease: str | None = None
+    observed_at: float = 0.0
+    announced: bool = False
+    visible: bool = False
 
 
 class LocalVoiceSession:
@@ -356,6 +373,27 @@ class LocalVoiceSession:
                 },
             }
 
+    def work_progress(self, work):
+        from .work_status import foreground_progress
+
+        with self.store.db(timeout=0) as db:
+            db.execute("BEGIN")
+            active = self._active_session(db, preferences=True)
+            if (
+                active is None
+                or not db.execute(
+                    "SELECT 1 FROM local_voice_turns WHERE session_id=? AND account_id=? "
+                    "AND event_id=? AND action_id=? AND generation=? AND state IN ('ready','played')",
+                    (self.id, self.account_id, work.event_id, work.action_id, work.generation),
+                ).fetchone()
+            ):
+                return False, None
+            account = {"id": self.account_id, "epoch": self.epoch, "preferences": json.loads(active[0])}
+            try:
+                return foreground_progress(self.store, db, account, work.event_id, work.action_id)
+            except ProviderError:
+                return False, None
+
     def acknowledge(self, generation, heard, *, complete=False):
         if type(generation) is not int or type(heard) is not int or type(complete) is not bool:
             raise ValueError("local-voice-playback-ack")
@@ -610,6 +648,7 @@ class BrowserVoiceLab:
         endpoint = EndpointPolicy(clock=self.clock)
         reply_work: tuple[int, str | None, float] | None = None
         progress_generation = None
+        foreground_work = None
         finishing_capture = None
         capture_finish_intake = None
         capture_context = None
@@ -699,6 +738,59 @@ class BrowserVoiceLab:
                         "message": "I'm still working on your reply.",
                     }
                 )
+
+        def poll_work_progress():
+            nonlocal foreground_work
+            now = self.clock()
+            with work_lock:
+                work = foreground_work
+                if work is None or now < work.next_poll:
+                    return
+                if pending_text is not None or (work.generation, work.event_id) != (
+                    session.generation,
+                    session.event_id,
+                ):
+                    foreground_work = None
+                    return
+                work.next_poll = now + WORK_POLL_SECONDS
+            try:
+                watching, progress = session.work_progress(work)
+            except sqlite3.OperationalError as error:
+                if not _sqlite_busy(error):
+                    raise
+                watching, progress = True, None
+            with work_lock:
+                if (
+                    foreground_work is not work
+                    or pending_text is not None
+                    or (work.generation, work.event_id) != (session.generation, session.event_id)
+                ):
+                    return
+                if not watching:
+                    foreground_work = None
+                message = as_of = None
+                if progress is None:
+                    work.lease = None
+                    if not work.visible:
+                        return
+                    work.visible = False
+                else:
+                    lease, message, as_of = progress
+                    if lease != work.lease:
+                        work.lease, work.observed_at = lease, now
+                    if work.announced or now - work.observed_at < WORK_PROGRESS_SECONDS:
+                        return
+                    work.announced = work.visible = True
+            send(
+                {
+                    "type": "work-progress",
+                    "action_id": work.action_id,
+                    "generation": work.generation,
+                    "request": work.request,
+                    "message": message,
+                    "as_of": as_of,
+                }
+            )
 
         def feed_frames(frames):
             if session is None:
@@ -913,7 +1005,7 @@ class BrowserVoiceLab:
                 worker_busy = True
 
             def generate():
-                nonlocal pending_text, worker_busy, echo_reply, reply_work
+                nonlocal pending_text, worker_busy, echo_reply, reply_work, foreground_work
                 try:
                     while session._valid():
                         with work_lock:
@@ -989,6 +1081,11 @@ class BrowserVoiceLab:
                                 reply["request"] = request_id
                                 echo_reply = (generation, reply["text"]) if reply["type"] == "reply" else None
                                 send(reply)
+                                if work_updates and reply.get("action_id") and not session.crew_profile:
+                                    with work_lock:
+                                        foreground_work = _WorkProgress(
+                                            generation, request_id, event_id, reply["action_id"]
+                                        )
                                 if analysis and capture == analysis.binding:
                                     analysis.invalidate()
                         except ProviderError as error:
@@ -1030,8 +1127,10 @@ class BrowserVoiceLab:
             auth = json.loads(connection.recv(timeout=5))
             if (
                 type(auth) is not dict
-                or set(auth) not in ({"token"}, {"token", "playback_protocol"})
+                or "token" not in auth
+                or set(auth) - {"token", "playback_protocol", "work_progress_protocol"}
                 or auth.get("playback_protocol", PLAYBACK_PROTOCOL) != PLAYBACK_PROTOCOL
+                or auth.get("work_progress_protocol", WORK_PROGRESS_PROTOCOL) != WORK_PROGRESS_PROTOCOL
                 or type(auth["token"]) is not str
                 or not secrets.compare_digest(auth["token"], self.token)
                 or self.clock() >= self.expires
@@ -1039,6 +1138,7 @@ class BrowserVoiceLab:
                 connection.close(1008, "Unauthorized")
                 return
             status_playback = "playback_protocol" in auth
+            work_updates = "work_progress_protocol" in auth
             acquired = self.slot.acquire(blocking=False)
             if (
                 not acquired
@@ -1093,6 +1193,7 @@ class BrowserVoiceLab:
                     "interruption_protocol": INTERRUPTION_VERSION,
                     "endpoint_protocol": ENDPOINT_VERSION,
                     "playback_protocol": PLAYBACK_PROTOCOL,
+                    "work_progress_protocol": WORK_PROGRESS_PROTOCOL,
                     "presentation_protocol": PRESENTATION_PROTOCOL,
                     "activity": {
                         "protocol": ACTIVITY_VERSION,
@@ -1165,6 +1266,8 @@ class BrowserVoiceLab:
                     echo_reply = None
                     publish_context_changed(session)
                 poll_progress()
+                if work_updates:
+                    poll_work_progress()
                 poll_recognition()
                 if listening and watch is None and finishing_capture is None:
                     outcome = endpoint.poll()
