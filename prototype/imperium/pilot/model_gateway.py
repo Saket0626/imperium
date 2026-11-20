@@ -125,7 +125,6 @@ class _Request(BaseHTTPRequestHandler):
             or not re.fullmatch(r"[1-9][0-9]{0,5}", lengths[0])
             or int(lengths[0]) > _CHAT_LIMIT
             or self.headers.get_all("Transfer-Encoding")
-            or self.headers.get_content_type() != "application/json"
         ):
             return self._json(400, {"error": "invalid-request-body"})
         try:
@@ -133,6 +132,9 @@ class _Request(BaseHTTPRequestHandler):
         except OSError:
             return
         if len(body) == int(lengths[0]):
+            # Completing the framed read lets the client receive the rejection before socket close.
+            if self.headers.get_content_type() != "application/json":
+                return self._json(400, {"error": "invalid-request-body"})
             self._forward_chat(body)
 
     def _stop_on_client_disconnect(self, transport, finished):

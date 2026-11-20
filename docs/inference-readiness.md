@@ -71,6 +71,21 @@ receipt clock. They are not durable personal memory. SYSTEM v9 puts the common t
 catalog before variable wording/channel settings to improve reusable prefix length;
 facts, schema, permissions and voice preferences remain unchanged.
 
+### Complete the framed read before rejecting its media type
+
+The owned loopback gateway reads the body of an authenticated chat
+request with valid, bounded framing before deciding whether its media
+type is supported. This gives an ordinary Windows HTTP client the
+HTTP 400 response after it finishes sending the body. The gateway
+rejects invalid framing during header validation. Only an accepted
+JSON request can reach native inference.
+
+A local fixture that sent headers first and the body later reproduced
+the premature response on the prior code. The rebuilt package received
+the full body, returned the JSON error and made zero native requests
+for that case. It also passed 20 repetitions of the combined SSE and
+media-type check. All 150 wheel files matched source.
+
 ## Actual local evidence
 
 The signed Ollama-bundled native server and the same pinned Qwen GGUF were reused

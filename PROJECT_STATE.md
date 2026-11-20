@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — complete the framed model request before rejecting its format
+
+The local inference gateway reads an authenticated request with valid,
+bounded framing before rejecting its media type. A header-first fixture
+reproduced the prior early response. The updated gateway read the two
+body bytes and returned HTTP 400 with zero native model requests.
+
+- The exact wheel passed 24 gateway checks, including 20 repeats of
+  the SSE and media-type test. All 150 source paths matched. Only the
+  gateway module changed compared with the Google recovery wheel.
+- The packaged gateway, managed runtime and supervision suites
+  passed all 14 checks.
+- The CLI and gateway type checks, lint, compilation and dependency
+  checks passed. Owner runtime disabled, $0.
+
+See [local model request boundaries](docs/inference-readiness.md#complete-the-framed-read-before-rejecting-its-media-type).
+
 ## Active increment — verify an uncertain Google write after reconnect
 
 The owner-local recovery command can inspect a previously reserved

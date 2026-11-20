@@ -3,6 +3,7 @@
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import select
 import threading
 import unittest
 
@@ -131,6 +132,24 @@ class ModelGatewayTests(unittest.TestCase):
             400,
         )
         self.assertEqual(len(self.calls), 1)
+
+    def test_wrong_content_type_is_rejected_after_its_bounded_body_arrives(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.gateway.server_port, timeout=3)
+        try:
+            connection.putrequest("POST", "/v1/chat/completions")
+            connection.putheader("Authorization", "Bearer " + APP_KEY)
+            connection.putheader("Content-Type", "text/plain")
+            connection.putheader("Content-Length", "2")
+            connection.endheaders()
+            ready, _, _ = select.select([connection.sock], [], [], 0.5)
+            self.assertEqual(ready, [])
+            connection.send(b"{}")
+            with connection.getresponse() as response:
+                self.assertEqual(response.status, 400)
+                self.assertEqual(json.loads(response.read()), {"error": "invalid-request-body"})
+        finally:
+            connection.close()
+        self.assertEqual(self.calls, [])
 
     def test_disconnect_reaches_native_during_prefill(self):
         self.cancellable = True
