@@ -654,6 +654,111 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.store.task(operation)["state"], "delivered")
         self.assertEqual((len(first.calls), len(second.calls)), (2, 2))
 
+    def test_expired_delivery_receipt_blocks_review_until_late_matching_delivery(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        action = self.store.propose_from_channel(
+            "owner",
+            "expiring-receipt-review",
+            "gmail.send",
+            {"to": "recipient@example.test", "subject": "Exact review", "body": "Reviewed body"},
+            current=lambda: True,
+        )
+        self.assertTrue(self.pilot.run_once())
+        [first] = self.payloads
+        operation = first["tag"]
+        expired = self.terminal(operation, "message1", "message-failed") | {
+            "errorCode": 9902,
+            "description": "Private phone, address and reason",
+        }
+        self.assertEqual(self.post([expired]), "200 OK")
+        saved = self.store.task(operation)
+        self.assertEqual(saved["state"], "uncertain")
+        self.assertEqual(saved["result"]["delivery"], "unknown")
+        self.assertEqual(saved["result"]["external_id"], "message1")
+        self.assertEqual(saved["result"]["bandwidth_error_code"], 9902)
+        self.assertNotIn("Private phone", json.dumps(saved))
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.now += 121
+        self.assertEqual(self.post([expired]), "200 OK")
+        self.assertEqual(self.store.task(operation), saved)
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(self.payloads, [first])
+        self.assertEqual(self.post([self.terminal(operation, "wrong-id")]), "403 Forbidden")
+        self.assertEqual(self.post([self.terminal(operation, "message1")]), "200 OK")
+        self.assertEqual(self.post([expired]), "200 OK")
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
+        self.assertEqual(self.store.task(operation)["result"]["bandwidth_error_code"], 9902)
+        while self.pilot.run_once():
+            self.now += 11
+        for index, payload in enumerate(self.payloads[1:], start=2):
+            self.assertEqual(self.post([self.terminal(payload["tag"], f"message{index}")]), "200 OK")
+        self.assertTrue(self.store.approve("owner", action))
+        self.assertEqual(sum(payload["tag"] == operation for payload in self.payloads), 1)
+
+    def test_held_receipt_expiry_yields_to_stronger_evidence_for_same_id(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        task = self.store.claim()
+        self.assertTrue(self.store.prepare_sms(task)["allowed"])
+        expired = self.terminal(task["id"], "native-id", "message-failed") | {"errorCode": 9902}
+        self.assertEqual(self.post([expired]), "200 OK")
+        self.assertEqual(self.post([self.terminal(task["id"], "different-id")]), "403 Forbidden")
+        self.assertEqual(self.post([self.terminal(task["id"], "native-id")]), "200 OK")
+        self.assertEqual(self.post([expired]), "200 OK")
+        self.assertEqual(self.store.task(task["id"])["state"], "running")
+        self.assertTrue(self.store.finish(task, "submitted", result={"external_id": "native-id"}))
+        self.assertEqual(self.store.task(task["id"])["state"], "delivered")
+
+    def test_delivery_days_later_does_not_reopen_expired_action_review(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        action = self.store.propose_from_channel(
+            "owner",
+            "days-late-review",
+            "gmail.send",
+            {"to": "recipient@example.test", "subject": "Exact review", "body": "Reviewed body"},
+            current=lambda: True,
+        )
+        while self.pilot.run_once():
+            self.now += 11
+        first, *rest = self.payloads
+        operation = first["tag"]
+        for index, payload in enumerate(rest, start=2):
+            self.assertEqual(self.post([self.terminal(payload["tag"], f"message{index}")]), "200 OK")
+        expired = self.terminal(operation, "message1", "message-failed") | {"errorCode": 9902}
+        self.assertEqual(self.post([expired]), "200 OK")
+        self.now += 73 * 3600
+        self.assertEqual(self.post([self.terminal(operation, "message1")]), "200 OK")
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertIsNone(self.store.claim())
+        self.assertEqual(self.store.task(action)["error"], "expired")
+
+    def test_definite_failure_retains_only_a_sanitized_provider_code(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        task = self.store.claim()
+        self.assertTrue(self.store.prepare_sms(task)["allowed"])
+        callback = self.terminal(task["id"], "native-id", "message-failed") | {
+            "errorCode": 4404,
+            "description": "Private phone, address and reason",
+        }
+        self.assertEqual(self.post([callback]), "200 OK")
+        self.assertTrue(self.store.finish(task, "submitted", result={"external_id": "native-id"}))
+        failed = self.store.task(task["id"])
+        self.assertEqual((failed["state"], failed["result"]["bandwidth_error_code"]), ("undelivered", 4404))
+        self.assertNotIn("Private phone", json.dumps(failed))
+        with self.store.db() as db:
+            records = db.execute("SELECT detail FROM activity WHERE task_id=?", (task["id"],)).fetchall()
+        self.assertNotIn("Private phone", json.dumps([row[0] for row in records]))
+        self.assertEqual(self.post([self.terminal(task["id"], "native-id")]), "403 Forbidden")
+
     def test_concurrent_conflicting_callbacks_keep_one_terminal_receipt(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
         task = self.store.claim()

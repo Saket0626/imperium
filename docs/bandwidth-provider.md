@@ -444,6 +444,56 @@ $env:PYTHONPATH = $vanceWheel.FullName + ';prototype/tests;ops'
 .\.venv\Scripts\python.exe .vance/probe-bandwidth-early-terminal.py wheel
 ```
 
+### Expired delivery receipts
+
+Bandwidth uses `9902` when it times out waiting for a delivery
+receipt. The code leaves handset delivery unknown. A separate
+Bandwidth notice describes extending the general receipt window to
+73 hours. The Build account's observed timing remains unverified.
+VANCE uses the receipt evidence without assuming a fixed wait.
+[Build callback example](https://dev.bandwidth.com/docs/messaging/build-free-trial/#message-failed) ·
+[Error codes](https://dev.bandwidth.com/docs/messaging/errors/#carrier-errors-with-ambiguous-cause) ·
+[Delivery timing notice](https://www.bandwidth.com/support/en/articles/15606778-changes-to-message-delivery-callbacks-and-dlr-wait-time).
+
+The previous adapter treated all authenticated failure callbacks as
+definitive. A `9902` now leaves the exact native message ID attached
+to an uncertain send. The worker records valid numeric provider codes
+without storing callback descriptions. A later matching delivery can
+settle the message. A different ID cannot, and a repeated expiry
+cannot reopen a settled receipt. A definitive failure keeps its
+reported state and code.
+
+The uncertain review part blocks approval and cannot retry. After a
+matching callback, all review parts still need delivery and the
+owner must send a fresh approval. If the review itself has expired,
+the delivery evidence can update the SMS journal while the action
+remains ineligible.
+
+Three baseline cases reproduced the old state, discarded code and
+rejected late matching receipt. The source and wheel loopback probes
+each ran three cases through the real callback router, sending client
+and Google connector. A matching receipt and fresh approval produced
+one exact fixture Gmail write. The 73-hour expired review and the
+definitive failure produced zero. The initial review part made one
+POST in each case. There were no live carrier or Google requests.
+
+The full pilot passed 961 tests with two scheduler skips in 223.22
+seconds. The focused suite passed 135 checks in source and from the
+wheel. All 150 packaged paths matched source. Ruff, targeted typing for
+Bandwidth and Store, compilation and dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_bandwidth test_pilot_privacy test_pilot_revisions test_pilot_messages test_pilot_rbm_runtime -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-receipt-expiry.py source
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-receipt-expiry
+.\.venv\Scripts\python.exe .vance/check-bandwidth-receipt-expiry-wheel.py
+$vanceWheel = Get-ChildItem .vance/wheels/bandwidth-receipt-expiry/*.whl
+$env:PYTHONPATH = $vanceWheel.FullName + ';prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-receipt-expiry.py wheel
+```
+
 ## November 16 owner handset checkpoint
 
 An actual owner-sent nonce reached the authenticated callback, persisted a native
@@ -471,6 +521,18 @@ check rejected this request. A private support draft in
 from the existing journal. No support request was sent.
 [Build trial](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
 · [Messaging errors](https://dev.bandwidth.com/docs/messaging/errors/)
+
+November 20 read-only recheck. The existing Chrome profile redirected
+the account dashboard to Bandwidth Passport sign-in. The signed-in
+Build controls and current eligibility could not be read. Bandwidth
+documents a dashboard SMS test as a separate route from the API
+credential. The registration reference also distinguishes optional
+marketing or platform trial campaign consent from phone verification.
+The current account consent and its relevance to the 403 are unverified.
+No test SMS, provider permission change, support request or spend
+occurred during this recheck.
+[Dashboard test announcement](https://www.bandwidth.com/release-notes/messaging-is-live-on-bandwidth-build/) ·
+[Registration reference](https://dev.bandwidth.com/tools/cli/reference/band_account_register/).
 
 The public incident timing was checked against the saved 403. The reply
 was rejected at 01:41 UTC on November 17. Bandwidth's ticketing incident

@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — distinguish receipt expiry from failed delivery
+
+Bandwidth's documented `9902` callback says the delivery receipt
+timed out. VANCE now keeps delivery unknown with the native message
+ID and numeric code. Callback descriptions stay out of the journal.
+
+- An uncertain review part blocks approval and stays at one send.
+  A matching delivery can settle it. A wrong message ID or repeated
+  expiry cannot change the result. A receipt received after action
+  expiry can update the SMS without reviving the proposed action.
+- The source and wheel each used three loopback scenarios. A
+  recovered review with fresh approval wrote one exact fixture email.
+  Expired and definitively failed reviews made zero writes. The full
+  pilot passed 961 tests with two scheduler skips.
+- The dashboard read-only check redirected to Bandwidth Passport
+  sign-in. The current account status could not be inspected. The
+  next live check requires an authenticated session and should read
+  the Build SMS status before considering a new probe. The saved
+  outbound 403 remains unresolved.
+- Owner runtime disabled, spending $0. The original uncertain
+  probe and separate 403 are preserved.
+
+See [receipt expiry and dashboard evidence](docs/bandwidth-provider.md#expired-delivery-receipts).
+
 ## Active increment — reconcile early SMS delivery with the provider response
 
 An authenticated callback that arrives while a Bandwidth send is

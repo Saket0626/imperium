@@ -1410,7 +1410,13 @@ class Store:
                 pending = self._bandwidth_pending(db, task["account_id"], task["id"], task["attempts"])
                 if pending:
                     self.delivery(
-                        task["account_id"], task["id"], *pending, bandwidth=True, recovering=True, _db=db
+                        task["account_id"],
+                        task["id"],
+                        *pending[:2],
+                        bandwidth=True,
+                        bandwidth_error_code=pending[2],
+                        recovering=True,
+                        _db=db,
                     )
             db.execute(
                 "UPDATE tasks SET state='failed',error='expired' WHERE state IN ('waiting','proposed') AND expires<=?",
@@ -1780,7 +1786,14 @@ class Store:
                 (task["account_id"], task["id"], state, encode({"error": error}), self.clock()),
             )
             if pending and state in {"submitted", "uncertain"} and not conflicting_retry:
-                self.delivery(task["account_id"], task["id"], *pending, bandwidth=True, _db=db)
+                self.delivery(
+                    task["account_id"],
+                    task["id"],
+                    *pending[:2],
+                    bandwidth=True,
+                    bandwidth_error_code=pending[2],
+                    _db=db,
+                )
             if reply:
                 presentation = (result or {}).get("presentation", {})
                 journal_reply = task["kind"] == "action" or (
@@ -1803,7 +1816,8 @@ class Store:
     @staticmethod
     def _bandwidth_pending(db, account_id, operation, attempt):
         return db.execute(
-            "SELECT json_extract(detail,'$.external_id'),json_extract(detail,'$.delivery') FROM activity "
+            "SELECT json_extract(detail,'$.external_id'),json_extract(detail,'$.delivery'),"
+            "json_extract(detail,'$.bandwidth_error_code') FROM activity "
             "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
             "AND json_extract(detail,'$.phase')='terminal-held' AND json_extract(detail,'$.attempt')=? "
             "ORDER BY id DESC LIMIT 1",
@@ -1820,6 +1834,7 @@ class Store:
         messages_route=None,
         messages_transport="iMessage",
         bandwidth=False,
+        bandwidth_error_code=None,
         recovering=False,
         _db=None,
     ):
@@ -1849,7 +1864,10 @@ class Store:
             if result.get(receipt_key) not in (None, receipt):
                 return "refused"
             previous = row["state"]
+            uncertain_delivery = bandwidth and status == "uncertain"
             if previous in ("delivered", "undelivered"):
+                if uncertain_delivery:
+                    return "ignored"
                 if previous == status:
                     return "duplicate"
                 # RBM can race delivery against revocation. Only delivery
@@ -1858,6 +1876,13 @@ class Store:
                     return "refused"
             elif previous not in ("running", "submitted", "uncertain"):
                 return "refused"
+            if (
+                uncertain_delivery
+                and previous == "uncertain"
+                and result.get(receipt_key) == receipt
+                and result.get("delivery") == "unknown"
+            ):
+                return "duplicate"
             if previous in ("running", "uncertain") and (messages_route is None or native):
                 from .bandwidth import final_submission_rejection
 
@@ -1879,7 +1904,14 @@ class Store:
                     if previous == "running":
                         pending = self._bandwidth_pending(db, account_id, row["id"], row["attempts"])
                         if pending:
-                            return "duplicate" if tuple(pending) == (receipt, status) else "refused"
+                            if pending[0] != receipt:
+                                return "refused"
+                            if pending[1] == status:
+                                return "duplicate"
+                            if uncertain_delivery:
+                                return "ignored"
+                            if pending[1] != "uncertain":
+                                return "refused"
                         db.execute(
                             "INSERT INTO activity(account_id,task_id,event,detail,created) "
                             "VALUES(?,?,'provider-boundary',?,?)",
@@ -1893,6 +1925,11 @@ class Store:
                                         "attempt": row["attempts"],
                                         "external_id": receipt,
                                         "delivery": status,
+                                        **(
+                                            {"bandwidth_error_code": bandwidth_error_code}
+                                            if bandwidth_error_code is not None
+                                            else {}
+                                        ),
                                     }
                                 ),
                                 self.clock(),
@@ -1914,7 +1951,15 @@ class Store:
                         not response or response[0] == 202 and not (candidate and candidate[0])
                     ):
                         return "refused"
-            result.update({receipt_key: receipt, "delivery": status, "retrieved_at": utc(self.clock())})
+            result.update(
+                {
+                    receipt_key: receipt,
+                    "delivery": "unknown" if uncertain_delivery else status,
+                    "retrieved_at": utc(self.clock()),
+                }
+            )
+            if bandwidth and bandwidth_error_code is not None:
+                result["bandwidth_error_code"] = bandwidth_error_code
             if messages_route is not None:
                 result["transport"] = messages_transport
             if native:

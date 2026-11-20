@@ -233,14 +233,15 @@ class Pilot:
                         bandwidth_created_at=event.get("created_at"),
                     )
                 )
-            elif event["state"] in {"delivered", "failed"}:
+            elif event["state"] in {"delivered", "failed", "uncertain"}:
                 outcomes.append(
                     self.store.delivery(
                         account_id,
                         event["operation"],
                         event["receipt"],
-                        "delivered" if event["state"] == "delivered" else "undelivered",
+                        "undelivered" if event["state"] == "failed" else event["state"],
                         bandwidth=True,
+                        bandwidth_error_code=event.get("error_code"),
                     )
                 )
             else:

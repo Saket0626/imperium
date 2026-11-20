@@ -33,6 +33,7 @@ _PHONE = re.compile(r"\+1[0-9]{10}\Z")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 _OPERATION = re.compile(r"[0-9a-f]{32}\Z")
 _CONTENT_TYPE = re.compile(r"application/json(?:;[ \t]*charset=utf-8)?\Z", re.I)
+_DELIVERY_RECEIPT_EXPIRED = 9902
 
 
 def final_submission_rejection(status):
@@ -474,7 +475,18 @@ class BandwidthAdapter:
         ):
             raise ValueError()
         state = {"message-delivered": "delivered", "message-failed": "failed"}.get(kind, "sent")
-        return {"kind": "delivery", "receipt": message["id"], "operation": message["tag"], "state": state}
+        result: dict[str, object] = {
+            "kind": "delivery",
+            "receipt": message["id"],
+            "operation": message["tag"],
+            "state": state,
+        }
+        code = event.get("errorCode")
+        if state == "failed" and type(code) is int and (4000 <= code < 6000 or 9000 <= code < 10000):
+            result["error_code"] = code
+            if code == _DELIVERY_RECEIPT_EXPIRED:
+                result["state"] = "uncertain"
+        return result
 
 
 class BandwidthWebhook:

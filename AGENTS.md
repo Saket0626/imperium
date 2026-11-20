@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  A Bandwidth receipt expiry now leaves handset delivery unknown.
+  Later matching delivery can settle the SMS. Expired action reviews
+  stay closed. The read-only dashboard reached Passport sign-in.
+  Owner disabled, $0, outbound Build 403 open.
+
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   A terminal SMS callback now waits for the outcome of an issuing
   Bandwidth request. Rejection, a conflicting 429 and the wrong
   native ID leave exact reviews blocked. Owner disabled, $0, live
