@@ -14,7 +14,8 @@ import subprocess
 import time
 
 from imperium.pilot.model_readiness import synthetic_probe
-from imperium.pilot.model_runtime import model_health, model_slot_idle
+from imperium.pilot.model_runtime import model_health, model_slot_idle, read_model_runtime
+from imperium.pilot.model_startup_cache import cache_binding
 from imperium.pilot.reasoning import Cancellation, ChatReasoner
 from imperium.pilot.store import utc
 from test_pilot_rbm import RbmTests
@@ -264,6 +265,10 @@ def trial(output, report, name, *, create_seed=False, restore=False, prefill_thr
                 size = seed.stat().st_size
                 assert status == 200 and 0 < size <= 1024**3 and receipt["n_written"] == size
                 report["slot"] = {"bytes": size, "tokens": receipt["n_saved"], "sha256": sha256(seed)}
+                report["startup_cache"] = {
+                    "sha256": report["slot"]["sha256"],
+                    "binding": cache_binding(config, read_model_runtime(config)),
+                }
             if restore:
                 denied = [
                     slot_request(port, key, "save", filename)[0] for filename in (SLOT_NAME, "extra.bin")

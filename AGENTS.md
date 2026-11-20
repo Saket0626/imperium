@@ -1,6 +1,13 @@
 # VANCE working agreement
 
 - Latest increment in docs/public-model-restart.md and PROJECT_STATE.
+  The optional managed cache path uses a separate native key and removes
+  staging before assistant traffic. Two restored Windows runs passed
+  readiness in 17.34 s and 17.77 s and verified one fixture Calendar write
+  each. The assistant key cannot access native slot operations. Owner
+  disabled, $0. The Bandwidth 403 remains open.
+
+- Latest increment in docs/public-model-restart.md and PROJECT_STATE.
   A synthetic startup snapshot cut the lab's full-catalog proof from 79.3 s
   to 6.6–7.6 s after a fresh native start. The Windows read-only lab denied
   overwrite and new snapshots. The committed runner measured 89.85 s cold

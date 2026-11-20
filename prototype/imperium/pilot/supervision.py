@@ -357,6 +357,8 @@ def supervise(config_path, *, port=8787):
                     )
                     health["model_transport"] = transport_ready
                     health["model_transport_state"] = transport["state"]
+                    if "startup_cache" in transport:
+                        health["model_startup_cache"] = transport["startup_cache"]
                     health["model_inference"] = inference_snapshot
                     health["model"] = transport_ready and inference_snapshot["ready"]
                 else:

@@ -8,7 +8,10 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
+import tempfile
+import threading
 from urllib.parse import urlsplit
 
 
@@ -24,6 +27,7 @@ def read_model_runtime(config):
         "model_sha256",
         "threads",
         "context_size",
+        "startup_cache",
     }:
         raise ValueError("invalid-local-model-configuration")
     parts = urlsplit(reasoning.get("endpoint", ""))
@@ -61,6 +65,19 @@ def read_model_runtime(config):
     if env_name != "VANCE_LOCAL_MODEL_KEY":
         raise ValueError("local-model-key-environment-required")
     result["api_key_env"] = env_name
+    if "startup_cache" in value:
+        metadata = value["startup_cache"]
+        if (
+            type(metadata) is not dict
+            or set(metadata) != {"sha256", "binding"}
+            or any(
+                type(field) is not str or not re.fullmatch(r"[0-9a-f]{64}", field)
+                for field in metadata.values()
+            )
+            or not Path(config.get("state_directory", ".")).is_absolute()
+        ):
+            raise ValueError("invalid-model-startup-cache")
+        result["startup_cache"] = metadata.copy()
     return result
 
 
@@ -85,8 +102,13 @@ def model_health(config, *, environment=None):
     if spec is None:
         return {"configured": False, "ready": False, "state": "unconfigured"}
 
+    startup_cache = None
+
     def outcome(state):
-        return {"configured": True, "ready": state == "ready", "state": state}
+        result = {"configured": True, "ready": state == "ready", "state": state}
+        if startup_cache is not None:
+            result["startup_cache"] = startup_cache
+        return result
 
     try:
         key = _key(spec, environment)
@@ -114,6 +136,12 @@ def model_health(config, *, environment=None):
                 return outcome(f"{stage}-invalid-response")
             if stage == "health" and payload.get("status") != "ok":
                 return outcome("health-not-ready")
+            if stage == "health" and "startup_cache" in spec:
+                from .model_startup_cache import CACHE_STATES
+
+                value = payload.get("startup_cache")
+                if type(value) is str and value in CACHE_STATES:
+                    startup_cache = value
             if stage == "models":
                 models = payload.get("data")
                 if not isinstance(models, list):
@@ -245,19 +273,7 @@ class WindowsLifetime:
         self.kernel.CloseHandle(self.handle)
 
 
-def run_model(config, stop):
-    spec = read_model_runtime(config)
-    if spec is None:
-        raise ValueError("local-model-not-configured")
-    if os.name != "nt":
-        raise ValueError("local-model-supervision-requires-windows")
-    environment = _environment(spec)
-    for path, digest in (
-        (spec["executable"], spec["executable_sha256"]),
-        (spec["model_file"], spec["model_sha256"]),
-    ):
-        if not _verify_file(path, digest, stop):
-            return 0
+def _launch_native(spec, port, environment, *, restore_directory=None):
     arguments = [
         spec["executable"],
         "--model",
@@ -267,7 +283,7 @@ def run_model(config, stop):
         "--host",
         "127.0.0.1",
         "--port",
-        str(spec["port"]),
+        str(port),
         "--offline",
         "--no-agent",
         "--no-webui",
@@ -284,31 +300,115 @@ def run_model(config, stop):
         "--cache-ram",
         "0",
     ]
+    if restore_directory is not None:
+        arguments += ["--slot-save-path", str(restore_directory)]
+    return subprocess.Popen(
+        arguments,
+        cwd=str(Path(spec["executable"]).parent),
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+
+
+def _stop_native(process):
+    if process is not None and process.poll() is None:
+        # Local inference has no console control channel in a Windows job.
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
+def _watch_native(process, stop):
+    while not stop.wait(0.2):
+        if process.poll() is not None:
+            return process.returncode or 2
+    return 0
+
+
+def _private_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def _run_with_startup_cache(config, spec, environment, stop):
+    import secrets
+
+    from .model_gateway import ModelGateway
+    from .model_startup_cache import restore_seed, stage_seed
+
+    app_key = environment["LLAMA_API_KEY"]
+    native_key = secrets.token_urlsafe(36)
+    native_environment = environment | {"LLAMA_API_KEY": native_key}
+    process = None
+    try:
+        with ModelGateway(spec["port"], app_key, native_key, spec["alias"]) as gateway:
+            port = _private_port()
+            # The native restore path is removed before any inference client is served.
+            try:
+                with tempfile.TemporaryDirectory(prefix="vance-model-startup-") as temporary:
+                    staging = Path(temporary)
+                    state, size = stage_seed(config, spec, staging, stop)
+                    if stop.is_set():
+                        return 0
+                    if state == "staged":
+                        process = _launch_native(spec, port, native_environment, restore_directory=staging)
+                        restored = restore_seed(
+                            port, native_key, process, stop, size=size, context_size=spec["context_size"]
+                        )
+                        state = "restored" if restored else "restore-failed"
+            except OSError:
+                state = "rejected"
+            if state != "restored" and process is not None:
+                _stop_native(process)
+                process = None
+                port = _private_port()
+            if stop.is_set():
+                return 0
+            if process is None:
+                process = _launch_native(spec, port, native_environment)
+            gateway.native_port = port
+            gateway.cache_state = state
+            service = threading.Thread(
+                target=gateway.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True
+            )
+            service.start()
+            try:
+                return _watch_native(process, stop)
+            finally:
+                gateway.shutdown()
+                service.join()
+    finally:
+        _stop_native(process)
+
+
+def run_model(config, stop):
+    spec = read_model_runtime(config)
+    if spec is None:
+        raise ValueError("local-model-not-configured")
+    if os.name != "nt":
+        raise ValueError("local-model-supervision-requires-windows")
+    environment = _environment(spec)
+    for path, digest in (
+        (spec["executable"], spec["executable_sha256"]),
+        (spec["model_file"], spec["model_sha256"]),
+    ):
+        if not _verify_file(path, digest, stop):
+            return 0
     lifetime = WindowsLifetime()
     process = None
     try:
-        process = subprocess.Popen(
-            arguments,
-            cwd=str(Path(spec["executable"]).parent),
-            env=environment,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-        while not stop.wait(0.2):
-            if process.poll() is not None:
-                return process.returncode or 2
-        return 0
+        if "startup_cache" in spec:
+            return _run_with_startup_cache(config, spec, environment, stop)
+        process = _launch_native(spec, spec["port"], environment)
+        return _watch_native(process, stop)
     finally:
-        if process is not None and process.poll() is None:
-            # Windows no-console inference has no cooperative control channel.
-            # This cancels local inference; it performs no provider effects.
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
+        _stop_native(process)
         lifetime.close()

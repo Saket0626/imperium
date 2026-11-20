@@ -16,6 +16,7 @@ from .reasoning import STARTUP_PROBE_SECONDS, Cancellation, ChatReasoner
 TTL = 10
 SLOT_WAIT_SECONDS = 15
 WAIT_REPLY = "The local model is still starting. This request hasn't started any new work."
+STARTUP_PROMPT = "Reply with a brief acknowledgment; propose no action."
 
 
 def available(reasoner):
@@ -60,12 +61,18 @@ def guard(config, key):
     return ready
 
 
-def synthetic_probe(config, key, cancellation):
-    """A validated no-action plan proves one inference, never future task success."""
+def startup_capabilities(config):
     from .engine import LOCAL_CAPABILITIES, INTERNAL_READ_CAPABILITIES
     from .config import configured_provider_capabilities
     from .calendar_plan import model_capabilities
 
+    return model_capabilities(
+        configured_provider_capabilities(config) | LOCAL_CAPABILITIES | INTERNAL_READ_CAPABILITIES
+    )
+
+
+def synthetic_probe(config, key, cancellation):
+    """A validated no-action plan proves one inference, never future task success."""
     reasoning = config["reasoning"]
     reasoner = ChatReasoner(
         reasoning["endpoint"],
@@ -80,11 +87,9 @@ def synthetic_probe(config, key, cancellation):
     metrics: dict[str, Any] = {}
     try:
         plan, usage = reasoner.respond(
-            history=[{"role": "user", "content": "Reply with a brief acknowledgment; propose no action."}],
+            history=[{"role": "user", "content": STARTUP_PROMPT}],
             memories=[],
-            capabilities=model_capabilities(
-                configured_provider_capabilities(config) | LOCAL_CAPABILITIES | INTERNAL_READ_CAPABILITIES
-            ),
+            capabilities=startup_capabilities(config),
             now=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             timezone="UTC",
             cancellation=cancellation,

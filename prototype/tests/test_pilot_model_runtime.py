@@ -19,6 +19,7 @@ from imperium.pilot.model_runtime import (
     model_slot_idle,
     read_model_runtime,
 )
+from imperium.pilot.model_startup_cache import cache_binding, SEED_FILE, SLOT_FILE, stage_seed
 
 
 def configuration(port=8089):
@@ -38,6 +39,33 @@ def configuration(port=8089):
 
 
 class ModelRuntimeTests(unittest.TestCase):
+    def test_startup_seed_staging_requires_expected_bytes_and_public_catalog(self):
+        config = configuration()
+        stop = threading.Event()
+        with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as stage:
+            config["state_directory"] = state
+            slot = Path(state) / SEED_FILE
+            staging = Path(stage)
+            public_seed = b"synthetic seed fixture"
+            local_runtime = config["reasoning"]["local_runtime"]
+            local_runtime["startup_cache"] = {
+                "sha256": hashlib.sha256(public_seed).hexdigest(),
+                "binding": cache_binding(config, read_model_runtime(config)),
+            }
+            spec = read_model_runtime(config)
+            self.assertEqual(stage_seed(config, spec, staging, stop), ("absent", 0))
+            slot.write_bytes(public_seed)
+            config["google"] = {"encryption_key_env": "different-public-tool-set"}
+            self.assertEqual(stage_seed(config, spec, staging, stop), ("incompatible", 0))
+            self.assertFalse((staging / SLOT_FILE).exists())
+            del config["google"]
+            slot.write_bytes(b"different fixture bytes")
+            self.assertEqual(stage_seed(config, spec, staging, stop), ("rejected", 0))
+            (staging / SLOT_FILE).unlink()
+            slot.write_bytes(public_seed)
+            self.assertEqual(stage_seed(config, spec, staging, stop), ("staged", len(public_seed)))
+            self.assertEqual((staging / SLOT_FILE).read_bytes(), public_seed)
+
     def test_rejects_remote_or_ambiguous_launch_configuration(self):
         self.assertIsNone(read_model_runtime({}))
         for endpoint in (

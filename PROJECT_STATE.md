@@ -1,5 +1,38 @@
 # VANCE project state
 
+## Active increment — restore the synthetic cache through the managed runtime
+
+All batches and the full goal remain open. The owner runtime stayed disabled.
+Spending and live provider requests were zero.
+
+- The optional cache path pins the synthetic seed and its public prompt,
+  schemas, model, native binary and template. The wrapper stages a bounded
+  copy and removes the staging directory before serving assistant traffic.
+  The existing full inference proof still gates readiness.
+- The assistant key can reach chat, health, model identity and projected slot
+  idle state. The native startup key stays in the owning wrapper and model.
+  An authenticated application client cannot save, restore or erase slots.
+  The loopback test proves that disconnect propagates before response headers.
+- Two fresh managed Windows startups with the sealed benchmark seed reached
+  validated readiness in 17.34 s and 17.77 s. Each verified one exact Calendar
+  fixture action after delivery and fresh approval. Replays had no duplicate
+  effect and the seeded bytes stayed unchanged.
+- A hash-matched invalid fixture triggered native restore failure. The
+  wrapper retired that process and the clean startup passed in 120.82 s with
+  zero cached tokens. Its approved Calendar fixture passed as well.
+- The packaged managed path passed the same gates in 19.83 s. All 153
+  package checks passed and the wheel matched 147 source paths.
+- The full pilot passed 882 tests with two existing scheduler skips.
+  Formatting, lint, compilation, dependency and focused typing checks passed.
+- Real Qwen client interruption returned in about one second. A long prompt
+  kept the native slot busy for 31.58 s through the relay and 26.41 s with a
+  direct native connection. The relay's next approved Calendar fixture
+  succeeded. Native slot release remains a separate latency gate.
+
+See [managed cache setup and evidence](docs/public-model-restart.md#managed-startup-with-a-verified-synthetic-cache).
+The cache was enabled in isolated configurations. Live handset acceptance still
+depends on diagnosis of Bandwidth's Build HTTP 403.
+
 ## Active increment — restore a synthetic model cache after restart
 
 All batches and the full goal remain open. The owner runtime stayed disabled.

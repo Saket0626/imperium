@@ -4,6 +4,68 @@ The local startup bottleneck was prefilling the complete tool catalog. The
 previous managed run took 99.4 seconds from supervisor launch to the validated
 readiness result. That includes 84.9 seconds in the startup inference.
 
+## Managed startup with a verified synthetic cache
+
+The optional managed path uses the same readiness check as a standard start.
+It verifies the seed SHA-256 and binds it to the pinned native binary, model
+weights, context size, startup prompt, instruction version, public tool catalog,
+response schema and template settings. The private staging directory is created
+for each start and removed before the application relay accepts requests.
+Missing, incompatible or altered bytes go through full startup. If the native
+restore fails, the wrapper retires that model process and launches a clean
+model before the full readiness check.
+
+The native process has a separate random key and private loopback port. The
+application key can access chat, health, model identity and the idle flag. The
+relay drops other native slot data and has no save, restore or erase route.
+An application disconnect shuts down the connection to the model even during
+prefill. Readiness still depends on a complete validated no-action response.
+
+For isolated use, run the benchmark below to generate a trusted synthetic
+snapshot. Copy its `synthetic-slot/startup.bin` into the selected pilot state
+directory as `model-startup-cache.bin` and use the report's `startup_cache`
+object under `reasoning.local_runtime`. Use the same public tool catalog,
+model and runtime settings when generating and restoring a seed. Startup
+reports `model_startup_cache` alongside the separate inference proof.
+The owner runtime remains disabled.
+
+Two isolated Windows supervisor runs restored the seed, reusing 3,726 prompt
+tokens each. Launch to validated readiness took 17.34 s and 17.77 s. An invalid
+file with a matching test checksum exercised the native failure path. A clean
+model then reached readiness in 120.82 s with zero cached tokens. In all three
+instances, the app key was rejected by the native slot endpoint and the app
+relay refused slot writes, restores and erases. The startup staging directory
+was gone before any fixture request. Each Calendar thread verified one exact
+write after approval. All supervisor, relay and native listeners closed.
+
+The built wheel also launched a fresh supervisor with the seed and reached
+verified readiness in 19.83 s. It passed the same route and Calendar checks.
+The wheel matched 147 source paths and passed 153 isolated checks.
+
+Client interruption and native slot release have separate timings. The relay
+closed the connection to a test native server before response headers. In a
+real long-prompt trial with Qwen, the client returned the interrupted outcome
+in 969 ms and the slot was first observed idle 31.58 s after cancellation. A
+direct-native run with the same prompt returned the client in 996 ms and
+observed the slot idle in 26.41 s. An earlier relayed trial exceeded its
+eight-second idle observation window. The relayed trial with the longer
+window completed the next approved Calendar fixture. A second relayed trial
+returned in 1,002 ms and observed the slot idle in 29.98 s. The initial direct
+comparison script retained its result and verified port closure, then hit a
+reporting assertion that expected supervisor exit fields. The smoke runner
+now checks the standalone process separately. Qwen slot release after an
+interrupted long prompt remains a latency gap.
+
+The private managed smoke runner reproduces these cases with the seed from
+the original benchmark. Use independent output directories for fresh runs.
+
+```powershell
+.\.venv\Scripts\python.exe .vance/probe-managed-startup-cache.py .vance/managed-cache-replay
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/managed-startup-cache
+.\.venv\Scripts\python.exe .vance/probe-managed-startup-cache-wheel.py
+.\.venv\Scripts\python.exe .vance/probe-managed-startup-cache.py .vance/managed-cache-wheel-replay wheel
+```
+
 ## Benchmark design
 
 The lab launches a fresh copy of the pinned Qwen3-4B model and CPU runtime on an
@@ -13,17 +75,15 @@ catalog and a synthetic no-action request, with empty history and memory apart
 from that request. The snapshot is saved before the fixture account and Calendar
 workflow are constructed. The lab shuts that process down and restores the
 snapshot into a fresh model process with a new key. Each start still requires a
-complete validated startup response. The application runtime uses its usual
-startup path. [Native slot API](https://github.com/ggml-org/llama.cpp/blob/6c01da627/tools/server/server-context.cpp#L6216-L6282).
+complete validated startup response. [Native slot API](https://github.com/ggml-org/llama.cpp/blob/6c01da627/tools/server/server-context.cpp#L6216-L6282).
 
 The committed runner seals the snapshot directory to read and execute under the
 current Windows token before both restore trials. It tests authenticated restore
 and denied attempts to overwrite the seed or create another snapshot while the
 process still contains synthetic startup state. It compares the seed hash at the
 end. The lab keeps all output in an ignored workspace directory. The native API
-enables save and restore together, so production integration needs a local route
-that admits restore only at startup and keeps save away from the live inference
-client. Compatibility and corruption fallback still need managed runtime tests.
+enables save and restore together. The managed relay confines restoration to
+startup and keeps slot operations away from the inference client.
 [Windows access rights](https://learn.microsoft.com/en-us/windows/win32/fileio/file-access-rights-constants).
 
 ## Observed startup and work
