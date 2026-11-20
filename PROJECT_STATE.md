@@ -1,5 +1,39 @@
 # VANCE project state
 
+## Active increment — fit Gather waits into the trial call budget
+
+Opt-in trial calls share a durable budget across PIN, speech and result
+callbacks. Duplicate signed requests reuse their existing reservations
+and unissued polls are refused. Fast results can save a redirect. With
+budget available, a slow turn checks at six and 32 seconds, with one
+spoken update if still running at the first check.
+
+- The matched local comparison ran the same three held-model times three
+  times per build. The previous package hit the simulated cap at 18 and
+  32 seconds. The new source and package returned all nine replies each.
+  Six-second turns used four hops. The 18- and 32-second turns used five.
+- A five-turn signed fixture used eight reserved links and one counted
+  entry. It corrected a Calendar proposal, required fresh SMS approval,
+  kept conversation available during verification and returned the exact
+  receipt and a matching fixture text. The fixture Calendar recorded one
+  corrected write. Revocation and call expiry cut off subsequent replies.
+- A call closed during reservation of the next speech link caused the
+  earlier candidate to return its ready reply. The final adapter checks
+  current call and reply state after reservation and returns only Hangup.
+- The full pilot passed 903 tests with two scheduler skips. The 75
+  focused checks and 81 package checks passed. All 148 package files
+  matched source. Voice adapter typing, lint, formatting, compilation
+  and dependencies passed. The voice-service form-reader type diagnostic
+  also occurs on the baseline.
+
+See [Gather trial evidence](docs/voice-provider.md#gather-waits-for-trial-calls).
+The configured owner runtime has no Twilio account or Voice account
+entry. Live eligibility, signed voice HTTPS ingress and a verified
+handset still need confirmation. Bandwidth Build also documents Voice
+trial credits. Check the existing account's voice binding and balance.
+Bandwidth's SMS 403 remains open.
+Owner disabled, spending $0. All batches remain open.
+
 ## Active increment — verify phone stream playback evidence
 
 The optional Twilio Media Streams boundary now reserves one stream after

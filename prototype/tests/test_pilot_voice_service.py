@@ -11,7 +11,7 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from xml.etree import ElementTree
 
 from cryptography.fernet import Fernet
@@ -269,6 +269,119 @@ class VoiceServiceTests(unittest.TestCase):
         with self.store.db() as db:
             return [dict(row) for row in db.execute("SELECT * FROM tasks ORDER BY rowid")]
 
+    def test_trial_call_shares_redirects_across_slow_turns_and_a_fast_followup(self):
+        self.runtime.adapter.trial_mode = True
+        self.authenticate()
+        with self.assertRaisesRegex(ProviderError, "voice-media-refused"):
+            self.runtime.adapter.prepare_media(CALL)
+
+        for sequence, duration in enumerate((18, 32), 1):
+            self.model.block = True
+            self.model.entered.clear()
+            self.model.release.clear()
+            start_time = self.now
+            text = f"Tell me about the project for turn {sequence}."
+            status, body = self.turn(text, sequence=sequence)
+            self.assertEqual(status, "200 OK")
+            self.assertTrue(self.model.entered.wait(1))
+            self.assertEqual(self.turn(text, sequence=sequence), (status, body))
+            self.assertEqual(
+                self.request(f"/voice/result?call={CALL}&turn={sequence}&poll=8")[0], "403 Forbidden"
+            )
+            pauses, notices = [], []
+            while (redirect := ElementTree.fromstring(body).find("Redirect")) is not None:
+                node = ElementTree.fromstring(body)
+                pause = int(node.find("Pause").attrib["length"])
+                pauses.append(pause)
+                notices.extend(say.text for say in node.findall("Say"))
+                next_time = self.now + pause
+                if start_time + duration <= next_time and not self.model.release.is_set():
+                    self.now = start_time + duration
+                    self.model.release.set()
+                    self.assertEqual(self.wait_turn(sequence=sequence), "ready")
+                self.now = next_time
+                target = urlsplit(redirect.text)
+                path = target.path + "?" + target.query
+                status, body = self.request(path)
+                self.assertEqual(status, "200 OK")
+                self.assertEqual(self.request(path), (status, body))
+                self.assertLessEqual(len(pauses), 2)
+            self.assertEqual(pauses, [6, 26])
+            self.assertEqual(notices, ["I'm still working on that."])
+            self.assertIn(self.model.plan["reply"], body)
+            self.assertIn(f"turn={sequence + 1}", body)
+            # Persisted mode and reservations control this call after config changes.
+            self.runtime.adapter.trial_mode = False
+
+        status, body = self.turn("What is 2 plus 2?", sequence=3)
+        self.assertEqual(status, "200 OK")
+        self.assertEqual(ElementTree.fromstring(body).find("Say").text, "2 + 2 = 4.")
+        self.assertIn("Hangup", body)
+        self.assertNotIn("Gather", body)
+        with self.runtime.adapter._db() as db:
+            targets = [
+                row[0] for row in db.execute("SELECT target FROM voice_trial_links WHERE call_sid=?", (CALL,))
+            ]
+        self.assertEqual(
+            set(targets),
+            {"auth", "turn:1", "result:1:1", "result:1:2", "turn:2", "result:2:1", "result:2:2", "turn:3"},
+        )
+        self.assertEqual(len(self.model.contexts), 2)
+        self.assertEqual(self.tasks(), [])
+
+    def test_trial_poll_after_revocation_ends_without_announcing_or_emitting_a_reply(self):
+        self.runtime.adapter.trial_mode = True
+        self.authenticate()
+        self.model.block = True
+        status, first = self.turn("Tell me what you remember about the project.")
+        self.assertEqual(status, "200 OK")
+        self.assertIn("poll=1", first)
+        self.assertTrue(self.model.entered.wait(1))
+        self.store.revoke("owner", "voice.inbound")
+        self.now += 6
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1&poll=1")
+        self.model.release.set()
+        self.assertEqual(status, "200 OK")
+        self.assertEqual([node.tag for node in ElementTree.fromstring(body)], ["Hangup"])
+        with self.runtime.adapter._db() as db:
+            turn = db.execute("SELECT state,reply FROM voice_turns WHERE call_sid=?", (CALL,)).fetchone()
+            self.assertEqual(tuple(turn), ("cancelled", None))
+        self.assertEqual(self.tasks(), [])
+
+    def test_trial_ready_reply_is_fenced_when_the_call_closes_during_budget_reservation(self):
+        adapter = self.runtime.adapter
+        adapter.trial_mode = True
+        self.authenticate()
+        reserve = adapter._reserve_link
+
+        def close_during_reservation(db, sid, target, pause=0):
+            reserved = reserve(db, sid, target, pause)
+            if target == "turn:2":
+                adapter._close_call(db, sid)
+            return reserved
+
+        with patch.object(adapter, "_reserve_link", side_effect=close_during_reservation):
+            status, body = self.turn("What is 2 plus 2?")
+        self.assertEqual(status, "200 OK")
+        self.assertEqual([node.tag for node in ElementTree.fromstring(body)], ["Hangup"])
+        self.assertEqual(self.model.contexts, [])
+
+    def test_trial_wait_respects_the_call_deadline(self):
+        self.runtime.adapter.trial_mode = True
+        self.runtime.adapter.max_call_seconds = 30
+        self.authenticate()
+        self.now += 27
+        self.model.block = True
+        status, body = self.turn("Tell me where we left off.")
+        self.assertEqual(status, "200 OK")
+        self.assertEqual(ElementTree.fromstring(body).find("Pause").attrib["length"], "3")
+        self.now += 3
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1&poll=1")
+        self.model.release.set()
+        self.assertEqual(status, "200 OK")
+        self.assertEqual([node.tag for node in ElementTree.fromstring(body)], ["Hangup"])
+        self.assertEqual(self.tasks(), [])
+
     def test_authenticated_phone_fast_reply_needs_no_model_and_replays_without_effects(self):
         self.pilot.daily_model_calls = 0
         self.authenticate()
@@ -450,6 +563,12 @@ class VoiceServiceTests(unittest.TestCase):
         )
 
     def test_signed_call_correction_tool_wait_and_verified_calendar_followup(self):
+        self.signed_call_correction(trial=False)
+
+    def test_trial_signed_call_correction_tool_wait_and_verified_calendar_followup(self):
+        self.signed_call_correction(trial=True)
+
+    def signed_call_correction(self, *, trial):
         sends, app = self.fixture_mailbox()
         http = GoogleHTTP()
         tokens = EncryptedTokenStore(Path(self.temp.name) / "google-fixture", Fernet.generate_key())
@@ -470,7 +589,30 @@ class VoiceServiceTests(unittest.TestCase):
         )
 
         def speak(sequence, text):
-            self.assertEqual(self.turn(text, sequence=sequence)[0], "200 OK")
+            slow_trial = trial and sequence == 1
+            if slow_trial:
+                self.model.block = True
+            began = self.now
+            status, body = self.turn(text, sequence=sequence)
+            self.assertEqual(status, "200 OK")
+            if trial:
+                pauses = []
+                while (redirect := ElementTree.fromstring(body).find("Redirect")) is not None:
+                    pause = int(ElementTree.fromstring(body).find("Pause").attrib["length"])
+                    pauses.append(pause)
+                    self.assertLessEqual(len(pauses), 2)
+                    due = self.now + pause
+                    if slow_trial and due >= began + 18 and not self.model.release.is_set():
+                        self.now = began + 18
+                        self.model.release.set()
+                        self.assertEqual(self.wait_turn(sequence=sequence), "ready")
+                    self.now = due
+                    target = urlsplit(redirect.text)
+                    status, body = self.request(target.path + "?" + target.query, application=app)
+                    self.assertEqual(status, "200 OK")
+                self.assertEqual(pauses, [6, 26] if slow_trial else [])
+                self.model.block = False
+                return ElementTree.fromstring(body).findtext(".//Say")
             self.assertEqual(self.wait_turn(sequence=sequence), "ready")
             status, body = self.request(f"/voice/result?call={CALL}&turn={sequence}", application=app)
             self.assertEqual(status, "200 OK")
@@ -503,6 +645,7 @@ class VoiceServiceTests(unittest.TestCase):
             )
             self.assertEqual(status, "204 No Content")
 
+        self.runtime.adapter.trial_mode = trial
         self.authenticate()
         self.model.plan = {
             "action": {
@@ -617,16 +760,24 @@ class VoiceServiceTests(unittest.TestCase):
                     "action": {"name": "task.status", "arguments": {"family": "calendar"}},
                     "reply": "I'm still waiting.",
                 }
-                self.assertEqual(self.turn("Any update on that calendar event?", sequence=5)[0], "200 OK")
-                self.assertEqual(self.wait_turn(sequence=5), "ready")
+                if not trial:
+                    self.assertEqual(self.turn("Any update on that calendar event?", sequence=5)[0], "200 OK")
+                    self.assertEqual(self.wait_turn(sequence=5), "ready")
             finally:
                 release.set()
             self.assertTrue(work.result(timeout=5))
 
         record = self.store.task(replacement["id"])
         self.assertEqual(record["state"], "verified")
+        if trial:
+            status, body = self.turn("Any update on that calendar event?", sequence=5)
+            self.assertIn("Hangup", body)
+            self.assertNotIn("Gather", body)
+            with self.runtime.adapter._db() as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM voice_trial_links").fetchone()[0], 8)
         model_calls, provider_calls = len(self.model.contexts), len(http.calls)
-        status, body = self.request(f"/voice/result?call={CALL}&turn=5", application=app)
+        if not trial:
+            status, body = self.request(f"/voice/result?call={CALL}&turn=5", application=app)
         self.assertEqual(status, "200 OK")
         self.assertIn("Confirmed in Google Calendar", body)
         self.assertIn("Fri, Dec 4, 2026", body)
@@ -667,7 +818,10 @@ class VoiceServiceTests(unittest.TestCase):
             return reply
 
         with patch.object(self.runtime.adapter, "refresh_reply", side_effect=revoke_after_read):
-            status, body = self.request(f"/voice/result?call={CALL}&turn=5", application=app)
+            if trial:
+                status, body = self.turn("Any update on that calendar event?", sequence=5)
+            else:
+                status, body = self.request(f"/voice/result?call={CALL}&turn=5", application=app)
         self.assertEqual(status, "200 OK")
         self.assertEqual([element.tag for element in ElementTree.fromstring(body)], ["Hangup"])
         self.assertEqual((len(self.model.contexts), len(http.calls)), (model_calls, provider_calls))

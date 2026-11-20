@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/voice-provider.md and PROJECT_STATE.
+  Opt-in Gather trial mode budgets PIN, speech and result links across
+  the call. Held 18- and 32-second replies stayed under the simulated cap.
+  A five-turn fixture verified one corrected Calendar write and its text.
+  Owner disabled, $0. Live Voice account and ingress remain open.
+
+- Latest increment in docs/voice-provider.md and PROJECT_STATE.
   The signed loopback Media Streams boundary drops marks returned for
   cleared audio and rejects a mark after revocation. The current trial
   guide blocks streaming and caps Gather redirects. A signed fixture

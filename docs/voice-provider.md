@@ -78,18 +78,63 @@ $env:PYTHONPATH = 'prototype;prototype/tests'
 .\.venv\Scripts\python.exe -m unittest test_pilot_twilio_media test_pilot_voice_service test_pilot_voice -q
 ```
 
-As of November 20, Twilio's current trial guide lists both Stream and
-Conversation Relay among the TwiML elements it strips from trial calls.
-The free-unit table for those features applies after upgrade. The trial
-guide also describes a ten-hop cap on redirected trial TwiML, which limits
-how long the current one-second Gather polling loop can wait there.
-A signed fixture returns the reply after six one-second waits. Replays
-holding the model for 18 or 32 seconds reach the simulated hop cap before
-the model has finished. Next verify a trial-safe wait policy with held
-fixture reasoning, and
-check actual account eligibility before any live attempt. No upgrade was
-made. [Trial Voice restrictions](https://www.twilio.com/docs/usage/trials/try-out-voice#custom-twiml-during-trial) ·
+## Gather waits for trial calls
+
+Twilio's current trial guide counts Gather actions and redirects toward
+the ten-hop limit. It lists Stream and Conversation Relay among the
+elements removed from trial TwiML. The free units for those features
+apply after upgrade. The account must have an eligible Voice trial number
+and verified caller. [Trial Voice restrictions](https://www.twilio.com/docs/usage/trials/try-out-voice#custom-twiml-during-trial) ·
 [Post-upgrade units](https://www.twilio.com/docs/usage/trials#post-upgrade-free-unit-allocations).
+
+An authorized Voice account can opt into `trial_mode: true` in its
+`voice.accounts` entry. VANCE reserves up to eight distinct callback
+links per call, leaving room for the initial fetch below Twilio's limit.
+PIN, speech and result links share that budget. Signed result callbacks
+can only use an issued poll ordinal for their own call and turn. Duplicate
+callbacks reuse the reserved link. Fast replies have up to 200 ms to
+finish locally before a redirect is needed. When the budget allows,
+pending turns check after six seconds and again 26 seconds later. A
+still-running turn gets one short spoken update between those waits.
+Later waits respect the call and turn deadlines. The final reply can
+play in a Hangup response when the next Gather would exceed the budget.
+
+A combined simulated carrier counter conservatively counted one call
+entry, the PIN action and each speech action and redirect. Against
+the previous package it stopped the 18- and 32-second held-model turns.
+In three trials per timing per build, updated source and the wheel
+returned every reply. The six-second case used four hops. The
+18- and 32-second cases used five hops and returned at the 32-second
+poll. The clock measured requested pauses, with synthesis and live
+network delay outside those figures.
+
+One signed fixture held two slow turns and completed a fast follow-up
+within the same budget. Another completed five speech turns, including a
+corrected Calendar proposal, exact SMS approval, a pending status while
+the connector waited, and a verified final reply and matching test text.
+The provider fixture contained one corrected Calendar write. The final
+call used eight reserved links and one counted entry. The tests also
+refused an unissued poll, a streaming reservation on a trial call, and
+later results after revocation or call expiry. A test closes the call
+while reserving a speech link and checks that the prepared reply is withheld.
+
+Live acceptance still needs configured Twilio credentials, an eligible
+trial number, a verified owner handset and approved voice HTTPS ingress.
+Confirm the trial proxy preserves the signed callback URL and query.
+No live provider call or spending occurred.
+
+Bandwidth also documents Voice API usage on Build credits. Its public
+documentation describes two-way audio over a BXML stream. Check the
+existing account's Voice credit balance, number and voice application
+binding, and streaming eligibility before choosing this route for the
+owner session. This is an account-level check independent of the saved
+Build SMS authorization response. [Build Voice offer](https://www.bandwidth.com/release-notes/bandwidth-build-voice-api/) ·
+[Bandwidth Start Stream](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/startStream/).
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests'
+.\.venv\Scripts\python.exe -m unittest test_pilot_voice_service test_pilot_voice_poll test_pilot_voice_intake_time -q
+```
 
 ## Live acceptance to perform after setup
 

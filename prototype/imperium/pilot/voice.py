@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import secrets
@@ -30,6 +31,7 @@ _OPERATION = re.compile(r"[a-f0-9]{32}")
 _SIGNATURE = re.compile(r"[A-Za-z0-9+/=]{1,128}")
 _TERMINAL = {"completed", "busy", "failed", "no-answer", "canceled"}
 _STATUSES = _TERMINAL | {"queued", "initiated", "ringing", "in-progress"}
+_TRIAL_LINKS = 8  # Leave room below the carrier's ten-hop limit, including call entry.
 
 
 def _xml(root):
@@ -94,6 +96,7 @@ class TwilioVoiceAdapter:
         turn_timeout=45,
         max_call_seconds=300,
         max_parallel_turns=2,
+        trial_mode=False,
     ):
         parsed = urlsplit(public_base_url)
         if (
@@ -120,6 +123,7 @@ class TwilioVoiceAdapter:
             or not 1 <= turn_timeout <= 120
             or not 30 <= max_call_seconds <= 3600
             or not 1 <= max_parallel_turns <= 8
+            or type(trial_mode) is not bool
         ):
             raise ValueError("invalid voice configuration")
         self.account_sid = account_sid
@@ -134,6 +138,7 @@ class TwilioVoiceAdapter:
         self.refresh_reply = refresh_reply
         self.clock = clock
         self.turn_timeout, self.max_call_seconds = turn_timeout, max_call_seconds
+        self.trial_mode = trial_mode
         self._instance = secrets.token_hex(16)
         self._slots = threading.BoundedSemaphore(max_parallel_turns)
         self._closed = threading.Event()
@@ -159,6 +164,9 @@ class TwilioVoiceAdapter:
                     deadline REAL NOT NULL, reply TEXT, PRIMARY KEY(call_sid, sequence));
                 CREATE TABLE IF NOT EXISTS voice_media_offers (
                     call_sid TEXT PRIMARY KEY, epoch INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS voice_trial_links (
+                    call_sid TEXT NOT NULL, target TEXT NOT NULL, pause INTEGER NOT NULL,
+                    PRIMARY KEY(call_sid,target));
             """)
             db.execute("INSERT OR IGNORE INTO voice_binding VALUES (1, ?)", (binding,))
             if db.execute("SELECT value FROM voice_binding WHERE id=1").fetchone()[0] != binding:
@@ -234,6 +242,8 @@ class TwilioVoiceAdapter:
 
     def _bound_request(self, url, params, signature, endpoint, *, with_turn=False):
         query = r"call=(CA[0-9a-fA-F]{32})" + (r"&turn=([1-9][0-9]{0,2})" if with_turn else "")
+        if endpoint == "/voice/result":
+            query += r"(?:&poll=([1-8]))?"
         match = re.fullmatch(re.escape(self.base_url + endpoint + "?") + query, url)
         if match is None:
             raise ProviderError("voice-invalid-route")
@@ -245,7 +255,7 @@ class TwilioVoiceAdapter:
         verified = self._verify(url, params, signature, expected_url=url, direction=call["direction"])
         if verified != call_sid:
             raise ProviderError("voice-invalid-route")
-        return call, int(match[2]) if with_turn else None
+        return call, int(match[2]) if with_turn else None, int(match[3]) if match.lastindex == 3 else None
 
     def _live(self, call):
         return call["state"] == "open" and self.clock() < call["expires"]
@@ -263,6 +273,8 @@ class TwilioVoiceAdapter:
         with self._db() as db:
             call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_sid,)).fetchone()
             if not call or not self._live(call) or not call["authenticated"] or call["sequence"] != 0:
+                raise ProviderError("voice-media-refused")
+            if self._trial_call(db, call_sid):
                 raise ProviderError("voice-media-refused")
             epoch = call["epoch"]
             if not db.execute(
@@ -307,7 +319,24 @@ class TwilioVoiceAdapter:
         ET.SubElement(root, "Hangup")
         return _xml(root)
 
-    def _gather(self, call_sid, sequence, text):
+    def _gather(self, call_sid, sequence, text, *, ready_reply=False):
+        with self._db(read_only=True) as db:
+            trial = self._trial_call(db, call_sid)
+        if trial:
+            with self._db() as db:
+                call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_sid,)).fetchone()
+                if not call or not self._live(call) or call["sequence"] != sequence - 1:
+                    return _hangup()
+                reserved = self._reserve_link(db, call_sid, f"turn:{sequence}") is not None
+            current = (
+                self._reply_current(call_sid, sequence - 1)
+                if ready_reply
+                else self._permit(call_sid, "voice.reply")
+            )
+            if not current:
+                return _hangup()
+            if not reserved:
+                return _hangup(text)
         root = ET.Element("Response")
         gather = ET.SubElement(
             root,
@@ -324,13 +353,62 @@ class TwilioVoiceAdapter:
         ET.SubElement(root, "Hangup")
         return _xml(root)
 
-    def _waiting(self, call_sid, sequence):
+    def _waiting(self, call_sid, sequence, *, pause=1, poll=None, announce=False):
         root = ET.Element("Response")
-        ET.SubElement(root, "Pause", length="1")
-        ET.SubElement(
-            root, "Redirect", method="POST"
-        ).text = f"{self.base_url}/voice/result?call={call_sid}&turn={sequence}"
+        if announce:
+            ET.SubElement(root, "Say", voice="woman", language="en-US").text = "I'm still working on that."
+        ET.SubElement(root, "Pause", length=str(pause))
+        query = f"call={call_sid}&turn={sequence}"
+        if poll is not None:
+            query += f"&poll={poll}"
+        ET.SubElement(root, "Redirect", method="POST").text = f"{self.base_url}/voice/result?{query}"
         return _xml(root)
+
+    def _trial_call(self, db, call_sid):
+        return (
+            db.execute(
+                "SELECT 1 FROM voice_trial_links WHERE call_sid=? AND target='auth'", (call_sid,)
+            ).fetchone()
+            is not None
+        )
+
+    def _link(self, db, call_sid, target):
+        row = db.execute(
+            "SELECT pause FROM voice_trial_links WHERE call_sid=? AND target=?", (call_sid, target)
+        ).fetchone()
+        return row[0] if row else None
+
+    def _links_left(self, db, call_sid):
+        return (
+            _TRIAL_LINKS
+            - db.execute("SELECT COUNT(*) FROM voice_trial_links WHERE call_sid=?", (call_sid,)).fetchone()[0]
+        )
+
+    def _reserve_link(self, db, call_sid, target, pause=0):
+        existing = self._link(db, call_sid, target)
+        if existing is not None:
+            return existing
+        if self._links_left(db, call_sid) <= 0:
+            return None
+        db.execute("INSERT INTO voice_trial_links VALUES (?,?,?)", (call_sid, target, pause))
+        return pause
+
+    def _trial_wait(self, db, call, turn, poll):
+        sid, sequence = call["call_sid"], turn["sequence"]
+        remaining = self._links_left(db, sid)
+        seconds = max(1, math.ceil(min(turn["deadline"], call["expires"]) - self.clock()))
+        if poll == 0 and remaining >= 2:
+            seconds = min(seconds, 6)
+        elif poll == 1 and remaining >= 2:
+            seconds = min(seconds, 26)
+        pause = self._reserve_link(db, sid, f"result:{sequence}:{poll + 1}", seconds)
+        if pause is None:
+            db.execute(
+                "UPDATE voice_turns SET state='interrupted',reply=NULL WHERE call_sid=? AND sequence=?",
+                (sid, sequence),
+            )
+            return _hangup("I'm out of time on this call. Check activity before repeating the request.")
+        return self._waiting(sid, sequence, pause=min(pause, seconds), poll=poll + 1, announce=poll == 1)
 
     def inbound(self, url, params, signature):
         operation = None
@@ -362,11 +440,13 @@ class TwilioVoiceAdapter:
                     "UPDATE voice_dispatch SET call_sid=?,state='accepted',updated=? WHERE operation=?",
                     (call_sid, self.clock(), operation),
                 )
-            db.execute(
+            opened = db.execute(
                 "INSERT OR IGNORE INTO voice_calls(call_sid,direction,operation,state,expires) "
                 "VALUES (?,?,?,'open',?)",
                 (call_sid, direction, operation, self.clock() + self.max_call_seconds),
-            )
+            ).rowcount
+            if opened and self.trial_mode:
+                self._reserve_link(db, call_sid, "auth")
             call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_sid,)).fetchone()
         if (
             not self._live(call)
@@ -378,7 +458,7 @@ class TwilioVoiceAdapter:
         return self._pin_prompt(call_sid)
 
     def authenticate(self, url, params, signature):
-        call, _ = self._bound_request(url, params, signature, "/voice/auth")
+        call, _, _ = self._bound_request(url, params, signature, "/voice/auth")
         sid = call["call_sid"]
         if not self._live(call) or not self._permit(sid, "voice.authenticate"):
             self.close_call(sid)
@@ -392,9 +472,9 @@ class TwilioVoiceAdapter:
             ).rowcount
             if not changed:
                 current = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (sid,)).fetchone()
-                if current["authenticated"] and current["sequence"] == 0:
-                    return self._gather(sid, 1, "How can I help?")
-                return _hangup()
+                replay = current["authenticated"] and current["sequence"] == 0
+        if not changed:
+            return self._gather(sid, 1, "How can I help?") if replay else _hangup()
         digits = params.get("Digits", "")
         try:
             passed = bool(re.fullmatch(r"[0-9]{6}", digits)) and self.verify_pin(sid, digits) is True
@@ -411,7 +491,7 @@ class TwilioVoiceAdapter:
         return self._gather(sid, 1, "How can I help?") if changed else _hangup()
 
     def turn(self, url, params, signature):
-        call, sequence = self._bound_request(url, params, signature, "/voice/turn", with_turn=True)
+        call, sequence, _ = self._bound_request(url, params, signature, "/voice/turn", with_turn=True)
         sid = call["call_sid"]
         if not self._live(call) or not call["authenticated"] or not self._permit(sid, "voice.turn"):
             self.close_call(sid)
@@ -423,6 +503,9 @@ class TwilioVoiceAdapter:
                 return _hangup()
             if db.execute("SELECT 1 FROM voice_media_offers WHERE call_sid=?", (sid,)).fetchone():
                 return _hangup()
+            trial = self._trial_call(db, sid)
+            if trial and self._link(db, sid, f"turn:{sequence}") is None:
+                raise ProviderError("voice-stale-turn")
             if not text or len(text) > 2000 or sequence > 100:
                 self._close_call(db, sid)
                 return _hangup()
@@ -433,27 +516,29 @@ class TwilioVoiceAdapter:
             if existing:
                 if existing["fingerprint"] != fingerprint:
                     raise ProviderError("voice-turn-conflict")
-                return self._waiting(sid, sequence)
-            if current["sequence"] + 1 != sequence:
-                raise ProviderError("voice-stale-turn")
-            if not self._slots.acquire(blocking=False):
-                return _hangup("I'm busy right now. Please try again later.")
-            try:
-                db.execute(
-                    "INSERT INTO voice_turns VALUES (?,?,?,'running',?,?,?,NULL)",
-                    (
-                        sid,
-                        sequence,
-                        fingerprint,
-                        self._instance,
-                        current["epoch"],
-                        self.clock() + self.turn_timeout,
-                    ),
-                )
-                db.execute("UPDATE voice_calls SET sequence=? WHERE call_sid=?", (sequence, sid))
-            except BaseException:
-                self._slots.release()
-                raise
+            else:
+                if current["sequence"] + 1 != sequence:
+                    raise ProviderError("voice-stale-turn")
+                if not self._slots.acquire(blocking=False):
+                    return _hangup("I'm busy right now. Please try again later.")
+                try:
+                    db.execute(
+                        "INSERT INTO voice_turns VALUES (?,?,?,'running',?,?,?,NULL)",
+                        (
+                            sid,
+                            sequence,
+                            fingerprint,
+                            self._instance,
+                            current["epoch"],
+                            self.clock() + self.turn_timeout,
+                        ),
+                    )
+                    db.execute("UPDATE voice_calls SET sequence=? WHERE call_sid=?", (sequence, sid))
+                except BaseException:
+                    self._slots.release()
+                    raise
+        if existing:
+            return self._render_result(sid, sequence, 0) if trial else self._waiting(sid, sequence)
         thread = threading.Thread(target=self._run_turn, args=(sid, sequence, text), daemon=True)
         with self._threads_lock:
             self._threads.add(thread)
@@ -468,6 +553,9 @@ class TwilioVoiceAdapter:
                     "UPDATE voice_turns SET state='failed' WHERE call_sid=? AND sequence=?", (sid, sequence)
                 )
             raise
+        if trial:
+            thread.join(timeout=0.2)
+            return self._render_result(sid, sequence, 0)
         return self._waiting(sid, sequence)
 
     def _current(self, sid, sequence):
@@ -530,9 +618,11 @@ class TwilioVoiceAdapter:
                 self._threads.discard(threading.current_thread())
 
     def result(self, url, params, signature):
-        call, sequence = self._bound_request(url, params, signature, "/voice/result", with_turn=True)
-        sid = call["call_sid"]
-        if not self._live(call) or not call["authenticated"] or not self._permit(sid, "voice.reply"):
+        call, sequence, poll = self._bound_request(url, params, signature, "/voice/result", with_turn=True)
+        return self._render_result(call["call_sid"], sequence, poll)
+
+    def _render_result(self, sid, sequence, poll):
+        if not self._permit(sid, "voice.reply"):
             self.close_call(sid)
             return _hangup()
         with self._db() as db:
@@ -540,8 +630,17 @@ class TwilioVoiceAdapter:
             turn = db.execute(
                 "SELECT * FROM voice_turns WHERE call_sid=? AND sequence=?", (sid, sequence)
             ).fetchone()
-            if not self._live(call) or turn is None or call["sequence"] != sequence:
+            if not call or not self._live(call) or not call["authenticated"]:
+                self._close_call(db, sid)
                 return _hangup()
+            if turn is None or call["sequence"] != sequence:
+                return _hangup()
+            trial = self._trial_call(db, sid)
+            if trial:
+                if poll is None or (poll and self._link(db, sid, f"result:{sequence}:{poll}") is None):
+                    raise ProviderError("voice-stale-poll")
+            elif poll is not None:
+                raise ProviderError("voice-stale-poll")
             if turn["state"] == "running":
                 if (
                     turn["deadline"] <= self.clock()
@@ -555,7 +654,7 @@ class TwilioVoiceAdapter:
                     )
                     state = "interrupted"
                 else:
-                    return self._waiting(sid, sequence)
+                    return self._trial_wait(db, call, turn, poll) if trial else self._waiting(sid, sequence)
             else:
                 state = turn["state"]
         if state == "ready" and turn["epoch"] == call["epoch"]:
@@ -594,7 +693,7 @@ class TwilioVoiceAdapter:
                 reply = "I couldn't verify the text handoff. We can stay on the call."
             elif handoff is not None:
                 reply = "The text handoff couldn't go through. We can stay on the call."
-            return self._gather(sid, sequence + 1, reply)
+            return self._gather(sid, sequence + 1, reply, ready_reply=True)
         return self._gather(
             sid,
             sequence + 1,

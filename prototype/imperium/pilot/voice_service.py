@@ -29,7 +29,7 @@ _ROUTES = {
     "/voice/inbound": re.compile(r"(?:operation=[a-f0-9]{32})?"),
     "/voice/auth": re.compile(r"call=CA[0-9a-fA-F]{32}"),
     "/voice/turn": re.compile(r"call=CA[0-9a-fA-F]{32}&turn=[1-9][0-9]{0,2}"),
-    "/voice/result": re.compile(r"call=CA[0-9a-fA-F]{32}&turn=[1-9][0-9]{0,2}"),
+    "/voice/result": re.compile(r"call=CA[0-9a-fA-F]{32}&turn=[1-9][0-9]{0,2}(?:&poll=[1-8])?"),
     "/voice/status": re.compile(r"(?:operation=[a-f0-9]{32})?"),
 }
 _SCHEMA = """
@@ -88,6 +88,7 @@ class VoiceRuntime:
         max_call_seconds=300,
         turn_timeout_seconds=60,
         close_transport=None,
+        trial_mode=False,
     ):
         if type(calls_per_24h) is not int or not 0 <= calls_per_24h <= 100:
             raise ValueError("invalid-voice-call-limit")
@@ -124,6 +125,7 @@ class VoiceRuntime:
             turn_timeout=turn_timeout_seconds,
             max_call_seconds=max_call_seconds,
             max_parallel_turns=1,
+            trial_mode=trial_mode,
         )
 
     def _account(self, db):
@@ -728,6 +730,7 @@ def build_voice_services(pilot, config):
                     max_call_seconds=options.get("max_call_seconds", 300),
                     turn_timeout_seconds=options.get("turn_timeout_seconds", 60),
                     close_transport=client.http_client.session.close,
+                    trial_mode=options.get("trial_mode", False),
                 )
             except Exception:
                 client.http_client.session.close()
