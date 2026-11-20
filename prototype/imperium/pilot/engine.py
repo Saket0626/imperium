@@ -10,7 +10,7 @@ import time
 
 from .contracts import Evidence, ProviderError
 from .store import encode, identity, utc
-from .policy import next_occurrence, parse_contact_request, render_briefing
+from .policy import calendar_briefing_source, next_occurrence, parse_contact_request, render_briefing
 from .profiles import effective_profile, is_ending, parse_preference_command, render_event
 from .receipts import render_receipt
 from . import contacts, revisions
@@ -724,45 +724,35 @@ class Pilot:
                     db.execute("UPDATE schedules SET enabled=0 WHERE id=?", (row["id"],))
 
     def _briefing(self, task):
-        now = self.store.clock()
-        sources = []
-        if self.connector:
-            start = datetime.fromtimestamp(now, timezone.utc)
-            args = {"time_min": start.isoformat(), "time_max": (start + timedelta(days=1)).isoformat()}
-            if "calendar.list" in self.capabilities and self.store.permitted(
-                task["account_id"], "calendar.list", args
-            ):
-                try:
-                    with self.connected(task["account_id"]) as connector:
-                        evidence = connector.execute(
-                            "calendar.list",
-                            args,
-                            task["id"],
-                            lambda: (
-                                self.store.current(task)
-                                and self.store.permitted(task["account_id"], "calendar.list", args)
-                            ),
-                        )
-                    sources.append(
-                        {
-                            "category": "meetings",
-                            "retrieved_at": evidence.retrieved_at,
-                            "records": [
-                                {
-                                    **event,
-                                    "start": event.get("start", {}).get("dateTime")
-                                    or event.get("start", {}).get("date", "unspecified"),
-                                }
-                                for event in evidence.data.get("events", [])
-                            ],
-                            "coverage": evidence.data.get("coverage", "selected calendar")
-                            + ("; incomplete page" if not evidence.data.get("complete", False) else ""),
-                            "status": "ok",
-                        }
-                    )
-                except ProviderError:
-                    pass
+        account_id = task["account_id"]
+        self.sync_google_disconnect(account_id)
+        start = datetime.fromtimestamp(self.store.clock(), timezone.utc)
+        args = {
+            "calendar_id": "primary",
+            "time_min": start.isoformat(),
+            "time_max": (start + timedelta(days=1)).isoformat(),
+        }
+
+        def authorized():
+            return self.store.current(task) and self.store.permitted(account_id, "calendar.list", args)
+
+        evidence = None
+        if self.connector and "calendar.list" in self.capabilities and authorized():
+            try:
+                with self.connected(account_id) as connector:
+                    evidence = connector.execute("calendar.list", args, task["id"], authorized)
+            except ProviderError:
+                pass
         with self.store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self.store.current(task, _db=db):
+                self.store.finish(task, "cancelled", error="briefing-authority-changed", _db=db)
+                return
+            now = self.store.clock()
+            source = calendar_briefing_source(evidence, args["calendar_id"], now)
+            sources = (
+                [source] if source and self.store.permitted(account_id, "calendar.list", args, _db=db) else []
+            )
             activity = [
                 {
                     "status": "verified-complete",
@@ -772,24 +762,27 @@ class Pilot:
                 for r in db.execute(
                     "SELECT t.args,a.created completed_at FROM tasks t JOIN activity a ON t.id=a.task_id "
                     "WHERE t.account_id=? AND t.kind='action' AND t.state='verified' AND t.stage!='erased' AND a.event='verified' AND a.created>?",
-                    (task["account_id"], now - 86400),
+                    (account_id, now - 86400),
                 )
             ]
-        preferences = self.store.account(task["account_id"])["preferences"]
-        reply = render_briefing(sources, activity, now, categories=preferences.get("briefing_categories"))
-        self.store.finish(
-            task, "verified", result={"sources": sources, "generated_at": utc(now)}, reply=reply
-        )
+            preferences = json.loads(
+                db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
+            )
+            reply = render_briefing(sources, activity, now, categories=preferences.get("briefing_categories"))
+            result = {"sources": sources, "generated_at": utc(now)}
+            if sources:
+                result["calendar_query"] = args
+            self.store.finish(task, "verified", result=result, reply=reply, _db=db)
 
     def _sms(self, task):
-        if task["args"].get("status_reply_digest"):
+        if task["args"].get("status_reply_digest") or task["args"].get("briefing_calendar"):
             self.sync_google_disconnect(task["account_id"])
         if "messages_binding" in task["args"]:
             return self._send_message(task)
         account = self.store.account(task["account_id"])
         decision = self.store.prepare_sms(task)
         if not decision["allowed"]:
-            if decision["reason"] == "status-reply-retired":
+            if decision["reason"] in {"status-reply-retired", "briefing-reply-retired"}:
                 return
             if decision["reason"] in {"contact-revoked", "work-notice-stale"}:
                 raise ProviderError(decision["reason"])
@@ -844,7 +837,7 @@ class Pilot:
         if decision is None:
             raise ProviderError(channel.transport.lower() + "-binding-refused")
         if not decision["allowed"]:
-            if decision["reason"] == "status-reply-retired":
+            if decision["reason"] in {"status-reply-retired", "briefing-reply-retired"}:
                 return
             if decision["reason"] in {"contact-revoked", "work-notice-stale"}:
                 raise ProviderError(decision["reason"])

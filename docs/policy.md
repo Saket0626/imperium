@@ -99,6 +99,38 @@ uncertain actions, failures and cancellations are not verified completions.
 The service can split long briefings into bounded messages; every part must
 retain source/evidence meaning and use a durable unique notification key.
 
+### Calendar freshness at retrieval and dispatch
+
+The scheduled briefing accepts a verified Google Calendar listing for the
+requested calendar. It saves the exact query scope and retrieval time and
+formats only the bounded event summary, identifier and start time. A missing,
+stale or mismatched receipt, or a grant lost during the read, produces an
+unavailable meetings section. The local activity and transcript keep the
+evidence. Ordinary model history receives a reference to the journal.
+
+Before each eligible text part enters dispatch, the worker rechecks the
+12-hour briefing window and Calendar freshness and grant scope. A stale
+briefing retires its remaining unsent parts. Older queued Calendar reports
+that lack the exact saved query also retire. The next scheduled occurrence
+retrieves fresh data. The dispatch check makes no additional Calendar call.
+
+The prior wheel failed all eight matched cases covering unverified and
+mismatched receipts, lost grants, older evidence and legacy queued reports.
+The updated suite covers these with simulated Calendar and SMS, including
+reopening the Store after a quiet period. A scheduled fixture through the
+Bandwidth adapter submitted the first of six parts before grant expiry. The
+prior wheel submitted all six after the worker reopened. Updated source and
+wheel retained the first submission and retired the five remaining parts.
+The next live gate is an authorized handset workflow with provider and handset
+delivery evidence.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_adversarial test_pilot_policy test_pilot_bandwidth_integration -q
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/briefing-freshness
+```
+
 ## Evidence
 
 `python -m unittest discover -s prototype/tests -p test_pilot_policy.py -v`

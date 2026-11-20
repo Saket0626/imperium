@@ -696,7 +696,7 @@ class Store:
                 # this prefix, and playback might have stopped within the receipt.
                 "OR m.content GLOB 'Last saved result:*' OR EXISTS("
                 "SELECT 1 FROM tasks t WHERE t.id=m.event_id AND t.account_id=m.account_id AND ("
-                "t.kind='action' OR (t.kind='conversation' AND json_valid(t.result) "
+                "t.kind IN ('action','briefing') OR (t.kind='conversation' AND json_valid(t.result) "
                 "AND json_type(t.result,'$.presentation.work_status')='object')))) "
                 "THEN CASE WHEN c.event_id IS NOT NULL THEN ? ELSE ? END ELSE m.content END AS content,m.created,m.event_id,"
                 "CASE WHEN ? AND m.role='assistant' THEN COALESCE("
@@ -1511,8 +1511,8 @@ class Store:
             return None
         return self.task(row["id"]) if row else None
 
-    def current(self, task):
-        with self.db() as db:
+    def current(self, task, *, _db=None):
+        with self.db() if _db is None else nullcontext(_db) as db:
             from .privacy import blocked
 
             if blocked(db, task["account_id"], task["id"]):
@@ -1686,6 +1686,8 @@ class Store:
             if handoff and not decision["allowed"]:
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             if decision["allowed"]:
+                if self._retire_stale_briefing(db, task):
+                    return {"allowed": False, "reason": "briefing-reply-retired", "next_at": None}
                 if row["sms_previous"]:
                     previous = db.execute(
                         "SELECT state FROM tasks WHERE id=? AND account_id=?",
@@ -1725,6 +1727,56 @@ class Store:
                     (native_message_id, task["id"]),
                 )
             return decision
+
+    def _retire_stale_briefing(self, db, task):
+        """Check the saved source and exact Calendar grant at the SMS boundary."""
+        from .policy import briefing_time_current
+
+        if task["parent"] is None:
+            return False
+        account_id, parent_id = task["account_id"], task["parent"]
+        parent = db.execute(
+            "SELECT state,result FROM tasks WHERE id=? AND account_id=? AND kind='briefing'",
+            (parent_id, account_id),
+        ).fetchone()
+        if parent is None:
+            return False
+        result = json.loads(parent["result"] or "null")
+        now = self.clock()
+        if (
+            parent["state"] == "verified"
+            and isinstance(result, dict)
+            and briefing_time_current(result.get("generated_at"), now)
+        ):
+            sources, query = result.get("sources"), result.get("calendar_query")
+            if sources == []:
+                return False
+            if (
+                isinstance(sources, list)
+                and len(sources) == 1
+                and isinstance(sources[0], dict)
+                and sources[0].get("provider") == "google"
+                and sources[0].get("category") == "meetings"
+                and sources[0].get("calendar_id") == "primary"
+                and sources[0].get("status") == "ok"
+                and briefing_time_current(sources[0].get("retrieved_at"), now)
+                and isinstance(query, dict)
+                and query.get("calendar_id") == "primary"
+                and set(query) == {"calendar_id", "time_min", "time_max"}
+                and all(isinstance(value, str) for value in query.values())
+                and self.permitted(account_id, "calendar.list", query, _db=db)
+            ):
+                return False
+        db.execute(
+            "UPDATE tasks SET state='cancelled',lease=NULL,error='briefing-no-longer-current' "
+            "WHERE account_id=? AND parent=? AND kind='sms' AND state IN ('waiting','running') AND stage!='issuing'",
+            (account_id, parent_id),
+        )
+        db.execute(
+            "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'cancelled',?,?)",
+            (account_id, task["id"], encode({"error": "briefing-no-longer-current"}), now),
+        )
+        return True
 
     def _retire_stale_status(self, db, task, row):
         """Requeue a fresh reply before first dispatch or retire a stale multipart suffix."""
@@ -1879,7 +1931,7 @@ class Store:
                 )
             if reply:
                 presentation = (result or {}).get("presentation", {})
-                journal_reply = task["kind"] == "action" or (
+                journal_reply = task["kind"] in {"action", "briefing"} or (
                     task["kind"] == "conversation"
                     and ("work_status" in presentation or "approval_for" in presentation)
                 )
@@ -1889,6 +1941,8 @@ class Store:
                     (task["account_id"], task["id"], reply, self.clock(), journal_reply),
                 )
                 metadata = {}
+                if task["kind"] == "briefing" and (result or {}).get("calendar_query"):
+                    metadata["briefing_calendar"] = True
                 if task["kind"] == "conversation" and "approval_for" in presentation:
                     metadata["approval_for"] = presentation["approval_for"]
                 if task["kind"] == "conversation" and "work_status" in presentation:

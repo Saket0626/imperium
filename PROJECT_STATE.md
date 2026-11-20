@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — recheck Calendar access before sending briefings
+
+Scheduled briefings verify the Google receipt and exact grant when they
+save a report. Before each text part enters dispatch, the worker checks
+the saved source, the current grant and the 12-hour report window. Normal
+reasoning receives a journal reference in place of saved briefing text.
+
+- The prior wheel failed eight matched cases. In a scheduled six-part
+  fixture, it submitted every text after one part went out before grant
+  expiry. Updated source and wheel each retained that submission and
+  retired the five remaining parts after expiry and reopen.
+- The full pilot passed 983 tests with two scheduler skips in 213.457 s.
+  Packaged tests passed 66 checks and matched all 150 source paths.
+  The targeted type check reproduced one existing diagnostic on both
+  the prior and current source.
+- Owner runtime disabled, $0, no carrier or Google calls. The next live
+  gate is the distinct authorized handset workflow after Bandwidth
+  outbound authorization is resolved.
+
+See [briefing receipt and dispatch evidence](docs/policy.md#calendar-freshness-at-retrieval-and-dispatch).
+
 ## Active increment — keep voice moving when the analysis reader stalls
 
 The browser reuses the authenticated session's current analysis setting

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/policy.md and PROJECT_STATE.
+  Scheduled Calendar briefings recheck the exact grant and source age
+  before each queued text part. A fixture submitted one part and retired
+  five after expiry. Owner disabled, $0, actual outbound handset 403 open.
+
 - Latest increment in docs/voice-analysis-lab.md and PROJECT_STATE.
   Capture and reply use existing current settings instead of waiting
   on the analysis reader. Real local recognition passed held-reader

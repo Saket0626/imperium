@@ -15,6 +15,8 @@ import re
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .contracts import Evidence
+
 
 UTC = dt_timezone.utc
 CHANNELS = frozenset({"sms", "voice"})
@@ -371,6 +373,54 @@ def _timestamp(value: Any) -> float:
 
 def _stamp(value: float) -> str:
     return datetime.fromtimestamp(value, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def briefing_time_current(value, now):
+    try:
+        return -60 <= now - _timestamp(value) <= _MAX_AGE["meetings"]
+    except (ValueError, OverflowError, OSError):
+        return False
+
+
+def calendar_briefing_source(evidence, calendar_id, now):
+    """Project only current Calendar receipt data used by the briefing."""
+    if (
+        not isinstance(evidence, Evidence)
+        or evidence.verified is not True
+        or evidence.provider != "google"
+        or evidence.operation != "calendar.list"
+        or evidence.external_id != calendar_id
+        or not briefing_time_current(evidence.retrieved_at, now)
+        or not isinstance(evidence.data, dict)
+    ):
+        return None
+    data = evidence.data
+    events = data.get("events")
+    if (
+        not isinstance(events, list)
+        or len(events) > 50
+        or any(not isinstance(event, dict) for event in events)
+    ):
+        return None
+    records = []
+    for event in events:
+        record = {key: event[key] for key in ("id", "summary") if isinstance(event.get(key), str)}
+        start = event.get("start")
+        if isinstance(start, dict):
+            when = start.get("dateTime") or start.get("date")
+            if isinstance(when, str):
+                record["start"] = when
+        records.append(record)
+    coverage = _text(data.get("coverage"), 60) or "selected calendar"
+    return {
+        "category": "meetings",
+        "provider": "google",
+        "calendar_id": calendar_id,
+        "status": "ok",
+        "retrieved_at": evidence.retrieved_at,
+        "records": records,
+        "coverage": coverage if data.get("complete") is True else coverage + "; incomplete page",
+    }
 
 
 def _text(value: Any, maximum: int = 120) -> str:

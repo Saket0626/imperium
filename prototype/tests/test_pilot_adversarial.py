@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
+from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.store import Store, encode, utc
 
 
@@ -313,7 +314,7 @@ class WorkerAdversarialTests(unittest.TestCase):
                 if not authorized():
                     raise ProviderError("permission-revoked")
                 return Evidence(
-                    "synthetic",
+                    "google",
                     name,
                     "primary",
                     utc(clock()),
@@ -340,6 +341,106 @@ class WorkerAdversarialTests(unittest.TestCase):
         self.assertIn(start, reply)
         self.assertIn("selected-owned-calendar-only", reply)
         self.assertTrue(any(word in reply.lower() for word in ("partial", "incomplete", "limited")))
+        self.assertTrue(self.pilot.run_once())
+        self.assertIn(start, self.sms.sent[0]["body"])
+
+    def test_briefing_drops_unverified_calendar_evidence_or_a_grant_that_expires_during_read(self):
+        self.pilot.capabilities["calendar.list"] = CAPABILITIES["calendar.list"]
+        for fault in ("unverified", "wrong-operation", "expired-grant", "stale-receipt"):
+            with self.subTest(fault=fault):
+                clock = self.clock
+                at = utc(clock() - 13 * 3600 if fault == "stale-receipt" else clock())
+                start = utc(clock() + 3600)
+                marker = "Private fixture event for " + fault
+
+                class Calendar:
+                    def execute(self, name, args, operation, authorized):
+                        if not authorized():
+                            raise ProviderError("permission-revoked")
+                        if fault == "expired-grant":
+                            clock.now += 10
+                        return Evidence(
+                            "google",
+                            "calendar.availability" if fault == "wrong-operation" else name,
+                            "primary",
+                            at,
+                            {"events": [{"summary": marker, "start": {"dateTime": start}}], "complete": True},
+                            verified=fault != "unverified",
+                        )
+
+                self.pilot.connector = lambda _: Calendar()
+                self.store.grant("owner", "calendar.list", {}, clock() + 5)
+                target = self.store.enqueue("owner", "briefing", {}, "briefing:" + fault)
+                while self.pilot.run_once():
+                    pass
+                self.assertEqual(self.store.task(target)["result"]["sources"], [])
+                self.assertNotIn(marker, self.sms.sent[-1]["body"])
+                self.assertIn("Meetings: unavailable", self.sms.sent[-1]["body"])
+
+    def test_queued_briefing_is_retired_after_clock_or_calendar_authority_changes(self):
+        self.pilot.capabilities["calendar.list"] = CAPABILITIES["calendar.list"]
+        for fault in ("expired-grant", "narrower-grant", "old-result", "pre-upgrade-proof"):
+            with self.subTest(fault=fault):
+                self.sms.sent.clear()
+                clock = self.clock
+                start = utc(clock() + 3600)
+
+                class Calendar:
+                    def execute(self, name, args, operation, authorized):
+                        if not authorized():
+                            raise ProviderError("permission-revoked")
+                        return Evidence(
+                            "google",
+                            name,
+                            "primary",
+                            utc(clock()),
+                            {
+                                "events": [{"summary": "Private appointment", "start": {"dateTime": start}}],
+                                "complete": True,
+                            },
+                        )
+
+                self.pilot.connector = lambda _: Calendar()
+                self.store.grant(
+                    "owner", "calendar.list", {}, clock() + (45 if fault == "expired-grant" else 86400)
+                )
+                self.store.set_preferences(
+                    "owner",
+                    {
+                        "temporary_restriction": {
+                            "until": clock() + 90,
+                            "channels": ["sms"],
+                            "allow_urgent": False,
+                        }
+                    },
+                )
+                target = self.store.enqueue("owner", "briefing", {}, "queued-briefing:" + fault)
+                self.assertTrue(self.pilot.run_once())
+                result = self.store.task(target)["result"]
+                self.assertEqual(result["sources"][0]["records"][0]["summary"], "Private appointment")
+                if fault == "narrower-grant":
+                    self.store.grant(
+                        "owner", "calendar.list", {"time_min": utc(clock() + 1800)}, clock() + 1000
+                    )
+                if fault == "pre-upgrade-proof":
+                    with self.store.db() as db:
+                        db.execute(
+                            "UPDATE tasks SET result=json_remove(result,'$.calendar_query') WHERE id=?",
+                            (target,),
+                        )
+                        db.execute("UPDATE messages SET journal_reply=0 WHERE event_id=?", (target,))
+                clock.now += 13 * 3600 if fault == "old-result" else 91
+                reopened = Store(self.store.path, clock=clock)
+                with patch.object(self.pilot, "store", reopened):
+                    while self.pilot.run_once():
+                        pass
+                self.assertEqual(self.sms.sent, [])
+                self.assertFalse(
+                    any(
+                        "Private appointment" in turn["content"]
+                        for turn in reopened.history("owner", for_reasoning=True)
+                    )
+                )
 
     def test_policy_change_before_dispatch_marker_prevents_send(self):
         target = self.store.enqueue("owner", "sms", {"body": "Routine reply"}, "policy-dispatch-race")
