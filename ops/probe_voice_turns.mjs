@@ -35,6 +35,8 @@ async function connection(ready,source){
 async function audioCase(ready,source,row,mode,setting){
   const bridge=await connection(ready,source);const {h,received,sent}=bridge;
   try{
+    await waitFor(()=>!h.element('mic').disabled||bridge.error(),'fixture-recognizer-ready',8000);
+    if(bridge.error())throw bridge.error();
     h.element('auto').checked=true;
     if(setting){h.element('patience').value=String(setting);h.element('patience').oninput();}
     const pcm=Buffer.from(row.pcm_s16le_base64,'base64');assert.equal(createHash('sha256').update(pcm).digest('hex'),row.sha256);
@@ -74,14 +76,14 @@ async function delayedReply(ready){
   const bridge=await connection(ready);const {h,received}=bridge;
   try{
     h.element('text').value='Fixture delayed reply';h.element('form').onsubmit({preventDefault(){}});
-    await waitFor(()=>received.some(e=>e.type==='progress'),'fixture-progress',4000);
+    await waitFor(()=>received.some(e=>e.type==='progress'),'fixture-progress');
     const progress=received.find(e=>e.type==='progress');assert.equal(progress.stage,'reply');assert.equal(h.utterances.length,0);
     h.element('text').value='Fixture replacement';h.element('form').onsubmit({preventDefault(){}});
     const replacement=h.events.findLast(e=>e.type==='text').request;
     await waitFor(()=>received.some(e=>e.type==='reply'&&e.request===replacement),'replacement-reply');
     assert.equal(received.filter(e=>e.type==='reply').length,1);
     return {progress_stage:progress.stage,progress_is_speech:false,obsolete_reply_dropped:true,
-      replacement_verified:true,injected_reply_delay_ms:2200,external_tool_wait:false,
+      replacement_verified:true,injected_reply_delay_ms:ready.fixture_reply_delay_ms,external_tool_wait:false,
       evidence:'actual local generating state/status and replacement; controlled reply delay, no connector or tool execution'};
   }finally{await bridge.close();}
 }
@@ -92,17 +94,20 @@ export async function run(directory,{cases=null,modes=['baseline','current'],ext
   const dataset=JSON.parse(await readFile(join(directory,'cases.json'),'utf8'));
   const baseline=await readFile(join(directory,'baseline-voice.js'),'utf8');
   assert.equal(createHash('sha256').update(baseline).digest('hex'),ready.baseline_sha256);
+  const asset='prototype/imperium/pilot/voice_lab/voice.js';
+  const current=await readFile(new URL('../'+asset,import.meta.url),'utf8');
+  assert.equal(createHash('sha256').update(current).digest('hex'),ready.source_sha256[asset]);
   const results=[];
   try{
     for(const row of dataset.cases.filter(r=>!cases||cases.includes(r.case))){
-      for(const mode of modes){results.push(await audioCase(ready,mode==='baseline'?baseline:undefined,row,mode));}
+      for(const mode of modes){results.push(await audioCase(ready,mode==='baseline'?baseline:current,row,mode));}
     }
     if(extra){
       for(const row of dataset.cases.filter(r=>['clean','quiet','pause1400'].includes(r.case))){
-        for(const mode of modes)results.push({...await audioCase(ready,mode==='baseline'?baseline:undefined,row,mode),trial:2});
+        for(const mode of modes)results.push({...await audioCase(ready,mode==='baseline'?baseline:current,row,mode),trial:2});
       }
       const row=dataset.cases.find(r=>r.case==='pause1400');
-      for(const setting of [500,2000])results.push(await audioCase(ready,undefined,row,'current',setting));
+      for(const setting of [500,2000])results.push(await audioCase(ready,current,row,'current',setting));
     }
     const progress=extra?await delayedReply(ready):null;
     const report={evidence:'synthetic browser/worklet source VM connected to actual authenticated loopback WS/Vosk; no native UI, carrier or human hearing',

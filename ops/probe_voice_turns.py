@@ -25,6 +25,8 @@ from imperium.pilot.local_voice import BrowserVoiceLab
 from imperium.pilot.store import Store
 from imperium.pilot.voice_activity import SileroActivity
 
+DELAYED_REPLY_SECONDS = 3.5
+
 
 def read_wav(path, samples=None):
     with wave.open(str(path), "rb") as source:
@@ -140,7 +142,8 @@ def serve_probe(args):
 
         def respond(pilot, account, text, *rest, **kwargs):
             if text == "Fixture delayed reply":
-                time.sleep(2.2)
+                # An idle lab without an activity detector polls once per second.
+                time.sleep(DELAYED_REPLY_SECONDS)
             return "A fixture response. This is not a provider result.", None
 
         def handler(connection):
@@ -188,6 +191,7 @@ def serve_probe(args):
                 "origin": template.origin,
                 "token": token,
                 "baseline": args.baseline,
+                "fixture_reply_delay_ms": int(DELAYED_REPLY_SECONDS * 1000),
                 "baseline_sha256": hashlib.sha256(baseline).hexdigest(),
                 "evidence": "synthetic fixture only; no owner/provider account",
                 "source_root": str(Path.cwd()),

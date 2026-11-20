@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — carry turn timing through brief keyboard clicks
+
+Automatic voice finish keeps the previous quiet window after an
+isolated click. A fresh activity block invalidates a pending finish
+decision immediately. Sustained speech starts a new quiet window.
+
+- In native Chrome with generated input, five clicks lengthened the
+  previous wheel's response to 2.818 seconds median to first digital
+  render. The updated source took 1.388 seconds. Clean audio was 1.369
+  and 1.360 seconds respectively. Each lane had three trials.
+- All 12 native runs verified the input, the exact clock reply, the
+  rendered opening and the saved playback acknowledgment. This is a
+  digital stream measurement. The one-second automatic target, human
+  listening and a complete phone call remain open.
+- The separate Vosk replay held all 16 default turns and retained the
+  pre-existing explicit 500 ms long-pause cutoff. Eight browser suites
+  passed 98 checks. The full pilot passed 976 tests with two scheduler
+  skips. The wheel passed 106 and matched all 150 paths.
+- Owner runtime disabled, $0 spent, actual outbound HTTP 403 open.
+
+See [click and turn-finish measurements](docs/speech-pipeline-timing.md#brief-clicks-during-automatic-turn-finish).
+
 ## Active increment — erase copies made by older home corrections
 
 Company erasure now follows the saved correction links from a private

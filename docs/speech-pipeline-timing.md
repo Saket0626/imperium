@@ -1,5 +1,71 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Brief clicks during automatic turn finish
+
+One high-energy block late in a pause used to restart the full silence
+window. In automatic capture, after 250 ms of quiet, the browser now
+invalidates a pending end decision immediately on new activity. It waits
+for 24 ms of sustained activity before restarting the window. An isolated
+click postpones the next check briefly, and the browser still sends its
+PCM to the recognizer. Sustained quiet speech restarts the window too.
+Manual Finish and the server's transcript and context checks still apply.
+
+The matched native test used an isolated Chrome profile, a generated
+stream into the actual AudioWorklet, a loopback Vosk connection, and the
+same warm Butler clock reply. The noisy input adds five 5 ms synthetic
+clicks after the last speech signal. The Windows capture received render
+audio only from the owned Chrome process. An independent Vosk pass verified
+the opening words in the render. The starting clock is the estimated end
+of the scheduled fixture signal. All 12 samples had the exact transcript,
+reply and saved playback acknowledgment. Each cell is median / nearest-rank
+p95 in milliseconds, with three samples per input and implementation.
+
+| Input and boundary | Previous wheel | Updated source |
+| --- | ---: | ---: |
+| Clean, Finish | 1,103 / 1,106 | 1,102 / 1,106 |
+| Clean, first render signal | 1,369 / 1,435 | 1,360 / 1,377 |
+| Clicks, Finish | 2,567 / 2,567 | 1,130 / 1,130 |
+| Clicks, first render signal | 2,818 / 2,831 | 1,388 / 1,401 |
+| Clicks, end of first independently verified word | 2,938 / 2,951 | 1,508 / 1,521 |
+
+The separate browser-source replay used the actual loopback recognizer
+and 18 turns. All 16 default turns kept their full inputs, including the
+quiet and 1.4-second pause cases. With keyboard impulses, the new client
+finished 1,300 ms sooner and kept the same transcript. The explicit
+500 ms trial still cut off the long pause. The 2,000 ms trial kept it.
+The delayed-reply scenario verified one progress notice followed by the
+replacement response. It used a controlled local delay.
+
+The initial replay was blocked by recognition preparation, and a second
+run completed the audio matrix but missed the short progress observation
+window. The driver now waits for actual recognition readiness and uses
+a longer injected progress delay for the lab's one-second idle poll.
+Eight browser suites passed 98 checks. The full pilot passed 976 tests
+with two scheduler skips. The wheel passed 106 checks and matched all
+150 package paths.
+
+These timings describe one synthetic question and a digital render stream.
+Default automatic finish still exceeds one second here. Acoustic listening,
+actual phone timing, and the full approved call remain open. Both native
+sessions closed their render worker and browser. Live requests and spending
+were zero.
+
+The next timing comparison needs participant speech with pauses and
+overlap, plus the verified Calendar tool-wait flow. The clean automatic
+path still spends about 1.1 seconds in the silence window before decoding
+finishes and synthesis starts.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.vance\activity-env\Scripts\python.exe ops/probe_voice_turns.py --private-directory .vance/FRESH-endpoint-turns --synthetic-bundle .vance/voice-evaluation-verified --synthetic-clean .vance/voice-lab-synthetic.wav --asr-model .vance/assets/vosk-model-small-en-us-0.15 --baseline b3f5358 --seconds 300
+```
+
+Use `ops/probe_voice_turns.mjs` with the new fixture directory. The isolated
+Chrome procedure is in `.vance/probe-endpoint-click-render.py`. Its baseline
+imports the previous wheel, and its current lane imports the source. Use
+fresh output directories to preserve prior reports.
+
 ## Independently recognized words in the local render stream
 
 An isolated Chrome profile sent a paced synthetic clock question through

@@ -22,6 +22,28 @@ stale.feed(tone(1600));stale.receive({type:'end-decision',capture:old.capture,ch
 assert.equal(stale.events.filter(e=>e.type==='mic-finish').length,0);
 stale.element('finish').onclick();assert.equal(stale.events.filter(e=>e.type==='mic-finish').length,1);
 
+const click=await setup();click.feed(new Float32Array(19200));
+const beforeClick=click.events.findLast(e=>e.type==='mic-end-check');
+click.feed(Float32Array.from({length:128},(_,i)=>i<60?.65:0));
+click.receive({type:'end-decision',capture:beforeClick.capture,check:beforeClick.check,finish:true,required_silence_ms:1100});
+assert.equal(click.events.filter(e=>e.type==='mic-finish').length,0);
+click.feed(new Float32Array(4800));
+const afterClick=click.events.findLast(e=>e.type==='mic-end-check');
+assert.notEqual(afterClick.check,beforeClick.check,'an isolated click must not restart the whole silence timer');
+click.receive({type:'end-decision',capture:afterClick.capture,check:afterClick.check,finish:true,required_silence_ms:1100});
+assert.equal(click.events.filter(e=>e.type==='mic-finish').length,1);
+
+const resumed=await setup();const active=resumed.events.findLast(e=>e.type==='mic-start').capture;
+resumed.receive({type:'transcript',capture:active,text:'could you tell me',final:false});
+resumed.feed(new Float32Array(19200));const beforeResume=resumed.events.findLast(e=>e.type==='mic-end-check');
+resumed.feed(tone(256,.008));
+resumed.receive({type:'end-decision',capture:active,check:beforeResume.check,finish:true,required_silence_ms:1100});
+assert.equal(resumed.events.filter(e=>e.type==='mic-finish').length,0);
+resumed.feed(tone(960,.008));resumed.feed(new Float32Array(16000));
+assert.equal(resumed.events.findLast(e=>e.type==='mic-end-check').check,beforeResume.check);
+resumed.feed(new Float32Array(3200));
+assert.notEqual(resumed.events.findLast(e=>e.type==='mic-end-check').check,beforeResume.check);
+
 const quiet=await setup();const qc=quiet.events.findLast(e=>e.type==='mic-start').capture;
 quiet.receive({type:'transcript',capture:qc,text:'could you stay',final:false});quiet.feed(tone(32000,.008));
 assert.equal(quiet.events.filter(e=>e.type==='mic-end-check').length,0);
@@ -44,5 +66,6 @@ progress.element('stop').onclick();const status=progress.element('status').textC
 progress.receive({type:'progress',generation:1,request,stage:'reply',message:'stale'});assert.equal(progress.element('status').textContent,status);
 
 export const report={passed:true,checks:['automatic-end-waits-for-server-suggestion','unfinished-phrase-defers-without-flushing','matching-finish-preserves-tail-path','speech-resumption-rejects-late-finish',
+ 'click-starts-a-fresh-check-without-resetting-patience','sustained-quiet-new-speech-resets-patience',
  'manual-finish-remains-immediate','recognized-quiet-speech-keeps-patience','explicit-patience-preserved','bounded-checks-fall-back-to-manual','reply-progress-is-status-only-and-stale-fenced'],
  evidence:'browser/worklet source VM, controlled ASR/decisions; no native UI or acoustic proof'};

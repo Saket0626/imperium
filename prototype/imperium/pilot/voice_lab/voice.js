@@ -18,6 +18,7 @@ let replyPresentation=false;
 let workProgressTarget=null,workUtterance=null,workSpeechSupported=false,watchTalkAt=-Infinity;
 let homeScope=null,homeRequest=null,homeDraft=null,homeOffset=0;
 const sampleClocks=new WeakMap();
+const lateActivityAfterMs=250, minimumSpeechResumeMs=24;
 function elapsed(end,start){const value=end-start;return Number.isFinite(end)&&Number.isFinite(start)&&end!==null&&start!==null&&value>=0&&value<=3600000?value:null;}
 function stageTimes(target,timing,keys){for(const key of keys){const value=timing?.[key];if(typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=3600000)target[key]=value;}}
 function newSample(currentGeneration){
@@ -39,6 +40,17 @@ function newSample(currentGeneration){
 function clearActivity(){activitySamples=[];endpointSamples=[];el('activity-state').textContent='Local speech timing cleared. Microphone is off.';}
 function endThreshold(){return Math.max(500,Math.min(2500,Math.round(Number(el('patience').value)||1100)))+(explicitPatience?0:extraSilence);}
 function invalidateEnd(){if(wireCapture){wireCapture.endPending=null;wireCapture.speechRevision++;}}
+function endpointActivity(speech,ms){
+  const capture=wireCapture;
+  if(!capture?.auto||!endpointEnabled||!transcribing||!hadSpeech||silenceMs<lateActivityAfterMs)return speech;
+  if(!speech){capture.resumeActivityMs=0;return false;}
+  // Hold the end check at once. Only sustained activity restarts the silence window.
+  if(capture.resumeActivityMs===0)invalidateEnd();
+  capture.resumeActivityMs+=ms;
+  if(capture.resumeActivityMs<minimumSpeechResumeMs)return null;
+  capture.resumeActivityMs=0;
+  return true;
+}
 function requestEndpoint(){
   if(!endpointEnabled){releaseCapture();return;}
   const capture=wireCapture,now=performance.now();if(!capture||capture.watch||capture.endManual||now<capture.nextCheckAt)return;
@@ -311,7 +323,7 @@ function startCapture(watch=false){
   captureId=null;extraSilence=0;
   transcribing=!watch;voicedMs=0;silenceMs=0;hadSpeech=false;turnStart=performance.now();
   const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
-  wireCapture={id,origin:null,next:0,sequence:0,started:false,auto:el('auto').checked&&!voiceReviewRequired,watch,recognized:false,speechRevision:0,endPending:null,nextCheckAt:0,endManual:false,timing:{kind:'audio',startedAt:turnStart}};finishing=false;
+  wireCapture={id,origin:null,next:0,sequence:0,started:false,auto:el('auto').checked&&!voiceReviewRequired,watch,recognized:false,speechRevision:0,endPending:null,nextCheckAt:0,endManual:false,resumeActivityMs:0,timing:{kind:'audio',startedAt:turnStart}};finishing=false;
   if(watch)preroll=[];
   send({type:'mic-start',auto:wireCapture.auto,capture:id,format:'pcm16',...(watch?{watch:true,generation}:{})});node?.port.postMessage({type:'start',capture:id,fresh:watch});
   for(const data of preroll)audioPacket(data);preroll=[];
@@ -358,7 +370,9 @@ async function microphone(){
       if(data.rms!==undefined){
         if(finishing||(data.capture&&data.capture!==wireCapture?.id))return;
         if(wireCapture?.watch){if(data.rms>0.025)watchTalkAt=performance.now();return;} // Recognition confirms before playback stops.
-        const speech=data.rms>((wireCapture?.confirmed||wireCapture?.recognized) ? 0.003 : 0.025);
+        const active=data.rms>((wireCapture?.confirmed||wireCapture?.recognized) ? 0.003 : 0.025);
+        const speech=endpointActivity(active,data.ms);
+        if(speech===null)return;
         if(speech){voicedMs+=data.ms;silenceMs=0;lastVoice=performance.now();if(wireCapture)wireCapture.timing.lastActivityAt=lastVoice;invalidateEnd();}else{silenceMs+=data.ms;if(silenceMs>80)voicedMs=0;}
         if(voicedMs>=Math.max(150,Math.min(600,Number(el('sustain').value)||240))){
           hadSpeech=true;
