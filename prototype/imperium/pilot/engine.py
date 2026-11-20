@@ -292,7 +292,15 @@ class Pilot:
             return
         from .work_status import respond as work_status
 
-        status = work_status(self.store, account, text, task["args"]["event_id"], channel="sms")
+        status = work_status(
+            self.store,
+            account,
+            text,
+            task["args"]["event_id"],
+            channel="sms",
+            followup=task["args"].get("status_followup"),
+            bound_target=task["args"].get("status_target"),
+        )
         if status is not None:
             reply, evidence = status
             return self._reply(task, reply, presentation={"work_status": evidence})
@@ -908,7 +916,7 @@ class Pilot:
         return True
 
     def run_worker(self, stop):
-        """Serve exact read-only text status while one connector action is waiting."""
+        """Serve scoped read-only text status while one connector action is waiting."""
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="vance-action") as actions:
             while not stop.is_set():
                 task = self._claim()
@@ -936,7 +944,13 @@ class Pilot:
             raise ProviderError("text-authority-changed")
         self.sync_google_disconnect(account_id)
         status = respond(
-            self.store, self.store.account(account_id), args["text"], args["event_id"], channel="sms"
+            self.store,
+            self.store.account(account_id),
+            args["text"],
+            args["event_id"],
+            channel="sms",
+            followup=args.get("status_followup"),
+            bound_target=args.get("status_target"),
         )
         if status is None:
             raise ProviderError("work-status-not-explicit")

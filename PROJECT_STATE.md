@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — resolve short status follow-ups from their conversation
+
+The managed worker can answer a short owner follow-up such as “Any
+update on that?” while the linked action waits. It binds the request
+to the current conversation at authenticated intake. When several
+actions are plausible, it asks which one the owner means.
+
+- Tests cover an unambiguous request, an ambiguous request, duplicate
+  input, a context switch and text that includes a second instruction.
+  Asking for status does not modify the action or approval.
+- The previous wheel queued all three follow-ups until after the
+  fixture wait. Source and wheel posted all six replies while Gmail
+  waited. The local median was 283 ms (262–312 ms). Each trial
+  verified one approved fixture email.
+- The full pilot passed 970 tests with two scheduler skips. The
+  wheel passed 153 checks and matched all 150 packaged paths.
+- Owner runtime disabled, $0 spent. The actual Bandwidth outbound 403
+  and handset verification remain open.
+
+See [short status follow-ups](docs/messaging-channels.md#short-status-follow-ups-without-a-task-id).
+
 ## Active increment — answer exact status texts while work is active
 
 The managed worker can answer a signed `STATUS <id>` for the same

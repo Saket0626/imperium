@@ -644,11 +644,6 @@ class Store:
             payload = {"event_id": event_id, "text": text}
             if messages_binding is not None:
                 payload["messages_binding"] = messages_binding
-            from .work_status import explicit_task_id
-
-            status_target = explicit_task_id(text)
-            if status_target is not None:
-                payload["status_target"] = status_target
             from .revisions import prepare as prepare_revision
 
             revision_id = prepare_revision(
@@ -656,6 +651,13 @@ class Store:
             )
             if revision_id:
                 payload["revision_id"] = revision_id
+            from .work_status import capture_followup, explicit_task_id, is_followup
+
+            status_target = explicit_task_id(text)
+            if status_target is not None:
+                payload["status_target"] = status_target
+            elif is_followup(text):
+                payload.update(capture_followup(self, db, account, event_id))
             from .policy import parse_contact_request
 
             update = parse_contact_request(text.strip(), now, account["timezone"])
@@ -1875,7 +1877,12 @@ class Store:
                 if task["kind"] == "conversation" and "work_status" in presentation:
                     metadata["status_reply_digest"] = _reply_digest(reply)
                     target = task["args"].get("status_target")
-                    if target is not None and presentation["work_status"].get("task_id") == target:
+                    status = presentation["work_status"]
+                    if target is not None and (
+                        status.get("task_id") == target
+                        or task["args"].get("status_followup") == "ambiguous"
+                        and status.get("resolution") == "ambiguous"
+                    ):
                         metadata["status_target"] = target
                 self._enqueue_reply(db, task, reply, task["id"] + ":reply", metadata=metadata)
             return True

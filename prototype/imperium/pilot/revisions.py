@@ -179,6 +179,10 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
 
     if bind_turn(store, db, account_id, event_id, text, channel=channel) or local_voice:
         return None  # Company or local-only turns never revise connected work.
+    from .work_status import explicit_task_id, is_followup
+
+    if channel == "sms" and (explicit_task_id(text) is not None or is_followup(text)):
+        return None
     normalized_control = control_text(text).lower().rstrip(".! ")
     if normalized_control in {"let's drop it", "lets drop it"}:
         clear_focus()

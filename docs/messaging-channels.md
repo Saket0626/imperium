@@ -174,6 +174,49 @@ $env:PYTHONPATH = $vanceBaseline.FullName + ';prototype/tests;ops'
 .\.venv\Scripts\python.exe .vance/probe-inflight-text-status.py baseline
 ```
 
+### Short status follow-ups without a task ID
+
+While a connector is waiting, a short owner status follow-up such
+as “Any update on that?” can use the recent actions linked to that
+conversation. The worker binds one plausible action at authenticated
+intake and answers from its lease or receipt. If multiple actions
+are plausible, it asks which task the owner means. It does not
+include their private details in the clarification. Other requests
+retain ordinary model interpretation.
+
+The action links come from earlier owner turns in the same normal
+context. Status does not alter a proposal or approval. A follow-up
+after a context switch cannot fast-track an old action. A request
+that adds another instruction cannot use this status path.
+
+The previous wheel left all three natural status requests queued
+while Gmail waited. The source and wheel probes each ran two
+single-action trials and one ambiguous trial. All six replies
+reached the local Bandwidth fixture before Gmail was released.
+Median request-to-POST time was 283 ms, with a range of 262–312 ms.
+The ambiguous trials asked for clarification. Each trial verified
+one approved fixture Gmail send and spent $0. The fixture counted
+no additional model call for status. Actual handset timing remains open.
+
+The full pilot passed 970 tests with two scheduler skips in 211.24
+seconds. The wheel passed 153 checks and matched all 150 packaged
+paths to source. Ruff, targeted typing, compilation and dependency
+checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe .vance/probe-natural-inflight-status.py source
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/natural-inflight-status
+.\.venv\Scripts\python.exe .vance/check-natural-inflight-status-wheel.py
+$vanceWheel = Get-ChildItem .vance/wheels/natural-inflight-status/*.whl
+$env:PYTHONPATH = $vanceWheel.FullName + ';prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-natural-inflight-status.py wheel
+$vanceBaseline = Get-ChildItem .vance/wheels/inflight-text-status/*.whl
+$env:PYTHONPATH = $vanceBaseline.FullName + ';prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-natural-inflight-status.py baseline
+```
+
 ## Production direction (proposed, not deployed)
 
 Use provider messaging connections around the shared assistant service, with

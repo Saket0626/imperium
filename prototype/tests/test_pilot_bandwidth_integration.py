@@ -21,6 +21,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.config import Adapters
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.google import CAPABILITIES
+from imperium.pilot.revisions import link_action
 from imperium.pilot.service import Application
 from imperium.pilot.store import Store, encode, identity, utc
 from test_pilot_bandwidth import Response, Session, token
@@ -538,6 +539,8 @@ class BandwidthIntegrationTests(unittest.TestCase):
             pass
         self.payloads.clear()
         self.now += 61
+        self.assertEqual(self.post([self.event("Send the reviewed email.", "linked-work")]), "200 OK")
+        self.assertTrue(self.store.finish(self.store.claim(), "verified"))
         arguments = {"to": "recipient@example.test", "subject": "Exact review", "body": "Reviewed body"}
         action = self.store.enqueue(
             "owner",
@@ -546,6 +549,8 @@ class BandwidthIntegrationTests(unittest.TestCase):
             "active-connector",
             approved_until=self.now + 300,
         )
+        with self.store.db() as db:
+            link_action(db, "owner", "linked-work", action)
         active, release, reply, stop = Event(), Event(), Event(), Event()
         effects = []
 
@@ -591,6 +596,14 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 self.assertEqual(self.store.task(action)["state"], "running")
                 self.assertEqual(len(self.payloads), 1)
                 self.assertNotIn("recipient@", self.payloads[0]["text"])
+                reply.clear()
+                followup = self.event("Any update on that?", "natural-status")
+                self.assertEqual(self.post([followup, followup]), "200 OK")
+                self.assertTrue(reply.wait(5))
+                self.assertEqual(len(self.payloads), 2)
+                captured = self.store.task(identity("owner", "conversation", "natural-status"))
+                self.assertEqual(captured["args"]["status_target"], action)
+                self.assertEqual(captured["result"]["presentation"]["work_status"]["task_id"], action)
                 for receipt in ("other-action-status", "other-text"):
                     self.assertEqual(
                         self.store.task(identity("owner", "conversation", receipt))["state"], "waiting"
@@ -603,6 +616,77 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.store.task(action)["state"], "verified")
         saved = self.store.task(identity("owner", "conversation", "same-action-status"))
         self.assertEqual(saved["result"]["presentation"]["work_status"]["progress"], "active-lease")
+
+    def test_ambiguous_followup_asks_while_work_waits_without_exposing_other_actions(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        for receipt in ("email-source", "calendar-source"):
+            self.assertEqual(self.post([self.event("Review this work.", receipt)]), "200 OK")
+            self.assertTrue(self.store.finish(self.store.claim(), "verified"))
+        active = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": {}},
+            "running-email",
+        )
+        other = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "calendar.create", "arguments": {}},
+            "other-calendar",
+            state="proposed",
+        )
+        with self.store.db() as db:
+            link_action(db, "owner", "email-source", active)
+            link_action(db, "owner", "calendar-source", other)
+        work = self.store.claim()
+        self.assertTrue(self.store.mark_issuing(work))
+        self.assertEqual(self.post([self.event("Is that done?", "ambiguous-status")]), "200 OK")
+        query = self.store.claim_status_for(work)
+        self.assertEqual(query["args"]["status_followup"], "ambiguous")
+        self.assertIsNone(query["args"].get("revision_id"))
+        self.pilot._run_task(query, status_only=True)
+        reply = self.store.claim_status_for(work)
+        self.assertEqual(reply["parent"], query["id"])
+        self.pilot._run_task(reply, status_only=True)
+        self.assertEqual(len(self.payloads), 1)
+        self.assertIn("Which task", self.payloads[0]["text"])
+        self.assertNotIn(active, self.payloads[0]["text"])
+        self.assertNotIn(other, self.payloads[0]["text"])
+        self.assertEqual(self.store.task(active)["state"], "running")
+        self.assertEqual(self.store.task(other)["state"], "proposed")
+
+    def test_followup_does_not_bind_old_normal_context_or_compound_text(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.now += 61
+        self.assertEqual(self.post([self.event("Send the reviewed email.", "linked-work")]), "200 OK")
+        self.assertTrue(self.store.finish(self.store.claim(), "verified"))
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": {}},
+            "running-email",
+        )
+        with self.store.db() as db:
+            link_action(db, "owner", "linked-work", action)
+        work = self.store.claim()
+        self.assertTrue(self.store.mark_issuing(work))
+        compound = self.event("Any update? Also cancel the email.", "compound")
+        self.assertEqual(self.post([compound]), "200 OK")
+        self.assertIsNone(self.store.claim_status_for(work))
+        self.assertEqual(self.post([self.event("Company on habitat", "company")]), "200 OK")
+        self.assertEqual(self.post([self.event("Any update?", "private-status")]), "200 OK")
+        self.assertEqual(self.post([self.event("Company off", "exit")]), "200 OK")
+        self.assertEqual(self.post([self.event("Did it go through?", "old-context")]), "200 OK")
+        for receipt in ("compound", "private-status", "old-context"):
+            saved = self.store.task(identity("owner", "conversation", receipt))
+            self.assertNotIn("status_target", saved["args"])
+        self.assertIsNone(self.store.claim_status_for(work))
 
     def test_inflight_status_is_refreshed_when_work_finishes_before_sms_dispatch(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))

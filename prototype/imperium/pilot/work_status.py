@@ -14,6 +14,7 @@ VERSION = "vance-work-status-v4"
 _EXPLICIT = re.compile(
     r"(?:(?:work )?status|what(?: is|'s|’s) the status of)\s+([a-f0-9]{32})", re.IGNORECASE
 )
+_FOLLOWUP = re.compile(r"(?:any update(?: on that)?|is (?:it|that) done|did (?:it|that) go through)", re.I)
 HOME_STATUS = re.compile(r"home status\s+([a-f0-9]{32})", re.IGNORECASE)
 _OWNER_ID = re.compile(r"(?<![A-Za-z0-9])[a-fA-F0-9]{32}(?![A-Za-z0-9])")
 _HOME_ADDRESS = re.compile(
@@ -169,12 +170,30 @@ def explicit_task_id(text):
     return explicit[1] if explicit else None
 
 
-def respond(store, account, text, event_id, *, channel):
-    """Only the explicit STATUS <id> control bypasses model interpretation."""
+def is_followup(text):
+    return _FOLLOWUP.fullmatch(text.strip().rstrip(".!?").strip()) is not None
+
+
+def respond(store, account, text, event_id, *, channel, followup=None, bound_target=None):
+    """Resolve explicit status or one short follow-up bound at authenticated intake."""
     target = explicit_task_id(text)
-    if target is None:
+    if target is not None:
+        return resolve(store, account, {"task_id": target}, event_id, channel=channel)
+    if followup is None or not is_followup(text):
         return None
-    return resolve(store, account, {"task_id": target}, event_id, channel=channel)
+    with store.db() as db:
+        db.execute("BEGIN")
+        current = _owner_turn(db, account, event_id)
+        if current["content"].strip() != text.strip():
+            raise ProviderError("work-status-source-changed")
+        now = store.clock()
+        evidence = {"version": VERSION, "as_of": utc(now)}
+        if followup == "ambiguous":
+            return _AMBIGUOUS, evidence | {"resolution": "ambiguous"}
+        task = _visible_task(db, account, bound_target)
+        if task is None:
+            return UNAVAILABLE, evidence | {"resolution": "unavailable"}
+        return _render(task, account, now, channel)
 
 
 def _owner_turn(db, account, event_id, *, include_company=False):
@@ -216,6 +235,53 @@ def _visible_task(db, account, task_id, *, home_draft=None):
         except (TypeError, ValueError):
             pass
     return None
+
+
+def _recent_action_links(db, account_id, current):
+    boundary = current["prior_message_id"]
+    if boundary is None:
+        boundary = current["id"] - 1
+    return db.execute(
+        "SELECT l.action_id,m.event_id FROM messages m JOIN owner_action_links l "
+        "ON l.account_id=m.account_id AND l.event_id=m.event_id "
+        "WHERE m.account_id=? AND m.role='user' AND m.id<=? AND m.created>=? "
+        "AND NOT EXISTS(SELECT 1 FROM company_turns c WHERE c.account_id=m.account_id AND c.event_id=m.event_id) "
+        "ORDER BY m.id DESC LIMIT 6",
+        (account_id, boundary, current["created"] - 900),
+    ).fetchall()
+
+
+def capture_followup(store, db, account, event_id):
+    """Bind scheduling to one active action, even when the answer is a clarification."""
+    from .presence import current_db
+    from .revisions import latest_target
+
+    try:
+        current = _owner_turn(db, account, event_id, include_company=True)
+    except ProviderError as error:
+        if error.code != "work-status-context-changed":
+            raise
+        return {}
+    if current["company_context"] is not None:
+        return {}
+    account_id = account["id"]
+    targets = dict.fromkeys(
+        latest_target(db, account_id, link["action_id"])
+        for link in _recent_action_links(db, account_id, current)
+        if current_db(db, account_id, link["event_id"])
+    )
+    plausible = [task for target in targets if (task := _visible_task(db, account, target)) is not None]
+    now = store.clock()
+    running = [
+        task["id"]
+        for task in plausible
+        if task["state"] == "running"
+        and task["lease"]
+        and min(task["lease_until"] or 0, task["expires"]) > now
+    ]
+    if len(running) != 1:
+        return {}
+    return {"status_target": running[0], "status_followup": "ambiguous" if len(plausible) > 1 else "bound"}
 
 
 def _home_reference(text):
@@ -360,19 +426,7 @@ def resolve(store, account, arguments, event_id, *, channel):
         if owner_ids:
             targets = list(owner_ids)
         else:
-            rows = db.execute(
-                "SELECT l.action_id FROM messages m JOIN owner_action_links l ON l.account_id=m.account_id AND l.event_id=m.event_id "
-                "WHERE m.account_id=? AND m.role='user' AND m.id<=? AND m.created>=? "
-                "AND NOT EXISTS(SELECT 1 FROM company_turns c WHERE c.account_id=m.account_id AND c.event_id=m.event_id) "
-                "ORDER BY m.id DESC LIMIT 6",
-                (
-                    account["id"],
-                    current["prior_message_id"]
-                    if current["prior_message_id"] is not None
-                    else current["id"] - 1,
-                    current["created"] - 900,
-                ),
-            ).fetchall()
+            rows = _recent_action_links(db, account["id"], current)
             targets = list(dict.fromkeys(latest_target(db, account["id"], row[0]) for row in rows))
         tasks = []
         for target in targets:
