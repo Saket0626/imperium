@@ -27,6 +27,22 @@ PRESETS: dict[str, dict[str, Any]] = {
         "voice_reference": None,
     },
 }
+
+
+def timezone_label(local, name):
+    """Use the clock's local offset and season for familiar zone names."""
+    region = {
+        "America/Chicago": "Central",
+        "America/New_York": "Eastern",
+        "America/Denver": "Mountain",
+        "America/Los_Angeles": "Pacific",
+    }.get(name)
+    if region:
+        season = "Daylight" if local.dst() else "Standard"
+        return f"{region} {season} Time"
+    return "UTC" if name == "UTC" else f"{local.tzname()} ({name})"
+
+
 DEFAULT_COMMUNICATION: dict[str, Any] = {
     "version": 1,
     "wording_profile": "friend",

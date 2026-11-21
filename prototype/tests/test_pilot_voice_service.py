@@ -795,7 +795,7 @@ class VoiceServiceTests(unittest.TestCase):
                 pending = speak(3, "Is the radio practice on my calendar yet?")
                 self.assertIn("still working", pending)
                 self.assertIn("don't have a verified result", pending)
-                self.assertNotIn("Confirmed in Google Calendar", pending)
+                self.assertNotIn("Google Calendar last confirmed", pending)
                 self.model.plan = {"action": None, "reply": "Start with the batteries and power switch."}
                 ordinary = speak(4, "What can I check on the radio while I wait?")
                 self.assertIn("batteries", ordinary)
@@ -823,8 +823,8 @@ class VoiceServiceTests(unittest.TestCase):
         if not trial:
             status, body = self.request(f"/voice/result?call={CALL}&turn=5", application=app)
         self.assertEqual(status, "200 OK")
-        self.assertIn("Confirmed in Google Calendar", body)
-        self.assertIn("Fri, Dec 4, 2026", body)
+        self.assertIn("Google Calendar last confirmed", body)
+        self.assertIn("Friday, December 4th, 2026", body)
         self.assertNotIn("still working", body)
         self.assertEqual((len(self.model.contexts), len(http.calls)), (model_calls, provider_calls))
         [((calendar, event_id), event)] = list(http.events.items())
@@ -857,7 +857,7 @@ class VoiceServiceTests(unittest.TestCase):
 
         def revoke_after_read(*args):
             reply = read_status(*args)
-            self.assertIn("Confirmed in Google Calendar", reply)
+            self.assertIn("Google Calendar last confirmed", reply)
             self.store.revoke("owner", "google")
             return reply
 
@@ -927,13 +927,13 @@ class VoiceServiceTests(unittest.TestCase):
         result = f"/voice/result?call={CALL}&turn=1"
         _, verified = self.request(result)
         self.assertIn(args["summary"], verified)
-        self.assertIn("Confirmed in Google Calendar", verified)
+        self.assertIn("Google Calendar last confirmed", verified)
         with self.store.db() as db:
             db.execute("UPDATE tasks SET state='uncertain',stage='issuing',result=NULL WHERE id=?", (target,))
         _, uncertain = self.request(result)
         self.assertIn("An attempt may have reached the provider", uncertain)
         self.assertNotIn(args["summary"], uncertain)
-        self.assertNotIn("Confirmed in Google Calendar", uncertain)
+        self.assertNotIn("Google Calendar last confirmed", uncertain)
         with self.store.db() as db:
             db.execute(
                 "DELETE FROM messages WHERE account_id='owner' AND event_id=? AND role='assistant'",

@@ -618,8 +618,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                     b"\x99" if finish_during_synthesis else b"\x89",
                     complete=True,
                 )
-                self.assertIn("Confirmed in Google Calendar", speech[-1])
-                self.assertIn("Fri, Dec 4, 2026", speech[-1])
+                self.assertIn("Google Calendar last confirmed", speech[-1])
+                self.assertIn("Friday, December 4th, 2026", speech[-1])
             finally:
                 release.set()
                 release_render.set()
@@ -808,7 +808,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             if len(speech) == 1 and scenario != "disconnect-during-audio":
                 entered.set()
                 self.assertTrue(release.wait(5))
-            code = b"\x92" if "Confirmed in Google Calendar" in reply["text"] else b"\x91"
+            code = b"\x92" if "Google Calendar last confirmed" in reply["text"] else b"\x91"
             return code * 320 * 25
 
         utterance = "STATUS " + target
@@ -850,7 +850,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         if scenario == "completion":
             self.assertEqual(len(speech), 2)
             self.assertIn("waiting for exact approval", speech[0])
-            self.assertIn("Confirmed in Google Calendar", speech[1])
+            self.assertIn("Google Calendar last confirmed", speech[1])
             [reply] = host.report["timing"]
             self.assertEqual(reply["status_render_attempts"], 2)
         elif scenario == "disconnect-during-audio":
@@ -1834,8 +1834,8 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.assertTrue(work.result(timeout=4))
 
         heard = speak(5, "Any update on that calendar event?")
-        self.assertIn("Confirmed in Google Calendar", heard)
-        self.assertIn("Fri, Dec 4, 2026", heard)
+        self.assertIn("Google Calendar last confirmed", heard)
+        self.assertIn("Friday, December 4th, 2026", heard)
         start = len(self.payloads)
         self.sms("APPROVE " + replacement["id"], "approve-friday")
         self.drain()

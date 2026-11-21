@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/current-work-status.md and PROJECT_STATE.
+  Saved Calendar writes get a shorter voice reply with the same exact
+  action, event, time and zone. Native loopback neutral audio fell from
+  18.23 to 9.64 seconds with matching fixture SMS. Owner disabled, $0.
+
 - Latest increment in docs/voice-listening-evaluation.md and PROJECT_STATE.
   The whole phone loopback uses native Vosk and Windows speech around an
   exact fixture Calendar approval. The blinded pair checks two clears, a

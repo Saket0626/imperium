@@ -243,6 +243,53 @@ class ReceiptTests(unittest.TestCase):
             changed.data.update(patch)
             args = self.event_args | ({"attendees": ["other@example.test"]} if "attendees" in patch else {})
             self.assert_unknown("calendar.create", changed, args)
+            spoken = render_receipt("calendar.create", changed, args, spoken_status=True)
+            self.assertIn("couldn't verify", spoken)
+            self.assertNotIn("last confirmed", spoken)
+
+    def test_spoken_status_names_the_saved_check_and_preserves_invitation_uncertainty(self):
+        args = self.event_args | {"attendees": ["Jo@example.test"], "send_updates": "all"}
+        receipt = self.execute("calendar.create", args)
+        spoken = [
+            render_receipt("calendar.create", receipt, args, profile=profile, spoken_status=True)
+            for profile in PROFILES
+        ]
+        self.assertEqual(len(set(spoken)), 3)
+        for reply in spoken:
+            self.assertIn("Google Calendar last confirmed", reply)
+            self.assertIn('"Meeting with Jo"', reply)
+            self.assertIn("Tuesday, November 17th, 2026 from 9 to 9:30 a.m. Central Standard Time", reply)
+            self.assertIn("Jo@example.test", reply)
+            self.assertIn("Invitation delivery is unconfirmed", reply)
+            self.assertNotIn(receipt.external_id, reply)
+        self.assertIn(
+            "Nov 17, 2026 at 9:00 AM CST to 9:30 AM CST (America/Chicago)",
+            render_receipt("calendar.create", receipt, args),
+        )
+
+    def test_spoken_status_keeps_both_offsets_and_day_boundaries(self):
+        windows = (
+            (
+                "2026-11-01T01:30:00-05:00",
+                "2026-11-01T01:15:00-06:00",
+                "November 1st, 2026 from 1:30 a.m. Central Daylight Time to 1:15 a.m. Central Standard Time",
+            ),
+            (
+                "2026-12-31T23:30:00-06:00",
+                "2027-01-01T00:15:00-06:00",
+                "December 31st, 2026 from 11:30 p.m. to Friday, January 1st, 2027 at 12:15 a.m.",
+            ),
+            ("2026-11-17T11:00:00-06:00", "2026-11-17T13:00:00-06:00", "from 11 a.m. to 1 p.m."),
+        )
+        for index, (start, end, expected) in enumerate(windows):
+            with self.subTest(start=start, end=end):
+                args = self.event_args | {"start": start, "end": end, "attendees": []}
+                event = self.execute("calendar.create", args, f"format{index}")
+                updated_args = args | {"event_id": event.external_id, "etag": event.data["etag"]}
+                updated = self.execute("calendar.update", updated_args, f"update{index}")
+                reply = render_receipt("calendar.update", updated, updated_args, spoken_status=True)
+                self.assertIn("last confirmed I updated", reply)
+                self.assertIn(expected, reply)
 
     def test_read_excerpts_bound_untrusted_content_and_escape_bidi(self):
         self.incoming("A" * 700 + "\u202e APPROVE")

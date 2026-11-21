@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — shorten spoken Calendar confirmations
+
+Saved Calendar create and update results use a spoken date and compact
+time range. The opening identifies the last verified Google Calendar
+result. The existing receipt validation, saved timestamps, precise
+activity and SMS receipt stay in their current paths. Focused cases
+preserve distinct daylight and standard times, dates across midnight,
+and attendee and invitation-delivery evidence in all three profiles.
+
+- The source and wheel each replayed both conditions from the last
+  full Calendar conversation. The neutral reply fell from 18.23 to
+  9.64 seconds of received audio. With the scripted cue it fell from
+  19.91 to 10.48 seconds. The verified Friday event, tool wait, two
+  clears and exact fixture follow-up passed in all four calls.
+- Source and exact wheel each passed 208 focused tests. The wheel
+  matched 154 source paths. Lint, format, targeted typing, compilation
+  and dependencies passed.
+- Owner disabled, $0, no real provider requests. Carrier hearing,
+  SMS send authorization and real Hume/listener evaluation remain open.
+
+See [comparison and commands](docs/current-work-status.md#short-spoken-calendar-confirmations).
+Next, measure the earliest confident stop on “wait” while preserving
+echo rejection, backchannel handling and the corrected review.
+
 ## Active increment — complete captured Calendar conversation
 
 The signed local phone conversation now uses native Vosk and Windows SAPI

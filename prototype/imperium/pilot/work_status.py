@@ -108,14 +108,19 @@ def _render(task, account, now, channel):
             retrieved = datetime.fromisoformat(receipt["retrieved_at"].replace("Z", "+00:00"))
             if retrieved.tzinfo is None or retrieved.timestamp() > now + 1:
                 raise ValueError()
+            name = task["args"]["name"]
+            spoken_calendar = channel == "voice" and name in {"calendar.create", "calendar.update"}
             reply = render_receipt(
-                task["args"]["name"],
+                name,
                 receipt,
                 task["args"]["arguments"],
                 profile=effective_profile(preferences, channel),
                 timezone=account["timezone"],
+                spoken_status=spoken_calendar,
             )
             evidence["receipt_retrieved_at"] = retrieved.astimezone(timezone.utc).isoformat()
+            if spoken_calendar:
+                return reply, evidence
             return "Last saved result: " + reply + " No new provider check was made.", evidence
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             pass

@@ -12,6 +12,7 @@ import unicodedata
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .contracts import Evidence
+from .profiles import timezone_label
 
 
 _EMAIL = re.compile(r"[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+\Z")
@@ -58,11 +59,13 @@ def _instant(value):
     return parsed
 
 
-def _range(start, end, zone):
+def _range(start, end, zone, *, spoken=False):
     low, high = _instant(start), _instant(end)
     if high <= low:
         raise ValueError()
     low, high = low.astimezone(zone), high.astimezone(zone)
+    if spoken:
+        return _spoken_range(low, high, zone)
 
     def clock(value):
         return (
@@ -80,12 +83,44 @@ def _range(start, end, zone):
     return f"{first} to {last} ({zone.key})"
 
 
-def _event_time(event, zone):
+def _spoken_range(low, high, zone):
+    def day(value):
+        suffix = "th" if 11 <= value.day <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(value.day % 10, "th")
+        return f"{value:%A, %B} {value.day}{suffix}, {value.year}"
+
+    def clock(value, *, meridiem=True):
+        hour = str(value.hour % 12 or 12)
+        if value.minute or value.second or value.microsecond:
+            hour += f":{value.minute:02d}"
+        if value.second or value.microsecond:
+            hour += f":{value.second:02d}"
+        if value.microsecond:
+            hour += f".{value.microsecond:06d}"
+        if not meridiem:
+            return hour
+        return hour + (" a.m." if value.hour < 12 else " p.m.")
+
+    first_zone, last_zone = (timezone_label(value, zone.key) for value in (low, high))
+    same_day = low.date() == high.date()
+    same_offset = low.utcoffset() == high.utcoffset()
+    shared_zone = first_zone == last_zone and same_offset
+    shared_meridiem = same_day and shared_zone and low.hour // 12 == high.hour // 12
+    if first_zone == last_zone and not same_offset:
+        first_zone += f" (UTC{low:%z})"
+        last_zone += f" (UTC{high:%z})"
+    first = clock(low, meridiem=not shared_meridiem)
+    if not shared_zone:
+        first += f" {first_zone}"
+    last = clock(high) if same_day else f"{day(high)} at {clock(high)}"
+    return f"{day(low)} from {first} to {last} {last_zone}"
+
+
+def _event_time(event, zone, *, spoken=False):
     start, end = event["start"], event["end"]
     if type(start) is not dict or type(end) is not dict:
         raise ValueError()
     if "dateTime" in start or "dateTime" in end:
-        return _range(start["dateTime"], end["dateTime"], zone)
+        return _range(start["dateTime"], end["dateTime"], zone, spoken=spoken)
     low, high = date.fromisoformat(start["date"]), date.fromisoformat(end["date"])
     if high <= low:
         raise ValueError()
@@ -267,7 +302,7 @@ def _calendar_list(data, args, evidence, zone, profile):
     return reply + " This covers only the selected calendar; it doesn't establish your availability."
 
 
-def _calendar_write(capability, data, args, evidence, zone, profile):
+def _calendar_write(capability, data, args, evidence, zone, profile, *, spoken_status=False):
     if (
         data.get("status") != "verified-current-event"
         or not evidence.external_id
@@ -289,14 +324,28 @@ def _calendar_write(capability, data, args, evidence, zone, profile):
     if sorted(x.casefold() for x in attendees) != sorted(_address(x).casefold() for x in desired):
         raise ValueError()
     verb = "added" if capability == "calendar.create" else "updated"
-    lead = _voice(profile, f"I have {verb}", verb.capitalize(), f"I've {verb}")
-    reply = f"{lead} {_quote(data['summary'], 200)} on your calendar: {_event_time(data, zone)}."
+    title = _quote(data["summary"], 200)
+    when = _event_time(data, zone, spoken=spoken_status)
+    if spoken_status:
+        change = "addition of" if verb == "added" else "update to"
+        lead = _voice(
+            profile,
+            f"Google Calendar last confirmed that I had {verb}",
+            f"Google Calendar last confirmed the {change}",
+            f"Google Calendar last confirmed I {verb}",
+        )
+        reply = f"{lead} {title} for {when}."
+    else:
+        lead = _voice(profile, f"I have {verb}", verb.capitalize(), f"I've {verb}")
+        reply = f"{lead} {title} on your calendar: {when}."
     if attendees:
         reply += " Attendees: " + ", ".join(attendees) + ". Invitation delivery is unconfirmed."
-    return reply + " Confirmed in Google Calendar."
+    return reply if spoken_status else reply + " Confirmed in Google Calendar."
 
 
-def render_receipt(capability, evidence, args, *, profile="friend", timezone="America/Chicago"):
+def render_receipt(
+    capability, evidence, args, *, profile="friend", timezone="America/Chicago", spoken_status=False
+):
     """Render connector evidence, or an honest bounded fallback when incomplete.
 
     ``args`` supplies checked scope, never missing outcome facts. Unknown profiles
@@ -329,7 +378,9 @@ def render_receipt(capability, evidence, args, *, profile="friend", timezone="Am
         if capability == "calendar.list":
             return _calendar_list(data, args, evidence, zone, profile)
         if capability in ("calendar.create", "calendar.update"):
-            return _calendar_write(capability, data, args, evidence, zone, profile)
+            return _calendar_write(
+                capability, data, args, evidence, zone, profile, spoken_status=spoken_status
+            )
     except (
         KeyError,
         ValueError,

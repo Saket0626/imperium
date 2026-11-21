@@ -35,6 +35,48 @@ the call continue while Calendar verification is pending. The signed phone
 result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
 before generating speech.
 
+## Short spoken Calendar confirmations
+
+A saved Calendar creation or update in a voice status reply opens with
+“Google Calendar last confirmed” and gives the action, event name and full
+local time window. It speaks the weekday and month in full. Both ends share
+the meridiem and zone when those are the same for a single day. Across noon,
+midnight or a daylight-saving change, it gives the parts needed to distinguish
+the endpoints. If invitations are involved, the exact attendee list and the
+unconfirmed invitation delivery remain part of the reply.
+
+The receipt still must match the requested operation, event ID, calendar,
+summary, start, end and attendees. Channel wording and voice preferences
+remain independent. Text delivery keeps its existing exact receipt. The
+saved activity keeps provider identifiers, the receipt timestamp, and
+structured event details. Browser playback, signed phone result and carrier
+stream submission keep their existing revalidation of the selected action.
+
+The comparison repeats the
+[signed Calendar conversation](voice-listening-evaluation.md#a-full-calendar-correction-and-follow-up)
+under the same synthetic request, exact SMS review, Friday event and fixture
+provider. It compares received audio sample counts with the preserved
+`50f49de` run. Real Vosk and Windows SAPI run locally. No owner provider
+requests or spending are involved.
+
+Across four calls (analysis off and scripted cadence on, each from source
+and wheel), all four kept the exact approved outcome and matching follow-up
+text. The complete neutral status went from 145,832 to 77,112 μ-law samples,
+or 18.23 to 9.64 seconds at 8 kHz. The scripted cadence version went from
+19.91 to 10.48 seconds. First WebSocket submission for the new result was
+928 ms median and 952 ms p95 (n=4). This measures local send timing and
+audio duration. Human hearing and carrier playback still need verification.
+The new private player is `.vance/short-receipt-phone-wheel/listener/index.html`.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_receipts test_pilot_reply_evidence test_pilot_quick_replies test_pilot_profiles test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_local_voice test_pilot_bandwidth_integration -q
+.\.venv\Scripts\python.exe ops/probe_phone_work_conversation.py --source source --model .vance/assets/vosk-model-small-en-us-0.15 --listener-output .vance/short-receipt-phone-new
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/short-calendar-voice
+$env:PYTHONPATH = '.vance/wheels/short-calendar-voice/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --listener-output .vance/short-receipt-phone-wheel-new
+```
+
 ## Refresh before text dispatch
 
 A queued work-status text keeps the task selected by the authenticated

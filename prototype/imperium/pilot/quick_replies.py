@@ -10,7 +10,7 @@ from fractions import Fraction
 import re
 from zoneinfo import ZoneInfo
 
-from .profiles import effective_profile
+from .profiles import effective_profile, timezone_label
 
 
 VERSION = "vance-quick-replies-v1"
@@ -172,14 +172,7 @@ def answer(text, preferences, *, channel, now, timezone_name):
     if normalized in {"what time is it", "what time is it now", "what's the time", "what is the time"}:
         local = datetime.fromtimestamp(now, ZoneInfo(timezone_name))
         stamp = f"{local.hour % 12 or 12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'}"
-        abbreviation = local.tzname()
-        zone = {
-            "America/Chicago": "Central Daylight Time" if local.dst() else "Central Standard Time",
-            "America/New_York": "Eastern Daylight Time" if local.dst() else "Eastern Standard Time",
-            "America/Denver": "Mountain Daylight Time" if local.dst() else "Mountain Standard Time",
-            "America/Los_Angeles": "Pacific Daylight Time" if local.dst() else "Pacific Standard Time",
-            "UTC": "UTC",
-        }.get(timezone_name, f"{abbreviation} ({timezone_name})")
+        zone = timezone_label(local, timezone_name)
         text = {
             "butler": f"The time is {stamp} {zone}.",
             "robotic": f"It's {stamp} {zone}.",
