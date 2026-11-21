@@ -203,9 +203,11 @@ class Pilot:
             return "refused"
         return channel.receive(self.store, account_id, ingress)
 
-    def messages_delivery(self, account_id, ingress):
+    def messages_delivery(self, account_id, ingress, *, expected_channel=None):
         channel = self.messages.get(account_id)
-        return channel.delivery(self.store, account_id, ingress) if channel else "refused"
+        if channel is None or (expected_channel is not None and channel is not expected_channel):
+            return "refused"
+        return channel.delivery(self.store, account_id, ingress)
 
     def voice_text_route(self, account):
         """Select the configured owner's text thread, preserving a native preference on failure."""

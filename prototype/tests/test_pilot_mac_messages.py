@@ -14,7 +14,12 @@ from unittest.mock import patch
 from imperium.messages_conversation import MessagesDelivery, MessagesOutboundRoute, MessagesRoute
 from imperium.pilot.cli import main
 from imperium.pilot.engine import Pilot
-from imperium.pilot.mac_messages import MacMessagesInbox, MacMessagesWatcher, inspect_readiness
+from imperium.pilot.mac_messages import (
+    MacMessagesInbox,
+    MacMessagesReceipts,
+    MacMessagesWatcher,
+    inspect_readiness,
+)
 from imperium.pilot.messages import MessagesChannel
 from imperium.pilot.sqlite_reads import read_connection
 from imperium.pilot.store import Store
@@ -24,6 +29,8 @@ from test_pilot_mac_attributed_text import HAS_TYPEDSTREAM, attributed_archive
 PEER = "+13125550101"
 LOGIN = "E:assistant@example.test"
 MESSAGE = "C7FBB45F-AB56-4CE1-8B51-A2967247389E"
+REPLY = "A3AB1EC2-F88D-4359-8ABE-B4808D53B916"
+OTHER_REPLY = "FBA00771-A68A-4175-91DD-66E6A4C4019B"
 
 
 class MacMessagesTests(unittest.TestCase):
@@ -193,7 +200,7 @@ class MacMessagesInboxTests(unittest.TestCase):
         )
         self._verify_shared_intake(watch=True)
 
-    def pilot_fixture(self):
+    def pilot_fixture(self, *, use_mac_receipts=False):
         store = Store(self.path.with_name("pilot.sqlite3"), clock=lambda: self.now)
         store.register("owner", PEER, "+13125550102", "1234567", "America/Chicago", sms_provider="bandwidth")
         store.set_provisioned("owner", verified=True)
@@ -205,12 +212,22 @@ class MacMessagesInboxTests(unittest.TestCase):
             outgoing.append((dispatch, text))
             return True
 
+        def passthrough(proof):
+            return proof
+
+        verify_delivery = passthrough
+        if use_mac_receipts:
+            self.acceptance = {}
+            self.mac_receipts = MacMessagesReceipts(
+                self.inbox, store, "owner", resolve_acceptance=self.acceptance.get
+            )
+            verify_delivery = self.mac_receipts.resolve
         channel = MessagesChannel(
             self.route,
             resolve=self.inbox.resolve,
             authorized=lambda _: self.grant,
             prepare=lambda route, _: MessagesOutboundRoute(route, "iMessage", True, False, send),
-            verify_delivery=lambda proof: proof,
+            verify_delivery=verify_delivery,
             require_native_receipt=True,
         )
         model_history = []
@@ -244,11 +261,10 @@ class MacMessagesInboxTests(unittest.TestCase):
         with store.db() as db:
             row = db.execute("SELECT imessage_sent_at,rcs_sent_at FROM receipts").fetchone()
         self.assertEqual(tuple(row), (self.now - 5, None))
-        native = "A3AB1EC2-F88D-4359-8ABE-B4808D53B916"
         for status in ("accepted", "delivered"):
             self.assertEqual(
                 pilot.messages_delivery(
-                    "owner", MessagesDelivery(self.route, dispatch, status, "iMessage", native)
+                    "owner", MessagesDelivery(self.route, dispatch, status, "iMessage", REPLY)
                 ),
                 "reconciled",
             )
@@ -374,6 +390,123 @@ class MacMessagesInboxTests(unittest.TestCase):
             self.assertEqual(watcher.poll_once(), {"refused": 1})
         self.assertEqual(watcher.poll_once(), {"inactive": 1})
         self.assertEqual(pilot.store.history("owner"), [])
+
+    def issued_reply(self):
+        pilot, _, outgoing = self.pilot_fixture(use_mac_receipts=True)
+        self.assertEqual(MacMessagesWatcher(self.inbox, pilot, "owner").poll_once(), {"accepted": 1})
+        self.assertTrue(pilot.run_once())
+        self.assertTrue(pilot.run_once())
+        ((operation, text),) = outgoing
+        for guid in (REPLY, OTHER_REPLY):
+            rowid = self.add_message(guid, self.now - 1, text)
+            self.write("UPDATE message SET is_from_me=1, is_sent=1, error=0 WHERE rowid=?", (rowid,))
+        self.assertEqual(pilot.store.task(operation)["state"], "uncertain")
+        return pilot, outgoing, operation
+
+    def accept_reply(self, pilot, operation):
+        accepted = MessagesDelivery(self.route, operation, "accepted", "iMessage", REPLY)
+        event = object()
+        self.acceptance[event] = accepted
+        self.assertEqual(pilot.messages_delivery("owner", event), "reconciled")
+        self.assertEqual(pilot.store.task(operation)["state"], "submitted")
+
+    def test_delivery_requires_bound_guid_and_observes_exact_wal_commit_after_restart(self):
+        pilot, outgoing, operation = self.issued_reply()
+        self.assertEqual(self.db.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+        self.write(
+            "UPDATE message SET is_delivered=1, date_delivered=? WHERE guid=?",
+            (self.apple_time(self.now), OTHER_REPLY),
+        )
+        self.assertEqual(self.mac_receipts.poll_once(pilot), {})
+        self.assertEqual(pilot.messages_delivery("owner", operation), "refused")
+        untrusted = MessagesDelivery(self.route, operation, "accepted", "iMessage", REPLY)
+        self.assertEqual(pilot.messages_delivery("owner", untrusted), "refused")
+        self.accept_reply(pilot, operation)
+        self.assertEqual(self.mac_receipts.poll_once(pilot), {"refused": 1})
+        self.assertEqual(pilot.store.task(operation)["state"], "submitted")
+
+        reopened = Store(pilot.store.path, clock=lambda: self.now)
+        receipts = MacMessagesReceipts(self.inbox, reopened, "owner", resolve_acceptance=lambda _: None)
+        pilot = Pilot(
+            reopened,
+            reasoner=None,
+            sms_adapter=None,
+            messages={
+                "owner": MessagesChannel(
+                    self.route,
+                    resolve=self.inbox.resolve,
+                    authorized=lambda _: self.grant,
+                    prepare=lambda *_: self.fail("transport retried"),
+                    verify_delivery=receipts.resolve,
+                    require_native_receipt=True,
+                )
+            },
+        )
+        with closing(sqlite3.connect(self.path)) as writer:
+            writer.execute(
+                "UPDATE message SET is_delivered=1,date_delivered=? WHERE guid=?",
+                (self.apple_time(self.now), REPLY),
+            )
+            self.assertEqual(receipts.poll_once(pilot), {"refused": 1})
+            writer.commit()
+        stop = Event()
+        with patch.object(stop, "wait", side_effect=lambda _: stop.set()):
+            MacMessagesWatcher(self.inbox, pilot, "owner").run(stop, receipts=receipts)
+        self.assertEqual(receipts.poll_once(pilot), {})
+        self.assertEqual(reopened.task(operation)["state"], "delivered")
+        self.assertEqual(reopened.task(operation)["native_message_id"], REPLY.lower())
+        self.assertFalse(pilot.run_once())
+        self.assertEqual(len(outgoing), 1)
+
+    def test_delivery_keeps_invalid_or_ambiguous_native_rows_pending(self):
+        pilot, _, operation = self.issued_reply()
+        self.accept_reply(pilot, operation)
+        self.write(
+            "UPDATE message SET is_delivered=1,date_delivered=? WHERE guid=?",
+            (self.apple_time(self.now), REPLY),
+        )
+        for column, invalid, valid in (
+            ("is_from_me", 0, 1),
+            ("is_sent", 0, 1),
+            ("service", "SMS", "iMessage"),
+            ("error", 4, 0),
+            ("date", self.apple_time(self.cutoff - 1), self.apple_time(self.now - 1)),
+            ("date_delivered", self.apple_time(self.now - 2), self.apple_time(self.now)),
+            ("date_delivered", self.apple_time(self.now + 31), self.apple_time(self.now)),
+        ):
+            with self.subTest(column=column, invalid=invalid):
+                self.write(f"UPDATE message SET {column}=? WHERE guid=?", (invalid, REPLY))
+                self.assertEqual(self.mac_receipts.poll_once(pilot), {"refused": 1})
+                self.assertEqual(pilot.store.task(operation)["state"], "submitted")
+                self.write(f"UPDATE message SET {column}=? WHERE guid=?", (valid, REPLY))
+        self.write("INSERT INTO message(guid) VALUES(?)", (REPLY.lower(),))
+        self.assertEqual(self.mac_receipts.poll_once(pilot), {"refused": 1})
+        self.write("DELETE FROM message WHERE guid=?", (REPLY.lower(),))
+        self.write("INSERT INTO chat_message_join VALUES(2,2)")
+        self.assertEqual(self.mac_receipts.poll_once(pilot), {"refused": 1})
+        self.write("DELETE FROM chat_message_join WHERE chat_id=2")
+        self.assertEqual(self.mac_receipts.poll_once(pilot), {"reconciled": 1})
+
+    def test_delivery_grant_rotation_prevents_lookup_and_cross_grant_reconciliation(self):
+        pilot, _, operation = self.issued_reply()
+        self.accept_reply(pilot, operation)
+        self.grant = "second-grant"
+        with patch("imperium.pilot.mac_messages.read_connection", side_effect=AssertionError):
+            self.assertEqual(self.mac_receipts.poll_once(pilot), {"inactive": 1})
+            self.assertEqual(pilot.messages_delivery("owner", operation), "refused")
+            inbox = MacMessagesInbox(
+                self.path,
+                route=self.route,
+                participant=PEER,
+                account_login=LOGIN,
+                grant=self.grant,
+                input_since=self.cutoff,
+                authorized=lambda _: self.grant,
+                clock=lambda: self.now,
+            )
+            receipts = MacMessagesReceipts(inbox, pilot.store, "owner", resolve_acceptance=lambda _: None)
+            self.assertIsNone(receipts.resolve(operation))
+        self.assertEqual(pilot.store.task(operation)["state"], "submitted")
 
     def test_plain_text_has_precedence_and_oversized_rows_never_use_the_archive(self):
         proof = self.inbox.resolve(MESSAGE)

@@ -337,6 +337,52 @@ GUID to a specific send, plus an exact iPhone receipt observation. The
 reads local metadata. Detailed GUID correlation comes from the relay's
 trusted resolver. The owner runtime stayed disabled and spending was $0.
 
+## Reconcile a bound iMessage reply from the Mac
+
+`MacMessagesReceipts(inbox, store, account_id, resolve_acceptance=...)`
+can supply `verify_delivery=receipts.resolve` to the same iMessage channel,
+with `require_native_receipt=True`. The injected acceptance resolver
+authenticates the local sender's causal association between a VANCE
+operation and an Apple GUID. The Messages history reader checks terminal
+delivery for GUIDs already in the journal. The AppleScript tool's
+text-based history check supplies only a candidate row for plain-text
+sends. [AppleScript send and receipt contract](https://github.com/openclaw/imsg/blob/main/docs/send.md)
+
+Run both sides of the relay with `watcher.run(stop_event, receipts=receipts)`,
+or call `receipts.poll_once(pilot)` from the private relay. Each page
+contains at most 32 submitted operations on the exact account, route and
+grant. The reader checks a unique case-insensitive GUID, the selected
+direct chat, iMessage service, outgoing sender flag, local send flag and
+a positive delivery timestamp at or after its send time. Both times
+must fit the grant and clock bounds. Pending, missing, ambiguous and
+errored rows leave the operation submitted with delivery unknown.
+A committed mark can reconcile a prior submission after restart without
+invoking the sender. It supplies provider delivery evidence. The separate
+handset acceptance test still requires observation on the iPhone.
+
+The Windows fixture started with one issued reply and two matching text
+bodies. Delivery on the other GUID left the operation unresolved.
+After trusted acceptance pinned the correct GUID, a reopened relay saw
+its committed WAL delivery mark and reconciled the exact operation.
+An uncommitted mark, stale timestamps, foreign links, malformed or
+conflicting rows, a local error and a rotated grant left it unresolved.
+The fixture recorded one submission and no resend.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/mac-delivery-wal
+$parser = Get-Item .vance/mac-typedstream/pytypedstream-0.1.0-py3-none-any.whl
+$wheel = Get-Item .vance/wheels/mac-delivery-wal/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $parser.FullName + ';' + $wheel.FullName + ';prototype/tests;ops'
+$env:OPENBLAS_NUM_THREADS = '1'
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.mac_messages as native, typedstream; assert '.whl' in native.__file__ and '.whl' in typedstream.__file__; unittest.main(module=None)" -q test_pilot_mac_attributed_text test_pilot_mac_messages test_pilot_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_calendar_plan test_pilot_privacy test_pilot_company_controls test_pilot_presence test_pilot_context_handoff test_pilot_bandwidth_integration test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_correction_and_calendar_receipt_use_the_bound_rcs_thread
+```
+
+Source passed 43 focused tests and the exact package passed 336. Without
+the optional archive reader, the package passed 39 with four skips. All
+158 packaged runtime paths matched source. Next, verify the exact send-to-GUID evidence on the
+approved Mac with the selected account and compare the committed
+delivery result with the owner iPhone. Owner task disabled and $0 spend.
+
 ## Queued action acknowledgments
 
 A ready SMS acknowledgment can take the next worker turn before the

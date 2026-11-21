@@ -15,6 +15,10 @@ from .store import identity
 _IMESSAGE_GUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 
+def messages_binding(route_key, grant):
+    return route_key + ":" + hashlib.sha256(grant.encode("ascii")).hexdigest()
+
+
 class MessagesChannel:
     """Wrap trusted local transport resolvers. There is no public intake route."""
 
@@ -48,7 +52,7 @@ class MessagesChannel:
         self._verify_delivery = verify_delivery
 
     def _binding(self, grant):
-        return self.route_key + ":" + hashlib.sha256(grant.encode("ascii")).hexdigest()
+        return messages_binding(self.route_key, grant)
 
     def _grant(self):
         try:

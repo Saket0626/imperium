@@ -7,14 +7,21 @@ import re
 import sqlite3
 import time
 
-from ..messages_conversation import MessagesIngressProof, MessagesRoute
+from ..messages_conversation import (
+    MessagesDelivery,
+    MessagesIngressProof,
+    MessagesRoute,
+    messages_route_digest,
+)
 from .mac_attributed_text import MAX_ARCHIVE_BYTES, MAX_TEXT_BYTES, decode_attributed_text
+from .messages import _IMESSAGE_GUID, messages_binding
 from .provider_time import fresh_provider_time, fresh_provider_window
 from .sqlite_reads import read_connection
 
 
 _PARTICIPANT = re.compile(r"\+[1-9][0-9]{7,14}|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+")
 _GUID = re.compile(r"[A-Za-z0-9_.:-]{1,160}")
+_DISPATCH_ID = re.compile(r"[0-9a-f]{32}")
 _APPLE_EPOCH = 978307200
 _PAGE_SIZE = 32
 
@@ -60,17 +67,19 @@ def _on_thread(db, message_id, chat_id):
     return len(links) == 1 and links[0]["chat_id"] == chat_id
 
 
-def _message_state(db, guid, chat_id, handle_id):
+def _message_state(db, guid, chat_id, handle_id, *, delivery_window=None):
+    dispatch_fields = ", date" if delivery_window is not None else ""
     rows = db.execute(
         "SELECT rowid, guid, service, is_from_me, handle_id, is_sent, is_delivered, date_delivered, error "
-        "FROM message WHERE guid=? LIMIT 2",
+        f"{dispatch_fields} FROM message WHERE guid=? COLLATE NOCASE LIMIT 2",
         (guid,),
     ).fetchall()
     if len(rows) != 1:
         return "missing" if not rows else "ambiguous"
     message = rows[0]
     if (
-        message["guid"] != guid
+        type(message["guid"]) is not str
+        or message["guid"].lower() != guid.lower()
         or message["service"] != "iMessage"
         or not _on_thread(db, message["rowid"], chat_id)
     ):
@@ -87,6 +96,11 @@ def _message_state(db, guid, chat_id, handle_id):
         return "outbound-pending"
     delivered_at = message["date_delivered"]
     if message["is_delivered"] == 1 and type(delivered_at) is int and delivered_at > 0:
+        if delivery_window is not None:
+            earliest, latest = delivery_window
+            sent_at = message["date"]
+            if type(sent_at) is not int or not earliest < sent_at <= delivered_at <= latest:
+                return "outbound-delivery-time-unverified"
         return "outbound-delivery-marked"
     return "outbound-sent-locally"
 
@@ -119,6 +133,12 @@ class MacMessagesInbox:
         self.database = database
         self.route, self.participant, self.account_login = route, participant, account_login
         self.grant, self.input_since, self.authorized, self.clock = grant, input_since, authorized, clock
+
+    def current(self):
+        try:
+            return self.authorized(self.route) == self.grant
+        except Exception:
+            return False
 
     def _watch_page(self, after):
         earliest, latest = fresh_provider_window(self.clock())
@@ -181,7 +201,7 @@ class MacMessagesInbox:
         return row["rowid"], sent_at
 
     def resolve(self, guid):
-        if type(guid) is not str or not _GUID.fullmatch(guid) or self.authorized(self.route) != self.grant:
+        if type(guid) is not str or not _GUID.fullmatch(guid) or not self.current():
             return None
         guid = guid.lower()
         try:
@@ -195,7 +215,7 @@ class MacMessagesInbox:
         rowid, sent_at = selected
 
         def read_text():
-            if self.authorized(self.route) != self.grant:
+            if not self.current():
                 return ""
             try:
                 with read_connection(self.database, timeout=0.5) as db:
@@ -244,12 +264,8 @@ class MacMessagesWatcher:
             or channel.route != inbox.route
             or channel._resolve != inbox.resolve
             or channel._grant() != inbox.grant
+            or not inbox.current()
         ):
-            return {"inactive": 1}
-        try:
-            if inbox.authorized(inbox.route) != inbox.grant:
-                return {"inactive": 1}
-        except Exception:
             return {"inactive": 1}
 
         counts: Counter[str] = Counter()
@@ -273,11 +289,111 @@ class MacMessagesWatcher:
         self._after = (page[-1]["date"], page[-1]["rowid"]) if len(page) == _PAGE_SIZE else None
         return dict(counts)
 
-    def run(self, stop):
-        """Poll in the relay's foreground until its stop event is set."""
+    def run(self, stop, *, receipts=None):
+        """Poll intake and optional delivery in the relay's foreground."""
         while not stop.is_set():
             self.poll_once(stop=stop)
+            if receipts is not None:
+                receipts.poll_once(self.pilot, stop=stop)
             stop.wait(1)
+
+
+class MacMessagesReceipts:
+    """Reconcile Apple delivery for an already correlated dispatch on this Mac route."""
+
+    _ISSUED = (
+        "account_id=? AND kind='sms' AND stage='issuing' AND imessage_native_required=1 "
+        "AND json_extract(args,'$.messages_binding')=?"
+    )
+
+    def __init__(self, inbox, store, account_id, *, resolve_acceptance):
+        if not callable(resolve_acceptance):
+            raise ValueError("imessage-acceptance-resolver-required")
+        self.inbox, self.store, self.account_id = inbox, store, account_id
+        self._binding = messages_binding(messages_route_digest(inbox.route), inbox.grant)
+        self._resolve_acceptance = resolve_acceptance
+        self._after = 0
+
+    def resolve(self, ingress):
+        """Resolve a local dispatch ID or separately authenticated acceptance evidence."""
+        if not self.inbox.current():
+            return None
+        operation = ingress
+        acceptance = None
+        if type(ingress) is not str or not _DISPATCH_ID.fullmatch(ingress):
+            acceptance = self._resolve_acceptance(ingress)
+            if (
+                type(acceptance) is not MessagesDelivery
+                or acceptance.status != "accepted"
+                or acceptance.route != self.inbox.route
+                or acceptance.transport != "iMessage"
+                or type(acceptance.dispatch_id) is not str
+                or not _DISPATCH_ID.fullmatch(acceptance.dispatch_id)
+            ):
+                return None
+            operation = acceptance.dispatch_id
+        with self.store.read_db(timeout=0.5) as db:
+            row = db.execute(
+                f"SELECT state,native_message_id FROM tasks WHERE id=? AND {self._ISSUED}",
+                (operation, self.account_id, self._binding),
+            ).fetchone()
+        if row is None or not self.inbox.current():
+            return None
+        if acceptance is not None:
+            return acceptance
+        native = row["native_message_id"]
+        if row["state"] != "submitted" or type(native) is not str or not _IMESSAGE_GUID.fullmatch(native):
+            return None
+        inbox = self.inbox
+        _, latest = fresh_provider_window(inbox.clock())
+        bounds = (
+            (inbox.input_since - _APPLE_EPOCH) * 1_000_000_000,
+            (latest - _APPLE_EPOCH) * 1_000_000_000,
+        )
+        with read_connection(inbox.database, timeout=0.5) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            _, target = _find_chat(db, inbox.participant, inbox.account_login)
+            if target is None or _message_state(db, native, *target, delivery_window=bounds) != (
+                "outbound-delivery-marked"
+            ):
+                return None
+        if not inbox.current():
+            return None
+        return MessagesDelivery(inbox.route, operation, "delivered", "iMessage", native)
+
+    def poll_once(self, pilot, *, stop=None):
+        """Check a bounded page of journaled submissions without sending."""
+        if stop is not None and stop.is_set():
+            return {}
+        channel = pilot.messages.get(self.account_id)
+        if (
+            pilot.store is not self.store
+            or channel is None
+            or channel.transport != "iMessage"
+            or not channel.require_native_receipt
+            or channel._verify_delivery != self.resolve
+            or not channel.current(self._binding)
+            or not self.inbox.current()
+        ):
+            return {"inactive": 1}
+        counts: Counter[str] = Counter()
+        try:
+            with self.store.read_db(timeout=0.5) as db:
+                page = db.execute(
+                    f"SELECT rowid,id FROM tasks WHERE {self._ISSUED} AND state='submitted' "
+                    "AND native_message_id IS NOT NULL AND rowid>? ORDER BY rowid LIMIT ?",
+                    (self.account_id, self._binding, self._after, _PAGE_SIZE),
+                ).fetchall()
+            for row in page:
+                if stop is not None and stop.is_set():
+                    return dict(counts)
+                status = pilot.messages_delivery(self.account_id, row["id"], expected_channel=channel)
+                counts[status] += 1
+        except sqlite3.Error:
+            counts["unavailable"] += 1
+            return dict(counts)
+        self._after = page[-1]["rowid"] if len(page) == _PAGE_SIZE else 0
+        return dict(counts)
 
 
 def inspect_readiness(database: Path, binding: dict) -> dict[str, str]:

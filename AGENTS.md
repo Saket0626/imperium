@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Mac iMessage reconciliation evidence in docs/messaging-channels.md.
+  The private relay checks a matching WAL delivery mark after trusted
+  acceptance pins the GUID. The approved Mac's causal send and actual
+  iPhone receipt remain open. Owner disabled, $0.
+
 - Latest iMessage watcher evidence in docs/messaging-channels.md.
   The bounded local scan revisits late links and skips journaled IDs
   after a restart. On-device sender and handset verification remain

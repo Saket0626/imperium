@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — reconcile a bound iMessage reply from the Mac
+
+- The relay can read the matching native delivery mark from the exact
+  private chat and resolve its journaled reply after restart. It checks
+  the active grant and skips submissions without a causal native GUID.
+  An otherwise identical message cannot resolve the operation.
+- SQLite fixtures checked a late WAL commit, scope and timestamp
+  mismatches, a local error, rotated access and one submission across
+  restart. Source passed 43 focused tests and the exact package passed 336.
+- Next, verify the approved Mac's exact send-to-GUID path and actual
+  owner handset receipt. The reviewed AppleScript history match alone
+  leaves correlation uncertain. Owner task disabled, $0.
+  [Delivery evidence](docs/messaging-channels.md#reconcile-a-bound-imessage-reply-from-the-mac)
+
 ## Active increment — watch one private iMessage chat
 
 - The relay can poll the selected chat for recent GUIDs and feed them
