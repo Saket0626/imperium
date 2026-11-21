@@ -67,23 +67,27 @@ class BandwidthMediaOffer:
             return False
 
     def _available(self):
-        return not self._claimed and self.clock() < self._deadline and self.live()
+        return not self._claimed and not self.expired() and self.live()
 
-    def bxml(self):
+    def expired(self):
+        return self.clock() >= self._deadline
+
+    def bxml(self, *, wait_if_claimed=False):
         with self._lock:
-            if not self._available():
+            if not (self._available() or wait_if_claimed and self._claimed and self.live()):
                 raise BandwidthMediaError("bandwidth-media-offer-unavailable")
             root = ET.Element("Response")
-            ET.SubElement(
-                root,
-                "StartStream",
-                name=_STREAM_NAME,
-                mode="bidirectional",
-                tracks="inbound",
-                destination=self.url,
-                destinationUsername=self._username,
-                destinationPassword=self._password,
-            )
+            if not self._claimed:
+                ET.SubElement(
+                    root,
+                    "StartStream",
+                    name=_STREAM_NAME,
+                    mode="bidirectional",
+                    tracks="inbound",
+                    destination=self.url,
+                    destinationUsername=self._username,
+                    destinationPassword=self._password,
+                )
             ET.SubElement(root, "StopStream", name=_STREAM_NAME, wait="true")
             ET.SubElement(root, "Hangup")
             return ET.tostring(root, encoding="unicode")

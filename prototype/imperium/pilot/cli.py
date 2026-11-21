@@ -628,16 +628,18 @@ def main(argv=None):
 
                             voices = build_voice_services(pilot, config)
                             try:
-                                ingress = voices.bandwidth_ingress(
-                                    config.get("voice", {}).get("bandwidth_ingress")
-                                )
-                                drained = run_web(
-                                    Application(pilot, voice=voices, runtime_instance=args.runtime_instance),
-                                    args.host,
-                                    args.port,
-                                    stop,
-                                    ingress=ingress,
-                                )
+                                with voices.mounted_bandwidth_ingress(
+                                    config.get("voice", {}).get("bandwidth_ingress"), private_port=args.port
+                                ) as ingress:
+                                    drained = run_web(
+                                        Application(
+                                            pilot, voice=voices, runtime_instance=args.runtime_instance
+                                        ),
+                                        args.host,
+                                        args.port,
+                                        stop,
+                                        ingress=ingress,
+                                    )
                                 if not drained:
                                     return 2
                             finally:

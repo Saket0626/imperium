@@ -141,7 +141,7 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
         )
         return _xml(root)
 
-    def receive(self, endpoint, event_type, match, event, *, note_turn, verify_replay):
+    def receive(self, endpoint, event_type, match, event, *, note_turn, verify_replay, on_authenticated=None):
         call_id = event.get("callId")
         created = parse_provider_time(event.get("eventTime"))
         if (
@@ -168,7 +168,9 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
             digits = event.get("digits", "")
             if type(digits) is not str or len(digits) > 6 or event.get("text"):
                 raise ProviderError("bandwidth-voice-invalid-gather")
-            return self._authenticate_call(call, digits, verify_replay=verify_replay)
+            return self._authenticate_call(
+                call, digits, verify_replay=verify_replay, on_authenticated=on_authenticated
+            )
         speech = event.get("text", "")
         if type(speech) is not str or len(speech) > 2000 or event.get("digits") or _NON_XML.search(speech):
             raise ProviderError("bandwidth-voice-invalid-gather")
@@ -225,7 +227,7 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
         )
 
 
-def dispatch_bandwidth_voice(runtimes, environ):
+def dispatch_bandwidth_voice(runtimes, environ, *, on_authenticated=None):
     path = environ.get("PATH_INFO", "")
     if not path.startswith(BANDWIDTH_VOICE_PREFIX) or environ.get("SCRIPT_NAME", ""):
         return "404 Not Found", None, b""
@@ -280,6 +282,7 @@ def dispatch_bandwidth_voice(runtimes, environ):
             event,
             note_turn=runtime.note_turn,
             verify_replay=runtime.verify_pin_replay,
+            on_authenticated=on_authenticated,
         )
         if endpoint == "disconnect":
             runtime.record_status(result)

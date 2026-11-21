@@ -3,7 +3,9 @@
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+import os
 import secrets
+import socket
 import sqlite3
 import struct
 import time
@@ -36,6 +38,29 @@ _PLAY_CHUNK = 320
 _PLAY_MAX_BYTES = 8000 * 45
 _TICK_SECONDS = 0.02
 _PROGRESS_READ_GRACE = 0.25
+
+
+def _listen_loopback(handler, upgrade, port=0):
+    from websockets.sync.server import serve
+
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if os.name == "nt":
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        listener.bind(("127.0.0.1", port))
+        listener.listen(8)
+        return serve(
+            handler,
+            sock=listener,
+            process_request=upgrade,
+            max_size=4096,
+            max_queue=8,
+            open_timeout=3,
+            close_timeout=1,
+        )
+    except BaseException:
+        listener.close()
+        raise
 
 
 @dataclass
@@ -553,15 +578,4 @@ class BandwidthSpeechHost:
 
     def listen(self):
         """Return a WebSocket server on an ephemeral loopback port, with no tunnel."""
-        from websockets.sync.server import serve
-
-        return serve(
-            self._serve,
-            "127.0.0.1",
-            0,
-            process_request=self._upgrade,
-            max_size=4096,
-            max_queue=8,
-            open_timeout=3,
-            close_timeout=1,
-        )
+        return _listen_loopback(self._serve, self._upgrade)

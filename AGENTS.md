@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  The signed PIN now selects the Bandwidth stream on paired loopback
+  callback and media ports. Source and wheel real local speech
+  replays pass, along with occupied-port and shutdown fixtures.
+  Owner disabled, $0, external TLS routing and outbound SMS 403 open.
+
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   The Bandwidth loop gives one exact lease-backed progress update.
   The signed fixture keeps speaking during held Calendar verification
   and suppresses an update completed during synthesis. Owner disabled,

@@ -2,7 +2,7 @@
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime
 from http.client import HTTPConnection
 from io import BytesIO
@@ -672,15 +672,16 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.assertEqual(result[0][1]["Cache-Control"], "no-store")
         return result[0][0], body.decode()
 
-    def start_loopback(self):
-        with socket.socket() as web, socket.socket() as voice:
-            web.bind(("127.0.0.1", 0))
-            voice.bind(("127.0.0.1", 0))
-            self.port, self.voice_port = web.getsockname()[1], voice.getsockname()[1]
-        ingress = self.services.bandwidth_ingress({"account": "owner", "port": self.voice_port})
+    def start_loopback(self, *, mounted=None):
+        if mounted is None:
+            with socket.socket() as web, socket.socket() as voice:
+                web.bind(("127.0.0.1", 0))
+                voice.bind(("127.0.0.1", 0))
+                self.port, self.voice_port = web.getsockname()[1], voice.getsockname()[1]
+            mounted = self.services.bandwidth_ingress({"account": "owner", "port": self.voice_port})
         stop = threading.Event()
         server = threading.Thread(
-            target=run_web, args=(self.app, "127.0.0.1", self.port, stop), kwargs={"ingress": ingress}
+            target=run_web, args=(self.app, "127.0.0.1", self.port, stop), kwargs={"ingress": mounted}
         )
         server.start()
 
@@ -694,10 +695,228 @@ class BandwidthVoiceTests(unittest.TestCase):
             try:
                 status, _ = self.post(PREFIX + "initiate", {}, "Basic invalid")
                 self.assertEqual(status, "403 Forbidden")
-                return
+                return close
             except ConnectionRefusedError:
                 stop.wait(0.02)
         self.fail("The fixture voice application did not start.")
+
+    def test_mounted_pin_selects_one_stream_and_keeps_the_private_listener_separate(self):
+        self.mounted_speech_roundtrip()
+
+    def mounted_speech_roundtrip(self, *, vosk_model=None, utterance=None):
+        from websockets.exceptions import ConnectionClosedError, InvalidStatus
+        from websockets.sync.client import connect
+
+        native = vosk_model is not None
+        with socket.socket() as web, socket.socket() as voice, socket.socket() as media:
+            for listener in (web, voice, media):
+                listener.bind(("127.0.0.1", 0))
+            self.port, self.voice_port, audio_port = (
+                listener.getsockname()[1] for listener in (web, voice, media)
+            )
+        options = {
+            "account": "owner",
+            "port": self.voice_port,
+            "streaming": {"port": audio_port, "vosk_model": str(vosk_model or self.directory)},
+        }
+        speech = []
+
+        def synthesize(reply, token):
+            token.check()
+            speech.append(reply["text"])
+            return b"\x89" * 1920
+
+        synthesize.prepare = lambda: None
+        with ExitStack() as stack:
+            if not native:
+                stack.enter_context(
+                    patch.dict("sys.modules", {"vosk": SimpleNamespace(Model=lambda _: object())})
+                )
+                stack.enter_context(
+                    patch(
+                        "imperium.pilot.local_voice.OfflineRecognizer",
+                        side_effect=lambda _: SpeechFixture({b"\xa0": "What time is it?"}),
+                    )
+                )
+                stack.enter_context(
+                    patch(
+                        "imperium.pilot.windows_phone_synth.WindowsPhoneSynthesizer",
+                        return_value=nullcontext(synthesize),
+                    )
+                )
+            mounted = stack.enter_context(
+                self.services.mounted_bandwidth_ingress(options, private_port=self.port)
+            )
+            stop = self.start_loopback(mounted=mounted)
+            stack.callback(stop)
+            link = self.pin_link()
+            number = self.services.issue_pin("owner", call_sid=CALL)
+            invalid = "c-fixture-wrong-pin"
+            rejected = ET.fromstring(self.static("initiate", callId=invalid)[1]).find("Gather")
+            bad = self.follow(rejected, callId=invalid, digits=number)[1]
+            self.assertEqual([node.tag for node in ET.fromstring(bad)], ["SpeakSentence", "Hangup"])
+            with self.runtime.adapter._db(read_only=True) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM voice_media_offers").fetchone()[0], 0)
+            status, xml = self.follow(link, digits=number)
+            self.assertEqual(status, "200 OK")
+            self.assertEqual(self.follow(link, digits=number), (status, xml))
+            bxml = ET.fromstring(xml)
+            self.assertEqual([node.tag for node in bxml], ["StartStream", "StopStream", "Hangup"])
+            info = bxml[0].attrib
+            provider_route = urlsplit(info["destination"])
+            self.assertEqual(provider_route.netloc, urlsplit(VOICE_BASE).netloc)
+            self.assertEqual(provider_route.scheme, "wss")
+            private = HTTPConnection("127.0.0.1", self.port, timeout=3)
+            try:
+                private.request(
+                    "POST",
+                    PREFIX + "initiate",
+                    json.dumps(self.voice_event("initiate")),
+                    {"Content-Type": "application/json", "Authorization": basic(USER, PASSWORD)},
+                )
+                self.assertEqual(private.getresponse().status, 404)
+            finally:
+                private.close()
+            endpoint = f"ws://127.0.0.1:{audio_port}"
+            authorization = basic(info["destinationUsername"], info["destinationPassword"])
+            for path, header, expected in (
+                ("/health", authorization, 404),
+                (provider_route.path + "?extra=1", authorization, 404),
+                (provider_route.path, basic(USER, PASSWORD), 403),
+            ):
+                with self.assertRaises(InvalidStatus) as refused:
+                    connect(endpoint + path, additional_headers={"Authorization": header})
+                self.assertEqual(refused.exception.response.status_code, expected)
+
+            target = endpoint + provider_route.path
+            with connect(
+                target,
+                additional_headers={"Authorization": authorization},
+                max_queue=64,
+                close_timeout=1,
+            ) as client:
+                client.send(json.dumps(stream_event()))
+                replay = ET.fromstring(self.follow(link, digits=number)[1])
+                self.assertEqual([node.tag for node in replay], ["StopStream", "Hangup"])
+                self.assertEqual(replay[0].get("wait"), "true")
+                with self.assertRaises(InvalidStatus):
+                    connect(target, additional_headers={"Authorization": authorization})
+                concurrent = "c-fixture-concurrent"
+                other_link = ET.fromstring(self.static("initiate", callId=concurrent)[1]).find("Gather")
+                other_pin = self.services.issue_pin("owner", call_sid=concurrent)
+                busy = ET.fromstring(self.follow(other_link, callId=concurrent, digits=other_pin)[1])
+                self.assertEqual([node.tag for node in busy], ["SpeakSentence", "Hangup"])
+                started = time.monotonic()
+                waveform = utterance if native else b"\xa0" * 2240
+                audio = b"\xff" * 3200 + waveform + b"\xff" * 9000
+                for sequence, offset in enumerate(range(0, len(audio), 160), 1):
+                    client.send(media_frame(sequence, audio[offset : offset + 160]))
+                    time.sleep(max(0, started + sequence / 50 - time.monotonic()))
+                chunks = []
+                for _ in range(6):
+                    play = json.loads(client.recv(timeout=4))
+                    self.assertEqual(play["eventType"], "playAudio")
+                    chunks.append(base64.b64decode(play["media"]["payload"], validate=True))
+                received = b"".join(chunks)
+                self.assertEqual(len(received), 1920)
+                if native:
+                    self.assertGreater(len(set(received)), 12)
+                else:
+                    self.assertEqual(received, b"\x89" * 1920)
+                    self.assertRegex(speech[0], r"\d+:\d+")
+                self.assertEqual(self.static("disconnect"), ("204 No Content", ""))
+                with self.assertRaises(ConnectionClosedError):
+                    for _ in range(64):
+                        client.recv(timeout=4)
+            reply = ET.fromstring(self.follow(link, digits=number)[1])
+            self.assertEqual([node.tag for node in reply], ["Hangup"])
+            other = ET.fromstring(self.follow(other_link, callId=concurrent, digits=other_pin)[1])
+            self.assertEqual([node.tag for node in other], ["Hangup"])
+            with self.runtime.adapter._db(read_only=True) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM voice_media_offers").fetchone()[0], 1)
+            draining_call = "c-fixture-managed-stop"
+            drain_link = ET.fromstring(self.static("initiate", callId=draining_call)[1]).find("Gather")
+            drain_pin = self.services.issue_pin("owner", call_sid=draining_call)
+            drain_offer = ET.fromstring(self.follow(drain_link, callId=draining_call, digits=drain_pin)[1])
+            drain_info = drain_offer.find("StartStream").attrib
+            with connect(
+                endpoint + urlsplit(drain_info["destination"]).path,
+                additional_headers={
+                    "Authorization": basic(
+                        drain_info["destinationUsername"], drain_info["destinationPassword"]
+                    )
+                },
+                close_timeout=1,
+            ) as client:
+                client.send(json.dumps(stream_event(callId=draining_call)))
+                closing = time.perf_counter()
+                stack.close()
+                with self.assertRaises(ConnectionClosedError):
+                    client.recv(timeout=4)
+                shutdown_ms = (time.perf_counter() - closing) * 1000
+        with socket.socket() as check:
+            check.settimeout(0.4)
+            for port in (self.port, self.voice_port, audio_port):
+                self.assertNotEqual(check.connect_ex(("127.0.0.1", port)), 0)
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+        with self.store.db() as db:
+            rows = db.execute("SELECT role,content FROM messages").fetchall()
+        self.assertEqual(
+            [tuple(row) for row in rows], [("user", "what time is it" if native else "What time is it?")]
+        )
+        return {
+            "native": native,
+            "reply_bytes": len(received),
+            "wsgirequest_media_handoff": True,
+            "managed_stop_closes_media_ms": shutdown_ms,
+        }
+
+    def test_mount_validates_ports_and_leaves_existing_listener_owned(self):
+        with socket.socket() as occupied:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen(1)
+            in_use = occupied.getsockname()[1]
+            private = 8794 if in_use != 8794 else 8795
+            callback = 8792 if in_use != 8792 else 8793
+            config = {
+                "account": "owner",
+                "port": callback,
+                "streaming": {
+                    "port": in_use,
+                    "vosk_model": str(self.directory),
+                },
+            }
+            for changed in (
+                {"port": private},
+                {"port": callback},
+                {"host": "0.0.0.0"},
+                {"vosk_model": str(self.directory / "missing")},
+            ):
+                options = config | {"streaming": config["streaming"] | changed}
+                with self.assertRaisesRegex(ValueError, "invalid-bandwidth-streaming-configuration"):
+                    with self.services.mounted_bandwidth_ingress(options, private_port=private):
+                        self.fail("Invalid listener settings were used")
+
+            stopped = []
+
+            @contextmanager
+            def synth():
+                try:
+                    yield SimpleNamespace(prepare=lambda: None)
+                finally:
+                    stopped.append(True)
+
+            with (
+                patch.dict("sys.modules", {"vosk": SimpleNamespace(Model=lambda _: object())}),
+                patch("imperium.pilot.windows_phone_synth.WindowsPhoneSynthesizer", side_effect=synth),
+                self.assertRaises(OSError),
+            ):
+                with self.services.mounted_bandwidth_ingress(config, private_port=private):
+                    self.fail("An occupied media port was opened")
+            self.assertEqual(stopped, [True])
+            self.assertEqual(occupied.getsockname()[1], in_use)
+            self.assertIn("Gather", self.static("initiate")[1])
 
     def test_ingress_only_accepts_the_configured_owner_and_exact_voice_routes(self):
         other_account = "2345678"

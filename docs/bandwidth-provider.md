@@ -201,6 +201,73 @@ callback port failed startup and released the private listener. The five-turn
 Calendar fixture through this listener still verified exactly one corrected
 write and a matching text.
 
+### Mount the streaming callback and media together
+
+The managed `serve` path can opt in to a separate media port with
+the following private configuration under `voice`. Use the path to
+an existing local Vosk model. The Windows worker warms its installed
+speech engine at startup.
+
+```json
+{
+  "bandwidth_ingress": {
+    "account": "owner",
+    "port": 8792,
+    "streaming": {
+      "port": 8793,
+      "vosk_model": "C:/path/to/local/vosk-model-small-en-us-0.15"
+    }
+  }
+}
+```
+
+The private web, callback and media ports must be distinct. Both
+dedicated listeners bind to `127.0.0.1`. When streaming is configured,
+the main web listener declines Bandwidth callbacks for this account.
+On the dedicated callback, a valid provider request and the exact
+bound owner PIN select the stream and reserve its durable lane. An
+exact PIN redelivery before connection receives the same offer.
+After the upgrade it receives a wait for the existing stream. The
+WebSocket listener permits one authenticated call. Unknown routes,
+credentials from the callback, expired offers and reused media
+credentials cannot open another stream. When a call is already
+active, the other authenticated call receives a busy response and
+closes. Without the streaming setting, the prior Gather behavior
+remains available.
+[Bandwidth stream verbs](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/startStream/)
+· [Waiting for an existing stream](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/stopStream/).
+
+The BXML URL uses the configured Voice HTTPS origin with the WSS
+scheme. For an authorized carrier test, the Voice ingress must route
+the five named callback POSTs to the callback port, and exact
+`/voice/bandwidth/media/<offer>` WebSocket upgrades to the media
+port. The upgrade must preserve `Authorization`. Keep the private
+web, model and SMS listeners outside this Voice route. The paired
+local listener does not provision TLS, create a tunnel, change
+carrier settings or make a paid request.
+
+The readiness fixture follows the signed HTTP response into a
+separate WebSocket and verifies pending and claimed redelivery,
+pairing credential separation, one active call, Disconnect and
+managed stop while a socket is open. The source and wheel probes use
+the same prerecorded synthetic question through real Vosk and
+Windows synthesis. All four received 1,920 PCMU bytes. A separate
+exact-wheel `runtime-run` used the actual `voice-pin` command,
+submitted six audio chunks and stopped the open stream and all three
+listeners in 626 ms. That is one local shutdown sample.
+The microphone, handset playback, TLS routing and provider
+entitlement remain live acceptance items.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_voice test_pilot_voice_service test_pilot_supervision
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-stream-mount.py --mode source --model .vance/assets/vosk-model-small-en-us-0.15 --input .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-stream-mount
+$env:PYTHONPATH = '.vance/wheels/bandwidth-stream-mount/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-stream-mount.py --mode wheel --model .vance/assets/vosk-model-small-en-us-0.15 --input .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav
+.\.venv\Scripts\python.exe .vance/probe-managed-bandwidth-stream.py .vance/wheels/bandwidth-stream-mount/vance_pilot-0.1.0-py3-none-any.whl .vance/assets/vosk-model-small-en-us-0.15 .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav
+```
+
 ### Bidirectional audio candidate
 
 An explicit host can call `prepare_media(call_id)` after the existing
@@ -243,9 +310,9 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 ```
 
 The [loopback speech host](#loopback-streaming-conversation) now exercises
-conversation over this adapter. A carrier test still needs an approved
-Voice callback and WebSocket mount, confirmed Build entitlement, and
-sufficient eligible trial credits.
+conversation over this adapter. The [paired local mount](#mount-the-streaming-callback-and-media-together)
+exists. A carrier test still needs approved TLS ingress, confirmed Build
+entitlement, and sufficient eligible trial credits.
 Bandwidth advertises Build Voice trial credits and posts a per-minute
 price for bidirectional streaming. The owner account's balance,
 streaming entitlement and cost for the proposed test remain open.
@@ -303,7 +370,8 @@ sample to reuse the exact recorded stimulus. The synthetic speech probe
 uses the bundled pilot's Python 3.11 environment and installed Windows
 speech engine. No public endpoint, shared credentials, provider traffic,
 live Hume audio or spending was required. The owner runtime remains
-disabled. The production callback still serves the existing Gather route.
+disabled. The callback uses Gather when the paired streaming setting
+is absent.
 Before a real call, confirm eligible Build streaming credits and approve
 the dedicated Voice HTTPS and WebSocket ingress.
 

@@ -6,10 +6,12 @@ existing exact SMS approval queue; the model never executes a connector here.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import hmac
 import json
 import math
+from pathlib import Path
 import re
 import secrets
 
@@ -679,6 +681,7 @@ class VoiceServices:
         self.bandwidth_runtimes = tuple(
             runtime for runtime in self.runtimes.values() if runtime.provider == "bandwidth"
         )
+        self._streaming_account: str | None = None
         if any(runtime.pilot is not pilot for runtime in self.runtimes.values()):
             raise ValueError("voice-pilot-binding-mismatch")
         self.application = self
@@ -706,7 +709,7 @@ class VoiceServices:
         start_response(status, headers)
         return [body] if body else []
 
-    def bandwidth_ingress(self, options):
+    def bandwidth_ingress(self, options, *, on_authenticated=None):
         """Return a dedicated loopback listener target for one Bandwidth owner."""
         if options is None:
             return None
@@ -721,7 +724,7 @@ class VoiceServices:
 
         def callback(environ, start_response):
             result = (
-                dispatch_bandwidth_voice((runtime,), environ)
+                dispatch_bandwidth_voice((runtime,), environ, on_authenticated=on_authenticated)
                 if environ.get("REQUEST_METHOD") == "POST"
                 else ("404 Not Found", None, b"")
             )
@@ -729,10 +732,60 @@ class VoiceServices:
 
         return callback, port
 
+    @contextmanager
+    def mounted_bandwidth_ingress(self, options, *, private_port):
+        """Open a dedicated media listener only when streaming is explicitly configured."""
+        if type(options) is not dict or "streaming" not in options:
+            yield self.bandwidth_ingress(options)
+            return
+        if set(options) != {"account", "port", "streaming"}:
+            raise ValueError("invalid-bandwidth-voice-ingress")
+        callbacks = {key: options[key] for key in ("account", "port")}
+        self.bandwidth_ingress(callbacks)
+        settings = options["streaming"]
+        if (
+            type(settings) is not dict
+            or set(settings) != {"port", "vosk_model"}
+            or type(settings["port"]) is not int
+            or not 1 <= settings["port"] <= 65535
+            or len({callbacks["port"], settings["port"], private_port}) != 3
+            or type(settings["vosk_model"]) is not str
+            or not settings["vosk_model"]
+            or not Path(settings["vosk_model"]).is_dir()
+            or self._streaming_account is not None
+        ):
+            raise ValueError("invalid-bandwidth-streaming-configuration")
+
+        from vosk import Model
+
+        from .bandwidth_streaming import BandwidthStreamIngress
+        from .local_voice import OfflineRecognizer
+        from .windows_phone_synth import WindowsPhoneSynthesizer
+
+        runtime = self.runtimes[callbacks["account"]]
+        model = Model(settings["vosk_model"])
+        with WindowsPhoneSynthesizer() as synthesize:
+            synthesize.prepare()
+            with BandwidthStreamIngress(
+                runtime, settings["port"], decoder=lambda: OfflineRecognizer(model), synthesize=synthesize
+            ) as stream:
+                self._streaming_account = runtime.account_id
+                try:
+                    yield self.bandwidth_ingress(callbacks, on_authenticated=stream.answer)
+                finally:
+                    self._streaming_account = None
+
     def _dispatch(self, environ):
         path, query = environ.get("PATH_INFO", ""), environ.get("QUERY_STRING", "")
         if self.bandwidth_runtimes and path.startswith(BANDWIDTH_VOICE_PREFIX):
-            return dispatch_bandwidth_voice(self.bandwidth_runtimes, environ)
+            runtimes = tuple(
+                runtime
+                for runtime in self.bandwidth_runtimes
+                if runtime.account_id != self._streaming_account
+            )
+            if not runtimes:
+                return "404 Not Found", None, b""
+            return dispatch_bandwidth_voice(runtimes, environ)
         if path not in _ROUTES or type(query) is not str or not _ROUTES[path].fullmatch(query):
             return "404 Not Found", None, b""
         if environ.get("REQUEST_METHOD") != "POST":

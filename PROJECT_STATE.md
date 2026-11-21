@@ -1,5 +1,33 @@
 # VANCE project state
 
+## Active increment — mount the signed Bandwidth streaming path
+
+The optional managed configuration pairs separate loopback callback
+and media ports. The exact signed owner PIN now selects the streaming
+offer through the normal callback. The private web listener cannot
+answer for the same Bandwidth account when this mode is active.
+
+- Signed fixtures checked a wrong PIN, pending and claimed redelivery,
+  separate callback and media credentials, one active call, Disconnect,
+  and managed stop with a socket open. An occupied media port released
+  the prepared speech engine and left the existing listener alone.
+- Two source and two wheel runs carried the same synthetic question
+  through Vosk and Windows synthesis. Each received 1,920 PCMU bytes
+  and kept heard assistant history empty.
+- The exact-wheel supervisor and actual `voice-pin` command sent
+  six PCMU chunks. A management stop closed the live loopback socket
+  and all three listeners in 626 ms, one sample. The first standalone
+  probe's dummy SMS key was too short for adapter startup. The
+  corrected fixture ran without an application change.
+- Source passed 96 tests. The wheel passed 168 and matched 154
+  source paths. The targeted type check reproduced the existing
+  `VoiceServices._read_form` diagnostic on the baseline and current code.
+- Owner runtime disabled. No public ingress, provider requests or
+  spending. Actual handset playback, eligible Build streaming credits,
+  approved TLS Voice routing and the outbound SMS 403 remain open.
+
+See [paired streaming ingress](docs/bandwidth-provider.md#mount-the-streaming-callback-and-media-together).
+
 ## Active increment — keep voice available during Calendar verification
 
 The streaming host now watches the current spoken action's exact

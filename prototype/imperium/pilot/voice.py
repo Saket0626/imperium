@@ -302,8 +302,14 @@ class VoiceTurnAdapter(ABC):
             self._reserve_link(db, call_sid, "auth")
         return db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_sid,)).fetchone()
 
-    def _authenticate_call(self, call, digits, *, verify_replay=None):
+    def _authenticate_call(self, call, digits, *, verify_replay=None, on_authenticated=None):
         sid = call["call_sid"]
+
+        def authenticated():
+            if on_authenticated is not None:
+                return on_authenticated(sid)
+            return self._gather(sid, 1, "How can I help?")
+
         if not self._live(call) or not self._permit(sid, "voice.authenticate"):
             self.close_call(sid)
             return self._hangup()
@@ -320,7 +326,7 @@ class VoiceTurnAdapter(ABC):
         if not changed:
             if replay and verify_replay is not None:
                 replay = verify_replay(sid, digits)
-            return self._gather(sid, 1, "How can I help?") if replay else self._hangup()
+            return authenticated() if replay else self._hangup()
         try:
             passed = bool(re.fullmatch(r"[0-9]{6}", digits)) and self.verify_pin(sid, digits) is True
         except Exception:
@@ -333,7 +339,7 @@ class VoiceTurnAdapter(ABC):
                 "UPDATE voice_calls SET authenticated=1 WHERE call_sid=? AND state='open' AND expires>?",
                 (sid, self.clock()),
             ).rowcount
-        return self._gather(sid, 1, "How can I help?") if changed else self._hangup()
+        return authenticated() if changed else self._hangup()
 
     def _submit_turn(self, call, sequence, speech, *, note_turn=None):
         sid = call["call_sid"]
