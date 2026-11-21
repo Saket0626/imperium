@@ -15,7 +15,7 @@ from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.local_voice import LocalVoiceSession
-from imperium.pilot.store import Store, encode
+from imperium.pilot.store import Store, encode, identity
 from test_pilot_google import GoogleHTTP
 
 
@@ -769,6 +769,14 @@ class CalendarPlanTests(unittest.TestCase):
         self.model.respond = clarify
         turn("earlier", initial)
         self.model.respond = original
+        seen = []
+
+        def acknowledge(**context):
+            seen.append(context)
+            return {"action": None, "reply": "Sounds like the club settled on a time."}, {}
+
+        self.model.acknowledgment_ready = lambda: True
+        self.model.acknowledge = acknowledge
         plan = {
             "operation": "calendar.create",
             "day": {"kind": "date", "value": "2026-11-27"},
@@ -792,6 +800,11 @@ class CalendarPlanTests(unittest.TestCase):
                 self.assertEqual(
                     db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0
                 )
+        self.assertEqual(len(seen), 5)
+        self.assertEqual(seen[0]["channel"], "sms")
+        self.assertIn("garden club settled on Friday", seen[0]["text"])
+        reply = self.store.task(identity("owner", "conversation", "mixed-topic-0"))["result"]["reply"]
+        self.assertEqual(reply, "Sounds like the club settled on a time.")
         self.assertEqual(self.http.calls, [])
 
         plan["summary"] = "Rehearsal"
@@ -807,21 +820,69 @@ class CalendarPlanTests(unittest.TestCase):
         self.pilot._action(self.running(saved))
         self.assertEqual(self.store.task(saved["id"])["state"], "verified")
         self.assertEqual(self.http.create_count, 1)
+        self.assertEqual(len(seen), 5)
+
+    def test_unsafe_acknowledgment_cannot_create_work_or_claim_completion(self):
+        self.model.action["arguments"].update(operation="calendar.create", summary="Planning session")
+        self.model.acknowledgment_ready = lambda: True
+        self.model.acknowledge = lambda **_: ({"action": None, "reply": "I've scheduled the meeting."}, {})
+        self.assertIsNone(self.propose("The group mentioned a planning session tomorrow."))
+        result = self.store.task(identity("owner", "conversation", "request"))["result"]
+        self.assertEqual(result["reply"], "I left your calendar alone.")
+        with self.store.db() as db:
+            requests = db.execute("SELECT COUNT(*) FROM usage WHERE provider='reasoning'").fetchone()[0]
+        self.assertEqual(requests, 2)
+        self.assertEqual(self.http.calls, [])
+
+    def test_unlinked_create_respects_the_remaining_daily_model_allowance(self):
+        self.pilot.daily_model_calls = 1
+        self.model.action["arguments"].update(operation="calendar.create", summary="Planning session")
+        self.model.acknowledgment_ready = lambda: True
+        self.model.acknowledge = lambda **_: self.fail("acknowledgment exceeded request allowance")
+        self.assertIsNone(self.propose("The group mentioned a planning session tomorrow."))
+        result = self.store.task(identity("owner", "conversation", "request"))["result"]
+        self.assertEqual(result["reply"], "I left your calendar alone.")
+        self.assertEqual(self.http.calls, [])
 
     def test_voice_calendar_candidate_with_ambiguous_intent_stays_out_of_review(self):
         self.model.action["arguments"].update(operation="calendar.create", summary="Planning session")
+        self.model.acknowledgment_ready = lambda: True
+        self.model.acknowledge = lambda **_: (
+            {"action": None, "reply": "Sounds like the team found a time that works."},
+            {},
+        )
         session = LocalVoiceSession(self.pilot, "owner")
         try:
             text = "The team selected tomorrow from 9 AM to 10 AM for the planning session."
             reply = session.generate(text, *session.begin(text))
             self.assertIsNone(reply["action_id"])
-            self.assertIn("calendar", reply["text"].lower())
+            self.assertEqual(reply["text"], "Sounds like the team found a time that works.")
             with self.store.db() as db:
                 self.assertEqual(
                     db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0
                 )
         finally:
             session.close()
+        self.assertEqual(self.http.calls, [])
+
+    def test_interrupted_calendar_acknowledgment_does_not_release_a_voice_reply(self):
+        self.model.action["arguments"].update(operation="calendar.create", summary="Planning session")
+        self.model.acknowledgment_ready = lambda: True
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+
+        def interrupt(**context):
+            self.assertEqual(context["channel"], "voice")
+            self.assertIsNotNone(context["cancellation"])
+            session.interrupt()
+            return {"action": None, "reply": "Sounds like the team found a time that works."}, {}
+
+        self.model.acknowledge = interrupt
+        text = "The team selected tomorrow from 9 AM to 10 AM for the planning session."
+        with self.assertRaisesRegex(ProviderError, "voice-turn-interrupted"):
+            session.generate(text, *session.begin(text))
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
         self.assertEqual(self.http.calls, [])
 
     def test_reference_cross_check_does_not_treat_quoted_payload_or_addresses_as_dates(self):

@@ -86,6 +86,43 @@ class ReasoningTests(unittest.TestCase):
         args = {**self.input, **changes}
         return self.reasoner.respond(**args)
 
+    def test_acknowledgment_has_only_latest_text_and_no_action_schema(self):
+        text = "The garden club picked a time."
+        context = dict(
+            text=text,
+            now=self.input["now"],
+            timezone=self.input["timezone"],
+            wording_profile="butler",
+            channel="sms",
+        )
+        plan, usage = self.reasoner.acknowledge(**context)
+        self.assertIsNone(plan["action"])
+        self.assertEqual(usage["total_tokens"], 17)
+        _, request = self.session.calls[0]
+        payload = request["json"]
+        self.assertEqual(payload["max_tokens"], 96)
+        self.assertEqual(request["timeout"], (5, 10))
+        prompt, latest = payload["messages"]
+        self.assertIn("conversation reply v1", prompt["content"])
+        self.assertIn("wording profile v2: butler", prompt["content"])
+        self.assertNotIn("Current owner local date", prompt["content"])
+        self.assertEqual(latest, {"role": "user", "content": text})
+        action_schema = payload["response_format"]["json_schema"]["schema"]["properties"]["action"]
+        self.assertEqual(action_schema, {"anyOf": [{"type": "null"}]})
+
+        self.session.response = Response(
+            {"action": {"name": "calendar.availability", "arguments": {"start": "now"}}, "reply": ""}
+        )
+        with self.assertRaisesRegex(ProviderError, "reasoning-invalid-response"):
+            self.reasoner.acknowledge(**context)
+        with self.assertRaisesRegex(ProviderError, "reasoning-invalid-input"):
+            self.respond(conversation_mode="acknowledgment")
+        hosted = ChatReasoner("https://example.test/v1/chat/completions", "fixture", session=self.session)
+        self.assertFalse(hosted.acknowledgment_ready())
+        with self.assertRaisesRegex(ProviderError, "local-acknowledgment-unavailable"):
+            hosted.acknowledge(**context)
+        self.assertEqual(len(self.session.calls), 2)
+
     def test_valid_stream_line_after_deadline_is_a_timeout_not_malformed_output(self):
         from imperium.pilot.reasoning import Cancellation, _stream_local
 

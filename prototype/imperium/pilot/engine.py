@@ -503,6 +503,7 @@ class Pilot:
                 source_current=messages_current,
             )
         from .calendar_plan import (
+            acknowledge_unlinked_create,
             arrival_date_question,
             clarification,
             clock_answer_action,
@@ -603,6 +604,21 @@ class Pilot:
                 return self._reply(
                     task, revisions.clarification_reply(revision, clarification(error), trusted=True)
                 )
+            if error.code == "calendar-create-request-unverified":
+                response = acknowledge_unlinked_create(
+                    self,
+                    account,
+                    task,
+                    text,
+                    channel="sms",
+                    current=lambda: self.store.current(task) and messages_current(),
+                )
+                if not self.store.current(task):
+                    return
+                if not messages_current():
+                    raise ProviderError("text-authority-changed") from None
+                if response is not None:
+                    return self._reply(task, response.text, presentation={"model_guard": response.evidence})
             question = record_clock_question(self.store, account, task["args"]["event_id"], action, error)
             return self._reply(task, question or clarification(error))
         name, args = action["name"], action["arguments"]

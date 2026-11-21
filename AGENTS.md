@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Calendar hold reply evidence in docs/batch-a-evidence.md.
+  An unlinked create can get one local reply-only attempt within the
+  same request allowance. Exact review and current-channel checks
+  still guard work. Owner disabled, $0.
+
 - Latest literal recipient evidence in docs/mail-recipient-review.md.
   The shared exact-mail parser preserves the literal address from the
   owner input before permission and review. A legacy fixture with a

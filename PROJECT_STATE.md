@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — answer the update after holding unrelated Calendar work
+
+- The shared Calendar compiler still holds a create without a request
+  for that event. VANCE can give the latest words one local reply-only
+  attempt with the current wording profile and the same daily request
+  allowance. Normal replies and reviews require only their usual pass.
+- Fixtures preserved an exact linked Calendar review, kept invalid
+  acknowledgments out and verified interruption before voice playback.
+  Source passed 114 tests and the exact package passed 328.
+- The pinned Qwen replaced the hold message in the signed fixture
+  with a short, generic acknowledgment. The separate requested
+  read verified after a primary timeout and retry. The model still
+  asked unsolicited logistics about the workshop. Owner disabled, $0.
+  [Conversational recovery](docs/batch-a-evidence.md#reply-naturally-after-holding-an-unrelated-calendar-proposal)
+
 ## Active increment — keep the owner-addressed recipient in an exact mail draft
 
 - Signed text and local voice now preserve the explicitly typed

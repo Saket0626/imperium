@@ -16,6 +16,11 @@ from .contracts import ProviderError
 
 
 INSTRUCTION_VERSION = "vance-core-2026-11-18-v19"
+_ACKNOWLEDGMENT = """Vance conversation reply v1.
+Respond to the user's latest words in the same language. If they are sharing an update, acknowledge its
+specific point briefly and let the conversation rest. If a request has an unclear reference, ask one focused
+question about that reference. Never propose, offer or claim external work. There are no tools in this turn.
+Use a single short sentence. Output JSON with action:null and the sentence in reply."""
 SYSTEM = """You are Vance, one personal assistant across life, school and business.
 Respond conversationally and concisely for SMS. Use context across turns. Introduce yourself when appropriate.
 Never claim a message was delivered, an action completed, a source checked or a figure current without evidence.
@@ -320,6 +325,24 @@ class ChatReasoner:
         if self.owns_session:
             self.session.close()
 
+    def acknowledgment_ready(self):
+        return urlsplit(self.endpoint).scheme == "http" and self.ready()
+
+    def acknowledge(self, *, text, now, timezone, wording_profile, channel, cancellation=None):
+        if not self.acknowledgment_ready():
+            raise ProviderError("local-acknowledgment-unavailable")
+        return self.respond(
+            history=[{"role": "user", "content": text}],
+            memories=[],
+            capabilities={},
+            now=now,
+            timezone=timezone,
+            wording_profile=wording_profile,
+            channel=channel,
+            cancellation=cancellation,
+            conversation_mode="acknowledgment",
+        )
+
     def respond(
         self,
         *,
@@ -340,6 +363,8 @@ class ChatReasoner:
             raise ProviderError("reasoning-not-ready", retryable=True)
         local = urlsplit(self.endpoint).scheme == "http"
         local_context = local and (self.owns_session or cancellation is not None)
+        acknowledgment = conversation_mode == "acknowledgment"
+        timeout = min(10, self.timeout) if acknowledgment else self.timeout
         context_reduced = False
         try:
             from .profiles import profile_instruction
@@ -353,12 +378,25 @@ class ChatReasoner:
                 raise ValueError()
             if channel not in {"sms", "voice"}:
                 raise ValueError()
-            if conversation_mode not in {"assistant", "company"}:
+            if conversation_mode not in {"assistant", "company", "acknowledgment"}:
+                raise ValueError()
+            if acknowledgment and (
+                not local
+                or capabilities
+                or memories
+                or len(history) != 1
+                or catalog_capabilities is not None
+                or calendar_reference is not None
+            ):
                 raise ValueError()
             if metrics is not None and type(metrics) is not dict:
                 raise ValueError()
             catalog, scope = _catalog_context(capabilities, catalog_capabilities)
-            prompt = SYSTEM + "\nInstruction version: " + INSTRUCTION_VERSION
+            prompt = (
+                _ACKNOWLEDGMENT
+                if acknowledgment
+                else SYSTEM + "\nInstruction version: " + INSTRUCTION_VERSION
+            )
             if conversation_mode == "company":
                 from .presence import INSTRUCTION, VERSION
                 from .work_status import HOME_CAPABILITIES
@@ -397,6 +435,8 @@ class ChatReasoner:
             # prefix. Keep the clock in its own host instruction, never in owner
             # content or a saved memory. The current owner turn remains last.
             latest = retained.pop() if retained and retained[-1]["role"] == "user" else None
+            if acknowledgment and latest is None:
+                raise ValueError()
             history_start = len(messages)
             messages.extend(retained)
             if scope is not None:
@@ -407,7 +447,8 @@ class ChatReasoner:
                         + json.dumps(scope, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
                     }
                 )
-            messages.append({"role": "system", "content": _clock_instruction(now, timezone)})
+            if not acknowledgment:
+                messages.append({"role": "system", "content": _clock_instruction(now, timezone)})
             if calendar_reference is not None:
                 if conversation_mode != "assistant" or latest is None or "calendar.plan" not in capabilities:
                     raise ValueError("calendar-reference-outside-planning")
@@ -433,7 +474,7 @@ class ChatReasoner:
             request = {
                 "model": self.model,
                 "messages": _with_system_mode(messages, self.system_message_mode),
-                "max_tokens": self.max_tokens,
+                "max_tokens": min(self.max_tokens, 96) if acknowledgment else self.max_tokens,
                 "temperature": 0.4,
                 "response_format": {
                     "type": "json_schema",
@@ -464,16 +505,14 @@ class ChatReasoner:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
-        budget = _Deadline(self.timeout, retryable=cancellation is None, metrics=metrics)
+        budget = _Deadline(timeout, retryable=cancellation is None, metrics=metrics)
         try:
             # Owned local requests share the same bounded SSE transport on both
             # channels. Explicit injected sessions retain their test/provider contract.
             if cancellation or self.owns_session and local:
                 signal = cancellation or Cancellation()
                 try:
-                    response = _stream_local(
-                        self.endpoint, request, headers, self.timeout, signal, budget=budget
-                    )
+                    response = _stream_local(self.endpoint, request, headers, timeout, signal, budget=budget)
                 except ProviderError as error:
                     if error.code != "reasoning-context-limit" or latest is None or context_reduced:
                         raise
@@ -482,15 +521,13 @@ class ChatReasoner:
                         raise
                     request["messages"] = _with_system_mode(reduced, self.system_message_mode)
                     context_reduced = True
-                    response = _stream_local(
-                        self.endpoint, request, headers, self.timeout, signal, budget=budget
-                    )
+                    response = _stream_local(self.endpoint, request, headers, timeout, signal, budget=budget)
             else:
                 response = self.session.post(
                     self.endpoint,
                     json=request,
                     headers=headers,
-                    timeout=(5, self.timeout),
+                    timeout=(min(5, timeout), timeout),
                     allow_redirects=False,
                     stream=True,
                 )

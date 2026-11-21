@@ -231,6 +231,7 @@ def respond(
             timings["proposal_ms"] = (time.monotonic() - began) * 1000
         return revision_reply(preferences, transport), action_id
     from .calendar_plan import (
+        acknowledge_unlinked_create,
         clarification,
         clock_answer_action,
         digest,
@@ -349,6 +350,26 @@ def respond(
         if revision:
             revisions.awaiting_details(pilot.store, revision)
             return revisions.clarification_reply(revision, clarification(error), trusted=True), None
+        if error.code == "calendar-create-request-unverified":
+            acknowledgment_started = time.monotonic()
+            response = acknowledge_unlinked_create(
+                pilot,
+                account,
+                {"account_id": account_id, "id": event_id},
+                text,
+                channel="voice",
+                current=current,
+                cancellation=cancellation,
+            )
+            if timings is not None:
+                timings["calendar_acknowledgment_ms"] = (time.monotonic() - acknowledgment_started) * 1000
+            if not current():
+                raise ProviderError("voice-turn-interrupted") from None
+            if response is not None:
+                if timings is not None:
+                    timings["model_guard"] = response.evidence
+                    timings["apply_pronunciations"] = True
+                return response.text, None
         question = record_clock_question(pilot.store, account, event_id, action, error)
         return question or clarification(error), None
     name, args = action["name"], action["arguments"]

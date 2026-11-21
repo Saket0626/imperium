@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import re
+from time import monotonic
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -199,6 +200,46 @@ def clarification(error):
     if error.code in {"calendar-plan-source-unavailable", "calendar-plan-needs-fresh-review"}:
         return "That calendar request is no longer current. Please make a fresh request. No new calendar action was queued."
     return "I couldn't resolve an exact calendar window. Please specify the date, start/end times and timezone. No new calendar action was queued."
+
+
+def acknowledge_unlinked_create(pilot, account, task, text, *, channel, current, cancellation=None):
+    """Give the latest utterance a reply-only pass after the host has held a create."""
+    from .profiles import effective_profile
+    from .reply_guard import present
+    from .store import utc
+
+    reasoner = pilot.reasoner
+    ready = getattr(reasoner, "acknowledgment_ready", None)
+    if not callable(ready) or not ready() or not current():
+        return None
+    if not pilot.store.reserve_reasoning(account["id"], task["id"], pilot.daily_model_calls):
+        return None
+    if not current():
+        return None
+    started = monotonic()
+    try:
+        plan, usage = reasoner.acknowledge(
+            text=text,
+            now=utc(pilot.store.clock()),
+            timezone=account["timezone"],
+            wording_profile=effective_profile(account["preferences"], channel),
+            channel=channel,
+            cancellation=cancellation,
+        )
+        pilot.store.record_usage(
+            task,
+            "reasoning-tokens",
+            units=usage.get("total_tokens"),
+            unit="token",
+            latency_ms=(monotonic() - started) * 1000,
+            outcome="completed",
+        )
+        if plan.get("action") is not None or not current():
+            return None
+        result = present(plan["reply"], account["preferences"], channel=channel, user_text=text)
+        return result if result.reason is None else None
+    except ProviderError:
+        return None
 
 
 DAY_SCHEMA = {

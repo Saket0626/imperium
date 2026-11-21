@@ -196,6 +196,61 @@ Both arms used the 2a62caa wheel. The ignored report is
 `.vance/handset-native-profile-statement-1/report.json`. The local
 wrapper exited 0 and its listener closed. Owner task disabled, $0 spend.
 
+## Reply naturally after holding an unrelated Calendar proposal
+
+When the Calendar compiler holds a create because the latest turn does
+not authorize that event, VANCE can give the latest words one reply-only
+pass through the local model. The pass uses the current channel's
+wording profile and no history, memory, tools or proposed arguments.
+Its schema permits only an actionless answer. The reply guard still
+checks work claims. The normal planner and exact approval flow are
+unchanged. Valid actions, replies, controls and routine confirmations
+skip the extra pass.
+
+The pass uses the same rolling-day inference allowance and at most
+10 seconds and 96 output tokens. If the local model is unavailable,
+the allowance is exhausted, or the reply fails validation, VANCE uses
+the existing deterministic hold message. The channel binding or voice
+turn is checked before and after the pass. Voice carries its original
+cancellation signal and measures the acknowledgment separately.
+
+The source fixtures checked 114 cases. A worker fixture kept
+an unlinked event out, and the paired linked request verified one exact
+fixture event after review. A false completion claim fell back to the
+hold message, an exhausted allowance made no extra request, and an
+interruption dropped the pending voice reply. The no-tool schema and
+the refusal to use a hosted model for the extra pass were verified at
+the transport boundary.
+
+The signed Bandwidth fixture replayed the Butler thread on the pinned
+local Qwen3-4B. Its primary model proposed a Calendar create after the
+unrelated garden club update. The host held the proposal and the
+reply-only pass generated a short acknowledgment with zero Calendar
+actions for that turn. The acknowledgment took 8.58 seconds within a
+35.22-second full turn. Its wording was generic and the earlier workshop
+update still prompted an unsolicited planning question. The later
+explicit availability request hit a 60-second primary model deadline
+once. It reached the exact review after the retry in 149.47 seconds
+overall. Fresh fixture approval produced one provider read. No Calendar
+write or live provider request occurred. These are individual timings
+from the fixture and include concurrent local checks.
+
+The local wrapper exited 0 and its port closed. The exact package
+passed 328 tests and all 158 runtime paths matched source. The private
+report is `.vance/handset-native-calendar-hold-ack-1/report.json`.
+Next, measure the everyday planning-question failure and the slow
+model turn under the same authority checks. The owner task stayed
+disabled, live handset verification remains open and spend was $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -u .vance/compare-calendar-hold-acknowledgment.py calendar-hold-ack-repeat --prefill --managed-catalog
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-hold-acknowledgment
+$wheel = Get-Item .vance/wheels/calendar-hold-acknowledgment/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.calendar_plan as p, imperium.pilot.reasoning as r; assert '.whl' in p.__file__ and '.whl' in r.__file__; unittest.main(module=None)" -q test_pilot_calendar_plan test_pilot_reasoning test_pilot_local_voice test_pilot_reply_evidence test_pilot_bandwidth_integration test_pilot_messages test_pilot_rbm_runtime test_pilot_service test_pilot_draft_review
+```
+
 ## Give the owner space on text
 
 The earlier text worker sent “hold on” to model planning and asked
