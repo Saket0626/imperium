@@ -293,6 +293,84 @@ def token():
 
 
 class BandwidthTransportTests(unittest.TestCase):
+    def test_sms_access_uses_one_oauth_exchange_and_two_read_only_endpoints(self):
+        claims = {"accounts": [ACCOUNT], "roles": ["HTTP Application Management"], "express": True}
+        encoded = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+        bearer = token()
+        bearer.raw = json.dumps(
+            {"access_token": f"header.{encoded}.signature", "token_type": "Bearer", "expires_in": 3600}
+        ).encode()
+        app = Response(
+            200,
+            {
+                "applicationId": APP,
+                "serviceType": "Messaging-V2",
+                "inboundCallbackUrl": "https://private-callback.example.test/sms",
+                "outboundCallbackUrl": "http://private-callback.example.test/status",
+            },
+        )
+        denied = Response(403, b"private denial")
+        denied.headers["X-Request-Id"] = "fixture-denial"
+        session = Session([bearer, app, denied])
+        result = BandwidthClient(ACCOUNT, "client", "secret", session=session).inspect_sms_access(APP)
+        self.assertEqual(
+            result,
+            {
+                "credential_hints": {
+                    "build_account": True,
+                    "account_listed": True,
+                    "application_role_hint": True,
+                    "sms_role_hint": False,
+                },
+                "application": {
+                    "http_status": 200,
+                    "matching_sms_application": True,
+                    "inbound_callback_uses_https": True,
+                    "outbound_callback_uses_https": False,
+                },
+                "messaging_settings": {"http_status": 403, "request_id": "fixture-denial"},
+            },
+        )
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        origin = f"https://api.bandwidth.com/api/v2/accounts/{ACCOUNT}"
+        self.assertEqual(
+            [(url, options["headers"]["Accept"]) for url, options in session.reads],
+            [
+                (f"{origin}/applications/{APP}", "application/json"),
+                (f"{origin}/products/messaging/settings", "application/xml"),
+            ],
+        )
+        self.assertTrue(all(not options["allow_redirects"] for _, options in session.reads))
+        self.assertTrue(bearer.closed and app.closed and denied.closed)
+
+    def test_sms_access_distinguishes_reported_product_status_from_unknown(self):
+        for content, expected in (
+            (b"<Enabled>true</Enabled>", {"product_enabled": True}),
+            (b"<Enabled>false</Enabled>", {"product_enabled": False}),
+            (b"<Enabled> 1 </Enabled>", {"product_enabled": True}),
+            (b"<Enabled>true</Enabled><Enabled>false</Enabled>", {"evidence": "response-unavailable"}),
+            (b"<Enabled>unknown</Enabled>", {"evidence": "response-unavailable"}),
+        ):
+            with self.subTest(content=content):
+                body = (
+                    b"<MessagingSettingsResponse><MessagingSettings>"
+                    + content
+                    + (b"</MessagingSettings></MessagingSettingsResponse>")
+                )
+                session = Session(
+                    [
+                        token(),
+                        Response(200, {"applicationId": "wrong-id", "serviceType": "Messaging-V2"}),
+                        Response(200, body),
+                    ]
+                )
+                result = BandwidthClient(ACCOUNT, "client", "secret", session=session).inspect_sms_access(APP)
+                self.assertTrue(all(value is None for value in result["credential_hints"].values()))
+                self.assertEqual(
+                    result["application"], {"http_status": 200, "matching_sms_application": False}
+                )
+                self.assertEqual(result["messaging_settings"], {"http_status": 200} | expected)
+
     def test_exact_message_log_does_not_imply_handset_delivery(self):
         record = {
             "messageId": MESSAGE,

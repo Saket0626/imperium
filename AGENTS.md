@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  Scoped OAuth reads the saved Messaging-V2 app at 200 and receives 403
+  for the documented account messaging settings. Prior inbound proof
+  stays saved. Build send eligibility and the narrow grant are open.
+
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   The phone host briefly holds later packets when the caller resumes
   during an early backchannel release. The package measured 32 ms

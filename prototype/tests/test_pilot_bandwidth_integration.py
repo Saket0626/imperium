@@ -1318,6 +1318,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
                     "bandwidth": {
                         "owner": {
                             "account_id": "1234567",
+                            "application_id": self.adapter.application,
                             "client_id_env": "VANCE_TEST_ID",
                             "client_secret_env": "VANCE_TEST_SECRET",
                         }
@@ -1465,6 +1466,36 @@ class BandwidthIntegrationTests(unittest.TestCase):
             self.assertEqual(main(["--config", str(config), "bandwidth-voice-check", "other"]), 2)
             client.assert_called_once()
             store.assert_not_called()
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_sms_access_check_reports_saved_inbound_without_mutating_account(self):
+        config = self.bandwidth_check_config()
+        self.store.set_provisioned("owner", verified=False)
+        challenge = self.store.begin_number_verification("owner")
+        self.assertEqual(self.post([self.event(challenge, "inbound-proof")]), "200 OK")
+        original = self.path.read_bytes()
+        app = Response(200, {"applicationId": self.adapter.application, "serviceType": "Messaging-V2"})
+        session = Session([token(), app, Response(403, b"private denial")])
+        client = BandwidthClient("1234567", "test", "secret", session=session)
+        stdout, stderr = StringIO(), StringIO()
+        with (
+            patch.dict(os.environ, {"VANCE_TEST_ID": "test-id", "VANCE_TEST_SECRET": "test-secret"}),
+            patch("imperium.pilot.cli.Store") as store,
+            patch("imperium.pilot.bandwidth.BandwidthClient", return_value=client) as factory,
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            args = ["--config", str(config), "bandwidth-sms-access-check"]
+            self.assertEqual(main(args + ["owner"]), 0)
+            self.assertEqual(main(args + ["other"]), 2)
+            factory.assert_called_once()
+            store.assert_not_called()
+        report = json.loads(stdout.getvalue())
+        self.assertTrue(report["saved_verified_inbound"])
+        self.assertEqual(report["messaging_settings"], {"http_status": 403})
+        self.assertEqual(len(session.calls), 1)
+        self.assertEqual(len(session.reads), 2)
+        self.assertTrue(session.closed)
         self.assertEqual(self.path.read_bytes(), original)
 
 

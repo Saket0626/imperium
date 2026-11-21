@@ -1,5 +1,32 @@
 # VANCE project state
 
+## Active increment — identify the Build SMS access boundary
+
+The account diagnostic reads the exact Messaging-V2 application and
+documented messaging settings under the saved scoped OAuth credential.
+Its local database is read-only. The existing inbound proof, application
+access and account messaging access are separate results.
+
+- The live token lists the existing Build account and an
+  application-management hint, with no SMS role hint. The exact
+  application read returned 200 and the messaging settings read returned
+  403. The saved inbound proof remains present. The product flag and
+  required Build send grant are unresolved.
+- The Build trial guide documents owner-only SMS. The published Bandwidth
+  CLI still blocks the Build route locally and its general send path uses
+  the full account endpoint. The private provider draft now includes the
+  new request IDs alongside the earlier send rejection.
+- The captured check confirmed identical local database and config
+  hashes. SMS submissions and configuration writes were zero, spending
+  was $0 and the owner runtime stayed disabled.
+- Source passed 143 focused checks. The exact wheel passed 226 with
+  155 matching paths. Lint, format, targeted typing, compilation and
+  dependencies passed.
+
+See [read-only commands and exact remaining dependency](docs/bandwidth-provider.md#inspect-build-sms-access-before-the-next-handset-trial).
+Provider confirmation of existing trial access and the narrow credential
+grant comes before a new authorized handset probe.
+
 ## Active increment — yield already-started playback when the caller continues
 
 A reply that starts after a settled backchannel can briefly stop

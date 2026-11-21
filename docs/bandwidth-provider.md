@@ -1,5 +1,57 @@
 # Bandwidth Build pilot
 
+## Inspect Build SMS access before the next handset trial
+
+`bandwidth-sms-access-check` opens the saved account database read-only.
+It uses the configured OAuth credential to read the exact Messaging-V2
+application and the published account messaging settings. The report
+separates these checks from the earlier authenticated inbound number
+challenge. It keeps bounded HTTP status and correlation IDs and reports
+callback schemes. Credential hints summarize selected claims received
+from the first-party token endpoint. The provider controls send
+authorization independently of the diagnostic.
+
+The November 21 live check listed the configured Build account and an
+application-management hint. The token did not advertise a role name
+matching the SMS hint. The exact application GET returned HTTP 200 and
+its two callback fields used HTTPS. The documented account messaging
+settings GET returned HTTP 403. The prior authenticated inbound receipt
+remains saved. Since the settings response was denied, the account's
+actual product flag and precise grant are unresolved. The callback
+scheme checks do not verify that the URLs currently point to VANCE.
+[Messaging settings API](https://dev.bandwidth.com/apis/numbers-apis/numbers/)
+· [Credential management](https://dev.bandwidth.com/docs/account/credentials/management/).
+
+Bandwidth's current Build guide describes an owner-only SMS trial.
+The published CLI source at `96bf54f` still exits locally for Build
+messages and uses the full account messaging endpoint on the send
+path. It provides no additional evidence about this account's Build
+send entitlement. [Build SMS guide](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
+· [CLI send source](https://github.com/Bandwidth/cli/blob/96bf54f3cf680b8d6bfe8ee87bd8d314038d8e9c/cmd/message/send.go#L139).
+
+```powershell
+.\ops\vance-local.ps1 -PilotArguments @('bandwidth-sms-access-check','aarav')
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_number_verification test_pilot_bandwidth_voice test_pilot_revisions -q
+```
+
+The fixture checks distinguish a denied settings read from valid enabled
+and disabled settings. They also check an opaque token, a mismatched
+application and the read-only database boundary. Source passed 143
+checks and the wheel passed 226, with 155 matching paths. Lint, format,
+targeted typing, compilation and dependency checks passed.
+
+The original uncertain SMS and later rejected welcome remain in the
+journal. The live command made one OAuth exchange and two GETs per
+invocation. Hashes of the runtime configuration and journal matched
+before and after the captured invocation. Both fresh request IDs are
+in the existing private provider draft with the prior rejection.
+The immediate dependency is confirmation of Build send eligibility for
+this specific trial and the minimum grant for its existing credential.
+After that clears, use the narrowly approved callback route for one
+distinct authorized test. Keep the accepted message ID, signed delivery
+and actual handset observation as separate results.
+
 ## Read a saved SMS in the provider log
 
 The owner-local `bandwidth-sms-check` command uses a saved native message

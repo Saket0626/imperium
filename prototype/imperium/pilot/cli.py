@@ -176,19 +176,27 @@ def _bandwidth_check(args, config, database):
         provider = config.get("bandwidth", {}).get(args.account)
         if not route or not provider or provider.get("account_id") != route["provider_account"]:
             raise ValueError("provider-account-mismatch")
+        if args.command == "bandwidth-sms-access-check" or (
+            args.command == "bandwidth-sms-check" and args.verified_inbound
+        ):
+            verified_inbound = db.execute(
+                "SELECT r.event_id FROM activity a JOIN receipts r ON r.account_id=a.account_id "
+                "AND r.event_id=json_extract(a.detail,'$.receipt') WHERE a.account_id=? "
+                "AND a.event='number-route-verified' AND json_extract(a.detail,'$.provider')='bandwidth' "
+                "AND json_extract(a.detail,'$.method')='authenticated-owner-sms-challenge' "
+                "ORDER BY a.id DESC LIMIT 1",
+                (args.account,),
+            ).fetchone()
         if args.command == "bandwidth-sms-check":
             if args.verified_inbound:
-                row = db.execute(
-                    "SELECT r.event_id FROM activity a JOIN receipts r ON r.account_id=a.account_id "
-                    "AND r.event_id=json_extract(a.detail,'$.receipt') WHERE a.account_id=? "
-                    "AND a.event='number-route-verified' AND json_extract(a.detail,'$.provider')='bandwidth' "
-                    "AND json_extract(a.detail,'$.method')='authenticated-owner-sms-challenge' "
-                    "ORDER BY a.id DESC LIMIT 1",
-                    (args.account,),
-                ).fetchone()
-                if row is None:
+                if verified_inbound is None:
                     raise ValueError("bandwidth-verified-inbound-missing")
-                message_id, sender, recipient, direction = row[0], route["owner"], route["number"], "INBOUND"
+                message_id, sender, recipient, direction = (
+                    verified_inbound[0],
+                    route["owner"],
+                    route["number"],
+                    "INBOUND",
+                )
             else:
                 from .privacy import blocked
 
@@ -232,6 +240,10 @@ def _bandwidth_check(args, config, database):
     try:
         if args.command == "bandwidth-voice-check":
             return client.inspect_voice(route["number"])
+        if args.command == "bandwidth-sms-access-check":
+            return client.inspect_sms_access(provider.get("application_id")) | {
+                "saved_verified_inbound": verified_inbound is not None
+            }
         report = client.inspect_message(message_id, sender, recipient, direction=direction) | {
             "direction": direction
         }
@@ -255,6 +267,9 @@ def parser():
     for name in ("link", "verify-number", "status", "google-connect", "google-revoke"):
         sub.add_parser(name).add_argument("account")
     sub.add_parser("bandwidth-voice-check", help="Read existing Bandwidth Voice provisioning").add_argument(
+        "account"
+    )
+    sub.add_parser("bandwidth-sms-access-check", help="Read Bandwidth SMS access evidence").add_argument(
         "account"
     )
     bandwidth_sms = sub.add_parser("bandwidth-sms-check", help="Read provider metadata for one saved SMS")
@@ -383,7 +398,7 @@ def main(argv=None):
         config = read_config(args.config)
         state = Path(config["state_directory"])
         database = state / "pilot.sqlite3"
-        if args.command in {"bandwidth-voice-check", "bandwidth-sms-check"}:
+        if args.command in {"bandwidth-voice-check", "bandwidth-sms-check", "bandwidth-sms-access-check"}:
             print(json.dumps(_bandwidth_check(args, config, database), indent=2))
             return 0
         if args.command == "company-priority-mute" and not database.is_file():

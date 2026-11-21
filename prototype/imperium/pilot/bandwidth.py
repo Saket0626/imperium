@@ -13,6 +13,7 @@ import re
 import threading
 import time
 from urllib.parse import quote, urlsplit
+from xml.etree import ElementTree
 
 import requests
 
@@ -110,6 +111,59 @@ def _invalid_constant(_):
 
 def _json(raw):
     return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_invalid_constant)
+
+
+def _credential_hints(token, account):
+    """Summarize the provider's token format for diagnostics only."""
+    report: dict[str, bool | None] = {
+        "build_account": None,
+        "account_listed": None,
+        "application_role_hint": None,
+        "sms_role_hint": None,
+    }
+    try:
+        _, payload, _ = token.split(".")
+        claims = _json(base64.b64decode(payload + "=" * (-len(payload) % 4), altchars=b"-_", validate=True))
+    except (ValueError, TypeError, binascii.Error, RecursionError):
+        return report
+    if type(claims) is not dict:
+        return report
+    accounts, roles, build = claims.get("accounts"), claims.get("roles"), claims.get("express")
+    if type(build) is bool:
+        report["build_account"] = build
+    if type(accounts) is list and all(type(entry) is str for entry in accounts):
+        report["account_listed"] = account in accounts
+    if type(roles) is list and all(type(entry) is str for entry in roles):
+        normalized = [re.sub(r"[^a-z0-9]", "", role.casefold()) for role in roles]
+        report["application_role_hint"] = any(
+            "applicationmanagement" in role or "appmanagement" in role for role in normalized
+        )
+        report["sms_role_hint"] = any("messag" in role or "sms" in role for role in normalized)
+    return report
+
+
+def _messaging_product(raw):
+    if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw or b"\x00" in raw:
+        raise ValueError("unexpected-provider-xml-declaration")
+    root = ElementTree.fromstring(raw)
+    records = root.findall("MessagingSettings")
+    if root.tag != "MessagingSettingsResponse" or len(records) != 1:
+        raise ValueError("provider-messaging-settings-required")
+    enabled = records[0].findall("Enabled")
+    if len(enabled) != 1 or len(enabled[0]):
+        raise ValueError("provider-messaging-enabled-required")
+    value = (enabled[0].text or "").strip()
+    if value not in {"true", "false", "1", "0"}:
+        raise ValueError("provider-messaging-enabled-required")
+    return {"product_enabled": value in {"true", "1"}}
+
+
+def _uses_https(callback):
+    try:
+        route = urlsplit(callback) if type(callback) is str else None
+        return bool(route and route.scheme == "https" and route.hostname)
+    except ValueError:
+        return False
 
 
 class BandwidthClient:
@@ -251,7 +305,7 @@ class BandwidthClient:
             json=payload,
         )
 
-    def _read_json(self, url, token, *, params=None):
+    def _read(self, url, token, *, params=None, accept="application/json", decode=_json):
         """Read one fixed account route. Keep response bodies in process only."""
         started = self._clock()
         result = {}
@@ -259,7 +313,7 @@ class BandwidthClient:
             with self._session.get(
                 url,
                 **({"params": params} if params is not None else {}),
-                headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+                headers={"Authorization": "Bearer " + token, "Accept": accept},
                 timeout=(5, 12),
                 stream=True,
                 allow_redirects=False,
@@ -282,11 +336,18 @@ class BandwidthClient:
                     raw.extend(chunk)
                     if len(raw) > MAX_BYTES or self._clock() - started > 20:
                         raise ValueError("provider-response-limit")
-                data = _json(bytes(raw))
+                data = decode(bytes(raw))
                 if type(data) is not dict:
                     raise ValueError("provider-object-required")
                 return result, data
-        except (requests.RequestException, ValueError, TypeError, OSError, RecursionError):
+        except (
+            requests.RequestException,
+            ValueError,
+            TypeError,
+            OSError,
+            RecursionError,
+            ElementTree.ParseError,
+        ):
             result["evidence"] = "response-unavailable"
             return result, None
 
@@ -299,7 +360,7 @@ class BandwidthClient:
             or direction not in ("INBOUND", "OUTBOUND")
         ):
             raise ValueError("invalid-bandwidth-message-lookup")
-        result, data = self._read_json(
+        result, data = self._read(
             MESSAGE_LOG_URL.format(account=self.account),
             self._access_token(),
             params={"messageId": message_id},
@@ -338,17 +399,43 @@ class BandwidthClient:
             "segments": segments,
         }
 
+    def inspect_sms_access(self, application_id):
+        """Observe account settings and a saved application without submitting SMS."""
+        if not _matches(_APPLICATION, application_id):
+            raise ValueError("invalid-bandwidth-application")
+        token = self._access_token()
+        origin = f"https://api.bandwidth.com/api/v2/accounts/{self.account}"
+        application, body = self._read(f"{origin}/applications/{application_id}", token)
+        if body is not None:
+            application["matching_sms_application"] = (
+                body.get("applicationId") == application_id and body.get("serviceType") == "Messaging-V2"
+            )
+            if application["matching_sms_application"]:
+                application["inbound_callback_uses_https"] = _uses_https(body.get("inboundCallbackUrl"))
+                application["outbound_callback_uses_https"] = _uses_https(body.get("outboundCallbackUrl"))
+        settings, product = self._read(
+            f"{origin}/products/messaging/settings",
+            token,
+            accept="application/xml",
+            decode=_messaging_product,
+        )
+        return {
+            "credential_hints": _credential_hints(token, self.account),
+            "application": application,
+            "messaging_settings": settings | (product or {}),
+        }
+
     def inspect_voice(self, number):
         """Observe the registered number and its assigned Voice application."""
         if not _matches(_PHONE, number):
             raise ValueError("invalid-bandwidth-number")
         token = self._access_token()
         origin = f"https://api.bandwidth.com/v2/accounts/{self.account}"
-        detail, data = self._read_json(f"{origin}/phoneNumbers/{quote(number, safe='')}/voice", token)
+        detail, data = self._read(f"{origin}/phoneNumbers/{quote(number, safe='')}/voice", token)
         report = {"number_detail": detail, "number_match": None, "voice_application_attached": None}
         record = data.get("data") if data is not None else None
         if detail.get("http_status") in {403, 404}:
-            inventory, data = self._read_json(f"{origin}/phoneNumbers/voice?limit=100", token)
+            inventory, data = self._read(f"{origin}/phoneNumbers/voice?limit=100", token)
             report["number_inventory"] = inventory
             rows = data.get("data") if data is not None else None
             if type(rows) is list:
@@ -373,18 +460,14 @@ class BandwidthClient:
             report["voice_application_attached"] = False
         elif _matches(_APPLICATION, app_id):
             report["voice_application_attached"] = True
-            app_read, body = self._read_json(
+            app_read, body = self._read(
                 f"https://api.bandwidth.com/api/v2/accounts/{self.account}/applications/{app_id}", token
             )
             report["application_detail"] = app_read
             if body and body.get("applicationId") == app_id and body.get("serviceType") == "Voice-V2":
                 report["matching_voice_application"] = True
                 callback = body.get("callInitiatedCallbackUrl") or body.get("callbackUrl")
-                try:
-                    route = urlsplit(callback) if type(callback) is str else None
-                    report["callback_uses_https"] = bool(route and route.scheme == "https" and route.hostname)
-                except ValueError:
-                    report["callback_uses_https"] = False
+                report["callback_uses_https"] = _uses_https(callback)
         return report
 
 
