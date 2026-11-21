@@ -5,6 +5,79 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Run the authenticated text thread with local Qwen
+
+The pinned Qwen3-4B model ran through the packaged VANCE text worker
+with authenticated Bandwidth callbacks, a fixture SMS adapter and
+the production Google connector against fixture Calendar and Gmail.
+The model selected the substantive turns. The worker allowed the
+test to approve a proposal only when its saved arguments matched the
+intended payload. The exact receipt and approval paths remained
+deterministic.
+
+The isolated runtime used the existing comparison configuration,
+with first-only system messages, thinking disabled, six CPU threads,
+and an 8,192-token context. The worker exposed the full configured
+Google tool catalog. Each timing starts at callback intake and ends
+when that turn's fixture delivery is processed. It includes any
+model retry or idle-slot wait. There is one observation per turn
+and condition.
+
+Both complete threads recalled the workshop name and created no
+action for ordinary conversation. The first reply asked for planning
+details the owner had yet to request. The recall repeated the known
+name as a confirmation question. Both cases leave room to improve
+conversational restraint.
+
+Both runs issued the exact primary Calendar availability query and
+replaced the Thursday draft with the exact Friday text. Stale approval
+produced zero mail submissions. Each run verified the corrected
+message after fresh approval. The extended run also proposed a
+distinct follow-up through the model. The fixture mailbox accepted it,
+then the verification read failed. The text reported uncertainty,
+and repeated approval produced no further send.
+
+| Turn | Cold thread | Thread after the first startup probe |
+| --- | ---: | ---: |
+| First ordinary reply | 85.22 s | 76.41 s |
+| Recall workshop name | 12.38 s | 12.36 s |
+| Calendar proposal | 21.53 s | 21.97 s |
+| Gmail draft | 24.86 s | 24.92 s |
+| Friday correction | 42.36 s | 41.70 s |
+| Follow-up draft | — | 41.01 s |
+
+Both first replies hit the 60-second model deadline once and then
+succeeded on retry. The first startup probe took 96.78 seconds. It
+listed the same tools in a different order from that test worker, so
+the two full runs describe behavior with different cache conditions.
+The managed startup and worker use the same tool order in production.
+
+The opening replay with the managed order verified the common
+catalog before launching inference. Its startup probe took 99.01
+seconds, after 5.75 seconds to open the transport. The first ordinary
+reply then took 19.55 seconds on one attempt. The model reported
+3,539 cached input tokens out of 3,862. Recall took 12.58 seconds
+and answered with the known name directly. That replay made zero
+Google fixture requests and created zero actions. The first attempt to
+run this control exited at fixture initialization before a text turn.
+
+The isolated model processes shut down with their loopback ports
+closed. The exact runtime wheel matched 155 source paths and passed
+78 focused reasoning, readiness, workflow and profile tests. The
+native run reports and the driver are kept in the private workspace.
+
+```powershell
+$wheel = Get-Item .vance/wheels/google-reconnect-cache/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -u .vance/handset-native-probe.py cold-repeat
+.\.vance\activity-env\Scripts\python.exe -u .vance/handset-native-probe.py extended-repeat --prefill --followup
+.\.vance\activity-env\Scripts\python.exe -u .vance/handset-native-probe.py opening-repeat --prefill --managed-catalog --opening-only
+```
+
+Use a fresh output name for each replay. The evidence covers local
+model decisions and simulated delivery. The 403 and the live carrier
+acceptance gate below retain their scope.
+
 ## Rehearse the complete Bandwidth text thread
 
 The same synthetic owner thread now exercises route verification,

@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — run the authenticated text thread with local Qwen
+
+Two full fixture threads used actual pinned Qwen3-4B decisions.
+Both verified the exact Calendar window and sent the reviewed
+Friday replacement once after approval. The extended thread
+reported uncertainty after a separate verification failure.
+Repeating that approval produced no duplicate fixture send.
+
+- The first cold reply took 85.22 seconds after a deadline and retry.
+  A startup probe with mismatched test catalog order also needed one
+  retry. In the catalog-matched opening, the probe took 99.01 seconds
+  and the first reply took 19.55 seconds on its first attempt.
+- The exact wheel passed 78 targeted tests with 155 matching paths.
+  All owned model wrappers exited and their ports closed.
+  [Batch A model evidence](docs/batch-a-evidence.md#run-the-authenticated-text-thread-with-local-qwen).
+- The owner runtime stayed disabled. Live handset delivery remains
+  open. Provider requests and spending were zero.
+
 ## Active increment — rehearse the complete Bandwidth text thread
 
 One authenticated fixture thread now covers dedicated number
