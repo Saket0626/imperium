@@ -104,6 +104,47 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 .\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.bandwidth_speech_host as host; assert '.whl' in host.__file__; unittest.main(module=None)" -q @suite
 ```
 
+## Tell the caller when the text did not go through
+
+The prior package at `efdfde9` kept the line open and stayed silent after
+both a signed failed-delivery callback and a submission with a lost response.
+The idle streaming call now gives one short update in the active voice
+wording profile. It distinguishes a known failure from an unconfirmed send.
+The media host reads the exact saved state and checks it again before
+playing the first audio packet. This update uses synthesis only.
+
+If the caller starts speaking while the update is being prepared, the
+update yields and the new turn continues. If matching delivery reconciles
+before any update audio is submitted, the stale uncertainty is withdrawn
+and the original handoff can finish. After the host starts submitting the
+fallback message, it leaves the call open for the rest of that turn.
+
+The loopback used different audio markers for ordinary replies and fallback
+updates. Four cases cover a signed delivery failure, a lost response after
+one provider-fixture submission, matching delivery during synthesis, and
+new speech during synthesis. The caller could continue on voice after a
+fallback. The update was absent from conversation history and produced no
+additional text submission.
+
+Source and the exact wheel each passed 193 tests. Four handoff cases each
+passed four additional wheel runs. All 155 runtime paths matched source. Lint,
+formatting, compilation and dependencies passed. Targeted typing showed the
+same existing progress-generation diagnostic as the prior wheel.
+
+```powershell
+$suite = 'test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_context_handoff test_pilot_profile_threads test_pilot_profiles test_pilot_voice test_pilot_local_voice test_pilot_voice_interruption' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/handoff-notice
+$wheel = Get-Item .vance/wheels/handoff-notice/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.bandwidth_speech_host as host; assert '.whl' in host.__file__; unittest.main(module=None)" -q @suite
+```
+
+The exact next live gate remains the saved Bandwidth outbound HTTP 403 plus
+eligible Voice transport and scoped TLS ingress. All exercised calls used
+fixture carrier evidence. The owner runtime stayed disabled and spending was $0.
+
 ## Initial handoff verification
 
 The signed Twilio voice fixture uses a six-digit owner PIN and replays a Gather.

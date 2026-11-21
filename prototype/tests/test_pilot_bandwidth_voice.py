@@ -210,51 +210,117 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_handoff_keeps_the_call_open_on_failed_delivery(self):
         self.stream_text_handoff(outcome="failed")
 
-    def stream_text_handoff(self, *, continue_call=False, outcome="delivered"):
-        from websockets.exceptions import ConnectionClosedOK
+    def test_streamed_handoff_says_when_delivery_is_uncertain(self):
+        self.stream_text_handoff(outcome="uncertain")
+
+    def test_streamed_handoff_discards_uncertainty_if_delivery_reconciles_during_synthesis(self):
+        self.stream_text_handoff(outcome="uncertain", during_notice="delivery")
+
+    def test_streamed_handoff_notice_yields_to_new_speech_during_synthesis(self):
+        self.stream_text_handoff(outcome="uncertain", during_notice="voice")
+
+    def stream_text_handoff(self, *, continue_call=False, outcome="delivered", during_notice=None):
+        from websockets.exceptions import ConnectionClosed, ConnectionClosedOK
 
         self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
         spoken = []
         command = "Text me instead."
         next_turn = "Could we keep talking?"
         decoder = SpeechFixture({b"\xa0": command, b"\x92": next_turn})
+        notice_rendering, release_notice = threading.Event(), threading.Event()
+
+        def render_notice():
+            notice_rendering.set()
+            if not release_notice.wait(3):
+                raise RuntimeError("fixture-render-timeout")
 
         def synthesize(reply, _token):
             spoken.append(reply["text"])
+            if "couldn't confirm" in reply["text"] or "didn't go through" in reply["text"]:
+                if during_notice is not None:
+                    render_notice()
+                return b"\xb0" * 960
             return b"\x97" * 960
 
         with self.stream_speech(lambda: decoder, synthesize) as (host, client):
             sequence = 0
 
-            def turn(code, *, during_speech=None):
+            def receive_audio(sample=b"\x97", *, allow_clear=False):
+                for index in range(3):
+                    packet = json.loads(client.recv(timeout=3))
+                    if index == 0 and allow_clear and packet["eventType"] == "clear":
+                        packet = json.loads(client.recv(timeout=3))
+                    self.assertEqual(packet["eventType"], "playAudio")
+                    self.assertEqual(base64.b64decode(packet["media"]["payload"]), sample * 320)
+
+            def send_frames(frames, *, during_speech=None):
                 nonlocal sequence
                 began = time.monotonic()
-                utterance = [code] * 14 + [b"\xff"] * 46
-                for index, frame in enumerate(utterance, 1):
+                for index, frame in enumerate(frames, 1):
                     sequence += 1
-                    client.send(media_frame(sequence, frame * 160))
+                    try:
+                        client.send(media_frame(sequence, frame * 160))
+                    except ConnectionClosed:
+                        self.assertTrue(host.done.wait(2))
+                        self.fail(f"Call closed during fixture speech: {host.report['reason']}")
                     if index == 11 and during_speech is not None:
                         during_speech()
                     time.sleep(max(0, began + index * 0.02 - time.monotonic()))
-                for _ in range(3):
-                    self.assertEqual(json.loads(client.recv(timeout=3))["eventType"], "playAudio")
+
+            def turn(code, *, during_speech=None, allow_clear=False):
+                send_frames([code] * 14 + [b"\xff"] * 46, during_speech=during_speech)
+                receive_audio(allow_clear=allow_clear)
+
+            def expect_quiet():
+                send_frames([b"\xff"] * 20)
+                with self.assertRaises(TimeoutError):
+                    client.recv(timeout=0)
 
             turn(b"\xa0")
             self.assertIn("queued a text", spoken[0])
-            self.drain()
+            if outcome == "uncertain":
+                sms_client = self.pilot.sms_adapter("owner").client
+                send = sms_client.send
+
+                def lose_response(payload):
+                    send(payload)
+                    raise ProviderError("bandwidth-submission-uncertain", uncertain=True)
+
+                with patch.object(sms_client, "send", side_effect=lose_response):
+                    self.drain()
+            else:
+                self.drain()
             (payload,) = self.payloads
             self.assertEqual(payload["text"], "We can pick up here by text.")
-            self.assertEqual(self.store.task(payload["tag"])["state"], "submitted")
-            with self.assertRaises(TimeoutError):
-                client.recv(timeout=0.4)
-            if continue_call:
-                turn(b"\x92", during_speech=lambda: self.deliver(0))
+            if outcome == "uncertain":
+                self.assertEqual(self.store.task(payload["tag"])["state"], "uncertain")
             else:
-                self.deliver(0, outcome=outcome)
-            self.assertEqual(
-                self.store.task(payload["tag"])["state"], "undelivered" if outcome == "failed" else outcome
-            )
-            handoff_completed = not continue_call and outcome == "delivered"
+                self.assertEqual(self.store.task(payload["tag"])["state"], "submitted")
+                expect_quiet()
+                if continue_call:
+                    turn(b"\x92", during_speech=lambda: self.deliver(0))
+                else:
+                    self.deliver(0, outcome=outcome)
+                state = "undelivered" if outcome == "failed" else outcome
+                self.assertEqual(self.store.task(payload["tag"])["state"], state)
+            if during_notice is not None:
+                try:
+                    self.assertTrue(notice_rendering.wait(2))
+                    if during_notice == "delivery":
+                        self.deliver(0)
+                        self.assertEqual(self.store.task(payload["tag"])["state"], "delivered")
+                    else:
+                        turn(b"\x92", during_speech=release_notice.set, allow_clear=True)
+                finally:
+                    release_notice.set()
+            elif outcome != "delivered":
+                receive_audio(b"\xb0")
+                expected = "couldn't confirm" if outcome == "uncertain" else "didn't go through"
+                self.assertIn(expected, spoken[1])
+                expect_quiet()
+                turn(b"\x92")
+                self.assertNotIn(spoken[1], [item["content"] for item in self.model.contexts[-1]["history"]])
+            handoff_completed = during_notice == "delivery" or (not continue_call and outcome == "delivered")
             if not handoff_completed:
                 with self.assertRaises(TimeoutError):
                     client.recv(timeout=0.4)

@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — explain a failed or uncertain handoff on the call
+
+An idle streaming phone turn gets a short, profile-aware update when
+the exact text is known to have failed or delivery is unconfirmed.
+Playback rechecks the receipt, yields to new speech, and keeps the
+call available after submitting the fallback. No additional text is sent.
+
+- Source and exact wheel each passed 193 tests. Four handoff cases
+  passed four more packaged runs.
+- [Handoff notice evidence](docs/voice-text-handoff.md#tell-the-caller-when-the-text-did-not-go-through).
+  Owner disabled, $0. Physical playback and handset delivery remain open.
+
 ## Active increment — end a streaming call after its text arrives
 
 The Bandwidth speech host keeps the call available until the exact

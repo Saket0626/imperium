@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/voice-text-handoff.md and PROJECT_STATE.
+  Streaming phone failure and unconfirmed delivery get distinct
+  profile-aware updates. Playback yields to renewed speech and checks
+  for a matching receipt before speaking. Wheel 193 with four repeated
+  cases. Owner disabled, $0.
+
+- Latest increment in docs/voice-text-handoff.md and PROJECT_STATE.
   The streaming phone host waits for the exact text delivery and
   keeps the call open on failure or while the caller continues.
   Wheel 260 with three repeated cases. Owner disabled, $0. Physical

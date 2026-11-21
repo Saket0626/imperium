@@ -25,7 +25,7 @@ from .local_voice import (
     _WorkProgress,
 )
 from .phone_echo import PhoneEcho
-from .profiles import validate_communication
+from .profiles import render_event, validate_communication
 from .recognition import RecognitionError, RecognitionWorker
 from .store import VOICE_HANDOFF_TTL
 from .voice_endpoint import EndpointPolicy
@@ -178,6 +178,12 @@ class _StatusAudio:
 
 
 @dataclass
+class _HandoffNotice:
+    event: str = field(repr=False)
+    state: str
+
+
+@dataclass
 class _SpokenReply:
     generation: int
     carrier_generation: int
@@ -186,7 +192,7 @@ class _SpokenReply:
     metrics: dict
     action: _WorkProgress | None = None
     progress: tuple[_WorkProgress, str, str] | None = field(default=None, repr=False)
-    status: _StatusAudio | None = field(default=None, repr=False)
+    status: _StatusAudio | _HandoffNotice | None = field(default=None, repr=False)
     handoff_event: str | None = field(default=None, repr=False)
 
 
@@ -221,7 +227,7 @@ class _Call:
         self.future = self.pending = None
         self.work: _WorkProgress | None = None
         self.progress = None
-        self.status: _StatusAudio | None = None
+        self.status: _StatusAudio | _HandoffNotice | None = None
         self.handoff: _TextHandoff | None = None
         self.handoff_completed = False
         self.playback = b""
@@ -617,6 +623,24 @@ class _Call:
             progress=progress,
         )
 
+    def _generate_handoff_notice(self, notice, generation, carrier_generation, token):
+        account = self.session.store.account(self.session.account_id)
+        preferences = account["preferences"]
+        voice = validate_communication(preferences.get("communication", {}))["voice"]
+        event = "text_handoff_uncertain" if notice.state == "uncertain" else "text_handoff_failed"
+        message = render_event(event, preferences=preferences, channel="voice")
+        reference, audio, elapsed = self._render(
+            {"text": message, "voice": voice, "apply_pronunciations": False}, token
+        )
+        return _SpokenReply(
+            generation,
+            carrier_generation,
+            reference,
+            audio,
+            {"kind": "handoff-notice", "synthesis_ms": elapsed},
+            status=notice,
+        )
+
     def _poll_work(self, now):
         work = self.work
         if work is None or work.announced or now < work.next_poll:
@@ -656,7 +680,12 @@ class _Call:
     def _receive_reply(self, reply, timings):
         if reply.carrier_generation != self.stream.generation or not self.session.current(reply.generation):
             return
-        if reply.progress is not None:
+        if isinstance(reply.status, _HandoffNotice):
+            if self.capture or self.pending or self.handoff is None:
+                self.handoff = None
+                return
+            self.first_audio_origin = timings.pop("handoff_observed_at")
+        elif reply.progress is not None:
             if self.capture is not None or reply.progress[0] is not self.work:
                 self.withdrawn_progress += 1
                 return
@@ -691,6 +720,20 @@ class _Call:
         if self.progress is None:
             self.timing.append(self.metrics)
 
+    def _status_audio_current(self, status, now):
+        if isinstance(status, _HandoffNotice):
+            if self.capture or self.pending:
+                self.handoff = None
+                return False
+            return (
+                self.handoff is not None
+                and self.handoff.event == status.event
+                and now < self.handoff.deadline
+                and self.session.store.voice_handoff_delivery_state(self.session.account_id, status.event)
+                == status.state
+            )
+        return status.matches(self._read_spoken_status(self.generation, status))
+
     def _submit_audio(self, now):
         if not self.session.current(self.generation):
             if self.status is not None:
@@ -699,7 +742,12 @@ class _Call:
             return
         released_after_backchannel = False
         capture = self.capture
-        if self.progress is None and self.playback_started_at is None and capture is not None:
+        if (
+            self.progress is None
+            and self.playback_started_at is None
+            and capture is not None
+            and not isinstance(self.status, _HandoffNotice)
+        ):
             backchannel = capture.recognized_backchannel()
             grace = (
                 _BACKCHANNEL_CONTINUATION_GRACE
@@ -729,7 +777,7 @@ class _Call:
                 return
         if self.status is not None:
             try:
-                current = self.status.matches(self._read_spoken_status(self.generation, self.status))
+                current = self._status_audio_current(self.status, now)
             except sqlite3.OperationalError as error:
                 if not _sqlite_busy(error):
                     raise
@@ -757,6 +805,9 @@ class _Call:
         send_started = time.perf_counter()
         if not self.stream.play(self.carrier_generation, chunk):
             return
+        if isinstance(self.status, _HandoffNotice):
+            # Sending this notice commits to continuing on the call.
+            self.handoff = self.status = None
         sent_at = time.monotonic()
         self.echo.submitted(chunk, sent_at)
         self.playback = self.playback[len(chunk) :]
@@ -799,9 +850,22 @@ class _Call:
         handoff.next_read = now + _HANDOFF_POLL_SECONDS
         try:
             state = self.session.store.voice_handoff_delivery_state(self.session.account_id, handoff.event)
-            if state == "delivered" and self.session.current(self.generation):
-                self.handoff_completed = True
-                self.stream.close()
+            if state in {"delivered", "failed", "undelivered", "uncertain"} and self.session.current(
+                self.generation
+            ):
+                if state == "delivered":
+                    self.handoff_completed = True
+                    self.stream.close()
+                else:
+                    future = self.reasoning.submit(
+                        self._generate_handoff_notice,
+                        _HandoffNotice(handoff.event, state),
+                        self.generation,
+                        self.stream.generation,
+                        self.session.token,
+                    )
+                    self.future = future, {"handoff_observed_at": now}
+                    return
         except sqlite3.OperationalError as error:
             if not _sqlite_busy(error):
                 raise
@@ -826,7 +890,9 @@ class _Call:
             try:
                 reply = future.result()
             except Exception as error:
-                if "observed_at" in asr_timing:
+                if "handoff_observed_at" in asr_timing:
+                    self.handoff = None
+                elif "observed_at" in asr_timing:
                     self.withdrawn_progress += 1
                 elif not isinstance(error, ProviderError) or error.code != "voice-turn-interrupted":
                     raise

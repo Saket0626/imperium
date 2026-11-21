@@ -291,6 +291,16 @@ _EVENTS = {
         "robotic": "Text queued.",
         "friend": "I've queued a text so we can pick up there.",
     },
+    "text_handoff_failed": {
+        "butler": "The text did not go through. We can continue on this call.",
+        "robotic": "Text delivery failed. We can continue here.",
+        "friend": "The text didn't go through. We can keep talking here.",
+    },
+    "text_handoff_uncertain": {
+        "butler": "I could not confirm delivery of the text. We can continue on this call.",
+        "robotic": "Text delivery is unconfirmed. We can continue here.",
+        "friend": "I couldn't confirm the text went through. We can keep talking here.",
+    },
 }
 
 MODEL_FAILURE_EVENTS = {
