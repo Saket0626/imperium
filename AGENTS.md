@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  A confirmed phone interruption with weak recognition asks for a
+  repeat even without returned echo. Both echo settings matched the
+  intended interruption controls. Two quieter overlapping clips
+  still reached history. Wheel 215 on rerun after a Windows cleanup
+  lock. Owner disabled, $0, live call open.
+
 - Latest increment in docs/batch-a-evidence.md and PROJECT_STATE.
   SMS pause and listen use short profile wording while the exact
   draft keeps its approval state. Wheel 142, owner disabled, $0.

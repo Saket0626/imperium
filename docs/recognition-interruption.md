@@ -1,5 +1,65 @@
 # Recognition-confirmed local interruption
 
+## Ask for a repeat when interruption audio has no returned echo
+
+In the signed PCMU replay, both the names-and-times clip and the
+code-switch clip interrupted playback. Vosk produced garbled
+wording with weak aligned scores. The previous wheel saved both
+transcripts because it had detected no returned assistant audio.
+
+The phone host now checks aligned scores on every confirmed
+interruption. The check runs after the playback gate and before
+normal conversation intake. A weak transcript goes through the
+existing repeat path. It supplies no words to history, reasoning
+or action revision. Unscored input and ordinary uninterrupted
+speech follow their existing paths.
+
+The source replay and packaged replays with and without returned
+echo requested a repeat for both garbled clips and retained the
+clear Friday correction. Each replay matched the expected playback
+behavior for four intended interruptions and three negative controls.
+The ordinary speech and unaligned-score controls also passed.
+Estimated onset to clear submission on the packaged loopback
+was median 746 ms and p95 837 ms without echo, and median 869 ms
+and p95 999 ms with echo (four samples per condition). These
+measurements end at transport submission. The playback target
+and what an owner actually hears still need live evidence.
+
+Two synthetic SAPI voices were mixed into the caller audio, with
+the second voice starting 220 ms after the first. The prior wheel
+admitted blended wording at all three gains. The updated wheel
+asked for a repeat at the strongest gain (0.90). The two lower
+gains still reached history with blended words. The clean Friday
+control continued in both wheels. These clips do not establish
+which speaker is authorized.
+
+The separate signed Calendar call still accepted the clean Friday
+correction and verified one Friday event after fresh SMS approval.
+The text follow-up matched the verified Calendar receipt.
+
+The previous wheel failed both new weak-score cases without returned
+echo. The source passed 34 focused tests and the candidate wheel
+passed 35. The first broader wheel run hit a Windows SQLite temporary
+file lock during cleanup. The isolated affected case and the full
+215-test wheel rerun passed. Lint, formatting, dependency checks and
+all 155 runtime path comparisons passed. Targeted mypy still reports
+the same existing optional generation attribute diagnostic.
+
+```powershell
+$wheel = Get-Item .vance/wheels/phone-interruption-readback/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_bandwidth_voice test_pilot_voice_interruption test_pilot_revisions test_pilot_local_voice test_pilot_voice_service test_pilot_voice_analysis test_pilot_context_handoff test_pilot_profiles
+$trace = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--waveforms','.vance/interruption-baseline-waveforms.json','--playing-onset','--finish-reply')
+.\.vance\activity-env\Scripts\python.exe .vance/trace-phone-final-word-alignment.py @trace
+.\.vance\activity-env\Scripts\python.exe .vance/trace-phone-final-word-alignment.py @trace --return-echo
+.\.vance\activity-env\Scripts\python.exe .vance/probe-phone-two-synthetic-speakers.py wheel
+.\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --model .vance/assets/vosk-model-small-en-us-0.15 --source wheel --analysis off --acknowledged-correction .vance/interruption-baseline-waveforms.json --resume-during-reply
+```
+
+The two-voice runner reuses the hashed PCMU inputs in its local
+manifest. The protected SMS evidence hashes matched. The owner
+runtime stayed disabled and spending was $0.
+
 ## Preserve word scores across finalized phone segments
 
 In the signed code-switch replay, Vosk finalized “k a l can we

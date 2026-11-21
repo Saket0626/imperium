@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — ask for a repeat on unclear phone interruptions
+
+The phone host now asks for a repeat when it confirms an interruption
+but the recognition scores are weak, including when it detects no
+returned echo. Two garbled clips no longer reach conversation history.
+A clear Friday correction still passes and one exact fixture Calendar
+event verifies after fresh SMS approval.
+
+- The exact package matched all four expected interruptions and three
+  negative controls per echo setting. Two of three synthetic overlap
+  clips still produced blended wording at lower mix gains.
+- The exact wheel passed 215 tests on rerun after a Windows SQLite
+  cleanup lock. All 155 runtime paths matched source.
+- [Loopback evidence](docs/recognition-interruption.md#ask-for-a-repeat-when-interruption-audio-has-no-returned-echo).
+  Owner runtime disabled, $0. Live playback and handset acceptance
+  remain open.
+
 ## Active increment — give the owner space on text
 
 Standalone “hold on,” “give me a second” and “just listen” now

@@ -441,7 +441,8 @@ class _Call:
             )
             if accepted:
                 assert capture.finishing_at is not None
-                readback = capture.playback_mixed and uncertain_transcript(tokens, word_confidences)
+                # A confirmed interruption can be garbled even on a line with no returned playback.
+                readback = capture.watch and uncertain_transcript(tokens, word_confidences)
                 self.pending = (
                     None if readback else text,
                     capture,

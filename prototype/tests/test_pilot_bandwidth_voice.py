@@ -494,18 +494,20 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertFalse(capture.backchannel_quiet())
 
     def test_phone_readback_keeps_only_aligned_scores_across_final_segments(self):
-        for first, more, expected in (
-            (("move it to Friday", (0.51, 1.0, 1.0, 1.0)), ("", ()), None),
-            (("move it", (1.0, 1.0)), ("to Friday", (1.0, 1.0)), "move it to Friday"),
-            (("move it", (1.0, 1.0)), ("to Friday", (1.0, 0.51)), None),
-            (("move-it .", (0.51, 1.0)), ("to Friday", (1.0, 1.0)), "move-it . to Friday"),
+        for watch, mixed, first, more, expected in (
+            (True, True, ("move it to Friday", (0.51, 1.0, 1.0, 1.0)), ("", ()), None),
+            (True, False, ("move it to Friday", (0.51, 1.0, 1.0, 1.0)), ("", ()), None),
+            (True, False, ("move it", (1.0, 1.0)), ("to Friday", (1.0, 1.0)), "move it to Friday"),
+            (True, False, ("move it", (1.0, 1.0)), ("to Friday", (1.0, 0.51)), None),
+            (True, False, ("move-it .", (0.51, 1.0)), ("to Friday", (1.0, 1.0)), "move-it . to Friday"),
+            (False, False, ("how are you", (0.51, 1.0, 1.0)), ("", ()), "how are you"),
         ):
-            with self.subTest(first=first, more=more):
+            with self.subTest(watch=watch, mixed=mixed, first=first, more=more):
                 call = object.__new__(_Call)
-                capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, True, "")
+                capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, watch, "")
                 capture.gate.confirmed = True
                 capture.voiced = 6400
-                capture.playback_mixed = True
+                capture.playback_mixed = mixed
                 capture.finishing_at = 1.0
                 call.capture = capture
                 call.recognition = SimpleNamespace(current=lambda _: True, cancel=lambda: None)
