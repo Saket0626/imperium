@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — read attributed iMessage text from the selected row
+
+- The optional Mac reader decodes the exact visible text from a bounded
+  attributed archive after the same route, grant and freshness checks.
+  The journal gets the text and keeps archive formatting data out.
+- Public synthetic Mac archives reproduced six missing messages on the
+  previous wheel. The updated wheel decoded all six exactly, including a
+  400-byte message, and held out the empty and attachment-only cases.
+  The packaged suite passed 326 tests with the optional reader.
+- Next, verify the local watcher, causal native send and handset receipt
+  on the approved Mac. Owner disabled, $0. The free Bandwidth outbound
+  grant and configured live RCS route remain open.
+  [Archived text evidence](docs/messaging-channels.md#read-text-stored-in-the-messages-archive)
+
 ## Active increment — admit fresh text from one Mac Messages chat
 
 - The local inbox resolver verifies the exact route, grant, sender and

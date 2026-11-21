@@ -6,6 +6,7 @@ import sqlite3
 import time
 
 from ..messages_conversation import MessagesIngressProof, MessagesRoute
+from .mac_attributed_text import MAX_ARCHIVE_BYTES, MAX_TEXT_BYTES, decode_attributed_text
 from .provider_time import fresh_provider_time
 from .sqlite_reads import read_connection
 
@@ -176,13 +177,22 @@ class MacMessagesInbox:
                     if self._fresh_row(db, guid) != selected:
                         return ""
                     row = db.execute(
-                        "SELECT text FROM message WHERE rowid=? AND typeof(text)='text' "
-                        "AND length(CAST(text AS BLOB)) BETWEEN 1 AND 1024",
-                        (rowid,),
+                        "SELECT CASE WHEN typeof(text)='text' AND length(CAST(text AS BLOB)) BETWEEN 1 AND ? "
+                        "THEN text END AS plain, text IS NULL OR text='' AS archived FROM message WHERE rowid=?",
+                        (MAX_TEXT_BYTES, rowid),
                     ).fetchone()
-                    return row["text"] if row is not None else ""
+                    if row is None:
+                        return ""
+                    if not row["archived"]:
+                        return row["plain"] or ""
+                    archive = db.execute(
+                        "SELECT attributedBody FROM message WHERE rowid=? AND typeof(attributedBody)='blob' "
+                        "AND length(attributedBody) BETWEEN 1 AND ?",
+                        (rowid, MAX_ARCHIVE_BYTES),
+                    ).fetchone()
             except sqlite3.Error:
                 return ""
+            return decode_attributed_text(archive[0]) if archive is not None else ""
 
         return MessagesIngressProof(
             self.route, guid, "incoming", "iMessage", True, self.grant, read_text, sent_at

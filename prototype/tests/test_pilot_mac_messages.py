@@ -17,6 +17,7 @@ from imperium.pilot.mac_messages import MacMessagesInbox, inspect_readiness
 from imperium.pilot.messages import MessagesChannel
 from imperium.pilot.sqlite_reads import read_connection
 from imperium.pilot.store import Store
+from test_pilot_mac_attributed_text import HAS_TYPEDSTREAM, attributed_archive
 
 
 PEER = "+13125550101"
@@ -158,6 +159,7 @@ class MacMessagesInboxTests(unittest.TestCase):
             ALTER TABLE message ADD date_retracted INTEGER DEFAULT 0;
             ALTER TABLE message ADD cache_has_attachments INTEGER DEFAULT 0;
             ALTER TABLE message ADD text TEXT;
+            ALTER TABLE message ADD attributedBody BLOB;
             """
         )
         self.write(
@@ -180,6 +182,17 @@ class MacMessagesInboxTests(unittest.TestCase):
         return int((unix - 978307200) * 1_000_000_000)
 
     def test_only_authorized_fresh_direct_text_reaches_shared_intake(self):
+        self._verify_shared_intake()
+
+    @unittest.skipUnless(HAS_TYPEDSTREAM, "optional Mac Messages archive reader")
+    def test_fresh_attributed_text_reaches_the_same_shared_intake(self):
+        self.write(
+            "UPDATE message SET text=NULL, attributedBody=?",
+            (attributed_archive("Tell me about orchids."),),
+        )
+        self._verify_shared_intake()
+
+    def _verify_shared_intake(self):
         store = Store(self.path.with_name("pilot.sqlite3"), clock=lambda: self.now)
         store.register("owner", PEER, "+13125550102", "1234567", "America/Chicago", sms_provider="bandwidth")
         store.set_provisioned("owner", verified=True)
@@ -233,6 +246,16 @@ class MacMessagesInboxTests(unittest.TestCase):
         self.assertEqual(store.task(dispatch)["state"], "delivered")
         self.assertFalse(pilot.run_once())
 
+    def test_plain_text_has_precedence_and_oversized_rows_never_use_the_archive(self):
+        proof = self.inbox.resolve(MESSAGE)
+        with patch("imperium.pilot.mac_messages.decode_attributed_text") as decoder:
+            self.assertEqual(proof.read_text(), "Tell me about orchids.")
+            self.write("UPDATE message SET attributedBody=?, text=?", (b"archive", "x" * 1025))
+            self.assertEqual(proof.read_text(), "")
+            self.write("UPDATE message SET attributedBody=zeroblob(65537), text=NULL")
+            self.assertEqual(proof.read_text(), "")
+            decoder.assert_not_called()
+
     def test_opt_in_timestamp_and_message_type_checks_precede_body_read(self):
         for column, bad, normal in (
             ("date", self.apple_time(self.cutoff), self.apple_time(self.now - 5)),
@@ -269,7 +292,11 @@ class MacMessagesInboxTests(unittest.TestCase):
             with read_connection(*args, **kwargs) as db:
 
                 def authorize(action, table, column, *_):
-                    if action == sqlite3.SQLITE_READ and (table, column) == ("message", "text"):
+                    if (
+                        action == sqlite3.SQLITE_READ
+                        and table == "message"
+                        and column in ("text", "attributedBody")
+                    ):
                         reads.append(column)
                     return sqlite3.SQLITE_OK
 

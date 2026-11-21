@@ -159,9 +159,9 @@ The resolver checks direction, exact sender, iMessage service, one chat
 link and a fresh post-opt-in timestamp before selecting text. It checks
 the route and grant again for the body read. Edited, retracted, attachment
 and reaction records are held out. The SQLite read uses bounded plain
-text from the selected row. Messages stored only in `attributedBody` need
-a scoped decoder before this route can process them. The database layout
-and exact text storage remain to be verified on the approved Mac.
+text from the selected row or its [attributed text archive](#read-text-stored-in-the-messages-archive).
+The database layout and exact text storage remain to be verified on the
+approved Mac.
 [Timestamp format in a native reader](https://github.com/SummonIQ/iMessageExporter)
 · [Observed Messages schema variants](https://github.com/Avtraang/imessage-chatdb/blob/main/README.md)
 
@@ -187,6 +187,56 @@ $wheel = Get-Item .vance/wheels/mac-imessage-fresh-intake/vance_pilot-0.1.0-py3-
 $env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
 ./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.mac_messages as native; assert '.whl' in native.__file__; unittest.main(module=None)" -q test_pilot_mac_messages test_pilot_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_calendar_plan test_pilot_privacy test_pilot_company_controls test_pilot_presence test_pilot_context_handoff test_pilot_bandwidth_integration test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_correction_and_calendar_receipt_use_the_bound_rcs_thread
 ```
+
+## Read text stored in the Messages archive
+
+The `mac-messages` extra pins the pure Python `pytypedstream` reader to
+0.1.0. The packaged pilot keeps using plain text when it is present. For
+a selected row with an empty or missing plain field, the same authorized
+read can retrieve its `attributedBody` and extract the exact visible
+string. The archive stays out of the journal. [Pinned parser release](https://pypi.org/project/pytypedstream/0.1.0/)
+
+The parser accepts a complete typedstream archive with one attributed
+string root and its expected string field. It bounds the archive to 64 KiB,
+the parser to 4,096 events and the decoded body to 1,024 UTF-8 bytes.
+Malformed, oversized, empty and attachment-placeholder inputs are refused.
+Formatting, Unicode, line breaks and long multibyte text preserve the
+original visible string. Missing parser support leaves plain-text intake
+available.
+
+The two wheels read the same eight public, synthetic archives produced
+with macOS `NSArchiver` into the same selected-chat fixture. The prior
+wheel admitted zero of six text-bearing records. The updated wheel got
+all six exactly, including the 400-byte record and the Unicode sample.
+Both the empty string and attachment-only archive stayed out. A separate
+fixture routed archived text through the normal conversation worker and
+receipt path. [Mac-generated fixture source](https://github.com/mgcrea/cupertino/blob/e0af4c08f6bcf05c262dbacd3e27a8b722607133/scripts/lib/typedstream.test.mjs)
+
+Source passed 33 focused tests. The exact wheel passed 326 with the
+extra available. Without the extra, 29 focused cases passed and four
+decoder cases skipped. All 158 runtime paths matched source, and the
+optional dependency pin is present in the wheel metadata. The verified
+parser wheel SHA-256 is
+`499920d4cb8bec8fd9d9cdd4c6312765eb418c398c10371ab1c9c0051104d278`.
+
+```powershell
+$parser = Get-Item .vance/mac-typedstream/pytypedstream-0.1.0-py3-none-any.whl
+$wheel = Get-Item .vance/wheels/mac-attributed-intake/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $parser.FullName + ';' + $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.mac_attributed_text as native, typedstream; assert '.whl' in native.__file__ and '.whl' in typedstream.__file__; unittest.main(module=None)" -q test_pilot_mac_attributed_text test_pilot_mac_messages test_pilot_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_calendar_plan test_pilot_privacy test_pilot_company_controls test_pilot_presence test_pilot_context_handoff test_pilot_bandwidth_integration test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_correction_and_calendar_receipt_use_the_bound_rcs_thread
+```
+
+Install the Mac extra in the approved pilot environment when preparing
+the live device check.
+
+```bash
+python -m pip install '/path/to/vance_pilot-0.1.0-py3-none-any.whl[mac-messages]'
+```
+
+The current evidence uses Windows SQLite fixtures and Mac-generated public
+archive bytes. The authorized Mac watcher, causal native send correlation
+and actual iPhone receipt remain open. The owner task stayed disabled and
+spending was $0.
 
 ## Bind an iMessage receipt to the exact native message
 

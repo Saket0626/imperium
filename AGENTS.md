@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest attributed iMessage evidence in docs/messaging-channels.md.
+  The optional bounded typedstream reader decoded six matched public
+  Mac-generated text archives and held out the two non-text controls.
+  The live Mac watcher and handset run remain open. Owner disabled, $0.
+
 - Latest Mac inbox evidence in docs/messaging-channels.md. A fresh
   selected GUID goes through the normal shared worker after exact
   grant, route and timestamp checks. Native approvals sent before
