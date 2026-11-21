@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — ask for fresh caller words after tentative readback
+
+- The optional local decoder is limited to six seconds of PCM
+  and 1.25 seconds of wait. It can supply tentative wording only
+  after the low-confidence gate. Agreement, late responses and
+  recognizer failure use the generic repeat or leave the newer
+  caller turn in charge.
+- The signed restatement fixture kept the tentative words and
+  “yes” out of history. Fresh wording saved one Friday Calendar
+  proposal. Separate SMS approval led to one verified fixture
+  event. In signed local audio, two cases used tentative readback
+  and one used the generic repeat. All three controls completed.
+- Next, test open-ended restatements with live speech and compare
+  the time and accuracy of tentative readback against the generic
+  repeat. Physical listening and carrier verification remain open.
+  Owner disabled, $0.
+  [Tentative phone readback evidence](docs/speech-pipeline-timing.md#ask-the-caller-to-restate-a-tentative-phone-transcript)
+
 ## Active increment — isolate date-correction substitutions and compare final decoding
 
 - The exact archived Zira caller bytes reproduced “I'm in” for

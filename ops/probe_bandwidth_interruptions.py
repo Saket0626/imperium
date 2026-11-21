@@ -55,6 +55,7 @@ def trial(
     jitter=False,
     matched_prefix=False,
     decoder_factory=None,
+    readback_decoder=None,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -62,12 +63,14 @@ def trial(
     fixture = BandwidthVoiceTests()
     fixture.setUp()
     fixture.model.plan = {"reply": REPLY, "action": None}
-    first_audio, stop = Event(), Event()
+    first_audio, audio_after_clear, stop = Event(), Event(), Event()
     first_rendered, release_render = Event(), Event()
     events = {"audio": 0, "clear": 0}
     clips: list[tuple[str, str]] = []
     first_clip = b""
+    next_clip = b""
     received_first = bytearray()
+    received_after_clear = bytearray()
     first_reply_packets = []
     clear_receipts = []
     returned: SimpleQueue[bytes] = SimpleQueue()
@@ -84,10 +87,12 @@ def trial(
             release_render.set()
 
     def render(reply, token):
-        nonlocal first_clip
+        nonlocal first_clip, next_clip
         clip = synthesize(reply, token)
         if not clips:
             first_clip = clip
+        elif readback_decoder is not None and not next_clip:
+            next_clip = clip
         clips.append((reply["text"], sha256(clip).hexdigest()))
         if during_render and len(clips) == 1:
             first_rendered.set()
@@ -104,14 +109,18 @@ def trial(
             except ConnectionClosed:
                 return
             if message["eventType"] == "playAudio":
+                payload = base64.b64decode(message["media"]["payload"], validate=True)
                 if not events["clear"]:
-                    payload = base64.b64decode(message["media"]["payload"], validate=True)
                     received_first.extend(payload)
                     if "resume_byte" in case:
                         first_reply_packets.append(time.monotonic())
                     if return_echo and "resume_byte" in case:
                         for offset in range(0, len(payload), 160):
                             returned.put(payload[offset : offset + 160])
+                else:
+                    if readback_decoder is not None:
+                        received_after_clear.extend(payload)
+                    audio_after_clear.set()
                 events["audio"] += 1
                 first_audio.set()
             elif message["eventType"] == "clear":
@@ -129,7 +138,9 @@ def trial(
         with (
             boundary,
             fixture.stream_speech(
-                decoder_factory or (lambda: OfflineRecognizer(model, include_word_confidence=True)), render
+                decoder_factory or (lambda: OfflineRecognizer(model, include_word_confidence=True)),
+                render,
+                readback_decoder=readback_decoder,
             ) as (
                 host,
                 client,
@@ -202,6 +213,13 @@ def trial(
                     while not events["clear"] and len(received_first) < len(first_clip):
                         assert time.monotonic() < deadline, "uncleared first reply did not finish"
                         send(quiet)
+                if readback_decoder is not None and events["clear"]:
+                    deadline = time.monotonic() + 3
+                    while not audio_after_clear.is_set() and time.monotonic() < deadline:
+                        send(quiet)
+                    deadline = time.monotonic() + len(next_clip) / 8000 + 1
+                    while len(received_after_clear) < len(next_clip) and time.monotonic() < deadline:
+                        send(quiet)
                 client.send(json.dumps(stream_event("stop")))
                 assert host.done.wait(4)
             finally:
@@ -262,9 +280,20 @@ def trial(
             "owner_turns": len(rows),
             "fixture_transcripts": [row["content"] for row in rows],
             "transcript_readbacks": sum(
-                row["kind"] == "transcript-readback" and row["submitted_samples"] > 0
+                row["kind"] in {"transcript-readback", "candidate-readback"} and row["submitted_samples"] > 0
                 for row in host.report["timing"]
             ),
+            "candidate_readbacks": [
+                {
+                    name: row.get(name)
+                    for name in ("readback_check_ms", "first_submission_ms", "submitted_samples")
+                }
+                for row in host.report["timing"]
+                if row["kind"] == "candidate-readback"
+            ],
+            "readback_audio_complete": bool(next_clip and received_after_clear == next_clip)
+            if readback_decoder is not None
+            else None,
             "recognition_recoveries": host.report["recognition_recoveries"],
             "echo": host.report.get("echo"),
             "interruptions": host.report["interruptions"],

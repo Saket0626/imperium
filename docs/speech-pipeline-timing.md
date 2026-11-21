@@ -1,5 +1,66 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Ask the caller to restate a tentative phone transcript
+
+The signed lab can inject a local second decoder for a completed
+turn that the phone host would already send to readback because
+of low word confidence. Echo-contaminated and unstable openings
+still use the generic repeat prompt. The candidate must differ
+from the primary words and pass text-length, filler and
+returned-reply checks. Agreement can still be wrong.
+
+The optional check keeps at most six seconds of mono PCM in
+memory and runs one worker for the call. The host waits up to
+1.25 seconds for it, then uses the generic repeat prompt. New
+caller speech or disconnect cancels the request. A worker still
+finishing native inference keeps its slot until it exits, and
+late results are discarded. Ordinary host construction uses
+the generic readback and the existing Vosk configuration.
+
+“I think I heard …” introduces tentative wording and asks the
+caller to repeat or correct it. The host voices that suggestion
+without using it as a conversation message. A bare affirmative
+in the restatement window gets a generic repeat prompt. A fresh
+request passes through normal recognition, context and action
+review. The proposed action needs its own approval.
+
+The signed Calendar fixture established that order. The
+tentative Friday wording and a subsequent “yes” produced zero
+Calendar proposals or writes. The explicit restatement saved
+one proposal for Friday from 2 to 2:30 PM Central. An authenticated
+SMS approval then led to one fixture write and verified follow-up
+text. The voice journal contained only the opening request and
+the explicit restatement. Separate cases verified that a late
+result after timeout or new speech cannot re-enter the call.
+Source and the exact wheel each passed 69 focused tests,
+including the original Calendar and RCS reviews, and nine profile
+tests. All 156 packaged runtime files matched source. Lint,
+formatting, typing, compilation and dependency checks passed.
+
+In the local Vosk/Whisper replay, the caller-only and shifted
+cases produced a tentative Friday readback, while the steady
+case used the generic repeat. A second series verified that all
+three complete readback clips arrived at the local client
+byte for byte. Across the four tentative readbacks, median and
+p95 check times were 180 and 203 ms, and first submission times
+were 975 and 996 ms from estimated last voice. The full
+tentative clip contained about 7.4 seconds of audio at 8 kHz.
+All three shifted controls completed the original
+reply with zero clears. The timing is local packet submission
+on synthetic audio. Physical listening, carrier verification
+and the interruption timing target remain open. Total spending
+was $0.
+
+```powershell
+$wheel = Get-Item .vance/wheels/phone-readback-restate/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+$env:OPENBLAS_NUM_THREADS = '1'
+$argsForReadback = @('--source','wheel','--vosk-model','.vance/vosk-acoustic-window/6','--whisper-model','.vance/whisper-tiny-en-d026532','--candidate-readback','--case','friday','--voice','zira','--conditions','caller-only','steady','shifted')
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @argsForReadback --controls .vance/interruption-baseline-waveforms.json --output .vance/NEW-readback-controls.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @argsForReadback --output .vance/NEW-readback-complete-audio.jsonl
+./.vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_bandwidth_voice.BandwidthVoiceTests.test_candidate_readback_requires_fresh_words_and_calendar_approval
+```
+
 ## Compare final transcripts on caller-only and mixed date corrections
 
 The caller-only probe reproduced “wait I'm in Friday afternoon”

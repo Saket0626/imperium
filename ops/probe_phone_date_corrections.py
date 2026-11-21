@@ -4,6 +4,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+from threading import Lock
 from time import perf_counter
 
 from websockets.exceptions import ConnectionClosed
@@ -47,11 +48,16 @@ def whisper_decoder(directory):
         num_threads=2,
     )
 
-    def decode(pcm):
-        stream = recognizer.create_stream()
-        stream.accept_waveform(16000, np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768)
-        recognizer.decode_stream(stream)
-        return stream.result.text
+    serial = Lock()
+
+    def decode(pcm, cancelled=None):
+        with serial:
+            if cancelled is not None and cancelled.is_set():
+                return None
+            stream = recognizer.create_stream()
+            stream.accept_waveform(16000, np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768)
+            recognizer.decode_stream(stream)
+            return stream.result.text
 
     return decode
 
@@ -86,10 +92,13 @@ def main():
     parser.add_argument("--case", choices=tuple(_PHRASES), action="append")
     parser.add_argument("--voice", choices=("zira", "david"), action="append")
     parser.add_argument("--clean-only", action="store_true", help="Compare phone-format caller audio offline")
+    parser.add_argument(
+        "--candidate-readback", action="store_true", help="Enable tentative readback in signed fixtures"
+    )
     parser.add_argument("--controls", type=Path, help="Preserved synthetic waveform manifest for controls")
     args = parser.parse_args()
-    if args.output.exists():
-        parser.error("use a fresh output to preserve prior evidence")
+    if args.output.exists() or (args.candidate_readback and args.clean_only):
+        parser.error("use a fresh output and a signed fixture for candidate readback")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
 
     from vosk import Model, SetLogLevel
@@ -151,6 +160,7 @@ def main():
                             return_echo=False,
                             fixed_echo=_ECHO[condition],
                             final_decoders=(("whisper", alternate),),
+                            readback_decoder=alternate if args.candidate_readback else None,
                         )
                     except (AssertionError, TimeoutError, ConnectionClosed) as error:
                         failures += 1

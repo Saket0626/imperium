@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest tentative readback in docs/speech-pipeline-timing.md.
+  The opt-in local decoder can quote uncertain words and asks the
+  caller to restate. “Yes” requested a repeat. The fresh words made
+  one Friday proposal and separate SMS approval made one fixture
+  event. Carrier and human listening remain open. Owner disabled, $0.
+
 - Latest date-correction evidence in docs/speech-pipeline-timing.md.
   Caller-only audio reproduced the substitution. Whisper was exact
   on 21 of 22 completed signed inputs offline. It agreed with Vosk on

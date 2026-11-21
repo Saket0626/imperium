@@ -283,6 +283,11 @@ _EVENTS = {
         "robotic": "Part of that was unclear. Please repeat your request.",
         "friend": "I missed part of that. Could you say it again?",
     },
+    "transcript_candidate": {
+        "butler": "I may have heard ",
+        "robotic": "Possible wording ",
+        "friend": "I think I heard ",
+    },
     "ending": {"butler": "Of course.", "robotic": "Understood.", "friend": "All right."},
     "ack": {"butler": "Certainly.", "robotic": "Understood.", "friend": "Got it."},
     "pause": {"butler": "I'll give you a moment.", "robotic": "I'll wait.", "friend": "Take your time."},

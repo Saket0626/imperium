@@ -1,7 +1,7 @@
 """Explicit loopback host for one PIN-authenticated Bandwidth speech call."""
 
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 import json
 import os
@@ -10,7 +10,7 @@ import socket
 import sqlite3
 import struct
 import time
-from threading import Event, Lock
+from threading import Event, Lock, Thread
 
 from .audio import PcmFrame, TurnBinding
 from .bandwidth_media import BandwidthMediaError
@@ -73,6 +73,38 @@ _BACKCHANNEL_YIELD_LIMIT = 0.85
 _RECOVERY_SECONDS = 4
 _RECOVERY_QUIET_SAMPLES = 16000 * _PATIENCE_MS // 1000
 _RECOVERY_FRESH_SECONDS = 0.8
+_READBACK_PCM_BYTES = 6 * 32000
+_READBACK_WAIT = 1.25
+_RESTATEMENT_WINDOW = 10.0
+_READBACK_ACKNOWLEDGMENTS = {
+    ("yes",),
+    ("right",),
+    ("correct",),
+    ("that's", "right"),
+    ("yes", "that's", "right"),
+}
+
+
+def _readback_candidate(value, primary, reference):
+    if type(value) is not str or not 1 <= len(value) <= 240 or not value.isprintable():
+        return None
+    tokens = words(value)
+    if (
+        len(tokens) < 2
+        or tokens == words(primary)
+        or is_backchannel(tokens)
+        or echo_prefix(tokens, words(reference))
+    ):
+        return None
+    return value.strip()
+
+
+def _decode_readback(decode, pcm, cancelled, future):
+    try:
+        candidate = None if cancelled.is_set() else decode(pcm, cancelled)
+    except Exception:
+        candidate = None
+    future.set_result(None if cancelled.is_set() else candidate)
 
 
 def _listen_loopback(handler, upgrade, port=0):
@@ -130,6 +162,8 @@ class _Capture:
     resumed_after_pause: bool = False
     analysis_binding: TurnBinding | None = None
     analysis_communication: dict | None = field(default=None, repr=False)
+    readback_pcm: bytearray | None = field(default=None, repr=False)
+    awaiting_restatement: bool = False
 
     def append_segment(self, text: str, scores: tuple[float, ...]):
         self.segments.append(text)
@@ -252,10 +286,19 @@ class _TextHandoff:
     next_read: float = 0.0
 
 
+@dataclass
+class _ReadbackCheck:
+    capture: _Capture = field(repr=False)
+    timing: dict
+    opened_at: float
+    cancelled: Event
+    result: Future = field(repr=False)
+
+
 class _Call:
     """The socket thread owns all transport operations. ASR and reasoning run beside it."""
 
-    def __init__(self, stream, runtime, decoder, synthesize, analysis_fixture=None):
+    def __init__(self, stream, runtime, decoder, synthesize, analysis_fixture=None, readback_decoder=None):
         self.stream, self.synthesize = stream, synthesize
         self.session = LocalVoiceSession(
             runtime.pilot,
@@ -275,6 +318,10 @@ class _Call:
             else None
         )
         self.reasoning = ThreadPoolExecutor(1, thread_name_prefix="vance-bandwidth-speech")
+        self.readback_decoder = readback_decoder
+        self.readback_worker: Future | None = None
+        self.readback_check: _ReadbackCheck | None = None
+        self.restatement_until = 0.0
         self.future = self.pending = None
         self.work: _WorkProgress | None = None
         self.progress = None
@@ -381,6 +428,11 @@ class _Call:
         packet = PcmFrame(frame.binding, offset, captured_at, pcm)
         if not self.recognition.offer(capture.id, packet):
             raise RecognitionError("capture-recognition-refused")
+        if capture.readback_pcm is not None:
+            if len(capture.readback_pcm) + len(pcm) <= _READBACK_PCM_BYTES:
+                capture.readback_pcm.extend(pcm)
+            else:
+                capture.readback_pcm = None
         if self.analysis is not None and capture.analysis_binding is not None:
             self.analysis.offer(
                 packet.pcm,
@@ -437,6 +489,7 @@ class _Call:
             self._remember(frame)
             if not voiced:
                 return
+            self._cancel_readback()
             context, muted, review_required = voice_capture_policy(
                 self.session.store, self.session.account_id
             )
@@ -449,6 +502,7 @@ class _Call:
             if self.future is not None and self.future[1].get("status_refresh"):
                 self.future[1]["caller_resumed"] = True
             watch = bool(self.future or self.playback or time.monotonic() < self.echo_until)
+            restatement = now < self.restatement_until
             capture = _Capture(
                 secrets.token_hex(12),
                 started,
@@ -461,6 +515,10 @@ class _Call:
                 frame.captured_at + frame.duration,
                 watch,
                 self.reference if watch else "",
+                readback_pcm=bytearray()
+                if watch and self.readback_decoder is not None and not restatement
+                else None,
+                awaiting_restatement=restatement,
             )
             self.recognition.start(capture.id, frame.binding, ordered_host=False)
             self.capture = capture
@@ -591,12 +649,18 @@ class _Call:
                 assert capture.finishing_at is not None
                 # A partial can stop playback while the final words
                 # still match the assistant's own reply or need another listen.
-                readback = capture.watch and (
+                echo_uncertain = (
                     capture.needs_repeat
                     or echo_prefix(tokens, words(capture.reference))
-                    or uncertain_transcript(tokens, word_confidences)
                     or (capture.playback_mixed and capture.opening.unstable)
                 )
+                readback = (
+                    capture.watch and (echo_uncertain or uncertain_transcript(tokens, word_confidences))
+                ) or (capture.awaiting_restatement and tuple(tokens) in _READBACK_ACKNOWLEDGMENTS)
+                if capture.awaiting_restatement:
+                    self.restatement_until = 0.0
+                if not readback or echo_uncertain:
+                    capture.readback_pcm = None
                 self.pending = (
                     None if readback else text,
                     capture,
@@ -625,7 +689,7 @@ class _Call:
             reference = pronunciation_preview(reference, reply["voice"]["pronunciations"])
         return reference[:2000], audio, elapsed
 
-    def _generate(self, text, generation, event, token, carrier_generation, binding=None):
+    def _generate(self, text, generation, event, token, carrier_generation, binding=None, *, candidate=None):
         analysis = self.analysis
 
         def delivery(communication):
@@ -634,12 +698,12 @@ class _Call:
 
         adapt = delivery if text is not None and analysis is not None and binding is not None else None
         try:
-            return self._generate_reply(text, generation, event, token, carrier_generation, adapt)
+            return self._generate_reply(text, generation, event, token, carrier_generation, adapt, candidate)
         finally:
             if analysis is not None and binding is not None:
                 analysis.invalidate(binding)
 
-    def _generate_reply(self, text, generation, event, token, carrier_generation, adapt):
+    def _generate_reply(self, text, generation, event, token, carrier_generation, adapt, candidate):
         reply = self.session.generate(
             text, generation, event, token, defer_status_playback=True, analysis_delivery=adapt
         )
@@ -649,6 +713,16 @@ class _Call:
             )
         if not reply or not self.session.current(generation):
             raise ProviderError("voice-turn-interrupted")
+        kind = "reply" if text is not None else "transcript-readback"
+        if candidate is not None:
+            preferences = self.session.store.account(self.session.account_id)["preferences"]
+            reply["text"] = render_event(
+                "transcript_candidate",
+                f"“{candidate}”. Please repeat your request or correct what I heard.",
+                preferences=preferences,
+                channel="voice",
+            )
+            kind = "candidate-readback"
 
         def render(value):
             voice = value["voice"]
@@ -705,7 +779,7 @@ class _Call:
             audio,
             metrics
             | {
-                "kind": "reply" if text is not None else "transcript-readback",
+                "kind": kind,
                 "synthesis_ms": synthesis_ms,
             },
             action=action,
@@ -846,6 +920,10 @@ class _Call:
 
     def _receive_reply(self, reply, timings):
         if reply.carrier_generation != self.stream.generation or not self.session.current(reply.generation):
+            return
+        if reply.metrics.get("kind") == "candidate-readback" and (
+            self.capture is not None or self.pending is not None
+        ):
             return
         if isinstance(reply.status, _HandoffNotice):
             if self.capture or self.pending or self.handoff is None:
@@ -1025,6 +1103,8 @@ class _Call:
         # poll of delay per chunk. Do not enqueue a backlog after a stall.
         self.play_at = max(self.play_at, sent_at - _TICK_SECONDS) + duration
         self.echo_until = max(sent_at + duration, self.stream.estimated_playback_end) + _ECHO_TAIL_SECONDS
+        if self.metrics.get("kind") == "candidate-readback":
+            self.restatement_until = self.echo_until + _RESTATEMENT_WINDOW
         self.metrics["submitted_chunks"] += 1
         self.metrics["submitted_samples"] += len(chunk)
         self.metrics["submission_span_ms"] = (sent_at - self.playback_started_at) * 1000
@@ -1079,6 +1159,52 @@ class _Call:
         if state not in {"waiting", "running", "submitted"}:
             self.handoff = None
 
+    def _cancel_readback(self):
+        if self.readback_check is not None:
+            self.readback_check.cancelled.set()
+            self.readback_check = None
+
+    def _start_readback_check(self, capture, timing):
+        pcm, capture.readback_pcm = capture.readback_pcm, None
+        if (
+            not pcm
+            or self.readback_decoder is None
+            or self.capture is not None
+            or (self.readback_worker is not None and not self.readback_worker.done())
+        ):
+            return False
+        result: Future = Future()
+        cancelled = Event()
+        self.readback_worker = result
+        self.readback_check = _ReadbackCheck(capture, timing, time.monotonic(), cancelled, result)
+        Thread(
+            target=_decode_readback,
+            args=(self.readback_decoder, bytes(pcm), cancelled, result),
+            daemon=True,
+            name="vance-phone-readback",
+        ).start()
+        return True
+
+    def _poll_readback(self, now):
+        check = self.readback_check
+        if self.readback_worker is not None and self.readback_worker.done():
+            self.readback_worker = None
+        if check is None:
+            return
+        elapsed = now - check.opened_at
+        if elapsed < _READBACK_WAIT and not check.result.done():
+            return
+        candidate = None
+        if elapsed < _READBACK_WAIT:
+            capture = check.capture
+            candidate = _readback_candidate(
+                check.result.result(), " ".join(capture.segments), capture.reference
+            )
+        self._cancel_readback()
+        self._start_turn(
+            None, check.capture, check.timing | {"readback_check_ms": elapsed * 1000}, candidate=candidate
+        )
+
     def poll(self, *, packet_authorized=False):
         # receive() checks the live grant before accepting the packet. Idle
         # ticks have no such check. Playback and turn admission still recheck.
@@ -1117,11 +1243,15 @@ class _Call:
         if self.future is None and self.pending is not None:
             text, capture, asr_timing = self.pending
             self.pending = None
-            self._start_turn(text, capture, asr_timing)
+            if text is not None or not self._start_readback_check(capture, asr_timing):
+                self._start_turn(text, capture, asr_timing)
+        self._poll_readback(time.monotonic())
+        if self.readback_check is not None:
+            return
         self._poll_work(now)
         self._poll_handoff(now)
 
-    def _start_turn(self, text, capture, asr_timing):
+    def _start_turn(self, text, capture, asr_timing, *, candidate=None):
         if self.turns >= 100:
             raise BandwidthMediaError("bandwidth-speech-turn-limit")
         self.work = None
@@ -1155,11 +1285,13 @@ class _Call:
             token,
             self.stream.generation,
             capture.analysis_binding,
+            candidate=candidate,
         )
         self.future = future, asr_timing | {"end_of_speech_at": capture.last_voice_at}
 
     def close(self):
         self.stream.close()
+        self._cancel_readback()
         if self.analysis is not None:
             self.analysis.invalidate()
         self.session.close()
@@ -1177,12 +1309,17 @@ class _Call:
 class BandwidthSpeechHost:
     """Mount an explicit offer locally. Gather callbacks and public ingress stay separate."""
 
-    def __init__(self, runtime, call_id, *, decoder, synthesize, analysis_fixture=None):
+    def __init__(
+        self, runtime, call_id, *, decoder, synthesize, analysis_fixture=None, readback_decoder=None
+    ):
         if runtime.provider != "bandwidth" or not callable(decoder) or not callable(synthesize):
             raise ValueError("bandwidth-speech-host-configuration")
         if analysis_fixture is not None and analysis_fixture not in FIXTURES:
             raise ValueError("invalid-analysis-fixture")
+        if readback_decoder is not None and not callable(readback_decoder):
+            raise ValueError("invalid-phone-readback-decoder")
         self.analysis_fixture = analysis_fixture
+        self.readback_decoder = readback_decoder
         self.runtime, self.decoder, self.synthesize = runtime, decoder(), synthesize
         prepare = getattr(self.decoder, "prepare", None)
         if callable(prepare):
@@ -1220,7 +1357,14 @@ class BandwidthSpeechHost:
             with scoped_readers():
                 stream.receive(connection.recv(timeout=30))
                 decoder, self.decoder = self.decoder, None
-                call = _Call(stream, self.runtime, decoder, self.synthesize, self.analysis_fixture)
+                call = _Call(
+                    stream,
+                    self.runtime,
+                    decoder,
+                    self.synthesize,
+                    self.analysis_fixture,
+                    self.readback_decoder,
+                )
                 while not stream.closed:
                     try:
                         packet = connection.recv(timeout=_TICK_SECONDS)

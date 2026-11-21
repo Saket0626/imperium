@@ -1,7 +1,7 @@
 """The carrier, model, phone and Google effects in these tests are fixtures."""
 
 import base64
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import replace
 from datetime import datetime
@@ -28,7 +28,14 @@ from cryptography.fernet import Fernet
 
 from imperium.pilot.bandwidth import BandwidthAdapter
 from imperium.pilot.bandwidth_media import BandwidthMediaError, BandwidthMediaOffer
-from imperium.pilot.bandwidth_speech_host import BandwidthSpeechHost, _Call, _Capture, _SpokenReply
+from imperium.pilot.bandwidth_speech_host import (
+    BandwidthSpeechHost,
+    _Call,
+    _Capture,
+    _ReadbackCheck,
+    _SpokenReply,
+    _readback_candidate,
+)
 from imperium.pilot.bandwidth_speech import speak as render_speech
 from imperium.pilot.audio import Mulaw16k, PcmFrame, TurnBinding, decode_mulaw
 from imperium.pilot.contracts import ProviderError
@@ -224,13 +231,20 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.addCleanup(self.model.release.set)
 
     @contextmanager
-    def stream_speech(self, decoder, synthesize, *, analysis_fixture=None, simulated_source=False):
+    def stream_speech(
+        self, decoder, synthesize, *, analysis_fixture=None, simulated_source=False, readback_decoder=None
+    ):
         from websockets.exceptions import InvalidStatus
         from websockets.sync.client import connect
 
         self.authenticate()
         host = BandwidthSpeechHost(
-            self.runtime, CALL, decoder=decoder, synthesize=synthesize, analysis_fixture=analysis_fixture
+            self.runtime,
+            CALL,
+            decoder=decoder,
+            synthesize=synthesize,
+            analysis_fixture=analysis_fixture,
+            readback_decoder=readback_decoder,
         )
         settings = ET.fromstring(host.offer.bxml())[0].attrib
         authorization = basic(settings["destinationUsername"], settings["destinationPassword"])
@@ -1652,6 +1666,182 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_contaminated_interruption_waits_for_quiet_and_requests_a_repeat(self):
         self.stream_ambiguous_echo_repeat(contaminated=True)
+
+    def test_candidate_readback_requires_fresh_words_and_calendar_approval(self):
+        opening = "Tell me something."
+        ambiguous = "Create Radio practice Thursday at two."
+        tentative = "Create Radio practice Friday at two."
+        restatement = (
+            "Create Radio practice on Friday December 4, 2026, "
+            "from 2 PM to 2:30 PM America/Chicago on my primary calendar."
+        )
+        self.model.plan = {"reply": "I'm listening.", "action": None}
+
+        class Decoder(SpeechFixture):
+            def reset(self):
+                super().reset()
+                self.word_confidences = ()
+
+            def flush(self):
+                self.word_confidences = tuple(
+                    0.3 if self.text == ambiguous else 0.99 for _ in self.text.split()
+                )
+                return self.text
+
+        decoded, spoken = [], []
+
+        def alternate(pcm, cancelled):
+            self.assertFalse(cancelled.is_set())
+            self.assertTrue(0 < len(pcm) <= 6 * 32000)
+            decoded.append(len(pcm))
+            return tentative
+
+        def synthesize(reply, token):
+            token.check()
+            spoken.append(reply["text"])
+            if len(spoken) == 1:
+                return b"\x08" * (70 * 320)
+            return bytes([32 + len(spoken)]) * 320
+
+        def receive_audio(client, code):
+            for _ in range(80):
+                message = json.loads(client.recv(timeout=5))
+                if (
+                    message["eventType"] == "playAudio"
+                    and base64.b64decode(message["media"]["payload"]) == code * 320
+                ):
+                    return
+            self.fail("Expected audio was not submitted")
+
+        http = GoogleHTTP()
+        tokens = EncryptedTokenStore(self.directory / "candidate-google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=http, clock=lambda: self.now
+        )
+        self.pilot.local_token_store = tokens
+        with (
+            self.stream_speech(
+                lambda: Decoder({b"\xa0": opening, b"\x90": ambiguous, b"\x85": "yes", b"\x86": restatement}),
+                synthesize,
+                simulated_source=True,
+                readback_decoder=alternate,
+            ) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+            send(b"\xa0" * (160 * 14))
+            receive_audio(client, b"\x08")
+            send(b"\x90" * (160 * 24))
+            receive_audio(client, b"\x22")
+            self.assertIn(tentative, spoken[1])
+            self.assertIn("Please repeat", spoken[1])
+            self.assertEqual(len(decoded), 1)
+            self.assertEqual(self.actions(), [])
+            send(b"\xff" * (160 * 23) + b"\x85" * (160 * 14))
+            receive_audio(client, b"\x23")
+            self.assertEqual(spoken[2], render_event("transcript_readback", channel="voice"))
+            self.assertEqual(len(self.model.contexts), 1)
+            self.assertEqual(self.actions(), [])
+            self.assertEqual(http.create_count, 0)
+
+            self.model.plan = {
+                "reply": "",
+                "action": {
+                    "name": "calendar.plan",
+                    "arguments": {
+                        "operation": "calendar.create",
+                        "day": {"kind": "date", "value": "2026-12-04"},
+                        "start_time": "14:00",
+                        "end_time": "14:30",
+                        "timezone": "America/Chicago",
+                        "calendar_id": "primary",
+                        "summary": "Radio practice",
+                        "send_updates": "none",
+                    },
+                },
+            }
+            send(b"\xff" * (160 * 23) + b"\x86" * (160 * 16))
+            receive_audio(client, b"\x24")
+            (proposal,) = self.actions()
+            self.assertEqual(proposal["state"], "proposed")
+            self.assertEqual(http.create_count, 0)
+            self.drain()
+            self.deliver(0)
+            self.now += 1
+            self.sms("APPROVE " + proposal["id"], "candidate-followup-approval")
+            self.drain()
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(4))
+
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual(
+            [row["kind"] for row in host.report["timing"]][1:3],
+            [
+                "candidate-readback",
+                "transcript-readback",
+            ],
+        )
+        self.assertEqual(http.create_count, 1)
+        (event,) = http.events.values()
+        self.assertEqual(event["start"]["dateTime"], "2026-12-04T14:00:00-06:00")
+        self.assertEqual(event["end"]["dateTime"], "2026-12-04T14:30:00-06:00")
+        response = "".join(re.sub(r"^\(\d+/\d+\) ", "", row["text"]) for row in self.payloads)
+        self.assertIn("Confirmed in Google Calendar", response)
+        with self.store.db() as db:
+            messages = [
+                row[0]
+                for row in db.execute(
+                    "SELECT content FROM messages WHERE event_id LIKE 'local-voice:%' ORDER BY id"
+                )
+            ]
+        self.assertEqual(messages, [opening, restatement])
+
+    def test_readback_deadline_or_new_speech_discards_a_late_candidate(self):
+        for expires in (True, False):
+            with self.subTest(expires=expires):
+                call = object.__new__(_Call)
+                capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, True, "")
+                capture.segments.append("Thursday at two")
+                cancelled, worker = threading.Event(), Future()
+                call.readback_worker = worker
+                call.readback_check = _ReadbackCheck(capture, {}, 10, cancelled, worker)
+                with patch.object(call, "_start_turn") as ready:
+                    call._poll_readback(11)
+                    ready.assert_not_called()
+                    if expires:
+                        call._poll_readback(11.25)
+                        ready.assert_called_once_with(
+                            None, capture, {"readback_check_ms": 1250.0}, candidate=None
+                        )
+                    else:
+                        call._cancel_readback()
+                        ready.assert_not_called()
+                    self.assertTrue(cancelled.is_set())
+                    self.assertIs(call.readback_worker, worker)
+                    ready.reset_mock()
+                    worker.set_result("Friday at two")
+                    call._poll_readback(11.3)
+                    ready.assert_not_called()
+                    self.assertIsNone(call.readback_worker)
+
+    def test_readback_candidate_rejects_agreement_echo_and_filler(self):
+        for value in ("Thursday at TWO.", "I can help", "mm hum", "Monday\n at two", "Friday " * 100):
+            with self.subTest(value=value):
+                self.assertIsNone(_readback_candidate(value, "Thursday at two", "I can help today"))
+        self.assertEqual(
+            _readback_candidate("Friday at two.", "Thursday at two", "I can help today"), "Friday at two."
+        )
 
     def stream_ambiguous_echo_repeat(self, *, contaminated):
         opening = "Tell me something."
