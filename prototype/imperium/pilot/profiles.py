@@ -280,6 +280,7 @@ _EVENTS = {
     },
     "ending": {"butler": "Of course.", "robotic": "Understood.", "friend": "All right."},
     "ack": {"butler": "Certainly.", "robotic": "Understood.", "friend": "Got it."},
+    "pause": {"butler": "I'll give you a moment.", "robotic": "I'll wait.", "friend": "Take your time."},
     "text_handoff": {
         "butler": "We can continue our conversation here.",
         "robotic": "You can continue here by text.",

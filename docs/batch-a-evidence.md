@@ -5,6 +5,66 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Give the owner space on text
+
+The earlier text worker sent “hold on” to model planning and asked
+for a correction after “give me a second” or “just listen.” These
+standalone requests now use a brief acknowledgment in the active
+wording profile. The distinct “wait” control still offers a chance
+to say what should change. The draft remains independently
+reviewable and can proceed after explicit approval.
+
+The fixture sends all three phrases in all three profiles while a
+Gmail draft is awaiting review. It checks the reply, unchanged
+draft arguments, zero model calls for the controls and zero
+connector effects before approval. Explicit approval then produces
+one exact fixture write.
+
+Source and the exact wheel each passed 142 focused tests. The
+pause fixture passed four packaged repetitions. All 155 package
+paths matched source. Lint, formatting and compilation passed.
+Targeted typing reported the same existing engine diagnostic.
+
+```powershell
+$wheel = Get-Item .vance/wheels/text-pause-control/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_profile_threads test_pilot_profiles test_pilot_readiness test_pilot_revisions test_pilot_bandwidth_integration test_pilot_messages test_pilot_rbm_runtime
+```
+
+### Test the model on shared plans and actual work requests
+
+A separate Qwen candidate asked the model to acknowledge a shared
+update, wait for a request before gathering work details, and answer
+clear recall questions directly. It used the pinned local model and
+the catalog-matched startup setup. The authenticated fixture carried
+the earlier workshop examples and added a second named project, a
+personal update, and an actual incomplete scheduling request.
+
+| Case | Candidate result |
+| --- | --- |
+| Workshop and beach-cleanup updates | Asked about scheduling or logistics after both updates. |
+| Personal update about a possible potluck | Acknowledged the update and invited the owner to plan it. |
+| Direct recall of the workshop and cleanup names | Returned both known names without a confirmation question. |
+| Request to schedule a rehearsal next week | Asked for the missing date and time and proposed zero actions. |
+| Exact Calendar check and email correction | Verified the requested Calendar window, retired the earlier draft and sent one exact Friday replacement after approval. |
+
+The Friday correction hit its 60-second deadline and then succeeded
+on retry. The earlier instructions also prompted for workshop
+logistics, and the candidate repeated that behavior. The shipped
+model instructions remain v19. The candidate report covers one
+conversation with fixture providers, including two prompts from
+the earlier run and four additional text turns.
+
+```powershell
+$wheel = Get-Item .vance/wheels/google-reconnect-cache/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -u .vance/handset-restraint-probe.py restraint-repeat --prefill --managed-catalog --restraint --candidate-restraint
+```
+
+The isolated model process exited and its port closed. The owner
+runtime stayed disabled, protected SMS evidence hashes matched,
+and spending was $0.
+
 ## Run the authenticated text thread with local Qwen
 
 The pinned Qwen3-4B model ran through the packaged VANCE text worker

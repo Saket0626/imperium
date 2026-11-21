@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/batch-a-evidence.md and PROJECT_STATE.
+  SMS pause and listen use short profile wording while the exact
+  draft keeps its approval state. Wheel 142, owner disabled, $0.
+  Qwen restraint candidate still asked about scheduling. Keep v19.
+
+- Latest increment in docs/batch-a-evidence.md and PROJECT_STATE.
   Real local Qwen fixture threads verified the Calendar window,
   corrected Gmail action and uncertainty without replay. The
   matched startup used 99.01 s prefill and a 19.55 s first reply.

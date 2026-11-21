@@ -329,14 +329,17 @@ class Pilot:
                     expected_epoch=account["epoch"],
                 )
             return self._reply(task, presentation["reply"])
-        if is_ending(text) or text.lower().rstrip(".! ") in {"thanks", "thank you"}:
+        control = text.lower().rstrip(".! ")
+        if is_ending(text) or control in {"thanks", "thank you"}:
             return self._reply(task, render_event("ending", preferences=account["preferences"]))
-        if text.lower().rstrip(".! ") in {"wait", "give me a second", "just listen"}:
+        if control in {"hold on", "give me a second", "just listen"}:
+            return self._reply(task, render_event("pause", preferences=account["preferences"]))
+        if control == "wait":
             return self._reply(
                 task,
                 "I'll pause here. Pending external work hasn't been cancelled. Tell me what you'd like changed.",
             )
-        if text.lower().rstrip(".! ") in {"let's drop it", "drop it"}:
+        if control in {"let's drop it", "drop it"}:
             return self._reply(
                 task,
                 "I'll leave that topic here. To cancel pending work, use CANCEL followed by its task ID.",

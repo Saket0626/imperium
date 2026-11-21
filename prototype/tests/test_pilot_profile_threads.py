@@ -126,6 +126,33 @@ class ProfileThreadTests(unittest.TestCase):
                 self.assertEqual(len(self.calls), before)
                 self.assertNotIn("?", self.sent[-1])
 
+    def test_text_pause_and_listen_leave_the_owner_space_and_preserve_review(self):
+        args = {"to": "crew@example.test", "subject": "Rehearsal", "body": "Can you join on Friday?"}
+        self.plan = {"reply": "", "action": {"name": "gmail.send", "arguments": args}}
+        self.say("Draft a rehearsal email for the crew")
+        action = next(task for task in self.store.status("owner")["tasks"] if task["kind"] == "action")
+        model_calls = len(self.calls)
+        for profile, reply in (
+            ("butler", "I'll give you a moment."),
+            ("robotic", "I'll wait."),
+            ("friend", "Take your time."),
+        ):
+            self.say("style " + profile)
+            for phrase in ("Hold on.", "Give me a second!", "Just listen."):
+                with self.subTest(profile=profile, phrase=phrase):
+                    self.say(phrase)
+                    self.assertEqual(self.sent[-1], reply)
+                    self.assertEqual(len(self.calls), model_calls)
+                    pending = self.store.task(action["id"])
+                    self.assertEqual(pending["state"], "proposed")
+                    self.assertEqual(pending["args"]["arguments"], args)
+                    self.assertEqual(self.effects, [])
+        self.say("Wait.")
+        self.assertIn("what you'd like changed", self.sent[-1])
+        self.say("APPROVE " + action["id"])
+        self.assertEqual(self.effects, [("gmail.send", args, action["id"])])
+        self.assertEqual(len(self.calls), model_calls)
+
     def test_sms_preview_keeps_its_exact_text_after_reopen_without_seeding_an_offer(self):
         sample = preview_profile("butler")
         self.say("Preview style Butler")

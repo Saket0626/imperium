@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — give the owner space on text
+
+Standalone “hold on,” “give me a second” and “just listen” now
+return a short acknowledgment in the active wording profile.
+The fixture held the exact email draft through all nine
+phrase/profile combinations. No extra model call or connector
+effect occurred. Explicit approval produced one exact write.
+
+- Source and wheel each passed 142 tests. The pause case passed
+  four packaged repetitions and all 155 runtime paths matched.
+- A local Qwen instruction candidate recalled both names and
+  preserved exact work, but still asked for scheduling after
+  casual updates. Keep v19. [Batch A evidence](docs/batch-a-evidence.md#give-the-owner-space-on-text).
+- Owner disabled, $0. The live handset gate remains open.
+
 ## Active increment — run the authenticated text thread with local Qwen
 
 Two full fixture threads used actual pinned Qwen3-4B decisions.
