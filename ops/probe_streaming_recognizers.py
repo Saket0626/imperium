@@ -20,12 +20,17 @@ CALENDAR_CASES = ("calendar-lookup", "calendar-repair", "calendar-status")
 
 
 class Zipformer:
-    def __init__(self, model):
+    def __init__(self, model, *, final_context_ms=500):
         import numpy
 
         self.numpy = numpy
         self.model = model
-        self.stream = model.create_stream()
+        self.final_context_ms = final_context_ms
+        self.reset()
+
+    def reset(self):
+        self.stream = self.model.create_stream()
+        self._timing = {"asr_feed_ms": 0.0, "asr_feed_calls": 0, "asr_flush_ms": 0.0}
 
     def _decode(self):
         while self.model.is_ready(self.stream):
@@ -33,15 +38,27 @@ class Zipformer:
         return self.model.get_result(self.stream)
 
     def feed(self, pcm):
+        started = perf_counter()
         samples = self.numpy.frombuffer(pcm, dtype="<i2").astype(self.numpy.float32) / 32768.0
         self.stream.accept_waveform(16000, samples)
-        return False, self._decode()
+        text = self._decode()
+        self._timing["asr_feed_ms"] += (perf_counter() - started) * 1000
+        self._timing["asr_feed_calls"] += 1
+        return False, text
 
     def flush(self):
-        # Provide right context for final transcript grading only.
-        self.stream.accept_waveform(16000, self.numpy.zeros(8000, dtype=self.numpy.float32))
+        started = perf_counter()
+        # Optional right context is used only after the host commits the end of input.
+        if self.final_context_ms:
+            padding = self.numpy.zeros(self.final_context_ms * 16, dtype=self.numpy.float32)
+            self.stream.accept_waveform(16000, padding)
         self.stream.input_finished()
-        return self._decode()
+        text = self._decode()
+        self._timing["asr_flush_ms"] = (perf_counter() - started) * 1000
+        return text
+
+    def timing(self):
+        return dict(self._timing)
 
 
 def transducer(directory):

@@ -28,6 +28,14 @@ class RecognitionGateTests(unittest.TestCase):
         self.assertIsNone(gate.offer("mmm", final=True))
         self.assertFalse(gate.confirmed)
 
+    def test_split_nasal_backchannel_without_word_scores_holds_playback(self):
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("M M"))
+        self.assertIsNone(gate.offer("M M", final=True, playback_filtered=True, playback_mixed=True))
+        self.assertFalse(gate.confirmed)
+        self.assertIsNotNone(gate.offer("M M actually Friday", final=True))
+        self.assertIsNotNone(InterruptionGate().offer("M M", final=True, word_confidences=(0.98, 0.97)))
+
     def test_hesitation_does_not_hide_a_clear_control_or_resolved_words(self):
         self.assertIsNotNone(InterruptionGate().offer("um wait"))
         gate = InterruptionGate()

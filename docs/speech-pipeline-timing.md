@@ -1,5 +1,79 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Replay an alternate decoder through the signed phone host
+
+The paired lab runner uses the existing six-frame Vosk model and the
+local quantized Zipformer chunk-16 model. Both get the same synthetic
+PCMU over the signed loopback carrier at 100 ms decoder feeds. The pause
+suite uses 720 ms of host quiet. The interruption suite returns playback
+packets under jitter and grades genuine caller speech and negative controls.
+The recognition worker resets the lab adapter's stream between captures.
+Its optional right context is appended only after the host ends capture.
+
+| First packaged run | Exact single turns across clock and paused inputs | Decoder recoveries in those inputs | Genuine interruptions caught | False clears on negative controls |
+| --- | ---: | ---: | ---: | ---: |
+| Vosk | 4/8 | 2 | 2/2 | 0/3 |
+| Zipformer | 5/8 | 1 | 1/2 | 1/3 |
+
+All 13 input pairs had matching hashes. The exact-turn counts come from
+regrading the saved transcripts with case and punctuation removed. The
+first script graded capitalization literally and rejected the alternate's
+uppercase text. The new driver uses the same lexical comparison for both
+models. It still grades turn count and preserves the original transcripts.
+The final source clock replay passed for both decoders.
+
+Vosk cleared both intended interruptions with a median of 1,041 ms and
+p95 of 1,337 ms from estimated onset to clear submission. Zipformer
+cleared the Friday correction at 1,135 ms and missed the quiet request.
+It also cleared a reply after a nasal acknowledgment transcribed as
+“M M,” adding a caller turn. The capture had no aligned word scores.
+The alternate split “wait, actually Friday” into two caller turns
+and two clears. That split repeated in the later source and wheel runs.
+
+The interruption gate now treats an isolated split hum with missing or
+misaligned scores as ambiguous. Scored initials and resolved longer
+phrases keep their usual interruption behavior. This rule acts during a
+playback watch. The current phone decoder is Vosk. The quiet miss still
+blocks acceptance of the alternate for playback control.
+
+The earlier wheel failed the new regression for unscored “M M.”
+The updated source replay preserved the complete reply on the same
+backchannel and kept only the opening caller question in history.
+Both decoders interrupted for the separate Friday correction on the
+same input pair. The packaged follow-up repeats the backchannel,
+correction and quiet request with the updated gate.
+It retained the entire backchannel reply on both decoders. Vosk
+caught both genuine interruptions. Zipformer again missed the quiet
+request and split the Friday correction. The current packaged Vosk
+Calendar call kept four caller turns and two clears, verified one
+Friday event after exact approval and returned its matching text.
+
+Sixteen standalone fixtures compared Zipformer finalization with and
+without 500 ms of extra right context after the input ended. With
+160 ms of synthetic input quiet, zero added context yielded 0/16 exact
+transcripts and a 0.07 ms median flush. Adding context yielded 6/16
+and 126 ms. With 720 ms of input quiet, the counts were 8/16 and
+9/16, with flush medians of 0.08 and 109 ms. Faster finalization
+lost wording in this corpus. The signed comparison uses the 500 ms
+setting in the alternate lab adapter.
+
+Source and the exact wheel each passed 86 focused regression tests,
+including the signed Calendar and RCS review fixtures. All 156 runtime
+files in the wheel matched source. Lint, formatting, targeted typing,
+compilation and dependency checks passed. No carrier request or real
+external write occurred. Owner disabled, $0.
+
+```powershell
+$baseline = '.vance/vosk-acoustic-window/6'
+$alternate = '.vance/zipformer-lab/chunk16'
+$samples = '.vance/interruption-baseline-waveforms.json'
+$wheel = Get-Item .vance/wheels/split-nasal-watch/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_decoder_comparison.py --source wheel --vosk-model $baseline --zipformer-model $alternate --waveforms $samples --output .vance/NEW-decoder-comparison.jsonl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;prototype;prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe .vance/probe-zipformer-final-context.py --output .vance/NEW-zipformer-final-context.jsonl
+```
+
 ## Locate the phone decoder stalls inside Vosk
 
 The decoder profiler replays the two synthetic endpoint voices and six

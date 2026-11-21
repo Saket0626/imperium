@@ -38,6 +38,7 @@ def trial(
     finish_reply=False,
     jitter=False,
     matched_prefix=False,
+    decoder_factory=None,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -108,7 +109,9 @@ def trial(
     try:
         with (
             boundary,
-            fixture.stream_speech(lambda: OfflineRecognizer(model, include_word_confidence=True), render) as (
+            fixture.stream_speech(
+                decoder_factory or (lambda: OfflineRecognizer(model, include_word_confidence=True)), render
+            ) as (
                 host,
                 client,
             ),
@@ -179,7 +182,7 @@ def trial(
         with fixture.store.db() as db:
             rows = db.execute("SELECT role,content FROM messages ORDER BY id").fetchall()
         assert all(row["role"] == "user" for row in rows)
-        overlap = {}
+        overlap: dict[str, object] = {}
         if matched_prefix:
             overlap["actual_reply_samples_received_before_stimulus"] = sent_before_stimulus
         first = host.report["timing"][0]

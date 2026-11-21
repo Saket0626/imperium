@@ -104,7 +104,9 @@ class InterruptionGate:
         references = (words(reply), words(work_update))
         if self.confirmed:
             return None
-        filler = is_backchannel(tokens)
+        # Some decoders spell a hum as two single letters. Without aligned
+        # scores this isolated fragment is too ambiguous to interrupt playback.
+        filler = is_backchannel(tokens) or (tokens == ["m", "m"] and len(word_confidences) != len(tokens))
         echo = any(echo_prefix(tokens, reference) for reference in references)
         if playback_filtered and not echo:
             echo = len(tokens) >= 3 and any(_filtered_echo(tokens, reference) for reference in references)

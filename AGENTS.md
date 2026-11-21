@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest signed decoder comparison in docs/speech-pipeline-timing.md.
+  The playback watch now holds an isolated unscored “M M.” The
+  alternate decoder still missed the quiet request and split the
+  Friday repair. It remains a lab adapter. Owner disabled, $0.
+
 - Latest phone decoder evidence in docs/speech-pipeline-timing.md.
   Vosk's slowest 100 ms feed took 907 ms wall and 703 ms CPU.
   Narrowing the search passed a full Calendar rehearsal while each

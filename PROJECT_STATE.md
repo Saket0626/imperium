@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — qualify alternate recognition on the signed phone path
+
+Vosk and Zipformer were compared on thirteen identical synthetic
+PCMU pairs through the signed phone host. The new interruption guard
+waits for more evidence when a decoder returns isolated unscored
+“M M” during playback.
+
+- The same backchannel now leaves the complete reply in the
+  loopback packet stream and adds no caller turn. Zipformer still misses
+  the quiet request and splits the Friday correction. Removing its
+  final context shortened the flush and lost transcript words. The
+  next decoder trial needs exact quiet speech and a one-turn repair
+  on these clips. Owner disabled, $0.
+  [Signed decoder and guard evidence](docs/speech-pipeline-timing.md#replay-an-alternate-decoder-through-the-signed-phone-host)
+
 ## Active increment — identify the native phone decoder stalls
 
 Matched replay separates Vosk waveform processing, transcript retrieval

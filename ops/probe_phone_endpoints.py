@@ -17,6 +17,7 @@ from imperium.pilot import bandwidth_speech_host
 from imperium.pilot.audio import decode_mulaw
 from imperium.pilot.local_voice import OfflineRecognizer
 from imperium.pilot.reasoning import Cancellation
+from imperium.pilot.voice_interruption import words
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
 from grade_voice_render import grade_phone_packets
 from probe_voice_interruptions import stats
@@ -99,7 +100,7 @@ def cases(synthesize, voice):
     )
 
 
-def trial(model, synthesize, case, patience):
+def trial(model, synthesize, case, patience, *, decoder_factory=None):
     fixture = BandwidthVoiceTests()
     fixture.setUp(now=_CLOCK)
     fixture.model.plan = {"reply": "I can check that.", "action": None}
@@ -134,7 +135,8 @@ def trial(model, synthesize, case, patience):
         with (
             patch.object(bandwidth_speech_host, "_PATIENCE_MS", patience),
             fixture.stream_speech(
-                lambda: OfflineRecognizer(model, include_word_confidence=True), synthesize
+                decoder_factory or (lambda: OfflineRecognizer(model, include_word_confidence=True)),
+                synthesize,
             ) as (host, client),
             paced_carrier(client, observe=observe) as (play, stop_media),
             ThreadPoolExecutor(1) as pool,
@@ -172,7 +174,7 @@ def trial(model, synthesize, case, patience):
         else:
             opening = None
         # Grade fillers separately from the exact recognized words that remain in the journal.
-        normalized = [" ".join(word for word in turn.split() if word not in {"uh", "um"}) for turn in turns]
+        normalized = [" ".join(word for word in words(turn) if word not in {"uh", "um"}) for turn in turns]
         return {
             "case": case.name,
             "input_sha256": sha256(waveform).hexdigest(),
