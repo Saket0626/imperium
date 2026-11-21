@@ -8,8 +8,10 @@ from http.client import HTTPConnection
 from io import BytesIO
 import json
 from pathlib import Path
+from queue import Empty, SimpleQueue
 import re
 import socket
+import sqlite3
 import struct
 from tempfile import TemporaryDirectory
 import threading
@@ -31,6 +33,7 @@ from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.lifecycle import run_web
+from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.service import Application
 from imperium.pilot.profiles import preview_profile
 from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, utc
@@ -189,6 +192,12 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertTrue(finished)
 
     def test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval(self):
+        self.stream_calendar_work()
+
+    def test_streamed_progress_is_withdrawn_if_work_finishes_during_synthesis(self):
+        self.stream_calendar_work(finish_during_synthesis=True)
+
+    def stream_calendar_work(self, *, finish_during_synthesis=False):
         from websockets.exceptions import ConnectionClosed
 
         http = GoogleHTTP()
@@ -228,77 +237,194 @@ class BandwidthVoiceTests(unittest.TestCase):
                 },
             },
         }
+        clock_question = "What time is it?"
+        status_question = "Any update on Radio practice?"
         speech = []
-        decoder = SpeechFixture({b"\xa0": thursday, b"\x90": friday})
+        progress_render, release_render, busy_read = (threading.Event() for _ in range(3))
+        decoder = SpeechFixture(
+            {
+                b"\xa0": thursday,
+                b"\x90": friday,
+                b"\x86": clock_question,
+                b"\x84": status_question,
+            }
+        )
 
         def synthesize(reply, token):
             token.check()
             speech.append(reply["text"])
             if len(speech) == 1:
                 decoder.utterances[decode_mulaw(b"\x85")[0]] = reply["text"]
-                return b"\xa0" * 32000
-            return b"\x90" * 16000
+            if len(speech) == 3:
+                progress_render.set()
+                if finish_during_synthesis:
+                    self.assertTrue(release_render.wait(7))
+            code, chunks = {
+                1: (b"\xa0", 100),
+                2: (b"\x90", 20),
+                3: (b"\x88", 45),
+                4: (b"\x99", 2),
+                5: (b"\x89", 2),
+            }[len(speech)]
+            return code * 320 * chunks
 
-        sequence = 0
+        audio = SimpleQueue()
+        stop_audio = threading.Event()
 
-        def feed(client, code, count):
-            nonlocal sequence
-            for _ in range(count):
+        def pump(client):
+            sequence = remaining = 0
+            clock = time.monotonic()
+            code, done = b"\xff", None
+            while not stop_audio.is_set():
+                if not remaining:
+                    try:
+                        code, remaining, done = audio.get_nowait()
+                    except Empty:
+                        code, remaining, done = b"\xff", 1, None
                 sequence += 1
-                try:
-                    client.send(media_frame(sequence, code * 160))
-                except ConnectionClosed:
-                    self.fail(f"Call closed during media replay: {host.report}")
-                time.sleep(0.02)
+                client.send(media_frame(sequence, code * 160))
+                remaining -= 1
+                if done is not None and not remaining:
+                    done.set()
+                stop_audio.wait(max(0.0, clock + sequence * 0.02 - time.monotonic()))
 
-        def receive_until(client, wanted):
-            for _ in range(60):
+        def feed(code, count):
+            done = threading.Event()
+            audio.put((code, count, done))
+            self.assertTrue(done.wait(2), host.report)
+
+        def receive_until(client, wanted, code=None):
+            for _ in range(175):
                 try:
-                    event = json.loads(client.recv(timeout=4))
+                    event = json.loads(client.recv(timeout=5))
                 except ConnectionClosed:
                     self.fail(f"Call closed waiting for {wanted}: {host.report}")
-                if event["eventType"] == wanted:
+                if event["eventType"] == wanted and (
+                    code is None or base64.b64decode(event["media"]["payload"]) == code * 320
+                ):
                     return event
             self.fail(f"Expected a {wanted} event")
 
-        with self.stream_speech(lambda: decoder, synthesize) as (host, client):
-            feed(client, b"\xa0", 14)
-            feed(client, b"\xff", 44)
-            first = receive_until(client, "playAudio")
-            self.assertEqual(base64.b64decode(first["media"]["payload"]), b"\xa0" * 320)
-            [original] = self.actions()
-            self.assertEqual(original["state"], "proposed")
-            self.assertIn("Approve the exact action by SMS", speech[0])
-            feed(client, b"\x85", 10)
-            feed(client, b"\xff", 48)
-            feed(client, b"\x90", 12)
-            self.assertEqual(receive_until(client, "clear"), {"eventType": "clear"})
-            feed(client, b"\xff", 44)
-            corrected = receive_until(client, "playAudio")
-            self.assertEqual(base64.b64decode(corrected["media"]["payload"]), b"\x90" * 320)
-            self.assertIn("old approval doesn't apply", speech[1])
-            old, new = self.actions()
-            self.assertEqual(old["state"], "cancelled")
-            self.assertEqual(new["state"], "proposed")
-            self.assertEqual(http.create_count, 0)
+        checking, release = threading.Event(), threading.Event()
+        verification_ms = None
+
+        def hold_verification():
+            nonlocal verification_ms
+            began = time.perf_counter()
+            checking.set()
+            self.assertTrue(release.wait(10))
+            verification_ms = (time.perf_counter() - began) * 1000
+
+        def before_write():
+            http.before = hold_verification
+
+        def before_lookup():
+            http.before = before_write
+
+        observe = LocalVoiceSession.work_progress
+
+        def briefly_busy(session, work):
+            if not finish_during_synthesis and progress_render.is_set() and not busy_read.is_set():
+                busy_read.set()
+                problem = sqlite3.OperationalError("database is locked")
+                problem.sqlite_errorcode = sqlite3.SQLITE_BUSY
+                raise problem
+            return observe(session, work)
+
+        with (
+            patch.object(LocalVoiceSession, "work_progress", briefly_busy),
+            self.stream_speech(lambda: decoder, synthesize) as (host, client),
+            ThreadPoolExecutor(2) as pool,
+        ):
+            sender = pool.submit(pump, client)
+            try:
+                feed(b"\xa0", 14)
+                receive_until(client, "playAudio", b"\xa0")
+                [original] = self.actions()
+                self.assertEqual(original["state"], "proposed")
+                self.assertIn("Approve the exact action by SMS", speech[0])
+                feed(b"\x85", 10)
+                feed(b"\xff", 48)
+                feed(b"\x90", 12)
+                self.assertEqual(receive_until(client, "clear"), {"eventType": "clear"})
+                receive_until(client, "playAudio", b"\x90")
+                self.assertIn("old approval doesn't apply", speech[1])
+                old, new = self.actions()
+                self.assertEqual(old["state"], "cancelled")
+                self.assertEqual(new["state"], "proposed")
+                self.assertEqual(http.create_count, 0)
+                self.drain()
+                self.deliver(0)
+                self.now += 1
+                first_response = len(self.payloads)
+                self.sms("APPROVE " + new["id"], "approve-streamed-friday")
+                self.drain(stop=lambda: self.store.task(new["id"])["state"] == "waiting")
+                self.assertTrue(self.pilot.run_once())  # Approval acknowledgment.
+                http.before = before_lookup
+                worker = pool.submit(self.pilot.run_once)
+                self.assertTrue(checking.wait(3))
+                if finish_during_synthesis:
+                    self.assertTrue(progress_render.wait(5))
+                else:
+                    receive_until(client, "playAudio", b"\x88")
+                    self.assertTrue(busy_read.is_set())
+                    self.assertIn("verified result", speech[2])
+                    self.assertEqual(self.store.task(new["id"])["state"], "running")
+                    feed(b"\x86", 14)
+                    self.assertEqual(receive_until(client, "clear"), {"eventType": "clear"})
+                    receive_until(client, "playAudio", b"\x99")
+                    self.assertRegex(speech[3], r"\d+:\d+")
+                active = self.store.task(new["id"])
+                self.assertEqual(active["state"], "running")
+                self.assertIsNone(active["result"])
+                self.assertFalse(worker.done())
+                release.set()
+                self.assertTrue(worker.result(timeout=4))
+                release_render.set()
+                self.model.plan = {
+                    "reply": "The model answer is not evidence.",
+                    "action": {"name": "task.status", "arguments": {"family": "calendar"}},
+                }
+                feed(b"\xff", 20)
+                feed(b"\x84", 14)
+                receive_until(client, "playAudio", b"\x99" if finish_during_synthesis else b"\x89")
+                self.assertIn("Confirmed in Google Calendar", speech[-1])
+                self.assertIn("Fri, Dec 4, 2026", speech[-1])
+            finally:
+                release.set()
+                release_render.set()
+                stop_audio.set()
+                sender.result(timeout=3)
             client.send(json.dumps(stream_event("stop")))
             self.assertTrue(host.done.wait(3))
 
         self.assertEqual(host.report["outcome"], "carrier-stop")
-        self.assertEqual(host.report["clear_submissions"], 1)
-        self.assertEqual(host.report["turns"], 2)
+        transcripts = [thursday, friday]
+        if not finish_during_synthesis:
+            transcripts.append(clock_question)
+        transcripts.append(status_question)
+        self.assertEqual(host.report["clear_submissions"], 1 if finish_during_synthesis else 2)
+        self.assertEqual(host.report["turns"], len(transcripts))
         self.assertEqual(host.report["playback_evidence"], "unavailable")
+        progress = [row for row in host.report["timing"] if row["kind"] == "work-progress"]
+        if finish_during_synthesis:
+            self.assertEqual(progress, [])
+            self.assertEqual(host.report["withdrawn_progress"], 1)
+        else:
+            self.assertEqual(len(progress), 1)
+            self.assertGreater(progress[0]["submitted_chunks"], 0)
+            self.assertGreaterEqual(progress[0]["first_submission_ms"], 1900)
+            self.assertEqual(host.report["withdrawn_progress"], 0)
         with self.store.db() as db:
-            rows = db.execute("SELECT role,content FROM messages ORDER BY id").fetchall()
+            rows = db.execute(
+                "SELECT role,content FROM messages WHERE event_id LIKE 'local-voice:%' ORDER BY id"
+            ).fetchall()
             turns = db.execute("SELECT reply,heard,state FROM local_voice_turns").fetchall()
-        self.assertEqual([tuple(row) for row in rows], [("user", thursday), ("user", friday)])
-        self.assertEqual([tuple(turn) for turn in turns], [(None, 0, "interrupted")] * 2)
-        self.assertEqual(self.payloads, [])
-        self.drain()
-        self.deliver(0)
-        self.now += 1
-        self.sms("APPROVE " + new["id"], "approve-streamed-friday")
-        first_response = len(self.payloads)
+        self.assertEqual(
+            [tuple(row) for row in rows],
+            [("user", request) for request in transcripts],
+        )
+        self.assertEqual([tuple(turn) for turn in turns], [(None, 0, "interrupted")] * len(transcripts))
         self.drain()
         self.assertEqual(http.create_count, 1)
         [((calendar, event_id), event)] = list(http.events.items())
@@ -314,6 +440,11 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertIn("Confirmed in Google Calendar", response)
         self.assertIn("Fri, Dec 4, 2026 at 2:00 PM CST to 2:30 PM CST", response)
         self.deliver(first_response)
+        return host.report | {
+            "fixture_verification_held_ms": verification_ms,
+            "first_progress_read_busy": busy_read.is_set(),
+            "calendar_writes": http.create_count,
+        }
 
     def test_stream_revoke_during_synthesis_drops_all_late_audio(self):
         from websockets.exceptions import ConnectionClosedError

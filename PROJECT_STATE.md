@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Active increment — keep voice available during Calendar verification
+
+The streaming host now watches the current spoken action's exact
+worker lease and offers one progress update when idle. Playback checks
+that lease again, retries brief journal contention, and drops queued
+speech if the result changes before it can go out.
+
+- A signed loopback rehearses a Friday correction, exact approval,
+  held Calendar verification, an interruption, a separate time
+  question, a verified status answer, and matching follow-up SMS.
+- A completion-during-synthesis fixture withdraws the stale update.
+  Only the verified Friday event survives in each fixture.
+- Across four interruption replays, verification held for 3.31 s
+  median. The separate turn submitted in 776 ms median and the status
+  turn in 871 ms. Four late-update replays submitted no stale audio.
+- The source passed 121 checks. The exact wheel passed 150 and
+  matched 153 paths.
+  Three real local Vosk and Windows synthesis runs submitted in
+  802–922 ms on the packaged simple time question.
+- Actual carrier playback, tool-assisted latency and the owner's
+  handset conversation remain open. Owner runtime disabled, $0,
+  approved Voice ingress and outbound SMS 403 open.
+
+See [streaming work evidence](docs/bandwidth-provider.md#keep-talking-while-a-calendar-action-verifies).
+
 ## Active increment — reuse local Windows phone synthesis
 
 A prewarmed Windows SAPI worker renders 8 kHz mono μ-law on private

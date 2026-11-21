@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  The Bandwidth loop gives one exact lease-backed progress update.
+  The signed fixture keeps speaking during held Calendar verification
+  and suppresses an update completed during synthesis. Owner disabled,
+  $0, actual Voice ingress and outgoing SMS HTTP 403 open.
+
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   A warm local Windows phone synth cut median first WebSocket
   submission to 839 ms on a short deterministic turn. All matched
   replays produced the same audio. Owner disabled, $0, actual carrier

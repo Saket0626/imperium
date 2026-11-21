@@ -4,6 +4,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import secrets
+import sqlite3
 import struct
 import time
 from threading import Event, Lock
@@ -13,7 +14,14 @@ from .bandwidth_media import BandwidthMediaError
 from .bandwidth_speech import pronunciation_preview
 from .company_controls import voice_capture_policy
 from .contracts import ProviderError
-from .local_voice import LocalVoiceSession
+from .local_voice import (
+    LocalVoiceSession,
+    WORK_POLL_SECONDS,
+    WORK_PROGRESS_SECONDS,
+    _sqlite_busy,
+    _WorkProgress,
+)
+from .profiles import validate_communication
 from .recognition import RecognitionError, RecognitionWorker
 from .voice_endpoint import EndpointPolicy
 from .voice_interruption import InterruptionGate, FILLER, words
@@ -27,6 +35,7 @@ _TURN_SAMPLES = 16000 * 30
 _PLAY_CHUNK = 320
 _PLAY_MAX_BYTES = 8000 * 45
 _TICK_SECONDS = 0.02
+_PROGRESS_READ_GRACE = 0.25
 
 
 @dataclass
@@ -52,6 +61,17 @@ class _Capture:
     finishing_at: float | None = None
 
 
+@dataclass
+class _SpokenReply:
+    generation: int
+    carrier_generation: int
+    reference: str = field(repr=False)
+    audio: bytes = field(repr=False)
+    metrics: dict
+    action: _WorkProgress | None = None
+    progress: tuple[_WorkProgress, str, str] | None = field(default=None, repr=False)
+
+
 class _Call:
     """The socket thread owns all transport operations. ASR and reasoning run beside it."""
 
@@ -69,11 +89,14 @@ class _Call:
         self.recognition = RecognitionWorker(decoder, prewarmed=True)
         self.reasoning = ThreadPoolExecutor(1, thread_name_prefix="vance-bandwidth-speech")
         self.future = self.pending = None
+        self.work: _WorkProgress | None = None
+        self.progress = None
         self.playback = b""
         self.reference = ""
         self.play_at = self.echo_until = 0.0
         self.timing: list[dict] = []
         self.turns = self.clears = 0
+        self.withdrawn_progress = 0
 
     def _remember(self, frame):
         self.preroll.append(frame)
@@ -172,6 +195,7 @@ class _Call:
         self.stream.interrupt()
         self.clears += 1
         self.pending = None
+        self.work = self.progress = None
         self.playback, self.reference = b"", ""
         self.echo_until = 0.0
         self.session.interrupt()
@@ -218,27 +242,170 @@ class _Call:
             self.capture = None
             self.recognition.cancel()
 
-    def _generate(self, text, generation, event, token, carrier_generation):
-        reply = self.session.generate(text, generation, event, token, defer_status_playback=True)
-        if reply["type"] == "playback-pending":
-            reply = self.session.prepare_playback(generation, None)
+    def _render(self, reply, token):
         token.check()
-        if not reply or not self.session.current(generation):
-            raise ProviderError("voice-turn-interrupted")
         synthesis_start = time.perf_counter()
         audio = self.synthesize(reply, token)
         token.check()
         if type(audio) is not bytes or not 1 <= len(audio) <= _PLAY_MAX_BYTES:
             raise BandwidthMediaError("bandwidth-synthesis-bounds")
+        elapsed = (time.perf_counter() - synthesis_start) * 1000
+        reference = reply["text"]
+        if reply["apply_pronunciations"]:
+            reference = pronunciation_preview(reference, reply["voice"]["pronunciations"])
+        return reference[:2000], audio, elapsed
+
+    def _generate(self, text, generation, event, token, carrier_generation):
+        reply = self.session.generate(text, generation, event, token, defer_status_playback=True)
+        if reply["type"] == "playback-pending":
+            reply = self.session.prepare_playback(generation, None)
+        if not reply or not self.session.current(generation):
+            raise ProviderError("voice-turn-interrupted")
+        reference, audio, synthesis_ms = self._render(reply, token)
         metrics = {
             key: reply["timing"][key]
             for key in ("reasoning_and_proposal_ms", "model_ms", "proposal_ms", "tool_ms")
         }
-        metrics["synthesis_ms"] = (time.perf_counter() - synthesis_start) * 1000
-        reference = reply["text"]
-        if reply["apply_pronunciations"]:
-            reference = pronunciation_preview(reference, reply["voice"]["pronunciations"])
-        return generation, carrier_generation, reference[:2000], audio, metrics
+        action = _WorkProgress(generation, None, event, reply["action_id"]) if reply["action_id"] else None
+        return _SpokenReply(
+            generation,
+            carrier_generation,
+            reference,
+            audio,
+            metrics
+            | {
+                "kind": "reply",
+                "synthesis_ms": synthesis_ms,
+            },
+            action=action,
+        )
+
+    def _observe_work(self, work):
+        try:
+            return self.session.work_progress(work)
+        except sqlite3.OperationalError as error:
+            if not _sqlite_busy(error):
+                raise
+            return None
+
+    def _work_current(self, progress):
+        work, lease, message = progress
+        if work is not self.work:
+            return False
+        observed = self._observe_work(work)
+        if observed is None:
+            return None
+        _, live = observed
+        return live is not None and live[:2] == (lease, message)
+
+    def _generate_progress(self, progress: tuple[_WorkProgress, str, str], carrier_generation, token):
+        work, _, message = progress
+        if work is not self.work:
+            raise ProviderError("voice-turn-interrupted")
+        account = self.session.store.account(self.session.account_id)
+        voice = validate_communication(account["preferences"].get("communication", {}))["voice"]
+        reference, audio, synthesis_ms = self._render(
+            {
+                "text": message,
+                "voice": voice,
+                "apply_pronunciations": False,
+            },
+            token,
+        )
+        return _SpokenReply(
+            work.generation,
+            carrier_generation,
+            reference,
+            audio,
+            {"kind": "work-progress", "synthesis_ms": synthesis_ms},
+            progress=progress,
+        )
+
+    def _poll_work(self, now):
+        work = self.work
+        if work is None or work.announced or now < work.next_poll:
+            return
+        work.next_poll = now + WORK_POLL_SECONDS
+        observed = self._observe_work(work)
+        if observed is None:
+            return
+        watching, live = observed
+        if not watching:
+            self.work = None
+        if live is None:
+            work.lease = None
+            return
+        lease, message, _ = live
+        if lease != work.lease:
+            work.lease, work.observed_at = lease, now
+        if (
+            now - work.observed_at < WORK_PROGRESS_SECONDS
+            or self.capture is not None
+            or self.future
+            or self.pending
+            or self.playback
+            or now < self.echo_until
+        ):
+            return
+        work.announced = True
+        progress = work, lease, message
+        future = self.reasoning.submit(
+            self._generate_progress,
+            progress,
+            self.stream.generation,
+            self.session.token,
+        )
+        self.future = future, {"observed_at": work.observed_at}
+
+    def _receive_reply(self, reply, timings):
+        if reply.carrier_generation != self.stream.generation or not self.session.current(reply.generation):
+            return
+        if reply.progress is not None:
+            if self.capture is not None or reply.progress[0] is not self.work:
+                self.withdrawn_progress += 1
+                return
+            self.first_audio_origin = timings.pop("observed_at")
+        else:
+            self.first_audio_origin = timings.pop("end_of_speech_at")
+            self.work = reply.action
+        self.generation, self.carrier_generation = reply.generation, reply.carrier_generation
+        self.reference, self.playback = reply.reference, reply.audio
+        self.play_at = time.monotonic()
+        self.progress = reply.progress
+        self.metrics = reply.metrics | timings | {"submitted_chunks": 0, "first_submission_ms": None}
+        if self.progress is None:
+            self.timing.append(self.metrics)
+
+    def _submit_audio(self, now):
+        if not self.session.current(self.generation):
+            self._clear()
+            return
+        if self.progress is not None:
+            submitted = self.metrics["submitted_chunks"]
+            current = self._work_current(self.progress) if submitted or self.capture is None else False
+            if current is None and now - self.play_at < _PROGRESS_READ_GRACE:
+                return
+            if current is not True:
+                self.withdrawn_progress += 1
+                if submitted:
+                    self.stream.interrupt()
+                    self.clears += 1
+                self.playback, self.progress = b"", None
+                return
+        chunk = self.playback[:_PLAY_CHUNK]
+        send_started = time.perf_counter()
+        if not self.stream.play(self.carrier_generation, chunk):
+            return
+        self.playback = self.playback[len(chunk) :]
+        if self.metrics["first_submission_ms"] is None:
+            sent_at = time.monotonic()
+            self.metrics["first_submission_ms"] = (sent_at - self.first_audio_origin) * 1000
+            self.metrics["first_transport_submit_ms"] = (time.perf_counter() - send_started) * 1000
+            if self.progress is not None:
+                self.timing.append(self.metrics)
+        self.play_at = now + len(chunk) / 8000
+        self.echo_until = self.play_at + 0.3
+        self.metrics["submitted_chunks"] += 1
 
     def poll(self):
         if not self.stream.active():
@@ -255,44 +422,27 @@ class _Call:
             future, asr_timing = self.future
             self.future = None
             try:
-                generation, carrier, text, audio, metrics = future.result()
-            except ProviderError as error:
-                if error.code != "voice-turn-interrupted":
+                reply = future.result()
+            except Exception as error:
+                if "observed_at" in asr_timing:
+                    self.withdrawn_progress += 1
+                elif not isinstance(error, ProviderError) or error.code != "voice-turn-interrupted":
                     raise
             else:
-                if carrier == self.stream.generation and self.session.current(generation):
-                    self.generation, self.carrier_generation = generation, carrier
-                    self.reference, self.playback = text, audio
-                    self.play_at = time.monotonic()
-                    self.end_of_speech_at = asr_timing.pop("end_of_speech_at")
-                    self.metrics = metrics | asr_timing | {"submitted_chunks": 0, "first_submission_ms": None}
-                    self.timing.append(self.metrics)
+                self._receive_reply(reply, asr_timing)
         now = time.monotonic()
         if self.playback and now >= self.play_at:
-            if not self.session.current(self.generation):
-                self._clear()
-            else:
-                chunk = self.playback[:_PLAY_CHUNK]
-                send_started = time.perf_counter()
-                if self.stream.play(self.carrier_generation, chunk):
-                    self.playback = self.playback[len(chunk) :]
-                    if self.metrics["first_submission_ms"] is None:
-                        sent_at = time.monotonic()
-                        self.metrics["first_submission_ms"] = (sent_at - self.end_of_speech_at) * 1000
-                        self.metrics["first_transport_submit_ms"] = (
-                            time.perf_counter() - send_started
-                        ) * 1000
-                    self.play_at = now + len(chunk) / 8000
-                    self.echo_until = self.play_at + 0.3
-                    self.metrics["submitted_chunks"] += 1
+            self._submit_audio(now)
         if self.future is None and self.pending is not None:
             text, capture, asr_timing = self.pending
             self.pending = None
             self._start_turn(text, capture, asr_timing)
+        self._poll_work(now)
 
     def _start_turn(self, text, capture, asr_timing):
         if self.turns >= 100:
             raise BandwidthMediaError("bandwidth-speech-turn-limit")
+        self.work = None
         try:
             generation, event, token = self.session.begin(
                 text,
@@ -314,6 +464,7 @@ class _Call:
         self.recognition.close()
         self.reasoning.shutdown(wait=False, cancel_futures=True)
         self.capture, self.pending, self.future = None, None, None
+        self.work = self.progress = None
         self.playback, self.reference = b"", ""
         self.preroll.clear()
 
@@ -390,6 +541,7 @@ class BandwidthSpeechHost:
                 "reason": reason,
                 "turns": call.turns if call else 0,
                 "clear_submissions": call.clears if call else 0,
+                "withdrawn_progress": call.withdrawn_progress if call else 0,
                 "timing": call.timing if call else [],
                 "playback_evidence": "unavailable",
             }

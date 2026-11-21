@@ -370,6 +370,65 @@ $env:PYTHONPATH = '.vance/wheels/warm-phone-speech/vance_pilot-0.1.0-py3-none-an
 This change uses local software only. The owner service is disabled and the
 previous carrier, SMS and Hume acceptance gates still apply.
 
+### Keep talking while a Calendar action verifies
+
+The streaming host can give one brief progress update for the action
+started by the current voice turn. It waits for an active worker lease
+and for the foreground speech and capture to make room. The host reads
+the same exact task and owner context used by the browser progress
+check. It verifies the lease and wording before submitting each audio
+chunk. A busy journal read gets a short retry window. If the task
+finishes, loses its lease or changes context, the host discards the
+unsubmitted update and clears remaining playback when appropriate.
+Neither a spoken update nor an audio interruption changes the task's
+approval or execution state.
+
+The signed loopback fixture corrects a Thursday proposal to Friday,
+delivers the exact review over a signed SMS fixture and approves the
+replacement. It deliberately holds Calendar's verification request.
+The caller interrupts the in-progress update and asks the time while
+verification is held. After the worker returns, the caller asks for
+status. The answer comes from the saved receipt. The SMS receipt,
+provider fixture state and spoken status agree on one Friday event
+with no attendees. The fixture also forces a busy read immediately
+before progress playback.
+
+The second scenario releases verification while the progress renderer
+is held. No stale progress bytes reach the socket. The next status
+request uses the verified Calendar receipt. The previous packaged
+code times out waiting for the progress update even though its
+Calendar action can still verify after release.
+
+Each scenario ran twice in source and twice in the exact wheel. The
+four interruption trials held Calendar verification for 3.31 s
+median and 3.37 s interpolated p95. Progress began 2.06 s median
+and 2.08 s p95 after the first observed active lease. The separate
+time question took 776 ms median and 799 ms p95 from estimated
+end of speech to first audio submission. The saved status answer
+took 871 ms median and 907 ms p95 on those same four runs, including
+a 1.9 ms median local status read. All four completion-during-synthesis
+cases suppressed the stale update. Three packaged warm Vosk/Windows
+synthesis replays of the simple time question submitted in 802–922 ms.
+The earlier build could lose an update on a busy second read. The
+current regression forces contention at submission and checks recovery
+before any audio goes out.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_local_voice test_pilot_recognition_worker test_pilot_voice_endpoint
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-progress.py source 2
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-progress
+$env:PYTHONPATH = '.vance/wheels/bandwidth-progress/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-bandwidth-progress.py wheel 2
+.\.venv\Scripts\python.exe -m unittest test_pilot_windows_phone_synth test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_local_voice test_pilot_recognition_worker test_pilot_voice_endpoint test_pilot_voice_analysis test_pilot_twilio_media
+```
+
+The work scenarios use an actual loopback WebSocket and synthetic
+recognition, synthesis, SMS and Calendar responses. Their metrics
+cover the local worker hold and socket submission. Human hearing,
+live tool latency and carrier clear-to-silence still need a call.
+No provider requests or spending. The owner runtime is disabled.
+
 ## Read-only Voice provisioning check
 
 On November 20, the scoped OAuth credential confirmed inbound and national
