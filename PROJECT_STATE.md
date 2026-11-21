@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — let the operator mute outside Company mode
+
+The priority command now accepts initialized, enabled local crew
+profiles before the first Company conversation and after Company off.
+It can commit the first mute with Company still off. The browser shows
+the pause and requires a fresh resume before enabling media controls.
+
+- [Fresh crew profile and operator evidence](docs/drycrew-contact-loss.md#use-priority-mute-before-company-is-on).
+  Five packaged armed CLI runs with SQLite write-locked delivered the
+  stop notice in 24 ms median and 36 ms p95. The late playback and
+  resume requests contributed no history or effects. Each preserved
+  only the acknowledged prefix. Physical audio remains open. Owner
+  disabled, $0.
+
 ## Active increment — verify the signed-in Bandwidth account and protect interruption history
 
 The signed-in Build dashboard shows 2,995 credits, no payment method,

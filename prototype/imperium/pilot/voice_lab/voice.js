@@ -197,7 +197,7 @@ function companyPreference(value){
   el('mic').disabled=closed||companyMuted||!recognitionAvailable;
   el('apply-recall').disabled=!connected||!value?.active;
   if(value?.active){el('recall').value=value.recall;el('company-state').textContent=`Context: ${value.context} · Recall: ${value.recall} · Check-ins: ${value.checkins}${companyMuted?' · Paused for human communication':''}${voiceReviewRequired?' · Speech review required':''}`;}
-  else el('company-state').textContent='Company is off. Start with Company on personal.';
+  else el('company-state').textContent=companyMuted?'Media paused for human communication.':'Company is off. Start with Company on personal.';
   el('checkin-preview').disabled=!connected;el('checkin-off').disabled=!connected;
 }
 function submitText(text){

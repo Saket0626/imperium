@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest dry-crew increment in docs/drycrew-contact-loss.md. The local
+  operator can mute a fresh or inactive crew profile while preserving
+  the acknowledged reply prefix. A fresh resume restores the controls
+  with Company still off. Exact packaged observer and browser checks
+  passed, physical hearing remains open. Owner disabled, $0.
+
 - Latest signed-in Bandwidth evidence is in docs/bandwidth-provider.md.
   Trial credits and the fixed owner SMS pair are shown. The assigned
   number lists Voice only. The private support draft contains the saved

@@ -154,7 +154,7 @@ authenticated sessions.
 
 ## Separate operator console
 
-From the same Windows sign-in, open a separate console for the active local
+From the same Windows sign-in, open a separate console for the initialized local
 crew profile. Use its private `lab.json` from the crew launcher and the account
 ID shown for that profile.
 
@@ -171,6 +171,55 @@ view and keeps media off until the crew member types `Resume company` and
 explicitly enables media. Repeated mute commands report the same scope while
 the profile is already muted. Saved drafts remain available and the command
 uses no external channel.
+
+### Use priority mute before Company is on
+
+The operator command works on an initialized, enabled local crew profile
+before its first Company conversation and after `Company off`. The first
+mute creates the saved local state with Company still off. Repeated mutes
+preserve the scope while paused. `Resume company` restores access to the
+media controls without opting into Company or restarting the microphone
+or playback. The browser shows that media is paused even outside Company.
+
+The previous wheel rejected the fresh-profile CLI command. Its browser
+session closed when a pending signal reached the journal for the first
+time. The updated loopback kept the session open and showed the mute
+before the journal lock released. Disabled, unrecognized, and connected
+accounts remain outside this local crew command.
+
+Five separate armed CLI processes ran against authenticated local sessions
+with a normal reply already acknowledged in part. A held SQLite write lock
+did not delay the stop notice. Each run preserved only the acknowledged
+prefix, rejected a stale full playback acknowledgement and resume request,
+and accepted a fresh resume after the browser acknowledged the actual mute.
+The fixture created no tasks. This measures delivery of the stop command
+to the browser protocol, using synthetic playback acknowledgements.
+Source stop notice timing was 27.5 ms median and 34.4 ms p95. The final
+wheel reached 24.3 ms median and 35.9 ms p95, with five samples per arm.
+A separate final-wheel replay delivered all 80 notices before write-lock
+release across 40 sessions. Publication to receipt took 28.7 ms median
+and 35.4 ms p95. The second publication in each session held the first
+signal's Windows read handle open.
+
+The source and the first wheel passed 121 Python checks each. The exact
+final wheel differs only in the browser display, matches all 156 source
+runtime files, and passed the seven local crew checks. All eight browser
+source suites passed. The owner task stayed disabled. Spending and
+provider writes were zero.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_local_voice test_pilot_company_controls test_pilot_presence test_pilot_voice_contention test_pilot_voice_worker_storage test_pilot_context_handoff
+.\.vance\activity-env\Scripts\python.exe .vance/probe-inactive-crew-operator.py
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/crew-default-mute-final
+$wheel = Get-Item .vance/wheels/crew-default-mute-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_local_voice.LocalCrewTests
+.\.vance\activity-env\Scripts\python.exe .vance/probe-inactive-crew-operator.py
+.\.vance\activity-env\Scripts\python.exe .vance/probe-crew-priority-notice-timing.py
+```
+
+### Measure the operator control during Chrome playback
 
 The native rehearsal drove a separate CLI process during Chrome speech and
 measured the owned Windows digital render stream. The browser received one

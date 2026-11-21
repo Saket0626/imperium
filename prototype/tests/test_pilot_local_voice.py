@@ -850,13 +850,45 @@ class LocalCrewTests(unittest.TestCase):
         self.assertTrue(result["muted"])
         self.assertTrue(view(self.store, account)["muted"])
 
-    def test_operator_control_requires_an_active_local_crew_context(self):
+    def test_operator_can_mute_a_fresh_local_crew_profile(self):
+        from imperium.pilot.cli import main
+        from imperium.pilot.company_controls import view
+
+        account = "crew-habitat"
+        config = self.path.parent / "crew-config.json"
+        config.write_text(
+            json.dumps({"version": 1, "state_directory": str(self.path.parent)}), encoding="utf-8"
+        )
+        command = ["--config", str(config), "company-priority-mute", account]
+        for _ in range(2):
+            output = io.StringIO()
+            with patch("sys.stdout", output):
+                self.assertEqual(main(command), 0)
+            self.assertEqual(json.loads(output.getvalue()), {"muted": True, "scope": 1})
+        reopened = Store(self.path)
+        company = view(reopened, account)
+        self.assertFalse(company["active"])
+        self.assertTrue(company["muted"])
+        self.assertEqual(reopened.history(account), [])
+        self.assertIsNone(reopened.claim())
+        session = LocalVoiceSession(Pilot(reopened, reasoner=None, sms_adapter=None), account)
+        self.addCleanup(session.close)
+        text = "Resume company"
+        reply = session.generate(text, *session.begin(text))
+        self.assertIn("Media controls are available again", reply["text"])
+        self.assertFalse(view(reopened, account)["active"])
+        self.assertFalse(view(reopened, account).get("muted", False))
+
+    def test_operator_control_requires_an_enabled_local_crew_profile(self):
         from imperium.pilot.company_controls import validate_local_crew
 
-        with self.assertRaisesRegex(ValueError, "crew-company-not-active"):
-            validate_local_crew(self.store, "crew-habitat")
+        validate_local_crew(self.store, "crew-habitat")
         with self.assertRaisesRegex(ValueError, "crew-profile-required"):
             validate_local_crew(self.store, "missing")
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=0 WHERE id='crew-habitat'")
+        with self.assertRaisesRegex(ValueError, "crew-profile-required"):
+            validate_local_crew(self.store, "crew-habitat")
         connected = Store(self.path.parent / "connected.sqlite3")
         connected.register("owner", "+13125550101", "+13125550102", "AC" + "1" * 32, "UTC")
         connected.set_provisioned("owner", verified=True)
@@ -874,8 +906,6 @@ class LocalCrewTests(unittest.TestCase):
 
         account = "crew-habitat"
         pilot = Pilot(self.store, reasoner=None, sms_adapter=None)
-        seed = LocalVoiceSession(pilot, account)
-        self.addCleanup(seed.close)
         lab = BrowserVoiceLab(pilot, account, port=0, lifetime=30)
         with serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server:
             lab.port = server.socket.getsockname()[1]
@@ -888,8 +918,6 @@ class LocalCrewTests(unittest.TestCase):
                     ready = json.loads(ws.recv(timeout=2))
                     self.assertEqual(ready["type"], "ready")
                     self.assertFalse(ready["company"]["active"])
-                    seed.generate("Company on drycrew", *seed.begin("Company on drycrew"))
-                    seed.close()
                     original = view(self.store, account)
                     with self.store.db() as writer:
                         writer.execute("BEGIN IMMEDIATE")
@@ -911,6 +939,7 @@ class LocalCrewTests(unittest.TestCase):
                         self.assertNotEqual(stopped["control"], latest["control"])
                     message = json.loads(ws.recv(timeout=2))
                     self.assertEqual(message["type"], "context-changed")
+                    self.assertFalse(message["company"]["active"])
                     self.assertTrue(message["company"]["muted"])
                     self.assertEqual(message["company"]["scope"], original["scope"] + 1)
                     self.assertEqual(message["control"], latest["control"])

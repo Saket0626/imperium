@@ -106,24 +106,17 @@ def voice_capture_policy(store, account_id, *, local_crew=False):
     )
 
 
-def _local_crew_state(db, account_id):
+def _require_local_crew(db, account_id):
     account = db.execute(
         "SELECT 1 FROM accounts WHERE id=? AND enabled=1 AND sms_provider='local'", (account_id,)
     ).fetchone()
     if account is None:
         raise ValueError("crew-profile-required")
-    state = db.execute(
-        "SELECT generation,muted,enabled FROM company_state WHERE account_id=?", (account_id,)
-    ).fetchone()
-    if state is None:
-        raise ValueError("crew-company-not-active")
-    return state
 
 
 def validate_local_crew(store, account_id):
     with store.db() as db:
-        if not _local_crew_state(db, account_id)["enabled"]:
-            raise ValueError("crew-company-not-active")
+        _require_local_crew(db, account_id)
 
 
 def acknowledged_request(db, account_id):
@@ -137,18 +130,24 @@ def settle_local_crew_mute(store, account_id, *, timeout=None):
     """Journal the latest published request once, under the existing write lock."""
     with store.db(timeout=timeout) as db:
         db.execute("BEGIN IMMEDIATE")
-        state = _local_crew_state(db, account_id)
+        _require_local_crew(db, account_id)
         request_id = read_request(request_path(store.path))
         if request_id is None:
             raise ValueError("crew-mute-signal-missing")
-        generation = state["generation"]
+        state = db.execute(
+            "SELECT generation,muted FROM company_state WHERE account_id=?", (account_id,)
+        ).fetchone()
+        generation = state["generation"] if state else 0
+        muted = bool(state and state["muted"])
         if request_id == acknowledged_request(db, account_id):
-            return request_id, {"muted": bool(state["muted"]), "scope": generation}
-        if not state["muted"]:
+            return request_id, {"muted": muted, "scope": generation}
+        if not muted:
             generation += 1
             db.execute(
-                "UPDATE company_state SET generation=?,muted=1,updated=? WHERE account_id=?",
-                (generation, store.clock(), account_id),
+                "INSERT INTO company_state(account_id,context,enabled,generation,muted,updated) "
+                "VALUES(?,'personal',0,?,1,?) ON CONFLICT(account_id) DO UPDATE SET "
+                "generation=excluded.generation,muted=1,updated=excluded.updated",
+                (account_id, generation, store.clock()),
             )
         db.execute(
             "INSERT INTO crew_priority_signals(account_id,generation,request_id) VALUES(?,?,?) "

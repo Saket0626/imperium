@@ -733,6 +733,8 @@ def respond(
     state = _state(store, account_id)
     if binding["command"] in {"mute", "resume"}:
         muted = binding["command"] == "mute"
+        if not muted and not state["enabled"]:
+            return "Media controls are available again. Human communication still takes priority.", None
         return (
             "Company paused for human communication. I haven't contacted anyone or cancelled external work."
             if muted

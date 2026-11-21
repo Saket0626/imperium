@@ -108,7 +108,7 @@ const preparing=h=>h.receive({type:'ready',asr:false,recognition:{state:'prepari
 }
 {
   const h=harness();
-  const company={active:true,context:'drycrew',recall:'facts',checkins:'off',scope:3};
+  const company={active:false,context:null,recall:null,checkins:'off',scope:0};
   h.receive({type:'ready',asr:true,capture_protocol:protocol,expires_in:60,company});
   await h.element('mic').onclick();
   h.receive({type:'turn',generation:1,text:'A local fixture.'});
@@ -129,6 +129,7 @@ const preparing=h=>h.receive({type:'ready',asr:false,recognition:{state:'prepari
   assert.deepEqual(h.events.filter(e=>e.type==='priority-received').map(e=>e.control),['newest']);
   assert.equal(h.element('send').disabled,false);
   assert.equal(h.element('mic').disabled,true);
+  assert.match(h.element('company-state').textContent,/Media paused for human communication/);
 }
 {
   const h=harness();
