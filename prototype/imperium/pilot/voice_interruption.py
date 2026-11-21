@@ -153,5 +153,11 @@ class InterruptionGate:
                 return None
         if tokens[0] not in CONTROLS and len(tokens) < 2:
             return None
+        if not final and tokens[0] in FILLER:
+            # A backchannel can temporarily acquire a guessed word. A
+            # leading filler is not independent evidence for that partial.
+            spoken = [token for token in tokens if token not in FILLER]
+            if len(spoken) == 1 and spoken[0] not in CONTROLS:
+                return None
         self.confirmed = True
         return {"review_required": self.contaminated, "basis": "local-recognition"}

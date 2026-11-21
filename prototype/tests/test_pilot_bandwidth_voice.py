@@ -1003,6 +1003,55 @@ class BandwidthVoiceTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM messages").fetchone()[0], 0)
 
+    def test_guessed_word_after_backchannel_does_not_cut_streamed_reply(self):
+        guessed = threading.Event()
+        question = "What time is it?"
+
+        class BackchannelDecoder(SpeechFixture):
+            def feed(self, pcm):
+                final, text = super().feed(pcm)
+                if text == "mm how":
+                    guessed.set()
+                return final, text
+
+            def flush(self):
+                return "mmm" if self.text == "mm how" else super().flush()
+
+        decoder = BackchannelDecoder({b"\xa0": question, b"\x90": "mm how"})
+        samples = b"\x08" * (320 * 24)
+        with (
+            self.stream_speech(lambda: decoder, lambda *_: samples, simulated_source=True) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+
+            def packet():
+                event = json.loads(client.recv(timeout=5))
+                self.assertEqual(event["eventType"], "playAudio")
+                return base64.b64decode(event["media"]["payload"], validate=True)
+
+            send(b"\xa0" * (160 * 15))
+            actual = bytearray(packet())
+            send(b"\x90" * (160 * 16))
+            self.assertTrue(guessed.wait(3))
+            while len(actual) < len(samples):
+                actual.extend(packet())
+            self.assertEqual(actual, samples)
+            with self.assertRaises(TimeoutError):
+                client.recv(timeout=0.8)
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(4))
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual(host.report["clear_submissions"], 0)
+        self.assertEqual(host.report["turns"], 1)
+        with self.store.db() as db:
+            self.assertEqual(
+                [tuple(row) for row in db.execute("SELECT role,content FROM messages")], [("user", question)]
+            )
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.payloads, [])
+
     def stream_calendar_work(
         self,
         *,

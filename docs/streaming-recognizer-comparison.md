@@ -164,3 +164,95 @@ The runner only opens supplied local synthetic fixtures and an existing
 model. It records hashes, restricted command grades, source position and
 decode time. The output requires a fresh path. No microphone, browser,
 connected service, spend or user paths are involved in the comparison.
+
+## Compare the Vosk acoustic chunk size
+
+The new comparison changes the model's acoustic chunk size while keeping
+the unrestricted vocabulary, model weights and 100 ms host inputs. It
+uses private copies of the local Vosk model with `frames-per-chunk` added
+to the copied configurations. Vosk registers the acoustic computation
+options before reading the model configuration. [Vosk model loader](https://github.com/alphacep/vosk-api/blob/master/src/model.cc).
+
+The initial PCMU sweep tried 3, 6, 9, 12, 18 and 30 frames against the
+pinned default. Three and nine frames briefly turned a backchannel into
+“mm how” and caused a clear decision in the existing gate, although both
+finished with “mmm.” Thirty frames reached a code-switch interruption
+later than the default. The larger comparison used identical PCM and
+PCMU speech, including quiet requests, Calendar speech, names,
+backchannels and echo. It ran the default, six and twelve frames over
+the same cases in both orders, with 34 graded decisions per configuration.
+
+| Acoustic chunk | Original gate matches | Interrupt source position median / p95, n=22 | Strict Calendar transcript matches, n=6 |
+| --- | ---: | ---: | ---: |
+| Default | 34/34 | 900 / 900 ms | 4/6 |
+| Six frames | 34/34 | 600 / 900 ms | 4/6 |
+| Twelve frames | 32/34 | 800 / 900 ms | 4/6 |
+
+All three contracted “A M” to “am” in the same lookup. The twelve-frame
+misses were two repeats of the transient backchannel in PCM. The new
+gate waits on an unfinalized filler followed by one ordinary word.
+Resolved speech and explicit stop words retain their existing paths.
+Both regressions failed on the previous wheel. The signed socket
+regression also reproduced the false clear on the previous wheel and
+verified the entire reply arrived in order after the fix. Only the
+original caller question entered the journal.
+
+Replaying the saved hypotheses through the final gate withdrew both
+twelve-frame false decisions. The default and six-frame decisions kept
+their original source positions. A fresh decode with the updated gate
+matched all 17 graded cases for both the default and twelve-frame
+models. The existing Zipformer command also completed with its own
+previously observed recognition errors. For new runs, the report records
+changes in finality even when the text stays the same, so reviewers
+can distinguish partial and resolved observations.
+
+The packaged six-frame candidate also passed the signed PCMU loopback
+with real Vosk and Windows speech. Quiet speech and the Friday
+correction both cleared playback. The backchannel, returned assistant
+speech and noise let the reply finish byte-for-byte. All five input
+and rendered-reply hashes and the saved transcripts matched the prior
+wheel with the default model.
+
+| Local socket replay | Default wheel median / p95 | Six-frame wheel median / p95 |
+| --- | ---: | ---: |
+| Two interruptions with returned reply audio | 893 / 963 ms | 745 / 885 ms |
+| Two interruptions in the same Calendar call | 839 / 850 ms | 687 / 721 ms |
+
+The Calendar inputs matched the pinned PCMU hashes. The full replay
+verified one Friday fixture event and its follow-up text after exact
+approval, and the earlier Thursday proposal stayed cancelled. These
+are paired synthetic inputs under varying local load with two
+interruptions per row. Timing ends at clear submission. The experiment
+does not measure handset silence, and the 300 ms target remains open.
+The six-frame profile is available through the existing local
+`vosk_model` path. These runs used it in the lab while the owner
+runtime stayed disabled. Live carrier and handset acceptance remain open.
+In the six- and twelve-frame copies, only the configuration differed
+across 14 model paths. Final source passed 35 focused checks and the
+exact wheel passed 153. All 156 packaged runtime files matched source.
+Lint, formatting and targeted typing passed. The probes spent $0.
+
+```powershell
+# Use fresh ignored directories for a new comparison.
+@'
+from pathlib import Path
+import shutil
+
+base = Path(".vance/assets/vosk-model-small-en-us-0.15")
+config = (base / "conf/model.conf").read_bytes()
+for frames in (6, 12):
+    target = Path(".vance/vosk-acoustic-window") / str(frames)
+    shutil.copytree(base, target)
+    (target / "conf/model.conf").write_bytes(
+        config + f"\n--frames-per-chunk={frames}\n".encode("ascii")
+    )
+'@ | .\.vance\activity-env\Scripts\python.exe -
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe ops/probe_streaming_recognizers.py --vosk-model .vance/assets/vosk-model-small-en-us-0.15 --compare-vosk-model .vance/vosk-acoustic-window/6 --compare-vosk-model .vance/vosk-acoustic-window/12 --synthetic-waveforms .vance/interruption-baseline-waveforms.json --synthetic-calendar-fixtures .vance/managed-phone-correction-inputs --phone-all --repeat 2 --output .vance/NEW-acoustic-window.json
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-backchannel-partials
+$wheel = Get-Item .vance/wheels/phone-backchannel-partials/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/vosk-acoustic-window/6 --waveforms .vance/interruption-baseline-waveforms.json --playing-onset --return-echo --finish-reply --case quiet --case correction --case backchannel --case injected-assistant-echo --case continuous-noise
+.\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --analysis off
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_voice_interruption test_pilot_bandwidth_voice test_pilot_phone_echo test_pilot_recognition_worker
+```

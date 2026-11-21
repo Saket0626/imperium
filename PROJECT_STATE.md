@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — reject a guessed interruption during a backchannel
+
+A partial “mm how” can resolve to “mmm.” The recognition gate now waits
+when an unfinished filler has only one ordinary word after it. The
+signed phone fixture preserved the entire reply and only the original
+caller turn. Explicit controls and resolved corrections retain their
+existing paths.
+
+- [Vosk acoustic chunk and phone evidence](docs/streaming-recognizer-comparison.md#compare-the-vosk-acoustic-chunk-size).
+  The six-frame lab profile completed the signed Calendar call and
+  matching fixture text. Clear submission was 687 ms median over its two
+  interruptions, compared with 839 ms on the default trace. The owner
+  runtime remains disabled, spending was $0, and hardware evidence is open.
+
 ## Active increment — keep signed phone media moving during permission checks
 
 The Bandwidth socket reuses read-only SQLite connections across media

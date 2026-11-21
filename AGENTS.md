@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/streaming-recognizer-comparison.md and
+  PROJECT_STATE. Backchannel partials with only one guessed ordinary
+  word do not clear playback. The six-frame Vosk lab profile completed
+  the signed Calendar call and matching fixture text. Physical hearing
+  and the interruption target remain open. Owner disabled, $0.
+
 - Latest increment in docs/current-work-status.md and PROJECT_STATE.
   The Bandwidth socket reuses read-only connections with fresh checks
   for grants, contexts and saved status. The exact wheel finished one

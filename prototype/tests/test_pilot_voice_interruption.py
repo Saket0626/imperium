@@ -21,6 +21,20 @@ class RecognitionGateTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(InterruptionGate().offer(text, final=True))
 
+    def test_backchannel_waits_when_a_partial_guesses_one_word(self):
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("mm how"))
+        self.assertIsNone(gate.offer("um uh how"))
+        self.assertIsNone(gate.offer("mmm", final=True))
+        self.assertFalse(gate.confirmed)
+
+    def test_hesitation_does_not_hide_a_clear_control_or_resolved_words(self):
+        self.assertIsNotNone(InterruptionGate().offer("um wait"))
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("mm could"))
+        self.assertIsNotNone(gate.offer("mm could you stay"))
+        self.assertIsNotNone(InterruptionGate().offer("um Friday", final=True))
+
     def test_one_word_pause_is_immediate_but_not_authority(self):
         self.assertEqual(InterruptionGate().offer("Wait.")["review_required"], False)
 

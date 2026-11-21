@@ -114,9 +114,9 @@ def replay(decoder, row, pcm):
         elapsed = (perf_counter() - started) * 1000
         compute_ms.append(elapsed)
         media_ms = (offset + len(frame)) / 32
-        if text != previous:
+        if (text, final) != previous:
             hypotheses.append({"text": text, "media_ms": media_ms, "segment_final": final})
-            previous = text
+            previous = (text, final)
         if final and text:
             segments.append(text)
         result = gate.offer(text, final=final, reply=REPLY)
@@ -144,14 +144,17 @@ def replay(decoder, row, pcm):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vosk-model", type=Path, required=True)
-    parser.add_argument("--zipformer-model", type=Path, action="append", required=True)
+    parser.add_argument("--compare-vosk-model", type=Path, action="append", default=[])
+    parser.add_argument("--zipformer-model", type=Path, action="append", default=[])
     parser.add_argument("--synthetic-waveforms", type=Path, required=True)
     parser.add_argument("--synthetic-calendar-fixtures", type=Path)
+    parser.add_argument("--phone-all", action="store_true", help="Also replay every original clip as PCMU")
+    parser.add_argument("--repeat", type=int, choices=range(1, 6), default=3)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Select a fresh output path to preserve prior evidence")
-    labels = [directory.name for directory in args.zipformer_model]
+    labels = [directory.name for directory in (*args.compare_vosk_model, *args.zipformer_model)]
     if len(set(labels + ["vosk"])) != len(labels) + 1:
         parser.error("Use distinct model directory names")
 
@@ -160,7 +163,7 @@ def main():
     original = load_cases(args.synthetic_waveforms)
     cases = [(dict(row, format="pcm16"), pcm) for row, pcm in original]
     for row, pcm in original:
-        if row["case"] in PHONE_CASES:
+        if args.phone_all or row["case"] in PHONE_CASES:
             decoded, encoded_hash = phone_fixture(pcm)
             cases.append(
                 (
@@ -172,22 +175,30 @@ def main():
         cases.extend(calendar_cases(args.synthetic_calendar_fixtures))
 
     SetLogLevel(-1)
-    started = perf_counter()
-    vosk = Model(str(args.vosk_model))
-    initialize_ms = {"vosk": (perf_counter() - started) * 1000}
-    alternatives = {}
+    initialize_ms, factories, vosk_config_sha256 = {}, {}, {}
+    vosk_paths = [("vosk", args.vosk_model)] + [(path.name, path) for path in args.compare_vosk_model]
+    for label, directory in vosk_paths:
+        started = perf_counter()
+        model = Model(str(directory))
+        initialize_ms[label] = (perf_counter() - started) * 1000
+        factories[label] = lambda model=model: OfflineRecognizer(model)
+        config = directory / "conf" / "model.conf"
+        vosk_config_sha256[label] = (
+            hashlib.sha256(config.read_bytes()).hexdigest() if config.is_file() else None
+        )
     for directory in args.zipformer_model:
         started = perf_counter()
-        alternatives[directory.name] = transducer(directory)
+        model = transducer(directory)
         initialize_ms[directory.name] = (perf_counter() - started) * 1000
+        factories[directory.name] = lambda model=model: Zipformer(model)
 
     runs = []
-    engines = ["vosk", *alternatives]
-    for repeat in range(1, 4):
+    engines = list(factories)
+    for repeat in range(1, args.repeat + 1):
         order = engines if repeat % 2 == 1 else engines[::-1]
         for row, pcm in cases:
             for engine in order:
-                decoder = OfflineRecognizer(vosk) if engine == "vosk" else Zipformer(alternatives[engine])
+                decoder = factories[engine]()
                 runs.append(
                     {
                         **row,
@@ -197,13 +208,15 @@ def main():
                         **replay(decoder, row, pcm),
                     }
                 )
+    distributions = ["vosk"]
+    if args.zipformer_model:
+        distributions += ["sherpa-onnx", "sherpa-onnx-core", "numpy"]
     with args.output.open("x", encoding="utf-8") as handle:
         json.dump(
             {
                 "scope": "synthetic offline replay with no playback, microphone or provider",
-                "versions": {
-                    name: version(name) for name in ("vosk", "sherpa-onnx", "sherpa-onnx-core", "numpy")
-                },
+                "versions": {name: version(name) for name in distributions},
+                "vosk_config_sha256": vosk_config_sha256,
                 "initialize_wall_ms": initialize_ms,
                 "runs": runs,
             },
