@@ -164,7 +164,10 @@ def main():
     parser.add_argument("--repeat", type=int, choices=range(1, 9), default=4)
     parser.add_argument("--echo", choices=("returned", "caller-only", "fixed"), default="returned")
     parser.add_argument("--echo-ms", type=int, choices=(480, 640, 800), default=640)
-    parser.add_argument("--echo-gain", type=float, choices=(0.25, 0.35, 0.55), default=0.35)
+    parser.add_argument("--echo-gain", type=float, choices=(0.25, 0.29, 0.35, 0.46, 0.55), default=0.35)
+    parser.add_argument(
+        "--echo-schedule", choices=("steady", "lag-then-catch-up", "jump-then-hold"), default="steady"
+    )
     parser.add_argument("--case", action="append", choices=sorted(_EXPECTED.keys() | _CONTROLS))
     parser.add_argument("--bypass-attenuation", action="store_true")
     args = parser.parse_args()
@@ -178,7 +181,7 @@ def main():
     selected = set(args.case or _EXPECTED)
     fixtures = [(case, phone(pcm)) for case, pcm in load_cases(args.waveforms) if case["case"] in selected]
     assert {case["case"] for case, _ in fixtures} == selected
-    fixed_echo = (args.echo_ms, args.echo_gain) if args.echo == "fixed" else None
+    fixed_echo = (args.echo_ms, args.echo_gain, args.echo_schedule) if args.echo == "fixed" else None
     failures = 0
     with args.output.open("x", encoding="utf-8") as report, WindowsPhoneSynthesizer() as synthesize:
         synthesize.prepare()

@@ -1,5 +1,76 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Follow changes in phone echo delay
+
+The signed loopback client received the first 640 ms of reply audio
+and replayed it with a prescribed timing change. One schedule
+inserted a 20 ms gap at 160 ms and skipped a packet at 440 ms.
+The other skipped a packet first and inserted a gap later. The
+input used gain 0.29 for the first schedule and 0.46 for the second.
+The submitted source prefix, scheduled echo and mixed caller PCMU
+have separate hashes. The held-out schedules preserve the caller
+clip and the duration of the returned reply.
+
+The recovery experiment tested a new echo position against the
+already validated gain from the same stream. It allowed a shift
+of up to 40 ms within the existing recent alignment window. Both
+halves still had to pass the existing waveform check.
+
+An independent offline pass compared the checked-in filter and the
+shift recovery on five fixtures under each of five schedules. The
+quiet residual is squared waveform error as a fraction of the
+unfiltered input error. The echo-only control expects silence.
+
+| Echo prefix and gain | Schedule | Quiet residual before | Quiet residual with recovery |
+| --- | --- | ---: | ---: |
+| 640 ms at 0.29 | Gap then skip | 10.38% | 5.72% |
+| 640 ms at 0.46 | Skip then gap | 10.04% | 7.62% |
+| 800 ms at 0.38 | Gap then skip | 9.84% | 4.50% |
+| 480 ms at 0.62 | Skip then gap | 18.53% | 4.23% |
+| 640 ms at 0.35 | Steady | 0.73% | 0.73% |
+
+At the reported precision nine of 25 offline measurements improved
+and sixteen matched. The older and current signed wheels both
+misheard the quiet request on the gap-then-skip schedule and
+requested a repeat on the skip-then-gap schedule. One older-wheel
+call ended its opening with a repeat prompt before the correction
+fixture could run. An isolated retry verified that correction.
+
+| Quiet request | Current wheel | Recovery experiment |
+| --- | --- | --- |
+| Gap then skip at 0.29 | Misheard opening, clear at 1,156 ms (one run) | Repeat requested, clear at 1,437 ms (one run) |
+| Skip then gap at 0.46 | Repeat requested, clears at 1,094 and 1,313 ms | Repeat requested, both clears at 2,719 ms |
+
+Each timing ends when the local client received the clear. In the
+louder recovery trial, the early partials did not confirm an
+interruption. The host cleared on a result from roughly 2.66 seconds
+of caller input and marked the transcript for review. The current
+wheel cleared on a result from roughly 0.8 seconds of input. The
+recovery remains a lab experiment because it delayed interruption
+and still left the quiet words uncertain.
+
+Across the three builds and two schedules, all 18 signed controls
+finished playback and all six Friday corrections stayed exact.
+The recovery build's echo-only trial needed one isolated retry
+after the opening turn failed. The date, time and approval were
+verified again in the recovery wheel's separate Calendar rehearsal.
+The fixture received one Friday write and generated matching text.
+Source and the current wheel each passed 61 focused checks,
+including the Calendar approval and RCS review cases.
+The next test should trace the first overlapping words after a
+delay change and compare when they can safely suspend playback.
+Physical handset playback and the 300 ms target remain open. The
+local campaign used synthetic audio and fixture accounts at $0.
+
+```powershell
+$wheel = Get-Item .vance/wheels/phone-fixed-echo-fit/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+$probe = @('--source','wheel','--model','.vance/vosk-acoustic-window/6','--waveforms','.vance/interruption-baseline-waveforms.json','--echo','fixed','--echo-ms','640','--repeat','1')
+$cases = @('--case','quiet','--case','correction','--case','backchannel','--case','injected-assistant-echo','--case','continuous-noise')
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py @probe @cases --echo-gain 0.29 --echo-schedule lag-then-catch-up --output .vance/NEW-shifted-lag.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py @probe @cases --echo-gain 0.46 --echo-schedule jump-then-hold --output .vance/NEW-shifted-jump.jsonl
+```
+
 ## Repair the quiet request on fixed returned phone audio
 
 The signed local client now has a fixed echo mode. It receives the

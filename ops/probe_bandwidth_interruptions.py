@@ -24,6 +24,21 @@ from test_pilot_bandwidth_voice import BandwidthVoiceTests, media_frame, stream_
 
 _JITTER_SECONDS = (0.0, 0.005, 0.017, -0.004)
 _MATCHED_ECHO_LEAD_BYTES = 1920
+_ECHO_PACKET_BYTES = 160
+
+
+def _schedule_echo(prefix, mode):
+    """Insert a 20 ms gap and skip a packet at fixed points in submitted audio."""
+    packet = _ECHO_PACKET_BYTES
+    silence = b"\xff" * packet
+    early, late = 8 * packet, 22 * packet
+    if mode == "lag-then-catch-up":
+        return prefix[:early] + silence + prefix[early : late - packet] + prefix[late:]
+    if mode == "jump-then-hold":
+        return prefix[:early] + prefix[early + packet : late + packet] + silence + prefix[late + packet :]
+    if mode != "steady":
+        raise ValueError("fixed-echo-schedule")
+    return prefix
 
 
 def trial(
@@ -57,6 +72,7 @@ def trial(
     clear_receipts = []
     returned: SimpleQueue[bytes] = SimpleQueue()
     fixed_return = b""
+    fixed_prefix = b""
     returned_samples = 0
     presented_stimulus = sha256()
     resumed_input_at = None
@@ -161,8 +177,9 @@ def trial(
                     echo_bytes = fixed_echo[0] * 8
                     while len(received_first) < echo_bytes and time.monotonic() - began < 8:
                         send(quiet)
-                    fixed_return = bytes(received_first[:echo_bytes])
-                    assert len(fixed_return) == echo_bytes
+                    fixed_prefix = bytes(received_first[:echo_bytes])
+                    assert len(fixed_prefix) == echo_bytes
+                    fixed_return = _schedule_echo(fixed_prefix, fixed_echo[2])
                 if matched_prefix:
                     assert first_clip.startswith(stimulus)
                     if not during_render:
@@ -192,7 +209,7 @@ def trial(
                 stop.set()
                 reader.result(timeout=4)
         assert host.report["outcome"] == "carrier-stop", host.report
-        assert clips[0][0] == REPLY, clips[0][0]
+        assert clips[0][0] == REPLY, f"fixture-opening-response: {clips[0][0]}"
         assert fixture.actions() == [] and fixture.payloads == []
         assert first_clip.startswith(received_first), "first reply changed order or repeated before clear"
         with fixture.store.db() as db:
@@ -232,6 +249,7 @@ def trial(
             "phone_pcmu_sha256": sha256(stimulus).hexdigest(),
             "presented_stimulus_sha256": presented_stimulus.hexdigest(),
             "fixed_echo_sha256": sha256(fixed_return).hexdigest() if fixed_return else None,
+            "fixed_echo_prefix_sha256": sha256(fixed_prefix).hexdigest() if fixed_prefix else None,
             "reply_audio_sha256": clips[0][1],
             "received_before_clear_samples": len(received_first),
             "received_before_clear_sha256": sha256(received_first).hexdigest(),

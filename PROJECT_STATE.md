@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — qualify interruption when phone echo timing changes
+
+- Identical PCMU with two changing-delay schedules exposed quiet
+  wording errors on both prior builds. A recovery experiment cut
+  offline residuals and requested a repeat on the lower-gain case.
+  In two louder runs it delayed the clear to 2.72 seconds. The
+  experiment stays in the lab. All 18 signed controls and six
+  Friday correction cases passed across builds and schedules.
+- Next, trace the first overlapping words after the timing change
+  and compare how early the caller can safely suspend playback.
+  Physical handset playback and delivery remain open. Owner
+  disabled, $0.
+  [Changing-delay evidence](docs/speech-pipeline-timing.md#follow-changes-in-phone-echo-delay)
+
 ## Active increment — remove echo before the quiet first word
 
 - The signed phone host can confirm a strong initial echo match from

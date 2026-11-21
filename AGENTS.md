@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest changing-delay PCMU evidence in docs/speech-pipeline-timing.md.
+  Timed gaps and skips exposed quiet wording errors. The recovery
+  experiment reduced waveform error and delayed the clear to 2.72 s
+  in both louder runs. It stays in the lab. All 18 controls and six
+  corrections passed. Owner disabled, $0.
+
 - Latest fixed returned PCMU evidence in docs/speech-pipeline-timing.md.
   The phone filter can confirm a strong first mixed frame from two
   consistent parts. Quiet frames can use a recent alignment. Source
