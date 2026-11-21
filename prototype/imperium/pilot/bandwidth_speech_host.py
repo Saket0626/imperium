@@ -27,6 +27,7 @@ from .local_voice import (
 from .phone_echo import PhoneEcho
 from .profiles import validate_communication
 from .recognition import RecognitionError, RecognitionWorker
+from .store import VOICE_HANDOFF_TTL
 from .voice_endpoint import EndpointPolicy
 from .voice_interruption import InterruptionGate, is_backchannel, uncertain_transcript, words
 from .voice_analysis import CaptureAnalysis, FIXTURES
@@ -42,6 +43,7 @@ _PLAY_CHUNK = 320
 _PLAY_MAX_BYTES = 8000 * 45
 _TICK_SECONDS = 0.02
 _PLAYBACK_READ_GRACE = 0.25
+_HANDOFF_POLL_SECONDS = 0.25
 _CALLER_FIRST_AUDIO_GRACE = 1.2
 _BACKCHANNEL_CONTINUATION_GRACE = 1.85
 _BACKCHANNEL_QUIET_SAMPLES = 16000 * 480 // 1000
@@ -185,6 +187,14 @@ class _SpokenReply:
     action: _WorkProgress | None = None
     progress: tuple[_WorkProgress, str, str] | None = field(default=None, repr=False)
     status: _StatusAudio | None = field(default=None, repr=False)
+    handoff_event: str | None = field(default=None, repr=False)
+
+
+@dataclass
+class _TextHandoff:
+    event: str = field(repr=False)
+    deadline: float
+    next_read: float = 0.0
 
 
 class _Call:
@@ -212,6 +222,8 @@ class _Call:
         self.work: _WorkProgress | None = None
         self.progress = None
         self.status: _StatusAudio | None = None
+        self.handoff: _TextHandoff | None = None
+        self.handoff_completed = False
         self.playback = b""
         self.playback_yield: _PlaybackYield | None = None
         self.reference = ""
@@ -367,6 +379,7 @@ class _Call:
             capture.finishing_at = time.monotonic()
 
     def _clear(self):
+        self.handoff = None
         if not (self.future or self.playback or self.reference or self.pending):
             return
         self.stream.interrupt()
@@ -552,6 +565,7 @@ class _Call:
             },
             action=action,
             status=status,
+            handoff_event=event if reply["timing"].get("text_handoff") is True else None,
         )
 
     def _read_spoken_status(self, generation, binding):
@@ -650,6 +664,11 @@ class _Call:
         else:
             self.first_audio_origin = timings.pop("end_of_speech_at")
             self.work = reply.action
+            self.handoff = (
+                _TextHandoff(reply.handoff_event, time.monotonic() + VOICE_HANDOFF_TTL)
+                if reply.handoff_event is not None
+                else None
+            )
         self.generation, self.carrier_generation = reply.generation, reply.carrier_generation
         self.reference, self.playback = reply.reference, reply.audio
         self.echo.reset()
@@ -761,6 +780,35 @@ class _Call:
         self.metrics["submitted_samples"] += len(chunk)
         self.metrics["submission_span_ms"] = (sent_at - self.playback_started_at) * 1000
 
+    def _poll_handoff(self, now):
+        handoff = self.handoff
+        if handoff is None:
+            return
+        if now >= handoff.deadline or self.session.event_id != handoff.event:
+            self.handoff = None
+            return
+        # Let the caller continue and allow the submitted acknowledgment time to play.
+        if (
+            self.capture
+            or self.future
+            or self.pending
+            or self.playback
+            or now < max(handoff.next_read, self.echo_until)
+        ):
+            return
+        handoff.next_read = now + _HANDOFF_POLL_SECONDS
+        try:
+            state = self.session.store.voice_handoff_delivery_state(self.session.account_id, handoff.event)
+            if state == "delivered" and self.session.current(self.generation):
+                self.handoff_completed = True
+                self.stream.close()
+        except sqlite3.OperationalError as error:
+            if not _sqlite_busy(error):
+                raise
+            return
+        if state not in {"waiting", "running", "submitted"}:
+            self.handoff = None
+
     def poll(self):
         if not self.stream.active():
             raise BandwidthMediaError("bandwidth-media-session-unavailable")
@@ -792,11 +840,13 @@ class _Call:
             self.pending = None
             self._start_turn(text, capture, asr_timing)
         self._poll_work(now)
+        self._poll_handoff(now)
 
     def _start_turn(self, text, capture, asr_timing):
         if self.turns >= 100:
             raise BandwidthMediaError("bandwidth-speech-turn-limit")
         self.work = None
+        self.handoff = None
         try:
             if text is None:
                 generation, event, token = self.session.begin_transcript_readback(
@@ -899,6 +949,9 @@ class BandwidthSpeechHost:
                     if frame is not None:
                         call.receive(frame)
                     call.poll()
+            if call.handoff_completed:
+                self.runtime.adapter.close_call(self.offer.call_id)
+                status = "text-handoff-delivered"
         except ConnectionClosed:
             status = "socket-closed"
         except (BandwidthMediaError, RecognitionError, ProviderError, TimeoutError) as error:

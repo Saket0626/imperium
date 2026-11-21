@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — end a streaming call after its text arrives
+
+The Bandwidth speech host keeps the call available until the exact
+handoff text is marked delivered. It waits while the caller speaks.
+A new voice turn clears the earlier handoff watch, and a failed text
+keeps the call available. The next signed text in the loopback fixture
+can use the earlier voice request.
+
+- Source and exact wheel each passed 260 tests. Three handoff cases
+  passed four more packaged runs.
+- [Streaming handoff evidence](docs/voice-text-handoff.md#streaming-phone-transition).
+  Owner disabled, $0. Physical playback and handset delivery remain open.
+
 ## Active increment — keep scheduled work on its approved native route
 
 Reminders and briefings inherit the native binding of the scheduling

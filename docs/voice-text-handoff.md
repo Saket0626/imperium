@@ -1,8 +1,8 @@
 # Voice-to-text handoff
 
 An authenticated owner can say “text me instead” in a normal voice turn. The
-pilot queues a short note in the owner's bound iMessage thread or on the
-configured SMS pair. If a native binding is present, it remains the only route
+pilot queues a short note using the owner's bound RCS or iMessage thread when
+configured, or the configured SMS pair. A native binding remains the only route
 for that handoff. The note contains no transcript, contact name, task payload or
 review code. The next authenticated text uses the existing conversation history
 and permissions. Local voice contributes only the spoken reply prefix that
@@ -56,6 +56,52 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m unittest test_pilot_voice test_pilot_voice_service test_pilot_voice_intake_time test_pilot_service test_pilot_context_handoff test_pilot_messages -q
 .\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
 .\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-handoff-close
+```
+
+## Streaming phone transition
+
+The Bandwidth media host watches the exact outbox task created by the current
+authenticated “text me instead” turn. The caller can continue while delivery is
+pending or if it fails. After a matching delivery callback, the host allows the
+acknowledgment time to play, checks that the turn is still current, retires the
+call journal and ends the WebSocket. The existing BXML resumes at `Hangup` when
+the socket closes. Local audio pacing estimates available playback time. The
+transport report continues to show that actual playback evidence is unavailable.
+[Bandwidth StopStream documentation](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/stopStream/).
+
+New speech keeps the call open while capture is active. An accepted new voice
+turn or an interruption discards the old handoff watch. The text stays in its
+own delivery state. The socket checks the SQLite row at most four times per
+second for up to two minutes. A busy delivery read defers the check to a later
+poll. The ordinary outbox worker still owns routing, dispatch and receipts.
+
+The unmodified host at `2af0c74` reproduced the missing transition in a PIN-authenticated
+loopback call. It stayed open after the fixture provider marked the exact text
+delivered. The updated fixture observes one neutral text, a matching callback,
+normal WebSocket closure, and a closed call journal. The next signed owner text
+retains the original voice request while excluding the voice acknowledgment that
+lacks playback evidence. A second case issues the delivery callback while the
+caller is speaking and lets the new turn finish. A third case preserves the
+call after a signed failure callback marks the text undelivered.
+
+Source and the exact wheel each passed 260 tests. The three handoff tests each
+passed four additional wheel runs. All 155 runtime paths matched source. Lint,
+formatting, compilation and dependencies passed. Targeted typing reported the
+same existing progress-generation diagnostic as the prior wheel.
+
+These tests use real loopback WebSockets and fixture carrier and speech services.
+The next live run requires resolving the saved Build outbound HTTP 403 at
+Bandwidth and confirming eligibility and scoped TLS ingress for Voice. The
+owner runtime stayed disabled at $0. See the [pilot gates](PILOT_ACCEPTANCE.md).
+
+```powershell
+$suite = 'test_pilot_bandwidth_voice test_pilot_bandwidth_integration test_pilot_voice_service test_pilot_context_handoff test_pilot_messages test_pilot_voice test_pilot_local_voice test_pilot_rbm_runtime test_pilot_profiles test_pilot_voice_interruption' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/stream-handoff
+$wheel = Get-Item .vance/wheels/stream-handoff/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.bandwidth_speech_host as host; assert '.whl' in host.__file__; unittest.main(module=None)" -q @suite
 ```
 
 ## Initial handoff verification

@@ -1243,6 +1243,17 @@ class Store:
                 return "unavailable"
         return row["state"]
 
+    def voice_handoff_delivery_state(self, account_id, event_id):
+        """Observe the exact handoff on the media loop without waiting on a writer."""
+        task_id = identity(account_id, "sms", VOICE_HANDOFF_KEY + event_id)
+        with self.db(timeout=0) as db:
+            row = db.execute(
+                "SELECT t.state FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "WHERE t.id=? AND a.id=? AND a.enabled=1 AND a.provisioned=1 AND t.epoch=a.epoch",
+                (task_id, account_id),
+            ).fetchone()
+        return row[0] if row is not None else None
+
     def propose_from_channel(
         self,
         account_id,

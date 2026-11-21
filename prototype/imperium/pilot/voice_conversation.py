@@ -88,6 +88,8 @@ def respond(
         if local_profile:
             return "This crew profile is available here on the device.", None
         state = pilot.queue_voice_handoff(account, event_id, current)
+        if timings is not None and state in {"waiting", "running", "submitted", "delivered"}:
+            timings["text_handoff"] = True
         if state in {"waiting", "running"}:
             return render_event("text_handoff_queued", preferences=preferences, channel="voice"), None
         if state == "submitted":
