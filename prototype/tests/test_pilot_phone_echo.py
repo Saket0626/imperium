@@ -129,6 +129,33 @@ class PhoneEchoTests(unittest.TestCase):
         self.assertEqual(self.echo.reference, [])
         self.assertEqual(self.echo.signs, b"")
 
+    def test_delayed_readback_uses_strong_waveform_matches_and_expires(self):
+        self.echo._numeric = None
+        self.echo.keep_readback_until(20.0)
+        self.echo.submitted(self.audio, 10.0)
+        source = self.frame(self.audio[113:274], at=14.0)
+        scaled = struct.pack(
+            "<320h", *(round(sample * 0.55) for sample in struct.unpack("<320h", source.pcm))
+        )
+        returned = PcmFrame(self.binding, source.start_sample, source.captured_at, scaled)
+        residual = self.echo.reduce(returned, 14.02)
+        self.assertLessEqual(max(abs(s) for s in struct.unpack("<320h", residual.pcm)), 1)
+        self.assertEqual(self.echo.snapshot()["delayed_readback_frames"], 1)
+        unrelated = self.frame(random.Random(23).randbytes(161), at=14.1)
+        self.assertIs(self.echo.reduce(unrelated, 14.12), unrelated)
+        self.echo.expire_readback(20.0)
+        self.assertEqual(self.echo.reference, [])
+        self.assertIs(self.echo.reduce(returned, 20.0), returned)
+
+    def test_readback_cache_retains_at_most_eight_seconds(self):
+        self.echo.keep_readback_until(30.0)
+        for index in range(225):
+            self.echo.submitted(self.audio[:320], 10 + index * 0.04)
+        self.assertEqual(len(self.echo.reference), 64000)
+        self.assertEqual(len(self.echo.reference), len(self.echo.signs))
+        self.echo.expire_readback(30.0)
+        self.assertEqual(self.echo.reference, [])
+
     def test_competing_speech_requires_a_second_consistent_echo_fit(self):
         if self.echo._numeric is None:
             self.skipTest("requires the optional voice-lab numerical dependency")

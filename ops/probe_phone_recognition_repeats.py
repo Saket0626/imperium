@@ -144,6 +144,8 @@ def trace_call(
     final_decoders=(),
     readback_decoder=None,
     restatement=None,
+    return_readback_ms=None,
+    clip_returned_readback=False,
 ):
     decoder = RecordedDecoder(model)
     wire = sha256()
@@ -263,6 +265,8 @@ def trace_call(
             decoder_factory=lambda: decoder,
             readback_decoder=readback_decoder,
             restatement=restatement,
+            return_readback_ms=return_readback_ms,
+            clip_returned_readback=clip_returned_readback,
         )
         wall_ms = (perf_counter() - began) * 1000
     steps = tuple(decoder.steps)

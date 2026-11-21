@@ -10,6 +10,7 @@ from .audio import PcmFrame, TurnBinding, decode_mulaw
 
 _HISTORY_SAMPLES = 8000
 _HISTORY_SECONDS = 1.25
+_READBACK_HISTORY_SAMPLES = 8 * 8000
 _ANCHOR = 24
 _MAX_CANDIDATES = 16
 _CONTINUATION_SAMPLES = 1600
@@ -66,6 +67,7 @@ class PhoneEcho:
         self.frames = self.samples = 0
         self.clipped_frames = self.continued_frames = 0
         self.mixed_frames = 0
+        self.delayed_readback_frames = 0
         self.max_processing_ms = 0.0
         self.reset()
 
@@ -74,6 +76,7 @@ class PhoneEcho:
         self.signs = b""
         self.chunks: deque[tuple[float, int]] = deque()
         self.first_sample = 0
+        self.readback_until = 0.0
         self.alignment: tuple[TurnBinding, int, int, float, int | None] | None = None
         self._mixed_seed: tuple[TurnBinding, int, int, float] | None = None
         self._mixed_alignment = False
@@ -81,14 +84,37 @@ class PhoneEcho:
 
     def _trim(self, now):
         removed = 0
+        keep_readback = now < self.readback_until
+        limit = _READBACK_HISTORY_SAMPLES if keep_readback else _HISTORY_SAMPLES
         while self.chunks and (
-            now - self.chunks[0][0] > _HISTORY_SECONDS or len(self.reference) - removed > _HISTORY_SAMPLES
+            len(self.reference) - removed > limit
+            or (not keep_readback and now - self.chunks[0][0] > _HISTORY_SECONDS)
         ):
             removed += self.chunks.popleft()[1]
         if removed:
             del self.reference[:removed]
             self.signs = self.signs[removed:]
             self.first_sample += removed
+
+    def keep_readback_until(self, expires):
+        self.readback_until = expires
+
+    def expire_readback(self, now):
+        if self.readback_until and now >= self.readback_until:
+            self.readback_until = 0.0
+            self._trim(now)
+
+    def _recent_start(self, now):
+        if now >= self.readback_until:
+            return 0
+        samples = 0
+        for submitted_at, length in reversed(self.chunks):
+            if now - submitted_at > _HISTORY_SECONDS:
+                break
+            samples += length
+            if samples >= _HISTORY_SAMPLES:
+                break
+        return len(self.reference) - min(samples, _HISTORY_SAMPLES)
 
     def submitted(self, data, at):
         decoded = decode_mulaw(data)
@@ -108,6 +134,7 @@ class PhoneEcho:
         quiet = energy < len(observed) * 300**2
         if quiet and (self.alignment is None or energy < len(observed) * 80**2):
             return frame
+        recent = self._recent_start(now)
         # Quiet audio can carry audible echo inside an open capture. Only a
         # recent alignment can subtract it. Quiet input cannot seed a match.
         match = None if quiet else self._match(observed, energy)
@@ -119,13 +146,15 @@ class PhoneEcho:
             if match is not None:
                 self.continued_frames += 1
             elif not quiet:
-                match = self._match_mixed(frame, observed, energy)
+                match = self._match_mixed(frame, observed, energy, recent)
                 if match is not None:
                     self._align(frame, match, mixed=True)
         if match is None:
             self.max_processing_ms = max(self.max_processing_ms, (time.perf_counter() - started) * 1000)
             return frame
         start, gain, limit = match
+        if start < recent:
+            self.delayed_readback_frames += 1
         reference = self.reference[start : start + len(observed) + 1]
         if limit is not None:
             # The phone clips before we interpolate to 16 kHz.
@@ -149,11 +178,13 @@ class PhoneEcho:
         self.alignment = (frame.binding, frame.start_sample, self.first_sample + start, gain, limit)
         self._mixed_alignment = mixed
 
-    def _match_mixed(self, frame, observed, energy):
+    def _match_mixed(self, frame, observed, energy, recent):
         np = self._numeric
-        if np is None or len(self.reference) <= len(observed):
+        if np is None or len(self.reference) - recent <= len(observed):
             return None
-        reference = np.asarray(self.reference, dtype=np.float64)
+        # The extended readback cache is for strong waveform matches and
+        # their continuation. Keep the weaker mixed search in its normal window.
+        reference = np.asarray(self.reference[recent:], dtype=np.float64)
         length = len(observed)
         # Leave one sample for interpolation at the end of the matched frame.
         dots = np.correlate(reference, np.asarray(observed, dtype=np.float64), mode="valid")[:-1]
@@ -161,16 +192,17 @@ class PhoneEcho:
         squares = prefix[length:-1] - prefix[: -length - 1]
         gains = np.divide(dots, squares, out=np.zeros_like(dots), where=squares > 0)
         scores = np.where((gains >= 0.08) & (gains <= 1.25), dots * gains / energy, 0)
-        start = int(scores.argmax())
-        if scores[start] < 0.42:
+        index = int(scores.argmax())
+        if scores[index] < 0.42:
             return None
+        start = recent + index
         offset = self.first_sample + start - frame.start_sample // 2
-        gain = float(gains[start])
+        gain = float(gains[index])
         prior = self._mixed_seed
         self._mixed_seed = frame.binding, frame.start_sample, offset, gain
         # An initial fit can stand on its own only when two disjoint parts
         # agree at the same strong alignment. Weaker fits need another frame.
-        if self.alignment is None and scores[start] >= 0.94:
+        if self.alignment is None and scores[index] >= 0.94:
             initial_gain = _initial_mixed_gain(observed, self.reference[start : start + length])
             if initial_gain is not None:
                 return start, initial_gain, None
@@ -258,5 +290,6 @@ class PhoneEcho:
             "clipped_frames": self.clipped_frames,
             "continued_frames": self.continued_frames,
             "mixed_frames": self.mixed_frames,
+            "delayed_readback_frames": self.delayed_readback_frames,
             "max_processing_ms": self.max_processing_ms,
         }

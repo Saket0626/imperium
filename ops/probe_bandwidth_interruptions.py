@@ -57,6 +57,8 @@ def trial(
     decoder_factory=None,
     readback_decoder=None,
     restatement=None,
+    return_readback_ms=None,
+    clip_returned_readback=False,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -70,7 +72,9 @@ def trial(
     clips: list[tuple[str, str]] = []
     first_clip = b""
     next_clip = b""
-    capture_readback = readback_decoder is not None or restatement is not None
+    capture_readback = (
+        readback_decoder is not None or restatement is not None or return_readback_ms is not None
+    )
     received_first = bytearray()
     received_after_clear = bytearray()
     first_reply_packets = []
@@ -84,6 +88,7 @@ def trial(
     restatement_sent_at = None
     readback_complete_at = None
     restatement_reply_at = None
+    returned_readback = None
     receive_frame = bandwidth_speech_host._Call.receive
 
     def release_at_speech(call, frame):
@@ -230,7 +235,15 @@ def trial(
                     deadline = time.monotonic() + len(next_clip) / 8000 + 1
                     while len(received_after_clear) < len(next_clip) and time.monotonic() < deadline:
                         send(quiet)
-                    if restatement is not None and next_clip and received_after_clear == next_clip:
+                    delivered = next_clip and received_after_clear == next_clip
+                    if return_readback_ms is not None and delivered:
+                        send(quiet * ((return_readback_ms + 19) // 20))
+                        returned_readback = mixed(
+                            bytes(received_after_clear), b"", 0.55, clipped=clip_returned_readback
+                        )
+                        send(returned_readback)
+                        send(quiet * 62)
+                    if restatement is not None and delivered:
                         # Separate the fresh caller turn from the readback's echo tail.
                         send(quiet * 24)
                         restatement_sent_at = time.monotonic()
@@ -313,6 +326,7 @@ def trial(
             if capture_readback
             else None,
             "readback_audio_ms": len(next_clip) / 8 if next_clip else None,
+            "returned_readback_sha256": sha256(returned_readback).hexdigest() if returned_readback else None,
             "restatement_sent": restatement_sent_at is not None,
             "readback_end_to_fresh_reply_ms": (restatement_reply_at - readback_complete_at) * 1000
             if restatement_reply_at is not None and readback_complete_at is not None

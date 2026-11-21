@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest delayed readback evidence in docs/speech-pipeline-timing.md.
+  The earlier generic and tentative prompts entered caller history
+  when replayed late. Bounded waveform retention filtered both
+  matched 800 ms returns. Shifted and clipped 1,600 ms trials
+  preserved a fresh restatement. Owner disabled, $0.
+
 - Latest restatement comparison in docs/speech-pipeline-timing.md.
   Shorter tentative wording removed 930 ms of prompt audio and all
   eight signed fresh turns were exact. Bare “yeah” and “no” both

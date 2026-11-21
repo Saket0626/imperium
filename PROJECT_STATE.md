@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — filter returned readbacks before admitting fresh caller speech
+
+- Returning the previous wheel's readbacks 800 ms late caused both
+  prompt variants to write assistant words into caller history.
+  The current wheel filtered the same returned bytes with its
+  bounded readback history. Each exact fresh restatement produced
+  one caller turn and each call cleared once.
+- Two shifted trials at 1,600 ms also admitted the exact fresh
+  turn with another synthetic voice. One replay was clipped.
+  Source and packaged builds each passed 81 focused tests.
+- Next, test handset-specific echo, including a caller talking
+  over the returned readback. Carry the separate approval and
+  carrier-evidence gates forward. Owner runtime disabled, $0.
+  [Delayed readback evidence](docs/speech-pipeline-timing.md#reject-delayed-readback-echo-during-phone-restatement)
+
 ## Active increment — shorten tentative readbacks and verify fresh restatements
 
 - The same clean and shifted input produced an exact fresh turn

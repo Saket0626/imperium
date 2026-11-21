@@ -1097,6 +1097,11 @@ class _Call:
             # Sending this notice commits to continuing on the call.
             self.handoff = self.status = None
         sent_at = time.monotonic()
+        duration = len(chunk) / 8000
+        echo_until = max(sent_at + duration, self.stream.estimated_playback_end) + _ECHO_TAIL_SECONDS
+        kind = self.metrics.get("kind")
+        if kind in {"transcript-readback", "candidate-readback"}:
+            self.echo.keep_readback_until(echo_until + _RESTATEMENT_WINDOW)
         self.echo.submitted(chunk, sent_at)
         self.playback = self.playback[len(chunk) :]
         if self.playback_started_at is None:
@@ -1110,12 +1115,11 @@ class _Call:
             self.metrics["first_transport_submit_ms"] = (time.perf_counter() - send_started) * 1000
             if self.progress is not None:
                 self.timing.append(self.metrics)
-        duration = len(chunk) / 8000
         # Keep the sample cadence across late polls, but recover at most one
         # poll of delay per chunk. Do not enqueue a backlog after a stall.
         self.play_at = max(self.play_at, sent_at - _TICK_SECONDS) + duration
-        self.echo_until = max(sent_at + duration, self.stream.estimated_playback_end) + _ECHO_TAIL_SECONDS
-        if self.metrics.get("kind") == "candidate-readback":
+        self.echo_until = echo_until
+        if kind == "candidate-readback":
             self.restatement_until = self.echo_until + _RESTATEMENT_WINDOW
         self.metrics["submitted_chunks"] += 1
         self.metrics["submitted_samples"] += len(chunk)
@@ -1222,7 +1226,9 @@ class _Call:
         # ticks have no such check. Playback and turn admission still recheck.
         if not packet_authorized and not self.stream.active():
             raise BandwidthMediaError("bandwidth-media-session-unavailable")
-        self._discard_capture_echo(time.monotonic())
+        now = time.monotonic()
+        self._discard_capture_echo(now)
+        self.echo.expire_readback(now)
         if self.recovery is not None and time.monotonic() >= self.recovery.deadline:
             raise RecognitionError(self.recovery.error)
         for result in self.recognition.drain():

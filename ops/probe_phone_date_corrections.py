@@ -96,10 +96,28 @@ def main():
         "--candidate-readback", action="store_true", help="Enable tentative readback in signed fixtures"
     )
     parser.add_argument("--restate", help="Synthetic caller wording to play after a complete readback")
+    parser.add_argument(
+        "--restate-voice", choices=("zira", "david"), help="Voice for the fresh synthetic turn"
+    )
+    parser.add_argument(
+        "--return-readback-ms",
+        type=int,
+        choices=(480, 800, 1600),
+        help="Return the received readback at 55 percent gain",
+    )
     parser.add_argument("--controls", type=Path, help="Preserved synthetic waveform manifest for controls")
+    parser.add_argument(
+        "--clip-returned-readback", action="store_true", help="Clip the returned readback waveform"
+    )
     args = parser.parse_args()
-    if args.output.exists() or ((args.candidate_readback or args.restate) and args.clean_only):
+    if args.output.exists() or (
+        (args.candidate_readback or args.restate or args.return_readback_ms) and args.clean_only
+    ):
         parser.error("use a fresh output and a signed fixture for readback and restatement")
+    if (args.restate_voice and not args.restate) or (
+        args.clip_returned_readback and not args.return_readback_ms
+    ):
+        parser.error("the follow-up voice requires a restatement and clipping requires a returned readback")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
 
     from vosk import Model, SetLogLevel
@@ -129,9 +147,12 @@ def main():
         for case, phrase, voice, pcmu in clips:
             expected = words(phrase) if phrase else None
             restatement = None
+            reply_voice = (
+                _VOICES[("zira", "david").index(args.restate_voice)] if args.restate_voice else voice
+            )
             if args.restate and phrase:
                 restatement = synthesize(
-                    {"text": args.restate, "voice": {"voice_id": "sapi:" + voice}}, Cancellation()
+                    {"text": args.restate, "voice": {"voice_id": "sapi:" + reply_voice}}, Cancellation()
                 )
             conditions = ("offline",) if args.clean_only else args.conditions
             if phrase is None:
@@ -168,12 +189,15 @@ def main():
                             final_decoders=(("whisper", alternate),),
                             readback_decoder=alternate if args.candidate_readback else None,
                             restatement=restatement,
+                            return_readback_ms=args.return_readback_ms if phrase else None,
+                            clip_returned_readback=args.clip_returned_readback,
                         )
                     except (AssertionError, TimeoutError, ConnectionClosed) as error:
                         failures += 1
                         result = {"fixture_failure": str(error)}
                     if restatement is not None:
                         result["restatement_expected"] = args.restate
+                        result["restatement_voice"] = reply_voice
                         result["restatement_pcmu_sha256"] = sha256(restatement).hexdigest()
                         result["restatement_exact"] = (
                             result.get("transcript_readbacks") == 1

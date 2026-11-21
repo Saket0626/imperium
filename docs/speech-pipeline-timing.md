@@ -1,5 +1,62 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Reject delayed readback echo during phone restatement
+
+The signed fixture returned the readback it actually received
+at 55 percent gain, starting 800 ms after completion. In the
+previous wheel the tentative prompt added “please repeat or
+correct that” to caller history. The generic prompt added two
+of its own phrases. Both returned prompts caused an extra clear,
+and the tentative case triggered an extra repeat request.
+
+Readback playback now keeps at most eight seconds of its
+submitted waveform for up to ten seconds after the echo tail.
+The usual 1.25-second history still applies to other replies.
+Strong waveform matches and their bounded continuation can use
+the older reference. The weaker mixed-speech search stays in
+its usual recent window. The reference expires on media or idle
+polling and clears when a new reply replaces it or the call closes.
+
+The updated wheel replayed the same returned audio bytes in each
+matched case. It filtered 188 delayed frames for the tentative
+prompt and 100 for the generic prompt. Each prompted once and
+cleared once. The only new caller text after the opening was
+“actually this Friday after lunch,” spoken as a separate synthetic
+turn after the returned audio. Ordinary conversation and action
+review still use the existing intake path.
+
+Two further shifted-echo trials returned the tentative readback
+after 1,600 ms and used David for the fresh synthetic caller turn
+after Zira's initial request. Both admitted the fresh words
+exactly. They filtered 188 delayed frames without clipping and
+185 with clipping. The clipped run used the existing saturation
+fit on 162 frames. Both calls issued one clear and one readback.
+These tests exercised voice variation on one authenticated route.
+
+Source and the exact wheel each passed 81 focused tests, including
+strong matching without NumPy, the eight-second cap, expiry,
+separate Calendar approval and RCS review. This is synthetic local
+audio. Physical handset playback, carrier behavior and human
+listening remain open. All 156 wheel runtime paths matched source.
+Lint, formatting, typing, compilation and dependency checks passed.
+The owner runtime stayed disabled and spending was $0.
+
+```powershell
+$previous = Get-Item .vance/wheels/phone-shorter-restate/vance_pilot-0.1.0-py3-none-any.whl
+$current = Get-Item .vance/wheels/phone-delayed-readback/vance_pilot-0.1.0-py3-none-any.whl
+$env:OPENBLAS_NUM_THREADS = '1'
+$probe = @('--source','wheel','--vosk-model','.vance/vosk-acoustic-window/6','--whisper-model','.vance/whisper-tiny-en-d026532','--case','friday','--voice','zira','--conditions','caller-only','--return-readback-ms','800')
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $previous.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --candidate-readback --output .vance/NEW-delayed-before-candidate.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --output .vance/NEW-delayed-before-generic.jsonl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $current.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --candidate-readback --restate 'Actually, this Friday after lunch.' --output .vance/NEW-delayed-after-candidate.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --restate 'Actually, this Friday after lunch.' --output .vance/NEW-delayed-after-generic.jsonl
+$shifted = @('--source','wheel','--vosk-model','.vance/vosk-acoustic-window/6','--whisper-model','.vance/whisper-tiny-en-d026532','--case','friday','--voice','zira','--conditions','shifted','--candidate-readback','--return-readback-ms','1600','--restate','Actually, this Friday after lunch.','--restate-voice','david')
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @shifted --output .vance/NEW-delayed-shifted.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @shifted --clip-returned-readback --output .vance/NEW-delayed-clipped.jsonl
+```
+
 ## Shorten tentative readbacks and test open-ended restatement
 
 The signed probe now waits for the complete repeat prompt at the
