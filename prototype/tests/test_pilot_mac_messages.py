@@ -1,16 +1,22 @@
 """Read-only native route and exact-row evidence using a synthetic Messages schema."""
 
-from contextlib import closing, redirect_stderr, redirect_stdout
+from contextlib import closing, contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from imperium.messages_conversation import MessagesDelivery, MessagesOutboundRoute, MessagesRoute
 from imperium.pilot.cli import main
-from imperium.pilot.mac_messages import inspect_readiness
+from imperium.pilot.engine import Pilot
+from imperium.pilot.mac_messages import MacMessagesInbox, inspect_readiness
+from imperium.pilot.messages import MessagesChannel
+from imperium.pilot.sqlite_reads import read_connection
+from imperium.pilot.store import Store
 
 
 PEER = "+13125550101"
@@ -132,3 +138,153 @@ class MacMessagesTests(unittest.TestCase):
         with redirect_stderr(err):
             self.assertEqual(main(argv), 2)
         self.assertNotIn(PEER, err.getvalue())
+
+
+class MacMessagesInboxTests(unittest.TestCase):
+    write = MacMessagesTests.write
+
+    def setUp(self):
+        MacMessagesTests.setUp(self)
+        self.now = 1794900000.0
+        self.cutoff = self.now - 60
+        self.route = MessagesRoute("assistant", "owner-thread", "owner")
+        self.grant = "current-grant"
+        self.db.executescript(
+            """
+            ALTER TABLE message ADD date INTEGER;
+            ALTER TABLE message ADD item_type INTEGER DEFAULT 0;
+            ALTER TABLE message ADD associated_message_type INTEGER DEFAULT 0;
+            ALTER TABLE message ADD date_edited INTEGER DEFAULT 0;
+            ALTER TABLE message ADD date_retracted INTEGER DEFAULT 0;
+            ALTER TABLE message ADD cache_has_attachments INTEGER DEFAULT 0;
+            ALTER TABLE message ADD text TEXT;
+            """
+        )
+        self.write(
+            "UPDATE message SET is_from_me=0, handle_id=1, date=?, text=?",
+            (self.apple_time(self.now - 5), "Tell me about orchids."),
+        )
+        self.inbox = MacMessagesInbox(
+            self.path,
+            route=self.route,
+            participant=PEER,
+            account_login=LOGIN,
+            grant=self.grant,
+            input_since=self.cutoff,
+            authorized=lambda _: self.grant,
+            clock=lambda: self.now,
+        )
+
+    @staticmethod
+    def apple_time(unix):
+        return int((unix - 978307200) * 1_000_000_000)
+
+    def test_only_authorized_fresh_direct_text_reaches_shared_intake(self):
+        store = Store(self.path.with_name("pilot.sqlite3"), clock=lambda: self.now)
+        store.register("owner", PEER, "+13125550102", "1234567", "America/Chicago", sms_provider="bandwidth")
+        store.set_provisioned("owner", verified=True)
+        with store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        outgoing = []
+
+        def send(dispatch, text):
+            outgoing.append((dispatch, text))
+            return True
+
+        channel = MessagesChannel(
+            self.route,
+            resolve=self.inbox.resolve,
+            authorized=lambda _: self.grant,
+            prepare=lambda route, _: MessagesOutboundRoute(route, "iMessage", True, False, send),
+            verify_delivery=lambda proof: proof,
+            require_native_receipt=True,
+        )
+        model_history = []
+
+        def respond(**context):
+            model_history.extend(context["history"])
+            return {"action": None, "reply": "Orchids are a diverse family of flowering plants."}, {}
+
+        pilot = Pilot(
+            store,
+            reasoner=SimpleNamespace(respond=respond),
+            sms_adapter=None,
+            messages={"owner": channel},
+            daily_model_calls=4,
+        )
+        self.assertEqual(pilot.ingest_messages("owner", MESSAGE), "accepted")
+        self.assertEqual(pilot.ingest_messages("owner", MESSAGE.lower()), "duplicate")
+        self.assertTrue(pilot.run_once())
+        self.assertTrue(pilot.run_once())
+        ((dispatch, reply),) = outgoing
+        self.assertEqual(model_history[-1]["content"], "Tell me about orchids.")
+        self.assertIn("flowering plants", reply)
+        with store.db() as db:
+            row = db.execute("SELECT imessage_sent_at,rcs_sent_at FROM receipts").fetchone()
+        self.assertEqual(tuple(row), (self.now - 5, None))
+        native = "A3AB1EC2-F88D-4359-8ABE-B4808D53B916"
+        for status in ("accepted", "delivered"):
+            self.assertEqual(
+                pilot.messages_delivery(
+                    "owner", MessagesDelivery(self.route, dispatch, status, "iMessage", native)
+                ),
+                "reconciled",
+            )
+        self.assertEqual(store.task(dispatch)["state"], "delivered")
+        self.assertFalse(pilot.run_once())
+
+    def test_opt_in_timestamp_and_message_type_checks_precede_body_read(self):
+        for column, bad, normal in (
+            ("date", self.apple_time(self.cutoff), self.apple_time(self.now - 5)),
+            ("date", self.apple_time(self.now + 31), self.apple_time(self.now - 5)),
+            ("date_edited", 1, 0),
+            ("date_retracted", 1, 0),
+            ("associated_message_type", 2000, 0),
+            ("cache_has_attachments", 1, 0),
+            ("is_from_me", 1, 0),
+            ("service", "SMS", "iMessage"),
+        ):
+            with self.subTest(column=column, value=bad):
+                self.write(f"UPDATE message SET {column}=?", (bad,))
+                self.assertIsNone(self.inbox.resolve(MESSAGE))
+                self.write(f"UPDATE message SET {column}=?", (normal,))
+        self.write("INSERT INTO chat_message_join VALUES(2,1)")
+        self.assertIsNone(self.inbox.resolve(MESSAGE))
+
+    def test_schema_without_retraction_column_still_rejects_edits_and_missing_text(self):
+        self.write("ALTER TABLE message DROP COLUMN date_retracted")
+        proof = self.inbox.resolve(MESSAGE)
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof.read_text(), "Tell me about orchids.")
+        self.write("UPDATE message SET date_edited=1")
+        self.assertIsNone(self.inbox.resolve(MESSAGE))
+        self.write("UPDATE message SET date_edited=0,text=NULL")
+        self.assertEqual(proof.read_text(), "")
+
+    def test_lazy_body_revalidates_exact_membership_and_grant(self):
+        reads = []
+
+        @contextmanager
+        def observed(*args, **kwargs):
+            with read_connection(*args, **kwargs) as db:
+
+                def authorize(action, table, column, *_):
+                    if action == sqlite3.SQLITE_READ and (table, column) == ("message", "text"):
+                        reads.append(column)
+                    return sqlite3.SQLITE_OK
+
+                db.set_authorizer(authorize)
+                yield db
+
+        with patch("imperium.pilot.mac_messages.read_connection", observed):
+            proof = self.inbox.resolve(MESSAGE)
+            self.assertIsNotNone(proof)
+            self.assertEqual(reads, [])
+            self.write("UPDATE chat SET account_login='E:other@example.test'")
+            self.assertEqual(proof.read_text(), "")
+            self.assertEqual(reads, [])
+            self.write("UPDATE chat SET account_login=?", (LOGIN,))
+            self.grant = "rotated-grant"
+            self.assertEqual(proof.read_text(), "")
+            self.assertEqual(reads, [])
+            self.assertIsNone(self.inbox.resolve(MESSAGE))

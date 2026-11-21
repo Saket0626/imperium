@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — admit fresh text from one Mac Messages chat
+
+- The local inbox resolver verifies the exact route, grant, sender and
+  native timestamp before the body read. It admits one fresh plain-text
+  fixture through the shared worker and collapses a casing-only GUID
+  replay into the same receipt.
+- Native iMessage approvals check send time and local arrival after
+  review delivery. Old synced and untimed approvals left the fixture
+  action proposed. A fresh approval made one exact Gmail fixture write.
+  The exact wheel passed 321 tests. Migration preserved the earlier
+  RCS receipt's send time.
+- The next live gate is the approved Mac's actual schema and scoped text
+  decoder for records stored only as attributed bodies, plus the local
+  watcher, exact native send evidence and receipt on the iPhone. Owner
+  disabled, $0. Existing Bandwidth and RCS access gates remain open.
+  [Mac intake contract](docs/messaging-channels.md#admit-only-fresh-messages-from-the-selected-mac-chat)
+
 ## Active increment — bind exact native iMessage receipts
 
 - An opted-in relay persists the native receipt requirement before

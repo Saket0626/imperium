@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest Mac inbox evidence in docs/messaging-channels.md. A fresh
+  selected GUID goes through the normal shared worker after exact
+  grant, route and timestamp checks. Native approvals sent before
+  delivery cannot pass after device sync. Live Mac schema and attributed
+  text verification remain open. Owner disabled, $0.
+
 - Latest exact iMessage receipt evidence in docs/messaging-channels.md.
   A trusted relay can pin an Apple GUID to an issued dispatch. A different
   or missing GUID cannot complete delivery or open a review. Post-dispatch

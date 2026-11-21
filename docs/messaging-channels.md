@@ -145,6 +145,49 @@ a one-owner, one-to-one handset run with correlated native delivery. A public
 route, deployed relay and RCS integration are still open. Keep the original
 uncertain SMS in its own journal.
 
+## Admit only fresh messages from the selected Mac chat
+
+The Mac resolver plugs into the existing `MessagesChannel` receive
+path. Construct `MacMessagesInbox` with the selected database and
+`MessagesRoute`, exact participant and account login, the current grant
+revision, its `input_since` opt-in time and a live `authorized(route)`
+lookup. Pass `resolve=inbox.resolve` when constructing the channel.
+The approved local watcher supplies a single native GUID to
+`Pilot.ingest_messages`. Rotate the resolver when the grant changes.
+
+The resolver checks direction, exact sender, iMessage service, one chat
+link and a fresh post-opt-in timestamp before selecting text. It checks
+the route and grant again for the body read. Edited, retracted, attachment
+and reaction records are held out. The SQLite read uses bounded plain
+text from the selected row. Messages stored only in `attributedBody` need
+a scoped decoder before this route can process them. The database layout
+and exact text storage remain to be verified on the approved Mac.
+[Timestamp format in a native reader](https://github.com/SummonIQ/iMessageExporter)
+· [Observed Messages schema variants](https://github.com/Avtraang/imessage-chatdb/blob/main/README.md)
+
+The journal records native send time independently of local arrival.
+For an exact native approval, both clocks must follow review delivery.
+A delayed iCloud sync can bring in an earlier command after the review
+arrives. The earlier native time prevents it from approving the work.
+The database fixture exercised one mixed-case GUID across the real
+shared journal, reasoner interface and native receipt contract, yielding
+one reply. The approval fixture verified one exact Gmail send only
+after a freshly sent and received approval. A raw untimed approval
+also failed on the exact native route.
+
+Source passed 320 tests and the exact wheel passed 321. Five focused
+cases passed three additional packaged runs. The previous wheel created
+a receipt with its RCS send time, and the updated wheel migrated it and
+stored an iMessage time in the new column. All 157 wheel files matched
+source. Formatting, lint, targeted typing and dependency checks passed.
+The tests used synthetic databases and transports. Spending was $0.
+
+```powershell
+$wheel = Get-Item .vance/wheels/mac-imessage-fresh-intake/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.mac_messages as native; assert '.whl' in native.__file__; unittest.main(module=None)" -q test_pilot_mac_messages test_pilot_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_calendar_plan test_pilot_privacy test_pilot_company_controls test_pilot_presence test_pilot_context_handoff test_pilot_bandwidth_integration test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_correction_and_calendar_receipt_use_the_bound_rcs_thread
+```
+
 ## Bind an iMessage receipt to the exact native message
 
 A trusted local relay can create its `MessagesChannel` with

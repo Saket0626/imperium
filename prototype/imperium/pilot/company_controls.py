@@ -321,7 +321,7 @@ def _prior_checkin_edit(db, account_id):
 
 def signed_text_time(db, account_id, event_id):
     row = db.execute(
-        "SELECT MIN(created,COALESCE(bandwidth_created_at,rcs_sent_at)) FROM receipts "
+        "SELECT MIN(created,COALESCE(bandwidth_created_at,rcs_sent_at,imessage_sent_at)) FROM receipts "
         "WHERE account_id=? AND event_id=?",
         (account_id, event_id),
     ).fetchone()
@@ -340,7 +340,7 @@ def context_selected_at(db, state):
 def journal_selection_time(db, account_id, *, before_message_id=None):
     """Find the last applied Company selection at the specified intake boundary."""
     row = db.execute(
-        "SELECT CASE WHEN c.command='on' THEN MIN(m.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at,m.created)) "
+        "SELECT CASE WHEN c.command='on' THEN MIN(m.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at,r.imessage_sent_at,m.created)) "
         "ELSE m.created END FROM company_turns c JOIN messages m ON m.account_id=c.account_id "
         "AND m.event_id=c.event_id AND m.role='user' LEFT JOIN receipts r "
         "ON r.account_id=c.account_id AND r.event_id=c.event_id WHERE c.account_id=? "

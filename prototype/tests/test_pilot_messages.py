@@ -126,13 +126,15 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(self.store.task(reply_id)["state"], "cancelled")
         self.assertEqual(self.sms_attempts, [])
 
-    def proof(self, identifier, text):
+    def proof(self, identifier, text, *, sent_at=None):
         return MessagesIngressProof(
-            self.route, identifier, "incoming", "iMessage", True, self.grant, lambda: text
+            self.route, identifier, "incoming", "iMessage", True, self.grant, lambda: text, sent_at
         )
 
-    def intake(self, identifier, text):
-        self.assertEqual(self.pilot.ingest_messages("owner", self.proof(identifier, text)), "accepted")
+    def intake(self, identifier, text, *, sent_at=None):
+        self.assertEqual(
+            self.pilot.ingest_messages("owner", self.proof(identifier, text, sent_at=sent_at)), "accepted"
+        )
 
     def drain(self):
         for _ in range(12):
@@ -168,7 +170,8 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(self.delivery(review, guid=OTHER_GUID), "refused")
         self.assertEqual(self.delivery(review, transport="SMS", guid=NATIVE_GUID), "refused")
         self.now += 1
-        self.intake("before-delivery", f"APPROVE {action}")
+        before_delivery = self.now
+        self.intake("before-delivery", f"APPROVE {action}", sent_at=before_delivery)
         self.now += 1
         self.assertEqual(self.delivery(review, guid=NATIVE_GUID), "reconciled")
         self.assertEqual(self.delivery(review, guid=NATIVE_GUID), "duplicate")
@@ -176,7 +179,12 @@ class SharedMessagesTests(unittest.TestCase):
         self.drain()
         self.assertEqual(self.http.send_count, 0)
         self.now += 1
-        self.intake("after-delivery", f"APPROVE {action}")
+        self.intake("synced-after-delivery", f"APPROVE {action}", sent_at=before_delivery)
+        self.intake("untimed-after-delivery", f"APPROVE {action}")
+        self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.now += 1
+        self.intake("after-delivery", f"APPROVE {action}", sent_at=self.now)
         self.drain()
         self.assertEqual(self.http.send_count, 1)
         sent = self.http.parsed("sent1")

@@ -235,12 +235,12 @@ def repair_company_context_queue(db, now):
     candidates = db.execute(
         "SELECT t.id AS task_id,t.account_id,r.event_id,m.id AS message_id,m.content,"
         "COALESCE(m.intake_timezone,a.timezone) AS timezone,"
-        "MIN(r.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at)) AS sent_at "
+        "MIN(r.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at,r.imessage_sent_at)) AS sent_at "
         "FROM tasks t JOIN accounts a ON a.id=t.account_id "
         "JOIN receipts r ON r.account_id=t.account_id AND r.event_id=json_extract(t.args,'$.event_id') "
         "JOIN messages m ON m.account_id=r.account_id AND m.event_id=r.event_id AND m.role='user' "
         "WHERE t.kind='conversation' AND t.state IN ('waiting','running') AND t.stage!='issuing' "
-        "AND COALESCE(r.bandwidth_created_at,r.rcs_sent_at) IS NOT NULL"
+        "AND COALESCE(r.bandwidth_created_at,r.rcs_sent_at,r.imessage_sent_at) IS NOT NULL"
     ).fetchall()
     for row in candidates:
         account_id = row["account_id"]

@@ -80,6 +80,11 @@ class MessagesChannel:
         if event is None or event.grant is None:
             return "refused"
         binding = self._binding(event.grant)
+        timing = {}
+        if self.transport == "RCS":
+            timing["rcs_sent_at"] = event.sent_at
+        elif event.sent_at is not None:
+            timing["imessage_sent_at"] = event.sent_at
         return store.receive(
             account_id,
             self._receipt_id(event.identifier),
@@ -87,7 +92,7 @@ class MessagesChannel:
             messages_binding=binding,
             source_current=lambda: self.current(binding),
             source_owner=self.owner,
-            **({"rcs_sent_at": event.sent_at} if self.transport == "RCS" else {}),
+            **timing,
         )
 
     def submit(self, expected, operation, body, authorize):

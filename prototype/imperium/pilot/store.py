@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS accounts (
 );
 CREATE TABLE IF NOT EXISTS receipts (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
- digest TEXT NOT NULL, created REAL NOT NULL, bandwidth_created_at REAL, rcs_sent_at REAL,
+ digest TEXT NOT NULL, created REAL NOT NULL, bandwidth_created_at REAL, rcs_sent_at REAL, imessage_sent_at REAL,
  PRIMARY KEY(account_id,event_id)
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -223,6 +223,7 @@ class Store:
                 ("messages", "journal_reply", "INTEGER NOT NULL DEFAULT 0"),
                 ("receipts", "bandwidth_created_at", "REAL"),
                 ("receipts", "rcs_sent_at", "REAL"),
+                ("receipts", "imessage_sent_at", "REAL"),
                 ("company_state", "selected_at", "REAL"),
                 ("home_drafts", "edit_revision", "INTEGER NOT NULL DEFAULT 0"),
                 ("home_drafts", "last_edit_request", "TEXT"),
@@ -243,6 +244,10 @@ class Store:
             db.execute(
                 "CREATE INDEX IF NOT EXISTS receipts_rcs_time ON receipts(account_id,rcs_sent_at) "
                 "WHERE rcs_sent_at IS NOT NULL"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS receipts_imessage_time ON receipts(account_id,imessage_sent_at) "
+                "WHERE imessage_sent_at IS NOT NULL"
             )
             repair_google_reply_caches(db)
             repair_checkin_routes(db)
@@ -547,13 +552,22 @@ class Store:
         source_owner=None,
         bandwidth_created_at=_NO_PROVIDER_TIME,
         rcs_sent_at=_NO_PROVIDER_TIME,
+        imessage_sent_at=_NO_PROVIDER_TIME,
     ):
         """Only call after channel signature and exact account/sender/number validation."""
         from .company_controls import is_stop_text
 
         if not isinstance(text, str) or not text.strip() or len(text) > 1600 or "\x00" in text:
             return "refused"
-        if rcs_sent_at is not _NO_PROVIDER_TIME:
+        if imessage_sent_at is not _NO_PROVIDER_TIME:
+            if (
+                messages_binding is None
+                or bandwidth_created_at is not _NO_PROVIDER_TIME
+                or rcs_sent_at is not _NO_PROVIDER_TIME
+            ):
+                return "refused"
+            column, provider_time = "imessage_sent_at", imessage_sent_at
+        elif rcs_sent_at is not _NO_PROVIDER_TIME:
             if messages_binding is None or bandwidth_created_at is not _NO_PROVIDER_TIME:
                 return "refused"
             column, provider_time = "rcs_sent_at", rcs_sent_at
@@ -615,7 +629,11 @@ class Store:
                         and account["provisioned"]
                         and is_stop_text(text)
                     )
-                    activity = "rcs-stale-input" if column == "rcs_sent_at" else "bandwidth-stale-input"
+                    activity = {
+                        "bandwidth_created_at": "bandwidth-stale-input",
+                        "rcs_sent_at": "rcs-stale-input",
+                        "imessage_sent_at": "imessage-stale-input",
+                    }[column]
                     if reordered_stop:
                         activity = "company-stop-reordered"
                     db.execute(
@@ -767,7 +785,7 @@ class Store:
                 detail["contact_channels"] = channels
                 if provider_time is not None:
                     latest = db.execute(
-                        "SELECT MAX(MIN(a.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at,a.created))) "
+                        "SELECT MAX(MIN(a.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at,r.imessage_sent_at,a.created))) "
                         "FROM activity a LEFT JOIN receipts r ON r.account_id=a.account_id "
                         "AND r.event_id=json_extract(a.detail,'$.source') "
                         "WHERE a.account_id=? AND a.event='preferences-updated' AND a.created>=? AND ("
@@ -1166,7 +1184,7 @@ class Store:
                 return False
             if account and (account[0] == "bandwidth" or "messages_binding" in arguments):
                 reviews = db.execute(
-                    "SELECT state,json_extract(result,'$.retrieved_at') FROM tasks "
+                    "SELECT state,json_extract(result,'$.retrieved_at'),imessage_native_required FROM tasks "
                     "WHERE account_id=? AND sms_review_action=?",
                     (account_id, task_id),
                 ).fetchall()
@@ -1174,16 +1192,24 @@ class Store:
                     return False
                 if source_event_id is not None:
                     approval = db.execute(
-                        "SELECT created,bandwidth_created_at,rcs_sent_at FROM receipts WHERE account_id=? AND event_id=?",
+                        "SELECT created,bandwidth_created_at,rcs_sent_at,imessage_sent_at FROM receipts "
+                        "WHERE account_id=? AND event_id=?",
                         (account_id, source_event_id),
                     ).fetchone()
                     if approval is None:
                         return False
                     earliest = approval["created"]
-                    if source_transport == "RCS" or (source_transport is None and account[0] == "bandwidth"):
-                        sent_at = approval[
-                            "rcs_sent_at" if source_transport == "RCS" else "bandwidth_created_at"
-                        ]
+                    approval_clock = None
+                    if source_transport == "RCS":
+                        approval_clock = "rcs_sent_at"
+                    elif source_transport == "iMessage" and (
+                        approval["imessage_sent_at"] is not None or any(review[2] for review in reviews)
+                    ):
+                        approval_clock = "imessage_sent_at"
+                    elif source_transport is None and account[0] == "bandwidth":
+                        approval_clock = "bandwidth_created_at"
+                    if approval_clock:
+                        sent_at = approval[approval_clock]
                         if not fresh_provider_time(sent_at, now):
                             return False
                         # Provider time and local arrival both follow the review.

@@ -3,12 +3,29 @@
 from pathlib import Path
 import re
 import sqlite3
+import time
 
+from ..messages_conversation import MessagesIngressProof, MessagesRoute
+from .provider_time import fresh_provider_time
 from .sqlite_reads import read_connection
 
 
 _PARTICIPANT = re.compile(r"\+[1-9][0-9]{7,14}|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+")
 _GUID = re.compile(r"[A-Za-z0-9_.:-]{1,160}")
+_APPLE_EPOCH = 978307200
+
+
+def _valid_chat_binding(participant, login):
+    return (
+        type(participant) is str
+        and 1 <= len(participant) <= 160
+        and _PARTICIPANT.fullmatch(participant) is not None
+        and type(login) is str
+        and 1 <= len(login) <= 256
+        and login.isascii()
+        and login.isprintable()
+        and bool(login.strip())
+    )
 
 
 def _find_chat(db, participant, login):
@@ -32,6 +49,13 @@ def _find_chat(db, participant, login):
     return "matched", (chat["rowid"], members[0]["handle_id"])
 
 
+def _on_thread(db, message_id, chat_id):
+    links = db.execute(
+        "SELECT chat_id FROM chat_message_join WHERE message_id=? LIMIT 2", (message_id,)
+    ).fetchall()
+    return len(links) == 1 and links[0]["chat_id"] == chat_id
+
+
 def _message_state(db, guid, chat_id, handle_id):
     rows = db.execute(
         "SELECT rowid, guid, service, is_from_me, handle_id, is_sent, is_delivered, date_delivered, error "
@@ -41,14 +65,10 @@ def _message_state(db, guid, chat_id, handle_id):
     if len(rows) != 1:
         return "missing" if not rows else "ambiguous"
     message = rows[0]
-    links = db.execute(
-        "SELECT chat_id FROM chat_message_join WHERE message_id=? LIMIT 2", (message["rowid"],)
-    ).fetchall()
     if (
         message["guid"] != guid
         or message["service"] != "iMessage"
-        or len(links) != 1
-        or links[0]["chat_id"] != chat_id
+        or not _on_thread(db, message["rowid"], chat_id)
     ):
         return "route-mismatch"
     sender, target = message["is_from_me"], message["handle_id"]
@@ -67,6 +87,108 @@ def _message_state(db, guid, chat_id, handle_id):
     return "outbound-sent-locally"
 
 
+class MacMessagesInbox:
+    """Resolve a single, post-opt-in native GUID for the shared text intake."""
+
+    def __init__(
+        self,
+        database: Path,
+        *,
+        route,
+        participant,
+        account_login,
+        grant,
+        input_since,
+        authorized,
+        clock=time.time,
+    ):
+        if (
+            type(route) is not MessagesRoute
+            or not _valid_chat_binding(participant, account_login)
+            or type(grant) is not str
+            or not _GUID.fullmatch(grant)
+            or type(input_since) not in (int, float)
+            or not _APPLE_EPOCH < input_since <= clock()
+            or not callable(authorized)
+        ):
+            raise ValueError("invalid-messages-inbox")
+        self.database = database
+        self.route, self.participant, self.account_login = route, participant, account_login
+        self.grant, self.input_since, self.authorized, self.clock = grant, input_since, authorized, clock
+
+    def _fresh_row(self, db, guid):
+        _, target = _find_chat(db, self.participant, self.account_login)
+        if target is None:
+            return None
+        chat_id, handle = target
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(message)")}
+        retracted = "date_retracted" if "date_retracted" in columns else "NULL AS date_retracted"
+        rows = db.execute(
+            "SELECT rowid, service, is_from_me, handle_id, date, item_type, associated_message_type, "
+            f"date_edited,{retracted},cache_has_attachments FROM message WHERE guid=? COLLATE NOCASE LIMIT 2",
+            (guid,),
+        ).fetchall()
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        if (
+            (
+                row["service"],
+                row["is_from_me"],
+                row["handle_id"],
+                row["item_type"],
+                row["cache_has_attachments"],
+            )
+            != ("iMessage", 0, handle, 0, 0)
+            or row["associated_message_type"] not in (0, None)
+            or row["date_edited"] not in (0, None)
+            or row["date_retracted"] not in (0, None)
+            or type(row["date"]) is not int
+            or not _on_thread(db, row["rowid"], chat_id)
+        ):
+            return None
+        sent_at = _APPLE_EPOCH + row["date"] / 1_000_000_000
+        now = self.clock()
+        if min(sent_at, now) <= self.input_since or not fresh_provider_time(sent_at, now):
+            return None
+        return row["rowid"], sent_at
+
+    def resolve(self, guid):
+        if type(guid) is not str or not _GUID.fullmatch(guid) or self.authorized(self.route) != self.grant:
+            return None
+        guid = guid.lower()
+        try:
+            with read_connection(self.database, timeout=0.5) as db:
+                db.execute("PRAGMA trusted_schema=OFF")
+                selected = self._fresh_row(db, guid)
+        except sqlite3.Error:
+            return None
+        if selected is None:
+            return None
+        rowid, sent_at = selected
+
+        def read_text():
+            if self.authorized(self.route) != self.grant:
+                return ""
+            try:
+                with read_connection(self.database, timeout=0.5) as db:
+                    db.execute("PRAGMA trusted_schema=OFF")
+                    if self._fresh_row(db, guid) != selected:
+                        return ""
+                    row = db.execute(
+                        "SELECT text FROM message WHERE rowid=? AND typeof(text)='text' "
+                        "AND length(CAST(text AS BLOB)) BETWEEN 1 AND 1024",
+                        (rowid,),
+                    ).fetchone()
+                    return row["text"] if row is not None else ""
+            except sqlite3.Error:
+                return ""
+
+        return MessagesIngressProof(
+            self.route, guid, "incoming", "iMessage", True, self.grant, read_text, sent_at
+        )
+
+
 def inspect_readiness(database: Path, binding: dict) -> dict[str, str]:
     """Read routing flags only. An observed Apple row cannot authorize pilot work."""
     if set(binding) not in (
@@ -76,16 +198,8 @@ def inspect_readiness(database: Path, binding: dict) -> dict[str, str]:
         raise ValueError("invalid-messages-binding")
     participant, login = binding["participant"], binding["account_login"]
     guid = binding.get("message_guid")
-    if (
-        type(participant) is not str
-        or not 1 <= len(participant) <= 160
-        or not _PARTICIPANT.fullmatch(participant)
-        or type(login) is not str
-        or not 1 <= len(login) <= 256
-        or not login.isascii()
-        or not login.isprintable()
-        or not login.strip()
-        or ("message_guid" in binding and (type(guid) is not str or not _GUID.fullmatch(guid)))
+    if not _valid_chat_binding(participant, login) or (
+        "message_guid" in binding and (type(guid) is not str or not _GUID.fullmatch(guid))
     ):
         raise ValueError("invalid-messages-binding")
     report = {
