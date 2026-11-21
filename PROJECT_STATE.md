@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — show exact Google reviews in readable fields
+
+New Gmail and Calendar reviews show labeled fields in all three wording
+profiles. Quoted body and description lines stay distinct from the
+approval command and Calendar offsets remain visible. The signed SMS,
+RCS, iMessage and voice fixtures kept their exact payload and approval
+behavior.
+
+- [Readable review evidence](docs/batch-a-evidence.md#show-google-approval-details-in-readable-fields).
+  Source 1,190 passed and two skipped. Exact wheel 498 passed.
+  Owner disabled, $0. Live handset and physical call proof remain open.
+
 ## Active increment — preserve the owner's quoted Gmail wording
 
 VANCE takes quoted subject and body fields from a direct new email

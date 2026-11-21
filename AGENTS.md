@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/batch-a-evidence.md and PROJECT_STATE.
+  New Google reviews label the exact fields across the three wording
+  profiles. Quoted lines cannot appear as separate approval instructions.
+  The stored action, delivery check and approval policy stay separate.
+  Wheel 498 with eight repeated cases. Owner disabled, $0.
+
 - Latest increment in docs/model2b-draft-review.md and PROJECT_STATE.
   Direct new Gmail actions preserve the owner's quoted subject and body.
   Approval and dispatch recheck the saved source and payload. Older

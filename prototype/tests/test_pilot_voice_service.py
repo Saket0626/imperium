@@ -653,13 +653,16 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertTrue(self.pilot.run_once())
         self.assertEqual(len(sends), 1)
         self.assertEqual(
-            json.loads(sends[0]["body"].splitlines()[1]),
+            self.store.task(action["id"])["args"]["arguments"],
             {
                 "calendar_ids": ["primary"],
                 "time_min": "2026-12-11T14:00:00-06:00",
                 "time_max": "2026-12-11T14:30:00-06:00",
             },
         )
+        self.assertIn('Calendars: "primary"', sends[0]["body"].splitlines())
+        self.assertIn('From: "2026-12-11T14:00:00-06:00"', sends[0]["body"].splitlines())
+        self.assertIn('Until: "2026-12-11T14:30:00-06:00"', sends[0]["body"].splitlines())
 
     def test_signed_call_correction_tool_wait_and_verified_calendar_followup(self):
         self.signed_call_correction(trial=False)
@@ -773,9 +776,7 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertTrue(self.pilot.run_once())
         first_review = sends[-1]
         self.assertIn("APPROVE " + old["id"], first_review["body"])
-        self.assertEqual(
-            json.loads(first_review["body"].splitlines()[1])["start"], "2026-12-03T14:00:00-06:00"
-        )
+        self.assertIn('Starts: "2026-12-03T14:00:00-06:00"', first_review["body"].splitlines())
         self.assertEqual(
             self.store.task(old["id"])["args"]["calendar_plan"]["proposal"], self.model.plan["action"]
         )
@@ -810,11 +811,12 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertFalse(any("recorded your approval" in item["body"] for item in sends))
         corrected_review = sends[-1]
         self.assertIn("APPROVE " + replacement["id"], corrected_review["body"])
-        expected = json.loads(corrected_review["body"].splitlines()[1])
-        self.assertEqual(expected, self.store.task(replacement["id"])["args"]["arguments"])
+        expected = self.store.task(replacement["id"])["args"]["arguments"]
         self.assertEqual(expected["start"], "2026-12-04T14:00:00-06:00")
         self.assertEqual(expected["end"], "2026-12-04T14:30:00-06:00")
         self.assertEqual(expected["timezone"], "America/Chicago")
+        for label, field in (("Starts", "start"), ("Ends", "end"), ("Time zone", "timezone")):
+            self.assertIn(f'{label}: "{expected[field]}"', corrected_review["body"].splitlines())
         deliver(corrected_review)
 
         sms(100, "APPROVE " + old["id"])  # Replay the previously accepted Thursday approval.

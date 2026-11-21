@@ -214,8 +214,10 @@ class SharedMessagesTests(unittest.TestCase):
         self.intake("draft", "Draft a message for my approval asking Sam about Thursday.")
         self.drain()
         review, body = self.outbox[-1]
-        self.assertIn("sam@example.test", body)
-        self.assertIn(PAYLOAD["body"], body)
+        lines = body.splitlines()
+        self.assertIn(f'To: "{PAYLOAD["to"]}"', lines)
+        self.assertIn(f'Subject: "{PAYLOAD["subject"]}"', lines)
+        self.assertIn(f'Message: "{PAYLOAD["body"]}"', lines)
         self.assertEqual(self.store.task(review)["state"], "submitted")
         action = self.store.task(review)["sms_review_action"]
         self.assertIn(f"APPROVE {action}", body)

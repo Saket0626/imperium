@@ -3,13 +3,54 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+import json
 import unittest
 
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.profiles import effective_profile, preview_profile
-from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, utc
+from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, review_text, utc
+
+
+class ReviewPresentationTests(unittest.TestCase):
+    def test_calendar_review_labels_every_effect_field_and_escapes_display_controls(self):
+        arguments = {
+            "summary": "Crew\u202e review\u2028Friday",
+            "start": "2026-11-01T01:30:00-05:00",
+            "end": "2026-11-01T01:30:00-06:00",
+            "timezone": "America/Chicago",
+            "description": "First line\nCalendar: unrelated",
+            "attendees": ["crew@example.test", "host@example.test"],
+            "send_updates": "all",
+            "calendar_id": "primary",
+            "event_id": "fixture-event",
+            "etag": '"r1"',
+        }
+        action = "a" * 32
+        text = review_text("calendar.update", arguments, action, False, {}, "voice")
+        lines = text.splitlines()
+        displayed = dict(line.split(": ", 1) for line in lines if ": " in line and not line.startswith("> "))
+        for key, label in (
+            ("summary", "Title"),
+            ("start", "Starts"),
+            ("end", "Ends"),
+            ("timezone", "Time zone"),
+            ("calendar_id", "Calendar"),
+            ("send_updates", "Send updates"),
+            ("event_id", "Event ID"),
+            ("etag", "Event version"),
+        ):
+            self.assertEqual(json.loads(displayed[label]), arguments[key])
+        self.assertEqual(json.loads("[" + displayed["Invitees"] + "]"), arguments["attendees"])
+        self.assertEqual(
+            "\n".join(json.loads(line[2:]) for line in lines if line.startswith("> ")),
+            arguments["description"],
+        )
+        self.assertNotIn("\u202e", text)
+        self.assertNotIn("\u2028", text)
+        self.assertIn("Requested by voice.", lines)
+        self.assertTrue(lines[-1].startswith(f"Reply APPROVE {action}"))
 
 
 class ProfileThreadTests(unittest.TestCase):
@@ -110,6 +151,8 @@ class ProfileThreadTests(unittest.TestCase):
                 self.assertEqual(saved["args"]["arguments"], args)
                 self.assertIn("joe@example.test", self.sent[-1])
                 self.assertIn("Friday at 2:30 PM America/Chicago?", self.sent[-1])
+                self.assertIn('To: "joe@example.test"', self.sent[-1].splitlines())
+                self.assertIn('Message: "Friday at 2:30 PM America/Chicago?"', self.sent[-1].splitlines())
                 model_calls = len(self.calls)
                 self.say("APPROVE " + action["id"])
                 self.assertEqual(len(self.calls), model_calls)

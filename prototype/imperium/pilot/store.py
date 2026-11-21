@@ -70,6 +70,7 @@ def _record_provider_time(db, account_id, event_id, column, sent_at):
 def review_text(name, arguments, action_id, queued, preferences, source=None, *, review_destination=False):
     """Presentation surrounds the exact proposed payload; it cannot alter it."""
     from .profiles import render_event
+    from .receipts import review_details
 
     label = {
         "gmail.send": "Send an email",
@@ -85,7 +86,7 @@ def review_text(name, arguments, action_id, queued, preferences, source=None, *,
     }.get(name, name)
     if queued:
         return render_event("queued", label + ".", preferences=preferences)
-    exact = label + ":\n" + encode(arguments)
+    exact = label + ":\n" + (review_details(name, arguments) or encode(arguments))
     if source:
         exact += "\nRequested by " + source + "."
     if review_destination:

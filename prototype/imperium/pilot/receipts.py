@@ -17,6 +17,27 @@ from .profiles import timezone_label
 
 _EMAIL = re.compile(r"[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+\Z")
 _PROFILES = {"butler", "robotic", "friend"}
+_MAIL_REVIEW_FIELDS = {"to": "To", "subject": "Subject", "body": "Message"}
+_CALENDAR_EVENT_FIELDS = {
+    "calendar_id": "Calendar",
+    "summary": "Title",
+    "start": "Starts",
+    "end": "Ends",
+    "timezone": "Time zone",
+    "attendees": "Invitees",
+    "send_updates": "Send updates",
+    "description": "Description",
+}
+_REVIEW_FIELDS = {
+    "gmail.send": _MAIL_REVIEW_FIELDS,
+    "gmail.reply": {**_MAIL_REVIEW_FIELDS, "message_id": "Original message ID"},
+    "gmail.search": {"query": "Search", "max_results": "Maximum results"},
+    "gmail.read": {"message_id": "Message ID"},
+    "calendar.availability": {"calendar_ids": "Calendars", "time_min": "From", "time_max": "Until"},
+    "calendar.list": {"calendar_id": "Calendar", "time_min": "From", "time_max": "Until"},
+    "calendar.create": _CALENDAR_EVENT_FIELDS,
+    "calendar.update": {**_CALENDAR_EVENT_FIELDS, "event_id": "Event ID", "etag": "Event version"},
+}
 
 
 def _voice(profile, butler, robotic, friend):
@@ -40,16 +61,46 @@ def _text(value, limit=16384, *, empty=False):
     return value
 
 
+def _display_quote(value):
+    # Keep formatting controls and line separators inside the quoted value.
+    return "".join(
+        json.dumps(char, ensure_ascii=True)[1:-1]
+        if unicodedata.category(char)[0] == "C" or char in "\u2028\u2029"
+        else char
+        for char in json.dumps(value, ensure_ascii=False)
+    )
+
+
 def _quote(value, limit=180):
     value = _text(value, empty=True)
-    clipped = len(value) > limit
-    quoted = json.dumps(value[:limit], ensure_ascii=False)
-    # Escape display-control characters, including bidi overrides, while
-    # retaining multilingual names. JSON already escapes newlines and quotes.
-    quoted = "".join(
-        f"\\u{ord(char):04x}" if unicodedata.category(char).startswith("C") else char for char in quoted
-    )
-    return quoted + (" (excerpt; full text in activity)" if clipped else "")
+    suffix = " (excerpt; full text in activity)" if len(value) > limit else ""
+    return _display_quote(value[:limit]) + suffix
+
+
+def review_details(name, arguments):
+    """Label the full review payload and keep quoted content inside its field."""
+    fields = _REVIEW_FIELDS.get(name)
+    if fields is None or not arguments or arguments.keys() - fields.keys():
+        return None
+    lines = []
+    for key, label in fields.items():
+        if key not in arguments:
+            continue
+        value = arguments[key]
+        if type(value) is str:
+            if key in {"body", "description"} and "\n" in value:
+                lines.append(label + ":")
+                lines.extend("> " + _display_quote(line) for line in value.split("\n"))
+                continue
+            rendered = _display_quote(value)
+        elif type(value) is list and all(type(item) is str for item in value):
+            rendered = ", ".join(_display_quote(item) for item in value) or "None"
+        elif type(value) is int:
+            rendered = str(value)
+        else:
+            return None
+        lines.append(f"{label}: {rendered}")
+    return "\n".join(lines)
 
 
 def _instant(value):

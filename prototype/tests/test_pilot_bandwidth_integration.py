@@ -280,6 +280,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
         lookup = intake("handset-lookup", "Check my calendar November 20, 2026 from 9 AM to 10 AM.")
         lookup_id = lookup["result"]["action"]
         self.assertEqual(provider.calls, [])
+        lookup_review = handset_text(lookup_id).splitlines()
+        self.assertIn('From: "2026-11-20T09:00:00-06:00"', lookup_review)
+        self.assertIn('Until: "2026-11-20T10:00:00-06:00"', lookup_review)
         first_lookup_result = len(self.payloads)
         intake("handset-lookup-approve", f"APPROVE {lookup_id}")
         self.assertEqual(self.store.task(lookup_id)["state"], "verified")
@@ -306,7 +309,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
         plan["action"] = {"name": "gmail.send", "arguments": payload}
         reviewed = intake("handset-draft", "Draft the workshop email to sam@example.test.")
         original = reviewed["result"]["action"]
-        self.assertIn(payload["body"], handset_text(original))
+        original_review = handset_text(original).splitlines()
+        self.assertIn('To: "sam@example.test"', original_review)
+        self.assertIn(f'Message: "{payload["body"]}"', original_review)
         literal = "Can you come Friday at 2 PM Central instead?"
         plan["action"] = {"name": "gmail.send", "arguments": {"body": "Friday"}}
         corrected = intake(
@@ -317,7 +322,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
         corrected_id = corrected["result"]["action"]
         self.assertNotEqual(original, corrected_id)
         self.assertEqual(self.store.task(original)["state"], "cancelled")
-        self.assertIn(literal, handset_text(corrected_id))
+        self.assertIn(f'Message: "{literal}"', handset_text(corrected_id).splitlines())
         self.assertEqual(provider.send_count, 0)
         intake("handset-old-approve", f"APPROVE {original}")
         intake("handset-early-approve", f"APPROVE {corrected_id}")

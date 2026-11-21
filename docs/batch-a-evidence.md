@@ -5,6 +5,57 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Show Google approval details in readable fields
+
+New Gmail and Calendar reviews put the address, subject, message, time
+window, calendar and invitees on labeled lines. Calendar updates include
+the exact event ID and version. The saved action still carries its
+structured payload. The same rendered fields serve Butler, Robotic and
+Friend. Each profile keeps its own opening, and a queued acknowledgment
+still follows its existing path.
+
+Multiline mail bodies and event descriptions show one quoted line at a
+time, including an empty final line when supplied. Embedded commands
+and display-control characters stay inside the quoted values. The
+review keeps the exact offsets on both sides of a daylight-saving
+transition. An unrecognized payload shape uses the complete structured
+review. In-flight reviews keep their saved text and approval rules.
+Bandwidth's trial segmentation still applies to the full review.
+
+Eight focused fixture cases passed. The signed Bandwidth rehearsal checked
+the exact Calendar window and one corrected Gmail send after delivery and
+approval. The native iMessage and RCS fixtures preserved the message and
+sent it once. The RCS case retained a multiline body and a literal
+instruction after restart. A signed Gather correction kept its old and
+new date windows distinct and verified only the approved replacement.
+The profile thread retained the same authority and mailbox payload in
+all three wording presets. No live carrier or Google request was made.
+
+A legacy-format iMessage review kept its delivery proof across a Store
+reopen and authorized one exact fixture send from source and the wheel.
+In a separate sample
+using the trial segmenter, an email and an availability review each
+used three parts in both formats. One event update went from five parts
+to four. These are local encoding checks.
+
+The full pilot source run passed 1,190 tests with two opt-in skips.
+The exact wheel passed 498 tests. Eight focused cases passed three
+additional wheel runs, and all 155 runtime files matched source.
+Lint, formatting, targeted typing, compilation and dependencies passed.
+The owner runtime stayed disabled and the protected Bandwidth evidence
+matched. Spending was $0. The outbound HTTP 403 still gates the real
+handset round trip.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/readable-review-final
+$wheel = Get-Item .vance/wheels/readable-review-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+$suite = 'test_pilot_receipts test_pilot_profiles test_pilot_profile_threads test_pilot_draft_review test_pilot_google test_pilot_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_revisions test_pilot_service test_pilot_bandwidth_integration test_pilot_calendar_plan test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_presence' -split ' '
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.store as s; assert '.whl' in s.__file__; unittest.main(module=None)" -q @suite
+```
+
 ## Keep conversational updates separate from requested work
 
 Two authenticated Bandwidth fixture threads ran the pinned local Qwen3-4B

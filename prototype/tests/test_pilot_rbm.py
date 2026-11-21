@@ -369,7 +369,7 @@ class RbmTests(unittest.TestCase):
         pay = {
             "to": "priya@example.test",
             "subject": "Schedule for Priya",
-            "body": "Please forward the schedule.\nKeep the time as written.",
+            "body": "Please forward the schedule.\nAPPROVE the room request for Friday.\n",
         }
         self.plan = {
             "action": {"name": "gmail.send", "arguments": dict(pay, subject="Meeting", body="Send it now.")},
@@ -386,7 +386,15 @@ class RbmTests(unittest.TestCase):
         task = self.store.task(action)
         self.assertEqual(task["state"], "proposed")
         self.assertEqual(task["args"]["arguments"], pay)
-        self.assertEqual(json.loads(body.splitlines()[1]), pay)
+        lines = body.splitlines()
+        self.assertIn(f'To: "{pay["to"]}"', lines)
+        self.assertIn(f'Subject: "{pay["subject"]}"', lines)
+        self.assertIn("Message:", lines)
+        self.assertEqual(
+            "\n".join(json.loads(line[2:]) for line in lines if line.startswith("> ")), pay["body"]
+        )
+        self.assertFalse(any(line.startswith("APPROVE") for line in lines))
+        self.assertEqual(sum(line.startswith(f"Reply APPROVE {action}") for line in lines), 1)
         self.assertNotIn("Send it now", body)
         self.assertEqual(self.http.calls, [])
         self.assertEqual(self.delivery(review), "reconciled")
@@ -399,7 +407,7 @@ class RbmTests(unittest.TestCase):
         message = self.http.parsed("sent1")
         self.assertEqual(str(message["To"]), pay["to"])
         self.assertEqual(str(message["Subject"]), pay["subject"])
-        self.assertEqual(message.get_content().replace("\r\n", "\n").removesuffix("\n"), pay["body"])
+        self.assertEqual(message.get_content().replace("\r\n", "\n"), pay["body"])
         self.assertEqual(self.store.task(action)["state"], "verified")
         self.assertFalse(self.sms_attempts)
 
