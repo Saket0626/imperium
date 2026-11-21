@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-listening-evaluation.md and PROJECT_STATE.
+  The signed loopback checks every reply audio chunk and can export six
+  blinded pairs from the pinned synthetic time question. Source and wheel
+  agree on reply audio and unchanged controls. Owner disabled, $0,
+  human ratings and live Hume and carrier hearing open.
+
 - Latest increment in docs/voice-analysis-lab.md and PROJECT_STATE.
   The Bandwidth loopback feeds the Hume parser from the same PCM
   as recognition. A fresh synthetic cue changes only speed.

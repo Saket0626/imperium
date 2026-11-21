@@ -227,12 +227,15 @@ class BandwidthVoiceTests(unittest.TestCase):
         native_decoder=None,
         native_synthesizer=None,
         native_audio=None,
+        voice_id=None,
     ):
         profile = {
             "analysis": {"enabled": enabled, "provider": "hume-expression" if enabled else "none"},
         }
         if explicit_speed:
             profile["voice"] = {"speed": 1.0, "speed_explicit": True}
+        if voice_id:
+            profile.setdefault("voice", {})["voice_id"] = voice_id
         self.store.set_preferences("owner", {"communication": profile})
         received_frames, recognized_frames, spoken = [], [], []
         entered, release = threading.Event(), threading.Event()
@@ -269,6 +272,8 @@ class BandwidthVoiceTests(unittest.TestCase):
 
         def synthesize(reply, token):
             token.check()
+            if voice_id:
+                self.assertEqual(reply["voice"]["voice_id"], voice_id)
             audio = native_synthesizer(reply, token) if native_synthesizer else b"\x89" * 320
             spoken.append((reply["text"], reply["voice"]["speed"], audio))
             return audio
@@ -291,9 +296,14 @@ class BandwidthVoiceTests(unittest.TestCase):
                             "owner", {"communication": {"analysis": {"enabled": False, "provider": "none"}}}
                         )
                         disabled = True
-                output = json.loads(client.recv(timeout=4))
-                self.assertEqual(output["eventType"], "playAudio")
-                self.assertEqual(base64.b64decode(output["media"]["payload"]), spoken[0][2][:320])
+                received = bytearray()
+                while not received or len(received) < len(spoken[0][2]):
+                    output = json.loads(client.recv(timeout=4))
+                    self.assertEqual(output["eventType"], "playAudio")
+                    chunk = base64.b64decode(output["media"]["payload"], validate=True)
+                    self.assertTrue(0 < len(chunk) <= 320)
+                    received.extend(chunk)
+                self.assertEqual(received, spoken[0][2])
                 if opt_out_during_capture:
                     self.assertTrue(disabled)
                 if blocked_reader:
@@ -327,7 +337,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             "timing": host.report["timing"],
             "analysis_frames": len(received_frames),
             "speed": spoken[0][1],
-            "pcm_audio": spoken[0][2],
+            "pcm_audio": bytes(received),
             "reply": spoken[0][0],
         }
 

@@ -240,6 +240,69 @@ def render(plan, output, renderer):
     )
 
 
+def seal_bundle(root, bundle_id, pairs, captures, *, evidence, coverage_pending):
+    """Write the same player and private key for planned or captured audio."""
+    size, key_rows, clip_data = 0, [], {}
+    for row, source, reply, gap in captures:
+        pcm = source + bytes(gap * 32) + reply
+        target = root / "media" / (row["id"] + ".wav")
+        write_pcm(target, pcm)
+        data = target.read_bytes()
+        size += len(data)
+        if size > 64_000_000:
+            raise ValueError("evaluation-bundle-audio-cap")
+        key_rows.append(
+            row
+            | {
+                "sha256": digest(data),
+                "input_sha256": digest(source),
+                "samples": len(pcm) // 2,
+                "input_samples": len(source) // 2,
+                "authored_gap_ms": gap,
+                "reply_samples": len(reply) // 2,
+            }
+        )
+        clip_data[row["id"]] = "data:audio/wav;base64," + base64.b64encode(data).decode("ascii")
+    public = {"version": VERSION, "bundle_id": bundle_id, "pairs": pairs, "audio": clip_data}
+    acoustic_checks = check_pairs(key_rows)
+    js = files("imperium.pilot").joinpath("voice_lab", "evaluation.js").read_text(encoding="utf-8")
+    markup = files("imperium.pilot").joinpath("voice_lab", "evaluation.html").read_text(encoding="utf-8")
+    safe = encode(public).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    js_hash = base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
+    replacements = {"__DATA__": safe, "__SCRIPT_HASH__": js_hash, "__SCRIPT__": js}
+    if any(markup.count(marker) != 1 for marker in replacements):
+        raise ValueError("evaluation-template-placeholders")
+    # Substitute only original slots; fixture text cannot replace a template marker.
+    html = re.sub(r"__DATA__|__SCRIPT_HASH__|__SCRIPT__", lambda m: replacements[m.group()], markup)
+    (root / "listener/index.html").write_bytes(html.encode("utf-8"))
+    key = {
+        "version": VERSION,
+        "bundle_id": bundle_id,
+        "html_sha256": digest(html.encode()),
+        "clips": key_rows,
+        "evidence": evidence,
+        "external_writes": 0,
+        "new_model_calls": 0,
+        "live_provider_calls": 0,
+        "coverage_pending": coverage_pending,
+        "sample_rate": 16000,
+        "audio_bytes": size,
+        "acoustic_checks": acoustic_checks,
+    }
+    (root / "private-key.json").write_text(encode(key), encoding="utf-8")
+    (root / "journal.json").write_text(
+        encode({"version": VERSION, "state": "complete", "bundle_id": bundle_id, "pairs": len(pairs)}),
+        encoding="utf-8",
+    )
+    return {
+        "bundle_id": bundle_id,
+        "pairs": len(pairs),
+        "clips": len(key_rows),
+        "audio_bytes": size,
+        "human_ratings": 0,
+    }
+
+
 def build(
     output,
     *,
@@ -263,7 +326,7 @@ def build(
     journal.write_text(encode({"version": VERSION, "state": "preparing"}), encoding="utf-8")
     try:
         bundle_id = secrets.token_hex(12)
-        jobs, planned, pairs, key_rows = {}, [], [], []
+        jobs, planned, pairs = {}, [], []
         sides = [0] * (len(cases) // 2) + [1] * (len(cases) - len(cases) // 2)
         secrets.SystemRandom().shuffle(sides)
 
@@ -332,77 +395,29 @@ def build(
             synthesize(plan, tts)
         else:
             render(plan, tts, renderer)
-        size = 0
-        clip_data = {}
-        for item, row in planned:
-            raw = read_pcm(tts / row["source_job"])
-            source = input_effect(raw, row["effect"], item["id"])
-            reply = read_pcm(tts / row["reply_job"]) if row["reply_job"] else b""
-            gap = 600 + row["delivery"]["extra_silence_ms"] if reply else 1500
-            pcm = source + bytes(gap * 32) + reply
-            target = media / (row["id"] + ".wav")
-            write_pcm(target, pcm)
-            data = target.read_bytes()
-            size += len(data)
-            if size > 64_000_000:
-                raise ValueError("evaluation-bundle-audio-cap")
-            row.update(
-                {
-                    "sha256": digest(data),
-                    "input_sha256": digest(source),
-                    "samples": len(pcm) // 2,
-                    "input_samples": len(source) // 2,
-                    "authored_gap_ms": gap,
-                    "reply_samples": len(reply) // 2,
-                }
-            )
-            key_rows.append(row)
-            clip_data[row["id"]] = "data:audio/wav;base64," + base64.b64encode(data).decode("ascii")
-        public = {"version": VERSION, "bundle_id": bundle_id, "pairs": pairs, "audio": clip_data}
-        acoustic_checks = check_pairs(key_rows)
-        js = files("imperium.pilot").joinpath("voice_lab", "evaluation.js").read_text(encoding="utf-8")
-        markup = files("imperium.pilot").joinpath("voice_lab", "evaluation.html").read_text(encoding="utf-8")
-        safe = encode(public).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-        js_hash = base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
-        replacements = {"__DATA__": safe, "__SCRIPT_HASH__": js_hash, "__SCRIPT__": js}
-        if any(markup.count(marker) != 1 for marker in replacements):
-            raise ValueError("evaluation-template-placeholders")
-        # Substitute only original template slots; literal fixture text must not
-        # become another template instruction on a later replacement pass.
-        html = re.sub(r"__DATA__|__SCRIPT_HASH__|__SCRIPT__", lambda m: replacements[m.group()], markup)
-        (bundle / "index.html").write_bytes(html.encode("utf-8"))
-        key = {
-            "version": VERSION,
-            "bundle_id": bundle_id,
-            "html_sha256": digest(html.encode()),
-            "clips": key_rows,
-            "evidence": "synthetic Windows local TTS; scripted local cues; no Hume measurement or human rating",
-            "external_writes": 0,
-            "new_model_calls": 0,
-            "live_provider_calls": 0,
-            "coverage_pending": [
+
+        def rendered_captures():
+            for item, row in planned:
+                raw = read_pcm(tts / row["source_job"])
+                source = input_effect(raw, row["effect"], item["id"])
+                reply = read_pcm(tts / row["reply_job"]) if row["reply_job"] else b""
+                gap = 600 + row["delivery"]["extra_silence_ms"] if reply else 1500
+                yield row, source, reply, gap
+
+        return seal_bundle(
+            root,
+            bundle_id,
+            pairs,
+            rendered_captures(),
+            evidence="synthetic Windows local TTS; scripted local cues; no Hume measurement or human rating",
+            coverage_pending=[
                 "authentic accents",
                 "human code-switch delivery",
                 "human comfort",
                 "actual microphone interruption and latency",
                 "live Hume comparison",
             ],
-            "sample_rate": 16000,
-            "audio_bytes": size,
-            "acoustic_checks": acoustic_checks,
-        }
-        (root / "private-key.json").write_text(encode(key), encoding="utf-8")
-        journal.write_text(
-            encode({"version": VERSION, "state": "complete", "bundle_id": bundle_id, "pairs": len(pairs)}),
-            encoding="utf-8",
         )
-        return {
-            "bundle_id": bundle_id,
-            "pairs": len(pairs),
-            "clips": len(key_rows),
-            "audio_bytes": size,
-            "human_ratings": 0,
-        }
     except BaseException:
         journal.write_text(
             encode({"version": VERSION, "state": "failed", "partial_files_preserved": True}), encoding="utf-8"

@@ -36,6 +36,45 @@ live permit, account worker, connected tool, owner Store or model is constructed
 Fixture contracts include proposed, fresh-review-required, uncertain and muted
 states. They are fixed scripts, not newly executed or verified external actions.
 
+## Audio captured from the signed phone loopback
+
+The phone probe can build the same standalone A/B player from a real local
+Vosk turn and the exact Windows SAPI audio received over the signed Bandwidth
+loopback WebSocket. It accepts only the pinned synthetic time-question WAV for
+listener export. It checks the recognized text, selected voice and every
+`playAudio` payload through the final chunk. The Store records one user turn
+and zero model calls, work tasks or provider operations for each capture.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_phone_expression.py --source source --model .vance/assets/vosk-model-small-en-us-0.15 --input .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav --listener-output .vance/phone-listening-new
+```
+
+The six pairs use the same local-clock reply in Microsoft David Desktop.
+Three pairs compare neutral with a fresh scripted adjustment on clean, quiet
+or noisy input. Three controls compare neutral with a lagging cue, a failed
+sidecar, or an explicit speed override. A/B positions are balanced and random.
+All six use the same 600 ms authored gap to isolate delivery. Measured phone
+loopback submission time stays in the private key. The WAV preserves the
+complete loopback reply after deterministic 8 kHz μ-law to 16 kHz PCM conversion.
+It plays as a continuous clip, so it cannot reproduce carrier jitter or confirm
+what an owner heard.
+
+Share only `listener/index.html`. The grader below also verifies this bundle.
+Keep the general multi-task listening corpus for interruptions, conversation
+and work outcomes. Natural speakers, actual carrier hearing, independent
+listener feedback and a live Hume comparison remain open.
+
+Source and the exact wheel each produced six pairs. Across 24 replays, the
+three adjusted conditions increased the reply from 24,712 to 26,992 μ-law
+samples in each run, a 285 ms difference at 8 kHz. The three control pairs
+per run were byte-identical. Pooled first submission was 829 ms median and
+861 ms p95 for neutral speech (18 samples), and 836 ms median and 861 ms p95
+for adjusted speech (six samples). These are descriptive loopback timings.
+The actual player passed nine DOM-mock checks with the captured bundle
+embedded. The wheel graded the export as two fixture rows and zero human
+ratings. The checked bundle is `.vance/phone-listening-wheel/listener/index.html`.
+
 ## Rating and reporting
 
 The player shows one pair at a time. Ratings start blank and become available after

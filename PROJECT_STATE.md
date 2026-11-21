@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — blinded listening from phone loopback
+
+The signed synthetic phone replay checks every emitted WebSocket audio chunk.
+Its opt-in export uses the existing offline A/B player and accepts only the
+pinned synthetic time question. The source and exact wheel each produced
+six pairs with matching text and voice. Three cadence changes per run
+lengthened the reply by 285 ms. Three controls per run were identical.
+
+- Neutral first submission was 829 ms median and 861 ms p95 over 18 replays.
+  Adjusted first submission was 836 ms median and 861 ms p95 over six.
+  The listener file uses an authored gap and contains no timing or cue labels.
+- Source and wheel each passed 70 focused checks. The wheel matched 154
+  source paths. Ruff, targeted typing, compilation and dependency checks
+  passed. The player passed nine DOM-mock checks with the captured payload.
+  Its export graded as two fixture rows, zero human ratings.
+- Owner runtime remained disabled. Provider requests and spending were zero.
+  Hume account access and retention, real carrier hearing, the SMS send
+  authorization and all batch acceptance gates remain open.
+
+See [reproduction and interpretation](docs/voice-listening-evaluation.md#audio-captured-from-the-signed-phone-loopback).
+Next, collect optional blinded listener ratings and extend the captured
+comparison to whole turns with interruptions and work. Keep carrier and
+Hume comparisons gated on approved free access and consent.
+
 ## Active increment — compare expression fixtures over phone audio
 
 The explicit Bandwidth loopback phone host can feed decoded audio
