@@ -254,12 +254,15 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.assertEqual(self.pilot.messages_delivery("owner", signed), "reconciled")
 
     def rcs_approve(self, identifier, action):
+        self.rcs_text(identifier, "APPROVE " + action)
+
+    def rcs_text(self, identifier, text):
         signed = RbmTests.signed(
             {
                 "agentId": AGENT,
                 "senderPhoneNumber": OWNER,
                 "messageId": identifier,
-                "text": "APPROVE " + action,
+                "text": text,
                 "sendTime": utc(self.now),
             }
         )
@@ -357,10 +360,19 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_handoff_notice_yields_to_new_speech_during_synthesis(self):
         self.stream_text_handoff(outcome="uncertain", during_notice="voice")
 
-    def stream_text_handoff(self, *, continue_call=False, outcome="delivered", during_notice=None):
+    def test_streamed_handoff_uses_matching_rcs_receipt_and_continues_the_thread(self):
+        self.stream_text_handoff(rcs=True)
+
+    def test_delivered_rcs_handoff_stays_on_the_call_if_the_thread_was_revoked(self):
+        self.stream_text_handoff(rcs=True, revoked=True)
+
+    def stream_text_handoff(
+        self, *, continue_call=False, outcome="delivered", during_notice=None, rcs=False, revoked=False
+    ):
         from websockets.exceptions import ConnectionClosed, ConnectionClosedOK
 
         self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
+        texts = self.rcs_review_route() if rcs else self.payloads
         spoken = []
         command = "Text me instead."
         next_turn = "Could we keep talking?"
@@ -374,7 +386,10 @@ class BandwidthVoiceTests(unittest.TestCase):
 
         def synthesize(reply, _token):
             spoken.append(reply["text"])
-            if "couldn't confirm" in reply["text"] or "didn't go through" in reply["text"]:
+            if any(
+                wording in reply["text"]
+                for wording in ("couldn't confirm", "didn't go through", "The text was delivered.")
+            ):
                 if during_notice is not None:
                     render_notice()
                 return b"\xb0" * 960
@@ -428,7 +443,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                     self.drain()
             else:
                 self.drain()
-            (payload,) = self.payloads
+            (payload,) = texts
             self.assertEqual(payload["text"], "We can pick up here by text.")
             if outcome == "uncertain":
                 self.assertEqual(self.store.task(payload["tag"])["state"], "uncertain")
@@ -437,6 +452,21 @@ class BandwidthVoiceTests(unittest.TestCase):
                 expect_quiet()
                 if continue_call:
                     turn(b"\x92", during_speech=lambda: self.deliver(0))
+                elif rcs:
+                    wrong = RbmTests.signed(
+                        {
+                            "eventType": "DELIVERED",
+                            "agentId": AGENT,
+                            "senderPhoneNumber": SERVICE,
+                            "eventId": "wrong-recipient",
+                            "messageId": payload["provider_id"],
+                        }
+                    )
+                    self.assertEqual(self.pilot.messages_delivery("owner", wrong), "refused")
+                    expect_quiet()
+                    if revoked:
+                        self.review_grant = None
+                    self.rcs_review_delivery(texts, 0)
                 else:
                     self.deliver(0, outcome=outcome)
                 state = "undelivered" if outcome == "failed" else outcome
@@ -451,14 +481,21 @@ class BandwidthVoiceTests(unittest.TestCase):
                         turn(b"\x92", during_speech=release_notice.set, allow_clear=True)
                 finally:
                     release_notice.set()
-            elif outcome != "delivered":
+            elif revoked or outcome != "delivered":
                 receive_audio(b"\xb0")
-                expected = "couldn't confirm" if outcome == "uncertain" else "didn't go through"
+                if revoked:
+                    expected = "The text was delivered."
+                    self.assertIn("thread", spoken[1])
+                    self.assertEqual(self.store.task(payload["tag"])["state"], "delivered")
+                else:
+                    expected = "couldn't confirm" if outcome == "uncertain" else "didn't go through"
                 self.assertIn(expected, spoken[1])
                 expect_quiet()
                 turn(b"\x92")
                 self.assertNotIn(spoken[1], [item["content"] for item in self.model.contexts[-1]["history"]])
-            handoff_completed = during_notice == "delivery" or (not continue_call and outcome == "delivered")
+            handoff_completed = during_notice == "delivery" or (
+                not continue_call and outcome == "delivered" and not revoked
+            )
             if not handoff_completed:
                 with self.assertRaises(TimeoutError):
                     client.recv(timeout=0.4)
@@ -472,7 +509,9 @@ class BandwidthVoiceTests(unittest.TestCase):
             host.report["outcome"], "text-handoff-delivered" if handoff_completed else "carrier-stop"
         )
         self.assertEqual(host.report["playback_evidence"], "unavailable")
-        self.assertEqual(len(self.payloads), 1)
+        self.assertEqual(len(texts), 1)
+        if rcs:
+            self.assertEqual(self.payloads, [])
         if handoff_completed:
             with self.runtime.adapter._db(read_only=True) as db:
                 call = db.execute(
@@ -480,11 +519,21 @@ class BandwidthVoiceTests(unittest.TestCase):
                 ).fetchone()
             self.assertEqual(call["state"], "closed")
             self.assertEqual(self.model.contexts, [])
-            self.sms("I'm here. Can we talk about the project?", "after-stream-handoff")
+            follow_up = "I'm here. Can we talk about the project?"
+            if rcs:
+                self.now += 1
+                self.rcs_text("after-stream-handoff", follow_up)
+            else:
+                self.sms(follow_up, "after-stream-handoff")
             self.drain()
             history = [item["content"] for item in self.model.contexts[-1]["history"]]
             self.assertIn(command, history)
             self.assertNotIn(spoken[0], history)
+            if rcs:
+                self.assertEqual(len(texts), 2)
+                self.rcs_review_delivery(texts, 1)
+                self.assertEqual(self.store.task(texts[-1]["tag"])["state"], "delivered")
+                self.assertEqual(self.payloads, [])
 
     def test_streamed_analysis_fixture_matches_decoded_audio_and_adjusts_speed(self):
         self.stream_analysis_trial("confusion", expected_speed=0.9)

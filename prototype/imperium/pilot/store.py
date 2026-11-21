@@ -33,6 +33,7 @@ STYLE_PREVIEW_REFERENCE = (
 )
 VOICE_HANDOFF_TTL = 120
 VOICE_HANDOFF_KEY = "voice-handoff:"
+VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE = "delivered-route-unavailable"
 OPT_OUT_WORDS = {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}
 _NO_PROVIDER_TIME = object()
 LEGACY_APPROVAL_NOTICES = (
@@ -1280,18 +1281,32 @@ class Store:
                 or (binding is not None and not (messages_current and messages_current(binding)))
             ):
                 return "unavailable"
-        return row["state"]
+        return self._handoff_route_state(row, messages_current)
 
-    def voice_handoff_delivery_state(self, account_id, event_id):
+    @staticmethod
+    def _handoff_route_state(row, messages_current):
+        if row is None:
+            return None
+        state, binding = row["state"], row["binding"]
+        if (
+            state == "delivered"
+            and binding is not None
+            and not (messages_current and messages_current(binding))
+        ):
+            return VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE
+        return state
+
+    def voice_handoff_delivery_state(self, account_id, event_id, *, messages_current=None):
         """Observe the exact handoff on the media loop without waiting on a writer."""
         task_id = identity(account_id, "sms", VOICE_HANDOFF_KEY + event_id)
         with self.db(timeout=0) as db:
             row = db.execute(
-                "SELECT t.state FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "SELECT t.state,json_extract(t.args,'$.messages_binding') AS binding "
+                "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND a.id=? AND a.enabled=1 AND a.provisioned=1 AND t.epoch=a.epoch",
                 (task_id, account_id),
             ).fetchone()
-        return row[0] if row is not None else None
+        return self._handoff_route_state(row, messages_current)
 
     def propose_from_channel(
         self,

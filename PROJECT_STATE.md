@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — keep the call when a delivered native thread is unavailable
+
+A streaming call waits for exact RCS delivery before moving to text.
+The next signed RCS turn can use the earlier voice request. If the native
+grant was revoked, VANCE keeps the delivered receipt and the call open,
+then explains the thread is unavailable. No second send or SMS fallback.
+
+- Source and the exact wheel each passed 224 tests. Both focused cases
+  passed four additional packaged runs.
+- [Signed handoff and revocation evidence](docs/voice-text-handoff.md#keep-talking-when-the-delivered-native-thread-is-unavailable).
+  Owner disabled, $0. Physical call and native handset proof remain open.
+
 ## Active increment — review voice work in the authorized native thread
 
 Voice now uses the bound RCS or iMessage route for exact action review

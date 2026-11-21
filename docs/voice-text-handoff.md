@@ -189,6 +189,42 @@ An actual call still needs eligible voice transport and approved ingress.
 Native delivery requires the authorized provider and device. The owner
 runtime stayed disabled at $0. [Pilot acceptance](PILOT_ACCEPTANCE.md).
 
+## Keep talking when the delivered native thread is unavailable
+
+The streaming host now checks the current native grant before completing a
+voice-to-text handoff. A matching delivered receipt stays in the activity
+history even if the grant has been revoked. In that case VANCE tells the
+caller that the text arrived and the thread is unavailable. The caller can
+continue on the same call. VANCE makes no second send and does not fall
+back to SMS. The Gather path uses the same distinction between delivery
+and a currently usable thread.
+
+The signed RCS fixture with an active grant rejects delivery evidence for
+the wrong handset, closes on the exact receipt, and accepts the next signed
+RCS turn. The next turn recalls the earlier voice request and excludes the
+voice reply that had no playback acknowledgment. The separate fixture
+revokes the grant before matching delivery. It retains the receipt and
+completes a new turn on the same call. Before this change that case ended
+the socket without the spoken update.
+
+Source and the exact wheel each passed 224 tests. The two focused tests
+passed four additional packaged runs. All 155 runtime paths matched source.
+Lint, formatting, compilation and dependencies passed. Targeted typing
+still reports the existing Gather form-reader diagnostic.
+
+```powershell
+$suite = 'test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_voice test_pilot_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_context_handoff test_pilot_profiles' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/rcs-handoff
+$wheel = Get-Item .vance/wheels/rcs-handoff/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.bandwidth_speech_host as host; assert '.whl' in host.__file__; unittest.main(module=None)" -q @suite
+```
+
+These are local carrier and speech fixtures. A physical call and a native
+handset transcript still require eligible carrier access and approved ingress.
+
 ## Initial handoff verification
 
 The signed Twilio voice fixture uses a six-digit owner PIN and replays a Gather.

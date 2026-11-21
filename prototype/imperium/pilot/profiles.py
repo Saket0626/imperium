@@ -306,6 +306,11 @@ _EVENTS = {
         "robotic": "Text delivery is unconfirmed. We can continue here.",
         "friend": "I couldn't confirm the text went through. We can keep talking here.",
     },
+    "text_handoff_route_unavailable": {
+        "butler": "The text was delivered. I can continue with you on this call while that thread is unavailable.",
+        "robotic": "Text delivered. The thread is unavailable. We can continue here.",
+        "friend": "The text was delivered. That thread is unavailable right now. We can keep talking here.",
+    },
 }
 
 MODEL_FAILURE_EVENTS = {

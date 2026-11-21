@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/voice-text-handoff.md and PROJECT_STATE.
+  A delivery receipt for a revoked native thread no longer ends the
+  streaming call. An active thread carries the voice request into the
+  next signed RCS turn. Wheel 224 with two repeated cases. Owner disabled,
+  $0. Physical proof remains open.
+
+- Latest increment in docs/voice-text-handoff.md and PROJECT_STATE.
   Native voice reviews, approvals and receipts retain the authorized
   text binding. Wheel 331 with five repeated cases. Owner disabled, $0.
   Physical call evidence remains open.

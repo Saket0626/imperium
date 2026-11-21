@@ -27,7 +27,7 @@ from .local_voice import (
 from .phone_echo import PhoneEcho
 from .profiles import render_event, validate_communication
 from .recognition import RecognitionError, RecognitionWorker
-from .store import VOICE_HANDOFF_TTL
+from .store import VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE, VOICE_HANDOFF_TTL
 from .voice_endpoint import EndpointPolicy
 from .voice_interruption import InterruptionGate, is_backchannel, uncertain_transcript, words
 from .voice_analysis import CaptureAnalysis, FIXTURES
@@ -44,6 +44,12 @@ _PLAY_MAX_BYTES = 8000 * 45
 _TICK_SECONDS = 0.02
 _PLAYBACK_READ_GRACE = 0.25
 _HANDOFF_POLL_SECONDS = 0.25
+_HANDOFF_NOTICES = {
+    "failed": "text_handoff_failed",
+    "undelivered": "text_handoff_failed",
+    "uncertain": "text_handoff_uncertain",
+    VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE: "text_handoff_route_unavailable",
+}
 _CALLER_FIRST_AUDIO_GRACE = 1.2
 _BACKCHANNEL_CONTINUATION_GRACE = 1.85
 _BACKCHANNEL_QUIET_SAMPLES = 16000 * 480 // 1000
@@ -627,8 +633,7 @@ class _Call:
         account = self.session.store.account(self.session.account_id)
         preferences = account["preferences"]
         voice = validate_communication(preferences.get("communication", {}))["voice"]
-        event = "text_handoff_uncertain" if notice.state == "uncertain" else "text_handoff_failed"
-        message = render_event(event, preferences=preferences, channel="voice")
+        message = render_event(_HANDOFF_NOTICES[notice.state], preferences=preferences, channel="voice")
         reference, audio, elapsed = self._render(
             {"text": message, "voice": voice, "apply_pronunciations": False}, token
         )
@@ -729,8 +734,7 @@ class _Call:
                 self.handoff is not None
                 and self.handoff.event == status.event
                 and now < self.handoff.deadline
-                and self.session.store.voice_handoff_delivery_state(self.session.account_id, status.event)
-                == status.state
+                and self._handoff_delivery_state(status.event) == status.state
             )
         return status.matches(self._read_spoken_status(self.generation, status))
 
@@ -831,6 +835,16 @@ class _Call:
         self.metrics["submitted_samples"] += len(chunk)
         self.metrics["submission_span_ms"] = (sent_at - self.playback_started_at) * 1000
 
+    def _handoff_delivery_state(self, event):
+        account_id = self.session.account_id
+        return self.session.store.voice_handoff_delivery_state(
+            account_id,
+            event,
+            messages_current=lambda expected: self.session.pilot.messages_binding_current(
+                account_id, expected
+            ),
+        )
+
     def _poll_handoff(self, now):
         handoff = self.handoff
         if handoff is None:
@@ -849,10 +863,8 @@ class _Call:
             return
         handoff.next_read = now + _HANDOFF_POLL_SECONDS
         try:
-            state = self.session.store.voice_handoff_delivery_state(self.session.account_id, handoff.event)
-            if state in {"delivered", "failed", "undelivered", "uncertain"} and self.session.current(
-                self.generation
-            ):
+            state = self._handoff_delivery_state(handoff.event)
+            if (state == "delivered" or state in _HANDOFF_NOTICES) and self.session.current(self.generation):
                 if state == "delivered":
                     self.handoff_completed = True
                     self.stream.close()

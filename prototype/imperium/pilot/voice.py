@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 from .contracts import Evidence, ProviderError
+from .store import VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE
 
 _ACCOUNT = re.compile(r"AC[0-9a-fA-F]{32}")
 _CALL = re.compile(r"CA[0-9a-fA-F]{32}")
@@ -543,6 +544,10 @@ class VoiceTurnAdapter(ABC):
                 reply = "The text is awaiting delivery."
             elif handoff == "delivered":
                 reply = "The text was delivered. We can continue there."
+            elif handoff == VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE:
+                reply = (
+                    "The text was delivered. That thread is unavailable right now. We can stay on the call."
+                )
             elif handoff == "uncertain":
                 reply = "I couldn't verify the text handoff. We can stay on the call."
             elif handoff is not None and not end:
