@@ -531,6 +531,79 @@ class RbmRuntimeTests(unittest.TestCase):
     def test_delayed_ordinary_text_cannot_enter_the_new_company_context(self):
         self.late_company_text(leave_company=False)
 
+    def test_reopen_retires_queued_legacy_text_admitted_after_a_company_switch(self):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        self.assertFalse(worker.run_once())
+        now += 20
+        bandwidth, rcs = self.timed_text_routes()
+        private = "The private fixture greenhouse was quiet."
+        late = "Please email Sam the private fixture note about the greenhouse."
+        late_running = "Send Sam an email with our private fixture checklist."
+        current = "I'd like to talk about the rainy weather."
+        bandwidth("company-private", "Company on habitat", now - 10)
+        rcs("valid-private", private, now - 8)
+        bandwidth("company-transition", "Company off", now - 2)
+        # Recreate the saved rows made by the old, authenticated intake.
+        with patch("imperium.pilot.presence.rejects_earlier_context_text", return_value=False):
+            rcs("legacy-waiting", late, now - 6)
+            rcs("legacy-running", late_running, now - 5)
+        now += 1
+        rcs("valid-current", current, now)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='fixture',lease_until=? "
+                "WHERE kind='conversation' AND json_extract(args,'$.text')=?",
+                (now + 60, late_running),
+            )
+
+        for _ in range(2):
+            reopened = Store(self.store.path, clock=lambda: now)
+        with reopened.db() as db:
+            rows = db.execute(
+                "SELECT json_extract(args,'$.text') AS text,state,error,lease FROM tasks WHERE kind='conversation'"
+            ).fetchall()
+            outcomes = {row["text"]: tuple(row)[1:] for row in rows}
+            current_id = db.execute("SELECT event_id FROM messages WHERE content=?", (current,)).fetchone()[0]
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM activity WHERE event='company-context-legacy-retired'"
+                ).fetchone()[0],
+                2,
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM messages WHERE content IN (?,?)", (late, late_running)
+                ).fetchone()[0],
+                2,
+            )
+        self.assertEqual(outcomes[late], ("cancelled", "company-context-stale-input", None))
+        self.assertEqual(outcomes[late_running], ("cancelled", "company-context-stale-input", None))
+        self.assertEqual(outcomes[private], ("waiting", None, None))
+        self.assertEqual(outcomes[current], ("waiting", None, None))
+        history = [
+            item["content"] for item in reopened.history("owner", event_id=current_id, for_reasoning=True)
+        ]
+        self.assertNotIn(late, history)
+        self.assertNotIn(late_running, history)
+        self.assertIn(current, history)
+        claimed = []
+        for _ in range(8):
+            task = reopened.claim()
+            if task is None:
+                break
+            wording = task["args"].get("text")
+            claimed.append(wording)
+            if wording == current:
+                break
+            reopened.finish(task, "cancelled", error="fixture-consumed")
+        self.assertIn(current, claimed)
+        self.assertNotIn(late, claimed)
+        self.assertNotIn(late_running, claimed)
+        self.assertEqual(self.provider.posts, [])
+
     def late_company_text(self, *, leave_company):
         now = 1_800_000_000.0
         self.store.clock = self.ingress_owner.store.clock = lambda: now

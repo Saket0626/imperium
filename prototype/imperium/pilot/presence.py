@@ -202,25 +202,68 @@ def home_review_online(db, account_id, task_id):
 _COMPANY_ON = re.compile(r"company on(?: ([a-z0-9_-]{1,32}))?[.! ]*", re.IGNORECASE)
 
 
-def rejects_earlier_context_text(db, account, text, sent_at):
-    """Reject timed text whose original context can no longer be assigned."""
-    from .company_controls import context_selected_at, is_stop_text, parse
+def _crosses_company_selection(text, sent_at, timezone, selected_at):
+    from .company_controls import is_stop_text, parse
     from .policy import parse_contact_request
 
-    state = db.execute(
-        "SELECT account_id,selected_at FROM company_state WHERE account_id=?", (account["id"],)
-    ).fetchone()
-    selected_at = context_selected_at(db, state)
     if selected_at is None or sent_at >= selected_at:
         return False
     # These explicit controls already preserve the stop or reject an older selection/opt-in.
     if is_stop_text(text) or _COMPANY_ON.fullmatch(text.strip()):
         return False
-    command = parse(text, account["timezone"])
+    command = parse(text, timezone)
     if command and command["kind"] == "schedule":
         return False
-    contact = parse_contact_request(text, sent_at, account["timezone"])
+    contact = parse_contact_request(text, sent_at, timezone)
     return not (contact and contact.get("temporary_restriction") is not None)
+
+
+def rejects_earlier_context_text(db, account, text, sent_at):
+    """Reject timed text whose original context can no longer be assigned."""
+    from .company_controls import context_selected_at
+
+    state = db.execute(
+        "SELECT account_id,selected_at FROM company_state WHERE account_id=?", (account["id"],)
+    ).fetchone()
+    return _crosses_company_selection(text, sent_at, account["timezone"], context_selected_at(db, state))
+
+
+def repair_company_context_queue(db, now):
+    """Retire legacy timed turns proved stale at their original intake boundary."""
+    from .company_controls import bind_recall, journal_selection_time
+
+    candidates = db.execute(
+        "SELECT t.id AS task_id,t.account_id,r.event_id,m.id AS message_id,m.content,"
+        "COALESCE(m.intake_timezone,a.timezone) AS timezone,"
+        "MIN(r.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at)) AS sent_at "
+        "FROM tasks t JOIN accounts a ON a.id=t.account_id "
+        "JOIN receipts r ON r.account_id=t.account_id AND r.event_id=json_extract(t.args,'$.event_id') "
+        "JOIN messages m ON m.account_id=r.account_id AND m.event_id=r.event_id AND m.role='user' "
+        "WHERE t.kind='conversation' AND t.state IN ('waiting','running') AND t.stage!='issuing' "
+        "AND COALESCE(r.bandwidth_created_at,r.rcs_sent_at) IS NOT NULL"
+    ).fetchall()
+    for row in candidates:
+        account_id = row["account_id"]
+        selected_at = journal_selection_time(db, account_id, before_message_id=row["message_id"])
+        if not _crosses_company_selection(row["content"], row["sent_at"], row["timezone"], selected_at):
+            continue
+        db.execute(
+            "UPDATE tasks SET state='cancelled',lease=NULL,lease_until=NULL,error='company-context-stale-input' "
+            "WHERE id=?",
+            (row["task_id"],),
+        )
+        bind_recall(db, account_id, row["event_id"], None, exclude=True)
+        bind_recall(db, account_id, row["task_id"], None, exclude=True)
+        db.execute(
+            "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
+            (
+                account_id,
+                row["task_id"],
+                "company-context-legacy-retired",
+                encode({"source": row["event_id"]}),
+                now,
+            ),
+        )
 
 
 def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_binding=None):

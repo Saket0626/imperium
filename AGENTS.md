@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/company-preferences.md and PROJECT_STATE.
+  Startup retires pending timed conversations proved to have crossed
+  Company scope before intake, with the local audit preserved. Wheel 319
+  with five repeated cases.
+  Owner disabled, $0.
+
+- Latest increment in docs/company-preferences.md and PROJECT_STATE.
   Timed text dated before a Company switch stays out of the other
   context's messages, recall and work queue. Wheel 318 with four
   repeated cases. Owner disabled, $0.

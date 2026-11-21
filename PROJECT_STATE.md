@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — retire old queued text that crossed Company contexts
+
+On reopen, the Store checks the selection that preceded each pending
+timed conversation. Proven mismatches are cancelled before claim and
+removed from automatic recall. Reopening twice preserved the original
+audit items and left properly filed text available to the worker.
+
+- Source and exact wheel each passed 319 tests. Five focused cases
+  passed four more packaged runs.
+- [Queue repair evidence](docs/company-preferences.md#retire-older-queued-text-proved-to-have-crossed-contexts).
+  Owner disabled, $0. Live handset verification remains open.
+
 ## Active increment — keep delayed text out of the wrong Company context
 
 Signed fixtures reproduced delayed private text entering ordinary work

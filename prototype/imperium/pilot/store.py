@@ -187,6 +187,7 @@ class Store:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
             from .presence import SCHEMA as COMPANY_SCHEMA
+            from .presence import repair_company_context_queue
 
             db.executescript(COMPANY_SCHEMA)
             from .privacy import SCHEMA as PRIVACY_SCHEMA
@@ -232,6 +233,7 @@ class Store:
             )
             repair_google_reply_caches(db)
             repair_checkin_routes(db)
+            repair_company_context_queue(db, self.clock())
 
     @contextmanager
     def db(self, *, timeout=None):

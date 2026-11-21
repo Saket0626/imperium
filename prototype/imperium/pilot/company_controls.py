@@ -329,13 +329,18 @@ def context_selected_at(db, state):
         return None
     if state["selected_at"] is not None:
         return state["selected_at"]
+    return journal_selection_time(db, state["account_id"])
+
+
+def journal_selection_time(db, account_id, *, before_message_id=None):
+    """Find the last applied Company selection at the specified intake boundary."""
     row = db.execute(
         "SELECT CASE WHEN c.command='on' THEN MIN(m.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at,m.created)) "
         "ELSE m.created END FROM company_turns c JOIN messages m ON m.account_id=c.account_id "
         "AND m.event_id=c.event_id AND m.role='user' LEFT JOIN receipts r "
         "ON r.account_id=c.account_id AND r.event_id=c.event_id WHERE c.account_id=? "
-        "AND c.command IN ('on','off','erase') ORDER BY m.id DESC LIMIT 1",
-        (state["account_id"],),
+        "AND c.command IN ('on','off','erase') AND (? IS NULL OR m.id<?) ORDER BY m.id DESC LIMIT 1",
+        (account_id, before_message_id, before_message_id),
     ).fetchone()
     return row[0] if row is not None else None
 

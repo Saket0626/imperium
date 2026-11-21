@@ -205,6 +205,44 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 
 The owner runtime stayed disabled at $0. [Pilot acceptance](PILOT_ACCEPTANCE.md).
 
+## Retire older queued text proved to have crossed contexts
+
+The prior build at `1ed2560` could reopen a journal with delayed text that
+the earlier intake had already assigned to the wrong context. Store startup
+now checks pending timed conversation tasks against the last applied Company
+selection before each message was stored. The same intake rules identify
+protective controls. A proven mismatch cancels the queued conversation,
+revokes its lease and excludes the source and task alias from automatic
+recall. The original local transcript and receipt stay available for audit.
+
+The restoration uses the order of saved user messages, so an older correctly
+filed request can keep its original history even if Company changed later.
+Repair covers waiting and running conversation tasks before dispatch with
+enough saved timestamp and selection evidence. Completed and issued work
+retain their existing records and reconciliation paths.
+
+The fixture recreated two misfiled messages using authenticated SMS/RCS
+intake, including a running task with a lease. Two reopens recorded exactly
+two cancellations. The original bodies remained in the audit and were
+absent from the next model history. The next ordinary message could be
+claimed, and the misfiled requests were absent from the claim sequence.
+
+Source and the exact wheel each passed 319 tests. Five focused cases passed
+four additional wheel runs. All 155 runtime paths matched source. Lint,
+formatting, targeted typing, compilation and dependency checks passed.
+
+```powershell
+$suite = 'test_pilot_company_controls test_pilot_presence test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_policy test_pilot_privacy test_pilot_service test_pilot_revisions test_pilot_context_handoff' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/company-legacy
+$wheel = Get-Item .vance/wheels/company-legacy/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.store as store; assert '.whl' in store.__file__; unittest.main(module=None)" -q @suite
+```
+
+The owner runtime stayed disabled at $0. [Pilot acceptance](PILOT_ACCEPTANCE.md).
+
 ## Choose what VANCE can recall
 
 First select `Company on personal` (or another context), then use:
