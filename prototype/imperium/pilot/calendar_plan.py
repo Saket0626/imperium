@@ -102,6 +102,37 @@ _OTHER_SCHEDULE = re.compile(
     r"\b(?:reminders?|messages?|emails?|texts?|alarms?|posts?|payments?|calls?|and then|instead|or|maybe)\b",
     re.IGNORECASE,
 )
+_CREATE_REQUEST = re.compile(
+    r"^(?:\s|hey vance[,!]?\s+|new request:\s*)*(?:(?:please|can you|could you|would you|can we|could we|"
+    r"i need you to|i'd like you to|i would like you to|let's|por favor|puedes|podrías)\s+){0,2}"
+    r"(?:schedule|book|add|create|prepare|propose|arrange|set up|make|put|block|"
+    r"agenda|agéndame|agendar|programa|programar|añade|añadir|crea|crear)\s+"
+    r"(?!(?:is|was|looks|shows|says)\b)",
+    re.IGNORECASE,
+)
+_CREATE_FOLLOWUP = re.compile(
+    r"^(?:for\s+(?:(?:the|my|our|a)\s+)?(?P<first>[^,\n]+?)(?:,\s*|\s+)(?:use|go with)\b|"
+    r"use\s+.+?\bfor\s+(?:(?:the|my|our|a)\s+)?(?P<last>[^.!?\n]+))",
+    re.IGNORECASE,
+)
+
+
+def _create_requested(text, summary):
+    # A validated date can still belong to a different activity. For a new
+    # write, accept a current request or a follow-up that names its event.
+    from .reply_guard import _normalized_text
+
+    text = _normalized_text(text)
+    unquoted = re.sub(r'"(?:[^"\\]|\\.)*"', " <quoted> ", text)
+    if any(_CREATE_REQUEST.match(part) for part in re.split(r"(?<=[.!?。？！])\s+|\n+", unquoted)):
+        return True
+    link = _CREATE_FOLLOWUP.match(text)
+    if link is None or type(summary) is not str:
+        return False
+    subject = link["first"] or link["last"]
+    words = re.findall(r"[^\W_]+", subject.casefold())
+    title = re.findall(r"[^\W_]+", summary.casefold())
+    return bool(words) and title == words
 
 
 def _clock_response(text):
@@ -110,6 +141,8 @@ def _clock_response(text):
 
 
 def clarification(error):
+    if error.code == "calendar-create-request-unverified":
+        return "I left your calendar alone."
     if error.code == "calendar-text-date-conflict":
         return "Which exact calendar date should I use? The message and its arrival fall on different dates."
     if error.code == "calendar-plan-timezone-changed":
@@ -587,6 +620,69 @@ def _owner_source(store, account_id, event_id):
         return source_turn(db, account_id, event_id)
 
 
+def _booking_date_answer(store, account, source, plan):
+    """Allow a date-only answer to a saved conflict on the preceding booking."""
+    answer = re.fullmatch(r"use\s+(.+?)[.!]?", source["content"].strip().casefold())
+    if answer is None or _DATE_REPAIR.fullmatch(answer[1]) is None:
+        return False
+    from .presence import current_db
+    from .store import identity
+
+    owner = account["id"]
+    with store.db() as db:
+        previous = db.execute(
+            _TURN_SOURCE + " AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT 1",
+            (owner, source["prior_message_id"], source["id"]),
+        ).fetchone()
+        if (
+            not previous
+            or previous["provider_time"] is None
+            or not 0 <= source["created"] - previous["created"] < 900
+            or not current_db(db, owner, previous["event_id"])
+        ):
+            return False
+        earlier = previous["event_id"]
+        shown = db.execute(
+            "SELECT 1 FROM messages WHERE account_id=? AND role='assistant' AND event_id IN (?,?) "
+            "AND id<=? AND content=? LIMIT 1",
+            (
+                owner,
+                earlier,
+                identity(owner, "conversation", earlier),
+                source["prior_message_id"],
+                clarification(ProviderError("calendar-text-date-conflict")),
+            ),
+        ).fetchone()
+    first = _DIRECT_BOOKING.fullmatch(previous["content"].strip()) if shown else None
+    title = plan.get("summary")
+    if not first or type(title) is not str or title.casefold() != first["title"].casefold():
+        return False
+    reference = _source_reference(previous["content"], {})
+    if reference is None:
+        return False
+    zone_name = first["zone"] or account["timezone"]
+    try:
+        chosen = _repair_date("tomorrow, actually " + answer[1])[0]
+        zone = ZoneInfo(zone_name)
+        local_day = datetime.fromtimestamp(previous["created"], zone).date()
+        provider_day = _provider_day(previous["provider_time"], zone)
+        return (
+            provider_day is not None
+            and _day(reference, local_day) != _day(reference, provider_day)
+            and plan.get("day") == chosen
+            and plan.get("end_day", chosen) == chosen
+            and plan.get("timezone", account["timezone"]) == zone_name
+            and plan.get("calendar_id", "primary") == "primary"
+            and plan.get("attendees", []) == []
+            and plan.get("send_updates", "none") == "none"
+            and "description" not in plan
+            and [plan.get("start_time"), plan.get("end_time")]
+            == _repair_clocks(previous["content"].casefold())
+        )
+    except (ProviderError, ValueError, ZoneInfoNotFoundError):
+        return False
+
+
 def arrival_date_question(pilot, account, event_id, text):
     """Clarify a direct Calendar request whose authenticated clocks disagree."""
     match = _DIRECT_AVAILABILITY.fullmatch(text)
@@ -926,6 +1022,14 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
     # A model-supplied zone alone cannot turn a changed default into owner intent.
     if type(action.get("arguments")) is not dict:
         raise ProviderError("invalid-calendar-plan")
+    proposal = action["arguments"]
+    if (
+        not revision
+        and proposal.get("operation") == "calendar.create"
+        and not _create_requested(source[0], proposal.get("summary"))
+        and not _booking_date_answer(store, account, source, proposal)
+    ):
+        raise ProviderError("calendar-create-request-unverified")
     try:
         effective, reference = (
             _clock_effective(action, followup[0])

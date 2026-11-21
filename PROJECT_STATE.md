@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — require a task link for new Calendar events
+
+The shared planner holds a Calendar creation when the current turn
+neither asks to schedule it nor names it in a follow-up. The mixed-topic
+Qwen replay was held before review. A linked answer produced the exact
+rehearsal and one verified fixture write after approval. Signed RCS
+retains the date-only answer to a saved midnight conflict question.
+
+- [Calendar request evidence](docs/calendar-intent-contract.md#confirm-the-event-before-preparing-a-calendar-write).
+  Source and exact wheel each passed 305 tests. Owner disabled, $0.
+  Live SMS outbound HTTP 403 and physical call proof remain open.
+
 ## Active increment — grade the distinction between updates and work requests
 
 Matched Qwen3-4B runs found that both instruction versions turned a

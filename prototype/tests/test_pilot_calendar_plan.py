@@ -598,6 +598,82 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertEqual(task["state"], "proposed")
         self.assertEqual(self.http.calls, [])
 
+    def test_unrelated_update_cannot_complete_a_calendar_request(self):
+        self.now = datetime.fromisoformat("2026-11-19T17:00:00+00:00").timestamp()
+
+        def turn(event_id, text):
+            self.assertEqual(self.store.receive("owner", event_id, text), "accepted")
+            for _ in range(8):
+                if not self.pilot.run_once():
+                    return
+            self.fail("Fixture turn did not drain")
+
+        initial = "Please schedule a rehearsal for next week."
+        self.model.action = None
+        original = self.model.respond
+
+        def clarify(**context):
+            plan, usage = original(**context)
+            return plan | {"reply": "What day and time next week should I use?"}, usage
+
+        self.model.respond = clarify
+        turn("earlier", initial)
+        self.model.respond = original
+        plan = {
+            "operation": "calendar.create",
+            "day": {"kind": "date", "value": "2026-11-27"},
+            "start_time": "15:00",
+            "end_time": "16:00",
+            "summary": "Garden Club Rehearsal",
+        }
+        self.model.action = {"name": calendar.NAME, "arguments": plan}
+        for index, text in enumerate(
+            (
+                "The garden club settled on Friday at three. I am glad the timing worked out.",
+                "The garden club decided on Friday, November 27, 2026 from 3 PM to 4 PM.",
+                'I wrote a sample instruction: "Schedule Garden Club Rehearsal Friday at 3 PM."',
+                "Use November 27, 2026.",
+                "For the rehearsal, use Friday November 27, 2026 from 3 PM to 4 PM.",
+            )
+        ):
+            event_id = f"mixed-topic-{index}"
+            turn(event_id, text)
+            with self.store.db() as db:
+                self.assertEqual(
+                    db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0
+                )
+        self.assertEqual(self.http.calls, [])
+
+        plan["summary"] = "Rehearsal"
+        text = "For the rehearsal use Friday November 27, 2026 from 3 PM to 4 PM."
+        turn("linked-answer", text)
+        with self.store.db() as db:
+            [action] = db.execute("SELECT id FROM tasks WHERE kind='action'").fetchall()
+        saved = self.store.task(action[0])
+        self.assertEqual(saved["state"], "proposed")
+        self.assertEqual(saved["args"]["arguments"]["summary"], "Rehearsal")
+        self.assertEqual(saved["args"]["arguments"]["start"], "2026-11-27T15:00:00-06:00")
+        self.assertEqual(saved["args"]["arguments"]["end"], "2026-11-27T16:00:00-06:00")
+        self.pilot._action(self.running(saved))
+        self.assertEqual(self.store.task(saved["id"])["state"], "verified")
+        self.assertEqual(self.http.create_count, 1)
+
+    def test_voice_calendar_candidate_with_ambiguous_intent_stays_out_of_review(self):
+        self.model.action["arguments"].update(operation="calendar.create", summary="Planning session")
+        session = LocalVoiceSession(self.pilot, "owner")
+        try:
+            text = "The team selected tomorrow from 9 AM to 10 AM for the planning session."
+            reply = session.generate(text, *session.begin(text))
+            self.assertIsNone(reply["action_id"])
+            self.assertIn("calendar", reply["text"].lower())
+            with self.store.db() as db:
+                self.assertEqual(
+                    db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0
+                )
+        finally:
+            session.close()
+        self.assertEqual(self.http.calls, [])
+
     def test_reference_cross_check_does_not_treat_quoted_payload_or_addresses_as_dates(self):
         cases = [
             ('Tomorrow; description exactly "Yesterday or today".', {"kind": "tomorrow"}),

@@ -7,6 +7,59 @@ remain unchanged; no new provider writes or spending are authorized here.
 Research baseline `d36b563` and its live Google connector evidence remain the
 baseline; this increment does not repeat consent or diagnostic sends.
 
+## Confirm the event before preparing a Calendar write
+
+The benchmark at `df57db7` found that Qwen used a garden club update
+to complete an earlier rehearsal request. The model proposed an event
+with the time from one activity and a title from both. The proposal
+stayed unapproved. [Matched benchmark](batch-a-evidence.md#keep-conversational-updates-separate-from-requested-work).
+
+The shared text and voice compiler now checks the authenticated source
+before accepting a new `calendar.plan` creation. It accepts a current
+scheduling request or a follow-up that names the proposed event. If a
+date-only reply answers a midnight conflict question, it must refer to
+the preceding confirmed request and preserve its title, clock window,
+timezone and other material details. A recognized date conflict and
+its saved question establish that link. When the check fails, VANCE
+leaves the calendar alone and creates no proposal. This check uses no
+additional model request. Explicit review and dispatch authorization
+still govern the resulting action.
+
+The fixtures exercise an unrelated statement with an unqualified clock,
+one with an explicit clock, quoted directions, two unlinked answers and
+a named answer. The named answer reached review with the exact start,
+end and title. One approved fixture effect followed. Local voice used
+the same check. Signed RCS verified the original route's date-only
+answer when its clocks disagreed. The correction fixture confirmed
+that a newly requested review retains the existing date repair checks.
+
+Two pinned Qwen3-4B replays restored six earlier fixture replies and
+generated two fresh turns. Qwen proposed a Calendar creation for the
+unrelated update again. The host withheld it before review on both
+runs. The named answer produced the exact intended rehearsal. Approving
+it produced one verified fixture write per replay. The final package
+replay took 45.09 seconds for the unrelated update and 41.84 seconds
+for the named answer, with one model call per turn. Both supervisors
+exited and their ports closed. The original carrier evidence and saved
+configuration hashes matched. Owner disabled, $0, live verification open.
+
+Source and the exact wheel each passed 305 tests when run sequentially.
+Four focused cases passed four packaged repetitions. All 155 runtime
+paths matched source. Lint, formatting, targeted typing, compilation
+and dependency checks passed. Concurrent verification exposed three
+streaming timing failures. Each passed in an isolated rerun.
+
+```powershell
+$suite = 'test_pilot_calendar_plan test_pilot_quick_replies test_pilot_revisions test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_rbm test_pilot_rbm_runtime test_pilot_local_voice' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-mixed-intent-authority
+$wheel = Get-Item .vance/wheels/calendar-mixed-intent-authority/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.calendar_plan as c; assert '.whl' in c.__file__; unittest.main(module=None)" -q @suite
+.\.vance\activity-env\Scripts\python.exe -u .vance/calendar-mixed-intent-replay.py calendar-mixed-intent-repeat --prefill --managed-catalog --restraint
+```
+
 ## Contract
 
 SYSTEM v14 asks the existing local Qwen model to propose `calendar.plan` with a

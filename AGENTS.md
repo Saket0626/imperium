@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/calendar-intent-contract.md and PROJECT_STATE.
+  Calendar creation checks that the current request or named follow-up
+  belongs to the proposed event. Signed RCS retains its proven date-only
+  answer. Wheel 305 with four repeated cases. Owner disabled, $0.
+
 - Latest increment in docs/batch-a-evidence.md and PROJECT_STATE.
   Matched local Qwen runs exposed a Calendar proposal from unrelated
   context in both versions. V19 remains active. A new suite pairs the
