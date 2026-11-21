@@ -536,6 +536,8 @@ def _validate_payload(value):
 
 def browser_home_drafts(store, account_id, command, live):
     """Edit local drafts under the active browser session and Company generation."""
+    from .company_controls import local_crew_mute_pending
+
     operation = command.get("operation")
     scope, request = command.get("scope"), command.get("request")
     common = {"type", "operation", "scope", "request"}
@@ -567,7 +569,7 @@ def browser_home_drafts(store, account_id, command, live):
     with store.db(timeout=0.5) as db:
         db.execute("BEGIN IMMEDIATE" if editing else "BEGIN")
         state = db.execute(
-            "SELECT s.context,s.generation,s.enabled,s.muted,a.epoch FROM company_state s "
+            "SELECT s.context,s.generation,s.enabled,s.muted,a.epoch,a.sms_provider FROM company_state s "
             "JOIN accounts a ON a.id=s.account_id WHERE s.account_id=?",
             (account_id,),
         ).fetchone()
@@ -579,6 +581,8 @@ def browser_home_drafts(store, account_id, command, live):
             or state["generation"] != scope
         ):
             raise ValueError("home-context-changed")
+        if state["sms_provider"] == "local" and local_crew_mute_pending(store, db, account_id):
+            raise ValueError("home-priority-mute-pending")
         context, epoch = state["context"], state["epoch"]
         if db.execute(
             "SELECT 1 FROM privacy_jobs WHERE id=? AND state!='complete'",

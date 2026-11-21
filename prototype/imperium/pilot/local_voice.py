@@ -31,7 +31,7 @@ from .reasoning import Cancellation, ChatReasoner
 from .recognition import RecognitionError, RecognitionWorker
 from .store import Store
 from .voice_conversation import respond
-from .company_controls import acknowledged_request, settle_local_crew_mute
+from .company_controls import acknowledged_request, local_crew_mute_pending, settle_local_crew_mute
 from .company_controls import view as company_view
 from .company_controls import voice_capture_policy
 from .crew_mute import read_request, request_path
@@ -249,10 +249,8 @@ class LocalVoiceSession:
                         raise ProviderError("voice-session-expired")
                     if self.context_generation(db) != expected_context:
                         raise ProviderError("voice-context-changed")
-                    if self.crew_profile:
-                        request = read_request(request_path(self.store.path))
-                        if request is not None and request != acknowledged_request(db, self.account_id):
-                            raise ProviderError("voice-priority-mute-pending")
+                    if self.crew_profile and local_crew_mute_pending(self.store, db, self.account_id):
+                        raise ProviderError("voice-priority-mute-pending")
                     if not valid_intake():
                         raise ProviderError("voice-intake-time-unavailable")
                     db.execute(
@@ -746,8 +744,10 @@ class BrowserVoiceLab:
                 if handler_done and not worker_busy:
                     self.idle.set()
 
-        def send(value):
+        def send(value, *, draft_reply=False):
             with send_lock:
+                if draft_reply and priority_id != cleared_priority:
+                    return
                 connection.send(json.dumps(value, ensure_ascii=False))
 
         def publish_context_changed(voice_session: LocalVoiceSession, **extra):
@@ -1455,10 +1455,18 @@ class BrowserVoiceLab:
                         continue
                     try:
                         data = browser_home_drafts(self.pilot.store, self.account_id, value, session._valid)
-                        if value["scope"] != session.context_generation() or not session._valid():
-                            raise ValueError("home-context-changed")
+                        with session.store.read_db(timeout=0.5) as db:
+                            if value["scope"] != session.context_generation(db) or not session._valid(db):
+                                raise ValueError("home-context-changed")
+                            if session.crew_profile and local_crew_mute_pending(
+                                session.store, db, self.account_id
+                            ):
+                                raise ValueError("home-priority-mute-pending")
                     except (ValueError, sqlite3.OperationalError) as exc:
                         code = str(exc) if isinstance(exc, ValueError) else "home-drafts-busy"
+                        if code == "home-priority-mute-pending":
+                            # The priority observer stops the browser independently of the journal.
+                            continue
                         if code == "home-context-changed":
                             draft_scope = None
                             send(
@@ -1486,7 +1494,10 @@ class BrowserVoiceLab:
                             )
                     else:
                         draft_scope = value["scope"]
-                        send({"type": "home-drafts", "request": request, "scope": draft_scope, **data})
+                        send(
+                            {"type": "home-drafts", "request": request, "scope": draft_scope, **data},
+                            draft_reply=True,
+                        )
                 elif kind == "text" and set(value) in ({"type", "text"}, {"type", "text", "request"}):
                     request_id = value.get("request")
                     if request_id is not None:

@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest Messages Home evidence in docs/company-offline-analogs.md.
+  The local operator's pending mute blocks private draft reads and edits
+  before journal settlement. In-flight draft content is withheld at the
+  WebSocket boundary. Explicit resume restores the saved draft. Source
+  and wheel passed 150 checks each. Owner disabled, $0.
+
+- Latest Messages Home evidence in docs/company-offline-analogs.md.
   Draft edit versions survive restored wording and process loss. A
   byte-for-byte edit retry recovers the saved revision. A torn commit
   recovers the previous text and revision together. Source and wheel

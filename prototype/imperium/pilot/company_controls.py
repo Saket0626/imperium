@@ -126,6 +126,11 @@ def acknowledged_request(db, account_id):
     return row[0] if row is not None else None
 
 
+def local_crew_mute_pending(store, db, account_id):
+    request = read_request(request_path(store.path))
+    return request is not None and request != acknowledged_request(db, account_id)
+
+
 def settle_local_crew_mute(store, account_id, *, timeout=None):
     """Journal the latest published request once, under the existing write lock."""
     with store.db(timeout=timeout) as db:

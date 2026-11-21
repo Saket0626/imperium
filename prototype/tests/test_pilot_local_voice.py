@@ -818,6 +818,111 @@ class LocalCrewTests(unittest.TestCase):
             self.assertEqual(acknowledged_request(db, account), request)
         self.assertFalse(view(persisted, account)["muted"])
 
+    def test_pending_operator_mute_blocks_private_draft_reads_and_writes(self):
+        from imperium.pilot.company_controls import settle_local_crew_mute, view
+        from imperium.pilot.crew_mute import publish_request, request_path
+        from imperium.pilot.presence import browser_home_drafts
+
+        account = "crew-habitat"
+        session = LocalVoiceSession(Pilot(self.store, reasoner=None, sms_adapter=None), account)
+        self.addCleanup(session.close)
+        session.generate("Company on habitat", *session.begin("Company on habitat"))
+        payload = {"to": "home@example.test", "subject": "Home", "body": "Thinking of you."}
+
+        def draft_operation(name, request, **fields):
+            command = {
+                "type": "home-drafts",
+                "operation": name,
+                "scope": session.context_generation(),
+                "request": request * 24,
+            } | fields
+            return browser_home_drafts(self.store, account, command, session._valid)
+
+        saved = draft_operation("save", "a", payload=payload)["draft"]
+        revised = payload | {"body": "We are all thinking of you."}
+        publish_request(request_path(self.path))
+        self.assertFalse(view(self.store, account)["muted"])
+        operations = (
+            ("list", "b", {"offset": 0}),
+            ("read", "c", {"id": saved["id"]}),
+            ("save", "d", {"payload": revised}),
+            ("update", "e", {"id": saved["id"], "version": saved["version"], "payload": revised}),
+        )
+        for operation, request, fields in operations:
+            with self.subTest(operation=operation):
+                with self.assertRaisesRegex(ValueError, "home-priority-mute-pending"):
+                    draft_operation(operation, request, **fields)
+        settle_local_crew_mute(self.store, account)
+        with self.assertRaisesRegex(ValueError, "home-context-changed"):
+            draft_operation("read", "f", id=saved["id"])
+        session.generate("Resume company", *session.begin("Resume company"))
+        self.assertEqual(draft_operation("read", "f", id=saved["id"])["draft"], saved)
+        self.assertEqual(len(draft_operation("list", "b", offset=0)["drafts"]), 1)
+        update = draft_operation("update", "e", id=saved["id"], version=saved["version"], payload=revised)
+        self.assertEqual(update["draft"]["payload"], revised)
+        self.assertIsNone(self.store.claim())
+
+    def test_browser_withholds_a_draft_snapshot_when_an_operator_mutes_mid_request(self):
+        from imperium.pilot import presence
+        from imperium.pilot.crew_mute import publish_request, read_request, request_path
+        from websockets.sync.client import connect
+        from websockets.sync.server import serve
+
+        account = "crew-habitat"
+        pilot = Pilot(self.store, reasoner=None, sms_adapter=None)
+        session = LocalVoiceSession(pilot, account)
+        self.addCleanup(session.close)
+        session.generate("Company on habitat", *session.begin("Company on habitat"))
+        payload = {"to": "home@example.test", "subject": "Private", "body": "Thinking of you."}
+        draft_command = {
+            "type": "home-drafts",
+            "scope": session.context_generation(),
+            "request": "a" * 24,
+        }
+        operation = presence.browser_home_drafts
+        saved = operation(
+            self.store, account, draft_command | {"operation": "save", "payload": payload}, session._valid
+        )["draft"]
+        session.close()
+        signal = request_path(self.path)
+
+        def publish_after_read(*args):
+            snapshot = operation(*args)
+            publish_request(signal)
+            return snapshot
+
+        lab = BrowserVoiceLab(pilot, account, port=0, lifetime=30)
+        with (
+            patch.object(presence, "browser_home_drafts", publish_after_read),
+            serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server,
+        ):
+            lab.port = server.socket.getsockname()[1]
+            lab.origin = f"http://127.0.0.1:{lab.port}"
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                with connect(f"ws://127.0.0.1:{lab.port}/session", origin=lab.origin, proxy=None) as ws:
+                    ws.send(json.dumps({"token": lab.token}))
+                    self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "ready")
+                    ws.send(json.dumps(draft_command | {"operation": "read", "id": saved["id"]}))
+                    notices = {}
+                    for _ in range(4):
+                        message = json.loads(ws.recv(timeout=2))
+                        self.assertNotIn("draft", message)
+                        self.assertNotIn(payload["body"], json.dumps(message))
+                        notices[message["type"]] = message
+                        if {"priority-stop", "context-changed"} <= notices.keys():
+                            break
+                    self.assertTrue(notices["context-changed"]["company"]["muted"])
+                    self.assertEqual(notices["context-changed"]["control"], read_request(signal))
+                    self.assertEqual(notices["priority-stop"]["control"], read_request(signal))
+            finally:
+                server.shutdown()
+                thread.join(3)
+                self.assertTrue(lab.idle.wait(3))
+        self.assertEqual(presence.inspect(self.store, account, "habitat")["drafts"][0]["payload"], payload)
+        self.assertIsNone(self.store.claim())
+
     def test_armed_operator_command_requires_enter(self):
         from imperium.pilot.cli import main
         from imperium.pilot.company_controls import view

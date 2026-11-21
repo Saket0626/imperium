@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — pause draft access at operator mute
+
+The private Messages Home editor honors a local priority request during
+the window before the journal records the mute. The browser checks again
+before it can emit a draft result. An explicit resume restores access to
+the saved draft and revision.
+
+- [Priority mute and draft evidence](docs/company-offline-analogs.md#pause-draft-access-at-operator-mute).
+  The previous package changed a draft during pending mute and sent a
+  private snapshot over the loopback WebSocket. The new package passed
+  20 repeats of each race regression. No dispatch tasks were created.
+  Owner disabled, $0. The next dry-crew gate is a spoken session and
+  operator mute on the intended shared device.
+
 ## Active increment — recover private edits without overwriting newer drafts
 
 Home drafts use a durable edit revision that advances even after the

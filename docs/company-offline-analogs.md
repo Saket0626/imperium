@@ -284,6 +284,43 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 .\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_presence test_pilot_privacy test_pilot_local_voice test_pilot_company_controls test_pilot_context_handoff test_pilot_google_review
 ```
 
+### Pause draft access at operator mute
+
+The private browser editor now checks the local priority request within
+its draft transaction. A request the operator has published can stop a
+list, read, save or edit before the mute reaches the SQLite journal.
+The browser host checks again after reading the draft and before publishing
+any draft content. A priority notice sent during that request also suppresses
+the draft reply.
+
+The previous wheel accepted all four operations in the pending window,
+changed a saved draft and returned its private body over a loopback
+WebSocket when mute arrived after the read. The regression fixtures
+exercise the actual signal file, SQLite store and authenticated loopback
+WebSocket. They correlate the early stop and the journaled mute to the
+same signal ID. After an explicit resume, the original draft and revision
+are available and can be edited again. The local queue produced zero
+dispatch tasks.
+
+All 150 focused checks passed from source and from the exact wheel. Twenty
+packaged repetitions of each race passed. The browser VM readiness and draft
+contracts passed. All 156 packaged runtime files matched their source bytes.
+Lint, formatting, targeted types, compilation and dependency checks passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+$suite = @('test_pilot_presence','test_pilot_privacy','test_pilot_local_voice','test_pilot_company_controls','test_pilot_context_handoff','test_pilot_google_review')
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/draft-priority-mute
+$wheel = Get-Item .vance/wheels/draft-priority-mute/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+```
+
+The owner pilot stays disabled. This evidence covers local transactions
+and browser messages. The dry-crew acceptance run still needs real speech
+and operator mute on the intended shared device, with an approved participant.
+
 ### Text commands
 
 ```text
