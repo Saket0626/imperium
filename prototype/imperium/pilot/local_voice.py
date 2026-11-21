@@ -156,8 +156,14 @@ class LocalVoiceSession:
             )
 
     def analysis_preferences(self):
-        row = self._active_session(preferences=True)
-        return json.loads(row[0]) if row is not None else None
+        with self.store.read_db() as db:
+            row = self._active_session(db, preferences=True)
+            if row is None:
+                return None
+            _, muted, review_required = voice_capture_policy(
+                self.store, self.account_id, local_crew=self.crew_profile, db=db
+            )
+            return None if muted or review_required else json.loads(row[0])
 
     def current(self, generation):
         # Called inside Store transactions too; read-only WAL connection is safe.
@@ -1684,7 +1690,8 @@ class BrowserVoiceLab:
                         watch = InterruptionGate()
                         watch_generation = session.generation
                     captures.add(capture)
-                    binding = analysis.start(communication)
+                    # A room transcript can contain people who did not opt in.
+                    binding = analysis.start(communication, allow_analysis=not review_required)
                     try:
                         media = CaptureStream(capture, binding, value["format"], clock=self.clock)
                         recognizer.start(capture, binding, ordered_host=watch is not None)

@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — keep shared-room recognition local
+
+- In six matched 8 kHz μ-law replays, the previous wheel sent
+  19–25 frames per clip to the local expression fixture despite
+  requiring room transcript review. The new wheel opens no sidecar
+  and sends zero frames in dry-crew capture. Transcripts match and
+  the home review still waits for an explicit text command.
+- The analysis worker checks current room and mute state before
+  sending queued input. Private opt-in and transcript review still
+  work. The final wheel passed 252 tests. Participant evidence and
+  real Hume access remain open.
+  [Shared-room verification](docs/drycrew-speech-review.md#keep-expression-analysis-off-in-the-shared-room)
+- A fresh read-only Bandwidth check again listed SMS and confirmed
+  the saved inbound proof. Account and location messaging settings
+  returned HTTP 403. Confirm the free Build send grant before the
+  next approved owner probe. Owner runtime disabled, $0.
+
 ## Active increment — filter readback overlap across consecutive replies
 
 - A synthetic caller spoke over the delayed tentative readback.

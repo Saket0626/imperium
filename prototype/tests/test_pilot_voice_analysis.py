@@ -280,6 +280,40 @@ class VoiceAnalysisTests(unittest.TestCase):
             self.assertIsNone(reply["action_id"])
         self.assert_no_effects_or_scores()
 
+    def test_shared_room_transcription_does_not_open_expression_transport(self):
+        self.preferences()
+        self.assertEqual(self.store.receive("owner", "crew", "Company on drycrew"), "accepted")
+        with self.lab() as (lab, ws):
+            self.send(ws, {"type": "mic-start", "auto": True})
+            capture = self.until(ws, "capture")
+            self.audio(ws, bytes(3200))
+            self.assertEqual(self.until(ws, "transcript")["text"], "hello")
+            self.send(ws, {"type": "mic-finish"})
+            final = self.until(ws, "transcript")
+            self.assertTrue(final["final"] and final["review_required"])
+            self.assertIsNone(lab.session.event_id)
+            self.assertIsNone(capture["analysis"]["sidecar"])
+            self.assertIsNone(lab.analysis.sidecar)
+            self.assertIsNone(lab.session.analysis_preferences())
+            cues = [event for event in self.events if event["type"] == "cadence"]
+            self.assertTrue(
+                all(event["speed_factor"] == 1 and not event["extra_silence_ms"] for event in cues)
+            )
+
+    def test_analysis_worker_rechecks_room_and_mute_without_waiting_for_browser(self):
+        self.preferences()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        self.assertIsNotNone(session.analysis_preferences())
+        for event, command, available in (
+            ("crew", "Company on drycrew", False),
+            ("private", "Company on personal", True),
+            ("mute", "Priority mute", False),
+            ("resume", "Resume company", True),
+        ):
+            self.assertEqual(self.store.receive("owner", event, command), "accepted")
+            self.assertEqual(session.analysis_preferences() is not None, available)
+
     def test_asr_segment_does_not_cut_off_a_sentence_before_patience_finish(self):
         self.preferences()
         with self.lab() as (lab, ws):

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest shared-room analysis evidence in docs/drycrew-speech-review.md.
+  Six matched room replays preserve local transcript review and transmit
+  zero frames to the optional analysis fixture. Dry-crew room policy also
+  fences the analysis worker. The Bandwidth recheck still shows 403 for
+  messaging settings. Owner disabled, $0.
+
 - Latest overlapping readback evidence in docs/speech-pipeline-timing.md.
   The preceding prompt now keeps a bounded waveform reference while
   the new reply plays. Two matched tentative overlap failures now

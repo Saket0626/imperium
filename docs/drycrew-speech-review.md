@@ -1,5 +1,43 @@
 # Shared-room speech review in the dry-crew analog
 
+## Keep expression analysis off in the shared room
+
+An account's expression preference covers its private voice session.
+The dry-crew browser now transcribes shared-room audio locally for
+review without starting an expression sidecar. The analysis worker
+also checks current session authorization, room mode and priority mute
+in one journal snapshot before sending queued audio. Switching to a
+private context allows opt-in analysis on a new capture.
+
+The matched replay used six inputs from the original room rehearsal,
+including two mixed speakers at two levels. The previous wheel sent
+19–25 frames per clip to the local expression fixture despite holding
+every transcript for review. The new wheel opened zero analysis
+sessions and sent zero frames. The input hashes and transcripts matched
+in all six pairs. Review, the online analog link and the pending home
+draft were preserved until the explicit text command took the link
+offline. The command retired the pending review with zero sends.
+
+The packaged tests include general opt-in and opt-out, explicit voice
+speed, neutral delivery on overlap, and the independent priority-mute
+path. The final source suite passed 140 tests, and the packaged suite
+passed 252, including all Bandwidth voice tests. All 156 runtime files
+matched source. The replay uses installed local Vosk and synthetic 8 kHz
+μ-law over an authenticated loopback WebSocket. It produced no Hume
+requests and cost $0. Real shared-room acoustics, listener ratings and
+the separate human communications channel still need participant evidence.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$previous = Get-Item .vance/wheels/phone-overlapped-readback-recovery/vance_pilot-0.1.0-py3-none-any.whl
+$current = Get-Item .vance/wheels/drycrew-analysis-boundary/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $previous.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe .vance/probe-drycrew-analysis-boundary.py .vance/NEW-drycrew-analysis-before.json allowed
+$env:PYTHONPATH = $current.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe .vance/probe-drycrew-analysis-boundary.py .vance/NEW-drycrew-analysis-after.json blocked
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.local_voice as lab; assert '.whl' in lab.__file__; unittest.main(module=None)" -q test_pilot_voice_analysis test_pilot_voice_capture test_pilot_context_handoff test_pilot_company_controls test_pilot_expression test_pilot_voice_interruption test_pilot_bandwidth_voice
+```
+
 An authenticated browser session identifies the account. The room can still
 include other speakers and the recognizer can still mishear a command. The
 `drycrew` company context therefore requires explicit transcript review for

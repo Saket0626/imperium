@@ -51,6 +51,10 @@ disabled with zero live provider requests and zero spend.
 
 ## Browser voice lab
 
+In the dry-crew shared-room context, the browser keeps transcript review
+available and opens no expression transport. The saved account preference
+still applies to private captures. [Shared-room replay](drycrew-speech-review.md#keep-expression-analysis-off-in-the-shared-room)
+
 November 17, 2026. Partial Batch B implementation and local synthetic evidence.
 The [same-voice listening evaluation](voice-listening-evaluation.md) now supplies
 14 matched synthetic pairs, an offline blinded player and provenance-aware rating

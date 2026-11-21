@@ -4,6 +4,7 @@ Settings never grant connector authority. Provider access, contact rules and the
 existing spending limits still apply at SMS dispatch. No model is called here.
 """
 
+from contextlib import nullcontext
 from datetime import datetime
 import json
 import re
@@ -93,9 +94,9 @@ def _requires_voice_review(state):
     return bool(state and state["enabled"] and state["context"] == "drycrew")
 
 
-def voice_capture_policy(store, account_id, *, local_crew=False):
+def voice_capture_policy(store, account_id, *, local_crew=False, db=None):
     """Read the browser media policy and capture generation in the same snapshot."""
-    with store.db() as db:
+    with nullcontext(db) if db is not None else store.read_db() as db:
         state = db.execute(
             "SELECT generation,context,enabled,muted FROM company_state WHERE account_id=?", (account_id,)
         ).fetchone()

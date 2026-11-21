@@ -128,7 +128,7 @@ class CaptureAnalysis:
         analysis = communication["analysis"]
         return analysis["enabled"] and analysis["provider"] == "hume-expression"
 
-    def start(self, communication):
+    def start(self, communication, *, allow_analysis=True):
         self.invalidate()
         with self.lock:
             if self.sidecar and not self.last_cleanup:
@@ -139,7 +139,7 @@ class CaptureAnalysis:
                 self.session.id, "unverified-input", secrets.token_hex(12), self.serial
             )
             self.started, self.samples = self.clock(), 0
-            if self.fixture and self.last_cleanup:
+            if allow_analysis and self.fixture and self.last_cleanup:
                 provider = HumeExpression(
                     FixtureTransport(self.fixture, clock=self.clock),
                     AnalysisPermit(
