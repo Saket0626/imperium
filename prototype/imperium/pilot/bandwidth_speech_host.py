@@ -3,6 +3,7 @@
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+import json
 import os
 import secrets
 import socket
@@ -11,7 +12,7 @@ import struct
 import time
 from threading import Event, Lock
 
-from .audio import PcmFrame
+from .audio import PcmFrame, TurnBinding
 from .bandwidth_media import BandwidthMediaError
 from .bandwidth_speech import pronunciation_preview
 from .company_controls import voice_capture_policy
@@ -27,6 +28,7 @@ from .profiles import validate_communication
 from .recognition import RecognitionError, RecognitionWorker
 from .voice_endpoint import EndpointPolicy
 from .voice_interruption import InterruptionGate, is_backchannel, words
+from .voice_analysis import CaptureAnalysis, FIXTURES
 
 
 _FRAME_SAMPLES = 1600
@@ -86,6 +88,8 @@ class _Capture:
     voiced: int = 0
     next_check: int = _PATIENCE_MS
     finishing_at: float | None = None
+    analysis_binding: TurnBinding | None = None
+    analysis_communication: dict | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -117,7 +121,7 @@ class _SpokenReply:
 class _Call:
     """The socket thread owns all transport operations. ASR and reasoning run beside it."""
 
-    def __init__(self, stream, runtime, decoder, synthesize):
+    def __init__(self, stream, runtime, decoder, synthesize, analysis_fixture=None):
         self.stream, self.synthesize = stream, synthesize
         self.session = LocalVoiceSession(
             runtime.pilot,
@@ -129,6 +133,11 @@ class _Call:
         self.preroll: deque[PcmFrame] = deque()
         self.preroll_samples = 0
         self.recognition = RecognitionWorker(decoder, prewarmed=True)
+        self.analysis = (
+            CaptureAnalysis(self.session, self.session.analysis_preferences, fixture=analysis_fixture)
+            if analysis_fixture is not None
+            else None
+        )
         self.reasoning = ThreadPoolExecutor(1, thread_name_prefix="vance-bandwidth-speech")
         self.future = self.pending = None
         self.work: _WorkProgress | None = None
@@ -152,6 +161,8 @@ class _Call:
     def _reset_capture(self):
         self.capture = None
         self.recognition.cancel()
+        if self.analysis is not None:
+            self.analysis.invalidate()
         self.preroll.clear()
         self.preroll_samples = 0
 
@@ -168,7 +179,30 @@ class _Call:
         packet = PcmFrame(frame.binding, offset, captured_at, pcm)
         if not self.recognition.offer(capture.id, packet):
             raise RecognitionError("capture-recognition-refused")
+        if self.analysis is not None and capture.analysis_binding is not None:
+            self.analysis.offer(
+                packet.pcm,
+                captured_at=packet.captured_at,
+                communication=capture.analysis_communication,
+            )
         capture.cursor += packet.samples
+
+    def _start_analysis(self, capture):
+        if self.analysis is None:
+            return
+        try:
+            with self.session.store.db(timeout=0) as db:
+                row = db.execute(
+                    "SELECT preferences FROM accounts WHERE id=? AND enabled=1 AND epoch=?",
+                    (self.session.account_id, self.session.epoch),
+                ).fetchone()
+            if row is not None:
+                prefs = json.loads(row["preferences"])
+                capture.analysis_communication = validate_communication(prefs.get("communication", {}))
+        except (sqlite3.OperationalError, ValueError):
+            # A busy or unavailable optional settings read keeps natural delivery.
+            pass
+        capture.analysis_binding = self.analysis.start(capture.analysis_communication)
 
     def receive(self, frame):
         capture = self.capture
@@ -208,6 +242,7 @@ class _Call:
             )
             self.recognition.start(capture.id, frame.binding, ordered_host=False)
             self.capture = capture
+            self._start_analysis(capture)
             for packet in self.preroll:
                 self._feed(capture, packet)
             self.preroll.clear()
@@ -254,6 +289,8 @@ class _Call:
         self.status = None
         self.playback, self.reference = b"", ""
         self.echo_until = 0.0
+        if self.analysis is not None:
+            self.analysis.invalidate()
         self.session.interrupt()
         return submitted_at
 
@@ -287,12 +324,13 @@ class _Call:
                     self._reset_capture()
                     return
         if result.kind == "flush":
-            if (
+            accepted = (
                 capture.voiced >= _SPEECH_SAMPLES
                 and tokens
                 and not is_backchannel(tokens)
                 and (not capture.watch or capture.gate.confirmed)
-            ):
+            )
+            if accepted:
                 assert capture.finishing_at is not None
                 self.pending = (
                     text,
@@ -303,6 +341,8 @@ class _Call:
                         "endpoint_to_transcript_ms": (time.monotonic() - capture.finishing_at) * 1000,
                     },
                 )
+            elif self.analysis is not None:
+                self.analysis.invalidate(capture.analysis_binding)
             # Keep a bounded preroll of packets received during the decoder flush.
             self.capture = None
             self.recognition.cancel()
@@ -320,13 +360,39 @@ class _Call:
             reference = pronunciation_preview(reference, reply["voice"]["pronunciations"])
         return reference[:2000], audio, elapsed
 
-    def _generate(self, text, generation, event, token, carrier_generation):
-        reply = self.session.generate(text, generation, event, token, defer_status_playback=True)
+    def _generate(self, text, generation, event, token, carrier_generation, binding=None):
+        analysis = self.analysis
+
+        def delivery(communication):
+            assert analysis is not None
+            return {"delivery": analysis.delivery(binding, communication)}
+
+        adapt = delivery if analysis is not None and binding is not None else None
+        try:
+            return self._generate_reply(text, generation, event, token, carrier_generation, adapt)
+        finally:
+            if analysis is not None and binding is not None:
+                analysis.invalidate(binding)
+
+    def _generate_reply(self, text, generation, event, token, carrier_generation, adapt):
+        reply = self.session.generate(
+            text, generation, event, token, defer_status_playback=True, analysis_delivery=adapt
+        )
         if reply["type"] == "playback-pending":
-            reply = self.session.prepare_playback(generation, None, include_binding=True)
+            reply = self.session.prepare_playback(
+                generation, None, include_binding=True, analysis_delivery=adapt
+            )
         if not reply or not self.session.current(generation):
             raise ProviderError("voice-turn-interrupted")
-        reference, audio, synthesis_ms = self._render(reply, token)
+
+        def render(value):
+            voice = value["voice"]
+            factor = value.get("delivery", {}).get("speed_factor", 1.0)
+            if factor != 1.0:
+                value = value | {"voice": voice | {"speed": max(0.5, voice["speed"] * factor)}}
+            return self._render(value, token), factor
+
+        (reference, audio, synthesis_ms), speed_factor = render(reply)
         metrics = {
             key: reply["timing"][key]
             for key in ("reasoning_and_proposal_ms", "model_ms", "proposal_ms", "tool_ms")
@@ -351,12 +417,17 @@ class _Call:
                 status = _StatusAudio(
                     event, target, message, {key: value for key, value in evidence.items() if key != "as_of"}
                 )
-                voice = validate_communication(preferences.get("communication", {}))["voice"]
-                reference, audio, elapsed = self._render(reply | {"text": message, "voice": voice}, token)
+                communication = validate_communication(preferences.get("communication", {}))
+                delivery = adapt(communication) if adapt is not None else {}
+                (reference, audio, elapsed), speed_factor = render(
+                    reply | {"text": message, "voice": communication["voice"]} | delivery
+                )
                 synthesis_ms += elapsed
                 metrics["status_render_attempts"] = 2
             else:
                 metrics["status_render_attempts"] = 1
+        if adapt is not None:
+            metrics["analysis_speed_factor"] = speed_factor
         action = _WorkProgress(generation, None, event, reply["action_id"]) if reply["action_id"] else None
         return _SpokenReply(
             generation,
@@ -572,13 +643,25 @@ class _Call:
         except ProviderError as error:
             if error.code != "voice-context-changed":
                 raise
+            if self.analysis is not None:
+                self.analysis.invalidate(capture.analysis_binding)
             return
         self.turns += 1
-        future = self.reasoning.submit(self._generate, text, generation, event, token, self.stream.generation)
+        future = self.reasoning.submit(
+            self._generate,
+            text,
+            generation,
+            event,
+            token,
+            self.stream.generation,
+            capture.analysis_binding,
+        )
         self.future = future, asr_timing | {"end_of_speech_at": capture.last_voice_at}
 
     def close(self):
         self.stream.close()
+        if self.analysis is not None:
+            self.analysis.invalidate()
         self.session.close()
         self.recognition.close()
         self.reasoning.shutdown(wait=False, cancel_futures=True)
@@ -592,9 +675,12 @@ class _Call:
 class BandwidthSpeechHost:
     """Mount an explicit offer locally. Gather callbacks and public ingress stay separate."""
 
-    def __init__(self, runtime, call_id, *, decoder, synthesize):
+    def __init__(self, runtime, call_id, *, decoder, synthesize, analysis_fixture=None):
         if runtime.provider != "bandwidth" or not callable(decoder) or not callable(synthesize):
             raise ValueError("bandwidth-speech-host-configuration")
+        if analysis_fixture is not None and analysis_fixture not in FIXTURES:
+            raise ValueError("invalid-analysis-fixture")
+        self.analysis_fixture = analysis_fixture
         self.runtime, self.decoder, self.synthesize = runtime, decoder(), synthesize
         prepare = getattr(self.decoder, "prepare", None)
         if callable(prepare):
@@ -631,7 +717,7 @@ class BandwidthSpeechHost:
         try:
             stream.receive(connection.recv(timeout=30))
             decoder, self.decoder = self.decoder, None
-            call = _Call(stream, self.runtime, decoder, self.synthesize)
+            call = _Call(stream, self.runtime, decoder, self.synthesize, self.analysis_fixture)
             while not stream.closed:
                 try:
                     packet = connection.recv(timeout=_TICK_SECONDS)

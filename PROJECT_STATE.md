@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — compare expression fixtures over phone audio
+
+The explicit Bandwidth loopback phone host can feed decoded audio
+to the same non-network Hume fixture adapter used in the browser.
+Its optional cadence result changes only synthesis speed.
+Current opt-in, explicit speed and capture identity fence delivery.
+
+- Source and exact wheel each replayed ten conditions using real
+  Vosk, Windows synthesis and a WebSocket. All 20 preserved the
+  reply wording. Only the two fresh opted-in confusion fixtures
+  selected 0.9 speed. The other 18 produced identical neutral audio,
+  including the held settings reader.
+- The phone frames observed by analysis matched the prefix from
+  recognition. Neutral first submission was 822 ms median and
+  955 ms p95. The two adapted trials submitted in 813 and 830 ms.
+- Source passed 88 checks. The exact wheel passed 163 and matched
+  154 paths. Owner runtime disabled, $0, actual
+  handset playback, live Hume access and listener benefit remain open.
+
+See [phone analysis evidence](docs/voice-analysis-lab.md#bandwidth-phone-audio-comparison).
+
 ## Active increment — keep a paused phone correction together
 
 The real Vosk Bandwidth replay previously split “wait … actually

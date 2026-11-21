@@ -1,5 +1,56 @@
 # Expression sidecar in the local voice lab
 
+## Bandwidth phone-audio comparison
+
+The explicit Bandwidth loopback host can exercise the existing
+Expression Measurement parser with a non-network fixture. After
+decoding 8 kHz μ-law to 16 kHz mono PCM, it offers the same frames
+that enter Vosk to a bounded worker. The actual frame bytes matched
+the recognized prefix in the replays. The capture loop never waits
+for a cue. A cue can only adjust synthesis speed for its own turn.
+Explicit speed and opt-out take precedence. An interruption
+invalidates the old capture, and a late cleanup can only retire its
+own binding. Audio, scores and capture identifiers stay out of the
+durable journal.
+[Hume realtime input format](https://dev.hume.ai/expression-measurement/docs/for-coding-agents).
+
+The source and exact wheel each ran the same ten synthetic conditions
+with real Vosk, real Windows synthesis and a real loopback WebSocket.
+All 20 used the same input and reply text. The two fresh opted-in
+confusion fixtures selected 0.9 speed and each rendered 26,992 μ-law
+samples. The 18 other trials rendered byte-identical 24,712-sample
+replies at normal speed. They covered absent analysis, opt-out before
+and during capture, explicit speed, delayed measurements, provider
+loss, throttling, overlap and a deliberately blocked settings reader.
+The blocked reader was still held when the reply reached the socket.
+
+Neutral speech submitted at 822 ms median and 955 ms nearest-rank
+p95 across 18 trials. The two adapted submissions took 813 and 830 ms.
+These are synthetic time-question runs measured from estimated
+end of speech to first WebSocket submission. They compare audio
+delivery and timing. Listener comfort and real Hume benefit still
+need blinded listening and account-specific access, consent, budget
+and retention evidence. The configured carrier path has no live
+analysis transport enabled. Hume bills media duration on billed runs.
+[Hume billing](https://dev.hume.ai/expression-measurement/docs/billing).
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_voice_analysis test_pilot_local_voice test_pilot_recognition_worker
+.\.venv\Scripts\python.exe ops/probe_phone_expression.py --source source --model .vance/assets/vosk-model-small-en-us-0.15 --input .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-expression
+$env:PYTHONPATH = '.vance/wheels/phone-expression/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_phone_expression.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --input .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav
+```
+
+The first native probe counted Vosk's warm-up frames and used a
+fixture opt-out point that arrived after a native endpoint. The
+corrected probe records actual capture frames and changes settings
+after the first observed analysis frame. The owner service stayed
+disabled with zero live provider requests and zero spend.
+
+## Browser voice lab
+
 November 17, 2026. Partial Batch B implementation and local synthetic evidence.
 The [same-voice listening evaluation](voice-listening-evaluation.md) now supplies
 14 matched synthetic pairs, an offline blinded player and provenance-aware rating

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-analysis-lab.md and PROJECT_STATE.
+  The Bandwidth loopback feeds the Hume parser from the same PCM
+  as recognition. A fresh synthetic cue changes only speed.
+  Lost, delayed and blocked fixtures keep neutral delivery.
+  Owner disabled, $0, live Hume and handset listening open.
+
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   The real Vosk Bandwidth replay keeps a paused Friday repair in one
   turn and sends one clear. The 300 ms target remains open and the

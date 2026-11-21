@@ -16,7 +16,7 @@ from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
 from imperium.pilot.store import Store
 from imperium.pilot.audio import PcmFrame, TurnBinding
 from imperium.pilot.expression import AnalysisPermit, ExpressionSidecar, HumeExpression
-from imperium.pilot.voice_analysis import FixtureTransport
+from imperium.pilot.voice_analysis import CaptureAnalysis, FixtureTransport
 from imperium.pilot.voice_capture import packet
 
 
@@ -68,6 +68,18 @@ class VoiceAnalysisTests(unittest.TestCase):
             prefs["communication"]["voice"] = {"speed": speed}
         with self.store.db() as db:
             db.execute("UPDATE accounts SET preferences=? WHERE id='owner'", (json.dumps(prefs),))
+
+    def test_retiring_an_old_capture_preserves_the_new_binding(self):
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        capture = CaptureAnalysis(session, session.analysis_preferences)
+        old = capture.start(None)
+        new = capture.start(None)
+        capture.invalidate(old)
+        self.assertFalse(capture.current(old))
+        self.assertTrue(capture.current(new))
+        capture.invalidate(new)
+        self.assertFalse(capture.current(new))
 
     @contextmanager
     def lab(self, mode="confusion", activity_factory=None):

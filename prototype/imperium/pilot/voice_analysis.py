@@ -1,4 +1,4 @@
-"""Ephemeral browser-capture analysis. No tools, durable memory or network setup.
+"""Ephemeral voice-capture analysis. No tools, durable memory or network setup.
 
 The lab can exercise the real Hume parser against synthetic local transport data.
 It cannot issue live permits or construct a Hume network socket.
@@ -51,7 +51,7 @@ class FixtureTransport:
                 end = self.samples // 16
                 expressions = (
                     ("hesitation", "confusion")
-                    if self.mode == "overlap"
+                    if self.mode in {"overlap", "lag"}
                     else ("confusion" if self.mode == "confusion" else "hesitation",)
                 )
                 result = {
@@ -193,8 +193,10 @@ class CaptureAnalysis:
                 "previous_cleanup_complete": self.last_cleanup,
             }
 
-    def invalidate(self):
+    def invalidate(self, binding=None):
         with self.lock:
+            if binding is not None and not self._bound(binding):
+                return
             self.binding = None
             if self.sidecar:
                 self.sidecar.invalidate()

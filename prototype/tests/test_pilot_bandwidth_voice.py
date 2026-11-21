@@ -38,6 +38,7 @@ from imperium.pilot.service import Application
 from imperium.pilot.profiles import preview_profile
 from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, utc
 from imperium.pilot.voice_service import build_voice_services
+from imperium.pilot.voice_analysis import FixtureTransport
 from test_pilot_google import GoogleHTTP
 from test_pilot_voice_service import BASE, OWNER, SERVICE, Model
 
@@ -156,12 +157,14 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.addCleanup(self.model.release.set)
 
     @contextmanager
-    def stream_speech(self, decoder, synthesize):
+    def stream_speech(self, decoder, synthesize, *, analysis_fixture=None):
         from websockets.exceptions import InvalidStatus
         from websockets.sync.client import connect
 
         self.authenticate()
-        host = BandwidthSpeechHost(self.runtime, CALL, decoder=decoder, synthesize=synthesize)
+        host = BandwidthSpeechHost(
+            self.runtime, CALL, decoder=decoder, synthesize=synthesize, analysis_fixture=analysis_fixture
+        )
         settings = ET.fromstring(host.offer.bxml())[0].attrib
         authorization = basic(settings["destinationUsername"], settings["destinationPassword"])
         with host.listen() as server:
@@ -193,6 +196,140 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval(self):
         self.stream_calendar_work()
+
+    def test_streamed_analysis_fixture_matches_decoded_audio_and_adjusts_speed(self):
+        self.stream_analysis_trial("confusion", expected_speed=0.9)
+
+    def test_streamed_analysis_preserves_an_explicit_speed(self):
+        self.stream_analysis_trial("confusion", explicit_speed=True)
+
+    def test_streamed_analysis_is_off_without_owner_opt_in(self):
+        self.stream_analysis_trial("confusion", enabled=False)
+
+    def test_streamed_analysis_opt_out_during_capture_keeps_normal_speed(self):
+        self.stream_analysis_trial("confusion", opt_out_during_capture=True)
+
+    def test_streamed_analysis_provider_loss_keeps_the_call_responsive(self):
+        self.stream_analysis_trial("loss")
+
+    def test_streamed_analysis_settings_reader_never_holds_playback(self):
+        self.stream_analysis_trial("confusion", blocked_reader=True)
+
+    def stream_analysis_trial(
+        self,
+        mode,
+        *,
+        expected_speed=1.0,
+        explicit_speed=False,
+        blocked_reader=False,
+        enabled=True,
+        opt_out_during_capture=False,
+        native_decoder=None,
+        native_synthesizer=None,
+        native_audio=None,
+    ):
+        profile = {
+            "analysis": {"enabled": enabled, "provider": "hume-expression" if enabled else "none"},
+        }
+        if explicit_speed:
+            profile["voice"] = {"speed": 1.0, "speed_explicit": True}
+        self.store.set_preferences("owner", {"communication": profile})
+        received_frames, recognized_frames, spoken = [], [], []
+        entered, release = threading.Event(), threading.Event()
+        send = FixtureTransport.send
+        preferences = LocalVoiceSession.analysis_preferences
+
+        def observe(transport, frame):
+            if isinstance(frame, bytes):
+                received_frames.append(frame)
+            return send(transport, frame)
+
+        def read(session):
+            if blocked_reader:
+                entered.set()
+                release.wait(5)
+            return preferences(session)
+
+        decoder = native_decoder or SpeechFixture({b"\xa0": "What time is it?"})
+        feed = decoder.feed
+        prepare = getattr(decoder, "prepare", None)
+
+        def observe_recognition(frame):
+            recognized_frames.append(frame)
+            return feed(frame)
+
+        decoder.feed = observe_recognition
+        if prepare is not None:
+
+            def prepare_unrecorded():
+                prepare()
+                recognized_frames.clear()
+
+            decoder.prepare = prepare_unrecorded
+
+        def synthesize(reply, token):
+            token.check()
+            audio = native_synthesizer(reply, token) if native_synthesizer else b"\x89" * 320
+            spoken.append((reply["text"], reply["voice"]["speed"], audio))
+            return audio
+
+        waveform = native_audio if native_audio is not None else b"\xa0" * 2240
+        with (
+            patch.object(FixtureTransport, "send", observe),
+            patch.object(LocalVoiceSession, "analysis_preferences", read),
+            self.stream_speech(lambda: decoder, synthesize, analysis_fixture=mode) as (host, client),
+        ):
+            try:
+                began = time.monotonic()
+                audio = b"\xff" * 3200 + waveform + b"\xff" * 8800
+                disabled = False
+                for sequence, offset in enumerate(range(0, len(audio), 160), 1):
+                    client.send(media_frame(sequence, audio[offset : offset + 160]))
+                    time.sleep(max(0, began + sequence / 50 - time.monotonic()))
+                    if opt_out_during_capture and received_frames and not disabled:
+                        self.store.set_preferences(
+                            "owner", {"communication": {"analysis": {"enabled": False, "provider": "none"}}}
+                        )
+                        disabled = True
+                output = json.loads(client.recv(timeout=4))
+                self.assertEqual(output["eventType"], "playAudio")
+                self.assertEqual(base64.b64decode(output["media"]["payload"]), spoken[0][2][:320])
+                if opt_out_during_capture:
+                    self.assertTrue(disabled)
+                if blocked_reader:
+                    self.assertTrue(entered.is_set())
+                    self.assertFalse(release.is_set())
+                client.send(json.dumps(stream_event("stop")))
+                self.assertTrue(host.done.wait(3))
+            finally:
+                release.set()
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual(host.report["turns"], 1)
+        self.assertEqual(len(spoken), 1)
+        self.assertRegex(spoken[0][0], r"\d+:\d+")
+        self.assertEqual(spoken[0][1], expected_speed)
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+        if mode and enabled and not blocked_reader:
+            self.assertGreater(len(received_frames), 0)
+            self.assertTrue(
+                received_frames == recognized_frames[: len(received_frames)],
+                "Analysis and recognition must receive the same decoded frame prefix",
+            )
+        else:
+            self.assertEqual(received_frames, [])
+        with self.store.db() as db:
+            rows = db.execute("SELECT role,content FROM messages").fetchall()
+        spoken_question = "what time is it" if native_decoder is not None else "What time is it?"
+        self.assertEqual([tuple(row) for row in rows], [("user", spoken_question)])
+        return {
+            "timing": host.report["timing"],
+            "analysis_frames": len(received_frames),
+            "speed": spoken[0][1],
+            "pcm_audio": spoken[0][2],
+            "reply": spoken[0][0],
+        }
 
     def test_streamed_progress_is_withdrawn_if_work_finishes_during_synthesis(self):
         self.stream_calendar_work(finish_during_synthesis=True)

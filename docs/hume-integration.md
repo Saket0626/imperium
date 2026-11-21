@@ -9,6 +9,10 @@ synthetic and real loopback WebSocket tests. See [adapter evidence](expression-a
 The [local voice harness](voice-analysis-lab.md) now feeds that parser from actual
 capture frames using non-network synthetic fixtures; live access stays disabled.
 This does not close account-access, real-audio or listening-evaluation gates.
+The [phone-audio comparison](voice-analysis-lab.md#bandwidth-phone-audio-comparison)
+uses the same parser beside Vosk and Windows synthesis. A fresh
+opted-in fixture changed speed. Delayed, interrupted or unreliable
+analysis retained ordinary delivery.
 
 ## Product and access boundaries
 
