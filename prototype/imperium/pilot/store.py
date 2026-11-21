@@ -138,7 +138,7 @@ CREATE TABLE IF NOT EXISTS tasks (
  id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), kind TEXT NOT NULL,
  args TEXT NOT NULL, state TEXT NOT NULL, due REAL NOT NULL, created REAL NOT NULL,
  expires REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until REAL,
- stage TEXT NOT NULL DEFAULT 'ready', epoch INTEGER NOT NULL, approved_until REAL, action_digest TEXT,
+ stage TEXT NOT NULL DEFAULT 'ready', epoch INTEGER NOT NULL, approved_until REAL, approval_binding TEXT, action_digest TEXT,
  result TEXT, error TEXT, parent TEXT, urgency TEXT NOT NULL DEFAULT 'routine', category TEXT
 );
 CREATE INDEX IF NOT EXISTS task_queue ON tasks(state,due);
@@ -216,6 +216,7 @@ class Store:
                 ("tasks", "sms_review_action", "TEXT"),
                 ("tasks", "native_message_id", "TEXT"),
                 ("tasks", "action_digest", "TEXT"),
+                ("tasks", "approval_binding", "TEXT"),
                 ("messages", "intake_timezone", "TEXT"),
                 ("messages", "prior_message_id", "INTEGER"),
                 ("messages", "journal_reply", "INTEGER NOT NULL DEFAULT 0"),
@@ -423,7 +424,8 @@ class Store:
             return task_id
         if parent and kind in ("action", "sms", "reminder", "briefing"):
             origin = db.execute(
-                "SELECT json_extract(args,'$.messages_binding') FROM tasks WHERE id=? AND account_id=?",
+                "SELECT COALESCE(approval_binding,json_extract(args,'$.messages_binding')) "
+                "FROM tasks WHERE id=? AND account_id=?",
                 (parent, account_id),
             ).fetchone()
             binding = origin[0] if origin else None
@@ -489,9 +491,13 @@ class Store:
     def _enqueue_reply(self, db, task, reply, key, *, metadata=None, expires=None):
         account_id = task["account_id"]
         provider = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
-        native = "messages_binding" in task["args"] or (
-            task.get("kind") in {"reminder", "briefing"}
-            and self.scheduled_message_binding(account_id, task["id"], _db=db) is not None
+        native = (
+            task.get("approval_binding") is not None
+            or "messages_binding" in task["args"]
+            or (
+                task.get("kind") in {"reminder", "briefing"}
+                and self.scheduled_message_binding(account_id, task["id"], _db=db) is not None
+            )
         )
         parts = (
             [reply]
@@ -514,7 +520,8 @@ class Store:
         """Read the route of the action that created this local schedule."""
         with self.db() if _db is None else nullcontext(_db) as db:
             row = db.execute(
-                "SELECT json_extract(creator.args,'$.messages_binding') FROM tasks occurrence "
+                "SELECT COALESCE(creator.approval_binding,json_extract(creator.args,'$.messages_binding')) "
+                "FROM tasks occurrence "
                 "JOIN schedules s ON s.id=occurrence.parent AND s.account_id=occurrence.account_id "
                 "AND s.kind=occurrence.kind JOIN tasks creator ON creator.id=s.id "
                 "AND creator.account_id=s.account_id AND creator.kind='action' "
@@ -1127,10 +1134,10 @@ class Store:
             digest = _action_digest(account_id, task_id, arguments)
             if frozen["action_digest"] not in (None, digest):
                 return False
+            if source_messages_binding is not None and (source_event_id is None or source_current is None):
+                return False
             if arguments.get("voice_review_native") and (
-                source_event_id is None
-                or source_current is None
-                or source_messages_binding is None
+                source_messages_binding is None
                 or source_messages_binding != arguments.get("messages_binding")
             ):
                 return False
@@ -1186,9 +1193,10 @@ class Store:
             if source_current is not None and not source_current():
                 return False
             changed = db.execute(
-                "UPDATE tasks SET state='waiting',approved_until=?,action_digest=? WHERE id=? AND account_id=? "
+                "UPDATE tasks SET state='waiting',approved_until=?,approval_binding=?,action_digest=? "
+                "WHERE id=? AND account_id=? "
                 "AND state='proposed' AND expires>? AND epoch=(SELECT epoch FROM accounts WHERE id=?)",
-                (now + 600, digest, task_id, account_id, now, account_id),
+                (now + 600, source_messages_binding, digest, task_id, account_id, now, account_id),
             ).rowcount
         return bool(changed)
 
@@ -1817,7 +1825,8 @@ class Store:
                 ):
                     return False
             row = db.execute(
-                "SELECT t.args,t.approved_until,t.action_digest FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "SELECT t.args,t.approved_until,t.approval_binding,t.action_digest "
+                "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.account_id=? AND t.kind=? AND t.lease=? AND t.state='running' "
                 "AND t.lease_until>? AND a.enabled=1 AND t.epoch=a.epoch "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id)",
@@ -1828,6 +1837,7 @@ class Store:
             digest = _action_digest(task["account_id"], task["id"], task["args"])
             return (
                 row["approved_until"] == task["approved_until"]
+                and row["approval_binding"] == task.get("approval_binding")
                 and row["action_digest"] == task.get("action_digest")
                 and row["action_digest"] in (None, digest)
                 and _action_digest(task["account_id"], task["id"], json.loads(row["args"])) == digest

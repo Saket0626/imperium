@@ -378,6 +378,66 @@ class RbmTests(unittest.TestCase):
         self.now += 5
         return action
 
+    def test_replaced_rcs_grant_cannot_dispatch_an_approval_saved_before_restart(self):
+        action = self.delivered_mail_review()
+        self.assertEqual(self.incoming("approve-before-outage", f"APPROVE {action}"), "accepted")
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(action)["state"], "waiting")
+
+        self.grant = replace(self.grant, revision="fixture-after-outage")
+        self.pilot.close()
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot = self.make_pilot()
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.store.task(action)["state"], "failed")
+        self.assertEqual(self.store.task(action)["stage"], "ready")
+        self.assertFalse(self.sms_attempts)
+
+    def test_rcs_revocation_during_google_connector_setup_prevents_the_write(self):
+        action = self.delivered_mail_review()
+        self.assertEqual(self.incoming("approve-before-connect", f"APPROVE {action}"), "accepted")
+        connector = self.pilot.connector
+        observed = []
+
+        def revoke_during_setup(owner):
+            observed.append(self.store.task(action)["stage"])
+            self.grant = replace(self.grant, status="DECLINED")
+            return connector(owner)
+
+        self.pilot.connector = revoke_during_setup
+        self.drain()
+        self.assertEqual(observed, ["issuing"])
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.store.task(action)["state"], "failed")
+        self.assertFalse(self.sms_attempts)
+
+    def test_fresh_approval_after_rcs_recovery_uses_the_new_grant_for_the_receipt(self):
+        action = self.delivered_mail_review()
+        old_review = self.requests[-1][0]
+        old_binding = self.store.task(old_review)["args"]["messages_binding"]
+        self.grant = replace(self.grant, revision="fixture-signed-in-again")
+        self.assertNotEqual(self.channel.binding(), old_binding)
+        self.assertEqual(self.incoming("approve-after-recovery", f"APPROVE {action}"), "accepted")
+        self.assertEqual(self.incoming("approve-after-recovery", f"APPROVE {action}"), "duplicate")
+        self.drain()
+
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        message = self.http.parsed("sent1")
+        self.assertEqual(str(message["To"]), fixtures.PAYLOAD["to"])
+        self.assertEqual(str(message["Subject"]), fixtures.PAYLOAD["subject"])
+        self.assertEqual(
+            message.get_body(preferencelist=("plain",)).get_content().rstrip(), fixtures.PAYLOAD["body"]
+        )
+        receipt, body = self.requests[-1]
+        self.assertIn(fixtures.PAYLOAD["to"], body)
+        self.assertEqual(self.store.task(receipt)["args"]["messages_binding"], self.channel.binding())
+        self.assertEqual(self.store.task(old_review)["args"]["messages_binding"], old_binding)
+        self.assertEqual(self.delivery(receipt), "reconciled")
+        self.assertEqual(self.delivery(receipt), "duplicate")
+        self.assertFalse(self.sms_attempts)
+
     def test_delivered_review_cannot_approve_an_edited_recipient(self):
         action = self.delivered_mail_review()
         with self.store.db() as db:

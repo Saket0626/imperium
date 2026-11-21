@@ -665,10 +665,9 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
-        if args.get("voice_review_native"):
-            binding = args.get("messages_binding")
-            if binding is None or not self.messages_binding_current(task["account_id"], binding):
-                return False
+        binding = task.get("approval_binding") or args.get("messages_binding")
+        if args.get("voice_review_native") and binding is None:
+            return False
         approved = task["approved_until"] is not None and task["approved_until"] > self.store.clock()
         if not approved and self.store.review_required(task):
             return False
@@ -677,8 +676,10 @@ class Pilot:
 
             if not workflow_dispatch_allowed(self.store, task):
                 return False
-        return self.store.current(task) and (
-            approved or self.store.permitted(task["account_id"], args["name"], args["arguments"])
+        return (
+            self.store.current(task)
+            and (approved or self.store.permitted(task["account_id"], args["name"], args["arguments"]))
+            and self.messages_binding_current(task["account_id"], binding)
         )
 
     def _action(self, task):

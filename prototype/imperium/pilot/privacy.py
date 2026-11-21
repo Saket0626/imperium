@@ -277,7 +277,7 @@ def erase_company(
                 unresolved.append(task["id"])
                 # Preserve only the unresolved operation's recovery payload; its dispatch is fenced.
                 db.execute(
-                    "UPDATE tasks SET state='uncertain',approved_until=NULL,lease=NULL,"
+                    "UPDATE tasks SET state='uncertain',approved_until=NULL,approval_binding=NULL,lease=NULL,"
                     "result=CASE WHEN kind='action' THEN NULL ELSE result END,"
                     "error='erasure-awaiting-reconciliation' WHERE id=?",
                     (task["id"],),
@@ -285,7 +285,8 @@ def erase_company(
                 continue
             state = "cancelled" if task["state"] in {"proposed", "waiting", "running"} else task["state"]
             db.execute(
-                "UPDATE tasks SET args=?,result=?,state=?,stage='erased',approved_until=NULL,action_digest=NULL,"
+                "UPDATE tasks SET args=?,result=?,state=?,stage='erased',approved_until=NULL,approval_binding=NULL,"
+                "action_digest=NULL,"
                 "lease=NULL,native_message_id=NULL,error='content-erased' WHERE id=?",
                 (
                     encode({"content_erased": True}),

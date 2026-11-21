@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — carry the RCS approval grant into Google dispatch
+
+Native text approvals now preserve the grant that authorized the
+exact payload. The worker rechecks that grant before executing and
+at the Google connector. An available review approved under a newly
+recovered grant gets its receipt on that grant.
+
+- [Signed RCS and Google evidence](docs/messaging-channels.md#keep-google-dispatch-on-the-rcs-grant-that-approved-it).
+  Configured loopback tests retired the grant after queueing and
+  during Google OAuth refresh. Both produced zero Gmail writes. A
+  third case preserved an accepted provider ID without replaying
+  the uncertain write. Three fresh approvals on recovered grants
+  each yielded one exact Gmail write and a delivered RCS receipt.
+  Owner disabled, $0. Real RCS agent and handset access remain open.
+
 ## Active increment — pause draft access at operator mute
 
 The private Messages Home editor honors a local priority request during

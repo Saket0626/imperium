@@ -752,3 +752,60 @@ with zero live traffic and zero spending.
 The scripts, reports and fixture state are local. Real RCS still requires
 an approved agent and a compatible accepted handset tester within the
 existing budget. Dedicated SMS acceptance remains a separate live check.
+
+## Keep Google dispatch on the RCS grant that approved it
+
+An exact native text approval records the grant that was current when the
+worker accepted it. The saved proposal and exact reviewed payload keep their
+original identity. Before executing the action, and at the Google connector's
+authorization checks, the worker verifies that the approving grant is still
+current. A queued native request with standing permission uses its original
+route. A previously approved task saved by an older build also uses that
+original route when the newer approval field is empty.
+
+When the owner sends a fresh approval on a recovered grant for an available
+review, the action's receipt follows that grant. The review's delivery
+evidence remains on its original grant. If Gmail accepted the write before
+the loss of access and the worker could not confirm the result, activity
+shows the uncertain state. The connector's encrypted journal preserves the
+accepted provider ID for reconciliation.
+
+| Configured loopback case, three runs per build | Previous wheel | Updated source and wheel |
+| --- | --- | --- |
+| Grant retired by a signed launch callback after approval queued | One Gmail write per run | Zero Gmail writes |
+| Grant retired during Google OAuth refresh | One Gmail write per run | Zero Gmail writes |
+| Gmail accepted the write before the launch callback | One write per run, reported verified | One write per run, marked uncertain with no replay |
+| Fresh signed approval after a recovered grant | One exact write per run, result text failed to submit | One exact write and one matching delivered RCS receipt per run |
+
+The 12 scenarios per build use actual loopback HTTP ingress, signed RCS
+messages and launch events, the configured worker and the Google connector
+against a fixture mailbox. They compare the actual recipient, subject, body
+and write count. Repeated approvals and receipts preserved the outcome.
+Two databases written by the previous package were reopened with the exact
+new wheel. The queued approval ran once with its existing grant and made
+zero writes when that grant had been replaced.
+
+Source and the exact wheel each passed 338 focused checks. All 156
+packaged runtime files matched source. Lint, formatting, compilation
+and dependency checks passed. Targeted mypy reported the same existing
+`isinstance` argument diagnostic in the action validator on both builds.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_rbm
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/rcs-approved-action
+$wheel = Get-Item .vance/wheels/rcs-approved-action/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+$suite = @('test_pilot_rbm_runtime','test_pilot_rbm','test_pilot_messages','test_pilot_bandwidth','test_pilot_bandwidth_integration','test_pilot_privacy','test_pilot_google','test_pilot_google_review','test_pilot_sms_parts','test_pilot_service','test_pilot_context_handoff','test_pilot_revisions','test_pilot_company_controls','test_pilot_number_verification')
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.vance\activity-env\Scripts\python.exe .vance/probe-rcs-approved-action.py baseline
+.\.vance\activity-env\Scripts\python.exe .vance/probe-rcs-approved-action.py source
+.\.vance\activity-env\Scripts\python.exe .vance/probe-rcs-approved-action.py wheel
+.\.vance\activity-env\Scripts\python.exe .vance/probe-rcs-approved-action-migration.py
+```
+
+The owner pilot stayed disabled. No fixture reached a live provider and
+spending was $0. The next live RCS check needs an approved agent and a
+compatible accepted tester handset, then one exact review, approval and
+verified receipt through the authorized test route. The saved Bandwidth
+HTTP 403 still gates outbound dedicated SMS.

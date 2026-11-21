@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest native messaging evidence in docs/messaging-channels.md.
+  A Google action checks the RCS grant that approved it before
+  dispatch. A fresh approval after RCS recovery carries the resulting
+  receipt back on the renewed grant. Loopback signed launch and
+  Gmail fixtures passed. Source and wheel each passed 338 checks.
+  Owner disabled, $0.
+
 - Latest Messages Home evidence in docs/company-offline-analogs.md.
   The local operator's pending mute blocks private draft reads and edits
   before journal settlement. In-flight draft content is withheld at the
