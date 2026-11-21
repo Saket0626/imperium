@@ -16,6 +16,7 @@ from imperium.messages_conversation import (
 )
 from imperium.pilot.engine import Pilot
 from imperium.pilot.company_controls import settings
+from imperium.pilot.contracts import ProviderError
 from imperium.pilot.google import CAPABILITIES, EncryptedTokenStore, GoogleConnector, SCOPES
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.messages import MessagesChannel
@@ -24,6 +25,8 @@ from test_pilot_google import GoogleHTTP
 
 
 PAYLOAD = {"to": "sam@example.test", "subject": "Practice", "body": "Are you free on Thursday?"}
+NATIVE_GUID = "C7FBB45F-AB56-4CE1-8B51-A2967247389E"
+OTHER_GUID = "A3AB1EC2-F88D-4359-8ABE-B4808D53B916"
 
 
 class SharedMessagesTests(unittest.TestCase):
@@ -43,6 +46,7 @@ class SharedMessagesTests(unittest.TestCase):
         self.route = MessagesRoute("vance", "thread-1", "owner-handle")
         self.grant = "fixture-grant-1"
         self.prepare_hook = lambda: None
+        self.send_hook = lambda _: None
         self.fallback = False
         self.send_result = True
         self.outbox = []
@@ -62,14 +66,18 @@ class SharedMessagesTests(unittest.TestCase):
                 "subject": "fixture-owner",
             },
         )
-        self.channel = MessagesChannel(
+        self.channel = self.make_channel()
+        self.pilot = self.make_pilot()
+
+    def make_channel(self, *, strict=False):
+        return MessagesChannel(
             self.route,
             resolve=lambda proof: proof,
             authorized=lambda route: self.grant,
             prepare=self.prepare,
             verify_delivery=lambda proof: proof,
+            require_native_receipt=strict,
         )
-        self.pilot = self.make_pilot()
 
     def make_pilot(self, *, enabled=True):
         return Pilot(
@@ -95,6 +103,7 @@ class SharedMessagesTests(unittest.TestCase):
         def submit(identifier, reply):
             self.assertEqual(self.store.task(identifier)["stage"], "issuing")
             self.outbox.append((identifier, reply))
+            self.send_hook(identifier)
             return self.send_result
 
         return MessagesOutboundRoute(route, "iMessage", True, self.fallback, submit)
@@ -131,10 +140,115 @@ class SharedMessagesTests(unittest.TestCase):
                 return
         self.fail("The shared worker did not drain")
 
-    def delivery(self, identifier, *, route=None, status="delivered", transport="iMessage"):
+    def delivery(self, identifier, *, route=None, status="delivered", transport="iMessage", guid=None):
         return self.pilot.messages_delivery(
-            "owner", MessagesDelivery(route or self.route, identifier, status, transport)
+            "owner", MessagesDelivery(route or self.route, identifier, status, transport, guid)
         )
+
+    def test_strict_review_requires_causal_native_id_and_fresh_approval_after_restart(self):
+        self.channel = self.make_channel(strict=True)
+        self.pilot = self.make_pilot()
+        self.plan = {"action": {"name": "gmail.send", "arguments": PAYLOAD}, "reply": ""}
+        self.intake("draft", "Prepare the exact message for my approval.")
+        self.drain()
+        review, _ = self.outbox[-1]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.store.task(review)["state"], "uncertain")
+        self.assertEqual(self.delivery(review, guid=NATIVE_GUID), "refused")
+
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.channel = self.make_channel()  # A legacy replacement cannot weaken an issued task.
+        self.pilot = self.make_pilot()
+        self.assertEqual(self.delivery(review), "refused")
+        self.assertEqual(self.delivery(review, status="accepted", guid="bad-id"), "refused")
+        self.assertEqual(self.delivery(review, status="accepted", guid=NATIVE_GUID), "reconciled")
+        self.assertEqual(self.store.task(review)["state"], "submitted")
+        self.assertEqual(self.delivery(review, status="accepted", guid=NATIVE_GUID.lower()), "duplicate")
+        self.assertEqual(self.delivery(review, status="accepted", guid=OTHER_GUID), "refused")
+        self.assertEqual(self.delivery(review, guid=OTHER_GUID), "refused")
+        self.assertEqual(self.delivery(review, transport="SMS", guid=NATIVE_GUID), "refused")
+        self.now += 1
+        self.intake("before-delivery", f"APPROVE {action}")
+        self.now += 1
+        self.assertEqual(self.delivery(review, guid=NATIVE_GUID), "reconciled")
+        self.assertEqual(self.delivery(review, guid=NATIVE_GUID), "duplicate")
+        self.assertEqual(self.store.task(review)["result"]["provider_message_id"], NATIVE_GUID.lower())
+        self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.now += 1
+        self.intake("after-delivery", f"APPROVE {action}")
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        sent = self.http.parsed("sent1")
+        self.assertEqual(str(sent["To"]), PAYLOAD["to"])
+        self.assertEqual(sent.get_body(preferencelist=("plain",)).get_content().rstrip(), PAYLOAD["body"])
+        self.assertEqual(self.sms_attempts, [])
+
+    def test_strict_receipt_survives_a_crash_after_the_provider_accepts(self):
+        self.channel = self.make_channel(strict=True)
+        self.pilot = self.make_pilot()
+
+        def accepted(operation):
+            self.assertEqual(self.delivery(operation, status="accepted", guid=NATIVE_GUID), "reconciled")
+            raise SystemExit(7)
+
+        self.send_hook = accepted
+        self.intake("end", "bye")
+        self.assertTrue(self.pilot.run_once())
+        with self.assertRaises(SystemExit):
+            self.pilot.run_once()
+        operation, _ = self.outbox[0]
+        self.assertEqual(self.store.task(operation)["state"], "submitted")
+        self.now += 61
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot = self.make_pilot()
+        self.assertEqual(self.delivery(operation, guid=NATIVE_GUID), "reconciled")
+        self.drain()
+        self.assertEqual(len(self.outbox), 1)
+        self.assertEqual(self.store.task(operation)["result"]["delivery"], "delivered")
+
+    def test_strict_delivery_can_arrive_before_the_transport_returns(self):
+        self.channel = self.make_channel(strict=True)
+        self.pilot = self.make_pilot()
+
+        def early_terminal(operation):
+            self.assertEqual(self.delivery(operation, guid=NATIVE_GUID), "refused")
+            self.assertEqual(self.delivery(operation, status="accepted", guid=NATIVE_GUID), "reconciled")
+            self.now += 1
+            self.assertEqual(self.delivery(operation, guid=NATIVE_GUID), "reconciled")
+
+        self.send_hook = early_terminal
+        self.intake("end", "bye")
+        self.drain()
+        ((operation, _),) = self.outbox
+        task = self.store.task(operation)
+        self.assertEqual(task["state"], "delivered")
+        self.assertLess(task["result"]["accepted_at"], task["result"]["retrieved_at"])
+        self.assertEqual(self.delivery(operation, status="accepted", guid=NATIVE_GUID), "duplicate")
+        self.assertEqual(self.delivery(operation, status="undelivered", guid=NATIVE_GUID), "refused")
+
+    def test_strict_post_dispatch_failure_keeps_uncertainty_and_rejects_id_reuse(self):
+        self.channel = self.make_channel(strict=True)
+        self.pilot = self.make_pilot()
+
+        def timeout(_):
+            raise ProviderError("relay-error", retryable=True)
+
+        self.send_hook = timeout
+        self.intake("end", "bye")
+        self.drain()
+        first, _ = self.outbox[0]
+        self.assertEqual(self.store.task(first)["state"], "uncertain")
+        self.now += 61
+        self.drain()
+        self.assertEqual(len(self.outbox), 1)
+        self.assertEqual(self.delivery(first, status="accepted", guid=NATIVE_GUID), "reconciled")
+        self.intake("other", "goodbye")
+        self.drain()
+        second, _ = self.outbox[1]
+        self.assertEqual(self.delivery(second, status="accepted", guid=NATIVE_GUID), "refused")
+        self.assertEqual(self.store.task(second)["state"], "uncertain")
+        self.assertEqual(len(self.outbox), 2)
 
     def test_thread_and_text_style_continue_in_authenticated_voice(self):
         self.intake("style", "style butler")

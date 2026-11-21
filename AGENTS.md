@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest exact iMessage receipt evidence in docs/messaging-channels.md.
+  A trusted relay can pin an Apple GUID to an issued dispatch. A different
+  or missing GUID cannot complete delivery or open a review. Post-dispatch
+  failures stay uncertain without replay. Owner disabled, $0.
+
 - Latest private Mac route check in docs/messaging-channels.md.
   Read one selected chat and optional native GUID without loading the
   pilot. Exact account, service, participant and link checks preserve

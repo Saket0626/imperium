@@ -12,18 +12,33 @@ from ..messages_conversation import (
 from .store import identity
 
 
+_IMESSAGE_GUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+
 class MessagesChannel:
     """Wrap trusted local transport resolvers. There is no public intake route."""
 
     def __init__(
-        self, route, *, resolve, authorized, prepare, verify_delivery, transport="iMessage", owner=None
+        self,
+        route,
+        *,
+        resolve,
+        authorized,
+        prepare,
+        verify_delivery,
+        transport="iMessage",
+        owner=None,
+        require_native_receipt=False,
     ):
         if transport == "RCS" and (type(owner) is not str or not re.fullmatch(r"\+[1-9][0-9]{7,14}", owner)):
             raise ValueError("rcs-owner-required")
         if not callable(verify_delivery):
             raise ValueError("imessage-delivery-verifier-required")
+        if type(require_native_receipt) is not bool or (require_native_receipt and transport != "iMessage"):
+            raise ValueError("invalid-imessage-native-receipt-mode")
         self.route = route
         self.transport, self.owner = transport, owner
+        self.require_native_receipt = require_native_receipt
         digest = messages_route_digest(route)
         self.route_key = digest if transport == "iMessage" else identity(transport, digest)
         self.authorized = authorized
@@ -92,10 +107,19 @@ class MessagesChannel:
             type(event) is not MessagesDelivery
             or event.route != self.route
             or event.transport != self.transport
-            or event.status not in ("delivered", "undelivered")
+            or event.status not in ("accepted", "delivered", "undelivered")
             or type(event.dispatch_id) is not str
         ):
             return "refused"
+        native = event.native_message_id
+        if native is not None:
+            if (
+                self.transport != "iMessage"
+                or type(native) is not str
+                or not _IMESSAGE_GUID.fullmatch(native)
+            ):
+                return "refused"
+            native = native.lower()
         if self.transport == "RCS":
             if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", event.dispatch_id):
                 return "refused"
@@ -104,6 +128,10 @@ class MessagesChannel:
             operation = event.dispatch_id
         else:
             return "refused"
+        if event.status == "accepted":
+            if operation is None or native is None:
+                return "refused"
+            return store.bind_imessage_receipt(account_id, operation, self.route_key, native)
         return store.delivery(
             account_id,
             operation,
@@ -111,4 +139,5 @@ class MessagesChannel:
             event.status,
             messages_route=self.route_key,
             messages_transport=self.transport,
+            imessage_message_id=native,
         )

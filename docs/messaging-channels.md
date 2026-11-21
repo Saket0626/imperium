@@ -145,6 +145,58 @@ a one-owner, one-to-one handset run with correlated native delivery. A public
 route, deployed relay and RCS integration are still open. Keep the original
 uncertain SMS in its own journal.
 
+## Bind an iMessage receipt to the exact native message
+
+A trusted local relay can create its `MessagesChannel` with
+`require_native_receipt=True`. The pilot saves that requirement at the
+dispatch boundary. The relay passes authenticated evidence through
+`Pilot.messages_delivery`. Its verifier resolves the exact route, the
+durable VANCE dispatch ID and the causally linked native message GUID.
+History found by body or timestamp alone cannot establish that link.
+
+```python
+MessagesDelivery(route, dispatch_id, "accepted", "iMessage", native_guid)
+MessagesDelivery(route, dispatch_id, "delivered", "iMessage", native_guid)
+```
+
+`accepted` binds the GUID once and records submission with unknown
+delivery. `delivered` and `undelivered` require the same stored GUID.
+The relay may publish acceptance before the send call returns or recover
+the same event after restart. If a terminal event arrives first, the relay
+must recover the exact acceptance record and present the terminal event
+again. A transport return without matching acceptance leaves the task
+uncertain. A post-dispatch error also leaves it uncertain and does not
+queue another send. Existing operation-ID receipt adapters still work
+for their own submissions.
+
+The fixtures exercise a transport timeout, a worker crash after
+acceptance, early and duplicate delivery, a second operation trying
+to reuse the GUID, and an issued task reopening through a legacy
+adapter. The Google fixture verifies one exact email after the matching
+review delivery and a freshly received approval. The earlier approval
+caused zero sends. This uses the existing shared worker and connector
+with synthetic transport and mailbox evidence.
+
+Source passed 213 tests and the exact wheel passed 214, including a signed
+voice correction with RCS follow-up. Four native receipt cases passed
+three more wheel runs. A separate replay opened a submitted legacy task
+from the prior wheel and reconciled its original receipt without sending
+again. All 157 package paths matched source. The two updated receipt
+modules passed typing. The existing `engine.py` diagnostic matched the
+previous source.
+
+```powershell
+$wheel = Get-Item .vance/wheels/imessage-native-dispatch/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.messages as native; assert '.whl' in native.__file__; unittest.main(module=None)" -q test_pilot_messages test_pilot_mac_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_context_handoff test_pilot_privacy test_pilot_bandwidth_integration test_pilot_service test_pilot_sms_parts test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_correction_and_calendar_receipt_use_the_bound_rcs_thread
+```
+
+The approved Mac still needs a local relay that can correlate its native
+GUID to a specific send, plus an exact iPhone receipt observation. The
+[private Mac preflight](#check-one-private-mac-imessage-route-before-enabling-a-relay)
+reads local metadata. Detailed GUID correlation comes from the relay's
+trusted resolver. The owner runtime stayed disabled and spending was $0.
+
 ## Queued action acknowledgments
 
 A ready SMS acknowledgment can take the next worker turn before the

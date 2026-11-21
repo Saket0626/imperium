@@ -215,6 +215,7 @@ class Store:
                 ("tasks", "sms_previous", "TEXT"),
                 ("tasks", "sms_review_action", "TEXT"),
                 ("tasks", "native_message_id", "TEXT"),
+                ("tasks", "imessage_native_required", "INTEGER NOT NULL DEFAULT 0"),
                 ("tasks", "action_digest", "TEXT"),
                 ("tasks", "approval_binding", "TEXT"),
                 ("messages", "intake_timezone", "TEXT"),
@@ -1881,7 +1882,14 @@ class Store:
             return bool(db.execute("UPDATE tasks SET stage='issuing' WHERE id=?", (task["id"],)).rowcount)
 
     def prepare_sms(
-        self, task, *, source_current=None, source_owner=None, native_message_id=None, check_reply=None
+        self,
+        task,
+        *,
+        source_current=None,
+        source_owner=None,
+        native_message_id=None,
+        imessage_native_required=False,
+        check_reply=None,
     ):
         """Atomic dispatch boundary shared with inbound contact-control transactions."""
         from .policy import contact_decision
@@ -2037,8 +2045,8 @@ class Store:
                         (task["account_id"], task["id"], now),
                     )
                 db.execute(
-                    "UPDATE tasks SET stage='issuing',native_message_id=? WHERE id=?",
-                    (native_message_id, task["id"]),
+                    "UPDATE tasks SET stage='issuing',native_message_id=?,imessage_native_required=? WHERE id=?",
+                    (native_message_id, int(imessage_native_required), task["id"]),
                 )
             return decision
 
@@ -2319,6 +2327,46 @@ class Store:
             (account_id, operation, attempt),
         ).fetchone()
 
+    def bind_imessage_receipt(self, account_id, operation, route, native_id):
+        """Record causal acceptance reported by the trusted iMessage resolver."""
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT state,native_message_id,json_extract(args,'$.messages_binding') FROM tasks "
+                "WHERE id=? AND account_id=? AND kind='sms' AND stage='issuing' AND imessage_native_required=1",
+                (operation, account_id),
+            ).fetchone()
+            if row is None or not row[2] or row[2].partition(":")[0] != route:
+                return "refused"
+            if row[1] is not None:
+                return "duplicate" if row[1] == native_id else "refused"
+            if (
+                row[0] not in ("running", "uncertain", "submitted")
+                or db.execute(
+                    "SELECT 1 FROM tasks WHERE account_id=? AND native_message_id=?", (account_id, native_id)
+                ).fetchone()
+            ):
+                return "refused"
+            now = self.clock()
+            recorded_at = utc(now)
+            result = {
+                "dispatch_id": operation,
+                "provider_message_id": native_id,
+                "transport": "iMessage",
+                "delivery": "unknown",
+                "accepted_at": recorded_at,
+                "retrieved_at": recorded_at,
+            }
+            db.execute(
+                "UPDATE tasks SET native_message_id=?,state='submitted',result=?,error=NULL,lease=NULL WHERE id=?",
+                (native_id, encode(result), operation),
+            )
+            db.execute(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'submitted',?,?)",
+                (account_id, operation, encode({"provider": "imessage", "native_receipt_bound": True}), now),
+            )
+            return "reconciled"
+
     def delivery(
         self,
         account_id,
@@ -2328,6 +2376,7 @@ class Store:
         *,
         messages_route=None,
         messages_transport="iMessage",
+        imessage_message_id=None,
         bandwidth=False,
         bandwidth_error_code=None,
         recovering=False,
@@ -2339,7 +2388,8 @@ class Store:
             native = messages_transport == "RCS" and messages_route is not None and operation is None
             match = "native_message_id" if native else "id"
             row = db.execute(
-                "SELECT id,result,state,stage,attempts,json_extract(args,'$.messages_binding') AS binding FROM tasks "
+                "SELECT id,result,state,stage,attempts,native_message_id,imessage_native_required,"
+                "json_extract(args,'$.messages_binding') AS binding FROM tasks "
                 f"WHERE {match}=? AND account_id=? AND kind='sms'",
                 (receipt if native else operation, account_id),
             ).fetchone()
@@ -2347,6 +2397,15 @@ class Store:
                 return "refused"
             binding = row["binding"]
             if messages_route != (binding.partition(":")[0] if binding is not None else None):
+                return "refused"
+            if row["imessage_native_required"]:
+                if (
+                    messages_transport != "iMessage"
+                    or imessage_message_id is None
+                    or row["native_message_id"] != imessage_message_id
+                ):
+                    return "refused"
+            elif imessage_message_id is not None:
                 return "refused"
             result = json.loads(row["result"] or "null") or {}
             receipt_key = (

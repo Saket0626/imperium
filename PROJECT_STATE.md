@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — bind exact native iMessage receipts
+
+- An opted-in relay persists the native receipt requirement before
+  dispatch. It can bind one causal Apple GUID to that operation and
+  reconcile only a matching delivery. Missing acceptance keeps the
+  send uncertain and post-dispatch failure cannot queue a retry.
+- Fixtures exercise a crash, early terminal evidence, conflicting
+  GUIDs, and reopening through a legacy adapter. One matching review
+  and a fresh approval produce one exact fixture Gmail message.
+  The packaged suite passed 214 tests. A prior-wheel task migrated
+  and reconciled its original receipt without a resend.
+- Next, attach this contract to the approved Mac relay and verify the
+  native GUID and handset observation. Owner disabled, $0. The free
+  Bandwidth outbound and live RCS routes remain open.
+  [Native receipt contract](docs/messaging-channels.md#bind-an-imessage-receipt-to-the-exact-native-message)
+
 ## Active increment — inspect one private Mac iMessage route
 
 - `imessage-readiness` checks the exact account, iMessage service,

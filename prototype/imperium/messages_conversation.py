@@ -200,6 +200,7 @@ class MessagesDelivery:
     dispatch_id: str
     status: str
     transport: Optional[str] = None
+    native_message_id: Optional[str] = None
 
 
 @dataclass(frozen=True)

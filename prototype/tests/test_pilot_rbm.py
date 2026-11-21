@@ -26,6 +26,7 @@ OTHER = "+13125550109"
 
 
 class RbmTests(unittest.TestCase):
+    make_channel = fixtures.SharedMessagesTests.make_channel
     make_pilot = fixtures.SharedMessagesTests.make_pilot
     model = fixtures.SharedMessagesTests.model
     drain = fixtures.SharedMessagesTests.drain

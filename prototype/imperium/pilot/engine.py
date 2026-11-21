@@ -922,6 +922,7 @@ class Pilot:
             raise ProviderError("imessage-binding-unavailable")
         binding = task["args"]["messages_binding"]
         provider_message_id = channel.provider_message_id(task["id"])
+        require_native_receipt = getattr(channel, "require_native_receipt", False)
         decision = None
 
         def authorize():
@@ -931,13 +932,19 @@ class Pilot:
                 source_current=lambda: channel.current(binding),
                 source_owner=channel.owner,
                 native_message_id=provider_message_id,
+                imessage_native_required=require_native_receipt,
                 check_reply=lambda db: privacy.require_google_reply_current(
                     db, self.local_token_store, task["account_id"]
                 ),
             )
             return decision["allowed"]
 
-        accepted = channel.submit(binding, task["id"], task["args"]["body"], authorize)
+        try:
+            accepted = channel.submit(binding, task["id"], task["args"]["body"], authorize)
+        except ProviderError:
+            if require_native_receipt and decision and decision["allowed"]:
+                raise ProviderError("imessage-native-acceptance-unverified", uncertain=True) from None
+            raise
         if decision is None:
             raise ProviderError(channel.transport.lower() + "-binding-refused")
         if not decision["allowed"]:
@@ -955,6 +962,11 @@ class Pilot:
                 error=decision["reason"],
                 retry_at=decision["next_at"] or self.store.clock() + 300,
             )
+        if require_native_receipt:
+            # The relay records causal acceptance through its trusted resolver.
+            # An accepted or terminal event that already won this lease survives.
+            self.store.finish(task, "uncertain", error="imessage-native-acceptance-unverified")
+            return
         if accepted is not True:
             raise ProviderError(channel.transport.lower() + "-submission-uncertain", uncertain=True)
         self.store.finish(
