@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — bind approvals to the exact queued action
+
+VANCE checks an action's saved fingerprint before approval and compares
+the live payload and approval deadline with the worker's copy before
+dispatch. Signed RCS fixtures blocked an edited recipient and edited
+message text. A migrated older review verified one exact fixture send
+after duplicate approval. No live handsets or Google writes were used.
+
+- [Approval evidence](docs/batch-a-evidence.md#bind-approvals-to-the-exact-queued-action).
+  Source 1,196 passed and two skipped. Exact wheel 458 passed.
+  Owner disabled, $0. Live SMS reply and physical call proof remain open.
+
 ## Active increment — show exact Google reviews in readable fields
 
 New Gmail and Calendar reviews show labeled fields in all three wording

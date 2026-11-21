@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/batch-a-evidence.md and PROJECT_STATE.
+  An action's saved fingerprint is checked at approval and dispatch.
+  The worker rechecks the live approval deadline. Changed recipient or
+  body and a cleared approval produced zero fixture Gmail requests.
+  Wheel 458 with five repeated cases. Owner disabled, $0.
+
+- Latest increment in docs/batch-a-evidence.md and PROJECT_STATE.
   New Google reviews label the exact fields across the three wording
   profiles. Quoted lines cannot appear as separate approval instructions.
   The stored action, delivery check and approval policy stay separate.

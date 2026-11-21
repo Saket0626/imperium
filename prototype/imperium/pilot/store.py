@@ -59,6 +59,10 @@ def _reply_digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _action_digest(account_id, task_id, arguments):
+    return hashlib.sha256(encode((account_id, task_id, arguments)).encode()).hexdigest()
+
+
 def _record_provider_time(db, account_id, event_id, column, sent_at):
     if column is not None:
         db.execute(
@@ -133,7 +137,7 @@ CREATE TABLE IF NOT EXISTS tasks (
  id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), kind TEXT NOT NULL,
  args TEXT NOT NULL, state TEXT NOT NULL, due REAL NOT NULL, created REAL NOT NULL,
  expires REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until REAL,
- stage TEXT NOT NULL DEFAULT 'ready', epoch INTEGER NOT NULL, approved_until REAL,
+ stage TEXT NOT NULL DEFAULT 'ready', epoch INTEGER NOT NULL, approved_until REAL, action_digest TEXT,
  result TEXT, error TEXT, parent TEXT, urgency TEXT NOT NULL DEFAULT 'routine', category TEXT
 );
 CREATE INDEX IF NOT EXISTS task_queue ON tasks(state,due);
@@ -210,6 +214,7 @@ class Store:
                 ("tasks", "sms_previous", "TEXT"),
                 ("tasks", "sms_review_action", "TEXT"),
                 ("tasks", "native_message_id", "TEXT"),
+                ("tasks", "action_digest", "TEXT"),
                 ("messages", "intake_timezone", "TEXT"),
                 ("messages", "prior_message_id", "INTEGER"),
                 ("messages", "journal_reply", "INTEGER NOT NULL DEFAULT 0"),
@@ -443,8 +448,8 @@ class Store:
             part_id = task_id if index == 0 else identity(account_id, kind, key, "part", index)
             db.execute(
                 "INSERT OR IGNORE INTO tasks(id,account_id,kind,args,state,due,created,expires,epoch,"
-                "parent,approved_until,urgency,category,sms_previous,sms_review_action) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "parent,approved_until,action_digest,urgency,category,sms_previous,sms_review_action) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     part_id,
                     account_id,
@@ -457,6 +462,7 @@ class Store:
                     account["epoch"],
                     parent,
                     approved_until,
+                    _action_digest(account_id, part_id, part) if kind == "action" else None,
                     urgency,
                     encode(category),
                     previous,
@@ -1104,9 +1110,15 @@ class Store:
             if held(db, task_id):
                 return False
             frozen = db.execute(
-                "SELECT args FROM tasks WHERE account_id=? AND id=?", (account_id, task_id)
+                "SELECT args,action_digest FROM tasks WHERE account_id=? AND id=? AND kind='action'",
+                (account_id, task_id),
             ).fetchone()
-            arguments = json.loads(frozen[0]) if frozen else {}
+            if frozen is None:
+                return False
+            arguments = json.loads(frozen["args"])
+            digest = _action_digest(account_id, task_id, arguments)
+            if frozen["action_digest"] not in (None, digest):
+                return False
             if arguments.get("voice_review_native") and (
                 source_event_id is None
                 or source_current is None
@@ -1122,18 +1134,17 @@ class Store:
                 db, account_id, task_id, arguments
             ):
                 return False
-            if frozen:
-                if arguments.get("calendar_plan") is not None:
-                    from .calendar_plan import review_valid, validate_dispatch
+            if arguments.get("calendar_plan") is not None:
+                from .calendar_plan import review_valid, validate_dispatch
 
-                    if not review_valid(db, account_id, task_id, arguments["name"], arguments["arguments"]):
-                        return False
-                    from .contracts import ProviderError
+                if not review_valid(db, account_id, task_id, arguments["name"], arguments["arguments"]):
+                    return False
+                from .contracts import ProviderError
 
-                    try:
-                        validate_dispatch(self, self.task(task_id))
-                    except ProviderError:
-                        return False
+                try:
+                    validate_dispatch(self, self.task(task_id))
+                except ProviderError:
+                    return False
             account = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()
             if account and account[0] == "local":
                 return False
@@ -1167,9 +1178,9 @@ class Store:
             if source_current is not None and not source_current():
                 return False
             changed = db.execute(
-                "UPDATE tasks SET state='waiting',approved_until=? WHERE id=? AND account_id=? "
+                "UPDATE tasks SET state='waiting',approved_until=?,action_digest=? WHERE id=? AND account_id=? "
                 "AND state='proposed' AND expires>? AND epoch=(SELECT epoch FROM accounts WHERE id=?)",
-                (now + 600, task_id, account_id, now, account_id),
+                (now + 600, digest, task_id, account_id, now, account_id),
             ).rowcount
         return bool(changed)
 
@@ -1797,14 +1808,21 @@ class Store:
                     or not self._mail_literal_valid(db, task["account_id"], task["id"], task["args"])
                 ):
                     return False
+            row = db.execute(
+                "SELECT t.args,t.approved_until,t.action_digest FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "WHERE t.id=? AND t.account_id=? AND t.kind=? AND t.lease=? AND t.state='running' "
+                "AND t.lease_until>? AND a.enabled=1 AND t.epoch=a.epoch "
+                "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id)",
+                (task["id"], task["account_id"], task["kind"], task["lease"], self.clock()),
+            ).fetchone()
+            if row is None or task["kind"] != "action":
+                return row is not None
+            digest = _action_digest(task["account_id"], task["id"], task["args"])
             return (
-                db.execute(
-                    "SELECT 1 FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? "
-                    "AND t.lease=? AND t.state='running' AND t.lease_until>? AND a.enabled=1 AND t.epoch=a.epoch "
-                    "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id)",
-                    (task["id"], task["lease"], self.clock()),
-                ).fetchone()
-                is not None
+                row["approved_until"] == task["approved_until"]
+                and row["action_digest"] == task.get("action_digest")
+                and row["action_digest"] in (None, digest)
+                and _action_digest(task["account_id"], task["id"], json.loads(row["args"])) == digest
             )
 
     def defer_reasoning(self, task):
@@ -1838,23 +1856,11 @@ class Store:
             return True
 
     def mark_issuing(self, task):
-        from .presence import home_review_online
-
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            if self._google_change_blocks(db, task["account_id"], task["args"].get("name")):
+            if not self.current(task, _db=db):
                 return False
-            if not home_review_online(db, task["account_id"], task["id"]):
-                return False
-            return bool(
-                db.execute(
-                    "UPDATE tasks SET stage='issuing' WHERE id=? AND lease=? AND state='running' "
-                    "AND lease_until>? AND epoch=(SELECT epoch FROM accounts WHERE id=?) "
-                    "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=tasks.id) "
-                    "AND NOT EXISTS(SELECT 1 FROM privacy_items p WHERE p.account_id=tasks.account_id AND p.item_id=tasks.id)",
-                    (task["id"], task["lease"], self.clock(), task["account_id"]),
-                ).rowcount
-            )
+            return bool(db.execute("UPDATE tasks SET stage='issuing' WHERE id=?", (task["id"],)).rowcount)
 
     def prepare_sms(
         self, task, *, source_current=None, source_owner=None, native_message_id=None, check_reply=None
@@ -1947,7 +1953,7 @@ class Store:
             notice_for = approval_for or task["args"].get("queued_action")
             if notice_for:
                 pending = db.execute(
-                    "SELECT approved_until,args FROM tasks WHERE id=? AND account_id=? AND epoch=? "
+                    "SELECT approved_until,args,action_digest FROM tasks WHERE id=? AND account_id=? AND epoch=? "
                     "AND kind='action' AND state='waiting' AND attempts=0 AND expires>?",
                     (notice_for, task["account_id"], task["epoch"], self.clock()),
                 ).fetchone()
@@ -1958,10 +1964,12 @@ class Store:
                     or held(db, notice_for)
                 ):
                     return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
-                if not approval_for:
-                    action = json.loads(pending["args"])
-                    if not self.permitted(task["account_id"], action["name"], action["arguments"], _db=db):
-                        return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
+                action = json.loads(pending["args"])
+                if pending["action_digest"] not in (None, _action_digest(account_id, notice_for, action)) or (
+                    not approval_for
+                    and not self.permitted(account_id, action["name"], action["arguments"], _db=db)
+                ):
+                    return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
             decision = contact_decision(
                 json.loads(row[0]),
                 self.clock(),

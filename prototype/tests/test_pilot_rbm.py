@@ -365,6 +365,48 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(self.store.task(self.requests[-1][0])["result"]["transport"], "RCS")
         self.assertFalse(self.sms_attempts)
 
+    def delivered_mail_review(self):
+        self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
+        self.assertEqual(
+            self.incoming("frozen-mail", "Draft a message asking Sam about Thursday."), "accepted"
+        )
+        self.drain()
+        review, body = self.requests[-1]
+        self.assertIn(fixtures.PAYLOAD["body"], body)
+        action = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 5
+        return action
+
+    def test_delivered_review_cannot_approve_an_edited_recipient(self):
+        action = self.delivered_mail_review()
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET args=json_set(args,'$.arguments.to',?) WHERE id=?",
+                ("other@example.test", action),
+            )
+        self.assertEqual(self.incoming("approve-mismatched-review", "APPROVE " + action), "accepted")
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        self.assertIsNone(self.store.task(action)["approved_until"])
+
+    def test_saved_approval_cannot_send_edited_body_after_reopen(self):
+        action = self.delivered_mail_review()
+        before = len(self.requests)
+        self.assertEqual(self.incoming("approve-before-edit", "APPROVE " + action), "accepted")
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(action)["state"], "waiting")
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET args=json_set(args,'$.arguments.body',?) WHERE id=?",
+                ("A replacement body.", action),
+            )
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.store.task(action)["state"], "failed")
+        self.assertFalse(any("recorded your approval" in body for _, body in self.requests[before:]))
+
     def test_signed_mail_review_preserves_quoted_recipient_text_across_restart(self):
         pay = {
             "to": "priya@example.test",

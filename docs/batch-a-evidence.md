@@ -5,6 +5,50 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Bind approvals to the exact queued action
+
+Each new action carries a digest of the saved operation and arguments,
+including applicable route and review metadata. The digest also binds
+the record to the account and action ID. Approval checks that digest
+before recording its expiration. The worker compares the leased payload,
+digest and approval deadline with the current journal before provider
+dispatch. A stale approval or queue acknowledgment is withheld. A fully
+erased action also loses its digest.
+
+In the previous build, a signed RCS review could be followed by a changed
+recipient before approval or a changed body before dispatch. Both cases
+wrote to the fixture mailbox. A leased action could also rely on the old
+deadline after approval was cleared in the journal. After the fix, all
+three cases stopped before any Gmail request. These were deliberate local
+journal changes in the test harness. The normal correction flow still
+prepares a replacement action for the owner to review.
+
+The additive migration opens older journals. A fresh approval for an
+older proposal saves its digest after all existing checks. An approval
+already recorded by an older build continues to rely on the checks
+available when it was recorded. In a migration fixture, the old schema
+had no digest column. A delivered RCS review survived the migration and
+duplicate approval led to one exact Gmail fixture send. No live request
+or spend was needed for those checks.
+
+The full source suite passed 1,196 tests with two opt-in skips. The
+exact wheel passed 458 tests and five focused cases passed three
+additional wheel runs. The migration fixture passed from both source
+and the wheel. All 155 runtime files matched source. Lint, formatting,
+typing, compilation and dependency checks passed. The owner runtime
+stayed disabled, the protected carrier evidence matched and spending
+was $0. The outbound HTTP 403 still gates the live handset round trip.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/action-snapshot-final
+$wheel = Get-Item .vance/wheels/action-snapshot-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+$suite = 'test_pilot_draft_review test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_google test_pilot_google_review test_pilot_calendar_plan test_pilot_revisions test_pilot_presence test_pilot_privacy test_pilot_service test_pilot_bandwidth_integration test_pilot_voice_service test_pilot_leads test_pilot_management' -split ' '
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.store as s; assert '.whl' in s.__file__; unittest.main(module=None)" -q @suite
+```
+
 ## Show Google approval details in readable fields
 
 New Gmail and Calendar reviews put the address, subject, message, time

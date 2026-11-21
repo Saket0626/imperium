@@ -1053,6 +1053,7 @@ class PrivacyTests(unittest.TestCase):
         self.sms("Company on habitat")
         self.sms("Company online")
         action = self.review()
+        self.assertIsNotNone(self.store.task(action)["action_digest"])
         self.erase()
         self.sms("REVISE " + action + ": change the subject to new")
         with self.store.db() as db:
@@ -1061,6 +1062,7 @@ class PrivacyTests(unittest.TestCase):
             ).fetchone()
         self.assertTrue(target is None or target[0] is None)
         self.assertEqual(self.store.task(action)["stage"], "erased")
+        self.assertIsNone(self.store.task(action)["action_digest"])
 
     def test_busy_storage_cleanup_is_reported_and_resumes_without_forcing_readers(self):
         self.sms("Company on habitat")

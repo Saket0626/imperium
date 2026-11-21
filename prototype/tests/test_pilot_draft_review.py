@@ -122,6 +122,33 @@ class DraftReviewTests(unittest.TestCase):
             self.pilot._action(leased)
         self.assertEqual(self.connector.calls, [])
 
+    def test_cleared_approval_cannot_use_the_claimed_snapshot(self):
+        task = self.proposal("Draft an email to Alex about the slides.", grant=False)
+        self.drain()
+        self.assertTrue(self.store.approve("owner", task["id"]))
+        leased = self.store.claim()
+        self.assertEqual(leased["id"], task["id"])
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET approved_until=NULL WHERE id=?", (task["id"],))
+        self.assertFalse(self.pilot._action_authorized(leased))
+        self.assertFalse(self.store.mark_issuing(leased))
+        with self.assertRaisesRegex(ProviderError, "permission-missing-or-revoked"):
+            self.pilot._action(leased)
+        self.assertEqual(self.connector.calls, [])
+
+    def test_fresh_approval_records_the_snapshot_for_an_older_proposal(self):
+        task = self.proposal("Draft an email to Alex about the slides.", grant=False)
+        self.drain()
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET action_digest=NULL WHERE id=?", (task["id"],))
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.assertTrue(self.store.approve("owner", task["id"]))
+        self.assertIsNotNone(self.store.task(task["id"])["action_digest"])
+        self.drain()
+        self.assertEqual(self.connector.calls[0][1], task["args"]["arguments"])
+        self.assertEqual(len(self.connector.calls), 1)
+
     def test_old_waiting_draft_without_new_metadata_is_blocked_after_restart(self):
         task = self.proposal("Draft an email to alex@example.test. Do not send yet.")
         self.drain()
@@ -129,7 +156,10 @@ class DraftReviewTests(unittest.TestCase):
         args.pop("approval_required", None)
         args.pop("review_policy", None)
         with self.store.db() as db:
-            db.execute("UPDATE tasks SET state='waiting',args=? WHERE id=?", (json.dumps(args), task["id"]))
+            db.execute(
+                "UPDATE tasks SET state='waiting',args=?,action_digest=NULL WHERE id=?",
+                (json.dumps(args), task["id"]),
+            )
         reopened = Store(self.path, clock=self.clock)
         pilot = self.make_pilot(reopened)
         leased = reopened.claim()
@@ -286,7 +316,10 @@ class RecipientReviewTests(unittest.TestCase):
                 legacy = dict(task["args"], arguments=dict(self.arguments, body="The slides are delayed."))
                 legacy.pop("mail_literal", None)
                 with self.store.db() as db:
-                    db.execute("UPDATE tasks SET args=? WHERE id=?", (json.dumps(legacy), task["id"]))
+                    db.execute(
+                        "UPDATE tasks SET args=?,action_digest=NULL WHERE id=?",
+                        (json.dumps(legacy), task["id"]),
+                    )
                     if not linked:
                         db.execute("DELETE FROM owner_action_links WHERE action_id=?", (task["id"],))
                 self.store = Store(self.path, clock=self.clock)
@@ -339,7 +372,10 @@ class RecipientReviewTests(unittest.TestCase):
         args.pop("approval_required", None)
         args.pop("review_policy", None)
         with self.store.db() as db:
-            db.execute("UPDATE tasks SET state='waiting',args=? WHERE id=?", (json.dumps(args), task["id"]))
+            db.execute(
+                "UPDATE tasks SET state='waiting',args=?,action_digest=NULL WHERE id=?",
+                (json.dumps(args), task["id"]),
+            )
         self.store = Store(self.path, clock=self.clock)
         self.pilot = self.make_pilot(self.store)
         self.pilot.capabilities.update(CAPABILITIES)
