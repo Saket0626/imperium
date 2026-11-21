@@ -1,5 +1,57 @@
 # Recognition-confirmed local interruption
 
+## Keep a paused correction in one Bandwidth turn
+
+Vosk on the Bandwidth loopback heard the preserved synthetic
+“wait … actually Friday” clip as two owner turns with the original
+endpoint. It sent two clear events. The host now gives a confirmed,
+standalone “wait” another 800 ms of capture patience while the original
+audio is already clearing. The continuation stays in the same utterance.
+The signed Calendar fixture also sends a one-second gap between the
+control and the new date. It still requires a fresh exact review and
+checks the verified Friday event and matching text.
+
+The phone host reuses the same recognition check for backchannels
+whether a reply is playing or the stream is between turns. The
+number of journaled owner turns therefore stays at zero for an
+isolated synthetic “mm him” backchannel that Vosk uses for “mm-hm”.
+
+The new runner uses real Vosk and warmed Windows synthesis over a
+loopback Bandwidth media socket. It converts the preserved synthetic
+16 kHz recordings to telephone μ-law. Timing starts at the first
+voiced carrier frame estimate and ends when the clear command is
+submitted to the socket. Each row below uses the same seven primary
+waveforms with a prerecorded opening and fixture reply. P95 is the
+nearest rank across four genuine interruptions.
+
+| Arm | Genuine clears | False clears | Correction clears | Median / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Prior behavior, 100 ms recognition packets | 4/4 | 0/3 | 2 | 746 / 823 ms |
+| Updated wheel, 100 ms recognition packets | 4/4 | 0/3 | 1 | 762 / 838 ms |
+| Updated source, 40 ms recognition packets | 4/4 | 0/3 | 1 | 731 / 791 ms |
+
+The three primary negative inputs were a backchannel, injected
+assistant echo, and continuous noise. The identical-waveform second
+speaker still stopped playback, and a user repeating the exact reply
+could still be missed. The one-sample-tail control passed in all
+three arms. The shipped recognition packet size remains 100 ms.
+The 40 ms experiment gained about 31 ms at the median in this one
+pass and remained above the 300 ms target. Carrier clearing to
+physical silence and listener comfort need a live test.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json --decode-ms 40
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_voice_interruption test_pilot_local_voice test_pilot_recognition_worker test_pilot_voice_endpoint
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-interruption
+$env:PYTHONPATH = '.vance/wheels/bandwidth-interruption/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json --decode-ms 100
+```
+
+The source passed 114 checks. The exact wheel passed 163 and matched
+154 paths. The owner runtime remained disabled with zero spend and
+live provider requests.
+
 The subsequent [local speech timing comparison](local-speech-activity.md) measures
 a faster optional provider in shadow mode. It preserves this recognition gate and
 reports backchannel/echo failures explicitly; it does not grant playback authority.

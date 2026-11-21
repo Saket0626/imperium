@@ -197,6 +197,23 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_progress_is_withdrawn_if_work_finishes_during_synthesis(self):
         self.stream_calendar_work(finish_during_synthesis=True)
 
+    def test_streamed_backchannel_does_not_create_an_owner_turn_between_replies(self):
+        def synthesize(*_):
+            self.fail("A backchannel requested an assistant reply")
+
+        with self.stream_speech(lambda: SpeechFixture({b"\xa0": "mm him"}), synthesize) as (host, client):
+            began = time.monotonic()
+            for sequence, code in enumerate([b"\xa0"] * 14 + [b"\xff"] * 52, 1):
+                client.send(media_frame(sequence, code * 160))
+                time.sleep(max(0, began + sequence / 50 - time.monotonic()))
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual(host.report["turns"], 0)
+        self.assertEqual(self.model.contexts, [])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM messages").fetchone()[0], 0)
+
     def stream_calendar_work(self, *, finish_during_synthesis=False):
         from websockets.exceptions import ConnectionClosed
 
@@ -220,7 +237,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             "Create Radio practice on Thursday December 3, 2026, "
             "from 2 PM to 2:30 PM America/Chicago on my primary calendar."
         )
-        friday = "Actually, Friday December 4, 2026, same time."
+        friday = "Wait, actually, Friday December 4, 2026, same time."
         self.model.plan = {
             "reply": "",
             "action": {
@@ -245,6 +262,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             {
                 b"\xa0": thursday,
                 b"\x90": friday,
+                b"\x83": "wait",
                 b"\x86": clock_question,
                 b"\x84": status_question,
             }
@@ -345,8 +363,10 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertIn("Approve the exact action by SMS", speech[0])
                 feed(b"\x85", 10)
                 feed(b"\xff", 48)
-                feed(b"\x90", 12)
+                feed(b"\x83", 12)
                 self.assertEqual(receive_until(client, "clear"), {"eventType": "clear"})
+                feed(b"\xff", 50)
+                feed(b"\x90", 12)
                 receive_until(client, "playAudio", b"\x90")
                 self.assertIn("old approval doesn't apply", speech[1])
                 old, new = self.actions()

@@ -26,13 +26,14 @@ from .local_voice import (
 from .profiles import validate_communication
 from .recognition import RecognitionError, RecognitionWorker
 from .voice_endpoint import EndpointPolicy
-from .voice_interruption import InterruptionGate, FILLER, words
+from .voice_interruption import InterruptionGate, is_backchannel, words
 
 
 _FRAME_SAMPLES = 1600
 _PREROLL_SAMPLES = 1920
 _SPEECH_SAMPLES = 1920
 _PATIENCE_MS = 720
+_WAIT_FOLLOWUP_MS = _PATIENCE_MS + 800
 _TURN_SAMPLES = 16000 * 30
 _PLAY_CHUNK = 320
 _PLAY_MAX_BYTES = 8000 * 45
@@ -72,6 +73,7 @@ class _Capture:
     context: int
     intake: tuple
     start: int
+    first_voice_at: float
     last_voice_end: int
     last_voice_at: float
     watch: bool
@@ -136,6 +138,7 @@ class _Call:
         self.reference = ""
         self.play_at = self.echo_until = 0.0
         self.timing: list[dict] = []
+        self.interruptions: list[dict] = []
         self.turns = self.clears = 0
         self.withdrawn_progress = 0
         self.withdrawn_status = 0
@@ -197,6 +200,7 @@ class _Call:
                 context,
                 intake,
                 self.preroll[0].start_sample,
+                frame.captured_at,
                 end,
                 frame.captured_at + frame.duration,
                 watch,
@@ -219,8 +223,16 @@ class _Call:
         if end - capture.start > _TURN_SAMPLES:
             self._reset_capture()
         elif quiet_ms >= capture.next_check and capture.endpoint.cursor >= capture.cursor:
+            # A recognized "wait" already clears playback. Give the caller
+            # the same capture to say what should change after a short pause.
+            wait = capture.gate.confirmed and words(capture.endpoint.text) == ["wait"]
             check = capture.endpoint.check(
-                secrets.token_hex(12), capture.cursor, quiet_ms, _PATIENCE_MS, False, 0
+                secrets.token_hex(12),
+                capture.cursor,
+                quiet_ms,
+                _WAIT_FOLLOWUP_MS if wait else _PATIENCE_MS,
+                False,
+                0,
             )
             if not check["finish"] and check["retry_ms"] and quiet_ms < 3000:
                 capture.next_check += check["retry_ms"]
@@ -235,6 +247,7 @@ class _Call:
         if not (self.future or self.playback or self.reference or self.pending):
             return
         self.stream.interrupt()
+        submitted_at = time.monotonic()
         self.clears += 1
         self.pending = None
         self.work = self.progress = None
@@ -242,6 +255,7 @@ class _Call:
         self.playback, self.reference = b"", ""
         self.echo_until = 0.0
         self.session.interrupt()
+        return submitted_at
 
     def _decode(self, result):
         capture = self.capture
@@ -258,7 +272,15 @@ class _Call:
         if capture.watch and capture.voiced >= _SPEECH_SAMPLES:
             decision = capture.gate.offer(text, final=result.kind == "flush", reply=capture.reference)
             if decision is not None:
-                self._clear()
+                submitted_at = self._clear()
+                if submitted_at is not None:
+                    self.interruptions.append(
+                        {
+                            "estimated_onset_to_clear_ms": (submitted_at - capture.first_voice_at) * 1000,
+                            "recognition_position_samples": result.source_end_sample or capture.cursor,
+                            "transcript_review_required": decision["review_required"],
+                        }
+                    )
                 if decision["review_required"]:
                     # Never feed a transcript that appears to contain our own
                     # playback to the model. The owner can repeat it in quiet.
@@ -268,7 +290,7 @@ class _Call:
             if (
                 capture.voiced >= _SPEECH_SAMPLES
                 and tokens
-                and not all(token in FILLER for token in tokens)
+                and not is_backchannel(tokens)
                 and (not capture.watch or capture.gate.confirmed)
             ):
                 assert capture.finishing_at is not None
@@ -642,6 +664,7 @@ class BandwidthSpeechHost:
                 "withdrawn_progress": call.withdrawn_progress if call else 0,
                 "withdrawn_status": call.withdrawn_status if call else 0,
                 "timing": call.timing if call else [],
+                "interruptions": call.interruptions if call else [],
                 "playback_evidence": "unavailable",
             }
             self.done.set()

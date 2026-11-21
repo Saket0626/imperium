@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — keep a paused phone correction together
+
+The real Vosk Bandwidth replay previously split “wait … actually
+Friday” across two committed turns and two clears. A confirmed “wait”
+now preserves the capture across the pause while the carrier clear
+goes out immediately after recognition. Backchannel rejection also
+applies between replies.
+
+- Updated source and exact-wheel phone replays sent one clear for
+  the correction. The signed Calendar fixture uses a deliberate
+  one-second gap and still verifies exactly one revised event after
+  fresh SMS approval.
+- In one matched pass of seven primary telephone audio fixtures,
+  100 ms and 40 ms recognition packets both passed four positives
+  and three negatives. The shipped setting remains 100 ms.
+  Its local estimated onset-to-clear median was 762 ms and p95
+  was 838 ms across four positives. The 300 ms target and actual
+  handset sound remain open.
+- Source passed 114 checks. The exact wheel passed 163 and
+  matched 154 files. Owner runtime disabled, $0, public Voice
+  routing and eligible Build streaming credit still need proof.
+
+See [paused correction and phone interruption evidence](docs/recognition-interruption.md#keep-a-paused-correction-in-one-bandwidth-turn).
+
 ## Active increment — recheck spoken status at submission
 
 The Bandwidth host keeps the exact task or draft binding through

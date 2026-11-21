@@ -38,6 +38,12 @@ def echo_prefix(tokens, reference):
     return False
 
 
+def is_backchannel(tokens):
+    return bool(tokens) and (
+        all(token in FILLER for token in tokens) or tokens in (["mm", "him"], ["mm", "hm"], ["uh", "huh"])
+    )
+
+
 class InterruptionGate:
     """One ephemeral ASR segment; only decides whether to pause local playback."""
 
@@ -50,9 +56,7 @@ class InterruptionGate:
         references = (words(reply), words(work_update))
         if self.confirmed:
             return None
-        filler = bool(tokens) and (
-            all(t in FILLER for t in tokens) or tokens in (["mm", "him"], ["mm", "hm"], ["uh", "huh"])
-        )
+        filler = is_backchannel(tokens)
         echo = any(echo_prefix(tokens, reference) for reference in references)
         # One trailing mismatch after matching the reply can be a partial
         # decoder revision. A final mismatch or further new words still count.

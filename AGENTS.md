@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  The real Vosk Bandwidth replay keeps a paused Friday repair in one
+  turn and sends one clear. The 300 ms target remains open and the
+  100 ms recognition packets stay active. Owner disabled, $0.
+
 - Latest increment in docs/privacy-lifecycle.md and PROJECT_STATE.
   Streaming status checks the saved receipt and pending disconnect
   at submission. A completed action can rerender its exact answer.
