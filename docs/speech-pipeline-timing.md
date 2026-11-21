@@ -1,5 +1,72 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Trace repeat prompts on the phone decoder
+
+The isolated replay records the clean caller clip, the actual PCMU the
+test client sent during the overlap, and the exact packet/reset/flush
+sequence Vosk received after the host's audio processing. The fixture's
+returned playback depends on when reply packets reach the client side
+of the loopback and on when the stream clears. Identical caller and
+reply hashes therefore establish the same source audio for the trial.
+The hash after echo mixing establishes whether the presented clip was
+also identical.
+
+The probe replays each native input sequence into a fresh instance of
+the same Vosk model and compares provisional text, final text and
+reported word confidence. Only the known synthetic fixture text,
+hashes, recognition outcomes and timing go into its report. Raw bytes
+stay in process memory for the replay. The production phone host has
+no trace hooks or new logging.
+
+The initial returned-echo runs with Vosk cleared all 16 intended
+interruptions. Across source and wheel, all eight Friday corrections
+were exact single turns. The eight quiet requests yielded four repeat
+prompts and four transcripts with “speak” substituted for the
+fixture's “stay.” The older comparison mislabeled a “speak” transcript
+as exact. The probe now grades admitted words against the canonical
+fixture task, including the expected turn count.
+
+The first wheel had three distinct mixed inputs for four quiet
+attempts and four distinct sequences at the decoder. Refeeding its
+exact native input sequences changed an early Vosk partial on each
+quiet attempt. The replay matched all final output and word confidence
+that the original decoder produced. One source run produced a repeat
+prompt after final words “like conversation with” and a lowest word
+confidence of 0.409.
+
+| Packaged Vosk loopback | Fixture | Exact single turns | Repeat prompts | Onset to clear median / p95 |
+| --- | --- | ---: | ---: | ---: |
+| Returned playback, first wheel run | Quiet | 0/4 | 2 | 1,408 / 1,603 ms |
+| Returned playback, first wheel run | Friday correction | 4/4 | 0 | 659 / 668 ms |
+| Caller-only input during playback | Quiet | 4/4 | 0 | 548 / 563 ms |
+| Caller-only input during playback | Friday correction | 4/4 | 0 | 713 / 760 ms |
+
+The caller-only arm still received a reply on the signed socket and
+delivered the original caller audio byte-for-byte. All eight trials
+matched their native replays and recorded zero recognition recoveries.
+A second returned-playback wheel series again delivered four exact
+Friday corrections, two quiet substitutions and two quiet repeat
+prompts. Both requested repeats followed decoder recovery before a
+final transcript. In one of those runs recovery itself cleared
+playback. A carrier clear, recognition-based clear, final transcript
+and safely admitted turn each have their own evidence.
+
+The next experiment needs a fixed echo packet schedule and both
+negative controls and action checks. The timings above end at local
+clear submission. Physical handset timing and delivery are open.
+All 32 signed trials used synthetic audio and fixture accounts at $0.
+Source and wheel each passed 59 focused checks covering echo,
+recognition, interruption, and exact Calendar approval and RCS review.
+
+```powershell
+$model = '.vance/vosk-acoustic-window/6'
+$clips = '.vance/interruption-baseline-waveforms.json'
+$wheel = Get-Item .vance/wheels/quiet-repair-watch/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py --source wheel --model $model --waveforms $clips --repeat 4 --echo returned --output .vance/NEW-repeats-echo.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py --source wheel --model $model --waveforms $clips --repeat 4 --echo caller-only --output .vance/NEW-repeats-caller.jsonl
+```
+
 ## Keep the quiet interruption and its correction safe
 
 The baseline trace follows the same signed PCMU through recognition,
@@ -21,13 +88,14 @@ out of the owner turn history and the action executor.
 Source and wheel each replayed five matched signed PCMU cases per
 decoder. Both decoders cleared for both intended interruptions and
 kept playing through a nasal acknowledgment, injected assistant echo
-and continuous noise. All matching input and reply audio hashes were
-identical across source, wheel and the overlapping baseline cases.
+and continuous noise. The clean caller and synthesized reply hashes
+were identical across source, wheel and the overlapping baseline
+cases.
 
 | Signed loopback | Zipformer quiet overlap | Zipformer Friday correction | Vosk quiet overlap | Vosk Friday correction |
 | --- | --- | --- | --- | --- |
 | Source | Repeat at 3,025 ms | One turn at 1,181 ms | Repeat at 1,416 ms | One turn at 619 ms |
-| Exact wheel | Repeat at 2,994 ms | One turn at 1,182 ms | Exact wording at 1,369 ms | Repeat at 775 ms |
+| Exact wheel | Repeat at 2,994 ms | One turn at 1,182 ms | “Speak” for “stay” at 1,369 ms | Repeat at 775 ms |
 
 Times are estimated caller onset to clear submission, with one case
 per cell. A repeat means the host generated a request to say it again

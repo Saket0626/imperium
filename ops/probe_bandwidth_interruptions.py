@@ -56,6 +56,7 @@ def trial(
     clear_receipts = []
     returned: SimpleQueue[bytes] = SimpleQueue()
     returned_samples = 0
+    presented_stimulus = sha256()
     resumed_input_at = None
     receive_frame = bandwidth_speech_host._Call.receive
 
@@ -119,7 +120,7 @@ def trial(
         ):
             began = time.monotonic()
 
-            def send(pcmu, *, resume_byte=None, verify_return=False):
+            def send(pcmu, *, resume_byte=None, verify_return=False, track_stimulus=False):
                 nonlocal supplied, sequence, resumed_input_at, returned_samples
                 for offset in range(0, len(pcmu), 160):
                     packet = pcmu[offset : offset + 160]
@@ -136,6 +137,8 @@ def trial(
                             packet = mixed(echo, packet, 0.35)
                     if offset == resume_byte:
                         resumed_input_at = time.monotonic()
+                    if track_stimulus:
+                        presented_stimulus.update(packet)
                     client.send(media_frame(sequence, packet))
                     supplied += len(packet)
                     offset_seconds = _JITTER_SECONDS[sequence % len(_JITTER_SECONDS)] if jitter else 0
@@ -160,6 +163,7 @@ def trial(
                     stimulus,
                     resume_byte=case.get("resume_byte"),
                     verify_return=matched_prefix and not during_render,
+                    track_stimulus=True,
                 )
                 released_with_capture = release_render.is_set()
                 release_render.set()
@@ -214,6 +218,7 @@ def trial(
             "diagnostic": case.get("diagnostic", False),
             "input_pcm16_sha256": case["sha256"],
             "phone_pcmu_sha256": sha256(stimulus).hexdigest(),
+            "presented_stimulus_sha256": presented_stimulus.hexdigest(),
             "reply_audio_sha256": clips[0][1],
             "received_before_clear_samples": len(received_first),
             "received_before_clear_sha256": sha256(received_first).hexdigest(),
@@ -227,6 +232,7 @@ def trial(
                 row["kind"] == "transcript-readback" and row["submitted_samples"] > 0
                 for row in host.report["timing"]
             ),
+            "recognition_recoveries": host.report["recognition_recoveries"],
             "echo": host.report.get("echo"),
             "interruptions": host.report["interruptions"],
         } | overlap

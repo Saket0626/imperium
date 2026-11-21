@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — isolate phone recognition repeat prompts
+
+- The signed local probe fingerprints the caller, mixed PCMU and exact
+  decoder inputs. The first packaged returned-playback series
+  transcribed four Friday corrections exactly. Four quiet requests
+  produced two repeat prompts and two confident substitutions. The
+  caller-only control got all eight requests exact.
+- The next experiment pins the returned echo offset and gain, then
+  compares attenuation and decoder backlog on the same packets. Keep
+  the backchannel, echo-only and noise controls and the exact Calendar
+  action rehearsal. Physical handset delivery remains open. Owner
+  disabled, $0.
+  [Phone repeat evidence](docs/speech-pipeline-timing.md#trace-repeat-prompts-on-the-phone-decoder)
+
 ## Active increment — preserve a quiet interruption and one-turn correction
 
 - A short unresolved playback overlap gets the existing correction

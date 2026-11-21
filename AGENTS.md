@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest Vosk repeats in docs/speech-pipeline-timing.md. The signed
+  caller-only control passed eight exact transcripts. The first
+  returned-playback wheel run substituted “speak” for “stay” twice
+  and asked for a repeat twice. Pin echo offset and gain in the next
+  comparison. Owner disabled, $0.
+
 - Latest quiet overlap evidence in docs/speech-pipeline-timing.md.
   The signed Zipformer replay keeps the Friday repair together and
   asks for a repeat on the mixed quiet request. Both decoders hold
