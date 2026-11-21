@@ -5,6 +5,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from hashlib import sha256
+from itertools import product
 import json
 from pathlib import Path
 from threading import Event
@@ -196,6 +197,7 @@ def trial(model, synthesize, case, patience):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--compare-model", type=Path, action="append", default=[])
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
@@ -210,27 +212,36 @@ def main():
     from vosk import Model, SetLogLevel
 
     SetLogLevel(-1)
-    model = Model(str(args.model))
+    paths = (args.model, *args.compare_model)
+    if len({path.resolve() for path in paths}) != len(paths):
+        parser.error("each model must have a distinct path")
+    models = [(str(path), Model(str(path))) for path in paths]
+    arms = tuple(product(models, args.patience))
     results: list[dict[str, Any]] = []
-    with WindowsPhoneSynthesizer() as synthesize:
+    reverse = False
+    with args.output.open("x", encoding="utf-8") as report, WindowsPhoneSynthesizer() as synthesize:
         synthesize.prepare()
         for voice_index in args.voice or range(len(_VOICES)):
             for case in cases(synthesize, _VOICES[voice_index]):
                 if args.case and case.name not in args.case:
                     continue
-                arms = args.patience if (voice_index + len(results)) % 2 == 0 else reversed(args.patience)
-                for patience in arms:
-                    result = trial(model, synthesize, case, patience) | {"voice_index": voice_index}
+                for (label, model), patience in reversed(arms) if reverse else arms:
+                    result = trial(model, synthesize, case, patience) | {
+                        "voice_index": voice_index,
+                        "model": label,
+                    }
                     results.append(result)
-                    with args.output.open("a", encoding="utf-8") as report:
-                        report.write(json.dumps(result) + "\n")
-    for patience in args.patience:
-        rows = [row for row in results if row["patience_ms"] == patience]
+                    report.write(json.dumps(result) + "\n")
+                    report.flush()
+                reverse = not reverse
+    for (label, _), patience in arms:
+        rows = [row for row in results if row["patience_ms"] == patience and row["model"] == label]
         clocks = [row["received_clock_opening"] for row in rows if row["case"] == "clock"]
         words = [row["first_word_packet_ms"] for row in clocks if row and row["verified"]]
         print(
             json.dumps(
                 {
+                    "model": label,
                     "patience_ms": patience,
                     "one_complete_turn": sum(row["complete_in_one_turn"] for row in rows),
                     "total": len(rows),

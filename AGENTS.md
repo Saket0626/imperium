@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone decoder evidence in docs/speech-pipeline-timing.md.
+  Vosk's slowest 100 ms feed took 907 ms wall and 703 ms CPU.
+  Narrowing the search passed a full Calendar rehearsal while each
+  profile still split the same two 840 ms pauses. Owner disabled, $0.
+
 - Latest phone endpoint evidence in docs/speech-pipeline-timing.md.
   The 520, 720 and 920 ms lab lanes used the same audio and scored
   both split turns and decoder recovery. The packaged calls recorded

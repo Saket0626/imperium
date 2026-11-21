@@ -1,5 +1,71 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Locate the phone decoder stalls inside Vosk
+
+The decoder profiler replays the two synthetic endpoint voices and six
+pinned Calendar utterances. It records the wall time for Vosk's
+waveform processing and its transcript retrieval separately. Each arm
+uses the same PCMU input and the six-frame acoustic setting. The second
+arm narrows the decoding search from beam 10 to beam 8 and limits active
+states to 2,000 from 3,000. Both arms use the same model weights.
+
+| Offline model, 100 ms per feed | Exact fixtures | Waveform processing median / p95 / max | Transcript retrieval median / p95 / max |
+| --- | ---: | ---: | ---: |
+| Six-frame baseline | 14/16 | 20.6 / 305.6 / 828.9 ms | 0.10 / 0.39 / 7.45 ms |
+| Narrower search | 14/16 | 20.3 / 308.3 / 902.7 ms | 0.11 / 0.50 / 4.34 ms |
+
+Each arm has 736 decoder calls. Its final transcripts match the other
+arm on all 16 inputs. Both interpret the two synthetic hesitations
+as extra words. The narrower search offers no consistent wall-time
+improvement at this sample size. The slow stage is waveform processing
+in this replay, so accelerating transcript extraction would leave the
+measured stalls in place.
+
+The process CPU follow-up used four recovery-inducing inputs at both
+packet sizes. The slowest 100 ms feed took 907 ms of wall time and
+703 ms of CPU time. The slowest 40 ms feed took 650 ms of wall time
+and 578 ms of CPU time. The feed cost was largely CPU work in these
+observations. Shorter packets still had substantial stalls.
+
+The signed replay used eight matched inputs per profile at 720 ms of
+base quiet. Each produced two exact one-turn transcripts, split the two
+840 ms pauses after the complete-sounding clock question and recovered
+from one decoder overload. The first verified clock word reached the
+client at 1,336.5 / 1,522 ms for the baseline and 1,328.5 / 1,432 ms for
+the narrower search. Each pair is median / p95 with two clock samples.
+The rest of the transcripts include wording errors and incomplete turns.
+
+The narrower profile completed the full signed Calendar rehearsal.
+It kept four caller turns and two clears, retired Thursday, verified
+one Friday event after exact approval and returned the matching fixture
+text. The clock, progress and verified-status openings were recognized
+from the received client packets. The phone setting uses the existing
+profile. Real carrier playback and recognition remain open.
+
+The next lab gate is to compare an available local decoder with these
+same recovery inputs at the production packet cadence. A candidate
+needs to finish the pauses and preserve existing interruption controls
+before entering the full Calendar comparison. The current evidence
+defines a throughput failure and a separate endpoint quality failure.
+
+The final source driver also completed one paired clock replay. Source
+and wheel each passed 80 focused regression checks. All 156 packaged
+runtime files matched source. Only the Vosk configuration differed
+across the two 14-file model directories. Lint, formatting, targeted
+typing, compilation and dependency checks passed. Owner disabled, $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+$baseline = '.vance/vosk-acoustic-window/6'
+$candidate = '.vance/phone-decoder-search/beam8-active2000'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_decoder_profile.py --model $baseline --model $candidate --calendar-pcmu .vance/asr-phone-isolation --output .vance/NEW-decoder-profile.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_decoder_profile.py --model $baseline --decode-ms 100 --decode-ms 40 --case unfinished-prefix-840 --case hesitation-640 --output .vance/NEW-decoder-cpu.jsonl
+$wheel = Get-Item .vance/wheels/rcs-approved-action/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_endpoints.py --source wheel --model $baseline --compare-model $candidate --patience 720 --case clock --case complete-sounding-prefix-840 --case unfinished-prefix-840 --case hesitation-640 --output .vance/NEW-signed-decoder-profile.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source wheel --model $candidate --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+```
+
 ## Compare short and long pauses at the phone endpoint
 
 The signed replay compares 520, 720 and 920 ms of base quiet on the

@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — identify the native phone decoder stalls
+
+Matched replay separates Vosk waveform processing, transcript retrieval
+and process CPU usage. Native waveform processing accounted for the
+large spikes on the saved synthetic inputs.
+
+- The alternate search kept the same 14 exact offline transcripts out
+  of 16. Each signed profile preserved two exact turns out of eight
+  and recovered from one overload. A full signed rehearsal on the
+  alternate profile verified the exact Friday action once. The next
+  comparison needs both stable paused transcripts and interruption
+  quality. Owner disabled, $0.
+  [Native decoder timing evidence](docs/speech-pipeline-timing.md#locate-the-phone-decoder-stalls-inside-vosk)
+
 ## Active increment — compare base phone silence across pauses
 
 The signed synthetic replay grades complete turns and client-received
