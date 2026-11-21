@@ -82,10 +82,11 @@ def provisional_replay(factory, pcm, reference, expected, preroll_samples, batch
     decoder = factory()
     first_words = cue = None
     elapsed = 0.0
+    segments = []
     for start in range(0, len(pcm), batch_ms * 32):
         batch = pcm[start : start + batch_ms * 32]
         began = perf_counter()
-        _, text = decoder.feed(batch)
+        final, text = decoder.feed(batch)
         elapsed += (perf_counter() - began) * 1000
         if not text:
             continue
@@ -98,10 +99,24 @@ def provisional_replay(factory, pcm, reference, expected, preroll_samples, batch
         }
         if first_words is None:
             first_words = observation
-        if provisional_cue(text, reference):
+        if cue is None and provisional_cue(text, reference):
             cue = observation
-            break
-    return {"batch_ms": batch_ms, "first_words": first_words, "cue": cue}
+        if final:
+            segments.append(text)
+    began = perf_counter()
+    tail = decoder.flush()
+    flush_ms = (perf_counter() - began) * 1000
+    if tail:
+        segments.append(tail)
+    transcript = " ".join(segments)
+    return {
+        "batch_ms": batch_ms,
+        "first_words": first_words,
+        "cue": cue,
+        "final_transcript": transcript,
+        "exact_utterance": words(transcript) == expected if expected is not None else None,
+        "total_decode_ms": elapsed + flush_ms,
+    }
 
 
 def trace_call(
@@ -187,6 +202,7 @@ def trace_call(
         if result.kind == "flush":
             scores = capture.segment_scores or ()
             tokens = words(" ".join(capture.segments))
+            opening = getattr(capture, "opening", None)
             row.update(
                 scores=scores,
                 final_text=" ".join(capture.segments),
@@ -194,6 +210,7 @@ def trace_call(
                     "mixed_echo": capture.needs_repeat,
                     "reply_prefix": echo_prefix(tokens, words(capture.reference)),
                     "low_word_confidence": uncertain_transcript(tokens, scores),
+                    "unstable_mixed_opening": bool(capture.playback_mixed and opening and opening.unstable),
                 },
             )
         watch_feeds.append(row)

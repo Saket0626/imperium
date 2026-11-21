@@ -56,6 +56,30 @@ def uncertain_transcript(tokens, confidences):
     )
 
 
+class SegmentOpening:
+    """Capture-local evidence that a decoder repeatedly changed a segment's first word."""
+
+    def __init__(self):
+        self._heads: list[str] = []
+        self.unstable = False
+
+    def observe(self, text, *, final):
+        if self.unstable:
+            return
+        opening = next((token for token in words(text) if token not in FILLER), None)
+        if opening:
+            for index, prior in enumerate(self._heads):
+                short, long = sorted((opening, prior), key=len)
+                if short == long or (len(short) >= 2 and long.startswith(short)):
+                    self._heads[index] = long
+                    break
+            else:
+                self._heads.append(opening)
+        self.unstable = len(self._heads) >= 3
+        if final or self.unstable:
+            self._heads.clear()
+
+
 def _filtered_echo(tokens, reference, *, trailing_prefix=False):
     """Some words can be damaged by partial waveform subtraction."""
     if len(tokens) < 2 or tokens[0] in CONTROLS:

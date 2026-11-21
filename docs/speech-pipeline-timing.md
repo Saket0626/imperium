@@ -1,5 +1,70 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Ask for a repeat when overlapping speech produces unstable opening words
+
+The saved high-confidence failure moved through “get on,” “I'm
+currently” and “congressional” before admitting “get on for a
+short conversation.” The caller had asked “Could you stay for a
+short conversation?” Every final word scored above 0.92.
+
+The phone host now keeps a bounded set of opening words for each
+decoder segment. Three incompatible openings in one segment flag the
+transcript. Filler and extensions of the same word do not count as
+revisions. The host asks for a repeat when it has both that flag and
+mixed-playback evidence. A finalized segment resets the list of
+opening words, so a separate “wait” segment can lead into a
+correction. The new check runs at transcript admission after the
+existing interruption decision. Temporary opening words stay
+within the active capture.
+
+Archived traces supplied 116 repeat and control observations. The
+check flagged one of seven incorrectly admitted turns and preserved
+all 31 exact turns. It also flagged one correction whose existing
+score checks had already requested a repeat. These observations
+include multiple runs of the same source clips. The old wheel fails
+the exact high-confidence regression. The source and new wheel each
+passed 65 focused tests, including the observed substitution, a
+multi-segment Friday correction, the clean-audio comparison, exact
+Calendar approval and RCS review. All 156 packaged runtime paths
+matched source. Lint, formatting, typing, compilation and dependency
+checks passed.
+
+The signed probe now continues its optional offline decoder replays
+through finalization. Every comparison uses the captured recognizer
+input from the same call. On the one-second returned-echo condition,
+the current host asked for a repeat on the quiet request and on the
+Friday correction. Chunk-16 returned “for a short conversation” for
+the quiet clip. Both alternate decoders retained part of the
+correction and missed its opening. Their median and p95 full-replay
+CPU-side wall times were 723/1,077 ms for chunk-16 and 332/757 ms for
+20m, with 10 runs each across the 40 and 100 ms input batches. All
+three current playback controls completed the original reply. The
+alternate decoders ran after the call.
+
+Four additional synthetic phrases used two local voices, each with
+caller-only audio and the same audio with an 800 ms returned prefix.
+Both availability and pause requests and the recipient correction
+were exact in both conditions. “Wait, I meant Friday afternoon”
+was recognized as “wait I'm in Friday afternoon” in both conditions.
+The low score on the substitution prompted a repeat in both runs.
+The new opening check flagged none of those eight calls. Repeatable
+date recognition and the physical handset acceptance remain open.
+The separate Calendar rehearsal verified one approved Friday event
+from 3 to 4 PM Central with matching follow-up text. It recorded
+two clears and verified four of five received reply openings. All
+testing used local fixtures and cost $0.
+
+```powershell
+$wheel = Get-Item .vance/wheels/phone-revised-opening/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+$probe = @('--source','wheel','--model','.vance/vosk-acoustic-window/6','--waveforms','.vance/interruption-baseline-waveforms.json','--echo','fixed','--echo-ms','1000','--echo-gain','0.35','--repeat','1','--zipformer-model','.vance/zipformer-lab/chunk16','--zipformer-model','.vance/zipformer-lab/20m')
+$cases = @('--case','quiet','--case','correction','--case','backchannel','--case','injected-assistant-echo','--case','continuous-noise')
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py @probe @cases --output .vance/NEW-revised-opening-signed.jsonl
+./.vance/activity-env/Scripts/python.exe .vance/grade-phone-revised-openings.py
+./.vance/activity-env/Scripts/python.exe .vance/probe-phone-revised-opening-phrases.py --output .vance/NEW-revised-opening-phrases.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+```
+
 ## Filter returned phone audio after playback clears
 
 The send queue was already cleared when audio from a previously

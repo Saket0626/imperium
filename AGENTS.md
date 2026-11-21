@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest mixed phone wording evidence in docs/speech-pipeline-timing.md.
+  Three incompatible opening words in one decoder segment now request
+  a repeat on mixed playback. The archived high-confidence failure is
+  caught and all 31 exact turns are preserved. A new date correction
+  still needed a repeat with and without echo. Owner disabled, $0.
+
 - Latest phone tail evidence in docs/speech-pipeline-timing.md.
   Recognition clears playback while the same capture can filter
   returning audio for 300 ms. One exact Friday turn used 10

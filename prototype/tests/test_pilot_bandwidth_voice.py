@@ -933,6 +933,53 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertEqual(call.pending[0], expected)
                 self.assertIsNone(call.capture)
 
+    def test_mixed_phone_readback_detects_a_revised_opening_despite_high_confidence(self):
+        unstable = (
+            ("get on", False),
+            ("I'm currently", False),
+            ("congressional", False),
+            ("get on for a short conversation", True),
+        )
+        correction = (
+            ("weight", False),
+            ("wait", False),
+            ("wait for", False),
+            ("wait", True),
+            ("Friday", False),
+            ("act", False),
+            ("actually", False),
+            ("actually Friday", True),
+        )
+        for mixed, hypotheses, expected in (
+            (True, unstable, None),
+            (False, unstable, "get on for a short conversation"),
+            (True, correction, "wait actually Friday"),
+        ):
+            with self.subTest(mixed=mixed, expected=expected):
+                call = object.__new__(_Call)
+                capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, True, "")
+                capture.gate.confirmed = True
+                capture.voiced = 6400
+                capture.playback_mixed = mixed
+                capture.finishing_at = 1.0
+                call.capture = capture
+                call.recognition = SimpleNamespace(current=lambda _: True, cancel=lambda: None)
+                for index, (text, final) in enumerate(hypotheses):
+                    kind = "flush" if index == len(hypotheses) - 1 else "feed"
+                    call._decode(
+                        RecognitionResult(
+                            1,
+                            capture.id,
+                            kind,
+                            index * 1600,
+                            final=final,
+                            text=text,
+                            word_confidences=(0.99,) * len(text.split()) if final else (),
+                        )
+                    )
+                self.assertEqual(call.pending[0], expected)
+                self.assertIsNone(call.capture)
+
     def test_post_backchannel_yield_preserves_packet_order_and_resumes_after_quiet(self):
         from imperium.pilot.bandwidth_speech_host import _PlaybackYield
 

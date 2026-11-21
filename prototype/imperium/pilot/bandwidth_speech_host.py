@@ -30,7 +30,14 @@ from .recognition import RecognitionError, RecognitionWorker
 from .sqlite_reads import scoped_readers
 from .store import VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE, VOICE_HANDOFF_TTL
 from .voice_endpoint import EndpointPolicy
-from .voice_interruption import InterruptionGate, echo_prefix, is_backchannel, uncertain_transcript, words
+from .voice_interruption import (
+    InterruptionGate,
+    SegmentOpening,
+    echo_prefix,
+    is_backchannel,
+    uncertain_transcript,
+    words,
+)
 from .voice_analysis import CaptureAnalysis, FIXTURES
 
 
@@ -107,6 +114,7 @@ class _Capture:
     watch: bool
     reference: str = field(repr=False)
     gate: InterruptionGate = field(default_factory=InterruptionGate)
+    opening: SegmentOpening = field(default_factory=SegmentOpening, repr=False)
     endpoint: EndpointPolicy = field(default_factory=EndpointPolicy)
     buffer: bytearray = field(default_factory=bytearray, repr=False)
     segments: list[str] = field(default_factory=list, repr=False)
@@ -534,6 +542,8 @@ class _Call:
                 return
             raise RecognitionError(result.error)
         word_confidences = result.word_confidences if not capture.segments else ()
+        if capture.watch:
+            capture.opening.observe(result.text, final=result.final or result.kind == "flush")
         if result.text and result.final:
             capture.append_segment(result.text, result.word_confidences)
         if result.kind == "flush":
@@ -585,6 +595,7 @@ class _Call:
                     capture.needs_repeat
                     or echo_prefix(tokens, words(capture.reference))
                     or uncertain_transcript(tokens, word_confidences)
+                    or (capture.playback_mixed and capture.opening.unstable)
                 )
                 self.pending = (
                     None if readback else text,

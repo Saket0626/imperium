@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — stop a confident mixed-audio substitution from entering history
+
+- Three incompatible opening words within one decoder segment now
+  request a repeat at transcript admission when playback overlapped
+  the caller. The archived high-confidence misread fails on the
+  previous wheel and passes on source and the new wheel. The archive
+  preserved all 31 exact turns and left six other misreads open.
+- All three playback controls completed. Six of eight signed trials
+  with new phrases were exact. The existing low-score gate preserved
+  uncertainty in both versions of one date correction. Two alternate
+  decoders used the same captured audio and missed the opening words
+  of the one-second echo examples. The separate Calendar rehearsal
+  verified one exact fixture event and matching text.
+- Next, isolate date-correction confusions on caller-only audio and
+  compare exact-word recovery with mixed playback. Carrier and quiet
+  speech acceptance remain open. Owner runtime disabled, $0.
+  [Opening revision evidence](docs/speech-pipeline-timing.md#ask-for-a-repeat-when-overlapping-speech-produces-unstable-opening-words)
+
 ## Active increment — filter delayed phone echo after a recognized interruption
 
 - The signed phone host now preserves the prior submitted waveform
