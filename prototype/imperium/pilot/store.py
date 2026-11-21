@@ -522,6 +522,8 @@ class Store:
         rcs_sent_at=_NO_PROVIDER_TIME,
     ):
         """Only call after channel signature and exact account/sender/number validation."""
+        from .company_controls import is_stop_text
+
         if not isinstance(text, str) or not text.strip() or len(text) > 1600 or "\x00" in text:
             return "refused"
         if rcs_sent_at is not _NO_PROVIDER_TIME:
@@ -580,7 +582,15 @@ class Store:
                     if last is not None and provider_time < last:
                         reason = "older-than-accepted-input"
                 if reason:
+                    reordered_stop = (
+                        reason == "older-than-accepted-input"
+                        and account["enabled"]
+                        and account["provisioned"]
+                        and is_stop_text(text)
+                    )
                     activity = "rcs-stale-input" if column == "rcs_sent_at" else "bandwidth-stale-input"
+                    if reordered_stop:
+                        activity = "company-stop-reordered"
                     db.execute(
                         "INSERT INTO activity(account_id,event,detail,created) VALUES(?,?,?,?)",
                         (
@@ -590,7 +600,8 @@ class Store:
                             now,
                         ),
                     )
-                    return "stale-inbound"
+                    if not reordered_stop:
+                        return "stale-inbound"
             if (
                 messages_binding is None
                 and account["sms_provider"] == "bandwidth"

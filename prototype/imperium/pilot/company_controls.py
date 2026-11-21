@@ -264,6 +264,10 @@ def parse(text, account_zone):
     return None
 
 
+def is_stop_text(text):
+    return text.strip().lower().rstrip(".! ") in {"company off", "company check-ins off"}
+
+
 def preview(preferences):
     return {
         "butler": "If you'd care for a conversation, I'm available. No reply is needed.",

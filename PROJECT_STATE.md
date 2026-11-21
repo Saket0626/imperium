@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — honor reordered Company opt-outs
+
+An exact Company opt-out with a verified fresh timestamp can stop
+check-ins even when a newer message from the same carrier arrived first.
+The signed fixtures kept the account active, refused mixed or untrusted
+text, and blocked the configured RCS POST after reservation.
+
+- Source and exact wheel each passed 316 tests. Three focused cases
+  passed four more packaged runs.
+- [Opt-out evidence](docs/company-preferences.md#honor-exact-opt-outs-when-messages-arrive-out-of-order).
+  Owner disabled, $0. Live native check-in delivery remains open.
+
 ## Active increment — keep check-in consent in its Company context
 
 A signed opt-in sent before the latest Company selection can no longer

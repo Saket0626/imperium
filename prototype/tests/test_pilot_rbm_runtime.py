@@ -519,6 +519,68 @@ class RbmRuntimeTests(unittest.TestCase):
     def test_delayed_native_optin_respects_a_context_switch_saved_by_an_older_build(self):
         self.company_context_switch(legacy=True)
 
+    def test_reordered_rcs_checkin_optout_applies_without_disabling_the_account(self):
+        self.reordered_company_stop("RCS", "Company check-ins off.")
+
+    def test_reordered_sms_company_off_stops_the_context_and_its_checkins(self):
+        self.reordered_company_stop("SMS", "Company off!")
+
+    def reordered_company_stop(self, transport, command):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        self.assertFalse(worker.run_once())
+        now += 20
+        bandwidth, rcs = self.timed_text_routes()
+        text, other = (rcs, bandwidth) if transport == "RCS" else (bandwidth, rcs)
+        schedule = "Company check-ins daily at 18:00 America/Chicago"
+        text("company-active", "Company on habitat", now - 10)
+        text("original-optin", schedule, now - 8)
+        text("newer-chat", "How are you today?", now)
+        saved = settings(self.store, "owner", "habitat")
+        self.assertEqual(saved["cadence"], "daily")
+        text("mixed-request", command.rstrip(".!") + " and send a message", now - 4)
+        self.assertEqual(settings(self.store, "owner", "habitat"), saved)
+        if transport == "SMS":
+            text("expired-company-stop", command, now - 301)
+        else:
+            wrong_signature = self.text("forged-company-stop", command, sendTime=utc(now - 3))
+            status, _ = self.request(wrong_signature.body, signature="incorrect-signature")
+            self.assertEqual(status, "403 Forbidden")
+        self.assertEqual(settings(self.store, "owner", "habitat"), saved)
+
+        text("reordered-stop", command, now - 3)
+        stopped = settings(self.store, "owner", "habitat")
+        self.assertEqual(stopped["cadence"], "off")
+        self.assertTrue(self.store.account("owner")["enabled"])
+        with self.store.db() as db:
+            self.assertEqual(
+                bool(db.execute("SELECT enabled FROM company_state").fetchone()[0]), transport == "RCS"
+            )
+        text("reordered-stop", command, now - 3)
+        other("before-stop-applied", schedule, now - 1)
+        self.assertEqual(settings(Store(self.store.path, clock=lambda: now), "owner", "habitat"), stopped)
+
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM activity WHERE event='company-stop-reordered'").fetchone()[
+                    0
+                ],
+                1,
+            )
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM tasks WHERE kind='company_checkin_schedule'").fetchone()[0],
+                1,
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM messages WHERE content LIKE '%and send a message%' "
+                ).fetchone()[0],
+                0,
+            )
+        self.assertEqual(self.provider.posts, [])
+
     def company_context_switch(self, *, legacy=False):
         now = 1_800_000_000.0
         self.store.clock = self.ingress_owner.store.clock = lambda: now
@@ -891,7 +953,10 @@ class RbmRuntimeTests(unittest.TestCase):
             db.execute("UPDATE company_controls SET next_at=?", (self.store.clock(),))
 
         def stop_after_reservation(url, **kwargs):
-            stop = self.text("company-stop", "Company check-ins off")
+            now = self.store.clock()
+            newer = self.text("company-message-first", "How are you?", sendTime=utc(now))
+            self.assertEqual(self.request(newer.body, signature=newer.signature)[0], "200 OK")
+            stop = self.text("company-stop", "Company check-ins off", sendTime=utc(now - 1))
             self.assertEqual(self.request(stop.body, signature=stop.signature)[0], "200 OK")
             self.assertTrue(self.store.account("owner")["enabled"])
             return self.provider.post(url, **kwargs)

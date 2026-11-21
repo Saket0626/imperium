@@ -1,6 +1,10 @@
 # VANCE working agreement
 
 - Latest increment in docs/company-preferences.md and PROJECT_STATE.
+  Exact fresh signed Company opt-outs reach the intake guard despite
+  reordered messages. Wheel 316 with three repeated cases. Owner disabled, $0.
+
+- Latest increment in docs/company-preferences.md and PROJECT_STATE.
   Older signed opt-ins and selections stay out of a newly selected
   Company context and its recall. Wheel 325 with three repeated signed
   cases. Owner disabled, $0.

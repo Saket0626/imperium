@@ -128,6 +128,45 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 The owner runtime stayed disabled and spending was $0. The live gate requires
 provider and device access for the chosen thread. [Native messaging gates](messaging-channels.md).
 
+## Honor exact opt-outs when messages arrive out of order
+
+The earlier build at `e4c44de` ignored a fresh `Company check-ins off` or
+`Company off` when the same provider delivered a newer message first. The
+two exact commands now reach the normal Company controls once the sender,
+route and timestamp have been verified. `Company check-ins off` stops the
+account's check-ins. `Company off` closes the active Company context and
+stops its check-ins. Both leave the ordinary assistant account available.
+
+The order exception is restricted to those two commands. A combined
+request, an expired or invalid timestamp, and a bad signature still fail
+the existing gates. The signed receipt keeps its timestamp and the intake
+order audit records the stop. The stop takes effect in the intake
+transaction, so a retransmission leaves the schedule revision unchanged.
+An older opt-in from the other channel still cannot restart it.
+
+The RCS and Bandwidth fixtures each delivered ordinary text ahead of the
+opt-out. A separate configured RCS fixture delivered the reordered stop
+after a due check-in had reserved its dispatch. The final request guard
+refused the provider POST. All effects were confined to test accounts.
+
+Source and the exact wheel each passed 316 tests. The three focused cases
+passed four additional wheel runs. All 155 runtime paths matched source.
+Lint, formatting, targeted typing, compilation and dependency checks passed.
+
+```powershell
+$suite = 'test_pilot_company_controls test_pilot_presence test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_policy test_pilot_privacy test_pilot_service test_pilot_revisions test_pilot_context_handoff' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/company-stop
+$wheel = Get-Item .vance/wheels/company-stop/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.store as store; assert '.whl' in store.__file__; unittest.main(module=None)" -q @suite
+```
+
+The owner runtime stayed disabled at $0. The saved Bandwidth outbound
+HTTP 403 and native handset access remain the live-path gates.
+[Pilot acceptance](PILOT_ACCEPTANCE.md).
+
 ## Choose what VANCE can recall
 
 First select `Company on personal` (or another context), then use:
