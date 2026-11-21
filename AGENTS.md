@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  Authenticated Bandwidth stream callbacks and the local socket closure
+  share a native stream ID in the activity journal. Reorder and duplicate
+  fixtures preserve separate observations and cannot reopen work.
+  Wheel 188 and two native replays passed. Physical hearing and the
+  interruption target remain open. Owner disabled, $0.
+
 - Latest increment in docs/messaging-channels.md and PROJECT_STATE.
   `rcs-readiness` checks the owner's configured route without changing
   the journal or enabling traffic. The current route is unconfigured.

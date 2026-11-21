@@ -21,6 +21,7 @@ _OFFER_SECONDS = 30
 _FRAME_BYTES = 1600
 _BURST_BYTES = 8000
 _STREAM_NAME = "vance-owner"
+MEDIA_PATH = "/voice/bandwidth/media/"
 _INBOUND_TRACKS = tuple(
     [{"name": "inbound", "mediaFormat": {"encoding": encoding, "sampleRate": 8000}}]
     for encoding in ("PCMU", "audio/PCMU")
@@ -34,7 +35,7 @@ class BandwidthMediaError(ValueError):
 class BandwidthMediaOffer:
     """A single-use authenticated WebSocket destination."""
 
-    def __init__(self, origin, account_id, call_id, *, authorized, clock=time.monotonic):
+    def __init__(self, origin, account_id, call_id, *, authorized, clock=time.monotonic, stream_status=None):
         route = urlsplit(origin)
         if (
             route.scheme != "wss"
@@ -50,8 +51,10 @@ class BandwidthMediaOffer:
             or not callable(clock)
         ):
             raise ValueError("invalid-bandwidth-media-offer")
-        self.path = "/voice/bandwidth/media/" + secrets.token_hex(16)
+        offer_id = secrets.token_hex(16)
+        self.path = MEDIA_PATH + offer_id
         self.url = origin.rstrip("/") + self.path
+        self._stream_status = stream_status(offer_id) if stream_status is not None else {}
         self.account_id, self.call_id = account_id, call_id
         self._authorized, self.clock = authorized, clock
         self._username, self._password = "vance-stream", secrets.token_hex(24)
@@ -87,6 +90,7 @@ class BandwidthMediaOffer:
                     destination=self.url,
                     destinationUsername=self._username,
                     destinationPassword=self._password,
+                    **self._stream_status,
                 )
             ET.SubElement(root, "StopStream", name=_STREAM_NAME, wait="true")
             ET.SubElement(root, "Hangup")
@@ -132,6 +136,10 @@ class BandwidthMediaStream:
 
     def active(self):
         return not self.closed and self._stream_id is not None and self._offer.live()
+
+    @property
+    def stream_id(self):
+        return self._stream_id
 
     def _require_live(self):
         if self.closed or not self._offer.live():

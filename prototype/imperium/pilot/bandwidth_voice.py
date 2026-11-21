@@ -7,6 +7,7 @@ import re
 from xml.etree import ElementTree as ET
 
 from .bandwidth import MAX_BYTES, _ACCOUNT, _APPLICATION, _CONTENT_TYPE, _json, _matches
+from .bandwidth_media import MEDIA_PATH, _STREAM, _STREAM_NAME, BandwidthMediaOffer
 from .bandwidth_speech import _NON_XML, gather_language, speak
 from .contracts import Evidence, ProviderError
 from .provider_time import fresh_provider_time, parse_provider_time
@@ -20,12 +21,23 @@ BANDWIDTH_VOICE_PREFIX = "/voice/bandwidth/"
 _CALL_QUERY = r"call=(" + _CALL.pattern + ")"
 _TURN_QUERY = _CALL_QUERY + r"&turn=([1-9][0-9]?)"
 _SPEECH_TIMEOUT = "Speech timeout elapsed before transcription"
+_MEDIA_EVENTS = {
+    "mediaStreamStarted": "media-stream-started",
+    "mediaStreamRejected": "media-stream-rejected",
+    "mediaStreamStopped": "media-stream-stopped",
+}
+_MEDIA_CAUSES = {
+    "media-stream-started": (),
+    "media-stream-rejected": ("connection-error", "duplicate", "error", "track-limit"),
+    "media-stream-stopped": ("closed", "connection-error", "error"),
+}
 _ROUTES = {
     "initiate": (re.compile(r""), "initiate"),
     "auth": (re.compile(_CALL_QUERY), "gather"),
     "turn": (re.compile(_TURN_QUERY + r"(?:&handoff=(1))?"), "gather"),
     "result": (re.compile(_TURN_QUERY), "redirect"),
     "disconnect": (re.compile(r""), "disconnect"),
+    "media-status": (re.compile(_CALL_QUERY + r"&offer=([a-f0-9]{32})"), None),
 }
 
 
@@ -60,13 +72,14 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
 
     def prepare_media(self, call_id):
         """Reserve the streaming lane for an explicit host after the owner PIN."""
-        from .bandwidth_media import BandwidthMediaOffer
-
         return BandwidthMediaOffer(
             "wss://" + self.base_url.removeprefix("https://"),
             self.account_sid,
             call_id,
             authorized=self._reserve_media(call_id),
+            stream_status=lambda offer: self._callback_attributes(
+                "media-status", f"call={call_id}&offer={offer}", "streamEvent"
+            ),
         )
 
     def authenticates(self, endpoint, query, authorization):
@@ -147,7 +160,7 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
         call_id = event.get("callId")
         created = parse_provider_time(event.get("eventTime"))
         if (
-            event.get("eventType") != event_type
+            (event_type is not None and event.get("eventType") != event_type)
             or event.get("direction") != "inbound"
             or event.get("parentCallId") is not None
             or (event.get("from"), event.get("to")) != (self.owner_number, self.service_number)
@@ -158,6 +171,8 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
             raise ProviderError("bandwidth-voice-invalid-event")
         if endpoint == "disconnect":
             return self._disconnect(call_id, created, event)
+        if endpoint == "media-status":
+            return self._media_status(call_id, match[2], created, event)
         if endpoint == "initiate":
             return self._initiate(call_id)
         if endpoint == "result":
@@ -229,6 +244,42 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
             data,
         )
 
+    def _media_status(self, call_id, offer_id, created, event):
+        kind, stream = event.get("eventType"), event.get("mediaStream")
+        destination = "wss://" + self.base_url.removeprefix("https://") + MEDIA_PATH + offer_id
+        if (
+            type(kind) is not str
+            or kind not in _MEDIA_EVENTS
+            or type(stream) is not dict
+            or not _matches(_STREAM, stream.get("id"))
+            or stream.get("destination") != destination
+            or stream.get("name") != _STREAM_NAME
+            or stream.get("type") != "WebSocket"
+            or stream.get("tracks") != ["inbound"]
+        ):
+            raise ProviderError("bandwidth-voice-invalid-media-status")
+        # A terminal notification can arrive after Disconnect or a process restart.
+        with self._db(read_only=True) as db:
+            if not db.execute("SELECT 1 FROM voice_media_offers WHERE call_sid=?", (call_id,)).fetchone():
+                raise ProviderError("bandwidth-voice-unoffered-media-status")
+        status = _MEDIA_EVENTS[kind]
+        data = {
+            "status": status,
+            "call_id": call_id,
+            "source": "carrier-callback",
+            "conversation_verified": False,
+        }
+        cause = event.get("cause")
+        if _MEDIA_CAUSES[status]:
+            data["cause"] = cause if cause in _MEDIA_CAUSES[status] else "other"
+        return Evidence(
+            "bandwidth",
+            "voice.media",
+            stream["id"],
+            datetime.fromtimestamp(created, timezone.utc).isoformat(),
+            data,
+        )
+
 
 def dispatch_bandwidth_voice(runtimes, environ, *, on_authenticated=None):
     path = environ.get("PATH_INFO", "")
@@ -287,7 +338,7 @@ def dispatch_bandwidth_voice(runtimes, environ, *, on_authenticated=None):
             verify_replay=runtime.verify_pin_replay,
             on_authenticated=on_authenticated,
         )
-        if endpoint == "disconnect":
+        if endpoint in {"disconnect", "media-status"}:
             runtime.record_status(result)
             return "204 No Content", None, b""
         return "200 OK", "application/xml; charset=utf-8", result.encode("utf-8")

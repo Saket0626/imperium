@@ -2021,6 +2021,89 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.model.contexts, [])
         self.assertEqual(self.payloads, [])
 
+    def test_media_rejection_is_bound_and_safe_to_retry_after_disconnect(self):
+        self.authenticate()
+        offer = self.runtime.adapter.prepare_media(CALL)
+        info = ET.fromstring(offer.bxml())[0].attrib
+        expected_url = info["streamEventUrl"]
+        expected_auth = basic(info["username"], info["password"])
+        self.assertEqual(info["streamEventMethod"], "POST")
+        self.assertNotEqual(expected_auth, basic(info["destinationUsername"], info["destinationPassword"]))
+        event = self.carrier_media_event(
+            info, "mediaStreamRejected", cause="connection-error", errorMessage="private provider detail"
+        )
+        other_url = expected_url[:-32] + "1" * 32
+        for target, body, auth in (
+            (expected_url, event, basic(USER, PASSWORD)),
+            (other_url, event, expected_auth),
+            (expected_url, event | {"applicationId": SMS_APP}, expected_auth),
+            (expected_url, event | {"callId": "c-foreign"}, expected_auth),
+            (expected_url, event | {"eventType": []}, expected_auth),
+            (
+                expected_url,
+                event | {"mediaStream": event["mediaStream"] | {"destination": "wss://other.test"}},
+                expected_auth,
+            ),
+            (
+                expected_url,
+                event | {"mediaStream": event["mediaStream"] | {"tracks": ["outbound"]}},
+                expected_auth,
+            ),
+            (expected_url, event | {"eventTime": utc(self.now - 3600)}, expected_auth),
+        ):
+            with self.subTest(body=body, target=target):
+                self.assertEqual(self.post(target, body, auth), ("403 Forbidden", ""))
+        self.assertEqual(self.static("disconnect"), ("204 No Content", ""))
+        self.services = self.build()
+        self.app = Application(self.pilot, voice=self.services)
+        self.assertEqual(self.post(expected_url, event, expected_auth), ("204 No Content", ""))
+        self.assertEqual(
+            self.post(expected_url, event | {"cause": "error"}, expected_auth), ("204 No Content", "")
+        )
+        [record] = self.media_status_records()
+        self.assertEqual(record["external_id"], "s-fixture-stream")
+        self.assertEqual(
+            record["data"],
+            {
+                "status": "media-stream-rejected",
+                "call_id": CALL,
+                "source": "carrier-callback",
+                "cause": "connection-error",
+                "conversation_verified": False,
+            },
+        )
+        self.assertNotIn("private provider detail", json.dumps(record))
+        self.assertNotIn(offer.path, json.dumps(record))
+        with self.runtime.adapter._db(read_only=True) as db:
+            self.assertEqual(
+                db.execute("SELECT state FROM voice_calls WHERE call_sid=?", (CALL,)).fetchone()[0], "closed"
+            )
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM voice_billing").fetchone()[0], 0)
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+
+    def media_status_records(self):
+        with self.store.db() as db:
+            records = db.execute(
+                "SELECT detail FROM activity WHERE event='voice-provider-status' ORDER BY id"
+            )
+            return [record for row in records if (record := json.loads(row[0]))["operation"] == "voice.media"]
+
+    def carrier_media_event(self, info, kind, **fields):
+        return self.voice_event(
+            kind,
+            mediaStream={
+                "id": "s-fixture-stream",
+                "name": info["name"],
+                "destination": info["destination"],
+                "tracks": ["inbound"],
+                "type": "WebSocket",
+                "startTime": utc(self.now),
+            },
+            **fields,
+        )
+
     def test_bandwidth_media_frames_and_clear_on_authenticated_loopback(self):
         from websockets.exceptions import ConnectionClosedError, InvalidStatus
         from websockets.sync.client import connect
@@ -2279,6 +2362,14 @@ class BandwidthVoiceTests(unittest.TestCase):
             provider_route = urlsplit(info["destination"])
             self.assertEqual(provider_route.netloc, urlsplit(VOICE_BASE).netloc)
             self.assertEqual(provider_route.scheme, "wss")
+            carrier_auth = basic(info["username"], info["password"])
+            for kind, fields in (("mediaStreamStopped", {"cause": "closed"}), ("mediaStreamStarted", {})):
+                self.assertEqual(
+                    self.post(
+                        info["streamEventUrl"], self.carrier_media_event(info, kind, **fields), carrier_auth
+                    ),
+                    ("204 No Content", ""),
+                )
             private = HTTPConnection("127.0.0.1", self.port, timeout=3)
             try:
                 private.request(
@@ -2361,7 +2452,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 },
                 close_timeout=1,
             ) as client:
-                client.send(json.dumps(stream_event(callId=draining_call)))
+                client.send(json.dumps(stream_event(callId=draining_call, streamId="s-fixture-managed-stop")))
                 closing = time.perf_counter()
                 stack.close()
                 with self.assertRaises(ConnectionClosedError):
@@ -2373,6 +2464,20 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertNotEqual(check.connect_ex(("127.0.0.1", port)), 0)
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.payloads, [])
+        records = self.media_status_records()
+        original_call = [item for item in records if item["data"]["call_id"] == CALL]
+        self.assertEqual(
+            [item["data"]["status"] for item in original_call],
+            [
+                "media-stream-stopped",
+                "media-stream-started",
+                "media-socket-ended",
+            ],
+        )
+        self.assertTrue(all(item["external_id"] == "s-fixture-stream" for item in original_call))
+        self.assertTrue(all(not item["data"]["conversation_verified"] for item in records))
+        self.assertEqual(original_call[-1]["data"]["source"], "local-socket")
+        self.assertEqual(original_call[-1]["data"]["turns"], 1)
         with self.store.db() as db:
             rows = db.execute("SELECT role,content FROM messages").fetchall()
         self.assertEqual(

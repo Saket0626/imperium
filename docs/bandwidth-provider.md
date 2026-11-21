@@ -162,6 +162,7 @@ it for an enabled Bandwidth account. The path handles inbound calls.
 | `/voice/bandwidth/turn?call=<id>&turn=<n>` | Gather | BXML Pause and Redirect while shared reasoning runs |
 | `/voice/bandwidth/result?call=<id>&turn=<n>` | Redirect | Another bounded wait, the current reply or Hangup |
 | `/voice/bandwidth/disconnect` | Disconnect | HTTP 204 after closing the call and recording status |
+| `/voice/bandwidth/media-status?call=<id>&offer=<id>` | Media Stream Started, Rejected or Stopped | HTTP 204 after saving stream evidence |
 
 Initiate and Disconnect use the dedicated Voice application's Basic credential
 over HTTPS. Gather and Redirect carry a derived credential scoped to the exact
@@ -333,7 +334,7 @@ remains available.
 
 The BXML URL uses the configured Voice HTTPS origin with the WSS
 scheme. For an authorized carrier test, the Voice ingress must route
-the five named callback POSTs to the callback port, and exact
+the named callback POSTs, including `media-status`, to the callback port, and exact
 `/voice/bandwidth/media/<offer>` WebSocket upgrades to the media
 port. The upgrade must preserve `Authorization`. Keep the private
 web, model and SMS listeners outside this Voice route. The paired
@@ -361,6 +362,53 @@ $env:PYTHONPATH = '.vance/wheels/bandwidth-stream-mount/vance_pilot-0.1.0-py3-no
 .\.venv\Scripts\python.exe .vance/probe-bandwidth-stream-mount.py --mode wheel --model .vance/assets/vosk-model-small-en-us-0.15 --input .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav
 .\.venv\Scripts\python.exe .vance/probe-managed-bandwidth-stream.py .vance/wheels/bandwidth-stream-mount/vance_pilot-0.1.0-py3-none-any.whl .vance/assets/vosk-model-small-en-us-0.15 .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav
 ```
+
+### Correlate carrier stream events with the local socket
+
+The stream offer sets `streamEventUrl` on the authorized Voice origin.
+The callback credential is scoped to this call and offer. The WebSocket
+uses its separate existing credential. The callback checks the exact
+account, application, endpoints, call, offer destination, track and
+provider timestamp. Its activity receipt keeps the native stream ID,
+call ID, timestamp, source and bounded reason category. Provider error
+text, URLs, phone numbers, credentials and audio stay out of the receipt.
+[Bandwidth StartStream](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/startStream/) ·
+[Started](https://dev.bandwidth.com/docs/voice/programmable-voice/webhooks/mediaStreamStarted/) ·
+[Rejected](https://dev.bandwidth.com/docs/voice/programmable-voice/webhooks/mediaStreamRejected/) ·
+[Stopped](https://dev.bandwidth.com/docs/voice/programmable-voice/webhooks/mediaStreamStopped/).
+
+The mounted local listener records a terminal socket result under the
+same native stream ID when the start frame supplied one. It includes
+bounded frame and turn counts without storing any speech. Started,
+rejected, stopped and socket-ended receipts are independent observations.
+A duplicate keeps the first receipt. A late or reordered event cannot
+reopen a call, create work, or establish what a person heard. A rejection
+received without a socket is useful evidence at the carrier boundary.
+
+The signed fixture exercised HTTP callbacks and an actual separate
+WebSocket. It verified out-of-order stop and start callbacks, one matching
+local record, and a rejection received after disconnect and app reopen.
+Unsigned, stale and mismatched callbacks were rejected. The fixture
+created no actions, billing rows or outbound messages for the rejection.
+Three focused source tests and all 188 packaged regressions passed.
+All 156 runtime files matched source. The previous wheel lacked the
+stream callback URL. Two packaged replays with Vosk and Windows speech
+each delivered 1,920 PCMU bytes to the local client and matched the
+carrier and socket receipts. Both inputs were synthetic.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_bandwidth_voice.BandwidthVoiceTests.test_media_rejection_is_bound_and_safe_to_retry_after_disconnect test_pilot_bandwidth_voice.BandwidthVoiceTests.test_mounted_pin_selects_one_stream_and_keeps_the_private_listener_separate test_pilot_bandwidth_voice.BandwidthVoiceTests.test_media_reservation_requires_pin_and_excludes_gather_after_reopen
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-media-evidence
+$env:PYTHONPATH = '.vance/wheels/bandwidth-media-evidence/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_voice_interruption test_pilot_recognition_worker
+.\.vance\activity-env\Scripts\python.exe .vance/probe-bandwidth-stream-mount.py --mode wheel --model .vance/vosk-acoustic-window/6 --input .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav
+```
+
+The next live step is to route these callbacks and the WebSocket through
+authorized Voice ingress, confirm trial entitlement, and compare the saved
+trace with what the test user hears. SMS send access remains a separate
+Bandwidth account dependency. Owner disabled, $0.
 
 ### Bidirectional audio candidate
 

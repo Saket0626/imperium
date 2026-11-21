@@ -6,7 +6,7 @@ from threading import Condition, Thread
 
 from .bandwidth_media import BandwidthMediaError
 from .bandwidth_speech_host import BandwidthSpeechHost, _listen_loopback
-from .contracts import ProviderError
+from .contracts import Evidence, ProviderError
 
 
 class BandwidthStreamIngress:
@@ -111,6 +111,26 @@ class BandwidthStreamIngress:
             self._handling = True
         try:
             host._serve(connection)
+            report = host.report
+            if report is None:
+                return
+            self.runtime.record_status(
+                Evidence(
+                    "bandwidth",
+                    "voice.media",
+                    report["native_stream_id"] or host.offer.call_id,
+                    self.runtime.adapter._timestamp(),
+                    {
+                        "status": "media-socket-ended",
+                        "source": "local-socket",
+                        "call_id": host.offer.call_id,
+                        "outcome": report["outcome"],
+                        "media_frames": report["media_frames"],
+                        "turns": report["turns"],
+                        "conversation_verified": False,
+                    },
+                )
+            )
         finally:
             with self._condition:
                 self._current = None

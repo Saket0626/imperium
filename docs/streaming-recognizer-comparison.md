@@ -256,3 +256,33 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 .\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --analysis off
 .\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_voice_interruption test_pilot_bandwidth_voice test_pilot_phone_echo test_pilot_recognition_worker
 ```
+
+### Compare 40 ms and 100 ms host packets with the six-frame model
+
+The same local host, six-frame Vosk model and synthetic PCMU clips ran
+twice with each packet size. For each arm, quiet speech and a Friday
+correction each cleared twice. Backchannel, returned assistant speech
+and continuous noise each finished the reply twice without a clear or
+a new caller turn. The loopback returned a quiet copy of the outgoing
+audio over the same socket.
+
+| Host packet size | Genuine clears | False clears | Median / p95 to clear submission |
+| --- | ---: | ---: | ---: |
+| 100 ms | 4/4 | 0/6 | 768 / 885 ms |
+| 40 ms | 4/4 | 0/6 | 713 / 853 ms |
+
+The timing starts at estimated voiced input. The recognition source
+position for the correction was 600–620 ms and for quiet speech it was
+780–800 ms. Time from result readiness to sending clear was much
+smaller. The runner also changes the shared minimum ASR stability
+window with packet size. Treat the result as a comparison of these lab
+settings. Forty milliseconds remains a lab candidate pending replay of
+paused corrections, onset during synthesis, transport jitter and the
+full approved Calendar call. Neither arm met the 300 ms lab target.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+foreach ($packet in 100,40) {
+    .\.vance\activity-env\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/vosk-acoustic-window/6 --waveforms .vance/interruption-baseline-waveforms.json --playing-onset --return-echo --finish-reply --repeat 2 --decode-ms $packet --case quiet --case correction --case backchannel --case injected-assistant-echo --case continuous-noise
+}
+```

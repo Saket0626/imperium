@@ -724,7 +724,8 @@ class _Call:
 
     def _generate_progress(self, progress: tuple[_WorkProgress, str, str], carrier_generation, token):
         work, _, message = progress
-        if work is not self.work:
+        current = self.work
+        if current is None or work is not current:
             raise ProviderError("voice-turn-interrupted")
         account = self.session.store.account(self.session.account_id)
         voice = validate_communication(account["preferences"].get("communication", {}))["voice"]
@@ -737,7 +738,7 @@ class _Call:
             token,
         )
         return _SpokenReply(
-            work.generation,
+            current.generation,
             carrier_generation,
             reference,
             audio,
@@ -1207,6 +1208,7 @@ class BandwidthSpeechHost:
                 stream.close()
             self.report = {
                 "outcome": status,
+                "native_stream_id": stream.stream_id,
                 "reason": reason,
                 "turns": call.turns if call else 0,
                 "clear_submissions": call.clears if call else 0,

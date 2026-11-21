@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — correlate the carrier stream and the local socket
+
+The Bandwidth stream offer requests authenticated lifecycle callbacks.
+Started, rejected and stopped receipts can be matched to the local
+socket closure by native stream and call IDs. An out-of-order callback
+preserves its own observation. A duplicate preserves the original
+receipt. These records carry no audio and cannot authorize work.
+
+- [Carrier stream callback evidence](docs/bandwidth-provider.md#correlate-carrier-stream-events-with-the-local-socket).
+  The signed rejection after app reopen and the signed socket mount
+  each passed locally. The exact wheel passed 188 tests and two native
+  Vosk/Windows synthesis replays. Live Voice still needs authorized
+  ingress, trial entitlement and an actual conversation with handset evidence.
+- [Decoder packet comparison](docs/streaming-recognizer-comparison.md#compare-40-ms-and-100-ms-host-packets-with-the-six-frame-model).
+  Local clear submission measured 713 ms median at 40 ms and 768 ms
+  at 100 ms across four interruptions each, with zero false clears in
+  six negative cases per arm. Continue with the full call and onset
+  replays before selecting the shorter setting. Owner disabled, $0.
+
 ## Active increment — check owner handset readiness without sending
 
 The packaged `rcs-readiness` command distinguishes local configuration,
