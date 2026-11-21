@@ -1261,7 +1261,11 @@ class _Call:
         if self.future is None and self.pending is not None:
             text, capture, asr_timing = self.pending
             self.pending = None
-            if text is not None or not self._start_readback_check(capture, asr_timing):
+            if (
+                text is not None
+                or isinstance(capture, _CaptureRecovery)
+                or not self._start_readback_check(capture, asr_timing)
+            ):
                 self._start_turn(text, capture, asr_timing)
         self._poll_readback(time.monotonic())
         if self.readback_check is not None:

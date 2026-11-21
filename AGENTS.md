@@ -4,7 +4,9 @@
   The preceding prompt now keeps a bounded waveform reference while
   the new reply plays. Two matched tentative overlap failures now
   admit the exact correction once, including the clipped return.
-  The generic control still passes. Owner disabled, $0.
+  The generic control still passes. Recovery after backlog or stale
+  decoder input now reaches the generic repeat after fresh quiet.
+  Owner disabled, $0.
 
 - Latest delayed readback evidence in docs/speech-pipeline-timing.md.
   The earlier generic and tentative prompts entered caller history

@@ -8,8 +8,10 @@
   kept the preceding readback eligible for strong waveform matching
   after the new reply began. Both matched replays and the generic
   control admitted exactly one caller restatement, with one clear.
-- Source and wheel each passed 82 focused tests. The owner task
-  remained disabled and the original SMS receipt was preserved.
+- The wider suite caught an older recovery defect. A rejected
+  capture now reaches the generic repeat request after fresh quiet.
+  The final wheel passed 184 tests, including the full voice suite.
+  The owner task stayed disabled and the original SMS receipt was preserved.
   Next, use an approved free carrier route to test a real conversation
   and separately verify the outstanding handset text path. $0.
   [Overlap evidence](docs/speech-pipeline-timing.md#keep-delayed-readback-echo-out-of-a-new-caller-turn)

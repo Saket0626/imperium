@@ -27,9 +27,20 @@ the opening, one prompt, and the actual restatement reaching the
 fixture socket. The prior and updated input hashes matched in all
 three pairs. The updated calls each cleared once and made zero
 external writes. The largest filter time observed on a frame in
-these three runs was 6.90 ms. Source and the shipped wheel each
-passed 82 focused tests, including separate Calendar approval and
-RCS routing. All 156 packaged runtime paths matched source.
+the final three replays was 4.76 ms. The source and first updated
+wheel each passed 82 focused tests, including separate Calendar
+approval and RCS routing.
+
+The wider suite found three earlier recognition recovery failures.
+All three also failed on the previous wheel. After a backlog or
+stale decoder queue, recovery drops suspect capture audio and waits
+for fresh quiet. The optional readback check tried to access audio
+on that recovery record. Recovery now goes straight to the generic
+repeat request. The existing tests verify that the rejected words
+never reach caller history or create an action, a fresh turn can
+proceed, and a repeated backlog ends the call. All three passed
+from source after the fix. The final wheel passed 184 tests, including
+the full Bandwidth voice suite. All 156 wheel paths matched source.
 
 The voice evidence uses signed synthetic PCMU, local recognition
 and Windows speech synthesis. Carrier audio and owner listening
@@ -40,7 +51,7 @@ is available. The Batch A send dependency is tracked separately.
 
 ```powershell
 $env:OPENBLAS_NUM_THREADS = '1'
-$wheels = @{before='phone-delayed-readback'; after='phone-overlapped-readback'}
+$wheels = @{before='phone-delayed-readback'; after='phone-overlapped-readback-recovery'}
 $probe = @('--source','wheel','--vosk-model','.vance/vosk-acoustic-window/6','--whisper-model','.vance/whisper-tiny-en-d026532','--case','friday','--voice','zira','--overlap-readback-ms','800','--restate','Actually, this Friday after lunch.','--restate-voice','david')
 foreach ($build in @('before','after')) {
     $wheel = Get-Item ".vance/wheels/$($wheels[$build])/vance_pilot-0.1.0-py3-none-any.whl"
@@ -49,6 +60,7 @@ foreach ($build in @('before','after')) {
     ./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --conditions shifted --candidate-readback --return-readback-ms 1600 --clip-returned-readback --output ".vance/NEW-$build-clipped.jsonl"
     ./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --conditions caller-only --return-readback-ms 800 --output ".vance/NEW-$build-generic.jsonl"
 }
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.bandwidth_speech_host as host; assert '.whl' in host.__file__; unittest.main(module=None)" -q test_pilot_phone_echo test_pilot_voice_interruption test_pilot_recognition_worker test_pilot_profiles test_pilot_bandwidth_voice
 ```
 
 ## Reject delayed readback echo during phone restatement
