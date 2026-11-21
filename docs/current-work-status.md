@@ -35,6 +35,78 @@ the call continue while Calendar verification is pending. The signed phone
 result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
 before generating speech.
 
+## Recover from a local decoder stall
+
+The paired replay regenerated the same synthetic PCMU inputs used by the
+Calendar call probe and pinned their hashes. Eight direct Vosk replays of
+the first request produced the exact transcript at 50, 100 and 200 ms
+chunk sizes, with and without warmup. A single feed took up to 699 ms at
+100 ms chunking. The signed call replay got through the proposed and
+corrected Calendar turns, then closed while waiting for the next spoken
+reply. At that later failure the frame was already old when VANCE queued
+it. Maximum socket lag was 9,330 ms and the failing frame waited 0 ms in
+recognition. That differs from the earlier first-turn failure, where the
+frame spent 1,000 ms inside the worker queue.
+
+Two narrower Vosk configurations were tested on the same six synthetic
+inputs, including the separate and combined correction phrases. The
+default and the moderate reduction matched all six transcripts. The
+moderate reduction still had an estimated 1,246 ms peak frame age at a
+nominal cadence. The stronger reduction changed “Schedule” to “Casual”
+in the booking request and matched five of six. These sequential samples
+varied with host load, and the default configuration remains in use.
+
+If fresh media hits a recognition backlog or becomes stale in the decoder
+queue, VANCE discards the capture and cancels its decoder, analysis and
+playback work. The existing readback prompt can play after 720 ms of
+fresh quiet, when the decoder and any interrupted generation are idle
+and the same authorized context is active. The prompt uses the saved
+wording and voice settings. The discarded wording stays out of the
+conversation, model and action journal. A later fresh utterance starts a
+new turn. A second overload before that turn, four seconds without a
+usable boundary or media already stale at intake closes the call.
+Recovery leaves the original freshness and queue limits in place.
+
+The signed replay checks that discarded speech cannot start an action,
+that VANCE can ask for a repeat and take a fresh question, and that late
+carrier input and repeated overload still close the call. Speech
+recognition recovery leaves earlier accepted work in its durable state.
+The first new recovery case failed on the previous wheel because the
+call closed before the remainder of the request could be sent. Thirteen
+focused tests passed from final source and the byte-matching packaged
+build, including the separate idle deadline check and seven existing
+status cases. Ruff, targeted typing and the package identity check passed.
+
+The packaged native probe used pinned PCMU, Vosk and Windows speech with
+an injected 1.15-second pause in the first native feed. One fully graded
+call submitted the exact repeat prompt and accepted the next clock
+question. The saved transcript contained only that fresh question. The
+playback bytes matched both native renders and the fixture recorded zero
+actions or provider requests. One earlier run reached both replies but
+the test incorrectly required the word “repeat” in the Friend prompt.
+Another run submitted the prompt, then closed on stale transport before
+the new question. Maximum local socket lag was 108 ms on the graded
+call and 2,397 ms on the transport failure.
+
+Next measure the socket's authorization, playback and receipt reads on
+the same complete native Calendar call to locate the sustained lag.
+The experiment used local signed sockets and synthetic inputs. Physical
+carrier playback and handset delivery remain open. The owner runtime
+stayed disabled and spending was $0.
+
+```powershell
+$filters = 'decoder_backlog,stale_in_decoder_queue,late_media_reports,streamed_status,caller_can_interrupt_the_status_refresh,stream_revoke_during_synthesis' -split ',' | ForEach-Object { '-k'; $_ }
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -v test_pilot_bandwidth_voice @filters
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/asr-phone-recovery
+$wheel = Get-Item .vance/wheels/asr-phone-recovery/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -v test_pilot_bandwidth_voice @filters
+.\.vance\activity-env\Scripts\python.exe .vance/asr-phone-isolation.py --full
+.\.vance\activity-env\Scripts\python.exe .vance/asr-phone-profiles.py
+.\.vance\activity-env\Scripts\python.exe .vance/asr-phone-native-recovery.py
+```
+
 ## Diagnose stale phone audio at the socket
 
 The Bandwidth loopback report now records how many inbound frames the

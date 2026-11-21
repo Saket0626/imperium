@@ -59,6 +59,9 @@ _BACKCHANNEL_YIELD_WINDOW = 1.0
 _BACKCHANNEL_YIELD_SPEECH = 16000 * 80 // 1000
 _BACKCHANNEL_YIELD_QUIET = 0.26
 _BACKCHANNEL_YIELD_LIMIT = 0.85
+_RECOVERY_SECONDS = 4
+_RECOVERY_QUIET_SAMPLES = 16000 * _PATIENCE_MS // 1000
+_RECOVERY_FRESH_SECONDS = 0.8
 
 
 def _listen_loopback(handler, upgrade, port=0):
@@ -170,6 +173,19 @@ class _PlaybackYield:
 
 
 @dataclass
+class _CaptureRecovery:
+    """Wait for a fresh boundary without keeping the rejected audio or words."""
+
+    context: int
+    started: float
+    last_voice_at: float
+    deadline: float
+    error: str
+    analysis_binding = None
+    quiet_samples: int = 0
+
+
+@dataclass
 class _StatusAudio:
     event_id: str
     target: str
@@ -223,6 +239,8 @@ class _Call:
             carrier_live=stream.active,
         )
         self.capture: _Capture | None = None
+        self.recovery: _CaptureRecovery | None = None
+        self.recovery_used = False
         self.preroll: deque[PcmFrame] = deque()
         self.preroll_samples = 0
         self.recognition = RecognitionWorker(decoder, prewarmed=True)
@@ -248,6 +266,7 @@ class _Call:
         self.interruptions: list[dict] = []
         self.received_frames = 0
         self.max_media_lag_ms = 0.0
+        self.recognition_recoveries = 0
         self.turns = self.clears = 0
         self.withdrawn_progress = 0
         self.withdrawn_status = 0
@@ -265,6 +284,56 @@ class _Call:
             self.analysis.invalidate()
         self.preroll.clear()
         self.preroll_samples = 0
+
+    def _recover_recognition(self, code, frame=None):
+        capture = self.capture
+        if capture is None or self.recovery_used:
+            return False
+        now = time.monotonic()
+        if frame is not None and not -1 <= now - frame.captured_at <= 1:
+            return False
+        if code in {"capture-recognition-stale", "capture-recognition-refused"}:
+            stats = self.recognition.snapshot()
+            queued_age = stats["last_queued_frame_age_ms"]
+            if (
+                stats["failure"] != "capture-recognition-stale"
+                or queued_age is None
+                or not -1000 <= queued_age < 1000
+            ):
+                return False
+            code = "capture-recognition-stale"
+        elif code != "capture-recognition-backlog":
+            return False
+        self.recovery = _CaptureRecovery(
+            capture.context, capture.started, capture.last_voice_at, now + _RECOVERY_SECONDS, code
+        )
+        self.recovery_used = True
+        self.recognition_recoveries += 1
+        self._reset_capture()
+        self._clear()
+        return True
+
+    def _recover_media(self, frame, voiced, now):
+        recovery = self.recovery
+        assert recovery is not None
+        if now >= recovery.deadline:
+            raise RecognitionError(recovery.error)
+        if not -1 <= now - frame.captured_at <= _RECOVERY_FRESH_SECONDS or voiced:
+            recovery.quiet_samples = 0
+            if voiced:
+                recovery.last_voice_at = frame.captured_at + frame.duration
+            return
+        recovery.quiet_samples += frame.samples
+        if (
+            recovery.quiet_samples < _RECOVERY_QUIET_SAMPLES
+            or self.future is not None
+            or self.recognition.pending()
+        ):
+            return
+        context, muted, review_required = voice_capture_policy(self.session.store, self.session.account_id)
+        self.recovery = None
+        if context == recovery.context and not (muted or review_required):
+            self.pending = None, recovery, {}
 
     def _feed(self, capture, frame):
         capture.buffer.extend(frame.pcm)
@@ -316,6 +385,9 @@ class _Call:
         # endpoint; word recognition still gates interruption during a reply.
         energy = sum(sample * sample for (sample,) in struct.iter_unpack("<h", frame.pcm))
         voiced = energy >= frame.samples * 300**2
+        if self.recovery is not None:
+            self._recover_media(frame, voiced, now)
+            return
         if (
             self.playback_yield is not None
             and self.playback
@@ -424,6 +496,8 @@ class _Call:
         if capture is None or not self.recognition.current(result):
             return
         if result.error:
+            if self._recover_recognition(result.error):
+                return
             raise RecognitionError(result.error)
         word_confidences = result.word_confidences if not capture.segments else ()
         if result.text and result.final:
@@ -963,6 +1037,8 @@ class _Call:
         # ticks have no such check. Playback and turn admission still recheck.
         if not packet_authorized and not self.stream.active():
             raise BandwidthMediaError("bandwidth-media-session-unavailable")
+        if self.recovery is not None and time.monotonic() >= self.recovery.deadline:
+            raise RecognitionError(self.recovery.error)
         for result in self.recognition.drain():
             self._decode(result)
             self.recognition.acknowledge(result)
@@ -1020,6 +1096,8 @@ class _Call:
             if self.analysis is not None:
                 self.analysis.invalidate(capture.analysis_binding)
             return
+        if text is not None:
+            self.recovery_used = False
         self.turns += 1
         future = self.reasoning.submit(
             self._generate,
@@ -1040,6 +1118,7 @@ class _Call:
         self.recognition.close()
         self.reasoning.shutdown(wait=False, cancel_futures=True)
         self.capture, self.pending, self.future = None, None, None
+        self.recovery = None
         self.work = self.progress = None
         self.status = None
         self.playback, self.reference = b"", ""
@@ -1102,7 +1181,11 @@ class BandwidthSpeechHost:
                 frame = stream.receive(packet)
                 if not stream.closed:
                     if frame is not None:
-                        call.receive(frame)
+                        try:
+                            call.receive(frame)
+                        except RecognitionError as error:
+                            if not call._recover_recognition(str(error), frame):
+                                raise
                     call.poll(packet_authorized=True)
             if call.handoff_completed:
                 self.runtime.adapter.close_call(self.offer.call_id)
@@ -1132,6 +1215,7 @@ class BandwidthSpeechHost:
                 "media_frames": call.received_frames if call else 0,
                 "max_local_media_lag_ms": call.max_media_lag_ms if call else None,
                 "recognition": call.recognition.snapshot() if call else None,
+                "recognition_recoveries": call.recognition_recoveries if call else 0,
                 "echo": call.echo.snapshot() if call else None,
                 "playback_evidence": "unavailable",
             }

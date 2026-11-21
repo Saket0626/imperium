@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — recover a call after local recognition overload
+
+When fresh phone audio stalls inside recognition, VANCE can discard the
+capture, wait for fresh quiet and ask for the full request again in the
+current wording profile. Only a fresh utterance can continue as work.
+Already stale media, a second overload before a fresh turn or a recovery
+deadline ends the call. The original stale capture never enters history.
+
+- [Recovery and timing evidence](docs/current-work-status.md#recover-from-a-local-decoder-stall).
+  Thirteen focused checks passed from source and the exact wheel. The
+  packaged Vosk/SAPI probe recovered from one injected stall and
+  answered a fresh clock question. Another attempt hit stale socket
+  media after the repeat prompt. Profile the socket's synchronous reads
+  in the whole Calendar call next. Physical carrier evidence remains
+  open. Owner disabled, $0.
+
 ## Active increment — distinguish late phone audio from recognition delay
 
 The Bandwidth socket report now includes frame lag and recognition-worker

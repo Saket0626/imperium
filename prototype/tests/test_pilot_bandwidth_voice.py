@@ -35,9 +35,9 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.lifecycle import run_web
 from imperium.pilot.local_voice import LocalVoiceSession
-from imperium.pilot.recognition import RecognitionResult
+from imperium.pilot.recognition import RecognitionError, RecognitionResult, RecognitionWorker
 from imperium.pilot.service import Application
-from imperium.pilot.profiles import preview_profile
+from imperium.pilot.profiles import preview_profile, render_event
 from imperium.pilot.rbm import RbmChannel, RbmTesterGrant
 from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, utc
 from imperium.pilot.voice_service import build_voice_services
@@ -1427,6 +1427,122 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.assertEqual(
                 db.execute("SELECT count(*) FROM messages WHERE role='assistant'").fetchone()[0], 0
             )
+
+    def test_decoder_backlog_reasks_and_accepts_only_fresh_speech(self):
+        self.recover_from_decoder_stall("backlog")
+
+    def test_stale_in_decoder_queue_reasks_and_accepts_only_fresh_speech(self):
+        self.recover_from_decoder_stall("stale")
+
+    def test_repeated_decoder_backlog_fences_the_call(self):
+        self.recover_from_decoder_stall("backlog", repeat_failure=True)
+
+    def test_decoder_backlog_without_fresh_quiet_times_out(self):
+        from websockets.exceptions import ConnectionClosedError
+
+        decoder = SpeechFixture({b"\xa0": "Send an email to sam@example.test."})
+        with (
+            patch.object(
+                RecognitionWorker, "offer", side_effect=RecognitionError("capture-recognition-backlog")
+            ),
+            self.stream_speech(
+                lambda: decoder,
+                lambda *_: self.fail("Recovery played before fresh quiet"),
+                simulated_source=True,
+            ) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+            send(b"\xa0" * (160 * 15))
+            stop_media()
+            with self.assertRaises(ConnectionClosedError):
+                client.recv(timeout=6)
+        self.assertEqual(host.report["recognition_recoveries"], 1)
+        self.assertEqual(host.report["reason"], "capture-recognition-backlog")
+        self.assertEqual(host.report["turns"], 0)
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+
+    def recover_from_decoder_stall(self, failure, *, repeat_failure=False):
+        from websockets.exceptions import ConnectionClosedError
+
+        old_request = "Send an email to sam@example.test."
+        next_request = "What time is it?"
+        decoder = SpeechFixture({b"\xa0": old_request, b"\x90": next_request})
+        marker = b"\x28" * 320
+        spoken = []
+        offer = RecognitionWorker.offer
+        fresh = RecognitionWorker.fresh
+        faults_left = 2 if repeat_failure else 1
+
+        def offer_with_backlog(worker, capture, frame):
+            nonlocal faults_left
+            if failure == "backlog" and faults_left:
+                faults_left -= 1
+                raise RecognitionError("capture-recognition-backlog")
+            return offer(worker, capture, frame)
+
+        def age_in_queue(worker, frame):
+            nonlocal faults_left
+            if failure == "stale" and faults_left:
+                faults_left -= 1
+                return False
+            return fresh(worker, frame)
+
+        def synthesize(reply, token):
+            token.check()
+            spoken.append(reply["text"])
+            return marker
+
+        with (
+            patch.object(RecognitionWorker, "offer", offer_with_backlog),
+            patch.object(RecognitionWorker, "fresh", age_in_queue),
+            self.stream_speech(lambda: decoder, synthesize, simulated_source=True) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+
+            def expect_audio():
+                packet = json.loads(client.recv(timeout=5))
+                self.assertEqual(packet["eventType"], "playAudio")
+                self.assertEqual(base64.b64decode(packet["media"]["payload"]), marker)
+
+            # Keep speaking the rejected request after the first fault. The
+            # remainder may not be treated as a new utterance.
+            send(b"\xa0" * (160 * 40))
+            expect_audio()
+            self.assertEqual(
+                spoken,
+                [render_event("transcript_readback", preferences={}, channel="voice")],
+            )
+            if repeat_failure:
+                try:
+                    send(b"\x90" * (160 * 6))
+                except TimeoutError:
+                    # The fence can close before the fixture sends the tail.
+                    self.assertTrue(host.done.wait(1), host.report)
+                with self.assertRaises(ConnectionClosedError):
+                    client.recv(timeout=4)
+            else:
+                send(b"\xff" * (160 * 22) + b"\x90" * (160 * 16))
+                expect_audio()
+                self.assertRegex(spoken[-1], r"\d+:\d+")
+                stop_media()
+                client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(5))
+
+        self.assertEqual(faults_left, 0)
+        self.assertEqual(host.report["recognition_recoveries"], 1)
+        self.assertEqual(host.report["turns"], 1 if repeat_failure else 2)
+        self.assertEqual(host.report["reason"], "capture-recognition-backlog" if repeat_failure else None)
+        self.assertEqual(host.report["outcome"], "call-ended-by-fence" if repeat_failure else "carrier-stop")
+        with self.store.db() as db:
+            records = db.execute("SELECT role,content FROM messages ORDER BY id").fetchall()
+        self.assertEqual(
+            [tuple(record) for record in records], [] if repeat_failure else [("user", next_request)]
+        )
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
 
     def test_late_media_reports_capture_lag_before_any_action(self):
         from websockets.exceptions import ConnectionClosedError

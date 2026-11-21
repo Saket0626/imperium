@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/current-work-status.md and PROJECT_STATE.
+  A local recognition overload discards the capture and can ask once
+  for a repeat after fresh quiet. Thirteen focused cases passed from
+  source and exact wheel. Stale ingress and persistent faults still
+  close the call. Owner disabled, $0.
+
+- Latest increment in docs/current-work-status.md and PROJECT_STATE.
   Bandwidth reports local media lag and recognition stats without
   retaining content. One redundant live lookup per media tick removed.
   The delayed signed capture test verifies no decoding or action.
