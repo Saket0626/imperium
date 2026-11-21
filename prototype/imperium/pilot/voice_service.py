@@ -30,7 +30,7 @@ _EVENT = re.compile(r"voice:[a-f0-9]{64}")
 _ROUTES = {
     "/voice/inbound": re.compile(r"(?:operation=[a-f0-9]{32})?"),
     "/voice/auth": re.compile(r"call=CA[0-9a-fA-F]{32}"),
-    "/voice/turn": re.compile(r"call=CA[0-9a-fA-F]{32}&turn=[1-9][0-9]{0,2}"),
+    "/voice/turn": re.compile(r"call=CA[0-9a-fA-F]{32}&turn=[1-9][0-9]{0,2}(?:&handoff=1)?"),
     "/voice/result": re.compile(r"call=CA[0-9a-fA-F]{32}&turn=[1-9][0-9]{0,2}(?:&poll=[1-8])?"),
     "/voice/status": re.compile(r"(?:operation=[a-f0-9]{32})?"),
 }
@@ -831,12 +831,13 @@ class VoiceServices:
             if runtime.adapter.validate(url, fields, signature) is not True:
                 return "403 Forbidden", None, b""
             if path == "/voice/turn":
-                call_sid, sequence = query[5:].split("&turn=")
+                call_sid = query[5:].partition("&")[0]
                 if fields.get("CallSid") != call_sid or not runtime.authorized(call_sid, "voice.turn"):
                     return "403 Forbidden", None, b""
-                runtime.note_turn(call_sid, int(sequence))
-            method = "authenticate" if path == "/voice/auth" else path.rsplit("/", 1)[1]
-            result = getattr(runtime.adapter, method)(url, fields, signature)
+                result = runtime.adapter.turn(url, fields, signature, note_turn=runtime.note_turn)
+            else:
+                method = "authenticate" if path == "/voice/auth" else path.rsplit("/", 1)[1]
+                result = getattr(runtime.adapter, method)(url, fields, signature)
             if path == "/voice/status":
                 runtime.record_status(result)
                 return "204 No Content", None, b""

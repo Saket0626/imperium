@@ -34,6 +34,8 @@ _SIGNATURE = re.compile(r"[A-Za-z0-9+/=]{1,128}")
 _TERMINAL = {"completed", "busy", "failed", "no-answer", "canceled"}
 _STATUSES = _TERMINAL | {"queued", "initiated", "ringing", "in-progress"}
 _TRIAL_LINKS = 8  # Leave room below the carrier's ten-hop limit, including call entry.
+_PENDING_HANDOFF = {"waiting", "running", "submitted"}
+_HANDOFF_UNCERTAIN_REPLY = "I couldn't verify the text handoff. We can stay on the call."
 
 
 def _xml(root):
@@ -72,7 +74,7 @@ class VoiceTurnAdapter(ABC):
         """Render a terminal response, optionally with speech."""
 
     @abstractmethod
-    def _gather(self, call_sid, sequence, text, *, ready_reply=False):
+    def _gather(self, call_sid, sequence, text, *, ready_reply=False, handoff_wait=False):
         """Render a prompt and collect speech for the next turn."""
 
     @abstractmethod
@@ -173,6 +175,9 @@ class VoiceTurnAdapter(ABC):
                 CREATE TABLE IF NOT EXISTS voice_trial_links (
                     call_sid TEXT NOT NULL, target TEXT NOT NULL, pause INTEGER NOT NULL,
                     PRIMARY KEY(call_sid,target));
+                CREATE TABLE IF NOT EXISTS voice_handoff_waits (
+                    call_sid TEXT NOT NULL, sequence INTEGER NOT NULL, outcome TEXT NOT NULL,
+                    PRIMARY KEY(call_sid,sequence));
             """)
             db.execute("INSERT OR IGNORE INTO voice_binding VALUES (1, ?)", (binding,))
             if db.execute("SELECT value FROM voice_binding WHERE id=1").fetchone()[0] != binding:
@@ -342,12 +347,14 @@ class VoiceTurnAdapter(ABC):
             ).rowcount
         return authenticated() if changed else self._hangup()
 
-    def _submit_turn(self, call, sequence, speech, *, note_turn=None):
+    def _submit_turn(self, call, sequence, speech, *, note_turn=None, handoff_wait=False):
         sid = call["call_sid"]
         if not self._live(call) or not call["authenticated"] or not self._permit(sid, "voice.turn"):
             self.close_call(sid)
             return self._hangup()
         text = speech.strip()
+        if handoff_wait and not text:
+            return self._render_result(sid, sequence - 1, None, after_handoff_wait=True)
         with self._db() as db:
             current = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (sid,)).fetchone()
             if not self._live(current):
@@ -355,9 +362,14 @@ class VoiceTurnAdapter(ABC):
             if db.execute("SELECT 1 FROM voice_media_offers WHERE call_sid=?", (sid,)).fetchone():
                 return self._hangup()
             trial = self._trial_call(db, sid)
-            if trial and self._link(db, sid, f"turn:{sequence}") is None:
+            if handoff_wait:
+                if self._handoff_wait(db, sid, sequence - 1) in {None, "skipped"}:
+                    raise ProviderError("voice-stale-turn")
+            elif trial and self._link(db, sid, f"turn:{sequence}") is None:
                 raise ProviderError("voice-stale-turn")
             if not text or len(text) > 2000 or sequence > 100:
+                if current["sequence"] + 1 != sequence:
+                    raise ProviderError("voice-stale-turn")
                 self._close_call(db, sid)
                 return self._hangup()
             fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -478,7 +490,45 @@ class VoiceTurnAdapter(ABC):
             with self._threads_lock:
                 self._threads.discard(threading.current_thread())
 
-    def _render_result(self, sid, sequence, poll):
+    @staticmethod
+    def _handoff_wait(db, sid, sequence):
+        row = db.execute(
+            "SELECT outcome FROM voice_handoff_waits WHERE call_sid=? AND sequence=?", (sid, sequence)
+        ).fetchone()
+        return row[0] if row else None
+
+    def _handoff_decision(self, sid, sequence, state, *, trial, after_wait):
+        with self._db() as db:
+            prior = self._handoff_wait(db, sid, sequence)
+            if after_wait and prior is None:
+                raise ProviderError("voice-stale-turn")
+            if prior is not None and prior != "listening":
+                return "uncertain" if prior == "skipped" else prior
+            if state in _PENDING_HANDOFF and not after_wait:
+                if prior is None:
+                    if trial:
+                        next_turn = f"turn:{sequence + 1}"
+                        # Leave room for ordinary speech if delivery is still unconfirmed.
+                        required = 1 if self._link(db, sid, next_turn) is not None else 2
+                        if self._links_left(db, sid) < required:
+                            db.execute(
+                                "INSERT INTO voice_handoff_waits VALUES (?,?,'skipped')", (sid, sequence)
+                            )
+                            return "uncertain"
+                        self._reserve_link(db, sid, f"handoff:{sequence + 1}")
+                    db.execute("INSERT INTO voice_handoff_waits VALUES (?,?,'listening')", (sid, sequence))
+                return "listening"
+            if prior == "listening" and state != "delivered":
+                # After the listening window, late receipts still update the text
+                # journal but may no longer take the caller out of voice.
+                state = state if state is not None and state not in _PENDING_HANDOFF else "uncertain"
+                db.execute(
+                    "UPDATE voice_handoff_waits SET outcome=? WHERE call_sid=? AND sequence=?",
+                    (state, sid, sequence),
+                )
+            return state
+
+    def _render_result(self, sid, sequence, poll, *, after_handoff_wait=False):
         if not self._permit(sid, "voice.reply"):
             self.close_call(sid)
             return self._hangup()
@@ -493,7 +543,10 @@ class VoiceTurnAdapter(ABC):
             if turn is None or call["sequence"] != sequence:
                 return self._hangup()
             trial = self._trial_call(db, sid)
-            if trial:
+            if after_handoff_wait:
+                if turn["state"] != "ready" or self._handoff_wait(db, sid, sequence) in {None, "skipped"}:
+                    raise ProviderError("voice-stale-turn")
+            elif trial:
                 if poll is None or (poll and self._link(db, sid, f"result:{sequence}:{poll}") is None):
                     raise ProviderError("voice-stale-poll")
             elif poll is not None:
@@ -530,31 +583,41 @@ class VoiceTurnAdapter(ABC):
                     )
                 return self._hangup()
             handoff = self.handoff_state(sid, sequence) if self.handoff_state is not None else None
-            end = handoff in {"waiting", "running", "submitted", "delivered"}
+            decision = (
+                self._handoff_decision(sid, sequence, handoff, trial=trial, after_wait=after_handoff_wait)
+                if handoff is not None or after_handoff_wait
+                else None
+            )
             reply = turn["reply"]
             if self.refresh_reply is not None and (
-                handoff is None or (not self.cache_replies and handoff in {"waiting", "running"})
+                decision is None
+                or (not self.cache_replies and decision == "listening" and handoff != "submitted")
             ):
                 refreshed = self.refresh_reply(sid, sequence)
                 if refreshed is not None:
                     if not _valid_reply(refreshed):
                         raise ProviderError("voice-turn-unavailable")
                     reply = refreshed
-            if handoff == "submitted":
+            if decision == "listening" and handoff == "submitted":
                 reply = "The text is awaiting delivery."
-            elif handoff == "delivered":
-                reply = "The text was delivered. We can continue there."
-            elif handoff == VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE:
+            elif decision == "delivered":
+                if self._reply_current(sid, sequence, end_for_handoff=True):
+                    return self._hangup("The text was delivered. We can continue there.")
+                # A concurrent result can keep the call open while the receipt arrives.
+                reply = _HANDOFF_UNCERTAIN_REPLY
+            elif decision == VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE:
                 reply = (
                     "The text was delivered. That thread is unavailable right now. We can stay on the call."
                 )
-            elif handoff == "uncertain":
-                reply = "I couldn't verify the text handoff. We can stay on the call."
-            elif handoff is not None and not end:
+            elif decision == "uncertain":
+                reply = _HANDOFF_UNCERTAIN_REPLY
+            elif decision not in {None, "listening"}:
                 reply = "The text handoff couldn't go through. We can stay on the call."
-            if not _valid_reply(reply) or not self._reply_current(sid, sequence, end_for_handoff=end):
+            if not _valid_reply(reply):
                 return self._hangup()
-            return self._hangup(reply) if end else self._gather(sid, sequence + 1, reply, ready_reply=True)
+            return self._gather(
+                sid, sequence + 1, reply, ready_reply=True, handoff_wait=decision == "listening"
+            )
         return self._gather(
             sid,
             sequence + 1,
@@ -581,6 +644,8 @@ class VoiceTurnAdapter(ABC):
                 and self.clock() < row["expires"]
             )
             if current and end_for_handoff:
+                if self._handoff_wait(db, sid, sequence) not in {None, "listening"}:
+                    return False
                 db.execute(
                     "UPDATE voice_turns SET state='handed-off',reply=NULL WHERE call_sid=? AND sequence=?",
                     (sid, sequence),
@@ -717,6 +782,8 @@ class TwilioVoiceAdapter(VoiceTurnAdapter):
         query = r"call=(CA[0-9a-fA-F]{32})" + (r"&turn=([1-9][0-9]{0,2})" if with_turn else "")
         if endpoint == "/voice/result":
             query += r"(?:&poll=([1-8]))?"
+        elif endpoint == "/voice/turn":
+            query += r"(?:&handoff=(1))?"
         match = re.fullmatch(re.escape(self.base_url + endpoint + "?") + query, url)
         if match is None:
             raise ProviderError("voice-invalid-route")
@@ -728,7 +795,8 @@ class TwilioVoiceAdapter(VoiceTurnAdapter):
         verified = self._verify(url, params, signature, expected_url=url, direction=call["direction"])
         if verified != call_sid:
             raise ProviderError("voice-invalid-route")
-        return call, int(match[2]) if with_turn else None, int(match[3]) if match.lastindex == 3 else None
+        marker = int(match[3]) if match.lastindex == 3 else None
+        return call, int(match[2]) if with_turn else None, marker
 
     def prepare_media(self, call_sid):
         """Reserve one streaming lane after the signed PIN handshake."""
@@ -760,7 +828,8 @@ class TwilioVoiceAdapter(VoiceTurnAdapter):
         ET.SubElement(root, "Hangup")
         return _xml(root)
 
-    def _gather(self, call_sid, sequence, text, *, ready_reply=False):
+    def _gather(self, call_sid, sequence, text, *, ready_reply=False, handoff_wait=False):
+        reserved = True
         with self._db(read_only=True) as db:
             trial = self._trial_call(db, call_sid)
         if trial:
@@ -768,16 +837,16 @@ class TwilioVoiceAdapter(VoiceTurnAdapter):
                 call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_sid,)).fetchone()
                 if not call or not self._live(call) or call["sequence"] != sequence - 1:
                     return _hangup()
-                reserved = self._reserve_link(db, call_sid, f"turn:{sequence}") is not None
-            current = (
-                self._reply_current(call_sid, sequence - 1)
-                if ready_reply
-                else self._permit(call_sid, "voice.reply")
-            )
-            if not current:
-                return _hangup()
-            if not reserved:
-                return _hangup(text)
+                reserved = handoff_wait or self._reserve_link(db, call_sid, f"turn:{sequence}") is not None
+        current = (
+            self._reply_current(call_sid, sequence - 1)
+            if ready_reply
+            else self._permit(call_sid, "voice.reply")
+        )
+        if not current:
+            return _hangup()
+        if not reserved:
+            return _hangup(text)
         root = ET.Element("Response")
         gather = ET.SubElement(
             root,
@@ -785,7 +854,8 @@ class TwilioVoiceAdapter(VoiceTurnAdapter):
             input="speech",
             timeout="10",
             speechTimeout="auto",
-            action=f"{self.base_url}/voice/turn?call={call_sid}&turn={sequence}",
+            action=f"{self.base_url}/voice/turn?call={call_sid}&turn={sequence}"
+            + ("&handoff=1" if handoff_wait else ""),
             method="POST",
             actionOnEmptyResult="true",
             language="en-US",
@@ -849,9 +919,12 @@ class TwilioVoiceAdapter(VoiceTurnAdapter):
         call, _, _ = self._bound_request(url, params, signature, "/voice/auth")
         return self._authenticate_call(call, params.get("Digits", ""))
 
-    def turn(self, url, params, signature):
-        call, sequence, _ = self._bound_request(url, params, signature, "/voice/turn", with_turn=True)
-        return self._submit_turn(call, sequence, params.get("SpeechResult", ""))
+    def turn(self, url, params, signature, *, note_turn=None):
+        call, sequence, handoff = self._bound_request(url, params, signature, "/voice/turn", with_turn=True)
+        speech = params.get("SpeechResult", "")
+        return self._submit_turn(
+            call, sequence, speech, note_turn=note_turn, handoff_wait=handoff is not None
+        )
 
     def result(self, url, params, signature):
         call, sequence, poll = self._bound_request(url, params, signature, "/voice/result", with_turn=True)

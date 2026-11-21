@@ -22,17 +22,56 @@ The standalone browser lab has no message adapter.
 
 ## Phone transition
 
-The Gather/Say adapter reads the saved handoff for the exact authenticated turn.
-If the note is queued and still eligible, submitted, or delivered, the carrier
-response speaks once and hangs up without opening another speech Gather. The
-voice journal claims that terminal transition before returning it. A duplicate
-result or late Gather gets a bare hangup. When a handoff is unavailable,
-expired, failed, or uncertain before the result, the caller can stay on the call
-and hear the available status. Carrier call status and text delivery use their
-own receipts.
+The Gather/Say adapters keep a speech window open while an eligible handoff
+is queued or awaiting delivery. Speech can start the next turn immediately.
+If the window ends in silence, the signed callback checks the exact text's
+receipt. Only a matching delivered receipt on the current route ends the call
+as a successful handoff. When the text fails or delivery cannot be confirmed,
+VANCE gives a factual update and opens an ordinary speech window. Once that
+window opens, a late text receipt still updates activity and leaves the call
+available. The voice journal claims the successful transition once. Duplicate
+terminal results receive a bare hangup.
+
+Twilio reports silence via the empty speech result. Bandwidth can report its
+documented timeout text in the transcription field. The adapter treats that
+exact provider result as silence and sends no new user turn to the model.
+The extra check uses a distinct, authenticated Gather link. The Twilio trial
+path reserves a hop for ordinary speech before opening the extra window.
+A delayed timeout for an older turn cannot close a newer turn.
+[Twilio Gather](https://www.twilio.com/docs/voice/twiml/gather#actiononemptyresult)
+· [Twilio trial limits](https://www.twilio.com/docs/usage/trials/try-out-voice)
+· [Bandwidth Gather callback](https://dev.bandwidth.com/docs/voice/programmable-voice/webhooks/gather/).
+
+The signed fixtures cover a queued text, an accepted submission, exact
+delivery with concurrent results, a late delivery after a silence result,
+new speech input before fixture delivery, and the trial hop boundary. The
+timed-out and continued calls each send once. The signed owner SMS after a
+successful handoff recalls the earlier call request. The prior package
+`dbf461d` failed five of the six focused scenarios.
+
+Source and the exact wheel each passed 271 tests. Six focused cases
+passed four additional packaged runs. All 155 runtime paths matched
+source. Lint, formatting, compilation and dependency checks passed.
+Targeted typing retained the existing Gather form-reader diagnostic.
+
+```powershell
+$suite = 'test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_voice test_pilot_voice_intake_time test_pilot_bandwidth_integration test_pilot_context_handoff test_pilot_messages test_pilot_rbm_runtime test_pilot_service' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/gather-handoff-final
+$wheel = Get-Item .vance/wheels/gather-handoff-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.voice as host; assert '.whl' in host.__file__; unittest.main(module=None)" -q @suite
+```
+
+The owner runtime stayed disabled at $0. The next phone check requires
+eligible voice transport, scoped callback ingress and approved owner handset
+use. The saved Bandwidth outbound SMS 403 remains open.
+
+### Earlier Gather/Say checkpoint
 
 The baseline at `3e15b46` was reproduced with a signed call. It returned another
-Gather after acknowledging the text. The current combined voice and SMS fixture
+Gather after acknowledging the text. That combined voice and SMS fixture
 authenticated with a PIN, carried on an ordinary conversation, raced two result
 requests, and saw one spoken hangup and one silent hangup. A signed completed
 call left one queued note. The worker submitted it to the exact fixture owner

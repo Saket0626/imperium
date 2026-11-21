@@ -19,10 +19,11 @@ _PASSWORD = re.compile(r"[A-Za-z0-9_-]{24,63}")
 BANDWIDTH_VOICE_PREFIX = "/voice/bandwidth/"
 _CALL_QUERY = r"call=(" + _CALL.pattern + ")"
 _TURN_QUERY = _CALL_QUERY + r"&turn=([1-9][0-9]?)"
+_SPEECH_TIMEOUT = "Speech timeout elapsed before transcription"
 _ROUTES = {
     "initiate": (re.compile(r""), "initiate"),
     "auth": (re.compile(_CALL_QUERY), "gather"),
-    "turn": (re.compile(_TURN_QUERY), "gather"),
+    "turn": (re.compile(_TURN_QUERY + r"(?:&handoff=(1))?"), "gather"),
     "result": (re.compile(_TURN_QUERY), "redirect"),
     "disconnect": (re.compile(r""), "disconnect"),
 }
@@ -95,7 +96,7 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
         ET.SubElement(root, "Hangup")
         return _xml(root)
 
-    def _gather(self, call_id, sequence, text, *, ready_reply=False):
+    def _gather(self, call_id, sequence, text, *, ready_reply=False, handoff_wait=False):
         with self._db(read_only=True) as db:
             call = db.execute("SELECT * FROM voice_calls WHERE call_sid=?", (call_id,)).fetchone()
         if not call or not self._live(call) or not call["authenticated"] or call["sequence"] != sequence - 1:
@@ -108,6 +109,7 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
         target = root
         if sequence <= 99:
             language = gather_language(settings)
+            query = f"call={call_id}&turn={sequence}" + ("&handoff=1" if handoff_wait else "")
             target = ET.SubElement(
                 root,
                 "Gather",
@@ -115,7 +117,7 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
                 language=language,
                 speechModel="phone_call" if language == "en-US" else "default",
                 speechTimeout="10",
-                **self._callback_attributes("turn", f"call={call_id}&turn={sequence}", "gather"),
+                **self._callback_attributes("turn", query, "gather"),
             )
         speak(target, text, settings, pronounce=pronunciation, style_preview=preview)
         if sequence > 99:
@@ -177,8 +179,9 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
         return self._submit_turn(
             call,
             int(match[2]),
-            speech,
+            "" if speech == _SPEECH_TIMEOUT else speech,
             note_turn=lambda sid, sequence: note_turn(sid, sequence, provider_time=created),
+            handoff_wait=match[3] is not None,
         )
 
     def _initiate(self, call_id):

@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — keep Gather calls open until handoff delivery
+
+Twilio and Bandwidth Gather calls accept speech while the text handoff is
+pending. The signed silence callback checks the exact text. Confirmed
+delivery ends the call once. Unconfirmed delivery keeps the call available.
+Later receipts still update activity. Bandwidth's documented speech timeout
+produces no model turn. Twilio trial calls preserve a hop for ordinary speech.
+
+- Source and the exact wheel each passed 271 tests. Six focused cases
+  passed four additional packaged runs.
+- [Signed Gather handoff evidence](docs/voice-text-handoff.md#phone-transition).
+  Owner disabled, $0. Physical call and handset evidence remain open.
+
 ## Active increment — keep the call when a delivered native thread is unavailable
 
 A streaming call waits for exact RCS delivery before moving to text.

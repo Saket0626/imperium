@@ -2082,6 +2082,57 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(status, "200 OK")
         return ET.fromstring(body).find("Gather")
 
+    def test_gather_handoff_distinguishes_carrier_silence_from_speech(self):
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        entry = self.authenticate()
+        status, pending = self.follow(entry, text="Text me instead.")
+        self.assertEqual(status, "200 OK")
+        self.wait(1)
+        status, body = self.follow(ET.fromstring(pending).find("Redirect"))
+        self.assertEqual(status, "200 OK")
+        watch = ET.fromstring(body).find("Gather")
+        self.assertIsNotNone(watch)
+        self.assertTrue(watch.attrib["gatherUrl"].endswith("&turn=2&handoff=1"))
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(len(self.payloads), 1)
+        self.now += 10
+        status, body = self.follow(watch, text="Speech timeout elapsed before transcription", digits="")
+        self.assertEqual(status, "200 OK")
+        resumed = ET.fromstring(body).find("Gather")
+        self.assertIn("couldn't verify", resumed.findtext("SpeakSentence"))
+        self.assertNotIn("handoff=1", resumed.attrib["gatherUrl"])
+        self.assertEqual(self.model.contexts, [])
+        with self.runtime.adapter._db(read_only=True) as db:
+            self.assertEqual(db.execute("SELECT sequence FROM voice_calls").fetchone()[0], 1)
+        self.deliver(0)
+        self.assertEqual(self.follow(watch, text=""), ("200 OK", body))
+        status, next_turn = self.follow(resumed, text="123 + 456")
+        self.assertEqual(status, "200 OK")
+        self.wait(2)
+        self.assertIn("579", self.follow(ET.fromstring(next_turn).find("Redirect"))[1])
+        self.assertEqual(len(self.payloads), 1)
+
+    def test_gather_handoff_allows_new_speech_before_delivery(self):
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        entry = self.authenticate()
+        _, pending = self.follow(entry, text="Text me instead.")
+        self.wait(1)
+        _, body = self.follow(ET.fromstring(pending).find("Redirect"))
+        watch = ET.fromstring(body).find("Gather")
+        self.assertIsNotNone(watch)
+        self.assertTrue(self.pilot.run_once())
+        status, next_turn = self.follow(watch, text="123 + 456")
+        self.assertEqual(status, "200 OK")
+        self.wait(2)
+        self.deliver(0)
+        status, _ = self.follow(entry, text="Speech timeout elapsed before transcription", digits="")
+        self.assertEqual(status, "403 Forbidden")
+        status, response = self.follow(ET.fromstring(next_turn).find("Redirect"))
+        self.assertEqual(status, "200 OK")
+        self.assertIn("579", response)
+        self.assertIsNotNone(ET.fromstring(response).find("Gather"))
+        self.assertEqual(len(self.payloads), 1)
+
     def wait(self, sequence, expected="ready"):
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:

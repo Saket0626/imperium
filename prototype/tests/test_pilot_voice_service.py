@@ -475,6 +475,31 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertEqual(self.wait_turn(sequence=2), "ready")
         self.assertIn("Redirect", self.turn(utterance, sequence=2)[1])
         result = f"/voice/result?call={CALL}&turn=2"
+        _, queued = self.request(result, application=app)
+        gather = ElementTree.fromstring(queued).find("Gather")
+        self.assertIsNotNone(gather)
+        self.assertIn("queued a text", gather.findtext("Say"))
+        watch = gather.attrib["action"].removeprefix(BASE)
+        self.assertTrue(watch.endswith("&turn=3&handoff=1"))
+        [handoff] = self.tasks()
+        self.assertEqual((handoff["kind"], handoff["state"]), ("sms", "waiting"))
+        self.assertEqual(len(self.model.contexts), 1)
+        self.assertTrue(self.pilot.run_once())
+        [send] = sends
+        self.assertEqual(
+            (send["to"], send["from_"], send["body"]), (OWNER, SERVICE, "We can pick up here by text.")
+        )
+        self.assertEqual(self.store.task(handoff["id"])["state"], "submitted")
+        _, submitted = self.request(result, application=app)
+        self.assertIn("awaiting delivery", ElementTree.fromstring(submitted).findtext("Gather/Say"))
+        status, _ = self.request(
+            send["status_callback"].removeprefix(BASE),
+            direction="outbound-api",
+            fields={"MessageSid": "SM" + "0" * 31 + "1", "MessageStatus": "delivered"},
+            application=app,
+        )
+        self.assertEqual(status, "204 No Content")
+        self.assertEqual(self.store.task(handoff["id"])["state"], "delivered")
         ready = threading.Barrier(2, timeout=3)
         read_state = self.runtime.adapter.handoff_state
 
@@ -487,7 +512,7 @@ class VoiceServiceTests(unittest.TestCase):
             patch.object(self.runtime.adapter, "handoff_state", side_effect=synchronized),
             ThreadPoolExecutor(2) as pool,
         ):
-            replies = [pool.submit(self.request, result, application=app) for _ in range(2)]
+            replies = [pool.submit(self.request, watch, application=app) for _ in range(2)]
             documents = []
             for reply in replies:
                 status, body = reply.result(timeout=5)
@@ -497,11 +522,12 @@ class VoiceServiceTests(unittest.TestCase):
             [[element.tag for element in document] for document in documents], [["Say", "Hangup"], ["Hangup"]]
         )
         self.assertIn(
-            "queued a text",
+            "text was delivered",
             next(document.findtext("Say") for document in documents if document.find("Say") is not None),
         )
         for _, replay in (
             self.request(result),
+            self.request(watch, application=app),
             self.turn(utterance, sequence=2),
             self.turn("A late callback must not start new work.", sequence=3),
             self.request("/voice/inbound"),
@@ -519,23 +545,6 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertEqual(
             self.request("/voice/status", fields={"CallStatus": "completed"})[0], "204 No Content"
         )
-        [handoff] = self.tasks()
-        self.assertEqual((handoff["kind"], handoff["state"]), ("sms", "waiting"))
-        self.assertEqual(len(self.model.contexts), 1)
-        self.assertTrue(self.pilot.run_once())
-        [send] = sends
-        self.assertEqual(
-            (send["to"], send["from_"], send["body"]), (OWNER, SERVICE, "We can pick up here by text.")
-        )
-        self.assertEqual(self.store.task(handoff["id"])["state"], "submitted")
-        status, _ = self.request(
-            send["status_callback"].removeprefix(BASE),
-            direction="outbound-api",
-            fields={"MessageSid": "SM" + "0" * 31 + "1", "MessageStatus": "delivered"},
-            application=app,
-        )
-        self.assertEqual(status, "204 No Content")
-        self.assertEqual(self.store.task(handoff["id"])["state"], "delivered")
         status, _ = self.request(
             "/sms/owner/inbound",
             fields={"Body": "Can we keep going here?", "NumMedia": "0", "MessageSid": "SM" + "a" * 32},
@@ -550,6 +559,58 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertIn(utterance, history)
         self.assertIn(earlier, history)
         self.assertEqual(self.calls, [])
+
+    def test_signed_handoff_silence_keeps_call_after_unconfirmed_delivery(self):
+        sends, app = self.fixture_mailbox()
+        self.authenticate()
+        self.turn("Text me instead.")
+        self.assertEqual(self.wait_turn(), "ready")
+        result = f"/voice/result?call={CALL}&turn=1"
+        watch = f"/voice/turn?call={CALL}&turn=2&handoff=1"
+        self.assertEqual(self.request(watch, application=app)[0], "403 Forbidden")
+        _, pending = self.request(result, application=app)
+        self.assertEqual(ElementTree.fromstring(pending).find("Gather").attrib["action"], BASE + watch)
+        self.assertTrue(self.pilot.run_once())
+        [send] = sends
+        _, continued = self.request(watch, application=app)
+        self.assertIn("couldn't verify", ElementTree.fromstring(continued).findtext("Gather/Say"))
+        self.assertNotIn("handoff=1", continued)
+        self.assertEqual(self.model.contexts, [])
+        status, _ = self.request(
+            send["status_callback"].removeprefix(BASE),
+            direction="outbound-api",
+            fields={"MessageSid": "SM" + "0" * 31 + "1", "MessageStatus": "delivered"},
+            application=app,
+        )
+        self.assertEqual(status, "204 No Content")
+        self.assertEqual(self.tasks()[0]["state"], "delivered")
+        for duplicate in (watch, result):
+            self.assertEqual(self.request(duplicate, application=app), ("200 OK", continued))
+        self.turn("123 + 456", sequence=2)
+        self.assertEqual(self.wait_turn(sequence=2), "ready")
+        _, reply = self.request(f"/voice/result?call={CALL}&turn=2", application=app)
+        self.assertIn("579", reply)
+        self.assertEqual(len(sends), 1)
+
+    def test_trial_handoff_saves_the_last_hop_for_speech(self):
+        sends, app = self.fixture_mailbox()
+        self.runtime.adapter.trial_mode = True
+        self.authenticate()
+        with self.runtime.adapter._db() as db:
+            for index in range(5):
+                self.assertEqual(self.runtime.adapter._reserve_link(db, CALL, f"used:{index}"), 0)
+        status, body = self.ready_trial_turn("Text me instead.")
+        self.assertEqual(status, "200 OK")
+        gather = ElementTree.fromstring(body).find("Gather")
+        self.assertIsNotNone(gather)
+        self.assertIn("couldn't verify", gather.findtext("Say"))
+        self.assertTrue(gather.attrib["action"].endswith("&turn=2"))
+        with self.runtime.adapter._db(read_only=True) as db:
+            self.assertEqual(self.runtime.adapter._links_left(db, CALL), 0)
+        watch = f"/voice/turn?call={CALL}&turn=2&handoff=1"
+        self.assertEqual(self.request(watch, application=app)[0], "403 Forbidden")
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(len(sends), 1)
 
     def test_signed_call_continues_a_clock_question_as_an_exact_calendar_review(self):
         self.now = datetime.fromisoformat("2026-12-08T18:00:00+00:00").timestamp()
@@ -964,10 +1025,21 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertEqual(handoff["attempts"], 0)
 
     def test_late_context_check_cannot_replace_closed_handoff_with_a_gather(self):
-        self.pilot.sms_adapter.handoff_available = lambda _: True
+        sends, app = self.fixture_mailbox()
         self.authenticate()
         self.turn("Text me instead.")
         self.assertEqual(self.wait_turn(), "ready")
+        self.assertTrue(self.pilot.run_once())
+        [send] = sends
+        self.assertEqual(
+            self.request(
+                send["status_callback"].removeprefix(BASE),
+                direction="outbound-api",
+                fields={"MessageSid": "SM" + "0" * 31 + "1", "MessageStatus": "delivered"},
+                application=app,
+            )[0],
+            "204 No Content",
+        )
         result = f"/voice/result?call={CALL}&turn=1"
         entered, resume = threading.Event(), threading.Event()
         context_current = self.runtime.adapter._context_current
