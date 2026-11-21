@@ -246,6 +246,8 @@ class _Call:
         self.play_at = self.echo_until = 0.0
         self.timing: list[dict] = []
         self.interruptions: list[dict] = []
+        self.received_frames = 0
+        self.max_media_lag_ms = 0.0
         self.turns = self.clears = 0
         self.withdrawn_progress = 0
         self.withdrawn_status = 0
@@ -303,7 +305,10 @@ class _Call:
         capture.analysis_binding = self.analysis.start(capture.analysis_communication)
 
     def receive(self, frame):
-        cleaned = self.echo.reduce(frame, time.monotonic())
+        now = time.monotonic()
+        self.received_frames += 1
+        self.max_media_lag_ms = max(self.max_media_lag_ms, (now - frame.captured_at - frame.duration) * 1000)
+        cleaned = self.echo.reduce(frame, now)
         if cleaned is not frame:
             self.last_filtered_sample = frame.start_sample + frame.samples
             frame = cleaned
@@ -953,8 +958,10 @@ class _Call:
         if state not in {"waiting", "running", "submitted"}:
             self.handoff = None
 
-    def poll(self):
-        if not self.stream.active():
+    def poll(self, *, packet_authorized=False):
+        # receive() checks the live grant before accepting the packet. Idle
+        # ticks have no such check. Playback and turn admission still recheck.
+        if not packet_authorized and not self.stream.active():
             raise BandwidthMediaError("bandwidth-media-session-unavailable")
         for result in self.recognition.drain():
             self._decode(result)
@@ -1096,7 +1103,7 @@ class BandwidthSpeechHost:
                 if not stream.closed:
                     if frame is not None:
                         call.receive(frame)
-                    call.poll()
+                    call.poll(packet_authorized=True)
             if call.handoff_completed:
                 self.runtime.adapter.close_call(self.offer.call_id)
                 status = "text-handoff-delivered"
@@ -1122,6 +1129,9 @@ class BandwidthSpeechHost:
                 "withdrawn_status": call.withdrawn_status if call else 0,
                 "timing": call.timing if call else [],
                 "interruptions": call.interruptions if call else [],
+                "media_frames": call.received_frames if call else 0,
+                "max_local_media_lag_ms": call.max_media_lag_ms if call else None,
+                "recognition": call.recognition.snapshot() if call else None,
                 "echo": call.echo.snapshot() if call else None,
                 "playback_evidence": "unavailable",
             }

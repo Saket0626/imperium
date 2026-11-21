@@ -35,6 +35,85 @@ the call continue while Calendar verification is pending. The signed phone
 result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
 before generating speech.
 
+## Diagnose stale phone audio at the socket
+
+The Bandwidth loopback report now records how many inbound frames the
+socket processed, their maximum lag against the local sample clock, and
+the recognition worker's existing queue, decode and failure counters.
+These measurements distinguish audio arriving late at the speech loop
+from audio delayed inside recognition. The local sample clock begins at
+the stream's start event. Its lag estimate includes setup and socket-loop
+delays and cannot measure handset-to-carrier latency. The report keeps no
+audio, transcript or new durable records.
+
+A media packet already passed the live grant check before its immediate
+socket tick. VANCE reuses that check within the tick. Idle ticks, new
+packets, conversation admission and playback retain their live checks.
+The grant is read again on the next packet, without a timed cache.
+
+A signed local test sends speech after a deliberately stalled media stream.
+The report shows at least a second of local lag and the recognizer rejects
+the capture before decoding a frame, starting a conversation turn or
+proposing work. Revocation, recognition deadlines and the transport's
+playback checks use their existing rules.
+
+The timing investigation also found gaps in the synthetic carrier. It now
+sends paced silence independently of the test's callback and receipt
+checks. The marker-only fixtures time their stamps at socket intake and
+retain original sample positions. The stale-media test and the native audio
+probe use the untouched stream clock. The synthetic Calendar scenario
+places the pause after “wait” within the waveform, so the test client's
+receipt of “clear” cannot extend the silence before “Friday.”
+
+In the handoff race, the delivery callback waits for the socket to observe
+speech. A client write alone does not prove the caller's turn reached VANCE.
+The reply markers use a different signal from the incoming words so this
+test targets handoff and turn handling. The separate echo cases still test
+returned playback and overlap. Fixed-clock tests measure early release after
+a backchannel. The real-time socket test checks that the reply waits, plays
+once and does not clear the call or create a new turn for “mm-hm.”
+
+All 12 focused cases passed from source. The exact wheel passed 11
+on its first run and 79 component checks. The remaining wheel case
+timed out waiting for the clear during a Calendar progress reply and
+passed on immediate repeat. The wheel's 155 runtime files matched
+source byte for byte. All results are from local tests.
+
+The packaged native Vosk and Windows synthesis probe still closed on
+stale recognition during its first utterance. The socket reported up to
+517 ms of local media lag. The rejected recognition feed waited 1,000 ms
+in the worker queue and reached 1,124 ms of age before decoding. The
+longest decoded feed took 561 ms. No conversation turn or Calendar action
+started. Next, replay the same synthetic PCMU input through the decoder
+and the signed socket and isolate the queue buildup before changing
+endpoint or freshness limits. Carrier playback and the physical handset
+remain unverified. The owner runtime stayed disabled and spending was $0.
+
+```powershell
+$suite = @(
+    'test_late_media_reports_capture_lag_before_any_action',
+    'test_reply_ready_during_backchannel_resumes_without_a_clear',
+    'test_reply_ready_during_caller_speech_stays_off_wire',
+    'test_streamed_correction_after_backchannel_keeps_exact_calendar_approval',
+    'test_streamed_correction_and_calendar_receipt_use_the_bound_rcs_thread',
+    'test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval',
+    'test_streamed_progress_is_withdrawn_if_work_finishes_during_synthesis',
+    'test_delivered_rcs_handoff_stays_on_the_call_if_the_thread_was_revoked',
+    'test_streamed_handoff_does_not_close_a_newer_voice_turn',
+    'test_streamed_handoff_keeps_the_call_open_on_failed_delivery',
+    'test_stream_revoke_during_synthesis_drops_all_late_audio',
+    'test_backchannel_release_needs_stable_words_and_decoded_quiet'
+) | ForEach-Object { 'test_pilot_bandwidth_voice.BandwidthVoiceTests.' + $_ }
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+foreach ($case in $suite) { .\.vance\activity-env\Scripts\python.exe -m unittest -v $case }
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-cadence-final
+$wheel = Get-Item .vance/wheels/voice-cadence-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+foreach ($case in $suite) { .\.vance\activity-env\Scripts\python.exe -m unittest -v $case }
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_recognition_worker test_pilot_phone_echo test_pilot_voice_interruption test_pilot_voice_endpoint
+.\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --analysis off
+```
+
 ## Recover a changed status at final phone playback
 
 The streamed Bandwidth host already rechecked a status during synthesis

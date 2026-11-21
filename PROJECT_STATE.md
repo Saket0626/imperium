@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — distinguish late phone audio from recognition delay
+
+The Bandwidth socket report now includes frame lag and recognition-worker
+counters. A signed delayed stream was rejected before any transcript or
+action. The media tick reuses the live check on its own packet. Incoming
+packets, idle ticks, new turns and output retain live authorization.
+
+- [Voice timing and safety checks](docs/current-work-status.md#diagnose-stale-phone-audio-at-the-socket).
+  Twelve source checks and 79 packaged component checks passed.
+  Eleven focused wheel cases passed on the first run. The remaining
+  timed case passed on repeat. The native Vosk probe failed before
+  intake after recognition queued a frame for 1,000 ms. Repeat that
+  PCMU input in isolation and through the signed socket to locate the
+  decoder stall. Physical call evidence remains open. Owner disabled, $0.
+
 ## Active increment — recover a changed status in streamed voice
 
 The Bandwidth voice host can speak the latest saved result after its

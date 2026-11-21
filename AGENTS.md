@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/current-work-status.md and PROJECT_STATE.
+  Bandwidth reports local media lag and recognition stats without
+  retaining content. One redundant live lookup per media tick removed.
+  The delayed signed capture test verifies no decoding or action.
+  Owner disabled, $0. Live carrier and hearing evidence remain open.
+
+- Latest increment in docs/current-work-status.md and PROJECT_STATE.
   The streamed Bandwidth host can render one refreshed status at the
   audio boundary. A resumed caller turn or a second evidence change
   withdraws that audio. The update uses saved status evidence.

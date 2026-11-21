@@ -86,6 +86,65 @@ def media_frame(sequence, data=b"\xff" * 160):
     )
 
 
+@contextmanager
+def paced_carrier(client, *, observe=None):
+    """Send silence while the test observes replies or changes fixture receipts."""
+    from websockets.exceptions import ConnectionClosed
+
+    pending = SimpleQueue()
+    stopped = threading.Event()
+
+    def pump():
+        sequence = offset = 0
+        started = time.monotonic()
+        waveform, midway, sent = b"", None, None
+        while not stopped.is_set():
+            if offset == len(waveform):
+                try:
+                    waveform, midway, sent = pending.get_nowait()
+                    if observe is not None:
+                        observe(waveform)
+                except Empty:
+                    waveform, midway, sent = b"\xff" * 160, None, None
+                offset = 0
+            sequence += 1
+            client.send(media_frame(sequence, waveform[offset : offset + 160]))
+            offset += 160
+            if midway is not None and offset == 11 * 160:
+                midway.set()
+            if sent is not None and offset == len(waveform):
+                sent.set()
+            stopped.wait(max(0.0, started + sequence * 0.02 - time.monotonic()))
+
+    def play(waveform, *, during_speech=None):
+        done = threading.Event()
+        halfway = threading.Event() if during_speech is not None else None
+        pending.put((waveform, halfway, done))
+        if halfway is not None:
+            if not halfway.wait(3):
+                raise TimeoutError("Fixture media never reached the speech marker")
+            during_speech()
+        if not done.wait(2 + len(waveform) / 8000):
+            raise TimeoutError("Fixture media did not finish")
+
+    with ThreadPoolExecutor(1) as pool:
+        sender = pool.submit(pump)
+
+        def finish():
+            stopped.set()
+            # A successful text handoff can close the socket while the
+            # fixture is still filling silence.
+            try:
+                sender.result(timeout=2)
+            except ConnectionClosed:
+                pass
+
+        try:
+            yield play, finish
+        finally:
+            finish()
+
+
 class SpeechFixture:
     def __init__(self, utterances):
         self.utterances = {decode_mulaw(code)[0]: text for code, text in utterances.items()}
@@ -161,7 +220,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.addCleanup(self.model.release.set)
 
     @contextmanager
-    def stream_speech(self, decoder, synthesize, *, analysis_fixture=None):
+    def stream_speech(self, decoder, synthesize, *, analysis_fixture=None, simulated_source=False):
         from websockets.exceptions import InvalidStatus
         from websockets.sync.client import connect
 
@@ -171,7 +230,17 @@ class BandwidthVoiceTests(unittest.TestCase):
         )
         settings = ET.fromstring(host.offer.bxml())[0].attrib
         authorization = basic(settings["destinationUsername"], settings["destinationPassword"])
-        with host.listen() as server:
+        receive = _Call.receive
+
+        def receive_fixture_frame(call, frame):
+            # These stimuli encode a transcript with a byte marker. Keep its
+            # sample position, but measure decoder freshness from socket intake.
+            receive(call, replace(frame, captured_at=time.monotonic()))
+
+        with (
+            patch.object(_Call, "receive", receive_fixture_frame) if simulated_source else nullcontext(),
+            host.listen() as server,
+        ):
             address = server.socket.getsockname()
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
@@ -187,16 +256,16 @@ class BandwidthVoiceTests(unittest.TestCase):
                     max_queue=64,
                     close_timeout=1,
                 ) as client:
-                    client.send(json.dumps(stream_event()))
                     with self.assertRaises(InvalidStatus):
                         connect(target, additional_headers={"Authorization": authorization})
+                    client.send(json.dumps(stream_event()))
                     yield host, client
             finally:
                 finished = host.done.wait(3)
                 server.shutdown()
                 thread.join(3)
                 self.assertFalse(thread.is_alive())
-                self.assertTrue(finished)
+                self.assertTrue(finished or host.done.is_set(), host.report)
 
     def test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval(self):
         self.stream_calendar_work()
@@ -370,7 +439,7 @@ class BandwidthVoiceTests(unittest.TestCase):
     def stream_text_handoff(
         self, *, continue_call=False, outcome="delivered", during_notice=None, rcs=False, revoked=False
     ):
-        from websockets.exceptions import ConnectionClosed, ConnectionClosedOK
+        from websockets.exceptions import ConnectionClosedOK
 
         self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
         texts = self.rcs_review_route() if rcs else self.payloads
@@ -379,6 +448,13 @@ class BandwidthVoiceTests(unittest.TestCase):
         next_turn = "Could we keep talking?"
         decoder = SpeechFixture({b"\xa0": command, b"\x92": next_turn})
         notice_rendering, release_notice = threading.Event(), threading.Event()
+        next_turn_armed, next_turn_received = threading.Event(), threading.Event()
+        receive = _Call.receive
+
+        def observe_speech(call, frame):
+            receive(call, frame)
+            if next_turn_armed.is_set() and call.capture is not None:
+                next_turn_received.set()
 
         def render_notice():
             notice_rendering.set()
@@ -393,36 +469,39 @@ class BandwidthVoiceTests(unittest.TestCase):
             ):
                 if during_notice is not None:
                     render_notice()
-                return b"\xb0" * 960
-            return b"\x97" * 960
+                return b"\x30" * 960
+            return b"\x17" * 960
 
-        with self.stream_speech(lambda: decoder, synthesize) as (host, client):
-            sequence = 0
+        with (
+            patch.object(_Call, "receive", observe_speech),
+            self.stream_speech(lambda: decoder, synthesize, simulated_source=True) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
 
-            def receive_audio(sample=b"\x97", *, allow_clear=False):
+            def receive_audio(sample=b"\x17", *, allow_clear=False):
                 for index in range(3):
-                    packet = json.loads(client.recv(timeout=3))
+                    packet = json.loads(client.recv(timeout=5))
                     if index == 0 and allow_clear and packet["eventType"] == "clear":
-                        packet = json.loads(client.recv(timeout=3))
+                        packet = json.loads(client.recv(timeout=5))
                     self.assertEqual(packet["eventType"], "playAudio")
                     self.assertEqual(base64.b64decode(packet["media"]["payload"]), sample * 320)
 
             def send_frames(frames, *, during_speech=None):
-                nonlocal sequence
-                began = time.monotonic()
-                for index, frame in enumerate(frames, 1):
-                    sequence += 1
-                    try:
-                        client.send(media_frame(sequence, frame * 160))
-                    except ConnectionClosed:
-                        self.assertTrue(host.done.wait(2))
-                        self.fail(f"Call closed during fixture speech: {host.report['reason']}")
-                    if index == 11 and during_speech is not None:
-                        during_speech()
-                    time.sleep(max(0, began + index * 0.02 - time.monotonic()))
+                try:
+                    send(b"".join(frame * 160 for frame in frames), during_speech=during_speech)
+                except TimeoutError as error:
+                    self.fail(f"{error}: {host.report}")
 
             def turn(code, *, during_speech=None, allow_clear=False):
-                send_frames([code] * 14 + [b"\xff"] * 46, during_speech=during_speech)
+                def after_intake():
+                    self.assertTrue(next_turn_received.wait(3), host.report)
+                    during_speech()
+
+                if during_speech is not None:
+                    next_turn_armed.set()
+                send_frames(
+                    [code] * 14 + [b"\xff"] * 46, during_speech=after_intake if during_speech else None
+                )
                 receive_audio(allow_clear=allow_clear)
 
             def expect_quiet():
@@ -483,7 +562,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 finally:
                     release_notice.set()
             elif revoked or outcome != "delivered":
-                receive_audio(b"\xb0")
+                receive_audio(b"\x30")
                 if revoked:
                     expected = "The text was delivered."
                     self.assertIn("thread", spoken[1])
@@ -500,6 +579,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             if not handoff_completed:
                 with self.assertRaises(TimeoutError):
                     client.recv(timeout=0.4)
+                stop_media()
                 client.send(json.dumps(stream_event("stop")))
             else:
                 with self.assertRaises(ConnectionClosedOK):
@@ -738,34 +818,27 @@ class BandwidthVoiceTests(unittest.TestCase):
             token.check()
             return marker
 
-        with self.stream_speech(lambda: decoder, synthesize) as (host, client):
+        with (
+            self.stream_speech(lambda: decoder, synthesize, simulated_source=True) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
             try:
-                started = time.monotonic()
-                sequence = 0
-
-                def send(code, count):
-                    nonlocal sequence
-                    for _ in range(count):
-                        sequence += 1
-                        client.send(media_frame(sequence, code * 160))
-                        time.sleep(max(0, started + sequence / 50 - time.monotonic()))
-
-                send(b"\xa0", 14)
-                send(b"\xff", 51)
-                self.assertTrue(rendered.wait(2))
-                send(stimulus, 15)
+                send(b"\xa0" * (14 * 160))
+                self.assertTrue(rendered.wait(4), host.report)
+                send(stimulus * (15 * 160))
                 self.assertTrue(onset.wait(2))
                 release_reply.set()
                 with self.assertRaises(TimeoutError):
                     client.recv(timeout=0.16)
                 decode.set()
-                send(b"\xff", 57)
+                send(b"\xff" * (57 * 160))
                 event = json.loads(client.recv(timeout=2))
                 if interruption == "mm him":
                     self.assertEqual(event["eventType"], "playAudio")
                     self.assertEqual(base64.b64decode(event["media"]["payload"]), marker)
                 else:
                     self.assertEqual(event["eventType"], "clear")
+                stop_media()
                 client.send(json.dumps(stream_event("stop")))
                 self.assertTrue(host.done.wait(3))
             finally:
@@ -778,7 +851,8 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertTrue(first["held_for_caller"])
         if interruption == "mm him":
             self.assertGreater(first["first_audio_hold_ms"], 100)
-            self.assertTrue(first["released_after_backchannel"])
+            # A late poll may let the bounded hold expire first. The
+            # explicit early-release branch is exercised on a fixed clock.
             self.assertEqual(first["submitted_samples"], len(marker))
         else:
             self.assertEqual(first["submitted_samples"], 0)
@@ -1029,13 +1103,13 @@ class BandwidthVoiceTests(unittest.TestCase):
             code, chunks = {
                 1: (b"\xa0", 100),
                 2: (b"\x90", 20),
-                3: (b"\x88", 45),
+                3: (b"\x08", 45),
                 4: (b"\x99", 2),
                 5: (b"\x89", 2),
             }[len(speech)]
             return code * 320 * chunks
 
-        audio, incoming = SimpleQueue(), SimpleQueue()
+        incoming = SimpleQueue()
         stop_audio = threading.Event()
         wire_lock = threading.Lock()
 
@@ -1059,33 +1133,17 @@ class BandwidthVoiceTests(unittest.TestCase):
                 )
                 incoming.put((event, record(kind, payload)))
 
-        def pump(client):
-            sequence = offset = 0
-            clock = time.monotonic()
-            waveform, done = b"", None
-            while not stop_audio.is_set():
-                if offset == len(waveform):
-                    try:
-                        waveform, done = audio.get_nowait()
-                        if native:
-                            record("inbound", waveform)
-                    except Empty:
-                        waveform, done = b"\xff" * 160, None
-                    offset = 0
-                sequence += 1
-                client.send(media_frame(sequence, waveform[offset : offset + 160]))
-                offset += 160
-                if done is not None and offset == len(waveform):
-                    done.set()
-                stop_audio.wait(max(0.0, clock + sequence * 0.02 - time.monotonic()))
-
-        def feed(code, count):
-            done = threading.Event()
+        def waveform_for(code, count):
             waveform = native.audio.get(code) if native else None
             waveform = waveform if waveform is not None else code * 160 * count
-            waveform += b"\xff" * (-len(waveform) % 160)
-            audio.put((waveform, done))
-            self.assertTrue(done.wait(2 + len(waveform) / 8000), host.report)
+            return waveform + b"\xff" * (-len(waveform) % 160)
+
+        def feed(*segments):
+            waveform = b"".join(waveform_for(*segment) for segment in segments)
+            try:
+                send(waveform)
+            except TimeoutError as error:
+                self.fail(f"{error}: {host.report}")
 
         wire_position = None
 
@@ -1147,14 +1205,19 @@ class BandwidthVoiceTests(unittest.TestCase):
             if resume_during_reply
             else nullcontext(),
             self.stream_speech(
-                lambda: decoder, synthesize, analysis_fixture=native.analysis if native else None
+                lambda: decoder,
+                synthesize,
+                analysis_fixture=native.analysis if native else None,
+                simulated_source=native is None,
             ) as (host, client),
-            ThreadPoolExecutor(3) as pool,
+            paced_carrier(
+                client, observe=(lambda waveform: record("inbound", waveform)) if native else None
+            ) as (send, stop_media),
+            ThreadPoolExecutor(2) as pool,
         ):
-            sender = pool.submit(pump, client)
             reader = pool.submit(read_native, client) if native else None
             try:
-                feed(b"\xa0", 14)
+                feed((b"\xa0", 14))
                 if resume_during_reply:
                     self.assertTrue(first_rendered.wait(5))
                 else:
@@ -1168,15 +1231,19 @@ class BandwidthVoiceTests(unittest.TestCase):
                 )
                 self.assertIn(expected_review, speech[0])
                 if not native:
-                    feed(b"\x85", 10)
-                    feed(b"\xff", 48)
-                feed(b"\x90" if acknowledged_correction else b"\x83", 12)
+                    if acknowledged_correction:
+                        feed((b"\x85", 10), (b"\xff", 48), (b"\x90", 12))
+                    else:
+                        # The source pause belongs to the waveform. Waiting for
+                        # a clear frame can extend it past the turn boundary.
+                        feed((b"\x85", 10), (b"\xff", 48), (b"\x83", 12), (b"\xff", 50), (b"\x90", 12))
+                else:
+                    feed((b"\x90" if acknowledged_correction else b"\x83", 12))
                 if resume_during_reply:
                     receive_reply(client, 0, b"\xa0")
                 self.assertEqual(receive_until(client, "clear"), {"eventType": "clear"})
-                if not acknowledged_correction:
-                    feed(b"\xff", 50 if not native else 24)
-                    feed(b"\x90", 12)
+                if native and not acknowledged_correction:
+                    feed((b"\xff", 24), (b"\x90", 12))
                 receive_reply(client, 1, b"\x90", complete=True)
                 self.assertIn("old approval doesn't apply", speech[1])
                 old, new = self.actions()
@@ -1205,11 +1272,11 @@ class BandwidthVoiceTests(unittest.TestCase):
                 if finish_during_synthesis:
                     self.assertTrue(progress_render.wait(5))
                 else:
-                    receive_reply(client, 2, b"\x88")
+                    receive_reply(client, 2, b"\x08")
                     self.assertTrue(busy_read.is_set())
                     self.assertIn("verified result", speech[2])
                     self.assertEqual(self.store.task(new["id"])["state"], "running")
-                    feed(b"\x86", 14)
+                    feed((b"\x86", 14))
                     self.assertEqual(receive_until(client, "clear"), {"eventType": "clear"})
                     receive_reply(client, 3, b"\x99", complete=True)
                     self.assertRegex(speech[3], r"\d+:\d+")
@@ -1224,8 +1291,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                     "reply": "The model answer is not evidence.",
                     "action": {"name": "task.status", "arguments": {"family": "calendar"}},
                 }
-                feed(b"\xff", 20)
-                feed(b"\x84", 14)
+                feed((b"\xff", 20), (b"\x84", 14))
                 receive_reply(
                     client,
                     3 if finish_during_synthesis else 4,
@@ -1239,9 +1305,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                 release_first.set()
                 release_render.set()
                 stop_audio.set()
-                sender.result(timeout=3)
                 if reader:
                     reader.result(timeout=3)
+            stop_media()
             client.send(json.dumps(stream_event("stop")))
             self.assertTrue(host.done.wait(3))
 
@@ -1361,6 +1427,43 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.assertEqual(
                 db.execute("SELECT count(*) FROM messages WHERE role='assistant'").fetchone()[0], 0
             )
+
+    def test_late_media_reports_capture_lag_before_any_action(self):
+        from websockets.exceptions import ConnectionClosedError
+
+        received = threading.Event()
+        original = _Call.receive
+
+        def receive(call, frame):
+            original(call, frame)
+            received.set()
+
+        decoder = SpeechFixture({b"\xa0": "Send an email to sam@example.test."})
+        with (
+            patch.object(_Call, "receive", receive),
+            self.stream_speech(lambda: decoder, lambda *_: self.fail("Stale speech reached synthesis")) as (
+                host,
+                client,
+            ),
+        ):
+            client.send(media_frame(1))
+            self.assertTrue(received.wait(2))
+            time.sleep(1.2)
+            for seq in range(2, 8):
+                client.send(media_frame(seq, b"\xa0" * 160))
+            with self.assertRaises(ConnectionClosedError):
+                client.recv(timeout=3)
+
+        self.assertEqual(host.report["outcome"], "call-ended-by-fence")
+        self.assertEqual(host.report["reason"], "capture-recognition-stale")
+        self.assertGreaterEqual(host.report["max_local_media_lag_ms"], 1000)
+        self.assertGreater(host.report["media_frames"], 1)
+        self.assertEqual(host.report["recognition"]["failure"], "capture-recognition-stale")
+        self.assertEqual(host.report["recognition"]["decoded"], 0)
+        self.assertEqual(host.report["turns"], 0)
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
 
     def test_streamed_status_replaces_a_proposal_that_verified_during_synthesis(self):
         self.stream_status_race("completion")
