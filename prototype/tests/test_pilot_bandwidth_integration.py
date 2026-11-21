@@ -542,6 +542,50 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 count + 1,
             )
 
+    def test_legacy_text_overview_is_replaced_before_the_first_carrier_submission(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        args = {"name": "calendar.availability", "arguments": {}}
+        work = self.store.enqueue("owner", "action", args, "visible", state="proposed")
+        private = self.store.enqueue("owner", "action", args, "private", state="proposed")
+        with self.store.db() as db:
+            db.execute("INSERT INTO company_turns VALUES('owner',?,'habitat',0,NULL)", (private,))
+        self.assertEqual(self.post([self.event("STATUS", "legacy-overview")]), "200 OK")
+        conversation = self.store.claim()
+        self.assertEqual(conversation["args"]["text"], "STATUS")
+        legacy = f"I'm Vance. {private}: action proposed"
+        self.assertTrue(self.store.finish(conversation, "verified", result={"reply": legacy}, reply=legacy))
+        original = identity("owner", "sms", conversation["id"] + ":reply:0")
+        self.assertIn(legacy, str(self.store.history("owner")))
+        with self.subTest("legacy model context"):
+            self.assertNotIn(private, str(self.store.history("owner", for_reasoning=True)))
+
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.payloads, [])
+        self.assertEqual(self.store.task(original)["error"], "status-replaced")
+        self.assertTrue(self.pilot.run_once())
+        self.assertFalse(self.pilot.run_once())
+        sent = " ".join(part["text"] for part in self.payloads)
+        self.assertIn(work, sent)
+        self.assertNotIn(private, sent)
+        self.assertEqual(self.store.task(private)["state"], "proposed")
+
+        sent_count = len(self.payloads)
+        self.now += 61
+        self.assertEqual(self.post([self.event("STATUS", "fresh-overview")]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        self.assertTrue(self.store.cancel("owner", work))
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(len(self.payloads), sent_count)
+        self.assertTrue(self.pilot.run_once())
+        (updated,) = self.payloads[sent_count:]
+        self.assertIn(f"{work} is cancelled.", updated["text"])
+        self.assertEqual(self.post([self.terminal(updated["tag"], receipt="message2")]), "200 OK")
+        self.assertEqual(self.store.task(updated["tag"])["state"], "delivered")
+
     def test_stale_multipart_suffix_is_retired_after_first_part_issued(self):
         target, original = self.status_batch()
         self.assertTrue(self.pilot.run_once())

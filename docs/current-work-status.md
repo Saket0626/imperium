@@ -35,6 +35,45 @@ the call continue while Calendar verification is pending. The signed phone
 result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
 before generating speech.
 
+## Keep private tasks out of the text overview
+
+The earlier SMS `STATUS` and `HELP` commands listed rows from the
+local operator's task view. The signed Bandwidth fixture reproduced
+a private task ID in an already queued overview. The old package
+passed that text to the model history and to the fixture carrier.
+
+Bare `STATUS` now lists up to four normal actions in the authenticated
+account's current epoch. It uses the same visibility check as detailed
+status. In Company it points to `HOME STATUS` with a draft ID. `HELP`
+describes the commands without listing tasks. The local operator view
+still carries the detailed audit.
+
+Before carrier submission, the worker refreshes a queued overview
+against the original turn and current task state. The signed fixture
+replaced a legacy reply before its first submission and replaced a
+second overview after its target was cancelled. The matching fixture
+delivery callback verified that second replacement. The archived
+transcript remains available locally. Model history uses the existing
+journal reference in place of both old and new overview text.
+
+The presence fixture checked current ordinary work, private home
+review, an older account epoch and a separate account. Detailed home
+status was available in the appropriate context. Source and the exact
+wheel each passed 203 tests. Both regressions passed four times from
+the built package. Lint, formatting, compilation,
+dependency checks and all 155 runtime path comparisons passed. Targeted
+mypy reported the same existing engine diagnostic in both versions.
+
+```powershell
+$wheel = Get-Item .vance/wheels/text-status-overview/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_presence test_pilot_bandwidth_integration test_pilot_context_handoff test_pilot_revisions test_pilot_messages test_pilot_rbm_runtime test_pilot_readiness test_pilot_service test_pilot_profile_threads
+```
+
+Evidence is local fixture only. The owner runtime stayed disabled,
+the protected SMS evidence hashes matched, and spending was $0.
+Live handset testing still depends on Bandwidth Build send eligibility.
+
 ## Short spoken Calendar confirmations
 
 A saved Calendar creation or update in a voice status reply opens with

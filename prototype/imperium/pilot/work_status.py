@@ -64,6 +64,15 @@ _FAMILIES = {
     "reminder": {"reminder.create"},
     "briefing": {"briefing.schedule"},
 }
+_OVERVIEW_STATES = {
+    "proposed": "awaiting approval",
+    "waiting": "queued",
+    "running": "in progress",
+    "verified": "result recorded",
+    "failed": "failed",
+    "cancelled": "cancelled",
+    "uncertain": "unconfirmed",
+}
 CAPABILITIES = {
     "task.status": {
         "description": (
@@ -179,8 +188,55 @@ def is_followup(text):
     return _FOLLOWUP.fullmatch(text.strip().rstrip(".!?").strip()) is not None
 
 
+def is_overview(text):
+    return isinstance(text, str) and text.strip().upper() in {"HELP", "STATUS"}
+
+
+def _overview(db, account, current, now):
+    evidence = {"version": VERSION, "resolution": "overview", "as_of": utc(now)}
+    if current["content"].strip().upper() == "HELP":
+        return (
+            "You can ask me a question or request a task. STATUS shows recent work. "
+            "Use APPROVE <id> for a reviewed proposal or CANCEL <id> for pending work. STOP pauses contact. "
+            "To save a fact, text Remember name: fact. To remove it, text Forget name.",
+            evidence,
+        )
+    if current["company_context"] is not None:
+        return "For a saved home draft, text HOME STATUS followed by its draft ID.", evidence
+    candidates = db.execute(
+        "SELECT id FROM tasks WHERE account_id=? AND epoch=? AND kind='action' "
+        "ORDER BY created DESC,rowid DESC",
+        (account["id"], account["epoch"]),
+    )
+    lines = []
+    for row in candidates:
+        task = _visible_task(db, account, row[0])
+        if task is None:
+            continue
+        state = _OVERVIEW_STATES.get(task["state"], "unconfirmed")
+        if task["stage"] == "issuing" and task["state"] not in {"failed", "verified"}:
+            state = "unconfirmed"
+        elif task["state"] == "verified" and task["result"] is None:
+            state = "unconfirmed"
+        elif state == "awaiting approval" and task["expires"] <= now:
+            state = "expired"
+        lines.append(f"{task['id']} is {state}.")
+        if len(lines) == 4:
+            break
+    if not lines:
+        return "There is no recent work in this context.", evidence
+    return "\n".join(
+        ["Recent saved work", *lines, "Text STATUS followed by a task ID for details."]
+    ), evidence
+
+
 def respond(store, account, text, event_id, *, channel, followup=None, bound_target=None):
     """Resolve explicit status or one short follow-up bound at authenticated intake."""
+    if is_overview(text):
+        with store.db() as db:
+            db.execute("BEGIN")
+            current = _owner_turn(db, account, event_id, include_company=True)
+            return _overview(db, account, current, store.clock())
     target = explicit_task_id(text)
     if target is not None:
         return resolve(store, account, {"task_id": target}, event_id, channel=channel)
@@ -386,6 +442,8 @@ def refresh(store, db, account, event_id, target_id, *, channel):
     """Render saved status for the task or home draft selected by the host."""
     current = _owner_turn(db, account, event_id, include_company=True)
     now = store.clock()
+    if target_id is None and is_overview(current["content"]):
+        return _overview(db, account, current, now)
     if current["company_context"] is not None:
         return _home_status(db, account, current, target_id, now, channel)
     task = _visible_task(db, account, target_id)

@@ -689,6 +689,8 @@ class Store:
 
     def history(self, account_id, limit=24, *, event_id=None, for_reasoning=False):
         """Project status and style previews for the model while preserving the transcript."""
+        from .work_status import is_overview
+
         with self.db() as db:
             current = (
                 db.execute(
@@ -766,6 +768,8 @@ class Store:
                 and content.lstrip().upper().startswith("HOME QUEUE ")
             ):
                 content = HOME_DRAFT_REFERENCE
+            elif for_reasoning and row["role"] == "assistant" and is_overview(row["source_text"]):
+                content = HOME_STATUS_REFERENCE if current and current["context"] else JOURNAL_REFERENCE
             elif is_style_preview_reply(row["source_text"], content):
                 content = STYLE_PREVIEW_REFERENCE
             history.append({"role": row["role"], "content": content, "created": row["created"]})
@@ -1860,7 +1864,7 @@ class Store:
     def _retire_stale_status(self, db, task, row):
         """Requeue a fresh reply before first dispatch or retire a stale multipart suffix."""
         from .contracts import ProviderError
-        from .work_status import refresh
+        from .work_status import is_overview, refresh
 
         if (
             task["parent"] is None
@@ -1881,9 +1885,12 @@ class Store:
         presentation = result.get("presentation")
         presentation = presentation if isinstance(presentation, dict) else {}
         status = presentation.get("work_status")
+        origin = json.loads(parent["args"]) if parent else {}
+        overview = is_overview(origin.get("text"))
         if (
             status is None
             and digest is None
+            and not overview
             and not (parent and parent["journal_reply"] and "approval_for" not in presentation)
         ):
             return False
@@ -1892,10 +1899,8 @@ class Store:
 
         reply = None
         target = status.get("home_draft_id", status.get("task_id")) if isinstance(status, dict) else None
-        origin = json.loads(parent["args"]) if parent else {}
         if (
-            isinstance(target, str)
-            and re.fullmatch(r"[a-f0-9]{32}", target)
+            (overview or (isinstance(target, str) and re.fullmatch(r"[a-f0-9]{32}", target)))
             and origin.get("event_id")
             and origin.get("messages_binding") == task["args"].get("messages_binding")
         ):

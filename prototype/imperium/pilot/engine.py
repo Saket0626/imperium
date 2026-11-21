@@ -344,7 +344,7 @@ class Pilot:
                 task,
                 "I'll leave that topic here. To cancel pending work, use CANCEL followed by its task ID.",
             )
-        match = re.fullmatch(r"(?i)(approve|cancel|status)\s+([a-f0-9]{32})", text)
+        match = re.fullmatch(r"(?i)(approve|cancel)\s+([a-f0-9]{32})", text)
         if match:
             command, target = match[1].lower(), match[2]
             if command == "approve":
@@ -364,37 +364,16 @@ class Pilot:
                     else "That approval is unavailable or expired.",
                     presentation={"approval_for": target} if changed else None,
                 )
-            if command == "cancel":
-                changed = task["args"].get("cancel_result")
-                if changed is None:
-                    changed = self.store.cancel(account_id, target)
-                return self._reply(
-                    task,
-                    "Cancelled pending work."
-                    if changed
-                    else "Your cancellation is recorded. The provider outcome is unconfirmed; no further writes are authorized for that task."
-                    if self.store.cancellation_requested(account_id, target)
-                    else "It is no longer cancellable; an in-flight action may already have reached the provider.",
-                )
-            try:
-                target_task = self.store.task(target)
-                if target_task["account_id"] != account_id:
-                    raise ValueError()
-                return self._reply(
-                    task, f"Task {target}: {target_task['state']}. {target_task['error'] or ''}"
-                )
-            except ValueError:
-                return self._reply(task, "Task not found for your account.")
-        if text.upper() in {"HELP", "STATUS"}:
-            recent = self.store.status(account_id, 5)["tasks"]
-            summary = "; ".join(
-                f"{r['id']}: {r['kind']} {r['state']}" for r in recent if r["id"] != task["id"]
-            )
+            changed = task["args"].get("cancel_result")
+            if changed is None:
+                changed = self.store.cancel(account_id, target)
             return self._reply(
                 task,
-                "I'm Vance. Ask a question or request a task. Writes are proposed for APPROVE <id>; "
-                "CANCEL <id> cancels pending work. STOP pauses contact. Remember name: fact; Forget name removes memory. "
-                + summary,
+                "Cancelled pending work."
+                if changed
+                else "Your cancellation is recorded. The provider outcome is unconfirmed; no further writes are authorized for that task."
+                if self.store.cancellation_requested(account_id, target)
+                else "It is no longer cancellable; an in-flight action may already have reached the provider.",
             )
         remember = re.fullmatch(r"(?is)remember\s+([^:]{1,80}):\s*(.{1,2000})", text)
         if remember:

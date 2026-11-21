@@ -385,6 +385,41 @@ assert pilot.run_once()
         self.assertEqual(self.store.task(work_id)["state"], "proposed")
         self.assertEqual(self.actions()[0]["id"], work_id)
 
+    def test_text_overview_keeps_private_and_retired_work_out_of_sms(self):
+        args = {"name": "gmail.send", "arguments": PAYLOAD}
+        retired = self.store.enqueue("owner", "action", args, "retired", state="proposed")
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET epoch=epoch+1 WHERE id='owner'")
+        work = self.store.enqueue("owner", "action", args, "work", state="proposed")
+        other = self.store.enqueue("other", "action", args, "other-work", state="proposed")
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        private = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        company_status = self.sms("STATUS")["result"]["reply"]
+        self.assertIn("HOME STATUS", company_status)
+        for target in (work, private, retired, other):
+            self.assertNotIn(target, company_status)
+        self.assertIn(
+            "waiting for exact approval", self.sms("HOME STATUS " + draft["id"])["result"]["reply"].lower()
+        )
+
+        self.sms("Company off")
+        status = self.sms("STATUS")["result"]["reply"]
+        self.assertIn(work, status)
+        self.assertIn("awaiting approval", status.lower())
+        for target in (private, draft["id"], retired, other):
+            self.assertNotIn(target, status)
+        help_reply = self.sms("HELP")["result"]["reply"]
+        self.assertIn("STATUS", help_reply)
+        self.assertNotIn(work, help_reply)
+        self.assertNotIn(private, help_reply)
+        self.assertEqual(self.store.task(private)["state"], "proposed")
+        local_view = self.store.status("owner")["tasks"]
+        self.assertIn(private, {task["id"] for task in local_view})
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.mailbox.send_attempts, [])
+
     def test_normal_revisions_cannot_move_a_private_home_message_outside_its_link(self):
         ordinary = PAYLOAD | {"to": "work@example.test", "body": "Normal work note"}
         self.model.plan = {"action": {"name": "gmail.send", "arguments": ordinary}, "reply": "Draft."}

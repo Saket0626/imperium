@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — scope the text work overview
+
+Bare `STATUS` lists recent visible actions in the current account
+epoch. Company status points to the exact home draft command.
+`HELP` gives command guidance. The fixture reproduced private action
+IDs in an older pending reply and model history. The updated worker
+replaces stale overviews before carrier submission and projects the
+archived text out of model history.
+
+- A signed fixture callback verified the fresh reply after a target
+  cancellation. Source and wheel each passed 203 tests. Both
+  regressions passed four packaged repetitions.
+- [Text overview evidence](docs/current-work-status.md#keep-private-tasks-out-of-the-text-overview).
+  Owner disabled, $0. Live handset acceptance remains open.
+
 ## Active increment — ask for a repeat on unclear phone interruptions
 
 The phone host now asks for a repeat when it confirms an interruption

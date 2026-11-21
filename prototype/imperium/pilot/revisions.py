@@ -184,9 +184,9 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
 
     if bind_turn(store, db, account_id, event_id, text, channel=channel) or local_voice:
         return None  # Company or local-only turns never revise connected work.
-    from .work_status import explicit_task_id, is_followup
+    from .work_status import explicit_task_id, is_followup, is_overview
 
-    if channel == "sms" and (explicit_task_id(text) is not None or is_followup(text)):
+    if channel == "sms" and (explicit_task_id(text) is not None or is_followup(text) or is_overview(text)):
         return None
     control_source = repair_text if repair else text
     parsed_control = control_text(control_source)

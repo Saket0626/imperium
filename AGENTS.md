@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/current-work-status.md and PROJECT_STATE.
+  STATUS now shows only visible actions or scoped home status guidance.
+  HELP gives commands only. The outbound fence refreshes legacy and new
+  overviews. Wheel 203 with both regressions passing four repetitions. Owner
+  disabled, $0; the live handset dependency remains open.
+
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   A confirmed phone interruption with weak recognition asks for a
   repeat even without returned echo. Both echo settings matched the
