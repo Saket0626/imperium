@@ -298,7 +298,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 "end_time": "10:00",
             },
         }
+        before_lookup = len(model_turns)
         lookup = intake("handset-lookup", "Check my calendar November 20, 2026 from 9 AM to 10 AM.")
+        self.assertEqual(len(model_turns), before_lookup)
         lookup_id = lookup["result"]["action"]
         self.assertEqual(provider.calls, [])
         lookup_review = handset_text(lookup_id).splitlines()

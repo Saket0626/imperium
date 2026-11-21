@@ -503,6 +503,7 @@ class Pilot:
                 source_current=messages_current,
             )
         from .calendar_plan import (
+            absolute_availability_action,
             acknowledge_unlinked_create,
             arrival_date_question,
             clarification,
@@ -523,17 +524,17 @@ class Pilot:
             return self._reply(task, question)
 
         try:
-            action = (
-                clock_answer_action(self, account, task["args"]["event_id"], text) if not revision else None
-            )
+            action = clock_answer_action(self, account, event_id, text) if not revision else None
+            bound_clock_answer = action is not None
+            if action is None and not revision:
+                action = absolute_availability_action(self, account, event_id, text)
         except ProviderError as error:
             if not messages_current():
                 raise ProviderError("text-authority-changed") from None
             return self._reply(task, clarification(error))
-        bound_clock_answer = action is not None
         mail_contact = None
         context_reduced = False
-        if not bound_clock_answer:
+        if action is None:
             from .model_readiness import available
 
             if not available(self.reasoner):

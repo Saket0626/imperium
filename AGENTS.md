@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest exact Calendar check evidence in docs/calendar-intent-contract.md.
+  A complete absolute primary-calendar window reaches the normal
+  review without inference. Twelve signed fixtures kept the exact
+  provider request and approval. Owner disabled, $0.
+
 - Latest Calendar hold reply evidence in docs/batch-a-evidence.md.
   An unlinked create can get one local reply-only attempt within the
   same request allowance. Exact review and current-channel checks

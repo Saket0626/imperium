@@ -105,6 +105,12 @@ _DIRECT_AVAILABILITY = re.compile(
     rf"(?:\s+{_DIRECT_RANGE})?{_DIRECT_ZONE}[.!?]?",
     re.IGNORECASE,
 )
+_ABSOLUTE_AVAILABILITY = re.compile(
+    rf"{_POLITE_REQUEST}check (?:my |the )?(?:primary )?calendar\s+(?:on\s+)?{_DATE_REPAIR.pattern}"
+    rf"\s+(?:from|between)\s+(?P<start>{_OWNER_CLOCK})\s+(?:to|until|through|and|[-–—])\s+"
+    rf"(?P<end>{_OWNER_CLOCK}){_DIRECT_ZONE}[.!?]?",
+    re.IGNORECASE,
+)
 _DIRECT_BOOKING = re.compile(
     rf"{_POLITE_REQUEST}(?:schedule|book)\s+(?P<title>[\w][\w -]{{0,79}}?)\s+(?:for\s+)?{_RELATIVE_DAY}"
     rf"\s+{_DIRECT_RANGE}{_DIRECT_ZONE}(?:,\s+no (?:invitees|attendees|notifications))?[.!?]?",
@@ -185,6 +191,8 @@ def clarification(error):
         return "I couldn't match the proposed time to your request. No new calendar action was queued."
     if error.code == "calendar-text-date-conflict":
         return "Which exact calendar date should I use? The message and its arrival fall on different dates."
+    if error.code == "calendar-absolute-date-invalid":
+        return "Which exact calendar date should I use? The date or weekday in your request doesn't match."
     if error.code == "calendar-plan-timezone-changed":
         return "Your default timezone changed while that request was waiting. Which timezone should I use? No new calendar action was queued."
     if error.code == "calendar-wall-time-needs-clarification":
@@ -588,6 +596,19 @@ def _clock_value(clock, shared=None, *, use_24_hour=False):
     return f"{hour % 12 + 12 * half:02}:{minute:02}"
 
 
+def _owner_clock_range(first, last):
+    start, end = map(_owner_clock, (first, last))
+    # One explicit period can cover a forward range within that half-day.
+    forward = (start[0] % 12, start[1]) < (end[0] % 12, end[1])
+    use_24_hour = all(
+        ":" in token and not _OWNER_PERIOD_SUFFIX.search(token) for token in (first, last)
+    ) and (start[3] or end[3])
+    return (
+        _clock_value(start, end[2] if forward else None, use_24_hour=use_24_hour),
+        _clock_value(end, start[2] if forward else None, use_24_hour=use_24_hour),
+    )
+
+
 def _check_owner_clocks(text, plan):
     """Cross-check a single recognizable clock clause against a fresh model plan."""
     text = re.sub(r'"(?:[^"\\]|\\.)*"|“[^”]*”|‘[^’]*’', " ", text)
@@ -610,22 +631,23 @@ def _check_owner_clocks(text, plan):
         return
     expected = [plan.get("start_time")]
     if ranges:
-        tokens = (ranges[0]["start"], ranges[0]["end"])
-        start, end = map(_owner_clock, tokens)
-        # One explicit period can cover a forward range within that half-day.
-        forward = (start[0] % 12, start[1]) < (end[0] % 12, end[1])
-        use_24_hour = all(":" in token and not _OWNER_PERIOD_SUFFIX.search(token) for token in tokens) and (
-            start[3] or end[3]
-        )
-        actual = [
-            _clock_value(start, end[2] if forward else None, use_24_hour=use_24_hour),
-            _clock_value(end, start[2] if forward else None, use_24_hour=use_24_hour),
-        ]
+        actual = list(_owner_clock_range(ranges[0]["start"], ranges[0]["end"]))
         expected.append(plan.get("end_time"))
     else:
         actual = [_clock_value(_owner_clock(points[0]["clock"]))]
     if actual != expected:
         raise ProviderError("calendar-clock-source-mismatch")
+
+
+def _absolute_date(match):
+    chosen = (
+        date.fromisoformat(match["iso"])
+        if match["iso"]
+        else date(int(match["year"]), MONTHS.index(match["month"].casefold()) + 1, int(match["day"]))
+    )
+    if match["label"] and WEEKDAYS[chosen.weekday()] != match["label"].casefold():
+        raise ValueError("date-weekday-conflict")
+    return chosen
 
 
 def _repair_date(text):
@@ -664,15 +686,9 @@ def _repair_date(text):
         raise ProviderError("calendar-inline-repair-date")
     if explicit:
         try:
-            corrected = (
-                date.fromisoformat(explicit["iso"])
-                if explicit["iso"]
-                else date(int(explicit["year"]), MONTHS.index(explicit["month"]) + 1, int(explicit["day"]))
-            )
+            corrected = _absolute_date(explicit)
         except ValueError:
             raise ProviderError("calendar-inline-repair-date") from None
-        if explicit["label"] and WEEKDAYS[corrected.weekday()] != explicit["label"]:
-            raise ProviderError("calendar-inline-repair-date")
         reference = {"kind": "date", "value": corrected.isoformat()}
     elif relative:
         reference = {"kind": relative[1]}
@@ -1271,6 +1287,35 @@ def clock_answer_action(pilot, account, event_id, text):
         if "operation" in fields
         else {"operation": operation, "calendar_ids": ["primary"], **fields},
     }
+
+
+def absolute_availability_action(pilot, account, event_id, text):
+    """Use a complete absolute primary-calendar read from the current owner turn."""
+    match = _ABSOLUTE_AVAILABILITY.fullmatch(text)
+    if match is None or not _supports_window(
+        "calendar.availability", pilot.model_capabilities(account["id"])
+    ):
+        return None
+    source = _owner_source(pilot.store, account["id"], event_id)
+    if not source or source["content"].strip() != text:
+        return None
+    if not 0 <= pilot.store.clock() - source["created"] < 86400:
+        raise ProviderError("calendar-plan-needs-fresh-review")
+    try:
+        day = _absolute_date(match)
+    except ValueError:
+        raise ProviderError("calendar-absolute-date-invalid") from None
+    start, end = _owner_clock_range(match["start"], match["end"])
+    fields = {
+        "operation": "calendar.availability",
+        "day": {"kind": "date", "value": day.isoformat()},
+        "start_time": start,
+        "end_time": end,
+        "calendar_ids": ["primary"],
+    }
+    if match["zone"]:
+        fields["timezone"] = match["zone"]
+    return {"name": NAME, "arguments": fields}
 
 
 def for_turn(store, account, event_id, action, capabilities, *, revision=False, bound_clock_answer=False):

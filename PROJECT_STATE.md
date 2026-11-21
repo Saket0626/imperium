@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — take an exact Calendar check straight to review
+
+- A standalone absolute date and complete window now take the normal
+  Calendar approval path with no model request. Text and local voice
+  reuse the current account, capability, time zone and frozen payload.
+- Twelve authenticated text fixtures reached the delivered review in
+  139 ms median. All verified the exact provider window after approval.
+  The prior wheel failed the model-unavailable text and voice cases.
+  Source passed 117 tests and the exact package passed 334.
+- The model-dependent timeout and live handset gate stay open.
+  Owner disabled, $0.
+  [Exact Calendar check evidence](docs/calendar-intent-contract.md#handle-a-complete-calendar-check-without-inference)
+
 ## Active increment — answer the update after holding unrelated Calendar work
 
 - The shared Calendar compiler still holds a create without a request

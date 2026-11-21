@@ -325,6 +325,70 @@ class CalendarPlanTests(unittest.TestCase):
         )
         self.assertEqual(self.http.calls, [])
 
+    def test_absolute_check_compiles_exact_primary_window_when_model_is_unavailable(self):
+        self.model.ready = lambda: False
+        self.pilot.daily_model_calls = 0
+        task = self.propose("Check my calendar Friday, January 1, 2027 from 9 AM to 10 AM.")
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["name"], "calendar.availability")
+        self.assertEqual(
+            task["args"]["arguments"],
+            {
+                "calendar_ids": ["primary"],
+                "time_min": "2027-01-01T09:00:00-06:00",
+                "time_max": "2027-01-01T10:00:00-06:00",
+            },
+        )
+        self.assertEqual(self.http.calls, [])
+        self.pilot._action(self.running(task))
+        self.assertEqual(self.store.task(task["id"])["state"], "verified")
+        self.assertEqual(sum(url.endswith("/freeBusy") for _, url, _ in self.http.calls), 1)
+
+    def test_absolute_voice_check_uses_explicit_timezone_without_model(self):
+        self.model.ready = lambda: False
+        self.pilot.daily_model_calls = 0
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Could you please check the primary calendar on 2027-01-05 between 14:00 and 15:30 in America/New_York?"
+        reply = session.generate(text, *session.begin(text))
+        task = self.store.task(reply["action_id"])
+        self.assertEqual(reply["timing"]["planning_path"], "calendar-absolute-availability")
+        self.assertEqual(reply["timing"]["model_ms"], 0)
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2027-01-05T14:00:00-05:00")
+        self.assertEqual(task["args"]["arguments"]["time_max"], "2027-01-05T15:30:00-05:00")
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.http.calls, [])
+
+    def test_absolute_check_asks_when_weekday_conflicts_with_the_date(self):
+        self.assertIsNone(self.propose("Check my calendar Thursday January 1, 2027 from 9 AM to 10 AM."))
+        result = self.store.task(identity("owner", "conversation", "request"))["result"]
+        self.assertIn("Which exact calendar date", result["reply"])
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.http.calls, [])
+
+    def test_absolute_check_asks_for_am_or_pm_when_both_hours_are_bare(self):
+        self.assertIsNone(self.propose("Check my calendar January 1, 2027 from 9 to 10."))
+        result = self.store.task(identity("owner", "conversation", "request"))["result"]
+        self.assertIn("AM or PM", result["reply"])
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.http.calls, [])
+
+    def test_absolute_check_asks_for_an_offset_during_the_repeated_hour(self):
+        self.assertIsNone(self.propose("Check my calendar November 7, 2027 from 1:30 AM to 2:30 AM."))
+        result = self.store.task(identity("owner", "conversation", "request"))["result"]
+        self.assertIn("local time is repeated", result["reply"])
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.http.calls, [])
+
+    def test_quoted_absolute_check_remains_an_ordinary_model_turn(self):
+        text = 'This is an example: "Check my calendar January 1, 2027 from 9 AM to 10 AM."'
+        self.model.action = None
+        self.assertIsNone(self.propose(text))
+        self.assertEqual(self.model.calls[-1]["history"][-1]["content"], text)
+        self.assertEqual(self.http.calls, [])
+
     def test_answer_to_clock_question_keeps_the_corrected_day(self):
         self.now = datetime.fromisoformat("2026-12-08T18:00:00+00:00").timestamp()
         self.model.action["arguments"].update(

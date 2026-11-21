@@ -231,6 +231,7 @@ def respond(
             timings["proposal_ms"] = (time.monotonic() - began) * 1000
         return revision_reply(preferences, transport), action_id
     from .calendar_plan import (
+        absolute_availability_action,
         acknowledge_unlinked_create,
         clarification,
         clock_answer_action,
@@ -249,12 +250,14 @@ def respond(
 
     try:
         action = clock_answer_action(pilot, account, event_id, text) if not revision else None
+        bound_clock_answer = action is not None
+        if action is None and not revision and not local_profile:
+            action = absolute_availability_action(pilot, account, event_id, text)
     except ProviderError as error:
         return clarification(error), None
-    bound_clock_answer = action is not None
     mail_contact = None
     context_reduced = False
-    if not bound_clock_answer:
+    if action is None:
         from .model_readiness import available, WAIT_REPLY
 
         if pilot.reasoner is None:
@@ -318,7 +321,9 @@ def respond(
         action = plan.get("action")
         context_reduced = plan.get("host_context_reduced") is True
     elif timings is not None:
-        timings["planning_path"] = "calendar-clock-answer"
+        timings["planning_path"] = (
+            "calendar-clock-answer" if bound_clock_answer else "calendar-absolute-availability"
+        )
     if not current():
         raise ProviderError("voice-turn-interrupted")
     if action is None:

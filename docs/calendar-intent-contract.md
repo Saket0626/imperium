@@ -7,6 +7,59 @@ remain unchanged; no new provider writes or spending are authorized here.
 Research baseline `d36b563` and its live Google connector evidence remain the
 baseline; this increment does not repeat consent or diagnostic sends.
 
+## Handle a complete Calendar check without inference
+
+A standalone request to check the primary calendar on a full date can
+go straight to the Calendar compiler when the time range is exact.
+Text and voice use the saved owner turn, the existing clock rules and
+the standard capability check. The compiler applies the stated zone or
+the account's saved zone, then freezes the provider payload for the
+normal permission and review flow. The caller can receive the review
+while the local model is unavailable. Ambiguous clock periods, repeating
+wall times and conflicting weekdays ask for the missing detail. Quotes,
+compound requests and other forms continue through the ordinary planner.
+
+The older Butler replay took 149.47 seconds to reach review for
+“Check my calendar November 20, 2026 from 9 AM to 10 AM.” It logged one
+60-second model deadline and a later 23.97-second model attempt.
+The other 65.50 seconds sit outside the timed inference calls. The
+fixture waits for the owned model slot before each timed call, so the
+trace does not assign that interval exclusively to model time.
+[Previous run](batch-a-evidence.md#reply-naturally-after-holding-an-unrelated-calendar-proposal)
+
+Twelve signed fixture exchanges used three complete absolute-date
+phrasings with the model unavailable. All produced the exact window.
+Each made zero Calendar requests before approval, then one verified
+fixture FreeBusy request. The fixture checked the exact timestamps,
+offsets and primary calendar. It replayed the carrier and approval
+callbacks and forbade network requests. The timings are local
+callback-to-result measurements with simulated delivery and provider
+responses.
+
+| Interval | n | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Authenticated text to delivered fixture review | 12 | 139 ms | 187 ms |
+| Approval text to verified fixture result | 12 | 194 ms | 230 ms |
+
+Percentiles use the nearest rank. Separate source fixtures tested the
+same behavior on local voice, checked exact time zones, and held
+weekday conflicts, missing clock periods and the repeated clock hour.
+Quoted text reached ordinary model processing. The old wheel failed
+the model-unavailable text and voice checks. Source passed 117 focused
+tests and the exact package passed 334. All 158 packaged runtime paths
+matched source.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/absolute-calendar
+$wheel = Get-Item .vance/wheels/absolute-calendar/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe .vance/benchmark-absolute-calendar.py .vance/absolute-calendar-latency-repeat.json
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.calendar_plan as p; assert '.whl' in p.__file__; unittest.main(module=None)" -q test_pilot_calendar_plan test_pilot_reasoning test_pilot_local_voice test_pilot_reply_evidence test_pilot_bandwidth_integration test_pilot_messages test_pilot_rbm_runtime test_pilot_service test_pilot_draft_review
+```
+
+The owner task remained disabled and spend was $0. Inference latency
+for model-dependent turns and live handset verification remain open.
+
 ## Link a short AM or PM answer to its Calendar request
 
 For a direct Calendar request with a day and a full unqualified time
